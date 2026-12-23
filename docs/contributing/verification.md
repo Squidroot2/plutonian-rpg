@@ -412,6 +412,16 @@ before clicking Guard to enter the game.
   Both balances are verified in the draft and after every wake, reload point, and recovery.
   Before clicking the Charm controls, the driver uses keyboard focus to scroll the row into view.
   On short windows, the clipped row's coordinates can overlap the Cancel button.
+  To check keyboard focus during a resize,
+  switch from 1280×800 to 840×850 while the first rehearsal previews Vitality.
+  The attribute panes should stack,
+  and Left should undo the Vitality increase even when another row moves under the pointer.
+  Widen the window again to check that the panes return to two columns.
+  To check compact Orbit picking, start the scenario in a narrow window such as 630×695.
+  When the graph stacks above the skill details, it can replace the initial buttons.
+  The driver checks that each allocation button receives the hover and press before releasing.
+  Widening the window after the reset capture should still let **Spend Later** advance to the next day.
+  The joint-skills and reset captures confirm the first rehearsal advanced past all three purchases.
   With screenshots enabled, it also captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success and uses a 240-second virtual budget
   for its several nights and recoveries.

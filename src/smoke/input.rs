@@ -7,6 +7,7 @@ use bevy::{
         mouse::{MouseButtonInput, MouseMotion, MouseWheel},
     },
     picking::{
+        PickingSystems,
         input::PointerInputSettings,
         pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
     },
@@ -117,6 +118,12 @@ impl Plugin for SmokeInputPlugin {
             .add_systems(First, discard_desktop_input)
             .add_systems(
                 PreUpdate,
+                measure_scripted_motion
+                    .in_set(PickingSystems::ProcessInput)
+                    .before(PointerInput::receive),
+            )
+            .add_systems(
+                PreUpdate,
                 forward_scripted_text
                     .after(InputSystems)
                     .after(ScriptText)
@@ -150,6 +157,19 @@ impl ScriptedTextInput {
             state: ButtonState::Pressed,
             repeat: false,
         })
+    }
+}
+
+/// Drivers aim at absolute UI coordinates. Bevy emits PointerMove only for
+/// nonzero deltas, so measure each move just as the desktop input backend does.
+fn measure_scripted_motion(mut previous: Local<Vec2>, mut input: MessageMutator<PointerInput>) {
+    for event in input.read() {
+        if event.pointer_id == PointerId::Mouse
+            && let PointerAction::Move { delta } = &mut event.action
+        {
+            *delta = event.location.position - *previous;
+            *previous = event.location.position;
+        }
     }
 }
 
@@ -200,6 +220,33 @@ mod tests {
     #[derive(Default, Resource)]
     struct ReceivedText(String);
 
+    #[derive(Default, Resource)]
+    struct MeasuredDeltas(Vec<Vec2>);
+
+    fn collect_deltas(mut input: MessageReader<PointerInput>, mut deltas: ResMut<MeasuredDeltas>) {
+        for event in input.read() {
+            if event.pointer_id == PointerId::Mouse
+                && let PointerAction::Move { delta } = &event.action
+            {
+                deltas.0.push(*delta);
+            }
+        }
+    }
+
+    fn scripted_pointer(position: Vec2, action: PointerAction) -> PointerInput {
+        PointerInput::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 0,
+                    height: 0,
+                },
+                position,
+            },
+            action,
+        )
+    }
+
     fn read_text(mut keyboard: MessageReader<KeyboardInput>, mut text: ResMut<ReceivedText>) {
         for event in keyboard.read() {
             if let Some(value) = &event.text {
@@ -225,6 +272,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((InputPlugin, SmokeInputPlugin))
             .add_message::<WindowEvent>()
+            .add_message::<PointerInput>()
             .init_resource::<ReceivedText>()
             .add_systems(
                 PreUpdate,
@@ -318,6 +366,42 @@ mod tests {
             !world
                 .resource::<ButtonInput<KeyCode>>()
                 .pressed(KeyCode::KeyS)
+        );
+    }
+
+    #[test]
+    fn scripted_pointer_moves_measure_deltas_from_the_previous_move() {
+        let mut app = App::new();
+        app.add_plugins((InputPlugin, SmokeInputPlugin))
+            .add_message::<WindowEvent>()
+            .add_message::<PointerInput>()
+            .init_resource::<MeasuredDeltas>()
+            .add_systems(
+                PreUpdate,
+                collect_deltas.after(PickingSystems::ProcessInput),
+            );
+        let _window = crate::test_app::spawn_primary_window(&mut app);
+
+        app.world_mut().write_message(scripted_pointer(
+            Vec2::new(10., 20.),
+            PointerAction::Move { delta: Vec2::ZERO },
+        ));
+        app.update();
+        // A press elsewhere must not become the measured origin.
+        app.world_mut().write_message(scripted_pointer(
+            Vec2::new(100., 100.),
+            PointerAction::Press(PointerButton::Primary),
+        ));
+        app.update();
+        app.world_mut().write_message(scripted_pointer(
+            Vec2::new(35., 15.),
+            PointerAction::Move { delta: Vec2::ZERO },
+        ));
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<MeasuredDeltas>().0,
+            [Vec2::new(10., 20.), Vec2::new(25., -5.)]
         );
     }
 }

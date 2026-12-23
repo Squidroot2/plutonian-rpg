@@ -28,7 +28,6 @@ use az::CheckedAs;
 use bevy::{
     app::AppExit,
     asset::{AssetId, uuid_handle},
-    picking::hover::PickingInteraction,
     prelude::*,
 };
 
@@ -211,16 +210,11 @@ impl ConfirmChoice {
 #[derive(Resource, Default)]
 struct PauseSelection(Action);
 
-/// Remembers the last hover target so a stationary pointer cannot override keyboard navigation.
-#[derive(Resource, Default)]
-struct PauseHover(Option<Action>);
-
 /// State for the pause menu's unsaved-progress confirmation modal.
 #[derive(Resource, Default)]
 pub(crate) struct PauseConfirm {
     pending: Option<Action>,
     selection: ConfirmChoice,
-    hover: Option<ConfirmChoice>,
 }
 
 impl PauseConfirm {
@@ -231,13 +225,11 @@ impl PauseConfirm {
     fn open(&mut self, action: Action) {
         self.pending = Some(action);
         self.selection = ConfirmChoice::Cancel;
-        self.hover = None;
     }
 
     fn close(&mut self) {
         self.pending = None;
         self.selection = ConfirmChoice::Cancel;
-        self.hover = None;
     }
 }
 
@@ -292,7 +284,6 @@ impl Plugin for GameUiPlugin {
         ))
         .add_systems(Startup, setup)
         .init_resource::<PauseSelection>()
-        .init_resource::<PauseHover>()
         .init_resource::<PauseConfirm>()
         .add_systems(OnEnter(GameState::Paused), reset_pause_selection)
         .add_systems(OnExit(GameState::Paused), close_pause_confirm)
@@ -620,13 +611,8 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
     (bar, fill)
 }
 
-fn reset_pause_selection(
-    mut selection: ResMut<PauseSelection>,
-    mut hover: ResMut<PauseHover>,
-    mut confirm: ResMut<PauseConfirm>,
-) {
+fn reset_pause_selection(mut selection: ResMut<PauseSelection>, mut confirm: ResMut<PauseConfirm>) {
     *selection = PauseSelection::default();
-    *hover = PauseHover::default();
     confirm.close();
 }
 
@@ -923,36 +909,24 @@ fn activate_confirm(
 }
 
 fn select_hovered_pause_button(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut selection: ResMut<PauseSelection>,
-    mut last_hovered: ResMut<PauseHover>,
+    confirm: Option<Res<PauseConfirm>>,
     state: Res<State<GameState>>,
     settings: Option<Res<SettingsMenu>>,
     picker: Option<Res<SavePicker>>,
-    confirm: Option<Res<PauseConfirm>>,
-    buttons: Query<(&Action, Option<&PickingInteraction>)>,
+    buttons: Query<&Action>,
 ) {
+    let target = pointer.target(|entity| buttons.get(entity).ok());
     if *state.get() != GameState::Paused
         || settings.is_some_and(|menu| menu.is_open())
         || picker.is_some_and(|picker| picker.is_open())
         || confirm.is_some_and(|confirm| confirm.is_open())
     {
-        if last_hovered.0.is_some() {
-            last_hovered.0 = None;
-        }
         return;
     }
-    let hovered = buttons.iter().find_map(|(action, interaction)| {
-        matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        )
-        .then_some(*action)
-    });
-    if hovered != last_hovered.0 {
-        if let Some(action) = hovered {
-            selection.0 = action;
-        }
-        last_hovered.0 = hovered;
+    if let Some(&button) = target {
+        selection.0 = button;
     }
 }
 
@@ -970,34 +944,23 @@ fn style_pause_buttons(
 }
 
 fn select_hovered_confirm_button(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut confirm: ResMut<PauseConfirm>,
     state: Res<State<GameState>>,
     settings: Option<Res<SettingsMenu>>,
     picker: Option<Res<SavePicker>>,
-    buttons: Query<(&ConfirmChoice, Option<&PickingInteraction>)>,
+    buttons: Query<&ConfirmChoice>,
 ) {
+    let target = pointer.target(|entity| buttons.get(entity).ok());
     if *state.get() != GameState::Paused
         || settings.is_some_and(|menu| menu.is_open())
         || picker.is_some_and(|picker| picker.is_open())
         || !confirm.is_open()
     {
-        if confirm.hover.is_some() {
-            confirm.hover = None;
-        }
         return;
     }
-    let hovered = buttons.iter().find_map(|(choice, interaction)| {
-        matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        )
-        .then_some(*choice)
-    });
-    if hovered != confirm.hover {
-        if let Some(choice) = hovered {
-            confirm.selection = choice;
-        }
-        confirm.hover = hovered;
+    if let Some(&button) = target {
+        confirm.selection = button;
     }
 }
 
@@ -1545,7 +1508,6 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<PauseSelection>()
-            .init_resource::<PauseHover>()
             .init_resource::<PauseConfirm>()
             .add_systems(OnEnter(GameState::Paused), reset_pause_selection);
         app.world_mut().resource_mut::<PauseSelection>().0 = Action::Quit;
@@ -1798,24 +1760,32 @@ mod tests {
             .world_mut()
             .spawn((
                 Action::Quit,
-                PickingInteraction::Hovered,
+                bevy::picking::hover::PickingInteraction::Hovered,
                 BorderColor::default(),
             ))
             .id();
-        app.world_mut().spawn((
-            ConfirmChoice::Confirm,
-            PickingInteraction::Hovered,
-            BorderColor::default(),
-        ));
+        let confirm_button = app
+            .world_mut()
+            .spawn((
+                ConfirmChoice::Confirm,
+                bevy::picking::hover::PickingInteraction::Hovered,
+                BorderColor::default(),
+            ))
+            .id();
         app.world_mut()
             .spawn((ConfirmChoice::Cancel, BorderColor::default()));
+        app.update();
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Cancel
+        );
+        menu_ui::move_pointer(&mut app, pause_quit);
+        menu_ui::move_pointer(&mut app, confirm_button);
 
         app.update();
 
         // Pause menu hover is suspended while the confirmation modal is open.
         assert_eq!(app.world().resource::<PauseSelection>().0, Action::Resume);
-        assert!(app.world().resource::<PauseHover>().0.is_none());
-        let _ = pause_quit;
 
         // Hovering Confirm selects it, then keyboard navigation takes over.
         assert_eq!(
@@ -1837,11 +1807,15 @@ mod tests {
         let mut app = pause_input_app(&dir);
         app.world_mut()
             .spawn((Action::Resume, BorderColor::default()));
-        app.world_mut().spawn((
-            Action::Load,
-            PickingInteraction::Hovered,
-            BorderColor::default(),
-        ));
+        let load = app
+            .world_mut()
+            .spawn((
+                Action::Load,
+                bevy::picking::hover::PickingInteraction::Hovered,
+                BorderColor::default(),
+            ))
+            .id();
+        menu_ui::move_pointer(&mut app, load);
         app.world_mut()
             .spawn((Action::Settings, BorderColor::default()));
 
@@ -1878,7 +1852,6 @@ mod tests {
             .init_resource::<SettingsMenu>()
             .init_resource::<SavePicker>()
             .init_resource::<PauseSelection>()
-            .init_resource::<PauseHover>()
             .init_resource::<PauseConfirm>()
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_message::<AppExit>()

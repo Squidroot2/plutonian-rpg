@@ -23,9 +23,6 @@ pub(crate) struct ProfessionPicker {
     pub(super) open: bool,
     selected: usize,
     pending: Option<ProfessionAction>,
-    /// Card the pointer last moved onto. A resting pointer keeps reporting
-    /// the same card, so keyboard selection wins until the pointer moves.
-    last_hovered: Option<usize>,
 }
 
 impl ProfessionPicker {
@@ -33,7 +30,6 @@ impl ProfessionPicker {
         self.open = true;
         self.selected = 0;
         self.pending = None;
-        self.last_hovered = None;
     }
 
     pub(crate) fn is_open(&self) -> bool {
@@ -344,36 +340,16 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, index: usize, name: &str, scene: 
     });
 }
 
-/// Hover selects, matching the pause, settings, and trade menus.
-/// A pointer resting on a card keeps reporting it, so the selection only
-/// changes when the pointer moves onto a different card. Keyboard selection
-/// made while the pointer rests therefore stands until the pointer moves.
 fn select_hovered(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut picker: ResMut<ProfessionPicker>,
-    rows: Query<(&ProfessionAction, Option<&PickingInteraction>)>,
+    rows: Query<&ProfessionAction>,
 ) {
-    if !picker.open {
-        if picker.last_hovered.is_some() {
-            picker.last_hovered = None;
-        }
-        return;
-    }
-    let hovered = rows.iter().find_map(|(action, interaction)| match action {
-        ProfessionAction::Confirm(index) | ProfessionAction::Select(index)
-            if matches!(
-                interaction,
-                Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-            ) =>
-        {
-            Some(*index)
-        }
-        ProfessionAction::Confirm(_) | ProfessionAction::Select(_) | ProfessionAction::Back => None,
-    });
-    if hovered != picker.last_hovered {
-        if let Some(index) = hovered {
-            picker.selected = index;
-        }
-        picker.last_hovered = hovered;
+    let target = pointer.target(|entity| rows.get(entity).ok());
+    if picker.open
+        && let Some(ProfessionAction::Confirm(index) | ProfessionAction::Select(index)) = target
+    {
+        picker.selected = *index;
     }
 }
 
@@ -745,6 +721,7 @@ mod tests {
         app.world_mut()
             .entity_mut(first)
             .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, first);
         app.update();
         assert_eq!(app.world().resource::<ProfessionPicker>().selected, 1);
         assert_choice(&mut app, 1);
@@ -764,6 +741,7 @@ mod tests {
         app.world_mut()
             .entity_mut(third)
             .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, third);
         app.update();
         assert_eq!(app.world().resource::<ProfessionPicker>().selected, 3);
     }
@@ -775,6 +753,7 @@ mod tests {
         app.world_mut()
             .entity_mut(first)
             .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, first);
         app.update();
         press(&mut app, KeyCode::KeyS);
         assert_choice(&mut app, 5);

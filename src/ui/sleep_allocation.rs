@@ -40,11 +40,12 @@ use bevy::{
 };
 use strum::VariantArray;
 
-/// Viewport width below which the allocation body switches from two side-by-side
-/// panes to a stacked vertical layout so long effect previews and rows stay
-/// readable without horizontal cramping (e.g. 640x704 compact layouts).
-pub(crate) const COMPACT_LAYOUT_WIDTH_PX: f32 = 820.0;
-
+/// Minimum space for the two panes after the wide panel's padding and border.
+/// Use the same wide-layout budget in both directions to avoid oscillating.
+const MIN_TWO_PANE_WIDTH_PX: f32 = 820.0;
+const PANEL_WIDTH_PERCENT: f32 = 94.0;
+const WIDE_PADDING_PX: f32 = 14.0;
+const PANEL_BORDER_PX: f32 = 1.0;
 const MODAL_MAX_WIDTH_PX: f32 = 960.0;
 const MODAL_MAX_HEIGHT_PX: f32 = 724.0;
 const STEP_BUTTON_SIZE_PX: f32 = 34.0;
@@ -199,10 +200,6 @@ struct AllocationSession {
     selected: AttributeId,
     selected_skill: OrbitTarget,
     focus: AllocationFocus,
-    last_hovered: Option<AllocationControl>,
-    /// True after the first hover observation establishes a baseline under any
-    /// stationary pointer left over from clicking the bed menu.
-    hover_initialized: bool,
     feedback: Option<String>,
     revision: u64,
     scroll_focused_row: bool,
@@ -236,8 +233,6 @@ impl AllocationSession {
             // keyboard or pointer action from entry while the active view
             // already displays details without requiring hover.
             focus: AllocationFocus::Action(AllocationAction::SpendLater),
-            last_hovered: None,
-            hover_initialized: false,
             feedback: None,
             revision: 1,
             scroll_focused_row: false,
@@ -1577,13 +1572,13 @@ fn spawn_screen(commands: &mut Commands, bindings: &Keybinds, has_skills_catalog
                 .spawn((
                     AllocationPanel,
                     Node {
-                        width: percent(94),
+                        width: percent(PANEL_WIDTH_PERCENT),
                         max_width: px(MODAL_MAX_WIDTH_PX),
                         height: percent(90),
                         max_height: px(MODAL_MAX_HEIGHT_PX),
-                        padding: UiRect::all(px(14)),
+                        padding: UiRect::all(px(WIDE_PADDING_PX)),
                         row_gap: px(8),
-                        border: UiRect::all(px(1)),
+                        border: UiRect::all(px(PANEL_BORDER_PX)),
                         ..column()
                     },
                     BorderColor::all(MENU_IDLE_BORDER),
@@ -2377,7 +2372,9 @@ fn update_layout(
     } else {
         MODAL_MAX_WIDTH_PX
     };
-    let compact = effective_width < COMPACT_LAYOUT_WIDTH_PX;
+    let panel_width = (effective_width * PANEL_WIDTH_PERCENT / 100.0).min(MODAL_MAX_WIDTH_PX);
+    let content_width = panel_width - 2.0 * (WIDE_PADDING_PX + PANEL_BORDER_PX);
+    let compact = content_width < MIN_TWO_PANE_WIDTH_PX;
     let target_direction = if compact {
         FlexDirection::Column
     } else {
@@ -2391,7 +2388,7 @@ fn update_layout(
             panel_node.padding = if compact {
                 UiRect::all(px(8))
             } else {
-                UiRect::all(px(14))
+                UiRect::all(px(WIDE_PADDING_PX))
             };
             panel_node.row_gap = if compact { px(4) } else { px(8) };
         }
@@ -2422,70 +2419,37 @@ fn update_layout(
         }
     }
     if let Ok(mut holder_node) = orbit_holder.single_mut() {
+        // Keep the holder at viewport height. Auto height lets long skill
+        // details enlarge the graph and push its buttons outside the viewport.
         let target_min = if compact { px(480) } else { px(0) };
         if holder_node.min_height != target_min {
             holder_node.min_height = target_min;
-            holder_node.height = if compact { Val::Auto } else { percent(100) };
         }
     }
 }
 
 fn select_hovered(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut allocation: ResMut<SleepAllocation>,
-    controls: Query<(&AllocationControl, Option<&PickingInteraction>)>,
+    controls: Query<&AllocationControl>,
 ) {
+    let target = pointer.target(|entity| controls.get(entity).ok());
     if !allocation.accepts_input() {
         return;
     }
-    // Prefer specific +/- or footer action buttons over their containing row.
-    let mut hovered_row = None;
-    let mut hovered_button = None;
-    for (&control, interaction) in &controls {
-        if !matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        ) {
-            continue;
-        }
-        match control {
-            AllocationControl::SelectAttribute(_) => hovered_row = Some(control),
-            AllocationControl::SelectTab(_)
-            | AllocationControl::DecreaseAttribute(_)
-            | AllocationControl::IncreaseAttribute(_)
-            | AllocationControl::Action(_) => hovered_button = Some(control),
-            AllocationControl::BuySkill | AllocationControl::UndoSkill => {}
-        }
-    }
-    let hovered = hovered_button.or(hovered_row);
-    let Some(session) = allocation.session.as_ref() else {
+    let Some(&control) = target else {
         return;
     };
-    if !session.hover_initialized {
-        let Some(session) = allocation.session.as_mut() else {
-            return;
-        };
-        session.last_hovered = hovered;
-        session.hover_initialized = true;
-        return;
-    }
-    if hovered == session.last_hovered {
-        return;
-    }
     let Some(session) = allocation.session.as_mut() else {
         return;
     };
-    session.last_hovered = hovered;
-    if let Some(control) = hovered {
-        match control {
-            AllocationControl::SelectTab(tab) => session.focus_tab(tab),
-            AllocationControl::SelectAttribute(id)
-            | AllocationControl::DecreaseAttribute(id)
-            | AllocationControl::IncreaseAttribute(id) => {
-                session.select_attribute(id, false);
-            }
-            AllocationControl::Action(action) => session.focus_action(action),
-            AllocationControl::BuySkill | AllocationControl::UndoSkill => {}
-        }
+    match control {
+        AllocationControl::SelectTab(tab) => session.focus_tab(tab),
+        AllocationControl::SelectAttribute(id)
+        | AllocationControl::DecreaseAttribute(id)
+        | AllocationControl::IncreaseAttribute(id) => session.select_attribute(id, false),
+        AllocationControl::Action(action) => session.focus_action(action),
+        AllocationControl::BuySkill | AllocationControl::UndoSkill => {}
     }
 }
 
@@ -3734,6 +3698,7 @@ mod tests {
         app.world_mut()
             .entity_mut(agility_row)
             .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, agility_row);
         app.update();
         assert_eq!(
             app.world()
@@ -3756,6 +3721,58 @@ mod tests {
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Playing
+        );
+    }
+
+    #[test]
+    fn resizing_across_the_panel_breakpoint_preserves_keyboard_focus_until_pointer_motion() {
+        let mut app = allocation_test_app();
+        open_staged(&mut app, SleepChoice::Sleep, AttributeRanks::default(), 3);
+        press_once(&mut app, KeyCode::ArrowDown);
+        press_once(&mut app, KeyCode::ArrowRight);
+        let strength = control_entity(
+            &mut app,
+            AllocationControl::SelectAttribute(AttributeId::Strength),
+        );
+        for (width, direction) in [(840., FlexDirection::Column), (1280., FlexDirection::Row)] {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&mut Node, With<SleepAllocationScreen>>()
+                .single_mut(world)
+                .expect("allocation screen")
+                .width = px(width);
+            world
+                .entity_mut(strength)
+                .insert(PickingInteraction::Hovered);
+            app.update();
+            let world = app.world_mut();
+            assert_eq!(
+                world
+                    .query_filtered::<&Node, With<AllocationBody>>()
+                    .single(world)
+                    .expect("allocation body")
+                    .flex_direction,
+                direction
+            );
+            assert_eq!(
+                world.resource::<SleepAllocation>().focus(),
+                Some(AllocationFocus::Attribute(AttributeId::Vitality))
+            );
+        }
+        press_once(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(
+            app.world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("allocation draft")
+                .added(AttributeId::Vitality),
+            0
+        );
+        crate::ui::menu_ui::move_pointer(&mut app, strength);
+        app.update();
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().focus(),
+            Some(AllocationFocus::Attribute(AttributeId::Strength))
         );
     }
 

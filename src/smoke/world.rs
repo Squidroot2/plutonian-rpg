@@ -12,7 +12,7 @@
 //! real window, picking, keyboard, and rendering behaviour.
 use super::{
     ClickPhase, SmokeCommands, capture,
-    input::{send_click_at, send_ui_click},
+    input::{send_click_at, ui_pointer_location},
     inventory::walk,
 };
 use crate::{
@@ -49,8 +49,15 @@ use crate::{
     world::{SmokeRun, WorldLayout},
 };
 use bevy::{
-    app::AppExit, ecs::system::SystemParam, picking::pointer::PointerInput, prelude::*,
-    render::view::screenshot::Screenshot, window::PrimaryWindow,
+    app::AppExit,
+    ecs::system::SystemParam,
+    picking::{
+        hover::PickingInteraction,
+        pointer::{PointerAction, PointerId, PointerInput},
+    },
+    prelude::*,
+    render::view::screenshot::Screenshot,
+    window::PrimaryWindow,
 };
 use std::time::Duration;
 
@@ -1286,6 +1293,7 @@ pub(super) struct AllocDrive<'w, 's> {
         's,
         (
             &'static AllocationControl,
+            Option<&'static PickingInteraction>,
             &'static ComputedNode,
             &'static UiGlobalTransform,
         ),
@@ -1295,6 +1303,7 @@ pub(super) struct AllocDrive<'w, 's> {
         's,
         (
             &'static OrbitNodeButton,
+            Option<&'static PickingInteraction>,
             &'static ComputedNode,
             &'static UiGlobalTransform,
         ),
@@ -1433,43 +1442,73 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
             }
         }
         AllocStep::ClickControl(control) => {
-            let phase = click.unwrap_or(ClickPhase::Move);
-            if send_ui_click(
-                drive.controls.iter(),
-                *drive.window,
-                &mut drive.pointer,
-                phase,
-                |kind| **kind == control,
-            ) {
-                *click = phase.next();
-                if click.is_none() {
-                    *index += 1;
-                }
+            let target = drive
+                .controls
+                .iter()
+                .find(|(kind, ..)| **kind == control)
+                .map(|(_, interaction, node, pose)| (interaction.copied(), *node, *pose));
+            if let Some(target) = target {
+                drive_allocation_click(drive, target, click, index);
             }
         }
         AllocStep::ClickSkill(skill) => {
-            let phase = click.unwrap_or(ClickPhase::Move);
-            if send_skill_click(drive, skill, phase) {
-                *click = phase.next();
-                if click.is_none() {
-                    *index += 1;
-                }
+            let Ok(view) = drive.draft_views.single() else {
+                return;
+            };
+            let target = drive
+                .nodes
+                .iter()
+                .find(|(button, ..)| {
+                    button.view == view && button.target == OrbitTarget::Skill(skill)
+                })
+                .map(|(_, interaction, node, pose)| (interaction.copied(), *node, *pose));
+            if let Some(target) = target {
+                drive_allocation_click(drive, target, click, index);
             }
         }
     }
 }
 
-fn send_skill_click(drive: &mut AllocDrive, skill: ContentId, phase: ClickPhase) -> bool {
-    let Ok(view) = drive.draft_views.single() else {
-        return false;
+fn drive_allocation_click(
+    drive: &mut AllocDrive,
+    (interaction, node, pose): (Option<PickingInteraction>, ComputedNode, UiGlobalTransform),
+    click: &mut Option<ClickPhase>,
+    index: &mut usize,
+) {
+    if node.size().min_element() <= 0.0 {
+        return;
+    }
+    // A resize can move the footer or rebuild Orbit between input frames.
+    // Press coordinates alone don't move the pointer. Re-aim until picking
+    // confirms the intended target, then check the press before releasing.
+    let phase = match click.unwrap_or(ClickPhase::Move) {
+        ClickPhase::Press if interaction != Some(PickingInteraction::Hovered) => ClickPhase::Move,
+        ClickPhase::Release if interaction != Some(PickingInteraction::Pressed) => {
+            // Cancel the missed press before lifting the button so a control
+            // that slid under the pointer can't receive an unintended click.
+            drive.pointer.write(PointerInput::new(
+                PointerId::Mouse,
+                ui_pointer_location(*drive.window, &node, &pose),
+                PointerAction::Cancel,
+            ));
+            send_click_at(
+                *drive.window,
+                &mut drive.pointer,
+                &node,
+                &pose,
+                ClickPhase::Release,
+            );
+            *click = None;
+            return;
+        }
+        phase => phase,
     };
-    send_ui_click(
-        drive.nodes.iter(),
-        *drive.window,
-        &mut drive.pointer,
-        phase,
-        |button| button.view == view && button.target == OrbitTarget::Skill(skill),
-    )
+    if send_click_at(*drive.window, &mut drive.pointer, &node, &pose, phase) {
+        *click = phase.next();
+        if click.is_none() {
+            *index += 1;
+        }
+    }
 }
 
 fn assert_draft(drive: &AllocDrive, expect: &ExpectDraft) {
