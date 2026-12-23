@@ -401,6 +401,8 @@ before clicking Guard to enter the game.
   death rolling that plain night back to the **Sleep and Save** checkpoint;
   and the same build confirmed with **Sleep and Save** and restored through a second death.
   Both balances are verified in the draft and after every wake, reload point, and recovery.
+  Before clicking the Charm controls, the driver uses keyboard focus to scroll the row into view.
+  On short windows, the clipped row's coordinates can overlap the Cancel button.
   With screenshots enabled, it also captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success and uses a 240-second virtual budget
   for its several nights and recoveries.
