@@ -115,6 +115,14 @@ impl SettingsMenu {
         self.open
     }
 
+    pub(crate) fn is_keybinds_open(&self) -> bool {
+        self.open && self.keybinds
+    }
+
+    pub(crate) fn rebind_capture(&self) -> Option<(Control, KeybindSlot)> {
+        self.capture
+    }
+
     pub(crate) fn open(&mut self) {
         *self = Self {
             open: true,

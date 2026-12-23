@@ -138,6 +138,91 @@ If you cannot get help from Nemi, the quest log records your current direction.
 You can ask Nemi about Nemi or Nivalis by clicking a topic,
 or moving through topics with Menu Up and Menu Down and pressing Menu Action.
 
+**Find Your Footing** is an optional watch drill Orren keeps behind the Barracks.
+Nemi's first briefing recommends speaking to Orren about it,
+by the pikes at the Barracks entrance.
+You can also walk up to Orren first,
+before or after meeting Nemi, and after relighting the beacon.
+Reading his other topics or closing the conversation starts nothing:
+only choosing his offer to take the drill begins the quest.
+You may ignore it entirely,
+and neither beacon route depends on it.
+The Quest Log carries the route in ordinary in-world directions,
+with no key names in the dialogue, the tracked titles, or the journal text.
+Bindings appear only in the brief tutorial popups described below.
+
+The exercises run in this order,
+each credited only for movement you actually perform:
+
+1. Run from the Barracks south across the courtyard to the beacon tower.
+   Toggle walk/run with Toggle Run (**Caps Lock** by default)
+   and keep running on the ground around the tower base.
+   Arriving already running counts for the running itself.
+2. Continue past the beacon to the bullseye practice dummy southeast of it
+   and sprint the way there,
+   holding Sprint (**Left Shift** by default).
+   With your weapons or fists drawn,
+   sprint engages only while moving straight forward;
+   holstered, it engages in any movement direction,
+   including strafing and backpedalling.
+   See [Controls](controls.md) for the full sprint rules.
+3. Dodge once beside the dummy,
+   with Dodge (**Left Ctrl** by default),
+   in any WASD direction,
+   or with no movement held for a backward hop.
+4. Walk back behind the Barracks to the training ground and its fissure.
+   Amber watch lamps and marked slabs line the practice banks.
+5. Jump the narrow end of the fissure, westbound.
+   Jump (**Space** by default) from the marked takeoff slab;
+   the narrow gap is forgiving,
+   and an ordinary walking jump from the lip clears it.
+6. Follow the far bank north to the wide end
+   and sprint-jump back east across it.
+   Hold Sprint on the ground to build the sprint before the lip,
+   then jump before leaving the ground.
+   A jump begun at a run falls short,
+   and pressing Sprint for the first time in the air cannot rescue it.
+7. Report back to Orren at the Barracks
+   for a one-time reward of 20 XP.
+
+Sprinting drains stamina,
+and jumps and dodges spend it too:
+the ticks on the stamina bar mark those costs
+and light up while the pool cannot afford them.
+When the pool empties while sprinting,
+sprint stays exhausted until you recover:
+release Sprint, walk or stand until the bar refills,
+then hold Sprint again.
+With tutorials on,
+a recovery tip replaces the exercise tip
+while the pool cannot fund the current exercise.
+With tutorials off,
+no tips appear,
+and the drill still credits and completes normally.
+Turning the guards hostile fails an active drill at once,
+at any step,
+even after the last jump and before you report to Orren:
+no reward is paid,
+its tips clear,
+it leaves the tracked quests,
+and Orren makes no offer and takes no report while the watch is hostile.
+A completed drill and its earned XP are unaffected.
+Misses never damage you:
+a short jump drops you onto the fissure's catch floor,
+and you walk back up the south return slope,
+or around the bypasses,
+and try again with every credited exercise intact.
+Walking around the wide end earns no jump credit.
+Leaving and returning keeps completed exercises while the drill is active.
+The drill follows the normal checkpoint rules:
+**Sleep and Save** at your tent bed preserves its credited steps
+and your tracked choices,
+defeat and **Continue** restore that checkpoint
+and roll back only what happened after it,
+and the current step's tip re-derives from the restored state.
+You may untrack the drill in the Quest Log or on the HUD at any time;
+the exercises still credit while untracked.
+
 The sealed hatch at the Old Relay northwest of the beacon can be inspected to add that quest.
 Restoring the beacon also adds it if you missed the hatch.
 Relighting the beacon starts [**Rest Before the Relay**](../images/nivalis-rest.png).

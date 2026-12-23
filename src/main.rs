@@ -32,6 +32,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.nemi = true;
         } else if arg == "--smoke-quest-tracking" {
             options.quest_tracking = true;
+        } else if arg == "--smoke-drill" {
+            options.drill = true;
         } else if arg == "--smoke-bench" {
             options.bench = true;
         } else if arg == "--no-screenshots" {
@@ -49,6 +51,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         options.world,
         options.nemi,
         options.quest_tracking,
+        options.drill,
         options.bench,
     ]
     .into_iter()
@@ -174,5 +177,13 @@ mod tests {
         let options = parse(&["--smoke-quest-tracking"]).expect("quest tracking option");
         assert!(options.quest_tracking);
         assert!(parse(&["--smoke-quest-tracking", "--smoke-world"]).is_err());
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn drill_flag_sets_option_and_rejects_second_smoke_mode() {
+        let options = parse(&["--smoke-drill"]).expect("drill option");
+        assert!(options.drill);
+        assert!(parse(&["--smoke-drill", "--smoke-test"]).is_err());
     }
 }
