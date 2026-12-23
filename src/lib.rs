@@ -42,6 +42,7 @@ mod inventory;
 mod level;
 mod level_up;
 mod loading;
+mod music;
 mod nemi;
 mod paths;
 mod player;
@@ -291,6 +292,7 @@ fn add_game_plugins(
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,
             ui::title::TitlePlugin,
+            music::MusicPlugin,
             ui::GameUiPlugin,
             ui::quest_ui::QuestUiPlugin,
             ui::menu_ui::PlayerMenuPlugin,
