@@ -20,6 +20,14 @@ The game opens in borderless fullscreen.
   Settings explains the fallback,
   turning **SSAO** off restores **MSAA 4×** unless you explicitly choose another mode,
   and explicit **Off**, **SMAA**, or **TAA** selections stay unchanged.
+  The **Screen-space ambient occlusion (SSAO)** setting under **Display** turns that shading on or off.
+  On adds contact shading and depth around objects at higher GPU cost;
+  Off saves that cost.
+  It applies immediately without restarting
+  and is remembered between sessions.
+  On hardware without the storage-texture support SSAO requires,
+  Settings shows **SSAO** as unavailable and keeps it off
+  rather than reporting it as active.
   The **Auto-track new quests** setting under **Gameplay** checks each quest as it starts when on
   and leaves new quests unchecked when off;
   it applies only to quests that start afterwards,
