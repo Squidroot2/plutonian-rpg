@@ -204,6 +204,7 @@ pub struct SpawnWorld;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         super::sky::install(app);
+        super::lighting::install(app);
         super::sole_contact::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
@@ -718,54 +719,199 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     }
 }
 
+/// Marks a fixture parent node that already has its runtime light attached so
+/// multi-primitive glTF nodes never spawn duplicate lights.
+#[derive(Component)]
+pub(crate) struct FixtureLightBound;
+
+/// Runtime light attachment derived from an imported fixture node and its mesh bounds.
+pub(crate) enum FixtureLightSpec {
+    Point(PointLight),
+    Rect {
+        light: bevy::light::RectLight,
+        local_offset: Vec3,
+        rotation: Quat,
+    },
+}
+
 /// A fixture's origin is the center of its luminous glass. Keep the spill
 /// local to each landmark so the route between them still falls into shadow.
-fn fixture_light(name: &str) -> Option<PointLight> {
+/// Broad Crossing Inn windows and ceiling strips use one-sided [`bevy::light::RectLight`]
+/// emitters sized from the imported mesh bounds so light stays on the emitting side.
+fn fixture_spec(
+    name: &str,
+    mesh_size: Vec3,
+) -> Option<(
+    FixtureLightSpec,
+    Option<super::lighting::InnFixtureProximity>,
+)> {
+    use super::lighting::InnFixtureProximity;
     // Blender numbers repeated objects with a .001 suffix.
     let base = name.split('.').next()?;
+    let half = mesh_size * 0.5;
     let cyan = Color::srgb(0.36, 0.93, 0.88);
     let amber = Color::srgb(1.0, 0.57, 0.24);
-    let (color, intensity, range) = match base {
-        "Waystone lamp" => (cyan, 85_000.0, 7.0),
-        "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
-        "Cave spar glow" => (cyan, 54_000.0, 9.0),
-        "Roost glow" => (Color::srgb(0.56, 0.74, 1.0), 65_000.0, 10.0),
-        "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
-        "Inn hall lamp" => (amber, 40_000.0, 8.0),
+    let spec = match base {
+        "Inn amber pane" => (
+            FixtureLightSpec::Rect {
+                light: bevy::light::RectLight {
+                    color: Color::srgb(1.0, 0.56, 0.20),
+                    intensity: 18_000.0,
+                    range: 14.0,
+                    width: mesh_size.x.max(0.1),
+                    height: mesh_size.y.max(0.1),
+                },
+                local_offset: Vec3::new(0.0, 0.0, -(half.z + 0.03)),
+                rotation: Quat::IDENTITY,
+            },
+            Some(InnFixtureProximity::Exterior),
+        ),
+        "Storeroom amber pane" => (
+            FixtureLightSpec::Rect {
+                light: bevy::light::RectLight {
+                    color: Color::srgb(1.0, 0.56, 0.20),
+                    intensity: 20_000.0,
+                    range: 12.0,
+                    width: mesh_size.x.max(0.1),
+                    height: mesh_size.y.max(0.1),
+                },
+                local_offset: Vec3::new(0.0, 0.0, -(half.z + 0.03)),
+                rotation: Quat::IDENTITY,
+            },
+            Some(InnFixtureProximity::Exterior),
+        ),
+        "Inn hall lamp" => {
+            // Bedroom ceiling strips are narrower (1.2 m); tighten range to keep
+            // adjacent bedrooms distinct without bleeding across thin partitions.
+            let (intensity, range) = if mesh_size.x <= 1.25 {
+                (14_000.0, 6.4)
+            } else {
+                (18_000.0, 7.6)
+            };
+            (
+                FixtureLightSpec::Rect {
+                    light: bevy::light::RectLight {
+                        color: amber,
+                        intensity,
+                        range,
+                        width: mesh_size.x.max(0.1),
+                        height: mesh_size.z.max(0.1),
+                    },
+                    local_offset: Vec3::new(0.0, -(half.y + 0.03), 0.0),
+                    rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+                },
+                Some(InnFixtureProximity::Interior),
+            )
+        }
+        "Inn door lamp" => (
+            FixtureLightSpec::Rect {
+                light: bevy::light::RectLight {
+                    color: Color::srgb(1.0, 0.56, 0.22),
+                    intensity: 42_000.0,
+                    range: 12.0,
+                    width: mesh_size.x.max(0.1),
+                    height: mesh_size.y.max(0.1),
+                },
+                local_offset: Vec3::new(0.0, -(half.y + 0.03), -(half.z + 0.04)),
+                rotation: Quat::from_rotation_x(-0.85),
+            },
+            Some(InnFixtureProximity::Exterior),
+        ),
         "Guest light strip"
         | "Survey light strip"
         | "Keeper light strip"
-        | "Storeroom light strip" => (amber, 36_000.0, 5.0),
-        "Inn door lamp" => (amber, 38_000.0, 6.0),
-        "Training trim watch lamp" => (amber, 24_000.0, 6.0),
-        hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
-            (amber, 31_000.0, 5.0)
+        | "Storeroom light strip" => (
+            FixtureLightSpec::Point(PointLight {
+                color: amber,
+                intensity: 24_000.0,
+                range: 4.5,
+                radius: 0.32,
+                shadow_maps_enabled: false,
+                ..default()
+            }),
+            Some(InnFixtureProximity::Interior),
+        ),
+        _ => {
+            let (color, intensity, range) = match base {
+                "Waystone lamp" => (cyan, 85_000.0, 7.0),
+                "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
+                "Cave spar glow" => (cyan, 54_000.0, 9.0),
+                "Roost glow" => (Color::srgb(0.56, 0.74, 1.0), 65_000.0, 10.0),
+                "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
+                "Training trim watch lamp" => (amber, 24_000.0, 6.0),
+                hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
+                    (amber, 31_000.0, 5.0)
+                }
+                _ => return None,
+            };
+            (
+                FixtureLightSpec::Point(PointLight {
+                    color,
+                    intensity,
+                    range,
+                    shadow_maps_enabled: false,
+                    ..default()
+                }),
+                None,
+            )
         }
-        _ => return None,
     };
-    Some(PointLight {
-        color,
-        intensity,
-        range,
-        shadow_maps_enabled: false,
-        ..default()
-    })
+    Some(spec)
 }
 
 /// Bind lights to the imported nodes so they follow placement edits and
 /// despawn with their area. Both Charon and the panorama bypass terrain fog.
 pub(crate) fn configure_scene_lighting(
     mut commands: Commands,
-    meshes: Query<(Entity, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
+    meshes: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
+    bound: Query<(), With<FixtureLightBound>>,
+    owners: Query<&super::AreaMember>,
     names: Query<&Name>,
+    mesh_assets: Res<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (entity, material, parent) in &meshes {
-        let Ok(name) = names.get(parent.parent()) else {
+    use bevy::camera::primitives::MeshAabb;
+
+    let mut newly_bound = bevy::ecs::entity::EntityHashSet::default();
+    for (entity, mesh, material, parent) in &meshes {
+        let parent_entity = parent.parent();
+        let Ok(name) = names.get(parent_entity) else {
             continue;
         };
-        if let Some(light) = fixture_light(name.as_str()) {
-            commands.entity(parent.parent()).insert(light);
+        let mesh_size = mesh_assets
+            .get(&mesh.0)
+            .and_then(MeshAabb::get_aabb)
+            .map_or(Vec3::ONE, |aabb| Vec3::from(aabb.half_extents) * 2.0);
+        if let Some((spec, proximity)) = fixture_spec(name.as_str(), mesh_size) {
+            if bound.contains(parent_entity) || !newly_bound.insert(parent_entity) {
+                continue;
+            }
+            let mut fixture = commands.entity(parent_entity);
+            fixture.insert(FixtureLightBound);
+            if let Some(proximity) = proximity {
+                fixture.insert(proximity);
+            }
+            match spec {
+                FixtureLightSpec::Point(light) => {
+                    fixture.insert(light);
+                }
+                FixtureLightSpec::Rect {
+                    light,
+                    local_offset,
+                    rotation,
+                } => {
+                    let owner = owners.get(parent_entity).copied().ok();
+                    let mut emitter = commands.spawn((
+                        ChildOf(parent_entity),
+                        light,
+                        Transform::from_translation(local_offset).with_rotation(rotation),
+                        Visibility::default(),
+                    ));
+                    if let Some(owner) = owner {
+                        emitter.insert(owner);
+                    }
+                }
+            }
             continue;
         }
         let unlit = match name.as_str() {
@@ -843,6 +989,181 @@ fn ground_spawned_models(
             if scope.owns(owner) {
                 transform.translation = spindle.translation() + Vec3::Y * 3.5;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{AreaMember, lighting::InnFixtureProximity};
+    use bevy::light::RectLight;
+
+    fn bind_test_fixture(
+        app: &mut App,
+        name: &str,
+        size: Vec3,
+        primitives: usize,
+        owner: Option<AreaMember>,
+    ) -> Entity {
+        let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+        let mesh = meshes.add(Cuboid::from_size(size));
+        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        let mat = materials.add(StandardMaterial::default());
+        let mut root = app.world_mut().spawn((Name::new(name.to_owned()),));
+        if let Some(owner) = owner {
+            root.insert(owner);
+        }
+        let parent = root.id();
+        for _ in 0..primitives {
+            app.world_mut().spawn((
+                ChildOf(parent),
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+            ));
+        }
+        app.update();
+        parent
+    }
+
+    #[test]
+    fn configure_scene_lighting_binds_rect_and_point_lights_without_duplicates() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_systems(Update, configure_scene_lighting);
+        let area_instance = app.world_mut().spawn_empty().id();
+        let owner = AreaMember(area_instance);
+
+        let pane = bind_test_fixture(
+            &mut app,
+            "Inn amber pane.001",
+            Vec3::new(4.0, 0.23, 0.10),
+            2,
+            Some(owner),
+        );
+        let storeroom = bind_test_fixture(
+            &mut app,
+            "Storeroom amber pane",
+            Vec3::new(3.6, 0.22, 0.08),
+            1,
+            Some(owner),
+        );
+        let hall_lamp = bind_test_fixture(
+            &mut app,
+            "Inn hall lamp",
+            Vec3::new(1.6, 0.28, 0.60),
+            2,
+            Some(owner),
+        );
+        let bed_lamp = bind_test_fixture(
+            &mut app,
+            "Inn hall lamp.002",
+            Vec3::new(1.2, 0.28, 0.60),
+            1,
+            Some(owner),
+        );
+        let door_lamp = bind_test_fixture(
+            &mut app,
+            "Inn door lamp",
+            Vec3::new(1.8, 0.22, 0.20),
+            1,
+            Some(owner),
+        );
+        let guest_strip = bind_test_fixture(
+            &mut app,
+            "Guest light strip",
+            Vec3::new(1.65, 0.09, 0.06),
+            2,
+            Some(owner),
+        );
+        let waystone = bind_test_fixture(
+            &mut app,
+            "Waystone lamp.001",
+            Vec3::new(0.3, 0.4, 0.3),
+            1,
+            Some(owner),
+        );
+        let watch_lamp = bind_test_fixture(
+            &mut app,
+            "Training trim watch lamp",
+            Vec3::new(0.2, 0.2, 0.2),
+            1,
+            Some(owner),
+        );
+        let sky = bind_test_fixture(&mut app, "Polar night", Vec3::ONE, 1, None);
+        let charon = bind_test_fixture(&mut app, "Charon", Vec3::ONE, 1, None);
+
+        let world = app.world_mut();
+        let rect_children = |parent: Entity,
+                             world: &mut World|
+         -> Vec<(RectLight, Transform, Option<AreaMember>)> {
+            world
+                .query::<(&ChildOf, &RectLight, &Transform, Option<&AreaMember>)>()
+                .iter(world)
+                .filter_map(|(c, r, t, o)| (c.parent() == parent).then_some((*r, *t, o.copied())))
+                .collect()
+        };
+
+        for (entity, expected_w, expected_h, expected_proximity) in [
+            (pane, 4.0, 0.23, InnFixtureProximity::Exterior),
+            (storeroom, 3.6, 0.22, InnFixtureProximity::Exterior),
+            (hall_lamp, 1.6, 0.60, InnFixtureProximity::Interior),
+            (bed_lamp, 1.2, 0.60, InnFixtureProximity::Interior),
+            (door_lamp, 1.8, 0.22, InnFixtureProximity::Exterior),
+        ] {
+            let rects = rect_children(entity, world);
+            assert_eq!(rects.len(), 1, "exactly one RectLight per fixture parent");
+            assert!((rects[0].0.width - expected_w).abs() < 0.01);
+            assert!((rects[0].0.height - expected_h).abs() < 0.01);
+            assert_eq!(rects[0].2, Some(owner));
+            assert_eq!(
+                world.get::<InnFixtureProximity>(entity),
+                Some(&expected_proximity)
+            );
+            assert!(world.get::<PointLight>(entity).is_none());
+            assert!(world.get::<FixtureLightBound>(entity).is_some());
+        }
+        let hall_range = rect_children(hall_lamp, world)[0].0.range;
+        let bed_range = rect_children(bed_lamp, world)[0].0.range;
+        assert!(
+            bed_range < hall_range,
+            "bedroom strip keeps a tighter range than hall strips"
+        );
+
+        // Pane emitters face outward (-Z) with an offset outside the glass surface.
+        let pane_pose = rect_children(pane, world)[0].1;
+        assert!(pane_pose.translation.z < -0.05);
+        assert!(pane_pose.forward().dot(Vec3::NEG_Z) > 0.99);
+
+        for point_fixture in [guest_strip, waystone, watch_lamp] {
+            assert!(world.get::<PointLight>(point_fixture).is_some());
+            assert!(rect_children(point_fixture, world).is_empty());
+        }
+        assert_eq!(
+            world.get::<InnFixtureProximity>(guest_strip),
+            Some(&InnFixtureProximity::Interior)
+        );
+        assert!(world.get::<InnFixtureProximity>(waystone).is_none());
+
+        for (sky_root, expect_unlit) in [(sky, true), (charon, false)] {
+            let mut children = world.query::<(
+                &ChildOf,
+                &MeshMaterial3d<StandardMaterial>,
+                Has<bevy::light::NotShadowCaster>,
+            )>();
+            let (_, mat_handle, no_shadow) = children
+                .iter(world)
+                .find(|(c, _, _)| c.parent() == sky_root)
+                .expect("sky/charon child mesh");
+            assert!(no_shadow);
+            let mat = world
+                .resource::<Assets<StandardMaterial>>()
+                .get(mat_handle)
+                .expect("sky/charon material");
+            assert!(!mat.fog_enabled);
+            assert_eq!(mat.unlit, expect_unlit);
         }
     }
 }

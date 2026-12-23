@@ -1,6 +1,6 @@
 use super::{
-    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, sleep_allocation,
-    worm_nest,
+    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, relay,
+    sleep_allocation, worm_nest,
 };
 
 use crate::{
@@ -49,12 +49,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
     --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
+    --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
@@ -89,6 +90,7 @@ enum ShotSuite {
     Crafting,
     WormNest,
     InnCellar,
+    Relay,
     PowerCavern,
     QuestHud,
     SleepAllocation,
@@ -150,6 +152,7 @@ pub(super) enum ShotStep {
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
+    Relay(relay::Step),
     PowerCavern(power_cavern::Step),
     QuestHud(quest_hud::Step),
     SleepAllocation(sleep_allocation::Step),
@@ -261,6 +264,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
                 inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
+                relay::drive.run_if(resource_equals(ShotSuite::Relay)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
                 quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
                 arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
@@ -293,6 +297,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--crafting"
             || arg == "--worm-nest"
             || arg == "--inn-cellar"
+            || arg == "--relay"
             || arg == "--power-cavern"
             || arg == "--quest-hud"
             || arg == "--sleep-allocation"
@@ -303,6 +308,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--cast") => ShotSuite::Cast,
                 Some("--worm-nest") => ShotSuite::WormNest,
                 Some("--inn-cellar") => ShotSuite::InnCellar,
+                Some("--relay") => ShotSuite::Relay,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
@@ -438,6 +444,7 @@ fn drive_title(
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
                         | ShotSuite::InnCellar
+                        | ShotSuite::Relay
                         | ShotSuite::PowerCavern
                         | ShotSuite::QuestHud
                         | ShotSuite::SleepAllocation

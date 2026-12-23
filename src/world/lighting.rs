@@ -1,0 +1,990 @@
+use super::{Area, AreaInstance, AreaTerrain, WorldLayout, sky};
+use crate::{
+    GameState,
+    camera::{FollowCamera, LocationBloomScale},
+    content::{ContentId, Locations, RegionCache},
+    player::Player,
+    world::transfer::Transfer,
+};
+use avian3d::prelude::*;
+use bevy::{
+    ecs::system::SystemParam,
+    prelude::*,
+    render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection},
+};
+
+const HUSHCAP_REGION_ID: ContentId = ContentId::new("hushcap_caverns");
+const NIVALIS_REGION_ID: ContentId = ContentId::new("nivalis");
+const INN_LOCATION_ID: ContentId = ContentId::new("inn");
+
+/// Covers the Crossing Inn east storeroom wing beyond the main `inn` discovery radius
+/// while staying hundreds of metres clear of the Bat Cave and other landmarks.
+const INN_WING_EXTENSION_M: f32 = 12.0;
+const INN_FIXTURE_RADIUS_M: f32 = 12.0;
+
+/// Exponential blend rate (1/s) when walking across lighting boundaries.
+const BLEND_SPEED_PER_S: f32 = 4.0;
+/// Jump distance (m) matching `CAMERA_CUT_DISTANCE_M` above which lighting snaps immediately.
+const LIGHTING_SNAP_DISTANCE_M: f32 = 2.5;
+const LIGHTING_EPSILON: f32 = 1e-4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LightingProfileId {
+    NivalisCourtyard,
+    NivalisShelter,
+    InnThreshold,
+    InnInterior,
+    SurfaceTrail,
+    SurfaceCavern,
+    HushcapCaverns,
+    OldRelay,
+    WormNest,
+    InnCellar,
+    SmokeArena,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LightingColorGrading {
+    pub(crate) exposure: f32,
+    pub(crate) temperature: f32,
+    pub(crate) tint: f32,
+    pub(crate) post_saturation: f32,
+}
+
+impl LightingColorGrading {
+    pub(crate) const IDENTITY: Self = Self {
+        exposure: 0.0,
+        temperature: 0.0,
+        tint: 0.0,
+        post_saturation: 1.0,
+    };
+
+    fn lerp(self, target: Self, t: f32) -> Self {
+        Self {
+            exposure: lerp_f32(self.exposure, target.exposure, t),
+            temperature: lerp_f32(self.temperature, target.temperature, t),
+            tint: lerp_f32(self.tint, target.tint, t),
+            post_saturation: lerp_f32(self.post_saturation, target.post_saturation, t),
+        }
+    }
+
+    fn approx_eq(self, other: Self, eps: f32) -> bool {
+        (self.exposure - other.exposure).abs() <= eps
+            && (self.temperature - other.temperature).abs() <= eps
+            && (self.tint - other.tint).abs() <= eps
+            && (self.post_saturation - other.post_saturation).abs() <= eps
+    }
+
+    /// Converts to Bevy's [`ColorGrading`] without sectional `contrast`,
+    /// which pivots around linear `0.5` and crushes dark cave values to black.
+    pub(crate) fn to_bevy(self) -> ColorGrading {
+        ColorGrading {
+            global: ColorGradingGlobal {
+                exposure: self.exposure,
+                temperature: self.temperature,
+                tint: self.tint,
+                post_saturation: self.post_saturation,
+                ..default()
+            },
+            shadows: ColorGradingSection::default(),
+            midtones: ColorGradingSection::default(),
+            highlights: ColorGradingSection::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LocationLighting {
+    pub(crate) ambient_color: LinearRgba,
+    pub(crate) ambient_brightness: f32,
+    pub(crate) fog_color: LinearRgba,
+    pub(crate) fog_start_m: f32,
+    pub(crate) fog_end_m: f32,
+    pub(crate) color_grading: LightingColorGrading,
+    pub(crate) bloom_scale: f32,
+}
+
+impl LocationLighting {
+    pub(crate) fn lerp(self, target: Self, t: f32) -> Self {
+        Self {
+            ambient_color: lerp_linear(self.ambient_color, target.ambient_color, t),
+            ambient_brightness: lerp_f32(self.ambient_brightness, target.ambient_brightness, t),
+            fog_color: lerp_linear(self.fog_color, target.fog_color, t),
+            fog_start_m: lerp_f32(self.fog_start_m, target.fog_start_m, t),
+            fog_end_m: lerp_f32(self.fog_end_m, target.fog_end_m, t),
+            color_grading: self.color_grading.lerp(target.color_grading, t),
+            bloom_scale: lerp_f32(self.bloom_scale, target.bloom_scale, t),
+        }
+    }
+
+    pub(crate) fn approx_eq(self, other: Self, eps: f32) -> bool {
+        linear_approx_eq(self.ambient_color, other.ambient_color, eps)
+            && (self.ambient_brightness - other.ambient_brightness).abs() <= eps
+            && linear_approx_eq(self.fog_color, other.fog_color, eps)
+            && (self.fog_start_m - other.fog_start_m).abs() <= eps
+            && (self.fog_end_m - other.fog_end_m).abs() <= eps
+            && self.color_grading.approx_eq(other.color_grading, eps)
+            && (self.bloom_scale - other.bloom_scale).abs() <= eps
+    }
+}
+
+/// Shared named lighting presets following `docs/design/art-style.md`.
+/// Ambient brightness values represent sheltered fill; when the polar sky cubemap
+/// is exposed outdoors, [`effective_ambient_brightness`] scales them by
+/// [`sky::OUTDOOR_FILL_FRACTION`].
+pub(crate) fn lighting_preset(id: LightingProfileId) -> LocationLighting {
+    match id {
+        LightingProfileId::SurfaceTrail
+        | LightingProfileId::NivalisCourtyard
+        | LightingProfileId::NivalisShelter
+        | LightingProfileId::InnThreshold
+        | LightingProfileId::InnInterior
+        | LightingProfileId::SmokeArena => surface_preset(id),
+        LightingProfileId::SurfaceCavern
+        | LightingProfileId::HushcapCaverns
+        | LightingProfileId::OldRelay
+        | LightingProfileId::WormNest
+        | LightingProfileId::InnCellar => underground_preset(id),
+    }
+}
+
+fn surface_preset(id: LightingProfileId) -> LocationLighting {
+    match id {
+        LightingProfileId::SurfaceTrail => LocationLighting {
+            ambient_color: Color::srgb(0.62, 0.72, 0.86).to_linear(),
+            ambient_brightness: 92.0,
+            fog_color: Color::srgb(0.068, 0.090, 0.135).to_linear(),
+            fog_start_m: 18.0,
+            fog_end_m: 150.0,
+            color_grading: LightingColorGrading {
+                temperature: -0.025,
+                post_saturation: 1.02,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.0,
+        },
+        LightingProfileId::NivalisCourtyard => LocationLighting {
+            ambient_color: Color::srgb(0.80, 0.71, 0.64).to_linear(),
+            ambient_brightness: 98.0,
+            fog_color: Color::srgb(0.086, 0.080, 0.112).to_linear(),
+            fog_start_m: 18.0,
+            fog_end_m: 145.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.02,
+                temperature: 0.025,
+                post_saturation: 1.02,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.0,
+        },
+        LightingProfileId::NivalisShelter => LocationLighting {
+            ambient_color: Color::srgb(0.92, 0.72, 0.54).to_linear(),
+            ambient_brightness: 112.0,
+            fog_color: Color::srgb(0.082, 0.064, 0.058).to_linear(),
+            fog_start_m: 24.0,
+            fog_end_m: 120.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.04,
+                temperature: 0.045,
+                tint: 0.005,
+                post_saturation: 1.03,
+            },
+            bloom_scale: 1.05,
+        },
+        LightingProfileId::InnThreshold => LocationLighting {
+            ambient_color: Color::srgb(0.84, 0.70, 0.58).to_linear(),
+            ambient_brightness: 98.0,
+            fog_color: Color::srgb(0.088, 0.072, 0.084).to_linear(),
+            fog_start_m: 18.0,
+            fog_end_m: 135.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.02,
+                temperature: 0.030,
+                post_saturation: 1.03,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.05,
+        },
+        LightingProfileId::InnInterior => LocationLighting {
+            ambient_color: Color::srgb(0.95, 0.72, 0.50).to_linear(),
+            ambient_brightness: 115.0,
+            fog_color: Color::srgb(0.088, 0.062, 0.048).to_linear(),
+            fog_start_m: 22.0,
+            fog_end_m: 105.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.05,
+                temperature: 0.055,
+                tint: 0.008,
+                post_saturation: 1.04,
+            },
+            bloom_scale: 1.10,
+        },
+        _ => LocationLighting {
+            ambient_color: Color::srgb(0.70, 0.68, 0.78).to_linear(),
+            ambient_brightness: 104.0,
+            fog_color: Color::srgb(0.092, 0.078, 0.126).to_linear(),
+            fog_start_m: 14.0,
+            fog_end_m: 142.0,
+            color_grading: LightingColorGrading::IDENTITY,
+            bloom_scale: 1.0,
+        },
+    }
+}
+
+fn underground_preset(id: LightingProfileId) -> LocationLighting {
+    match id {
+        LightingProfileId::SurfaceCavern => LocationLighting {
+            ambient_color: Color::srgb(0.48, 0.58, 0.74).to_linear(),
+            ambient_brightness: 80.0,
+            fog_color: Color::srgb(0.044, 0.062, 0.098).to_linear(),
+            fog_start_m: 14.0,
+            fog_end_m: 96.0,
+            color_grading: LightingColorGrading {
+                temperature: -0.035,
+                post_saturation: 1.03,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.06,
+        },
+        LightingProfileId::HushcapCaverns => LocationLighting {
+            ambient_color: Color::srgb(0.56, 0.36, 0.78).to_linear(),
+            ambient_brightness: 88.0,
+            fog_color: Color::srgb(0.098, 0.056, 0.145).to_linear(),
+            fog_start_m: 10.0,
+            fog_end_m: 72.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.02,
+                temperature: -0.020,
+                tint: 0.035,
+                post_saturation: 1.08,
+            },
+            bloom_scale: 1.18,
+        },
+        LightingProfileId::OldRelay => LocationLighting {
+            ambient_color: Color::srgb(0.46, 0.62, 0.76).to_linear(),
+            ambient_brightness: 76.0,
+            fog_color: Color::srgb(0.032, 0.068, 0.098).to_linear(),
+            fog_start_m: 14.0,
+            fog_end_m: 78.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.04,
+                temperature: -0.045,
+                tint: -0.015,
+                post_saturation: 1.06,
+            },
+            bloom_scale: 1.15,
+        },
+        LightingProfileId::WormNest => LocationLighting {
+            ambient_color: Color::srgb(0.28, 0.44, 0.72).to_linear(),
+            ambient_brightness: 66.0,
+            fog_color: Color::srgb(0.026, 0.052, 0.112).to_linear(),
+            fog_start_m: 9.0,
+            fog_end_m: 62.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.03,
+                temperature: -0.045,
+                tint: -0.008,
+                post_saturation: 1.08,
+            },
+            bloom_scale: 1.12,
+        },
+        _ => LocationLighting {
+            ambient_color: Color::srgb(0.42, 0.44, 0.54).to_linear(),
+            ambient_brightness: 64.0,
+            fog_color: Color::srgb(0.036, 0.044, 0.068).to_linear(),
+            fog_start_m: 10.0,
+            fog_end_m: 64.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.02,
+                temperature: -0.015,
+                post_saturation: 1.05,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.08,
+        },
+    }
+}
+
+/// Marks Surface Crossing Inn fixtures so lighting tracks authored fixture placement
+/// even if buildings shift in Blender.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InnFixtureProximity {
+    Exterior,
+    Interior,
+}
+
+#[derive(Resource, Debug, Clone)]
+pub(crate) struct LightingState {
+    pub(crate) current: LocationLighting,
+    pub(crate) current_sky_fraction: f32,
+    pub(crate) target_profile: LightingProfileId,
+    last_area: Option<Area>,
+    last_position: Option<Vec3>,
+    initialized: bool,
+}
+
+impl Default for LightingState {
+    fn default() -> Self {
+        Self {
+            current: lighting_preset(LightingProfileId::SmokeArena),
+            current_sky_fraction: 0.0,
+            target_profile: LightingProfileId::SmokeArena,
+            last_area: None,
+            last_position: None,
+            initialized: false,
+        }
+    }
+}
+
+pub(crate) const fn effective_ambient_brightness(base_brightness: f32, sky_fraction: f32) -> f32 {
+    base_brightness * (1.0 - (1.0 - sky::OUTDOOR_FILL_FRACTION) * sky_fraction)
+}
+
+/// Pure lighting selector using the active Area, Surface region, shelter exposure,
+/// and Crossing Inn location/fixture proximity.
+pub(crate) fn resolve_lighting_profile(
+    area: Area,
+    position: Vec3,
+    sky_exposed: bool,
+    layout: WorldLayout,
+    region_id: Option<ContentId>,
+    inn_location: Option<(Vec3, f32)>,
+    near_inn_fixture: Option<InnFixtureProximity>,
+) -> LightingProfileId {
+    if layout == WorldLayout::SmokeArena {
+        return LightingProfileId::SmokeArena;
+    }
+    match area {
+        Area::OldRelay => LightingProfileId::OldRelay,
+        Area::WormNest => LightingProfileId::WormNest,
+        Area::InnCellar => LightingProfileId::InnCellar,
+        Area::Surface => {
+            if region_id == Some(HUSHCAP_REGION_ID) {
+                return LightingProfileId::HushcapCaverns;
+            }
+            if region_id == Some(NIVALIS_REGION_ID) {
+                return if sky_exposed {
+                    LightingProfileId::NivalisCourtyard
+                } else {
+                    LightingProfileId::NivalisShelter
+                };
+            }
+            if let Some(profile) =
+                resolve_inn_profile(position, sky_exposed, inn_location, near_inn_fixture)
+            {
+                return profile;
+            }
+            if sky_exposed {
+                LightingProfileId::SurfaceTrail
+            } else {
+                LightingProfileId::SurfaceCavern
+            }
+        }
+    }
+}
+
+fn resolve_inn_profile(
+    position: Vec3,
+    sky_exposed: bool,
+    inn_location: Option<(Vec3, f32)>,
+    near_inn_fixture: Option<InnFixtureProximity>,
+) -> Option<LightingProfileId> {
+    let within_inn = |extension: f32| {
+        inn_location.is_some_and(|(center, radius)| {
+            let max_dist = radius + extension;
+            position.xz().distance_squared(center.xz()) <= max_dist * max_dist
+        })
+    };
+    if !sky_exposed
+        && (near_inn_fixture == Some(InnFixtureProximity::Interior)
+            || within_inn(INN_WING_EXTENSION_M))
+    {
+        return Some(LightingProfileId::InnInterior);
+    }
+    if sky_exposed && (near_inn_fixture == Some(InnFixtureProximity::Exterior) || within_inn(0.0)) {
+        return Some(LightingProfileId::InnThreshold);
+    }
+    None
+}
+
+pub(crate) fn should_snap(
+    initialized: bool,
+    last_area: Option<Area>,
+    area: Area,
+    last_position: Option<Vec3>,
+    position: Vec3,
+    state: GameState,
+) -> bool {
+    !initialized
+        || last_area != Some(area)
+        || state != GameState::Playing
+        || last_position.is_some_and(|previous| {
+            previous.distance_squared(position)
+                > LIGHTING_SNAP_DISTANCE_M * LIGHTING_SNAP_DISTANCE_M
+        })
+}
+
+fn lerp_f32(from: f32, to: f32, t: f32) -> f32 {
+    from + (to - from) * t
+}
+
+fn lerp_linear(from: LinearRgba, to: LinearRgba, t: f32) -> LinearRgba {
+    LinearRgba::new(
+        lerp_f32(from.red, to.red, t),
+        lerp_f32(from.green, to.green, t),
+        lerp_f32(from.blue, to.blue, t),
+        lerp_f32(from.alpha, to.alpha, t),
+    )
+}
+
+fn linear_approx_eq(left: LinearRgba, right: LinearRgba, eps: f32) -> bool {
+    (left.red - right.red).abs() <= eps
+        && (left.green - right.green).abs() <= eps
+        && (left.blue - right.blue).abs() <= eps
+        && (left.alpha - right.alpha).abs() <= eps
+}
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<LightingState>()
+        .init_resource::<LocationBloomScale>()
+        .add_systems(OnEnter(GameState::Loading), reset_lighting)
+        .add_systems(
+            PostUpdate,
+            sync_lighting
+                .after(crate::camera::follow)
+                .before(crate::camera::apply_bloom),
+        );
+}
+
+fn reset_lighting(mut lighting: ResMut<LightingState>) {
+    lighting.initialized = false;
+}
+
+#[derive(SystemParam)]
+struct LightingCamera<'w, 's> {
+    query: Single<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static EnvironmentMapLight>,
+            Option<&'static AmbientLight>,
+            Option<&'static DistanceFog>,
+            Option<&'static ColorGrading>,
+        ),
+        With<FollowCamera>,
+    >,
+}
+
+#[derive(SystemParam)]
+struct LightingWorld<'w, 's> {
+    game_state: Res<'w, State<GameState>>,
+    time: Res<'w, Time>,
+    layout: Res<'w, WorldLayout>,
+    sky: Res<'w, sky::PolarSky>,
+    global_ambient: Res<'w, GlobalAmbientLight>,
+    transfer: Option<Res<'w, Transfer>>,
+    locations: Option<Res<'w, Locations>>,
+    player: Query<'w, 's, (&'static Player, &'static Transform)>,
+    areas: Query<'w, 's, &'static AreaInstance>,
+    terrain: Query<'w, 's, (), With<AreaTerrain>>,
+    colliders: Query<'w, 's, &'static ColliderOf>,
+    inn_fixtures: Query<'w, 's, (&'static GlobalTransform, &'static InnFixtureProximity)>,
+    spatial: SpatialQuery<'w, 's>,
+}
+
+/// Unified owner for location-keyed ambient fill, distance fog, color grading,
+/// polar sky intensity, and bloom multiplier on [`FollowCamera`].
+fn sync_lighting(
+    mut commands: Commands,
+    camera: LightingCamera,
+    world: LightingWorld,
+    mut state: ResMut<LightingState>,
+    mut bloom_scale: ResMut<LocationBloomScale>,
+    mut region_cache: Local<RegionCache>,
+) {
+    // Freeze updates while an Area transfer is fading out or constructing its destination
+    // so intermediate teardowns never flash on screen. Once `revealing()` begins, we snap
+    // immediately so the destination's lighting is active before the fade opens.
+    if world
+        .transfer
+        .as_deref()
+        .is_some_and(|transfer| transfer.busy() && !transfer.revealing())
+    {
+        return;
+    }
+
+    let (view, current_sky, current_ambient, current_fog, current_grading) = *camera.query;
+    let Ok((player, pose)) = world.player.single() else {
+        if current_sky.is_some() {
+            commands.entity(view).remove::<EnvironmentMapLight>();
+        }
+        return;
+    };
+
+    let resident_ready = world
+        .areas
+        .iter()
+        .any(|area| area.area == player.area && area.ready());
+    if !resident_ready {
+        return;
+    }
+
+    let on_campaign_surface =
+        *world.layout == WorldLayout::Campaign && player.area == Area::Surface;
+    let sky_exposed = on_campaign_surface
+        && sky::is_sky_exposed(
+            true,
+            pose.translation,
+            &world.spatial,
+            &world.terrain,
+            &world.colliders,
+        );
+
+    if world
+        .locations
+        .as_ref()
+        .is_some_and(|locations| locations.is_changed())
+    {
+        region_cache.invalidate();
+    }
+    let region_id = world.locations.as_deref().and_then(|locations| {
+        region_cache
+            .region_at(locations, player.area, pose.translation)
+            .map(|region| region.id)
+    });
+    let inn_location = world.locations.as_deref().and_then(|locations| {
+        locations
+            .locations
+            .iter()
+            .find(|location| location.id == INN_LOCATION_ID)
+            .map(|location| (Vec3::from_array(location.position), location.radius_m))
+    });
+    let near_inn_fixture = on_campaign_surface
+        .then(|| nearest_inn_fixture(pose.translation, &world.inn_fixtures))
+        .flatten();
+
+    let target_profile = resolve_lighting_profile(
+        player.area,
+        pose.translation,
+        sky_exposed,
+        *world.layout,
+        region_id,
+        inn_location,
+        near_inn_fixture,
+    );
+    let target = lighting_preset(target_profile);
+    let target_sky_fraction = if sky_exposed { 1.0 } else { 0.0 };
+
+    let snap = should_snap(
+        state.initialized,
+        state.last_area,
+        player.area,
+        state.last_position,
+        pose.translation,
+        *world.game_state.get(),
+    );
+    let next_current = if snap {
+        target
+    } else {
+        let factor = 1.0 - (-BLEND_SPEED_PER_S * world.time.delta_secs().max(0.0)).exp();
+        let blended = state.current.lerp(target, factor);
+        if blended.approx_eq(target, LIGHTING_EPSILON) {
+            target
+        } else {
+            blended
+        }
+    };
+    let next_sky_fraction = if snap {
+        target_sky_fraction
+    } else {
+        let factor = 1.0 - (-BLEND_SPEED_PER_S * world.time.delta_secs().max(0.0)).exp();
+        let blended = lerp_f32(state.current_sky_fraction, target_sky_fraction, factor);
+        if (blended - target_sky_fraction).abs() <= LIGHTING_EPSILON {
+            target_sky_fraction
+        } else {
+            blended
+        }
+    };
+
+    if !state.initialized
+        || state.target_profile != target_profile
+        || !state.current.approx_eq(next_current, 0.0)
+        || state.current_sky_fraction != next_sky_fraction
+        || state.last_area != Some(player.area)
+        || state.last_position != Some(pose.translation)
+    {
+        state.current = next_current;
+        state.current_sky_fraction = next_sky_fraction;
+        state.target_profile = target_profile;
+        state.last_area = Some(player.area);
+        state.last_position = Some(pose.translation);
+        state.initialized = true;
+    }
+
+    apply_camera_lighting(
+        &mut commands,
+        view,
+        on_campaign_surface,
+        &world.sky,
+        &world.global_ambient,
+        next_current,
+        next_sky_fraction,
+        current_sky,
+        current_ambient,
+        current_fog,
+        current_grading,
+        &mut bloom_scale,
+    );
+}
+
+fn nearest_inn_fixture(
+    position: Vec3,
+    fixtures: &Query<(&GlobalTransform, &InnFixtureProximity)>,
+) -> Option<InnFixtureProximity> {
+    let max_dist_sq = INN_FIXTURE_RADIUS_M * INN_FIXTURE_RADIUS_M;
+    let mut best: Option<(f32, InnFixtureProximity)> = None;
+    for (transform, &kind) in fixtures {
+        let dist_sq = transform.translation().distance_squared(position);
+        if dist_sq <= max_dist_sq && best.is_none_or(|(best_sq, _)| dist_sq < best_sq) {
+            best = Some((dist_sq, kind));
+        }
+    }
+    best.map(|(_, kind)| kind)
+}
+
+fn apply_camera_lighting(
+    commands: &mut Commands,
+    view: Entity,
+    on_campaign_surface: bool,
+    sky: &sky::PolarSky,
+    global_ambient: &GlobalAmbientLight,
+    lighting: LocationLighting,
+    sky_fraction: f32,
+    current_sky: Option<&EnvironmentMapLight>,
+    current_ambient: Option<&AmbientLight>,
+    current_fog: Option<&DistanceFog>,
+    current_grading: Option<&ColorGrading>,
+    bloom_scale: &mut ResMut<LocationBloomScale>,
+) {
+    let mut camera = commands.entity(view);
+    if on_campaign_surface {
+        // Keep the environment map component resident across Surface doorways so Bevy never
+        // recompiles material pipelines on the first step out of a shelter (#873).
+        let intensity = sky::SKY_INTENSITY * sky_fraction;
+        if current_sky.is_none_or(|light| light.intensity != intensity) {
+            camera.insert(EnvironmentMapLight {
+                intensity,
+                ..sky.0.clone()
+            });
+        }
+    } else if current_sky.is_some() {
+        camera.remove::<EnvironmentMapLight>();
+    }
+
+    let desired_ambient_color = Color::LinearRgba(lighting.ambient_color);
+    let desired_ambient_brightness =
+        effective_ambient_brightness(lighting.ambient_brightness, sky_fraction);
+    let ambient_matches = current_ambient.is_some_and(|ambient| {
+        ambient.color == desired_ambient_color
+            && ambient.brightness == desired_ambient_brightness
+            && ambient.affects_lightmapped_meshes == global_ambient.affects_lightmapped_meshes
+    });
+    if !ambient_matches {
+        camera.insert(AmbientLight {
+            color: desired_ambient_color,
+            brightness: desired_ambient_brightness,
+            affects_lightmapped_meshes: global_ambient.affects_lightmapped_meshes,
+        });
+    }
+
+    let desired_fog = DistanceFog {
+        color: Color::LinearRgba(lighting.fog_color),
+        falloff: FogFalloff::Linear {
+            start: lighting.fog_start_m,
+            end: lighting.fog_end_m,
+        },
+        ..default()
+    };
+    let fog_matches = current_fog.is_some_and(|fog| {
+        fog.color == desired_fog.color
+            && matches!(
+                fog.falloff,
+                FogFalloff::Linear { start, end }
+                    if start == lighting.fog_start_m && end == lighting.fog_end_m
+            )
+    });
+    if !fog_matches {
+        camera.insert(desired_fog);
+    }
+
+    let desired_grading = lighting.color_grading.to_bevy();
+    if current_grading != Some(&desired_grading) {
+        camera.insert(desired_grading);
+    }
+
+    if bloom_scale.0 != lighting.bloom_scale {
+        bloom_scale.0 = lighting.bloom_scale;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_lighting_profile_covers_areas_and_regions() {
+        let inn = Some((Vec3::new(-109.0, -1.46, 501.0), 16.0));
+        let cases = [
+            (
+                "smoke arena overrides area",
+                Area::Surface,
+                Vec3::ZERO,
+                true,
+                WorldLayout::SmokeArena,
+                Some(NIVALIS_REGION_ID),
+                inn,
+                None,
+                LightingProfileId::SmokeArena,
+            ),
+            (
+                "old relay area",
+                Area::OldRelay,
+                Vec3::ZERO,
+                false,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                None,
+                LightingProfileId::OldRelay,
+            ),
+            (
+                "worm nest area",
+                Area::WormNest,
+                Vec3::ZERO,
+                false,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                None,
+                LightingProfileId::WormNest,
+            ),
+            (
+                "inn cellar area ignores surface inn proximity",
+                Area::InnCellar,
+                Vec3::new(-109.0, -10.0, 501.0),
+                false,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                Some(InnFixtureProximity::Interior),
+                LightingProfileId::InnCellar,
+            ),
+            (
+                "hushcap caverns wins even with mouth skylight",
+                Area::Surface,
+                Vec3::new(14.0, -2.0, 90.0),
+                true,
+                WorldLayout::Campaign,
+                Some(HUSHCAP_REGION_ID),
+                inn,
+                None,
+                LightingProfileId::HushcapCaverns,
+            ),
+            (
+                "nivalis outdoors",
+                Area::Surface,
+                Vec3::new(3.8, 0.0, -4.5),
+                true,
+                WorldLayout::Campaign,
+                Some(NIVALIS_REGION_ID),
+                inn,
+                None,
+                LightingProfileId::NivalisCourtyard,
+            ),
+            (
+                "nivalis shelter",
+                Area::Surface,
+                Vec3::new(9.5, 0.0, -4.0),
+                false,
+                WorldLayout::Campaign,
+                Some(NIVALIS_REGION_ID),
+                inn,
+                None,
+                LightingProfileId::NivalisShelter,
+            ),
+        ];
+
+        assert_profile_cases(&cases);
+    }
+
+    #[test]
+    fn resolve_lighting_profile_covers_inn_and_cavern_shelter() {
+        let inn = Some((Vec3::new(-109.0, -1.46, 501.0), 16.0));
+        let cases = [
+            (
+                "inn threshold via location radius",
+                Area::Surface,
+                Vec3::new(-109.0, -1.46, 492.5),
+                true,
+                WorldLayout::Campaign,
+                Some(ContentId::new("listening_flats")),
+                inn,
+                None,
+                LightingProfileId::InnThreshold,
+            ),
+            (
+                "inn threshold via exterior fixture",
+                Area::Surface,
+                Vec3::new(-109.0, -1.46, 480.0),
+                true,
+                WorldLayout::Campaign,
+                Some(ContentId::new("listening_flats")),
+                inn,
+                Some(InnFixtureProximity::Exterior),
+                LightingProfileId::InnThreshold,
+            ),
+            (
+                "inn storeroom covered by wing extension",
+                Area::Surface,
+                Vec3::new(-92.5, -1.46, 512.0),
+                false,
+                WorldLayout::Campaign,
+                Some(ContentId::new("listening_flats")),
+                inn,
+                None,
+                LightingProfileId::InnInterior,
+            ),
+            (
+                "inn interior via fixture anchor",
+                Area::Surface,
+                Vec3::new(-116.0, -1.46, 512.0),
+                false,
+                WorldLayout::Campaign,
+                None,
+                None,
+                Some(InnFixtureProximity::Interior),
+                LightingProfileId::InnInterior,
+            ),
+            (
+                "open trail default",
+                Area::Surface,
+                Vec3::new(0.0, 0.0, -50.0),
+                true,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                None,
+                LightingProfileId::SurfaceTrail,
+            ),
+            (
+                "surface cavern such as bat cave",
+                Area::Surface,
+                Vec3::new(-18.0, -1.46, 200.0),
+                false,
+                WorldLayout::Campaign,
+                Some(ContentId::new("listening_flats")),
+                inn,
+                None,
+                LightingProfileId::SurfaceCavern,
+            ),
+        ];
+
+        assert_profile_cases(&cases);
+    }
+
+    type ProfileCase = (
+        &'static str,
+        Area,
+        Vec3,
+        bool,
+        WorldLayout,
+        Option<ContentId>,
+        Option<(Vec3, f32)>,
+        Option<InnFixtureProximity>,
+        LightingProfileId,
+    );
+
+    fn assert_profile_cases(cases: &[ProfileCase]) {
+        for &(name, area, pos, sky_exposed, layout, region, inn_loc, fixture, expected) in cases {
+            assert_eq!(
+                resolve_lighting_profile(area, pos, sky_exposed, layout, region, inn_loc, fixture),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn blending_converges_symmetrically_and_snap_rules_trigger_on_cuts() {
+        let a = lighting_preset(LightingProfileId::NivalisCourtyard);
+        let b = lighting_preset(LightingProfileId::SurfaceTrail);
+        let dt = 0.02;
+        let factor = 1.0 - (-BLEND_SPEED_PER_S * dt).exp();
+
+        let step_ab = a.lerp(b, factor);
+        let step_ba = b.lerp(a, factor);
+        assert!(
+            step_ab.ambient_brightness < a.ambient_brightness
+                && step_ab.ambient_brightness > b.ambient_brightness
+        );
+        assert!(
+            ((step_ab.ambient_brightness - a.ambient_brightness).abs()
+                - (step_ba.ambient_brightness - b.ambient_brightness).abs())
+            .abs()
+                <= 1e-5,
+            "blending must be symmetric in both directions"
+        );
+
+        let mut forward = a;
+        let mut backward = b;
+        for _ in 0..200 {
+            forward = forward.lerp(b, factor);
+            backward = backward.lerp(a, factor);
+        }
+        assert!(forward.approx_eq(b, 1e-3));
+        assert!(backward.approx_eq(a, 1e-3));
+
+        // Snap rules cover initialization, area transitions, teleports, and non-Playing states.
+        assert!(should_snap(
+            false,
+            Some(Area::Surface),
+            Area::Surface,
+            Some(Vec3::ZERO),
+            Vec3::ZERO,
+            GameState::Playing
+        ));
+        assert!(should_snap(
+            true,
+            Some(Area::Surface),
+            Area::WormNest,
+            Some(Vec3::ZERO),
+            Vec3::ZERO,
+            GameState::Playing
+        ));
+        assert!(should_snap(
+            true,
+            Some(Area::Surface),
+            Area::Surface,
+            Some(Vec3::ZERO),
+            Vec3::new(LIGHTING_SNAP_DISTANCE_M + 0.1, 0.0, 0.0),
+            GameState::Playing
+        ));
+        assert!(should_snap(
+            true,
+            Some(Area::Surface),
+            Area::Surface,
+            Some(Vec3::ZERO),
+            Vec3::ZERO,
+            GameState::Transferring
+        ));
+        assert!(!should_snap(
+            true,
+            Some(Area::Surface),
+            Area::Surface,
+            Some(Vec3::ZERO),
+            Vec3::new(0.2, 0.0, 0.0),
+            GameState::Playing
+        ));
+    }
+}

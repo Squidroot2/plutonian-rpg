@@ -233,25 +233,25 @@ fn spawn_interior(
 }
 
 fn spawn_interior_lights(commands: &mut Commands) {
-    let shaft = Color::srgb(0.36, 0.64, 0.94);
-    let cold_ice = Color::srgb(0.30, 0.54, 0.84);
-    let deep_blue = Color::srgb(0.26, 0.48, 0.78);
-    let brood_amber = Color::srgb(1.0, 0.50, 0.18);
+    let shaft = Color::srgb(0.24, 0.56, 0.92);
+    let cold_ice = Color::srgb(0.20, 0.44, 0.78);
+    let deep_blue = Color::srgb(0.16, 0.36, 0.68);
+    let brood_amber = Color::srgb(1.0, 0.46, 0.14);
     for (offset, color, intensity, range) in [
         // Entry vestibule return shaft spill and landing fill.
-        (Vec3::new(0.0, 3.8, 1.0), shaft, 65_000.0, 12.0),
-        (Vec3::new(0.0, 3.6, -6.5), cold_ice, 52_000.0, 12.0),
+        (Vec3::new(0.0, 3.8, 1.0), shaft, 62_000.0, 12.0),
+        (Vec3::new(0.0, 3.6, -6.5), cold_ice, 48_000.0, 11.5),
         // Burrow gallery and east side pocket (west alcove stays dimmer for ambush).
-        (Vec3::new(0.0, 3.4, -18.0), deep_blue, 48_000.0, 13.0),
-        (Vec3::new(6.0, 3.2, -20.0), cold_ice, 40_000.0, 11.0),
+        (Vec3::new(0.0, 3.4, -18.0), deep_blue, 42_000.0, 12.0),
+        (Vec3::new(6.0, 3.2, -20.0), cold_ice, 38_000.0, 11.0),
         // Vaulted Gullet Moth cavern and west portal cue.
-        (Vec3::new(0.0, 6.2, -34.0), cold_ice, 120_000.0, 22.0),
-        (Vec3::new(-5.5, 4.2, -34.0), deep_blue, 60_000.0, 14.0),
+        (Vec3::new(0.0, 6.2, -34.0), cold_ice, 100_000.0, 21.0),
+        (Vec3::new(-5.5, 4.2, -34.0), deep_blue, 52_000.0, 13.0),
         // Approach corner turn cue and reveal throat.
-        (Vec3::new(-16.0, 3.8, -35.5), cold_ice, 56_000.0, 13.0),
+        (Vec3::new(-16.0, 3.8, -35.5), cold_ice, 50_000.0, 12.5),
         // Broodmother chamber cool fill + concentrated warm rear focal light.
-        (Vec3::new(-16.0, 6.5, -51.5), cold_ice, 140_000.0, 24.0),
-        (Vec3::new(-16.0, 3.2, -60.5), brood_amber, 95_000.0, 18.0),
+        (Vec3::new(-16.0, 6.5, -51.5), cold_ice, 95_000.0, 22.0),
+        (Vec3::new(-16.0, 3.2, -60.5), brood_amber, 115_000.0, 17.0),
     ] {
         commands.spawn((
             SessionEntity,

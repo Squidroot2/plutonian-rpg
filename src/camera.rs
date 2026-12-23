@@ -20,6 +20,7 @@ use bevy::{
         RenderApp,
         camera::{MipBias, TemporalJitter},
         renderer::RenderDevice,
+        view::ColorGrading,
     },
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -61,16 +62,30 @@ pub(crate) const fn bloom_suppressed(state: GameState) -> bool {
     )
 }
 
+/// Location-driven multiplier applied to [`GAMEPLAY_BLOOM`]'s intensity.
+/// Updated by `world::lighting` before [`apply_bloom`] runs.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LocationBloomScale(pub(crate) f32);
+
+impl Default for LocationBloomScale {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// Resolve the effective bloom for [`FollowCamera`] in one place.
 /// Suppressed states get no bloom component (the pass is skipped);
 /// every other state, including `Paused` and `Transferring`, gets the
-/// selected gameplay quality. Until #521 supplies a saved choice that
-/// is always the current world default.
-pub(crate) const fn resolve_bloom(state: GameState) -> Option<Bloom> {
+/// selected gameplay quality scaled by `location_scale`. Until #521
+/// supplies a saved choice that base quality is always [`GAMEPLAY_BLOOM`].
+pub(crate) fn resolve_bloom(state: GameState, location_scale: f32) -> Option<Bloom> {
     if bloom_suppressed(state) {
         None
     } else {
-        Some(GAMEPLAY_BLOOM)
+        Some(Bloom {
+            intensity: (GAMEPLAY_BLOOM.intensity * location_scale).max(0.0),
+            ..GAMEPLAY_BLOOM
+        })
     }
 }
 
@@ -263,6 +278,7 @@ fn setup(mut commands: Commands) {
         FollowCamera,
         bevy::audio::SpatialListener::default(),
         world_camera(),
+        ColorGrading::default(),
         Transform::from_xyz(0.0, 2.5, 10.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }
@@ -489,9 +505,11 @@ pub(crate) fn apply_anti_aliasing(
 pub(crate) fn apply_bloom(
     mut commands: Commands,
     state: Res<State<GameState>>,
+    bloom_scale: Option<Res<LocationBloomScale>>,
     cameras: Query<(Entity, Option<&Bloom>), With<FollowCamera>>,
 ) {
-    let desired = resolve_bloom(*state.get());
+    let scale = bloom_scale.map_or(1.0, |scale| scale.0);
+    let desired = resolve_bloom(*state.get(), scale);
     for (entity, current) in &cameras {
         let mut camera = commands.entity(entity);
         match &desired {
@@ -1071,5 +1089,33 @@ mod tests {
             app.update();
             assert_effective_bloom(&app, follow, preview, present);
         }
+
+        // Location bloom scaling adjusts gameplay bloom intensity while leaving
+        // suppressed states bloom-free and preview cameras unchanged.
+        app.world_mut().insert_resource(LocationBloomScale(1.18));
+        app.update();
+        let scaled = Bloom {
+            intensity: GAMEPLAY_BLOOM.intensity * 1.18,
+            ..GAMEPLAY_BLOOM
+        };
+        assert!(
+            app.world()
+                .get::<Bloom>(follow)
+                .is_some_and(|bloom| bloom_eq(bloom, &scaled)),
+            "gameplay states apply the active LocationBloomScale"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Title);
+        app.update();
+        assert!(
+            app.world().get::<Bloom>(follow).is_none(),
+            "suppressed states skip bloom regardless of LocationBloomScale"
+        );
+        assert!(
+            app.world()
+                .get::<Bloom>(preview)
+                .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM))
+        );
     }
 }
