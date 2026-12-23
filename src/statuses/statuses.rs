@@ -221,6 +221,25 @@ impl ActorStatuses {
         self.cooldowns.clear();
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.instances.is_empty() && self.cooldowns.is_empty()
+    }
+
+    /// Remap every [`StatusSourceKey::source_actor`] through `remap` when
+    /// reconstructing an Area's actors during transfer rollback.
+    pub(crate) fn remap_source_actors(&mut self, mut remap: impl FnMut(Entity) -> Entity) {
+        for instance in &mut self.instances {
+            instance.key.source_actor = remap(instance.key.source_actor);
+        }
+        self.cooldowns = std::mem::take(&mut self.cooldowns)
+            .into_iter()
+            .map(|(mut key, remaining)| {
+                key.source_actor = remap(key.source_actor);
+                (key, remaining)
+            })
+            .collect();
+    }
+
     pub(crate) fn instances(&self) -> &[StatusInstance] {
         &self.instances
     }
