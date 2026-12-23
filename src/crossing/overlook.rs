@@ -158,6 +158,13 @@ fn approach_start(
     None
 }
 
+/// Send the auditor offstage and hide him, as after a failed approach.
+fn dismiss_auditor(traveler: &mut Transform, visible: &mut Visibility, walk: &mut GroundMovement) {
+    walk.destination = None;
+    *visible = Visibility::Hidden;
+    traveler.translation = super::caravan::OFFSTAGE;
+}
+
 fn encounter(
     mut commands: Commands,
     time: Res<Time>,
@@ -209,8 +216,19 @@ fn encounter(
         }
         return;
     }
-    if !nearby && matches!(*scene, Encounter::Waiting | Encounter::Talking) {
+    if !nearby {
         visibility.set_if_neq(Visibility::Hidden);
+        if matches!(*scene, Encounter::Talking) {
+            return;
+        }
+        // Leaving the overlook cancels the lesson and any approach, so the
+        // meeting can only happen here and in the valley below it.
+        if matches!(*scene, Encounter::Approach { .. })
+            && let Ok((_, mut traveler, mut visible, mut walk, _, _)) = auditors.single_mut()
+        {
+            dismiss_auditor(&mut traveler, &mut visible, &mut walk);
+        }
+        *scene = Encounter::Waiting;
         return;
     }
     visibility.set_if_neq(Visibility::Inherited);
@@ -288,9 +306,7 @@ fn encounter(
         *scene = Encounter::Talking;
     } else if *elapsed >= RETRY_AFTER_S {
         // A player can jump into the valley during the walk-in.
-        walk.destination = None;
-        *visible = Visibility::Hidden;
-        traveler.translation = super::caravan::OFFSTAGE;
+        dismiss_auditor(&mut traveler, &mut visible, &mut walk);
         *scene = Encounter::Ready;
     } else {
         walk.destination = Some(position);

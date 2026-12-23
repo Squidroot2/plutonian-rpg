@@ -278,7 +278,7 @@ Follow the road west of the gate past the cairn of wagon bells and climb the tra
 Look out between the two markers for a light across the valley.
 Try walking back and forth along the ridge while you watch it.
 A traveler will approach and speak to you.
-Ask who they are to complete **The Traveler on the Overlook**,
+Ask who he is to complete **The Traveler on the Overlook**,
 whether or not Isera sent you.
 If you jump down first,
 you can still spot the light from the valley floor.

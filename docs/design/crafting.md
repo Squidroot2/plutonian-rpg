@@ -151,7 +151,7 @@ and the station turns them into the remedy
 every build can carry into the next fight.
 
 After the potion lesson, Tovan refers the player to Orla.
-He teaches braised worm,
+Orla teaches braised worm,
 which uses worm meat and leaves Mycelium available for other recipes.
 The player makes the dish at a cooking pot,
 eats it as their daily meal,

@@ -59,7 +59,7 @@ Tovan opens his workshop to trade after buying the Mycelium
 and teaches the player to make healing potions.
 Once the player makes the potions and reports back,
 Tovan sends the player to Orla.
-He teaches the player to braise worm meat at a cooking pot
+Orla teaches the player to braise worm meat at a cooking pot
 and asks the player to eat the dish before returning to Orla.
 After the meal, Orla explains how a cooked dish can nourish several pools
 and mentions how different the ice sounds now that the wagons have stopped.

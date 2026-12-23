@@ -3259,6 +3259,23 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() 
         app.world().get::<Visibility>(auditor),
         Some(&Visibility::Hidden)
     );
+    // Leaving the overlook mid-lesson cancels it rather than summoning
+    // the auditor wherever the player went.
+    let (inn, _) = catalog_location(&app, "inn");
+    place_player(
+        &mut app,
+        inn + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(second_light(app.world_mut()).1, Visibility::Hidden);
+    place_player(
+        &mut app,
+        overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    xp = *app.world().actor_data::<Experience>();
+    progress = *app.world().actor_data::<CharacterProgress>();
+    step_until(&mut app, 350, |world| {
+        (second_light(world).0.x - source.x).abs() > 0.1
+    });
     step_until(&mut app, 150, |world| {
         world.get::<Visibility>(auditor) != Some(&Visibility::Hidden)
     });
