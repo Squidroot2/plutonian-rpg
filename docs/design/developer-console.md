@@ -20,6 +20,11 @@ The current area and player transform use catalog X, Y, Z order.
 The height is the player's origin,
 which can differ from a pickup's final height after grounding.
 
+The `ssao` command toggles gameplay screen-space ambient occlusion on `FollowCamera` at runtime
+so testers can compare visuals and GPU pass timings before Settings exposes the preference (#881).
+When the GPU lacks the required storage textures,
+the command reports that SSAO is unavailable and leaves the normal rendering path unchanged.
+
 ## Editing a character
 
 God mode lets testers observe damage and recovery
