@@ -302,6 +302,23 @@ impl Default for MovementTuning {
 
 impl MovementTuning {
     pub(crate) fn from_candidate(candidate: TravelCandidate) -> Self {
+        let mut candidate = candidate;
+        // Shipped gait speeds originate as f32 constants widened to f64,
+        // while console edits parse displayed decimal text as f64
+        // (5.2 parses to a different f64 than 5.2f32 widened). Gameplay
+        // consumes speeds as f32, so canonicalise through f32: typed
+        // values that play identically to a preset recognise as it.
+        for speed in [
+            &mut candidate.walk_speed_mps,
+            &mut candidate.run_speed_mps,
+            &mut candidate.sprint_speed_mps,
+        ] {
+            *speed = f64::from(
+                (*speed)
+                    .checked_as::<f32>()
+                    .expect("validated tuning speeds fit in f32"),
+            );
+        }
         Self {
             trial: TuningTrial::recognised(&candidate),
             candidate,
@@ -1334,6 +1351,29 @@ mod tests {
         use crate::travel::TravelCandidate;
 
         let mut tuning = MovementTuning::default();
+        // Regression for the f64/f32 widening mismatch: shipped speeds are
+        // f32 gait constants widened to f64, while console edits parse the
+        // displayed decimal text as f64. Typing the displayed shipped
+        // speeds must recognise the shipped trial again, not Custom.
+        let shipped = TravelCandidate::shipped();
+        for (field, displayed) in [
+            (TuningField::WalkSpeed, shipped.walk_speed_mps),
+            (TuningField::RunSpeed, shipped.run_speed_mps),
+            (TuningField::SprintSpeed, shipped.sprint_speed_mps),
+        ] {
+            let typed: f64 = format!("{displayed:.2}")
+                .parse()
+                .expect("displayed shipped speed parses as typed");
+            tuning
+                .edit(field, TuningEdit::Set(typed))
+                .expect("displayed shipped speed is in range");
+            assert_eq!(
+                tuning.trial(),
+                super::TuningTrial::Shipped,
+                "typing the displayed shipped {field:?} speed restores shipped"
+            );
+            assert!(!tuning.is_active());
+        }
         assert!(
             tuning
                 .edit(TuningField::SprintDrain, TuningEdit::Decrease)

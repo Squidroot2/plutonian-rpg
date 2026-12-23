@@ -37,17 +37,26 @@ pub(super) fn spawn(mut commands: Commands, watches: Res<Watches>) {
     ));
 }
 
-pub(super) fn position(player: &Player, pose: &Transform) -> String {
+fn write_position(body: &mut String, player: &Player, pose: &Transform) {
     let p = pose.translation;
-    format!(
+    write!(
+        body,
         "{:?}   X {:.3}   Y {:.3}   Z {:.3}",
         player.area, p.x, p.y, p.z
     )
+    .expect("writing to a String");
 }
 
-pub(super) fn settings(tuning: &MovementTuning, player: &Player) -> String {
+pub(super) fn position(player: &Player, pose: &Transform) -> String {
+    let mut body = String::new();
+    write_position(&mut body, player, pose);
+    body
+}
+
+fn write_settings(body: &mut String, tuning: &MovementTuning, player: &Player) {
     let c = tuning.candidate();
-    format!(
+    write!(
+        body,
         "{} | Start {}\nWalk {:.2} / Run {:.2} / Sprint {:.2} m/s\nBase drain {:.2} stamina/s\nRefill walk {:.1}s / stand {:.1}s",
         tuning.label(),
         if player.run_enabled { "Run" } else { "Walk" },
@@ -58,22 +67,30 @@ pub(super) fn settings(tuning: &MovementTuning, player: &Player) -> String {
         c.walk_refill_seconds,
         c.standing_refill_seconds
     )
+    .expect("writing to a String");
+}
+
+pub(super) fn settings(tuning: &MovementTuning, player: &Player) -> String {
+    let mut body = String::new();
+    write_settings(&mut body, tuning, player);
+    body
 }
 
 pub(super) fn display(
+    mut scratch: Local<String>,
     mut text: Single<&mut Text, With<Readout>>,
     watches: Res<Watches>,
     players: Single<(&Player, &Transform, &AttributeRanks, &Stamina)>,
     tuning: Res<MovementTuning>,
 ) {
     let (player, pose, ranks, stamina) = *players;
-    let mut body = String::new();
+    scratch.clear();
     if watches.position {
-        body.push_str(&position(player, pose));
+        write_position(&mut scratch, player, pose);
     }
     if watches.movement {
-        if !body.is_empty() {
-            body.push('\n');
+        if !scratch.is_empty() {
+            scratch.push('\n');
         }
         let speed = player.velocity.xz().length();
         let air = if player.grounded { "" } else { " (air)" };
@@ -85,12 +102,13 @@ pub(super) fn display(
         } else {
             "ready"
         };
-        write!(body, "{}\nSpeed {speed:.2} m/s  Gait {:?}{air}\nStamina {:.2}/{:.2}  Sprint {sprint}\nDrain {drain:.2} stamina/s\nRecovery walk {:.2} / stand {:.2} stamina/s",
-            settings(&tuning, player),player.pace,stamina.current(),stamina.maximum(),
+        write_settings(&mut scratch, &tuning, player);
+        write!(scratch, "\nSpeed {speed:.2} m/s  Gait {:?}{air}\nStamina {:.2}/{:.2}  Sprint {sprint}\nDrain {drain:.2} stamina/s\nRecovery walk {:.2} / stand {:.2} stamina/s",
+            player.pace,stamina.current(),stamina.maximum(),
             stamina.walking_recovery_per_second(),stamina.standing_recovery_per_second()
         ).expect("writing to a String");
     }
-    if text.0 != body {
-        text.0 = body;
+    if text.0 != *scratch {
+        std::mem::swap(&mut text.0, &mut *scratch);
     }
 }
