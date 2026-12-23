@@ -28,6 +28,15 @@ pwsh scripts/smoke.ps1 quest-tracking
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
+To verify the [developer console](../guide/controls.md#developer-console),
+run `cargo run --locked -- --windowed`.
+During play, press **backtick** to pause and open the console.
+Type `give scr`, press **Tab** to highlight a suggestion,
+then **Enter** to accept it and **Enter** again to grant one item.
+Use **Up** to recall a command.
+Press **Escape** or **backtick** to resume and check the inventory.
+Item grants follow the normal save rules.
+
 For changes beyond Markdown, CI builds and tests the workspace in parallel
 on Ubuntu and Windows with MSVC.
 Ubuntu also runs formatting, Clippy, asset validation, and Python checks.

@@ -260,7 +260,7 @@ pub(crate) struct LoadedCatalogs {
     pub(crate) quests: Option<crate::quest::QuestCatalog>,
 }
 
-pub(super) fn catalog_relative_path<T: Catalog>() -> &'static str {
+pub(crate) fn catalog_relative_path<T: Catalog>() -> &'static str {
     T::PATH
         .strip_prefix("data://")
         .expect("catalog uses the data asset source")

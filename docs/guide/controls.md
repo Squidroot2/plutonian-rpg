@@ -128,34 +128,52 @@ Ranks confirmed on a previous night are permanent and cannot be undone here.
 Only **Sleep and Save** preserves confirmed allocations across **Load Game** and **Continue** after defeat;
 ordinary **Sleep** changes the live run only and rolls back on reload or death.
 
-## Developer menu
+## Developer console
 
-Press **backtick** (`` ` ``) during play to open or close the developer menu.
-The game keeps running while you check your Area and live X, Y, Z coordinates.
+Press **backtick** (`` ` ``) during play to pause and open the console.
+Close any player menu or dialogue first.
+Press **Escape** or **backtick** to resume.
 
-Backtick, the arrow keys and Enter are fixed for this menu.
-Changing your menu bindings leaves these shortcuts unchanged.
-If you bind a gameplay action to the same key,
-one press can trigger both actions.
+Type `help` to see the commands or `help movement.set` for one command.
+**Tab** cycles suggestions.
+**Enter** accepts a highlighted suggestion or executes a completed command.
+**Up/Down** recall commands from this session.
 
-Use **Up/Down** to select a row.
+For example, type `give scr`, press **Tab**, then **Enter** to complete `give scrap`.
+Press **Enter** again to add one scrap.
 
-- **God mode** — Press **Enter** to toggle protection.
-  You still take damage and can fight at zero health.
-  Turning protection off at zero kills your character.
-- **Base attributes** — Press **Left/Right** to subtract or add a rank
-  without spending or refunding points.
-- **Item** — Browse the catalog with **Left/Right**.
-  Press **Enter** to add one copy to your inventory.
-- **Movement tuning** — The Trial row cycles with **Left/Right** through the shipped settings and the simulator's trial settings.
-  Select a speed, sprint drain, or recovery row and press **Left/Right** to adjust it during play.
-  Speeds change by 0.5 m/s, sprint drain by 1 stamina/s, and recovery by half a second of refill time.
-  The **Start gait** row sets whether you begin moving at a walk or a run: press **Enter** to toggle it, or **Left/Right** to choose Walk or Run.
-  **Reset tuning** restores the shipped speeds, drain, recovery, and start gait.
-  The panel also shows your actual horizontal speed, current gait, stamina, effective sprint drain, and recovery rates.
-  **FREE** means sprinting costs no stamina at your current Endurance; **EXHAUSTED** means sprinting is spent until you release and press sprint again.
-  Tuning stays on after you close the panel, so you can keep moving and test it unobstructed.
+| Command | Effect |
+| --- | --- |
+| `god` | Toggle protection from defeat. You still take damage. Turning it off at zero health allows normal defeat when you resume. |
+| `attribute` | List all base ranks. Use `attribute strength` to check one or `attribute strength 20` to set it without changing your points. |
+| `items` | Browse item IDs and names. Try `items armor` to filter the list. |
+| `give <item_id>` | Add one item. Unique items still have a limit of one. |
+| `position` | Print your area and X, Y, Z coordinates. |
+| `hud.position` | Toggle live coordinates during play. |
+| `hud.movement` | Toggle live speed, gait, stamina, drain, recovery and trial settings during play. |
+| `movement` | Show current movement settings. |
+| `movement.preset <name>` | Select `shipped`, `speeds`, `flat` or `efficiency`. |
+| `movement.set <field> <value>` | Set a value directly or use `+` or `-` to adjust by one step. |
+| `movement.gait <gait>` | Start moving at a `walk` or `run`. |
+| `movement.reset` | Restore shipped settings and start at a walk. |
 
-Your next save includes item and attribute changes, but never movement tuning.
-Movement tuning clears when you start a fresh run, load a checkpoint, or return to the title screen.
+Append `on` or `off` to `god`, `hud.position` or `hud.movement` to set an explicit state.
+
+### Movement fields
+
+- `walk`, `run` and `sprint` set speed in m/s.
+  Each step changes speed by 0.5 m/s.
+- `drain` sets base sprint cost in stamina per second.
+  Each step changes the cost by one.
+- `walk_refill` and `stand_refill` set seconds to refill the stamina bar.
+  A `+` step raises recovery by shortening refill time by half a second.
+  A `-` step lengthens it by half a second.
+
+Try `movement.preset efficiency`, `movement.set run 5.5` and `hud.movement on`,
+then resume and sprint.
+**FREE** means sprinting costs no stamina at your current Endurance.
+**EXHAUSTED** means you must recover and press sprint again.
+
+Item and attribute changes follow normal save rules.
+Movement trials and live readouts clear when starting a run, loading or returning to the title.
 God mode switches off when you load a character.
