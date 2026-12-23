@@ -93,6 +93,7 @@ pub(crate) enum GameState {
     Transferring,
     GameOver,
     Paused,
+    Console,
     Looting,
     Storage,
     Trading,
@@ -178,6 +179,7 @@ pub fn run(options: Options) {
     );
     #[cfg(feature = "diagnostics")]
     app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+    app.add_plugins(ui::console::DeveloperConsole);
     app.insert_state(GameState::Boot);
     add_game_plugins(
         &mut app,

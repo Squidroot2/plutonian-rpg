@@ -1,32 +1,24 @@
-# Developer menu
+# Developer console
 
-The developer menu lets someone walk to a proposed placement
-and compare the live player position with the world catalog.
-It is available in every build so a tester can reproduce a problem in the build where it occurred.
-The overlay keeps movement and camera control active.
-Enemies can still attack while it is open.
-It closes when another menu or dialogue takes over
-or when the game leaves play.
+The [console](../../src/ui/console/plugin.rs) is available in every desktop build
+so testers can reproduce problems on the same build that exhibited them.
+Opening it pauses gameplay and animations in a dedicated state.
+This lets the player type commands without triggering attacks, movement or menu shortcuts.
+The console takes precedence over gameplay bindings while open.
+Backtick opens it from unobstructed play.
+Escape or backtick returns to play.
 
-The readout pairs the current Area with the player's transform in catalog X, Y, Z order.
+Commands use the console's history and completion interface.
+The [command definitions](../../src/ui/console/commands.rs) supply usage and argument suggestions.
+The console indexes suggestions at startup before asynchronous catalog validation finishes.
+Item suggestions therefore use a snapshot from the same data root.
+The command observer resolves grants against the validated live catalog.
+
+Separate [HUD readouts](../../src/ui/console/hud.rs) let testers monitor movement and placement
+without leaving the console open.
+The current area and player transform use catalog X, Y, Z order.
 The height is the player's origin,
 which can differ from a pickup's final height after grounding.
-
-## Fixed keys are a developer exception
-
-The overlay deliberately reads backtick, the arrow keys and Enter directly.
-Ordinary menu navigation defaults to WASD and activation defaults to E.
-Those keys still move the character and interact with the world here.
-Using them for the overlay could change an attribute while walking
-or toggle god mode while talking to someone.
-
-The fixed shortcuts stay available across different tester configurations.
-They do not reserve keys or consume gameplay input.
-A custom binding can therefore trigger both actions on one press.
-Keep this shortcut handling local to the developer overlay.
-For player menus, use `Keybinds` with the appropriate `Control`
-and render prompts with `menu_ui::binding_label`
-so rebinding changes both the action and its label.
 
 ## Editing a character
 
@@ -39,18 +31,18 @@ The flag belongs to the live player and is absent from checkpoints.
 Rank edits change base attributes within the same bounds accepted by saves.
 They bypass point spending so testers can compare builds at the same level.
 The normal attribute systems recalculate derived capabilities.
-The item picker follows catalog order and shows the ID alongside the name
+The item listing follows catalog order and shows the ID alongside the name
 so newly authored items are available without a UI change.
 Grants use the normal inventory rules for stacks and unique items.
 Both ranks and items persist through normal saves.
 
 ## Movement tuning trials
 
-The movement section lets a tester compare the shipped gait speeds,
+The console lets a tester compare the shipped gait speeds,
 stamina pool, sprint drain and recovery values
 with the candidate settings measured by the balance simulator,
 without rebuilding the game.
-The trial selector cycles through the shipped settings
+The preset command selects among the shipped settings
 and the three simulator reference trials:
 speeds only,
 a raised flat sprint drain,
@@ -64,13 +56,14 @@ until the values match a named preset again.
 Speeds step by 0.5 m/s,
 sprint drain by 1 stamina/s,
 and recovery by half a second of refill time.
-Pressing Right always raises recovery,
+A positive step always raises recovery,
 so it shortens the walking or standing refill time.
-Every edit is clamped to ranges the travel validation accepts
-and applied by the same observer pattern as rank edits;
-a step past a limit leaves the candidate unchanged.
-The start-gait row sets whether matching movement begins at walk or run,
-and the reset row returns every value,
+Direct edits reject values outside the supported ranges,
+while steps clamp to those limits.
+An observer applies validated edits to the living player,
+and a step past a limit leaves the candidate unchanged.
+The gait command sets whether matching movement begins at walk or run,
+and the reset command returns every value,
 including the start gait, to shipped tuning.
 
 The tuning values live in the shared travel candidate
@@ -96,9 +89,9 @@ effective sprint drain,
 and walking and standing recovery rates with units,
 while the panel stays at the screen edge with movement live.
 
-Overrides survive closing the panel,
+Overrides survive closing the console,
 so a tester can play unobstructed with a trial running.
-Resetting the tuning row,
+Resetting movement,
 starting a fresh run,
 loading a checkpoint,
 or returning to the title screen clears them.
@@ -109,6 +102,4 @@ for the player alone,
 so foot sliding during a trial reflects the trial speeds
 rather than the shipped animation rates.
 
-The [overlay](../../src/ui/developer.rs) translates keyboard choices into edits
-that an observer applies to the living player.
-See the [controls guide](../guide/controls.md#developer-menu) for shortcuts.
+See the [controls guide](../guide/controls.md#developer-console) for commands.

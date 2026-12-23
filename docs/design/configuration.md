@@ -102,9 +102,8 @@ and one whose default Enter conflicts loses only its secondary,
 leaving E bound.
 Explicit entries load as written.
 Two screens deliberately use fixed keys.
-The [developer menu](developer-menu.md#fixed-keys-are-a-developer-exception) keeps gameplay active,
-so it avoids the default movement and interaction keys.
-Its shortcuts can overlap custom gameplay bindings.
+The [developer console](developer-console.md) takes keyboard focus and pauses play
+so typing commands cannot activate gameplay bindings.
 Ordinary menus must use configured bindings for both input and prompts.
 
 The name-entry screen also handles input directly.
