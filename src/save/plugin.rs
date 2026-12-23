@@ -1,9 +1,18 @@
 use super::*;
 
+pub(crate) const SAVE_NOTICE_DURATION_SECONDS: f32 = 2.0;
+
 #[derive(Resource, Default)]
 pub(crate) struct SaveNotice {
     pub(crate) text: Option<&'static str>,
     pub(super) remaining: f32,
+}
+
+impl SaveNotice {
+    pub(crate) fn sleep_blocked(&mut self) {
+        self.text = Some("You cannot sleep during combat.");
+        self.remaining = SAVE_NOTICE_DURATION_SECONDS;
+    }
 }
 
 fn age_notice(time: Res<Time>, mut notice: ResMut<SaveNotice>) {
@@ -81,6 +90,7 @@ impl Plugin for SavePlugin {
                 Update,
                 save_at_bed
                     .in_set(BedSaveSet)
+                    .after(CombatSystems::Engagement)
                     .after(InteractionSystems)
                     .after(CombatSystems::Resolve)
                     .after(ExperienceUpdates)
@@ -94,6 +104,7 @@ impl Plugin for SavePlugin {
                 Update,
                 sleep_without_saving
                     .in_set(SleepEffectsSet)
+                    .after(CombatSystems::Engagement)
                     .after(crate::ui::sleep::SleepFadeSet)
                     .run_if(in_state(GameState::Sleeping)),
             )

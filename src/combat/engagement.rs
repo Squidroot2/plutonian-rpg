@@ -34,7 +34,8 @@ pub(super) fn update_engagement(
         | GameState::Storage
         | GameState::Trading
         | GameState::Crafting
-        | GameState::SleepMenu => return,
+        | GameState::SleepMenu
+        | GameState::Sleeping => return,
         _ => CombatState::Clear,
     };
     combat.set_if_neq(next);

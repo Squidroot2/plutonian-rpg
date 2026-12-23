@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     blocking::BlockStance,
-    combat::Dead,
+    combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
     content::{CollectedPickups, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
@@ -22,7 +22,7 @@ use crate::{
     powers::CastCycle,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     ranged::{Aiming, RangedCycle},
-    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, checkpoint_origin},
+    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, SaveNotice, checkpoint_origin},
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -226,6 +226,31 @@ pub struct Nearby(pub Option<(Entity, InteractionTarget)>);
 pub struct InteractionSystems;
 
 pub struct InteractionPlugin;
+#[derive(Message)]
+struct BedRequest(Entity);
+
+// Interaction precedes hit resolution. Wait for this frame's guard alarms and deaths.
+fn open_bed_menu(
+    mut requests: MessageReader<BedRequest>,
+    combat: Res<CombatState>,
+    mut notice: ResMut<SaveNotice>,
+    mut bed: ResMut<ActiveBed>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    let Some(request) = requests.read().last() else {
+        return;
+    };
+    if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    if *combat == CombatState::Engaged {
+        notice.sleep_blocked();
+        return;
+    }
+    bed.0 = Some(request.0);
+    next.set(GameState::SleepMenu);
+}
+
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DialogueRegistry>()
@@ -244,6 +269,16 @@ impl Plugin for InteractionPlugin {
             .init_resource::<ActiveChest>()
             .init_resource::<ActiveRack>()
             .init_resource::<ActiveBed>()
+            .init_resource::<CombatState>()
+            .init_resource::<SaveNotice>()
+            .add_message::<BedRequest>()
+            .add_systems(
+                Update,
+                open_bed_menu
+                    .after(InteractionSystems)
+                    .after(CombatSystems::Engagement)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .init_resource::<ActiveMerchant>()
             .init_resource::<ActiveCraftingStation>()
             .init_resource::<ShopUnlocks>()
@@ -678,12 +713,12 @@ fn interact(
         Res<ShopUnlocks>,
         Option<Res<MovementInput>>,
     ),
-    (mut loot, mut chest, mut rack, mut station, mut bed): (
+    (mut loot, mut chest, mut rack, mut station, mut bed_requests): (
         ResMut<LootTarget>,
         ResMut<ActiveChest>,
         ResMut<ActiveRack>,
         ResMut<ActiveCraftingStation>,
-        ResMut<ActiveBed>,
+        MessageWriter<BedRequest>,
     ),
     spatial: SpatialQuery,
     (mut next, log, security): (
@@ -819,8 +854,7 @@ fn interact(
                 match refusal {
                     Some(notice) => dialogue.show_notice(&catalog, notice),
                     None => {
-                        bed.0 = Some(entity);
-                        next.set(GameState::SleepMenu);
+                        bed_requests.write(BedRequest(entity));
                     }
                 }
             }

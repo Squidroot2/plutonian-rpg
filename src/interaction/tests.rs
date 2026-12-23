@@ -605,6 +605,35 @@ fn press_key(app: &mut App, key: KeyCode) {
 }
 
 #[test]
+fn bed_refuses_combat_on_the_alarm_frame_and_opens_after_disengagement() {
+    use crate::{combat::CombatPlugin, guard::GuardPost, save::SaveNotice};
+    let mut app = interaction_app();
+    app.add_plugins(CombatPlugin)
+        .init_resource::<OutpostSecurity>();
+    let bed = app
+        .world_mut()
+        .spawn((Bed, Transform::from_xyz(0., 0.45, -2.)))
+        .id();
+    let guard = app.world_mut().spawn(GuardPost::West).id();
+    finish_app(&mut app, 3);
+    app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+    press_interact(&mut app);
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing
+    );
+    assert!(app.world().resource::<ActiveBed>().0.is_none());
+    assert!(app.world().resource::<SaveNotice>().text.is_some());
+    app.world_mut().entity_mut(guard).insert(Dead);
+    press_interact(&mut app);
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    assert_eq!(app.world().resource::<ActiveBed>().0, Some(bed));
+}
+
+#[test]
 fn bed_requires_the_interact_key_and_clear_reach() {
     let mut app = test_app();
     let bed = app

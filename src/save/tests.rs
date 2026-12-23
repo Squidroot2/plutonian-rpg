@@ -6962,6 +6962,12 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
         assert_eq!(fs::read_dir(&dir.0).expect("save directory").count(), 0);
     };
 
+    world.insert_resource(crate::combat::CombatState::Engaged);
+    interact_with(world, interior_bed);
+    sleep_attempt(world, interior_bed);
+    assert_untouched(world, &dir, "combat");
+    world.insert_resource(crate::combat::CombatState::Clear);
+
     // A Surface checkpoint bed while the player is in the Worm Nest.
     interact_with(world, tent_bed);
     assert_untouched(world, &dir, "tent save");

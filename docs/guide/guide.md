@@ -21,7 +21,10 @@ and the real-world time its file was saved.
 A save the game cannot read shows no day and cannot be loaded,
 but it can still be deleted from the list.
 Use Interact (E by default) near a bed to open the sleep menu.
-The crossing inn bed is the exception:
+You cannot sleep or save at a bed during combat.
+You can try again as soon as the last enemy disengages or dies,
+even if the combat music is still playing.
+The crossing inn bed has an additional restriction:
 until you clear the keeper's stores and cellar and tell the keeper,
 interacting there shows a notice instead of the menu,
 and your own tent bed to the south stays open in the meantime.
