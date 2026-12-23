@@ -34,6 +34,11 @@ The game opens in borderless fullscreen.
   tracked quests, rewards, interaction prompts, or keybindings,
   and turning it back on shows only help relevant to the current exercise.
 
+In menus where moving the mouse selects a row,
+you can keep navigating with the keyboard while the pointer rests over a control.
+Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
+Move the pointer over a control or click it to select it with the mouse.
+
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
   Select either binding button and press its new key.

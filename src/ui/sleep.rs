@@ -21,7 +21,7 @@ use crate::{
     skills::{SkillRanks, available_skill_points},
     world::{AreaInstance, AreaMember},
 };
-use bevy::{picking::hover::PickingInteraction, prelude::*};
+use bevy::prelude::*;
 
 const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
@@ -94,10 +94,6 @@ impl SleepAction {
 #[derive(Resource, Default)]
 struct Selection(SleepAction);
 
-/// Track hover changes so a stationary pointer does not override keyboard selection.
-#[derive(Resource, Default)]
-struct Hover(Option<SleepAction>);
-
 #[derive(Component)]
 pub(super) struct SleepChoiceModal;
 
@@ -133,7 +129,6 @@ pub(crate) struct SleepPlugin;
 impl Plugin for SleepPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Selection>()
-            .init_resource::<Hover>()
             .init_resource::<ChosenAction>()
             .configure_sets(
                 Update,
@@ -189,14 +184,12 @@ fn reset_selection(
     bed: Res<ActiveBed>,
     checkpoints: Query<(), With<CheckpointBed>>,
     mut selection: ResMut<Selection>,
-    mut hover: ResMut<Hover>,
 ) {
     selection.0 = if bed.0.is_some_and(|entity| checkpoints.contains(entity)) {
         SleepAction::SleepAndSave
     } else {
         SleepAction::Sleep
     };
-    hover.0 = None;
 }
 
 fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With<CheckpointBed>>) {
@@ -463,29 +456,16 @@ fn style_buttons(selection: Res<Selection>, mut buttons: Query<(&SleepButton, &m
 }
 
 fn select_hovered_button(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     allocation: Res<SleepAllocation>,
     mut selection: ResMut<Selection>,
-    mut last_hovered: ResMut<Hover>,
-    buttons: Query<(&SleepButton, Option<&PickingInteraction>)>,
+    buttons: Query<&SleepButton>,
 ) {
-    if allocation.is_open() {
-        if last_hovered.0.is_some() {
-            last_hovered.0 = None;
-        }
-        return;
-    }
-    let hovered = buttons.iter().find_map(|(button, interaction)| {
-        matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        )
-        .then_some(button.0)
-    });
-    if hovered != last_hovered.0 {
-        if let Some(action) = hovered {
-            selection.0 = action;
-        }
-        last_hovered.0 = hovered;
+    let target = pointer.target(|entity| buttons.get(entity).ok());
+    if !allocation.is_open()
+        && let Some(button) = target
+    {
+        selection.0 = button.0;
     }
 }
 
@@ -660,7 +640,6 @@ mod tests {
         let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
         world.insert_resource(ActiveBed(Some(bed)));
         world.init_resource::<Selection>();
-        world.init_resource::<Hover>();
         world.init_resource::<ChosenAction>();
         world.init_resource::<SleepAllocation>();
         world.init_resource::<QuestJournal>();
@@ -713,22 +692,10 @@ mod tests {
     #[test]
     fn hover_selects_button() {
         let mut world = menu_world();
-        let button = world
-            .spawn((SleepButton(SleepAction::Sleep), PickingInteraction::Hovered))
-            .id();
+        let button = world.spawn(SleepButton(SleepAction::Sleep)).id();
+        world.init_resource::<Messages<PointerMove>>();
+        world.write_message(menu_ui::pointer_move(button));
         world.run_system_once(select_hovered_button).expect("hover");
-        assert_eq!(world.resource::<Selection>().0, SleepAction::Sleep);
-
-        *world
-            .get_mut::<PickingInteraction>(button)
-            .expect("interaction") = PickingInteraction::None;
-        world.run_system_once(select_hovered_button).expect("leave");
-        *world
-            .get_mut::<PickingInteraction>(button)
-            .expect("interaction") = PickingInteraction::Hovered;
-        world
-            .run_system_once(select_hovered_button)
-            .expect("hover again");
         assert_eq!(world.resource::<Selection>().0, SleepAction::Sleep);
     }
 }

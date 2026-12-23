@@ -1998,6 +1998,7 @@ fn storage_hover_and_click_focus_the_row_without_overriding_keyboard_selection()
     app.world_mut()
         .entity_mut(second_button)
         .insert(bevy::picking::hover::PickingInteraction::Hovered);
+    crate::ui::menu_ui::move_pointer(&mut app, second_button);
     app.update();
     assert_eq!(selected(&app), Some(second));
 
@@ -2074,6 +2075,7 @@ fn storage_hover_does_not_steal_focus_when_the_hovered_row_leaves_the_list() {
     app.world_mut()
         .entity_mut(second_button)
         .insert(bevy::picking::hover::PickingInteraction::Hovered);
+    crate::ui::menu_ui::move_pointer(&mut app, second_button);
     app.update();
     assert_eq!(selected(&app), Some(second));
 
@@ -4150,6 +4152,7 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
     app.world_mut()
         .entity_mut(topic_entity)
         .insert(PickingInteraction::Hovered);
+    crate::ui::menu_ui::move_pointer(&mut app, topic_entity);
     app.update();
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),

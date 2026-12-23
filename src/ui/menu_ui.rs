@@ -15,6 +15,42 @@ use strum::VariantArray;
 
 pub(crate) struct PlayerMenuPlugin;
 
+/// Only movement over a control transfers keyboard focus. PickingInteraction
+/// also changes when layout, scrolling or a new panel moves under a still mouse.
+/// Each menu consumes each move once, including while a modal blocks input.
+/// Bevy can retain messages across multiple frames between fixed updates.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct MenuPointer<'w, 's> {
+    moves: Option<MessageReader<'w, 's, PointerMove>>,
+}
+
+impl MenuPointer<'_, '_> {
+    pub(crate) fn target<T>(&mut self, mut lookup: impl FnMut(Entity) -> Option<T>) -> Option<T> {
+        self.moves
+            .as_mut()?
+            .read()
+            .filter_map(|event| lookup(event.entity))
+            .last()
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn pointer_move(entity: Entity) -> PointerMove {
+    let click = crate::interaction::pointer_click(entity);
+    PointerMove {
+        entity,
+        pointer: click.pointer,
+        hit: click.hit,
+        delta: Vec2::X,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn move_pointer(app: &mut App, entity: Entity) {
+    app.add_message::<PointerMove>();
+    app.world_mut().write_message(pointer_move(entity));
+}
+
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum MenuTab {
     #[default]

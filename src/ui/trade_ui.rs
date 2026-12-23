@@ -1,7 +1,7 @@
 use avian3d::prelude::SpatialQuery;
 use bevy::{
-    ecs::schedule::ApplyDeferred, input::mouse::AccumulatedMouseScroll,
-    picking::hover::PickingInteraction, prelude::*, ui::RelativeCursorPosition,
+    ecs::schedule::ApplyDeferred, input::mouse::AccumulatedMouseScroll, prelude::*,
+    ui::RelativeCursorPosition,
 };
 
 use crate::{
@@ -52,7 +52,6 @@ pub(crate) struct TradeUiState {
     selected: Option<(TradeSide, ItemKind)>,
     quantity: u32,
     focus: TradeControl,
-    last_hovered: Option<TradeControl>,
     feedback: String,
 }
 
@@ -63,7 +62,6 @@ impl Default for TradeUiState {
             selected: None,
             quantity: 1,
             focus: TradeControl::Close,
-            last_hovered: None,
             feedback: String::new(),
         }
     }
@@ -826,21 +824,13 @@ fn activate_control(
 }
 
 fn select_hovered(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut ui: ResMut<TradeUiState>,
-    controls: Query<(&TradeControl, Option<&PickingInteraction>)>,
+    controls: Query<&TradeControl>,
 ) {
-    let hovered = controls.iter().find_map(|(&control, interaction)| {
-        matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        )
-        .then_some(control)
-    });
-    if hovered != ui.last_hovered {
-        if let Some(control) = hovered {
-            ui.focus = control;
-        }
-        ui.last_hovered = hovered;
+    let target = pointer.target(|entity| controls.get(entity).ok());
+    if let Some(&control) = target {
+        ui.focus = control;
     }
 }
 
@@ -1295,23 +1285,16 @@ mod tests {
                 .expect("close button")
         };
 
+        app.world_mut().resource_mut::<TradeUiState>().focus = TradeControl::Confirm;
         app.world_mut()
             .entity_mut(close_entity)
-            .insert(PickingInteraction::Hovered);
+            .insert(bevy::picking::hover::PickingInteraction::Hovered);
         app.update();
         assert_eq!(
             app.world().resource::<TradeUiState>().focus(),
-            TradeControl::Close
+            TradeControl::Confirm
         );
-
-        // Leaving and re-hovering re-syncs focus to Close.
-        app.world_mut()
-            .entity_mut(close_entity)
-            .insert(PickingInteraction::None);
-        app.update();
-        app.world_mut()
-            .entity_mut(close_entity)
-            .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, close_entity);
         app.update();
         assert_eq!(
             app.world().resource::<TradeUiState>().focus(),

@@ -7,6 +7,7 @@ use bevy::{
         mouse::{MouseButtonInput, MouseMotion, MouseWheel},
     },
     picking::{
+        PickingSystems,
         input::PointerInputSettings,
         pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
     },
@@ -117,6 +118,12 @@ impl Plugin for SmokeInputPlugin {
             .add_systems(First, discard_desktop_input)
             .add_systems(
                 PreUpdate,
+                measure_scripted_motion
+                    .in_set(PickingSystems::ProcessInput)
+                    .before(PointerInput::receive),
+            )
+            .add_systems(
+                PreUpdate,
                 forward_scripted_text
                     .after(InputSystems)
                     .after(ScriptText)
@@ -150,6 +157,19 @@ impl ScriptedTextInput {
             state: ButtonState::Pressed,
             repeat: false,
         })
+    }
+}
+
+/// Drivers aim at absolute UI coordinates. Bevy emits PointerMove only for
+/// nonzero deltas, so measure each move just as the desktop input backend does.
+fn measure_scripted_motion(mut previous: Local<Vec2>, mut input: MessageMutator<PointerInput>) {
+    for event in input.read() {
+        if event.pointer_id == PointerId::Mouse
+            && let PointerAction::Move { delta } = &mut event.action
+        {
+            *delta = event.location.position - *previous;
+            *previous = event.location.position;
+        }
     }
 }
 
@@ -225,6 +245,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((InputPlugin, SmokeInputPlugin))
             .add_message::<WindowEvent>()
+            .add_message::<PointerInput>()
             .init_resource::<ReceivedText>()
             .add_systems(
                 PreUpdate,
