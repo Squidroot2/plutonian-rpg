@@ -555,7 +555,7 @@ mod tests {
                 .insert_state(GameState::Playing)
                 .init_resource::<Dialogue>();
             let world = app.world_mut();
-            let player = world.spawn(Player::default()).id();
+            let player = world.spawn((Player::default(), Transform::default())).id();
             let stranger = world.spawn_empty().id();
             let other_target = world.spawn(Health::new(10.0)).id();
             let protected = [
@@ -588,6 +588,10 @@ mod tests {
             app.update();
             let world = app.world();
             assert!(world.resource::<OutpostSecurity>().hostile);
+            assert_eq!(
+                *world.resource::<crate::combat::CombatState>(),
+                crate::combat::CombatState::Engaged
+            );
             assert!(world.get::<Dead>(target).is_some());
             assert!(
                 protected

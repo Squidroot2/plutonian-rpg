@@ -1,15 +1,7 @@
 use crate::{
     GameState,
-    charger_roach::{ChargerPhase, ChargerPursuit},
-    combat::{CombatSystems, Dead},
-    enemy::{MeleePhase, MeleePursuit, ranged::RangedAttack},
-    guard::{GuardPost, OutpostSecurity},
-    gullet_moth::{BoundedFlight, FlightPhase},
-    player::Player,
-    sawjaw::{SawjawFlight, SawjawPhase},
-    spitter_roach::{SpitterPhase, SpitterPursuit},
+    combat::{CombatState, CombatSystems},
 };
-use bevy::ecs::system::SystemParam;
 use bevy::{audio::Volume, prelude::*};
 use std::time::Duration;
 
@@ -24,7 +16,7 @@ enum Track {
 
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, select_music.after(CombatSystems::Resolve))
+        app.add_systems(Update, select_music.after(CombatSystems::Engagement))
             .add_systems(
                 PostUpdate,
                 sync_volume.run_if(resource_changed::<GlobalVolume>),
@@ -35,52 +27,8 @@ impl Plugin for MusicPlugin {
 // Brief losses of sight between attacks should not restart either track.
 const DISENGAGE_DELAY: Duration = Duration::from_secs(3);
 
-#[derive(SystemParam)]
-struct Threats<'w, 's> {
-    melee: Query<'w, 's, &'static MeleePursuit, Without<Dead>>,
-    chargers: Query<'w, 's, &'static ChargerPursuit, Without<Dead>>,
-    spitters: Query<'w, 's, &'static SpitterPursuit, Without<Dead>>,
-    rooted: Query<'w, 's, &'static RangedAttack, Without<Dead>>,
-    moths: Query<'w, 's, &'static BoundedFlight, Without<Dead>>,
-    sawjaws: Query<'w, 's, &'static SawjawFlight, Without<Dead>>,
-    guards: Query<'w, 's, (), (With<GuardPost>, Without<Dead>)>,
-    security: Option<Res<'w, OutpostSecurity>>,
-    player: Query<'w, 's, &'static Transform, With<Player>>,
-}
-
-impl Threats<'_, '_> {
-    fn engaged(&self) -> bool {
-        self.melee
-            .iter()
-            .any(|e| !matches!(e.phase, MeleePhase::Waiting | MeleePhase::Returning))
-            || self
-                .chargers
-                .iter()
-                .any(|e| !matches!(e.phase, ChargerPhase::Waiting | ChargerPhase::Returning))
-            || self
-                .spitters
-                .iter()
-                .any(|e| !matches!(e.phase, SpitterPhase::Waiting | SpitterPhase::Returning))
-            || self.rooted.iter().any(RangedAttack::engaged)
-            || self
-                .moths
-                .iter()
-                .any(|e| !matches!(e.phase, FlightPhase::Patrol | FlightPhase::Returning))
-            || self
-                .sawjaws
-                .iter()
-                .any(|e| !matches!(e.phase, SawjawPhase::Roosting | SawjawPhase::Returning))
-            || (!self.guards.is_empty()
-                && self.security.as_ref().is_some_and(|security| {
-                    self.player
-                        .single()
-                        .is_ok_and(|pose| security.defends(pose.translation))
-                }))
-    }
-}
-
 fn select_music(
-    threats: Threats,
+    combat: Res<CombatState>,
     time: Res<Time>,
     mut remaining: Local<Duration>,
     mut commands: Commands,
@@ -104,7 +52,7 @@ fn select_music(
     let next = match state.get() {
         GameState::Title => Some(Track::Title),
         GameState::Playing => {
-            *remaining = if threats.engaged() {
+            *remaining = if *combat == CombatState::Engaged {
                 DISENGAGE_DELAY
             } else {
                 remaining.saturating_sub(time.delta())
@@ -160,13 +108,17 @@ mod tests {
             .init_asset::<AudioSource>()
             .init_resource::<GlobalVolume>()
             .init_state::<GameState>()
-            .add_plugins(MusicPlugin);
+            .init_resource::<crate::dialogue::Dialogue>()
+            .add_plugins((crate::combat::CombatPlugin, MusicPlugin));
         app
     }
 
     #[test]
     fn pursuit_starts_combat_music_until_the_last_living_threat_disengages() {
-        use crate::enemy::Bite;
+        use crate::{
+            combat::Dead,
+            enemy::{Bite, MeleePhase, MeleePursuit},
+        };
         let mut app = music_app();
         let step = Duration::from_millis(200);
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
@@ -190,9 +142,11 @@ mod tests {
             *world.query::<&Track>().single(world).expect("one track")
         };
         assert_eq!(track(&mut app), Track::Combat);
+        assert_eq!(*app.world().resource::<CombatState>(), CombatState::Engaged);
         app.world_mut().entity_mut(id).insert(Dead);
         app.update();
         assert_eq!(track(&mut app), Track::Combat);
+        assert_eq!(*app.world().resource::<CombatState>(), CombatState::Clear);
         let mut elapsed = step;
         while elapsed < DISENGAGE_DELAY {
             app.update();

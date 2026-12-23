@@ -1,4 +1,7 @@
 //! Shared damage and death processing. Attack detection and presentation live in their own systems.
+mod engagement;
+pub(crate) use engagement::CombatState;
+
 use crate::{
     GameState, attributes::BlockCostMultiplier, blocking::BlockStance, content::Items,
     dialogue::Dialogue, equipment::Equipment, player::Stamina, pool::Pool,
@@ -272,18 +275,31 @@ impl HitReaction {
 pub(crate) enum CombatSystems {
     Detect,
     Resolve,
+    Engagement,
 }
 
 pub(crate) struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Hit>()
+        app.init_resource::<CombatState>()
+            .add_systems(
+                Update,
+                engagement::update_engagement
+                    .in_set(CombatSystems::Engagement)
+                    .after(crate::guard::react_to_player_hit),
+            )
+            .add_message::<Hit>()
             .add_message::<ConfirmedHit>()
             .add_message::<ActorDefeated>()
             .configure_sets(
                 Update,
-                (CombatSystems::Detect, CombatSystems::Resolve).chain(),
+                (
+                    CombatSystems::Detect,
+                    CombatSystems::Resolve,
+                    CombatSystems::Engagement,
+                )
+                    .chain(),
             )
             .add_systems(
                 FixedUpdate,
