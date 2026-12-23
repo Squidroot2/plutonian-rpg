@@ -1,7 +1,7 @@
 use super::{
     SmokeInputPlugin, bench,
     compact_capture::{CompactCapture, CompactSize},
-    equipment,
+    drill, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
     input::{ScriptText, ScriptedTextInput, ui_pointer_location},
     inventory,
@@ -67,6 +67,10 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 /// World runs several full sleep nights plus two death recoveries (#801),
 /// so its virtual budget is larger than the single-arena scenarios.
 const WORLD_TIMEOUT: Duration = Duration::from_secs(240);
+/// The drill drives the full friendly route on foot twice through the
+/// training ground, plus a death recovery and two bed saves, so its
+/// virtual budget matches World's multi-night run.
+const DRILL_TIMEOUT: Duration = Duration::from_secs(240);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(15);
 const HEAL_POWER: ContentId = ContentId::new("heal");
 /// Entry Powers perk whose ranks discount every Power cost; granted for
@@ -107,6 +111,7 @@ pub struct SmokePlugin {
     pub world: bool,
     pub nemi: bool,
     pub quest_tracking: bool,
+    pub drill: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
@@ -248,6 +253,33 @@ impl Plugin for SmokePlugin {
                         .before(PickingSystems::ProcessInput)
                         .before(crate::ui::pause)
                         .run_if(in_state(GameState::Playing)),
+                );
+        } else if self.drill {
+            app.init_resource::<drill::DrillCheck>()
+                .init_resource::<drill::DrillBaseline>()
+                .add_systems(
+                    PreUpdate,
+                    (
+                        drill::drive_playing
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .before(crate::player::input)
+                            .before(crate::ui::pause)
+                            .run_if(in_state(GameState::Playing)),
+                        drill::drive_paused
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .before(crate::player::input)
+                            .before(crate::ui::pause)
+                            .run_if(in_state(GameState::Paused)),
+                        drill::drive_sleep_menu
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::SleepMenu)),
+                        drill::drive_game_over
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::GameOver)),
+                    ),
                 );
         } else if self.quest_tracking {
             app.init_resource::<quest_tracking::QuestTrackingCheck>()
@@ -662,6 +694,7 @@ fn watchdog(
     world: Option<Res<world::WorldCheck>>,
     nemi: Option<Res<nemi::Check>>,
     quest_tracking: Option<Res<quest_tracking::QuestTrackingCheck>>,
+    drill_check: Option<Res<drill::DrillCheck>>,
 ) {
     assert_ne!(
         *state.get(),
@@ -673,12 +706,14 @@ fn watchdog(
     let wall_elapsed = run.0.elapsed();
     let limit = if world.is_some() {
         WORLD_TIMEOUT
+    } else if drill_check.is_some() {
+        DRILL_TIMEOUT
     } else {
         TIMEOUT
     };
     if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0, limit) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -688,6 +723,7 @@ fn watchdog(
             world.as_deref(),
             nemi.as_deref(),
             quest_tracking.as_deref(),
+            drill_check.as_deref(),
         );
     }
 }

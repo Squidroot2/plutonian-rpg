@@ -109,6 +109,7 @@ pub struct Options {
     pub world: bool,
     pub nemi: bool,
     pub quest_tracking: bool,
+    pub drill: bool,
     /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
     pub bench: bool,
     /// Skip screenshot captures during the selected smoke scenario.
@@ -133,6 +134,7 @@ impl Default for Options {
             world: false,
             nemi: false,
             quest_tracking: false,
+            drill: false,
             bench: false,
             no_screenshots: false,
             windowed: false,
@@ -150,6 +152,7 @@ pub fn run(options: Options) {
         world,
         nemi,
         quest_tracking,
+        drill,
         bench,
         windowed,
         diagnostics,
@@ -157,7 +160,7 @@ pub fn run(options: Options) {
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi || quest_tracking || bench;
+    let smoke = arena || world || nemi || quest_tracking || drill || bench;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -199,6 +202,7 @@ pub fn run(options: Options) {
             world,
             nemi,
             quest_tracking,
+            drill,
             bench,
             no_screenshots: options.no_screenshots || bench,
         });

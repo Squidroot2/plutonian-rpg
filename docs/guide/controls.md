@@ -67,7 +67,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
 | Caps Lock | Toggle between walking and running |
-| Left Shift | Sprint while moving straight forward |
+| Left Shift | Sprint (hold). With weapons or fists drawn, sprint engages only while moving straight forward (Forward alone, no strafe or backward). Holstered, sprint engages in any movement direction, including strafing and backpedalling. Grounded only; drains stamina. Aiming, blocking, casting, and drinking suppress sprint and the run toggle |
 | Left click | Attack with the main-hand weapon, or punch with the main fist when fists are drawn |
 | Right click | Attack with the off-hand weapon, or punch with the off fist when fists are drawn |
 | X | Holster or draw all equipped weapons; with both hands empty, holster or draw your fists |
@@ -97,6 +97,50 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
   Quit to Start returns to the title screen, discarding progress since the last bed save.
   Losing window focus pauses the game.
   Emergency fall recovery returns you to the outpost and preserves current progress.
+
+## Find Your Footing bindings and hints
+
+Orren's optional drill behind the Barracks uses four gameplay bindings,
+all rebindable under **Settings → Keybinds → Gameplay**:
+
+| Drill step | Default binding | Behaviour |
+| --- | --- | --- |
+| Run to the beacon | Caps Lock (Toggle walk / run) | Toggles between walking and running while you move. |
+| Sprint to the dummy | Left Shift (Sprint, hold) | Forward only with weapons or fists drawn; any direction holstered. |
+| Dodge beside the dummy | Left Ctrl (Dodge) | Dodge hop in the WASD direction, or backward with no movement input. Grounded only. |
+| Jump the fissure crossings | Space (Jump) | Grounded only. The wide crossing needs a grounded sprint before takeoff. |
+
+Sprinting drains the stamina pool,
+and a jump or dodge spends its tick-marked cost.
+If sprinting empties the pool,
+you are exhausted:
+release Sprint, walk or stand while stamina recovers,
+then hold Sprint again.
+Walking back to a place where stamina has recovered always works,
+and a missed crossing costs no health.
+Turning the guards hostile fails an active drill immediately,
+even after the last jump and before reporting to Orren.
+
+With **Tutorials** on,
+a brief popup for the current exercise appears
+only inside that exercise's practice zone,
+names your current bindings in use order,
+times out on its own,
+and stays hidden while dialogue, menus, or pause are open.
+A control rebound in Settings
+is named by the popup the next time it shows or resumes
+after Settings closes.
+If stamina cannot fund the current exercise,
+a recovery tip (Hold Forward to walk until stamina recovers)
+temporarily replaces the movement tip.
+With **Tutorials** off,
+no drill popups appear,
+and the drill, its Quest Log directions, tracked titles,
+interaction prompts, and rewards are unaffected:
+the exercises credit and complete either way.
+Turning tutorials back on shows only the tip for the step you are on.
+The Quest Log and tracked HUD titles never name bindings;
+untracking *Find Your Footing* changes nothing about crediting.
 
 ## Character and sleep allocation
 
