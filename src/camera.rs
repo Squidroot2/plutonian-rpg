@@ -88,7 +88,9 @@ fn bloom_eq(left: &Bloom, right: &Bloom) -> bool {
 }
 
 /// Runtime preference for screen-space ambient occlusion on [`FollowCamera`].
-/// Controlled by the developer console (`ssao [on|off]`) until Settings exposes it.
+/// Settings loads it from `config.toml`, persists changes at once,
+/// and updates this resource through the shared activation path;
+/// the developer console (`ssao [on|off]`) toggles it for the session only.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SsaoPreference(pub(crate) bool);
 

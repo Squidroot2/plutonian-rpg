@@ -1,5 +1,7 @@
 use crate::{
-    camera::{AntiAliasingPreference, FollowCamera, resolve_anti_aliasing},
+    camera::{
+        AntiAliasingPreference, FollowCamera, SsaoPreference, SsaoSupport, resolve_anti_aliasing,
+    },
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     quest::QuestJournal,
@@ -41,6 +43,13 @@ pub(crate) struct AutoTrackNewQuests(pub(crate) bool);
 /// `apply_tutorials`.
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TutorialsEnabled(pub(crate) bool);
+
+/// Whether SSAO can run on this device. A missing capability resource
+/// (apps without the camera plugin) counts as unsupported, so the
+/// Settings label never reports SSAO active when it cannot render.
+fn ssao_supported(support: Option<&SsaoSupport>) -> bool {
+    support.is_some_and(|support| support.0)
+}
 
 /// The window presentation mode for a VSync setting: on follows the
 /// display refresh, off uncaps frame pacing.
@@ -196,6 +205,9 @@ struct CaptureNotice;
 #[derive(Component)]
 struct AntiAliasingNotice;
 
+#[derive(Component)]
+struct SsaoNotice;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     OpenDisplay,
@@ -205,6 +217,7 @@ pub(crate) enum Action {
     ToggleDisplay,
     ToggleVsync,
     CycleAntiAliasing,
+    ToggleSsao,
     CycleFps,
     ToggleAutoTrack,
     ToggleTutorials,
@@ -246,6 +259,7 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
             SelectionTarget::Action(Action::ToggleDisplay),
             SelectionTarget::Action(Action::ToggleVsync),
             SelectionTarget::Action(Action::CycleAntiAliasing),
+            SelectionTarget::Action(Action::ToggleSsao),
             SelectionTarget::Action(Action::CycleFps),
             SelectionTarget::Action(Action::Back),
         ],
@@ -344,6 +358,7 @@ impl Plugin for SettingsPlugin {
         let auto_track_new_quests =
             AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
         let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
+        let ssao_preference = SsaoPreference(config::load_ssao(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -356,6 +371,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(anti_aliasing)
             .insert_resource(auto_track_new_quests)
             .insert_resource(tutorials_enabled)
+            .insert_resource(ssao_preference)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -550,6 +566,23 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             }
             menu.spawn((
                 AntiAliasingNotice,
+                Text::default(),
+                TextFont {
+                    font_size: 13.0.into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.82, 0.45)),
+                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                Node {
+                    display: Display::None,
+                    width: percent(100),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            spawn_button(menu, Action::ToggleSsao, percent(100));
+            menu.spawn((
+                SsaoNotice,
                 Text::default(),
                 TextFont {
                     font_size: 13.0.into(),
@@ -965,6 +998,24 @@ fn spawn_button(parent: &mut ChildSpawnerCommands, action: Action, width: Val) {
         });
 }
 
+/// The rendering preferences the shared activation path can change.
+/// Grouped so activation systems stay within Bevy's parameter limit;
+/// passing them as `ResMut` values keeps unrelated activations from
+/// marking any of them changed.
+#[derive(bevy::ecs::system::SystemParam)]
+struct RenderingPreferences<'w> {
+    vsync: ResMut<'w, VsyncEnabled>,
+    anti_aliasing: ResMut<'w, AntiAliasingPreference>,
+    ssao: ResMut<'w, SsaoPreference>,
+    ssao_support: Option<Res<'w, SsaoSupport>>,
+}
+
+impl RenderingPreferences<'_> {
+    fn ssao_is_supported(&self) -> bool {
+        ssao_supported(self.ssao_support.as_deref())
+    }
+}
+
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -974,8 +1025,7 @@ fn navigate(
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
-    mut vsync: ResMut<VsyncEnabled>,
-    mut anti_aliasing: ResMut<AntiAliasingPreference>,
+    mut rendering: RenderingPreferences,
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
     mut tutorials: ResMut<TutorialsEnabled>,
@@ -1044,6 +1094,7 @@ fn navigate(
     }
     if keys.just_pressed(KeyCode::Escape) {
         let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
+        let supported = rendering.ssao_is_supported();
         activate(
             Action::Back,
             &mut settings,
@@ -1052,9 +1103,11 @@ fn navigate(
             &mut fps,
             &mut windows,
             &config,
-            &mut vsync,
-            &mut anti_aliasing,
+            &mut rendering.vsync,
+            &mut rendering.anti_aliasing,
             ssao_active,
+            &mut rendering.ssao,
+            supported,
             &mut auto_track,
             &mut tutorials,
         );
@@ -1090,6 +1143,7 @@ fn navigate(
         && let SelectionTarget::Action(action) = selection.0
     {
         let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
+        let supported = rendering.ssao_is_supported();
         activate(
             action,
             &mut settings,
@@ -1098,9 +1152,11 @@ fn navigate(
             &mut fps,
             &mut windows,
             &config,
-            &mut vsync,
-            &mut anti_aliasing,
+            &mut rendering.vsync,
+            &mut rendering.anti_aliasing,
             ssao_active,
+            &mut rendering.ssao,
+            supported,
             &mut auto_track,
             &mut tutorials,
         );
@@ -1120,8 +1176,7 @@ fn click(
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut vsync: ResMut<VsyncEnabled>,
-    mut anti_aliasing: ResMut<AntiAliasingPreference>,
+    mut rendering: RenderingPreferences,
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
     mut tutorials: ResMut<TutorialsEnabled>,
@@ -1136,6 +1191,7 @@ fn click(
     {
         selection.0 = SelectionTarget::Action(action);
         let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
+        let supported = rendering.ssao_is_supported();
         activate(
             action,
             &mut settings,
@@ -1144,9 +1200,11 @@ fn click(
             &mut fps,
             &mut windows,
             &config,
-            &mut vsync,
-            &mut anti_aliasing,
+            &mut rendering.vsync,
+            &mut rendering.anti_aliasing,
             ssao_active,
+            &mut rendering.ssao,
+            supported,
             &mut auto_track,
             &mut tutorials,
         );
@@ -1175,6 +1233,8 @@ fn activate(
     // `apply_tutorials`.
     anti_aliasing: &mut ResMut<AntiAliasingPreference>,
     ssao_active: bool,
+    ssao: &mut ResMut<SsaoPreference>,
+    ssao_is_supported: bool,
     auto_track: &mut ResMut<AutoTrackNewQuests>,
     tutorials: &mut ResMut<TutorialsEnabled>,
 ) {
@@ -1211,6 +1271,14 @@ fn activate(
             anti_aliasing.0 = next;
             config.save_anti_aliasing(next);
         }
+        // Unsupported hardware cannot run SSAO, so the toggle leaves the
+        // persisted preference untouched, mirroring the console command;
+        // the label and notice report the effect as unavailable.
+        Action::ToggleSsao if ssao_is_supported => {
+            ssao.0 = !ssao.0;
+            config.save_ssao(ssao.0);
+        }
+        Action::ToggleSsao => {}
         Action::ToggleAutoTrack => {
             auto_track.0 = !auto_track.0;
             config.save_auto_track_new_quests(auto_track.0);
@@ -1305,16 +1373,26 @@ fn refresh_labels(
     vsync: Res<VsyncEnabled>,
     anti_aliasing: Res<AntiAliasingPreference>,
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
+    ssao: Res<SsaoPreference>,
+    ssao_support: Option<Res<SsaoSupport>>,
     auto_track: Res<AutoTrackNewQuests>,
     tutorials: Res<TutorialsEnabled>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
-    mut labels: Query<(&ActionLabel, &mut Text), Without<AntiAliasingNotice>>,
-    mut aa_notice: Query<(&mut Node, &mut Text), With<AntiAliasingNotice>>,
+    mut labels: Query<
+        (&ActionLabel, &mut Text),
+        (Without<AntiAliasingNotice>, Without<SsaoNotice>),
+    >,
+    mut aa_notice: Query<(&mut Node, &mut Text), (With<AntiAliasingNotice>, Without<SsaoNotice>)>,
+    mut ssao_notice: Query<(&mut Node, &mut Text), (With<SsaoNotice>, Without<AntiAliasingNotice>)>,
     mut last_ssao_active: Local<Option<bool>>,
 ) {
     let window = windows.single().ok();
     let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
     let ssao_changed = *last_ssao_active != Some(ssao_active);
+    let supported = ssao_supported(ssao_support.as_deref());
+    let support_changed = ssao_support
+        .as_ref()
+        .is_some_and(|support| support.is_changed());
     if settings.is_open()
         && (settings.is_changed()
             || bindings.is_changed()
@@ -1322,6 +1400,8 @@ fn refresh_labels(
             || vsync.is_changed()
             || anti_aliasing.is_changed()
             || ssao_changed
+            || ssao.is_changed()
+            || support_changed
             || auto_track.is_changed()
             || tutorials.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
@@ -1354,6 +1434,16 @@ fn refresh_labels(
                 Action::CycleAntiAliasing => {
                     format!("Anti-aliasing: {}", resolved.effective.label())
                 }
+                Action::ToggleSsao => {
+                    let state = if !supported {
+                        "Unavailable"
+                    } else if ssao.0 {
+                        "On"
+                    } else {
+                        "Off"
+                    };
+                    format!("Screen-space ambient occlusion (SSAO): {state}")
+                }
                 Action::CycleFps => format!("FPS counter: {}", fps.label()),
                 Action::ToggleAutoTrack => format!(
                     "Auto-track new quests: {}",
@@ -1381,6 +1471,14 @@ fn refresh_labels(
             if resolved.ssao_fallback {
                 text.set_if_neq(Text::new(
                     "MSAA 4× is unavailable while SSAO is active; using SMAA until SSAO turns off or you select another mode.",
+                ));
+            }
+        }
+        for (mut node, mut text) in &mut ssao_notice {
+            set_display(&mut node, !supported);
+            if !supported {
+                text.set_if_neq(Text::new(
+                    "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide.",
                 ));
             }
         }
@@ -3605,5 +3703,250 @@ mod tests {
             AntiAliasing::Taa
         );
         assert!(app.world().get::<TemporalAntiAliasing>(cam).is_some());
+    }
+
+    fn ssao_notice_visible(app: &mut App) -> bool {
+        let mut query = app.world_mut().query_filtered::<&Node, With<SsaoNotice>>();
+        let node = query
+            .single(app.world())
+            .expect("SsaoNotice is spawned in Display settings");
+        node.display != Display::None
+    }
+
+    #[test]
+    fn ssao_setting_works_from_title_and_pause_and_reports_unavailable_hardware() {
+        use crate::camera::SsaoSupport;
+
+        let dir = IsolatedConfigDir::new("ssao_settings");
+        // Title -> Settings -> Display: a missing key uses the renderer
+        // default, keyboard toggling persists, and Back restores focus.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .insert_resource(SsaoSupport(true))
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow));
+        title_app.update();
+        assert!(
+            title_app.world().resource::<SsaoPreference>().0,
+            "a missing ssao key uses the renderer default"
+        );
+        {
+            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(KeyCode::KeyS);
+            input.press(KeyCode::Enter);
+        }
+        title_app.update();
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app.world().resource::<SettingsMenu>().page,
+            Section::Display
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::ToggleSsao).contains(": On"),
+            "supported hardware reports the default state as on"
+        );
+        assert!(
+            !ssao_notice_visible(&mut title_app),
+            "supported hardware shows no SSAO notice"
+        );
+        for _ in 0..3 {
+            press_key(&mut title_app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleSsao)
+        );
+        press_key(&mut title_app, KeyCode::Enter);
+        assert!(!title_app.world().resource::<SsaoPreference>().0);
+        assert!(!config::load_ssao(Some(&dir.file())));
+        assert!(action_label_text(&mut title_app, Action::ToggleSsao).contains(": Off"));
+        press_key(&mut title_app, KeyCode::Escape);
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::OpenDisplay),
+            "Back from Display restores focus to Display"
+        );
+        press_key(&mut title_app, KeyCode::Escape);
+        assert!(!title_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            *title_app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+
+        verify_ssao_setting_in_pause_settings(&dir);
+    }
+
+    fn verify_ssao_setting_in_pause_settings(dir: &IsolatedConfigDir) {
+        use crate::camera::{GAMEPLAY_SSAO, SsaoSupport};
+        use bevy::anti_alias::smaa::Smaa;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(SsaoSupport(true))
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(
+                PostUpdate,
+                (
+                    crate::camera::apply_ssao,
+                    ApplyDeferred,
+                    crate::camera::apply_anti_aliasing,
+                )
+                    .chain(),
+            );
+        let cam = app
+            .world_mut()
+            .spawn((FollowCamera, crate::camera::world_camera()))
+            .id();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        // The choice saved from Title loads here and applies to the camera.
+        assert!(!app.world().resource::<SsaoPreference>().0);
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(cam)
+                .is_none()
+        );
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
+        press_key(&mut app, KeyCode::Enter);
+        assert!(action_label_text(&mut app, Action::ToggleSsao).contains(": Off"));
+
+        // Repeated pointer and keyboard toggles attach and remove SSAO,
+        // restore the saved MSAA 4x each time they turn it off, and leave
+        // the other camera effects in place.
+        for _ in 0..2 {
+            click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Secondary);
+            assert!(
+                !app.world().resource::<SsaoPreference>().0,
+                "secondary click must not toggle SSAO"
+            );
+            click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+            assert!(app.world().resource::<SsaoPreference>().0);
+            assert!(config::load_ssao(Some(&dir.file())));
+            assert_eq!(
+                app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
+                Some(&GAMEPLAY_SSAO)
+            );
+            assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
+            assert!(app.world().get::<Smaa>(cam).is_some());
+            assert!(
+                app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
+                "other camera effects survive toggling SSAO on"
+            );
+            assert!(action_label_text(&mut app, Action::ToggleSsao).contains(": On"));
+            press_key(&mut app, KeyCode::Enter);
+            assert!(!app.world().resource::<SsaoPreference>().0);
+            assert!(!config::load_ssao(Some(&dir.file())));
+            assert!(
+                app.world()
+                    .get::<ScreenSpaceAmbientOcclusion>(cam)
+                    .is_none()
+            );
+            assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
+            assert!(app.world().get::<Smaa>(cam).is_none());
+            assert!(
+                app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
+                "other camera effects survive toggling SSAO off"
+            );
+        }
+
+        // Unsupported hardware reports unavailable, never active, removes
+        // the effect, and ignores toggles without rewriting the preference.
+        click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+        assert!(app.world().resource::<SsaoPreference>().0);
+        app.world_mut().resource_mut::<SsaoSupport>().0 = false;
+        app.update();
+        let label = action_label_text(&mut app, Action::ToggleSsao);
+        assert!(label.contains("Unavailable"), "{label}");
+        assert!(!label.contains(": On"), "{label}");
+        assert!(
+            ssao_notice_visible(&mut app),
+            "unsupported hardware shows the SSAO notice"
+        );
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(cam)
+                .is_none()
+        );
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
+        click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+        assert!(
+            app.world().resource::<SsaoPreference>().0,
+            "toggling while unavailable leaves the preference unchanged"
+        );
+        assert!(config::load_ssao(Some(&dir.file())));
+        app.world_mut().resource_mut::<SsaoSupport>().0 = true;
+        app.update();
+        assert!(
+            action_label_text(&mut app, Action::ToggleSsao).contains(": On"),
+            "restoring support reports the untouched preference again"
+        );
+        assert!(
+            !ssao_notice_visible(&mut app),
+            "restoring support hides the SSAO notice again"
+        );
+        assert_eq!(
+            app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
+            Some(&GAMEPLAY_SSAO)
+        );
+        click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+        assert!(!app.world().resource::<SsaoPreference>().0);
+
+        // Loading and Area-transfer states keep the effective choice.
+        for next in [GameState::Loading, GameState::Transferring] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(next);
+            app.update();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            app.update();
+            assert!(!app.world().resource::<SsaoPreference>().0);
+            assert!(
+                app.world()
+                    .get::<ScreenSpaceAmbientOcclusion>(cam)
+                    .is_none()
+            );
+        }
+
+        // Relaunching with the same isolated config picks the choice up.
+        let mut relaunched = App::new();
+        relaunched.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            },
+        ));
+        assert!(!relaunched.world().resource::<SsaoPreference>().0);
     }
 }

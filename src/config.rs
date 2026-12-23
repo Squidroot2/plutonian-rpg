@@ -29,6 +29,7 @@ const AUTO_TRACK_NEW_QUESTS: &str = "auto_track_new_quests";
 pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
 const TUTORIALS: &str = "tutorials";
 pub(crate) const DEFAULT_TUTORIALS: bool = true;
+const SSAO: &str = "ssao";
 
 /// Player-selected anti-aliasing preference persisted in `config.toml`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -123,6 +124,10 @@ impl ConfigFile {
     pub(crate) fn save_tutorials(&self, enabled: bool) {
         save_value(self.0.as_deref(), TUTORIALS, toml::Value::Boolean(enabled));
     }
+
+    pub(crate) fn save_ssao(&self, enabled: bool) {
+        save_value(self.0.as_deref(), SSAO, toml::Value::Boolean(enabled));
+    }
 }
 
 pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
@@ -187,6 +192,12 @@ pub(crate) fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
 
 pub(crate) fn load_tutorials(path: Option<&Path>) -> bool {
     load_boolean(path, TUTORIALS, DEFAULT_TUTORIALS)
+}
+
+/// Load the SSAO preference, defaulting to the renderer's default state
+/// when the key is absent.
+pub(crate) fn load_ssao(path: Option<&Path>) -> bool {
+    load_boolean(path, SSAO, crate::camera::DEFAULT_SSAO_ENABLED)
 }
 
 fn load_boolean(path: Option<&Path>, key: &str, default: bool) -> bool {
@@ -612,6 +623,11 @@ mod tests {
         );
         assert_eq!(load_tutorials(Some(&dir.file())), DEFAULT_TUTORIALS);
         assert_eq!(load_tutorials(None), DEFAULT_TUTORIALS);
+        assert_eq!(
+            load_ssao(Some(&dir.file())),
+            crate::camera::DEFAULT_SSAO_ENABLED
+        );
+        assert_eq!(load_ssao(None), crate::camera::DEFAULT_SSAO_ENABLED);
 
         fs::write(dir.file(), "master_volume = 1.4\n").expect("write out-of-range value");
         assert_eq!(load_master_volume(Some(&dir.file())), 1.0);
@@ -632,6 +648,16 @@ mod tests {
         assert!(!load_tutorials(Some(&dir.file())));
         fs::write(dir.file(), "tutorials = true\n").expect("write tutorials on");
         assert!(load_tutorials(Some(&dir.file())));
+        fs::write(dir.file(), "vsync = false\n").expect("write config without ssao");
+        assert_eq!(
+            load_ssao(Some(&dir.file())),
+            crate::camera::DEFAULT_SSAO_ENABLED,
+            "an existing config missing ssao keeps the renderer default"
+        );
+        fs::write(dir.file(), "ssao = false\n").expect("write ssao off");
+        assert!(!load_ssao(Some(&dir.file())));
+        fs::write(dir.file(), "ssao = true\n").expect("write ssao on");
+        assert!(load_ssao(Some(&dir.file())));
 
         fs::write(dir.file(), "master_volume = \"loud\"\n").expect("write invalid value");
         let message = panic_message(&dir.file(), || {
@@ -689,6 +715,19 @@ mod tests {
                 "{message}"
             );
             assert!(message.contains("tutorials must be a boolean"), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+
+        for written in ["ssao = \"off\"\n", "ssao = 1\n"] {
+            fs::write(dir.file(), written).expect("write broken ssao value");
+            let message = panic_message(&dir.file(), || {
+                load_ssao(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains("ssao must be a boolean"), "{message}");
             assert!(message.contains("delete the file"), "{message}");
         }
     }
@@ -835,10 +874,24 @@ mod tests {
         assert_eq!(load_keybinds(config.0.as_deref()), bindings);
         config.save_vsync(true);
         assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
+        config.save_ssao(false);
+        assert!(!load_ssao(config.0.as_deref()));
+        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
+        assert!(load_tutorials(config.0.as_deref()));
+        assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert!(load_vsync(config.0.as_deref()));
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_ssao(true);
+        assert!(load_ssao(config.0.as_deref()));
+        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
+        config.save_vsync(false);
+        assert!(load_ssao(config.0.as_deref()));
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = false"), "{text}");
         assert!(text.contains("tutorials = true"), "{text}");
         assert!(text.contains("anti_aliasing = \"taa\""), "{text}");
+        assert!(text.contains("ssao = true"), "{text}");
     }
 
     #[test]

@@ -21,7 +21,12 @@ The height is the player's origin,
 which can differ from a pickup's final height after grounding.
 
 The `ssao` command toggles gameplay screen-space ambient occlusion on `FollowCamera` at runtime
-so testers can compare visuals and GPU pass timings before Settings exposes the preference (#881).
+so testers can compare visuals and GPU pass timings.
+Settings owns the persisted preference for the same effect:
+the command switches the shared runtime preference for this session only
+and does not rewrite `config.toml`,
+so Settings shows the console's choice while it lasts
+and a later Settings change persists the then-current value.
 When the GPU lacks the required storage textures,
 the command reports that SSAO is unavailable and leaves the normal rendering path unchanged.
 
