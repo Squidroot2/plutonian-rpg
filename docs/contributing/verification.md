@@ -732,7 +732,7 @@ For Tracy and Chrome tracing captures and the frame-time baseline, see [profilin
 ## Portable game archives
 
 Run these commands from a Git checkout with LFS objects downloaded,
-Python 3.12 or newer and a graphical desktop.
+Python 3.12 or newer, FFmpeg with libvorbis and a graphical desktop.
 Use native x86_64 Rust on Windows (MSVC) or Linux (GNU).
 Substitute `python3` if needed.
 
@@ -743,7 +743,8 @@ python scripts/package_game.py --verify-only
 ```
 
 The packaging command builds the release player,
-copies tracked runtime files into a fresh directory,
+copies tracked runtime files and generated music into a fresh directory,
+leaves out WAV masters and stale exports,
 and writes a versioned ZIP or tar.gz and matching `.sha256` under Cargo's `target/dist/`.
 It verifies the checksum and extracted files against the checkout and release binary,
 then launches the extracted player from an unrelated temporary directory

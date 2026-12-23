@@ -14,6 +14,12 @@ Without Git LFS, the working tree contains pointer files in place of binary asse
 To repair an existing clone after installing Git LFS, run `git lfs install` and then `git lfs pull` from the repository root.
 
 Use stable Rust 1.100 or newer and an up-to-date graphics driver.
+Install Python 3.12+ and FFmpeg with the `libvorbis` encoder on your PATH.
+Cargo automatically converts changed Git LFS masters in `art/music/`
+to ignored Vorbis quality 6 files in `assets/music/`.
+Run `python3 scripts/build_music.py` to regenerate music independently
+(use `python` on Windows).
+Players using a packaged build need neither tool.
 
 On Windows, install the Rust MSVC toolchain and Visual Studio Build Tools
 with the **Desktop development with C++** workload and Windows SDK.

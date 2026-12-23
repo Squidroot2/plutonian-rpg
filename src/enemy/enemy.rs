@@ -180,7 +180,7 @@ pub(crate) struct MeleePursuit {
 
 impl MeleePursuit {
     #[cfg(test)]
-    fn new(home: Transform, bite: Bite) -> Self {
+    pub(crate) fn new(home: Transform, bite: Bite) -> Self {
         Self::with_profile(home, bite, MeleeProfile::default())
     }
 

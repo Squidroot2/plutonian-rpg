@@ -73,6 +73,10 @@ enum Phase {
 }
 
 impl RangedAttack {
+    pub(crate) fn engaged(&self) -> bool {
+        self.phase != Phase::Idle
+    }
+
     pub(crate) const fn new(area: Area, spit: Spit) -> Self {
         Self {
             area,
