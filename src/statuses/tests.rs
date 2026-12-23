@@ -1,15 +1,18 @@
 use super::*;
 use crate::{
     GameState,
-    combat::{CombatPlugin, ConfirmedHit, Dead, Health, Hit},
+    combat::{AttackOrigin, CombatPlugin, ConfirmedHit, Dead, Health, Hit},
     content::{
         ActorCapability, ActorKind, ContentId, StatusAttackKind, StatusCombinationPolicy,
         StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition,
         StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength,
-        StatusTriggerEvent, StatusUnit, Statuses,
+        StatusTriggerEvent, StatusUnit, Statuses, test_skills, test_statuses,
     },
     dialogue::Dialogue,
     equipment::WeaponKind,
+    inventory::ItemKind,
+    skills::{SkillModifiers, SkillRanks},
+    weapon::Hand,
 };
 use bevy::{prelude::*, state::app::StatesPlugin, time::TimeUpdateStrategy};
 use std::time::Duration;
@@ -990,6 +993,7 @@ fn death_clears_defeated_actor_without_revoking_grants_and_never_recurses() {
         target: attacker,
         damage: 10,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
 
@@ -1361,4 +1365,168 @@ fn available_evaluation_never_promotes_a_suppressed_runner_up() {
     assert_eq!(free.contributors.len(), 1);
     assert_eq!(free.contributors[0].id, winner_id);
     assert!((free.factor - 0.7).abs() < 1e-9);
+}
+
+const BATTLEMAGE: ContentId = ContentId::new("battlemage");
+const NEXT_CAST_DISCOUNT_ID: ContentId = ContentId::new("next_cast_discount");
+
+fn perk_trigger_app(learned: bool) -> (App, Entity, Entity) {
+    let mut app = headless_status_app(test_statuses().clone());
+    let modifiers = if learned {
+        SkillModifiers::derive(
+            test_skills(),
+            &SkillRanks::default().with_rank(BATTLEMAGE, 1),
+        )
+        .expect("shipped battlemage rank derives")
+    } else {
+        SkillModifiers::default()
+    };
+    let player = app
+        .world_mut()
+        .spawn((
+            StatusProfile::new(
+                ActorKind::Player,
+                [
+                    ActorCapability::Movement,
+                    ActorCapability::Casting,
+                    ActorCapability::MeleeAttack,
+                ],
+            ),
+            ActorStatuses::default(),
+            Health::new(100.0),
+            modifiers,
+        ))
+        .id();
+    let target = spawn_actor(
+        &mut app,
+        ActorKind::Enemy,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    (app, player, target)
+}
+
+fn discount_instances(statuses: &ActorStatuses) -> Vec<&StatusInstance> {
+    statuses
+        .instances()
+        .iter()
+        .filter(|instance| instance.key.effect_id == NEXT_CAST_DISCOUNT_ID)
+        .collect()
+}
+
+#[test]
+fn only_a_confirmed_staff_swing_from_the_learned_perk_grants_the_discount() {
+    let staff = AttackOrigin::Swing {
+        hand: Hand::Main,
+        item: ItemKind::HushcapStaff,
+        weapon: WeaponKind::Staff,
+    };
+    let cases = [
+        ("staff swing with the perk", staff, true, 1, true),
+        ("staff swing without the perk", staff, false, 1, false),
+        (
+            "sword swing with the perk",
+            AttackOrigin::Swing {
+                hand: Hand::Main,
+                item: ItemKind::Shortsword,
+                weapon: WeaponKind::Shortsword,
+            },
+            true,
+            1,
+            false,
+        ),
+        (
+            "projectile with the perk",
+            AttackOrigin::Projectile,
+            true,
+            1,
+            false,
+        ),
+        (
+            "fist with the perk",
+            AttackOrigin::Fist { hand: Hand::Main },
+            true,
+            1,
+            false,
+        ),
+        (
+            "other delivery with the perk",
+            AttackOrigin::Other,
+            true,
+            1,
+            false,
+        ),
+        ("unconfirmed staff touch", staff, true, 0, false),
+    ];
+    for (label, origin, learned, damage, expect_discount) in cases {
+        let (mut app, player, target) = perk_trigger_app(learned);
+        // The attacker deliberately carries no WeaponAttack or equipment
+        // here: the grant can only come from the origin captured on the
+        // hit, never from whatever the source holds at confirmation time.
+        app.world_mut().write_message(Hit {
+            source: player,
+            target,
+            damage,
+            contact: None,
+            origin,
+        });
+        app.update();
+        let statuses = app
+            .world()
+            .get::<ActorStatuses>(player)
+            .expect("attacker statuses");
+        let discounts = discount_instances(statuses);
+        assert_eq!(
+            discounts.len(),
+            usize::from(expect_discount),
+            "{label} must grant the discount {expect_discount} times"
+        );
+        if expect_discount {
+            let definition = test_statuses()
+                .get(NEXT_CAST_DISCOUNT_ID)
+                .expect("shipped discount status");
+            assert_eq!(discounts[0].key.grant_id, BATTLEMAGE, "{label}");
+            assert_eq!(discounts[0].key.source_actor, player, "{label}");
+            assert_eq!(
+                discounts[0].remaining_uses, definition.uses,
+                "{label} grants the catalog use budget"
+            );
+            assert_eq!(discounts[0].reserved_uses, 0, "{label}");
+        }
+    }
+}
+
+#[test]
+fn repeated_staff_hits_refresh_one_discount_without_spare_uses_or_cooldown() {
+    let (mut app, player, target) = perk_trigger_app(true);
+    let staff = AttackOrigin::Swing {
+        hand: Hand::Main,
+        item: ItemKind::HushcapStaff,
+        weapon: WeaponKind::Staff,
+    };
+    for _ in 0..2 {
+        app.world_mut().write_message(Hit {
+            source: player,
+            target,
+            damage: 1,
+            contact: None,
+            origin: staff,
+        });
+        app.update();
+    }
+    let statuses = app
+        .world()
+        .get::<ActorStatuses>(player)
+        .expect("attacker statuses");
+    let discounts = discount_instances(statuses);
+    assert_eq!(discounts.len(), 1, "refresh keeps a single charge");
+    let definition = test_statuses()
+        .get(NEXT_CAST_DISCOUNT_ID)
+        .expect("shipped discount status");
+    assert_eq!(discounts[0].remaining_uses, definition.uses);
+    assert_eq!(discounts[0].reserved_uses, 0);
+    assert!(
+        !statuses.is_cooling_down(&discounts[0].key),
+        "refresh must not start the post-use cooldown"
+    );
 }

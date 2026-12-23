@@ -8,7 +8,7 @@ use strum::VariantArray;
 use crate::{
     GameState,
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts},
-    combat::{CombatSystems, Contact, Hit},
+    combat::{AttackOrigin, CombatSystems, Contact, Hit},
     consumables::DrinkCycle,
     content::{Items, SkillModifierTarget, WeaponStats},
     controls::{Control, Keybinds},
@@ -140,10 +140,6 @@ impl Swing {
             SwingKind::Weapon(weapon) => Some(weapon),
             SwingKind::Fist => None,
         }
-    }
-
-    pub(crate) fn item(self) -> Option<ItemKind> {
-        self.item
     }
 
     pub(crate) fn is_fist(self) -> bool {
@@ -283,11 +279,25 @@ impl WeaponAttack {
             return None;
         }
         let damage_multiplier = swing.damage_multiplier;
+        // The origin is the swing captured at `begin`, in this hand, with
+        // the item still validated above: equipment changes after the hit
+        // is generated cannot rewrite what the swing proves.
+        let origin = match swing.item {
+            Some(item) => AttackOrigin::Swing {
+                hand,
+                item,
+                weapon: swing
+                    .weapon()
+                    .expect("a swing carrying an item carries its weapon kind"),
+            },
+            None => AttackOrigin::Fist { hand },
+        };
         let (kind, stats) = self.advance(hand, delta)?;
         let mut hit = contact_for(
             kind,
             stats,
             hand,
+            origin,
             spatial,
             entity,
             pose.translation,
@@ -523,6 +533,7 @@ pub(crate) fn weapon_contact(
     weapon: WeaponKind,
     stats: WeaponStats,
     hand: Hand,
+    item: ItemKind,
     spatial: &SpatialQuery,
     player: Entity,
     position: Vec3,
@@ -532,6 +543,7 @@ pub(crate) fn weapon_contact(
         SwingKind::Weapon(weapon),
         stats,
         hand,
+        AttackOrigin::Swing { hand, item, weapon },
         spatial,
         player,
         position,
@@ -543,6 +555,7 @@ fn contact_for(
     kind: SwingKind,
     stats: WeaponStats,
     hand: Hand,
+    attack_origin: AttackOrigin,
     spatial: &SpatialQuery,
     player: Entity,
     position: Vec3,
@@ -571,6 +584,7 @@ fn contact_for(
                 position: hit.point1,
                 normal: hit.normal1,
             }),
+            origin: attack_origin,
         })
 }
 
@@ -604,6 +618,7 @@ mod tests {
             WeaponKind::Spear,
             test_stats(ItemKind::FieldSpear),
             Hand::Main,
+            ItemKind::FieldSpear,
             spatial,
             player,
             position,
@@ -1824,6 +1839,7 @@ mod tests {
                             WeaponKind::Shortsword,
                             test_stats(ItemKind::Shortsword),
                             hand,
+                            ItemKind::Shortsword,
                             &spatial,
                             player,
                             Vec3::ZERO,

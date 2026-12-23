@@ -176,23 +176,35 @@ A cancelled or failed night clears nothing.
 Checkpoints omit active statuses,
 so loading restores the ability to trigger an effect without restoring a pending charge.
 
-### A possible staff interaction
+### The staff interaction
 
 [Staves](combat.md#melee-types) have no innate casting benefit.
-Battlemage is one possible earned exception.
-The perk names and effects in these examples remain open to tuning and selection.
+Battlemage is the shipped earned exception.
+Its catalog ranks carry a `TriggeredStatus` effect
+binding the learned perk to the `next_cast_discount` status,
+whose catalog entry owns the discount, use budget, refresh rule
+and post-use cooldown.
 
-Carry the attacking weapon from the swing through hit confirmation.
-A confirmed staff hit grants a discount on the next [Power](powers.md#casting).
-A miss grants nothing.
-Another qualifying hit refreshes the single charge.
-Merely holding a staff when a projectile lands cannot trigger the perk.
+Combat carries an `AttackOrigin` from the swing through `Hit`
+and `ConfirmedHit`:
+the exact per-hand item and weapon kind captured when the swing began,
+or a projectile, fist or other delivery with no swing weapon.
+A confirmed staff hit from a Battlemage learner
+grants the discount through the shared status system.
+A miss grants nothing,
+and neither does a projectile landing while the attacker holds a staff,
+because neither carries a staff-swing origin.
+Another qualifying hit refreshes the single charge
+under the granting skill's source identity.
 
 Show the effective cost and use it for the HUD and the affordability check.
 Keep the Power's minimum Focus requirement.
 When the cast starts, retain that quoted cost through completion.
 Cancelling a cast spends no Uumma and leaves the charge available.
 A successful cast pays the quoted cost and consumes the charge together.
+Sleep, checkpoint reload and Area transfer clear the pending charge
+while the learned rank keeps the ability to trigger it again,
+exactly as for every other temporary status.
 
 ## Noncombat and content access
 

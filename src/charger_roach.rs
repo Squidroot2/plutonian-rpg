@@ -359,6 +359,7 @@ fn step_rush(
             target: player_entity,
             damage: charge.damage,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         enter_recovery(pursuit, charge.recovery);
         return;
@@ -831,6 +832,7 @@ mod tests {
             target: charger,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         advance_until(&mut app, 100, |world| world.get::<Dead>(charger).is_some());
         for _ in 0..200 {

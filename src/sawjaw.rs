@@ -711,6 +711,7 @@ fn step_active_attack(
                             target: player_entity,
                             damage: flight.bite.damage,
                             contact: None,
+                            origin: crate::combat::AttackOrigin::Other,
                         });
                     }
                     flight.phase = SawjawPhase::Recovery(recovery);
@@ -1201,6 +1202,7 @@ mod tests {
             target: bat,
             damage: 5,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(matches!(
@@ -1267,6 +1269,7 @@ mod tests {
             target: hanging_bat,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(app.world().get::<Dead>(hanging_bat).is_some());
@@ -1302,6 +1305,7 @@ mod tests {
             target: flying_bat,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         advance_until(&mut app, 80, |world| {
             world.get::<CorpseDrop>(flying_bat).is_none() && world.get::<Dead>(flying_bat).is_some()

@@ -384,6 +384,7 @@ pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
         target: nemi,
         damage: 1,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     assert!(app.world().resource::<OutpostSecurity>().hostile);
@@ -462,6 +463,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
         target: nemi,
         damage: 1,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 150, |world| {
         world.resource::<OutpostSecurity>().hostile
@@ -1131,6 +1133,7 @@ fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
         target: orren,
         damage: 10,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 200, |world| {
         world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING) == Some(QuestStatus::Failed)

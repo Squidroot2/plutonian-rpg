@@ -1,7 +1,15 @@
 //! Shared damage and death processing. Attack detection and presentation live in their own systems.
 use crate::{
-    GameState, attributes::BlockCostMultiplier, blocking::BlockStance, content::Items,
-    dialogue::Dialogue, equipment::Equipment, player::Stamina, pool::Pool,
+    GameState,
+    attributes::BlockCostMultiplier,
+    blocking::BlockStance,
+    content::Items,
+    dialogue::Dialogue,
+    equipment::{Equipment, WeaponKind},
+    inventory::ItemKind,
+    player::Stamina,
+    pool::Pool,
+    weapon::Hand,
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
@@ -209,12 +217,57 @@ pub(crate) struct Contact {
     pub(crate) normal: Vec3,
 }
 
+/// How an impact was delivered, captured by the originating mechanic when
+/// the attack was generated and carried through confirmation unchanged.
+///
+/// A swing records the exact item and weapon kind captured when the swing
+/// began, so later equipment changes cannot alter what a confirmed hit
+/// proves. Projectiles, bites, charges and authored impacts carry no swing
+/// weapon: merely holding a weapon when one of them lands grants nothing a
+/// swing-only trigger could claim.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AttackOrigin {
+    /// A melee swing from this hand with this weapon.
+    Swing {
+        hand: Hand,
+        item: ItemKind,
+        weapon: WeaponKind,
+    },
+    /// A bare-fist swing from this hand.
+    Fist { hand: Hand },
+    /// A projectile in flight: a ranged shot, spit or Power bolt.
+    Projectile,
+    /// Any other delivery: a bite, a charge, contact damage, or an
+    /// authored impact with no attack provenance.
+    #[default]
+    Other,
+}
+
+impl AttackOrigin {
+    /// The weapon kind this origin proves, for weapon swings only.
+    pub(crate) fn weapon(self) -> Option<WeaponKind> {
+        match self {
+            Self::Swing { weapon, .. } => Some(weapon),
+            Self::Fist { .. } | Self::Projectile | Self::Other => None,
+        }
+    }
+
+    /// The item definition this origin proves, for weapon swings only.
+    pub(crate) fn item(self) -> Option<ItemKind> {
+        match self {
+            Self::Swing { item, .. } => Some(item),
+            Self::Fist { .. } | Self::Projectile | Self::Other => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
 pub(crate) struct Hit {
     pub(crate) source: Entity,
     pub(crate) target: Entity,
     pub(crate) damage: u16,
     pub(crate) contact: Option<Contact>,
+    pub(crate) origin: AttackOrigin,
 }
 
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
@@ -222,6 +275,7 @@ pub(crate) struct ConfirmedHit {
     pub(crate) source: Entity,
     pub(crate) target: Entity,
     pub(crate) contact: Option<Contact>,
+    pub(crate) origin: AttackOrigin,
 }
 
 #[derive(Component)]
@@ -377,6 +431,7 @@ fn resolve_hits(
             source: hit.source,
             target: hit.target,
             contact: hit.contact,
+            origin: hit.origin,
         });
     }
 }
@@ -609,6 +664,7 @@ mod tests {
             target,
             damage: 12,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         };
         world.write_message(strike);
         world.write_message(strike);
@@ -644,7 +700,8 @@ mod tests {
             [ConfirmedHit {
                 source: attacker,
                 target,
-                contact: None
+                contact: None,
+                origin: AttackOrigin::Other,
             }],
         );
 
@@ -674,6 +731,7 @@ mod tests {
             target,
             damage: 20,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         };
         world
             .resource_mut::<NextState<GameState>>()
@@ -725,6 +783,7 @@ mod tests {
             source: pool,
             target: pool,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let paused = app.world().get::<Uumma>(pool).expect("pool").current();
@@ -742,6 +801,7 @@ mod tests {
             source: pool,
             target: pool,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         for _ in 0..320 {

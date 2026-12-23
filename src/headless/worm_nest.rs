@@ -955,6 +955,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
         target: west,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(west).is_some());
 
@@ -1451,6 +1452,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         target: broodmother,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(broodmother).is_some());
     for &drone in drones {
@@ -1532,6 +1534,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         target: drones[2],
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(drones[2]).is_some());
     assert_eq!(
@@ -2073,6 +2076,7 @@ fn assert_moth_death_drop_fade_loot(
         target: west,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(west).is_some());
 
@@ -2240,6 +2244,7 @@ fn assert_moth_cancels_windup_on_player_death(app: &mut App, west_id: EncounterI
         target: player_entity,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 20, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
@@ -2635,6 +2640,7 @@ fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
         target,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(target).is_some());
 }
@@ -2872,6 +2878,7 @@ fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
@@ -2965,6 +2972,7 @@ fn assert_early_non_lethal_hit_advances_exploration_before_passive_sight() {
         target: broodmother,
         damage: 5,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     assert!(app.world().get::<Dead>(broodmother).is_none());

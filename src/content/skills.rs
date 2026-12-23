@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId};
+use super::{Catalog, ContentId, StatusTriggerEvent, Statuses};
 use crate::{
     attributes::{AttributeId, MAX_RANK, MIN_RANK},
     equipment::{Handedness, WeaponKind},
@@ -222,6 +222,19 @@ pub(crate) enum SkillEffect {
         #[serde(default)]
         conditions: Vec<SkillCondition>,
     },
+    /// A confirmed hit matching `conditions` grants the named temporary
+    /// status to the recipient its status definition selects. The status
+    /// catalog stays the authority on the grant's strength, lifetime,
+    /// stacking and cooldown; this effect only binds the learned perk to
+    /// that status. Conditions are limited to the weapon facts a confirmed
+    /// hit carries (kind and handedness): a stationary or aiming fact at
+    /// hit time is not part of the confirmed event, so it is rejected here
+    /// rather than silently ignored at grant time.
+    TriggeredStatus {
+        status: ContentId,
+        #[serde(default)]
+        conditions: Vec<SkillCondition>,
+    },
 }
 
 impl SkillEffect {
@@ -231,36 +244,54 @@ impl SkillEffect {
         rank: usize,
         groups: &BTreeMap<ContentId, &ModifierGroupDefinition>,
     ) -> Result<(), String> {
-        let Self::Modifier {
-            target,
-            group,
-            percent,
-            conditions,
-        } = self;
-        if *percent == 0 || !(MIN_MODIFIER_PERCENT..=MAX_MODIFIER_PERCENT).contains(percent) {
-            return Err(format!(
-                "skill {skill} rank {rank} effect percent {percent} must be within {MIN_MODIFIER_PERCENT}..={MAX_MODIFIER_PERCENT} and non-zero"
-            ));
+        match self {
+            Self::Modifier {
+                target,
+                group,
+                percent,
+                conditions,
+            } => {
+                if *percent == 0 || !(MIN_MODIFIER_PERCENT..=MAX_MODIFIER_PERCENT).contains(percent)
+                {
+                    return Err(format!(
+                        "skill {skill} rank {rank} effect percent {percent} must be within {MIN_MODIFIER_PERCENT}..={MAX_MODIFIER_PERCENT} and non-zero"
+                    ));
+                }
+                let Some(definition) = groups.get(group) else {
+                    return Err(format!(
+                        "skill {skill} rank {rank} references unknown modifier group {group}"
+                    ));
+                };
+                if definition.target != *target {
+                    return Err(format!(
+                        "skill {skill} rank {rank} targets {target:?} in modifier group {group}, which targets {:?}",
+                        definition.target
+                    ));
+                }
+                // Crafting evaluates no action facts, so a conditional CraftingCost
+                // modifier could never apply; reject it rather than ignore it.
+                if *target == SkillModifierTarget::CraftingCost && !conditions.is_empty() {
+                    return Err(format!(
+                        "skill {skill} rank {rank} CraftingCost modifiers cannot have conditions"
+                    ));
+                }
+                validate_conditions(skill, rank, conditions)
+            }
+            Self::TriggeredStatus { status, conditions } => {
+                validate_conditions(skill, rank, conditions)?;
+                for condition in conditions {
+                    if !matches!(
+                        condition,
+                        SkillCondition::WeaponKind(_) | SkillCondition::WeaponHandedness(_)
+                    ) {
+                        return Err(format!(
+                            "skill {skill} rank {rank} triggered status {status} condition {condition:?} is not a confirmed-hit weapon fact"
+                        ));
+                    }
+                }
+                Ok(())
+            }
         }
-        let Some(definition) = groups.get(group) else {
-            return Err(format!(
-                "skill {skill} rank {rank} references unknown modifier group {group}"
-            ));
-        };
-        if definition.target != *target {
-            return Err(format!(
-                "skill {skill} rank {rank} targets {target:?} in modifier group {group}, which targets {:?}",
-                definition.target
-            ));
-        }
-        // Crafting evaluates no action facts, so a conditional CraftingCost
-        // modifier could never apply; reject it rather than ignore it.
-        if *target == SkillModifierTarget::CraftingCost && !conditions.is_empty() {
-            return Err(format!(
-                "skill {skill} rank {rank} CraftingCost modifiers cannot have conditions"
-            ));
-        }
-        validate_conditions(skill, rank, conditions)
     }
 }
 
@@ -532,6 +563,37 @@ impl Skills {
                 Self::PATH,
                 unreachable.join(", ")
             ));
+        }
+        Ok(())
+    }
+
+    /// Check every [`SkillEffect::TriggeredStatus`] reference against the
+    /// status catalog: the status must exist and must be granted by a
+    /// confirmed hit, the only confirmed event a learned perk trigger
+    /// routes today. A rank naming a missing status, or one triggered by
+    /// an unsupported event, fails load instead of silently never firing.
+    pub(crate) fn validate_status_triggers(&self, statuses: &Statuses) -> Result<(), String> {
+        for skill in &self.skills {
+            for (index, rank) in skill.ranks.iter().enumerate() {
+                let rank_number = index + 1;
+                for effect in &rank.effects {
+                    let SkillEffect::TriggeredStatus { status, .. } = effect else {
+                        continue;
+                    };
+                    let Some(definition) = statuses.get(*status) else {
+                        return Err(format!(
+                            "skill {} rank {rank_number} triggers unknown status {status}",
+                            skill.id
+                        ));
+                    };
+                    if definition.trigger != StatusTriggerEvent::ConfirmedHit {
+                        return Err(format!(
+                            "skill {} rank {rank_number} triggers status {status} on {:?}, but perk triggers only support confirmed hits",
+                            skill.id, definition.trigger
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }

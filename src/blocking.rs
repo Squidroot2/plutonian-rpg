@@ -508,6 +508,7 @@ mod tests {
             target: player,
             damage: 24,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
 
@@ -538,6 +539,7 @@ mod tests {
             target: player,
             damage: 24,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(
@@ -564,6 +566,7 @@ mod tests {
             target: player,
             damage: 24,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(
@@ -596,6 +599,7 @@ mod tests {
                 position: Vec3::new(0.0, 0.905, 0.32),
                 normal: Vec3::Z,
             }),
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
 
@@ -636,6 +640,7 @@ mod tests {
             target: player,
             damage: 24,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
 

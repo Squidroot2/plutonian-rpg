@@ -156,6 +156,7 @@ mod tests {
             target,
             damage,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
     }

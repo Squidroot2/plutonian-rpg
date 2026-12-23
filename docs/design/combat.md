@@ -49,9 +49,11 @@ The shortsword uses the independent sword animations and a short reach.
 Staves use their own two-handed staff animation profile — a swung sweep, both hands on the shaft — with a reach between the sword's and the spear's.
 Staves are ordinary melee weapons whose damage scales with Strength.
 They grant no innate casting benefit.
-An earned [hybrid perk](skill-trees.md#a-possible-staff-interaction) could respond to a confirmed staff hit.
-Such a trigger uses the weapon that made the hit,
-so equipping a staff after launching a projectile cannot qualify that projectile.
+The earned Battlemage [hybrid perk](skill-trees.md#the-staff-interaction) responds to a confirmed staff hit.
+Such a trigger uses the weapon that made the hit:
+every impact carries the `AttackOrigin` captured when its attack was generated,
+so equipping a staff after launching a projectile cannot qualify that projectile,
+and swapping weapons after a swing began cannot rewrite its origin at confirmation.
 The first staff is the Hushcap Staff, cut from a cavern stalk: an entry-level weapon any character can lift.
 Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.

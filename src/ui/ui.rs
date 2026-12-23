@@ -2148,6 +2148,7 @@ mod tests {
             target,
             damage: 20,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         };
         let bar = |app: &mut App| {
             let world = app.world_mut();

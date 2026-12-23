@@ -775,6 +775,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         target: worm,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     assert!(app.world().get::<Dead>(worm).is_some());
@@ -836,6 +837,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         target: replacement,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     super::assert_resident(app.world_mut(), Area::Surface);
@@ -911,6 +913,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
         target: worm,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
 

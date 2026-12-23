@@ -703,6 +703,7 @@ mod tests {
             target: actor,
             damage: 51,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let world = app.world();

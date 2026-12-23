@@ -731,6 +731,7 @@ fn defeat_eventually(app: &mut App, target: Entity) {
         target,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 50, |world| world.get::<Dead>(target).is_some());
 }

@@ -129,6 +129,7 @@ fn die_and_continue(app: &mut App) {
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver

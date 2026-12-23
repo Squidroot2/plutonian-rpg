@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     attributes::AttributeId,
-    content::{ContentId, Skills},
+    content::{ContentId, Skills, Statuses},
     controls::{Control, Keybinds},
     ui::{
         menu_ui::{
@@ -788,6 +788,7 @@ fn update_orbit_layout(
 
 fn sync_orbit_views(
     catalog: Res<Skills>,
+    statuses: Option<Res<Statuses>>,
     mut roots: Query<(Entity, &OrbitView, &ComputedNode, &mut OrbitRenderedCache)>,
     canvases: Query<(Entity, &OrbitGraphCanvas, &ComputedNode)>,
     details: Query<(Entity, &OrbitDetailContent)>,
@@ -813,7 +814,7 @@ fn sync_orbit_views(
         if !(revision_changed || size_changed || compact_changed) {
             continue;
         }
-        let snapshot = build_orbit_detail(&catalog, &view.data, view.selected);
+        let snapshot = build_orbit_detail(&catalog, statuses.as_deref(), &view.data, view.selected);
         let connecting = connecting_neighbours_for(&catalog, &view.data, view.selected);
 
         for (owner, mut text) in &mut fields {

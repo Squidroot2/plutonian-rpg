@@ -9,7 +9,7 @@ use crate::{
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
     content::{
         ContentId, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
-        Skills,
+        Skills, Statuses,
     },
     equipment::{Handedness, WeaponKind},
     level::Level,
@@ -432,32 +432,58 @@ fn format_condition(condition: SkillCondition) -> &'static str {
     }
 }
 
-pub(crate) fn describe_effect(effect: &SkillEffect) -> OrbitEffectLine {
-    let SkillEffect::Modifier {
-        target,
-        percent,
-        conditions,
-        ..
-    } = effect;
-    let is_drawback = is_drawback_effect(*target, *percent);
-    let sign = if *percent > 0 { "+" } else { "" };
-    let mut clause = format!("{sign}{percent}% {}", format_modifier_target(*target));
-    if !conditions.is_empty() {
-        let joined = conditions
-            .iter()
-            .copied()
-            .map(format_condition)
-            .collect::<Vec<_>>()
-            .join(", ");
-        clause.push(' ');
-        clause.push_str(&joined);
+pub(crate) fn describe_effect(
+    effect: &SkillEffect,
+    statuses: Option<&Statuses>,
+) -> OrbitEffectLine {
+    match effect {
+        SkillEffect::Modifier {
+            target,
+            percent,
+            conditions,
+            ..
+        } => {
+            let is_drawback = is_drawback_effect(*target, *percent);
+            let sign = if *percent > 0 { "+" } else { "" };
+            let mut clause = format!("{sign}{percent}% {}", format_modifier_target(*target));
+            if !conditions.is_empty() {
+                let joined = conditions
+                    .iter()
+                    .copied()
+                    .map(format_condition)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                clause.push(' ');
+                clause.push_str(&joined);
+            }
+            let text = if is_drawback {
+                format!("Drawback: {clause}")
+            } else {
+                clause
+            };
+            OrbitEffectLine { text, is_drawback }
+        }
+        SkillEffect::TriggeredStatus { status, conditions } => {
+            let name = statuses
+                .and_then(|catalog| catalog.get(*status))
+                .map_or_else(|| status.to_string(), |definition| definition.name.clone());
+            let text = if conditions.is_empty() {
+                format!("Confirmed hit grants {name}")
+            } else {
+                let joined = conditions
+                    .iter()
+                    .copied()
+                    .map(format_condition)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Confirmed hit {joined} grants {name}")
+            };
+            OrbitEffectLine {
+                text,
+                is_drawback: false,
+            }
+        }
     }
-    let text = if is_drawback {
-        format!("Drawback: {clause}")
-    } else {
-        clause
-    };
-    OrbitEffectLine { text, is_drawback }
 }
 
 /// Target position in Y-up catalog layout coordinates.
@@ -693,8 +719,11 @@ fn rank_requirements(rank: &SkillRank, attributes: &AttributeRanks) -> Vec<Orbit
         .collect()
 }
 
-fn rank_effects(rank: &SkillRank) -> Vec<OrbitEffectLine> {
-    rank.effects.iter().map(describe_effect).collect()
+fn rank_effects(rank: &SkillRank, statuses: Option<&Statuses>) -> Vec<OrbitEffectLine> {
+    rank.effects
+        .iter()
+        .map(|effect| describe_effect(effect, statuses))
+        .collect()
 }
 
 fn skill_display_name(catalog: &Skills, id: ContentId) -> String {
@@ -799,6 +828,7 @@ fn connection_summary(
 /// Build the full detail-pane snapshot for `selected`. Never mutates state or spends points.
 pub(crate) fn build_orbit_detail(
     catalog: &Skills,
+    statuses: Option<&Statuses>,
     data: &OrbitViewData,
     selected: OrbitTarget,
 ) -> OrbitDetailSnapshot {
@@ -808,7 +838,7 @@ pub(crate) fn build_orbit_detail(
         OrbitTarget::Centre => build_centre_detail(catalog, data, mode_banner, owner_note),
         OrbitTarget::Skill(id) => {
             if let Some(skill) = catalog.get(id) {
-                build_skill_detail(catalog, data, skill, mode_banner, owner_note)
+                build_skill_detail(catalog, statuses, data, skill, mode_banner, owner_note)
             } else {
                 build_centre_detail(catalog, data, mode_banner, owner_note)
             }
@@ -874,6 +904,7 @@ fn build_centre_detail(
 
 fn build_skill_detail(
     catalog: &Skills,
+    statuses: Option<&Statuses>,
     data: &OrbitViewData,
     skill: &SkillDefinition,
     mode_banner: String,
@@ -908,7 +939,7 @@ fn build_skill_detail(
         (
             heading,
             rank_def.description.clone(),
-            rank_effects(rank_def),
+            rank_effects(rank_def, statuses),
         )
     } else {
         (
@@ -923,7 +954,7 @@ fn build_skill_detail(
         (
             Some(format!("Proposed in Draft (Rank {effective}, +{added})")),
             Some(rank_def.description.clone()),
-            rank_effects(rank_def),
+            rank_effects(rank_def, statuses),
         )
     } else {
         (None, None, Vec::new())
@@ -935,7 +966,7 @@ fn build_skill_detail(
             (
                 format!("Next Rank Effect (Rank {})", next_index + 1),
                 next_rank_def.description.clone(),
-                rank_effects(next_rank_def),
+                rank_effects(next_rank_def, statuses),
                 rank_requirements(next_rank_def, &data.attributes),
             )
         } else {
@@ -998,7 +1029,7 @@ fn build_skill_detail(
                 rank: rank_num,
                 status_label,
                 description: rank_def.description.clone(),
-                effects: rank_effects(rank_def),
+                effects: rank_effects(rank_def, statuses),
                 requirements: rank_requirements(rank_def, &data.attributes),
             }
         })
@@ -1239,7 +1270,7 @@ mod tests {
                 gate.blockers
             );
         }
-        let detail = build_orbit_detail(catalog, data, OrbitTarget::Skill(id));
+        let detail = build_orbit_detail(catalog, None, data, OrbitTarget::Skill(id));
         assert_eq!(
             detail.blocker_lines.len(),
             gate.blockers.len(),
@@ -1385,7 +1416,7 @@ mod tests {
             classify_node_state(catalog, &draft_data, wide_sweep),
             OrbitNodeState::Proposed
         );
-        let detail = build_orbit_detail(catalog, &draft_data, OrbitTarget::Skill(wide_sweep));
+        let detail = build_orbit_detail(catalog, None, &draft_data, OrbitTarget::Skill(wide_sweep));
         assert!(detail.proposed_heading.is_some());
         assert_eq!(draft_data.added_draft_ranks(wide_sweep), 1);
         assert_eq!(draft_data.confirmed_rank(wide_sweep), 0);
@@ -1400,7 +1431,7 @@ mod tests {
             capped_low,
             level(4),
         );
-        let detail = build_orbit_detail(catalog, &learned_data, OrbitTarget::Skill(footwork));
+        let detail = build_orbit_detail(catalog, None, &learned_data, OrbitTarget::Skill(footwork));
         assert_eq!(
             classify_node_state(catalog, &learned_data, footwork),
             OrbitNodeState::Learned
@@ -1445,19 +1476,25 @@ mod tests {
         // Synthetic effects pin the drawback flag `describe_effect` carries;
         // the rendered prefix is presentation and intentionally unasserted,
         // and no shipped perk's tuning is assumed.
-        let conditional_drawback = describe_effect(&test_conditional_modifier(
-            SkillModifierTarget::MovementSpeed,
-            "movement_speed",
-            -15,
-            vec![SkillCondition::Aiming],
-        ));
+        let conditional_drawback = describe_effect(
+            &test_conditional_modifier(
+                SkillModifierTarget::MovementSpeed,
+                "movement_speed",
+                -15,
+                vec![SkillCondition::Aiming],
+            ),
+            None,
+        );
         assert!(conditional_drawback.is_drawback);
-        let conditional_benefit = describe_effect(&test_conditional_modifier(
-            SkillModifierTarget::MeleeDamage,
-            "melee_damage",
-            15,
-            vec![SkillCondition::Aiming],
-        ));
+        let conditional_benefit = describe_effect(
+            &test_conditional_modifier(
+                SkillModifierTarget::MeleeDamage,
+                "melee_damage",
+                15,
+                vec![SkillCondition::Aiming],
+            ),
+            None,
+        );
         assert!(!conditional_benefit.is_drawback);
     }
 

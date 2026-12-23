@@ -622,6 +622,18 @@ fn clamp_factor(product: f64, min_percent: Option<i32>, max_percent: Option<i32>
     clamped.max(0.0)
 }
 
+/// One perk trigger compiled from a confirmed rank's
+/// [`SkillEffect::TriggeredStatus`]: the granting skill, the status it
+/// grants, and the confirmed-hit weapon conditions that must hold. The
+/// skill ID doubles as the grant identity, so repeated qualifying hits
+/// refresh one source while different perks stay independent.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CompiledTrigger {
+    pub(crate) skill: ContentId,
+    pub(crate) status: ContentId,
+    pub(crate) conditions: Vec<SkillCondition>,
+}
+
 /// Passive modifier capabilities compiled from the player's confirmed
 /// [`SkillRanks`] against the [`Skills`] catalog.
 ///
@@ -634,6 +646,7 @@ fn clamp_factor(product: f64, min_percent: Option<i32>, max_percent: Option<i32>
 pub(crate) struct SkillModifiers {
     groups: BTreeMap<SkillModifierTarget, BTreeMap<ContentId, CompiledGroup>>,
     unconditional: BTreeMap<SkillModifierTarget, f64>,
+    triggers: Vec<CompiledTrigger>,
 }
 
 impl SkillModifiers {
@@ -645,6 +658,7 @@ impl SkillModifiers {
         let group_defs = catalog.modifier_group_map()?;
         let mut groups: BTreeMap<SkillModifierTarget, BTreeMap<ContentId, CompiledGroup>> =
             BTreeMap::new();
+        let mut triggers: Vec<CompiledTrigger> = Vec::new();
         for (skill, rank) in ranks.iter() {
             let Some(rank_index) = usize::from(rank).checked_sub(1) else {
                 continue;
@@ -660,27 +674,37 @@ impl SkillModifiers {
             })?;
             for effect in &rank_definition.effects {
                 effect.validate(skill, usize::from(rank), &group_defs)?;
-                let SkillEffect::Modifier {
-                    target,
-                    group,
-                    percent,
-                    conditions,
-                } = effect;
-                let group_def = group_defs
-                    .get(group)
-                    .expect("effect validation guarantees its modifier group exists");
-                let entry = groups
-                    .entry(*target)
-                    .or_default()
-                    .entry(*group)
-                    .or_insert_with(|| CompiledGroup::new(group_def));
-                if conditions.is_empty() {
-                    entry.unconditional.push(*percent);
-                } else {
-                    entry.conditional.push(CompiledConditional {
-                        percent: *percent,
-                        conditions: conditions.clone(),
-                    });
+                match effect {
+                    SkillEffect::Modifier {
+                        target,
+                        group,
+                        percent,
+                        conditions,
+                    } => {
+                        let group_def = group_defs
+                            .get(group)
+                            .expect("effect validation guarantees its modifier group exists");
+                        let entry = groups
+                            .entry(*target)
+                            .or_default()
+                            .entry(*group)
+                            .or_insert_with(|| CompiledGroup::new(group_def));
+                        if conditions.is_empty() {
+                            entry.unconditional.push(*percent);
+                        } else {
+                            entry.conditional.push(CompiledConditional {
+                                percent: *percent,
+                                conditions: conditions.clone(),
+                            });
+                        }
+                    }
+                    SkillEffect::TriggeredStatus { status, conditions } => {
+                        triggers.push(CompiledTrigger {
+                            skill,
+                            status: *status,
+                            conditions: conditions.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -693,10 +717,19 @@ impl SkillModifiers {
             }
             unconditional.insert(target, factor);
         }
+        // Canonical order so routing never depends on catalog or rank order.
+        triggers.sort();
         Ok(Self {
             groups,
             unconditional,
+            triggers,
         })
+    }
+
+    /// Confirmed-hit perk triggers compiled from the current ranks, in
+    /// stable skill/status order. Empty for actors without learned perks.
+    pub(crate) fn triggers(&self) -> &[CompiledTrigger] {
+        &self.triggers
     }
 
     /// Multiplier for `target` under the action facts in `context`.
@@ -1994,8 +2027,12 @@ mod tests {
             for rank in &mut skill.ranks {
                 rank.effects.reverse();
                 for effect in &mut rank.effects {
-                    let SkillEffect::Modifier { conditions, .. } = effect;
-                    conditions.reverse();
+                    match effect {
+                        SkillEffect::Modifier { conditions, .. }
+                        | SkillEffect::TriggeredStatus { conditions, .. } => {
+                            conditions.reverse();
+                        }
+                    }
                 }
             }
         }
@@ -2447,7 +2484,13 @@ mod tests {
                         percent,
                         conditions,
                         ..
-                    } = effect;
+                    } = effect
+                    else {
+                        // Triggered statuses carry no live multiplier; the
+                        // shipped references are cross-checked against the
+                        // status catalog by `validate_status_triggers`.
+                        continue;
+                    };
                     if *target == SkillModifierTarget::PowerCost {
                         assert!(
                             conditions
@@ -2727,6 +2770,24 @@ mod tests {
         assert!(battlemage.multiplier(SkillModifierTarget::MeleeDamage, &staff) > 1.0);
         assert!(
             battlemage.multiplier(SkillModifierTarget::PowerCost, &SkillContext::default()) < 1.0
+        );
+        // The staff hybrid also compiles its confirmed-hit trigger from the
+        // current rank, keyed by the granting skill.
+        assert_eq!(battlemage.triggers().len(), 1);
+        assert_eq!(battlemage.triggers()[0].skill, ContentId::new("battlemage"));
+        assert_eq!(
+            battlemage.triggers()[0].conditions,
+            vec![SkillCondition::WeaponKind(WeaponKind::Staff)]
+        );
+        let battlemage_max = SkillModifiers::derive(
+            catalog,
+            &SkillRanks::default().with_rank(ContentId::new("battlemage"), 2),
+        )
+        .expect("battlemage rank two derives");
+        assert_eq!(
+            battlemage_max.triggers(),
+            battlemage.triggers(),
+            "upgrading replaces the trigger instead of stacking a second one"
         );
     }
 }

@@ -1419,6 +1419,7 @@ mod tests {
                 target,
                 damage: weapon.damage_per_hit,
                 contact: None,
+                origin: crate::combat::AttackOrigin::Other,
             });
             app.update();
             hits += 1;

@@ -754,7 +754,7 @@
             position: (x: -8.2, y: 8.2),
             ranks: [
                 (
-                    description: "Staves deal 15% more melee damage and Powers cost 10% less Uumma.",
+                    description: "Staves deal 15% more melee damage and Powers cost 10% less Uumma. A confirmed staff hit also discounts your next Power.",
                     requirements: [
                         (attribute: Focus, minimum: 10),
                         (attribute: Strength, minimum: 10),
@@ -762,10 +762,11 @@
                     effects: [
                         Modifier(target: MeleeDamage, group: "melee_damage", percent: 15, conditions: [WeaponKind(Staff)]),
                         Modifier(target: PowerCost, group: "power_cost", percent: -10),
+                        TriggeredStatus(status: "next_cast_discount", conditions: [WeaponKind(Staff)]),
                     ],
                 ),
                 (
-                    description: "Staves deal 30% more melee damage and Powers cost 16% less Uumma.",
+                    description: "Staves deal 30% more melee damage and Powers cost 16% less Uumma. A confirmed staff hit also discounts your next Power.",
                     requirements: [
                         (attribute: Focus, minimum: 26),
                         (attribute: Strength, minimum: 24),
@@ -773,6 +774,7 @@
                     effects: [
                         Modifier(target: MeleeDamage, group: "melee_damage", percent: 30, conditions: [WeaponKind(Staff)]),
                         Modifier(target: PowerCost, group: "power_cost", percent: -16),
+                        TriggeredStatus(status: "next_cast_discount", conditions: [WeaponKind(Staff)]),
                     ],
                 ),
             ],

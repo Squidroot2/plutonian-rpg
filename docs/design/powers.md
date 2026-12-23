@@ -180,7 +180,7 @@ is parameterized by a weapon's profile.
   and its Uumma cost is paid —
   a next-cast discount is consumed with that payment.
   Cancellation preserves the charge
-  (see the [Battlemage example](skill-trees.md#a-possible-staff-interaction)).
+  (see the [Battlemage interaction](skill-trees.md#the-staff-interaction)).
 - Cast time is divided by
   the Agility weapon-speed
   derivation (see `attributes.md`) —

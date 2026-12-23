@@ -977,6 +977,7 @@ fn plan_actions(
                     target: player_entity,
                     damage: bite.damage,
                     contact: None,
+                    origin: crate::combat::AttackOrigin::Other,
                 });
             }
             continue;
@@ -1269,7 +1270,7 @@ pub(crate) mod tests {
 
     use crate::{
         combat::{CombatPlugin, ConfirmedHit, Defense},
-        equipment::Equipment,
+        equipment::{Equipment, EquipmentSlot},
         inventory::{Inventory, ItemKind},
         player::{
             MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
@@ -1584,6 +1585,7 @@ pub(crate) mod tests {
             target: player,
             damage: 100,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert_eq!(
@@ -1771,6 +1773,7 @@ pub(crate) mod tests {
                 target: enemy,
                 damage: u16::MAX,
                 contact: None,
+                origin: crate::combat::AttackOrigin::Other,
             });
             app.update();
 
@@ -1824,6 +1827,7 @@ pub(crate) mod tests {
             target: enemy,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
 
@@ -1935,7 +1939,8 @@ pub(crate) mod tests {
     fn attacker(app: &mut App, item: Option<ItemKind>) -> Entity {
         let equipment = item.map_or_else(Equipment::default, equipped);
         // The swing stands in for the strike that produced the test hits:
-        // routing reads facts from the attacker's in-progress swing.
+        // `strike` mirrors it into the hit's origin, exactly as a real
+        // swing carries its captured weapon through confirmation.
         let mut swings = WeaponAttack::default();
         match item {
             Some(_) => {
@@ -1993,11 +1998,35 @@ pub(crate) mod tests {
     }
 
     fn strike(app: &mut App, source: Entity, target: Entity, damage: u16) {
+        // Mirror the origin a real delivery would carry: the attacker's
+        // in-progress swing if one produced this hit, else a projectile
+        // (no swing), so routing sees the same provenance as live combat.
+        let swing = app
+            .world()
+            .get::<WeaponAttack>(source)
+            .and_then(|attack| attack.current(Hand::Main));
+        let origin = match swing.and_then(|swing| swing.weapon()) {
+            Some(weapon) => {
+                let item = app
+                    .world()
+                    .get::<Equipment>(source)
+                    .and_then(|equipment| equipment.get(EquipmentSlot::MainHand))
+                    .expect("a weapon swing's item stays equipped in the fixture");
+                crate::combat::AttackOrigin::Swing {
+                    hand: Hand::Main,
+                    item,
+                    weapon,
+                }
+            }
+            None if swing.is_some() => crate::combat::AttackOrigin::Fist { hand: Hand::Main },
+            None => crate::combat::AttackOrigin::Projectile,
+        };
         app.world_mut().write_message(Hit {
             source,
             target,
             damage,
             contact: None,
+            origin,
         });
         app.update();
     }

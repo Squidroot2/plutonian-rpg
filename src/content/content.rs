@@ -347,6 +347,11 @@ pub(crate) fn load_catalogs_with_report(
             .validate_skill_requirements(skill_catalog)
             .map_err(|error| format!("{}: {error}", catalog_relative_path::<Recipes>()))?;
     }
+    if let (Some(skill_catalog), Some(status_catalog)) = (&skills, &statuses) {
+        skill_catalog
+            .validate_status_triggers(status_catalog)
+            .map_err(|error| format!("{}: {error}", catalog_relative_path::<Skills>()))?;
+    }
     let dialogue = selection
         .dialogue
         .then(|| {
@@ -460,6 +465,7 @@ pub(super) fn validate_catalogs(
     backgrounds.validate(items, powers, recipes)?;
     skills.validate()?;
     statuses.validate(powers)?;
+    skills.validate_status_triggers(statuses)?;
     crate::dungeon::validate_skill_inspects(skills)
 }
 

@@ -3356,6 +3356,7 @@ fn a_dead_auditor_does_not_force_dialogue() {
         target: auditor,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     step_until(&mut app, 50, |world| world.get::<Dead>(auditor).is_some());
@@ -3789,6 +3790,7 @@ fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
         target: auditor,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     step_until(&mut app, 50, |world| world.get::<Dead>(auditor).is_some());

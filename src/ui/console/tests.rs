@@ -154,6 +154,7 @@ fn god_mode_allows_zero_health_and_retaliation_until_disabled() {
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     };
     world.write_message(hit);
     world.write_message(Hit {

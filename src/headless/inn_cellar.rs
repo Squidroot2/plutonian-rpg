@@ -518,6 +518,7 @@ fn loot_cellar_key_from_keeper_corpse(app: &mut App) {
         target: keeper,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 60, |world| {
         world.get::<CorpseLoot>(keeper).is_some_and(|loot| {
@@ -671,6 +672,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
@@ -752,6 +754,7 @@ fn defeat_with_player_hit(app: &mut App, id: ContentId) -> Entity {
         target,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 60, |world| world.get::<Dead>(target).is_some());
     app.update();
@@ -991,6 +994,7 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver

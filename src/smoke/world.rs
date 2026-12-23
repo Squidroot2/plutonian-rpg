@@ -1581,6 +1581,7 @@ pub(super) fn defeat(hits: &mut MessageWriter<Hit>, entity: Entity) {
         target: entity,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
 }
 

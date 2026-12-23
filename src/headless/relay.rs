@@ -332,6 +332,7 @@ fn defeat_and_loot_relay_encounters(app: &mut App, hushcap: Entity) {
         target: roach,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     assert!(app.world().get::<Dead>(roach).is_some());
@@ -1102,6 +1103,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver

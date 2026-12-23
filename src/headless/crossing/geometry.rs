@@ -448,6 +448,7 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
         target: bat,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 100, |world| {
         world.get::<Dead>(bat).is_some() && world.get::<CorpseDrop>(bat).is_none()

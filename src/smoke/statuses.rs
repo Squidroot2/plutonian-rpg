@@ -1,11 +1,14 @@
-//! Desktop smoke scenario exercising the shared temporary status lifecycle (#897).
+//! Desktop smoke scenario exercising the shared temporary status lifecycle (#897)
+//! and the playable Battlemage perk trigger (#804).
 //!
-//! Uses catalog-backed scenario triggers for `next_cast_discount` (until #804
-//! adds the playable Orbit perk) and real gameplay inputs afterwards:
-//! grant and refresh, discounted affordability on the Power HUD, cast start
-//! reservation, dodge cancellation release, retry, discounted payment,
-//! cooldown, return to ordinary pricing, Nemi slow and recovery via a real
-//! melee hit, and clearing stale indicators on plain Sleep, checkpoint reload,
+//! The first discount grant and its refresh are real staff-origin hits on
+//! Nemi through combat confirmation; later phases re-arm the same
+//! perk-keyed charge with scenario events before sleep, reload and
+//! transfer. Real gameplay inputs drive grant and refresh provenance,
+//! discounted affordability on the Power HUD, cast start reservation,
+//! dodge cancellation release, retry, discounted payment, cooldown,
+//! return to ordinary pricing, Nemi slow and recovery via a real melee
+//! hit, and clearing stale indicators on plain Sleep, checkpoint reload,
 //! and Area transfer.
 //!
 //! Input, state assertions, and screenshot captures run on separate frames.
@@ -13,19 +16,24 @@
 use super::{ClickPhase, SmokeCommands, capture, input::send_click_at, world};
 use crate::{
     GameState,
+    attributes::AttributeRanks,
     camera::Orbit,
-    combat::{Dead, Hit, Uumma},
+    combat::{AttackOrigin, Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
-    content::{ContentId, Powers, StatusAttackKind, Statuses},
+    content::{
+        ContentId, ItemKind, Powers, SkillModifierTarget, Skills, StatusAttackKind, Statuses,
+    },
     dialogue::Dialogue,
     dungeon::HATCH,
     equipment::{Handedness, WeaponKind},
     interaction::Nearby,
+    level::Level,
     nemi::{FleeState, Nemi},
-    player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Player},
+    player::{CharacterProgress, DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Player},
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
+    skills::{SkillContext, SkillModifiers, SkillRanks},
     statuses::{
         ActorStatuses, ConfirmedEventFacts, ConfirmedStatusEvent, StatusEventId,
         StatusGrantCandidate, StatusSourceKey,
@@ -37,7 +45,7 @@ use crate::{
         sleep_allocation::SleepAllocation,
         status_hud::{StatusHudRead, StatusHudState},
     },
-    weapon::{GRIP_SIDE, WeaponAttack},
+    weapon::{GRIP_SIDE, Hand, WeaponAttack},
     world::{Area, SmokeRun},
 };
 use avian3d::prelude::*;
@@ -50,7 +58,7 @@ use std::time::Duration;
 const HEAL_POWER: ContentId = ContentId::new("heal");
 const DISCOUNT_ID: ContentId = ContentId::new("next_cast_discount");
 const SLOW_ID: ContentId = ContentId::new("timed_movement_slow");
-const SCENARIO_STAFF_GRANT: ContentId = ContentId::new("scenario_staff_hit");
+const BATTLEMAGE_ID: ContentId = ContentId::new("battlemage");
 const SCENARIO_SLOW_GRANT: ContentId = ContentId::new("scenario_slow_hit");
 /// Virtual time budget: covers the 6s cooldown, Nemi's 4s slow recovery,
 /// two full sleeps, death reload, and an Old Relay transfer with margin.
@@ -205,6 +213,7 @@ pub(super) struct StatusesContext<'w, 's> {
     time: Res<'w, Time<Virtual>>,
     next: Res<'w, NextState<GameState>>,
     powers: Option<Res<'w, Powers>>,
+    skills_catalog: Option<Res<'w, Skills>>,
     statuses_catalog: Option<Res<'w, Statuses>>,
     dialogue: Res<'w, Dialogue>,
     nearby: Res<'w, Nearby>,
@@ -224,6 +233,10 @@ pub(super) struct StatusesContext<'w, 's> {
             &'static CastCycle,
             &'static ActorStatuses,
             &'static WeaponAttack,
+            &'static mut SkillRanks,
+            &'static mut SkillModifiers,
+            &'static mut CharacterProgress,
+            &'static mut AttributeRanks,
         ),
         Without<Nemi>,
     >,
@@ -250,6 +263,8 @@ pub(super) struct StatusesContext<'w, 's> {
     commands: SmokeCommands<'w, 's>,
 }
 
+/// Re-arm the perk charge for the sleep, reload and transfer lifecycle
+/// phases, under the same source identity a confirmed staff hit grants.
 fn staff_grant_event(player: Entity, event_id: u64) -> ConfirmedStatusEvent {
     ConfirmedStatusEvent {
         event_id: Some(StatusEventId(event_id)),
@@ -262,8 +277,24 @@ fn staff_grant_event(player: Entity, event_id: u64) -> ConfirmedStatusEvent {
         },
         candidates: vec![StatusGrantCandidate {
             effect_id: DISCOUNT_ID,
-            grant_id: SCENARIO_STAFF_GRANT,
+            grant_id: BATTLEMAGE_ID,
         }],
+    }
+}
+
+/// One staff swing impact on `target`, carrying the swing origin captured
+/// at generation exactly as the player's real staff strike produces it.
+fn staff_hit(player: Entity, target: Entity) -> Hit {
+    Hit {
+        source: player,
+        target,
+        damage: 1,
+        contact: None,
+        origin: AttackOrigin::Swing {
+            hand: Hand::Main,
+            item: ItemKind::HushcapStaff,
+            weapon: WeaponKind::Staff,
+        },
     }
 }
 
@@ -287,13 +318,25 @@ fn player_slow_event(player: Entity, event_id: u64) -> ConfirmedStatusEvent {
 fn staff_source_key(player: Entity) -> StatusSourceKey {
     StatusSourceKey {
         effect_id: DISCOUNT_ID,
-        grant_id: SCENARIO_STAFF_GRANT,
+        grant_id: BATTLEMAGE_ID,
         source_actor: player,
     }
 }
 
-fn cost_pair(powers: &Powers, catalog: &Statuses) -> (f64, f64) {
-    let base = f64::from(powers.get(HEAL_POWER).expect("shipped Heal power").cost);
+/// Effective ordinary price (permanent modifiers included) and the price
+/// once the perk discount applies, read from the shipped catalogs so the
+/// scenario follows retuning instead of pinning numbers.
+fn cost_pair(ctx: &StatusesContext<'_, '_>, powers: &Powers, catalog: &Statuses) -> (f64, f64) {
+    // The scenario player stands still at every price assertion, matching
+    // the stationary fact the cast quote reads.
+    let permanent = ctx.player.10.multiplier(
+        SkillModifierTarget::PowerCost,
+        &SkillContext {
+            stationary: true,
+            ..SkillContext::default()
+        },
+    );
+    let base = f64::from(powers.get(HEAL_POWER).expect("shipped Heal power").cost) * permanent;
     let discount = catalog
         .get(DISCOUNT_ID)
         .expect("shipped next_cast_discount");
@@ -391,16 +434,77 @@ pub(super) fn drive_playing(mut ctx: StatusesContext<'_, '_>) {
 }
 
 fn drive_setup(ctx: &mut StatusesContext<'_, '_>) {
-    let (Some(powers), Some(catalog)) = (ctx.powers.as_deref(), ctx.statuses_catalog.as_deref())
-    else {
+    let (Some(powers), Some(catalog), Some(skills)) = (
+        ctx.powers.as_deref(),
+        ctx.statuses_catalog.as_deref(),
+        ctx.skills_catalog.as_deref(),
+    ) else {
         return;
     };
     if !ctx.player.1.grounded || ctx.player.1.area != Area::Surface {
         return;
     }
-    let (base_cost, discounted_cost) = cost_pair(powers, catalog);
+    // Learn the Powers-side route to Battlemage rank one as a confirmed
+    // build derives it, so the permanent Power discounts and the
+    // staff-hit trigger all come from the shipped catalogs. The build
+    // must stay connected and inside its earned budgets for the sleep
+    // commits below to validate: advance to the level earning exactly
+    // the route's skill points, spend the granted attribute points on
+    // the route's catalog minimums (plus any remainder, so both
+    // balances read zero at the bed).
+    let route = [
+        ContentId::new("concentration"),
+        ContentId::new("still_focus"),
+        BATTLEMAGE_ID,
+    ];
+    let mut minimums: Vec<(crate::attributes::AttributeId, u8)> = Vec::new();
+    for id in route {
+        let perk = skills.get(id).expect("shipped route perk");
+        for requirement in &perk.ranks[0].requirements {
+            match minimums
+                .iter_mut()
+                .find(|(attribute, _)| *attribute == requirement.attribute)
+            {
+                Some((_, minimum)) => *minimum = (*minimum).max(requirement.minimum),
+                None => minimums.push((requirement.attribute, requirement.minimum)),
+            }
+        }
+    }
+    ctx.player.11.advance_to(
+        Level::new(u32::try_from(route.len()).expect("route fits in u32") * 2)
+            .expect("route level is within the cap"),
+    );
+    for (attribute, minimum) in &minimums {
+        let current = ctx.player.12.rank(*attribute);
+        if current < *minimum {
+            let raised = ctx.player.12.clone().with_rank(*attribute, *minimum);
+            *ctx.player.12 = raised;
+            ctx.player.11.unspent = ctx
+                .player
+                .11
+                .unspent
+                .saturating_sub(u32::from(minimum - current));
+        }
+    }
+    while ctx.player.11.unspent > 0 {
+        let (attribute, _) = minimums[0];
+        let raised = ctx
+            .player
+            .12
+            .clone()
+            .with_rank(attribute, ctx.player.12.rank(attribute) + 1);
+        *ctx.player.12 = raised;
+        ctx.player.11.unspent -= 1;
+    }
+    let ranks = route
+        .into_iter()
+        .fold(SkillRanks::default(), |ranks, id| ranks.with_rank(id, 1));
+    *ctx.player.9 = ranks.clone();
+    *ctx.player.10 =
+        SkillModifiers::derive(skills, &ranks).expect("shipped battlemage rank derives");
+    let (base_cost, discounted_cost) = cost_pair(ctx, powers, catalog);
     let target_uumma = (discounted_cost + base_cost) * 0.5;
-    let (_, _, _, _, uumma, known, _, _, _) = &mut *ctx.player;
+    let (_, _, _, _, uumma, known, _, _, _, _, _, _, _) = &mut *ctx.player;
     known.learn(HEAL_POWER);
     known
         .set_active(Some(HEAL_POWER))
@@ -416,7 +520,7 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    let (base_cost, discounted_cost) = cost_pair(powers, catalog);
+    let (base_cost, discounted_cost) = cost_pair(ctx, powers, catalog);
     let player_entity = ctx.player.0;
     let key = staff_source_key(player_entity);
     match *ctx.phase {
@@ -429,8 +533,11 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             *ctx.phase = StatusesCheck::EmitGrant;
         }
         StatusesCheck::EmitGrant => {
+            let Ok((nemi, _, _, _)) = ctx.nemi.single() else {
+                return;
+            };
             let uumma_before = ctx.player.4.current();
-            ctx.events.write(staff_grant_event(player_entity, 1));
+            ctx.hits.write(staff_hit(player_entity, nemi));
             *ctx.phase = StatusesCheck::AssertGranted {
                 base_cost,
                 discounted_cost,
@@ -443,6 +550,11 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             uumma_before,
         } => {
             assert_eq!(ctx.player.7.instances().len(), 1);
+            assert_eq!(
+                ctx.player.7.instances()[0].key,
+                key,
+                "the confirmed staff hit grants under the battlemage perk identity"
+            );
             assert!(!ctx.player.7.is_cooling_down(&key));
             assert!(ctx.player.4.current() >= uumma_before);
             let rows = ctx.status_hud.displayed();
@@ -462,7 +574,10 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             discounted_cost,
             uumma_before,
         } => {
-            ctx.events.write(staff_grant_event(player_entity, 2));
+            let Ok((nemi, _, _, _)) = ctx.nemi.single() else {
+                return;
+            };
+            ctx.hits.write(staff_hit(player_entity, nemi));
             *ctx.phase = StatusesCheck::AssertRefreshed {
                 base_cost,
                 discounted_cost,
@@ -553,7 +668,7 @@ fn drive_cancel_and_cooldown(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    let (base_cost, _) = cost_pair(powers, catalog);
+    let (base_cost, _) = cost_pair(ctx, powers, catalog);
     let key = staff_source_key(ctx.player.0);
     match *ctx.phase {
         StatusesCheck::PressDodgeCancel {
@@ -680,7 +795,7 @@ fn drive_sleep_and_reload(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    let (base_cost, _) = cost_pair(powers, catalog);
+    let (base_cost, _) = cost_pair(ctx, powers, catalog);
     let player_entity = ctx.player.0;
     match *ctx.phase {
         StatusesCheck::GoToTentForSleep => {
@@ -769,7 +884,7 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    let (base_cost, _) = cost_pair(powers, catalog);
+    let (base_cost, _) = cost_pair(ctx, powers, catalog);
     let player_entity = ctx.player.0;
     match *ctx.phase {
         StatusesCheck::ApproachNemi => {
@@ -1000,7 +1115,7 @@ fn place_player_at(ctx: &mut StatusesContext<'_, '_>, extra_excluded: &[Entity],
     let ground = walkable_height(&ctx.spatial, &filter, probe, GROUND_PROBE_RANGE_M, 0.0)
         .unwrap_or_else(|| panic!("smoke fixture needs walkable ground below {probe:?}"));
     let pos = Vec3::new(probe.x, ground + PLAYER_GROUND_OFFSET, probe.z);
-    let (_, player, dodge, transform, _, _, _, _, _) = &mut *ctx.player;
+    let (_, player, dodge, transform, _, _, _, _, _, _, _, _, _) = &mut *ctx.player;
     player.respawn(dodge, transform, pos);
 }
 

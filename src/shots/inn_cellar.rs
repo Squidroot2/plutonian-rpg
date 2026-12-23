@@ -359,6 +359,7 @@ fn defeat_encounter(drive: &mut InnCellarShotDrive, id: &str) {
             target,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
     }
 }

@@ -6,16 +6,16 @@
 //! a status never emits another hit, cast, or confirmation.
 use crate::{
     GameState,
-    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
+    combat::{ActorDefeated, AttackOrigin, CombatSystems, ConfirmedHit, Dead},
     content::{
-        ActorCapability, ActorKind, ContentId, ItemKind, StatusAttackKind, StatusCombinationPolicy,
-        StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition,
-        StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength,
-        StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
+        ActorCapability, ActorKind, ContentId, ItemKind, SkillCondition, StatusAttackKind,
+        StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
+        StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient,
+        StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
     },
     dialogue::Dialogue,
     equipment::{Handedness, WeaponKind},
-    weapon::{Hand, WeaponAttack},
+    skills::SkillModifiers,
 };
 use bevy::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -984,41 +984,55 @@ fn clear_defeated_actor_statuses(
     }
 }
 
-/// Facts of the swing behind a confirmed hit, taken from the attacker's
-/// in-progress swings: the swing that produced the hit, captured when it
-/// began. A hit with no weapon swing (projectile, Power, bite, fist)
-/// carries no facts and routes nothing, so later equipment changes
-/// cannot alter a grant. Full per-hand provenance for perk triggers
-/// is #804.
-fn confirmed_hit_facts(attacks: Option<&WeaponAttack>) -> Option<(ItemKind, ConfirmedEventFacts)> {
-    let attacks = attacks?;
-    for hand in [Hand::Main, Hand::Off] {
-        let Some(swing) = attacks.current(hand) else {
-            continue;
-        };
-        let (Some(item), Some(weapon_kind)) = (swing.item(), swing.weapon()) else {
-            continue;
-        };
-        return Some((
-            item,
-            ConfirmedEventFacts::Hit {
-                attack_kind: weapon_attack_kind(weapon_kind),
-                weapon_handedness: weapon_kind.handedness(),
-                weapon_kind,
-            },
-        ));
-    }
-    None
+/// Facts of the swing behind a confirmed hit, taken from the
+/// [`AttackOrigin`] the hit carried through confirmation: the exact
+/// per-hand swing captured when it began. A hit with no weapon swing
+/// (projectile, Power, bite, fist) carries no facts and routes nothing,
+/// so neither equipment held when a projectile lands nor equipment
+/// swapped in afterwards can alter a grant.
+fn origin_hit_facts(origin: AttackOrigin) -> Option<(ItemKind, ConfirmedEventFacts)> {
+    let (item, weapon_kind) = (origin.item()?, origin.weapon()?);
+    Some((
+        item,
+        ConfirmedEventFacts::Hit {
+            attack_kind: weapon_attack_kind(weapon_kind),
+            weapon_handedness: weapon_kind.handedness(),
+            weapon_kind,
+        },
+    ))
 }
 
-/// Route confirmed hits into the shared trigger path as movement slows to
-/// the victim, keeping the original attacker as the granting source.
-/// Runs after combat resolution settles consequences. Only
-/// movement-speed statuses route here; perk-specific triggers (#804)
-/// carry their own provenance and later actions see grants immediately.
+/// Whether a compiled perk trigger's conditions hold on the confirmed
+/// hit facts. Catalog validation limits trigger conditions to weapon
+/// kind and handedness, the facts a confirmed hit carries; anything
+/// else never matches rather than silently granting.
+fn trigger_conditions_match(conditions: &[SkillCondition], facts: &ConfirmedEventFacts) -> bool {
+    conditions.iter().all(|condition| match (facts, condition) {
+        (ConfirmedEventFacts::Hit { weapon_kind, .. }, SkillCondition::WeaponKind(required)) => {
+            weapon_kind == required
+        }
+        (
+            ConfirmedEventFacts::Hit {
+                weapon_handedness, ..
+            },
+            SkillCondition::WeaponHandedness(required),
+        ) => weapon_handedness == required,
+        _ => false,
+    })
+}
+
+/// Route confirmed hits into the shared trigger path. Movement-speed
+/// statuses grant to the victim, keeping the original attacker as the
+/// granting source. Confirmed perk triggers compiled into the source's
+/// [`SkillModifiers`] grant the status their definition selects (for a
+/// staff perk, a next-cast discount to the attacker), keyed by the
+/// granting skill so repeated qualifying hits follow the status
+/// catalog's refresh rule under one source identity. Runs after combat
+/// resolution settles consequences, so later actions see grants
+/// immediately.
 fn route_confirmed_hits(
     catalog: Option<Res<Statuses>>,
-    attacks: Query<&WeaponAttack>,
+    modifiers: Query<&SkillModifiers>,
     mut hits: MessageReader<ConfirmedHit>,
     mut events: MessageWriter<ConfirmedStatusEvent>,
 ) {
@@ -1027,10 +1041,10 @@ fn route_confirmed_hits(
         return;
     };
     for hit in hits.read() {
-        let Some((item, facts)) = confirmed_hit_facts(attacks.get(hit.source).ok()) else {
+        let Some((item, facts)) = origin_hit_facts(hit.origin) else {
             continue;
         };
-        let candidates: Vec<StatusGrantCandidate> = catalog
+        let mut candidates: Vec<StatusGrantCandidate> = catalog
             .statuses
             .iter()
             .filter(|definition| definition.trigger == StatusTriggerEvent::ConfirmedHit)
@@ -1046,6 +1060,19 @@ fn route_confirmed_hits(
                 grant_id: item.id(),
             })
             .collect();
+        if let Ok(modifiers) = modifiers.get(hit.source) {
+            for trigger in modifiers.triggers() {
+                if trigger_conditions_match(&trigger.conditions, &facts) {
+                    candidates.push(StatusGrantCandidate {
+                        effect_id: trigger.status,
+                        // The granting capability, not the item: every
+                        // qualifying swing from the learned perk refreshes
+                        // the same single source.
+                        grant_id: trigger.skill,
+                    });
+                }
+            }
+        }
         if candidates.is_empty() {
             continue;
         }

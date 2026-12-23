@@ -525,6 +525,7 @@ mod tests {
             target: player,
             damage: 5,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(
@@ -811,6 +812,7 @@ mod tests {
             target: player,
             damage: 5,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let wounded = health(&app);

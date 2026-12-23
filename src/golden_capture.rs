@@ -207,6 +207,7 @@ fn defeat_with_hit(app: &mut App, target: Entity) {
         target,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(app, 10, |world| world.get::<Dead>(target).is_some());
 }

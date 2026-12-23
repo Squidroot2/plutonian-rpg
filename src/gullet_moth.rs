@@ -542,6 +542,7 @@ fn step_active_attack(
                             target: player_entity,
                             damage: flight.bite.damage,
                             contact: None,
+                            origin: crate::combat::AttackOrigin::Other,
                         });
                     }
                     flight.phase = FlightPhase::Recovery(recovery);

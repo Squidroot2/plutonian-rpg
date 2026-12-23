@@ -1130,6 +1130,7 @@ mod tests {
             target: player,
             damage: 20,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         tick(&mut app, 1);
         assert!(active(&app, player));

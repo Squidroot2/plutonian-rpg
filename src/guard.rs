@@ -291,11 +291,13 @@ fn choose_strike(
     [next_hand, other_hand(next_hand)]
         .into_iter()
         .find_map(|hand| {
-            let (profile, stats) = items[equipment.get(hand.slot())?].attack()?;
+            let item = equipment.get(hand.slot())?;
+            let (profile, stats) = items[item].attack()?;
             let delta = target_position - position;
             let facing = weapon::weapon_heading(profile, hand, delta);
-            let hit =
-                weapon::weapon_contact(profile, stats, hand, spatial, guard, position, facing)?;
+            let hit = weapon::weapon_contact(
+                profile, stats, hand, item, spatial, guard, position, facing,
+            )?;
             (hit.target == target).then_some((hand, facing))
         })
 }
@@ -511,6 +513,7 @@ mod tests {
             target: guard,
             damage: u16::MAX,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let world = app.world();
@@ -574,6 +577,7 @@ mod tests {
                     target,
                     damage,
                     contact: None,
+                    origin: crate::combat::AttackOrigin::Other,
                 });
             }
             app.update();
@@ -584,6 +588,7 @@ mod tests {
                 target,
                 damage: 140,
                 contact: None,
+                origin: crate::combat::AttackOrigin::Other,
             });
             app.update();
             let world = app.world();
@@ -639,6 +644,7 @@ mod tests {
             target: nemi,
             damage: 10,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
 
@@ -692,6 +698,7 @@ mod tests {
             target: nemi,
             damage: 10,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let journal = app.world().resource::<crate::quest::QuestJournal>();

@@ -813,6 +813,7 @@ mod tests {
             target: spitter,
             damage: 100,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         for _ in 0..5 {
             app.update();

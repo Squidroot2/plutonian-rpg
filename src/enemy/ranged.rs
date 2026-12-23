@@ -324,6 +324,7 @@ fn advance_spit(
                         position: hit.point1,
                         normal: hit.normal1,
                     }),
+                    origin: crate::combat::AttackOrigin::Projectile,
                 });
             }
             commands.entity(entity).despawn();
@@ -524,6 +525,7 @@ mod tests {
             target: enemy,
             damage: 42,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(app.world().get::<Dead>(enemy).is_some());

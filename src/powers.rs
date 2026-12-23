@@ -585,7 +585,8 @@ mod tests {
             SkillCondition, SkillModifierTarget, SkillsBuilder, StatusCombinationPolicy,
             StatusDefinition, StatusDirection, StatusGroupDefinition, StatusQuantity,
             StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent,
-            StatusUnit, test_conditional_modifier, test_powers, test_requirement, test_statuses,
+            StatusUnit, test_conditional_modifier, test_items, test_powers, test_requirement,
+            test_skills, test_statuses,
         },
         equipment::{Equipment, EquipmentSlot},
         headless::step_until,
@@ -595,7 +596,7 @@ mod tests {
         skills::{SkillContext, SkillModifiers, SkillRanks},
         statuses::{StatusRejection, StatusSourceKey, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
-        weapon::{Hand, WeaponPlugin, WeaponStance},
+        weapon::{GRIP_SIDE, Hand, WeaponPlugin, WeaponStance},
     };
     use avian3d::prelude::{Collider, RigidBody};
     use std::time::Duration;
@@ -604,6 +605,7 @@ mod tests {
     const HEAL: ContentId = ContentId::new("heal");
     const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
     const NEXT_CAST_DISCOUNT: ContentId = ContentId::new("next_cast_discount");
+    const BATTLEMAGE: ContentId = ContentId::new("battlemage");
 
     fn powers_test_app() -> (App, Entity) {
         let mut app = base_app(STEP);
@@ -1512,6 +1514,236 @@ mod tests {
         }
     }
 
+    fn battlemage_charge_key(player: Entity) -> StatusSourceKey {
+        StatusSourceKey {
+            effect_id: NEXT_CAST_DISCOUNT,
+            grant_id: BATTLEMAGE,
+            source_actor: player,
+        }
+    }
+
+    /// Learn Battlemage rank one exactly as a confirmed build derives,
+    /// freeze Uumma recovery for exact balances, equip the shipped staff,
+    /// and stand a durable target in front of the player's facing.
+    fn learn_battlemage_with_staff(app: &mut App, player: Entity) {
+        let ranks = SkillRanks::default().with_rank(BATTLEMAGE, 1);
+        *app.world_mut().actor_data_mut::<SkillRanks>() = ranks.clone();
+        *app.world_mut().actor_data_mut::<SkillModifiers>() =
+            SkillModifiers::derive(test_skills(), &ranks).expect("battlemage derives");
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<Uumma>()
+            .expect("uumma")
+            .set_rate(0.0);
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::HushcapStaff, 1, test_items()));
+        assert_eq!(
+            app.world_mut().actor_data_mut::<Equipment>().equip(
+                &mut bag,
+                ItemKind::HushcapStaff,
+                10,
+                5,
+                test_items(),
+            ),
+            Ok(true)
+        );
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(0.72, 1.5, 0.55),
+            Transform::from_xyz(GRIP_SIDE, 0.9, 1.4),
+            Health::new(1_000.0),
+        ));
+        step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    }
+
+    /// Swing the staff for real and wait out the swing; returns the
+    /// granted charge instance.
+    fn swing_staff_for_charge(app: &mut App, player: Entity) -> crate::statuses::StatusInstance {
+        let key = battlemage_charge_key(player);
+        press_mouse(app, MouseButton::Left);
+        step_until(app, 60, |world| {
+            world
+                .actor_data::<ActorStatuses>()
+                .instances()
+                .iter()
+                .any(|instance| instance.key.effect_id == NEXT_CAST_DISCOUNT)
+        });
+        let charge = actor_statuses(app, player)
+            .instances()
+            .iter()
+            .find(|instance| instance.key == key)
+            .expect("staff hit grants the battlemage charge")
+            .clone();
+        // Casting cannot start during the swing's recovery; let it end so
+        // later attempts measure affordability, not the swing.
+        step_until(app, 60, |world| {
+            !world.actor_data::<WeaponAttack>().active()
+        });
+        charge
+    }
+
+    #[test]
+    fn battlemage_staff_hit_discounts_only_the_next_cast() {
+        let (mut app, player) = powers_test_app();
+        set_active_power(&mut app, Some(HEAL));
+        learn_battlemage_with_staff(&mut app, player);
+
+        let permanent_price = player_quote(&app).cost;
+        let definition = test_statuses()
+            .get(NEXT_CAST_DISCOUNT)
+            .expect("shipped discount status");
+        let discounted_price =
+            permanent_price * (1.0 - f64::from(definition.strength.amount) / 100.0);
+        assert!(
+            discounted_price < permanent_price,
+            "the learned trigger must document a cheaper next cast"
+        );
+
+        // A real staff swing lands on the target and grants one charge
+        // keyed by the perk, with no Uumma spent and no cooldown started.
+        let key = battlemage_charge_key(player);
+        let charge = swing_staff_for_charge(&mut app, player);
+        assert_eq!(charge.remaining_uses, definition.uses);
+        assert_eq!(charge.reserved_uses, 0);
+        assert!(!actor_statuses(&app, player).is_cooling_down(&key));
+        assert_eq!(
+            player_quote(&app).cost,
+            discounted_price,
+            "preview shows the discounted price after the hit"
+        );
+
+        // Below even the discounted price the cast refuses to start and
+        // the charge stays ready.
+        set_uumma(&mut app, player, discounted_price - 1.0);
+        press_key(&mut app, KeyCode::KeyQ);
+        app.update();
+        assert!(
+            !app.world().actor_data::<CastCycle>().is_casting(),
+            "unaffordable cast must not start"
+        );
+        assert_eq!(
+            actor_statuses(&app, player)
+                .instance(charge.id)
+                .expect("charge")
+                .reserved_uses,
+            0,
+            "refused cast reserves nothing"
+        );
+
+        // Between the discounted and ordinary prices the cast reserves
+        // the charge without paying; a dodge cancels it and releases the
+        // reservation intact.
+        let affordable = (discounted_price + permanent_price) / 2.0;
+        set_uumma(&mut app, player, affordable);
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(
+            app.world().actor_data::<CastCycle>().is_casting(),
+            "discounted cast starts"
+        );
+        assert_eq!(quoted_cost(&app), discounted_price);
+        assert_eq!(
+            actor_statuses(&app, player)
+                .instance(charge.id)
+                .expect("charge")
+                .reserved_uses,
+            1,
+            "cast start reserves the charge"
+        );
+        press_key(&mut app, DODGE_KEY);
+        app.update();
+        assert!(
+            !app.world().actor_data::<CastCycle>().is_casting(),
+            "dodge cancels the cast"
+        );
+        assert_eq!(
+            uumma_current(&app, player),
+            affordable,
+            "cancellation spends no Uumma"
+        );
+        let released = actor_statuses(&app, player)
+            .instance(charge.id)
+            .expect("charge survives cancellation");
+        assert_eq!(
+            released.reserved_uses, 0,
+            "cancellation releases the charge"
+        );
+        assert_eq!(released.remaining_uses, definition.uses);
+
+        // The retry pays the quoted discounted price once, consumes the
+        // charge, and starts the catalog cooldown.
+        step_until(&mut app, 60, |world| {
+            !world.actor_data::<Dodge>().active()
+                && world.actor_data::<Player>().velocity.x == 0.0
+                && world.actor_data::<Player>().velocity.z == 0.0
+        });
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(
+            app.world().actor_data::<CastCycle>().is_casting(),
+            "retry starts"
+        );
+        step_until(&mut app, 120, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(
+            uumma_current(&app, player),
+            affordable - discounted_price,
+            "successful cast pays the discounted price once"
+        );
+        assert!(
+            actor_statuses(&app, player).instance(charge.id).is_none(),
+            "payment consumes the single charge"
+        );
+        assert!(
+            actor_statuses(&app, player).is_cooling_down(&key),
+            "spending the last use starts the catalog cooldown"
+        );
+        assert_eq!(
+            player_quote(&app).cost,
+            permanent_price,
+            "the following cast quotes the ordinary permanent price"
+        );
+
+        // That full-price cast pays in full; once the cooldown has elapsed
+        // a new staff hit grants the perk charge again.
+        let full_price_balance = permanent_price + (permanent_price - discounted_price) / 2.0;
+        set_uumma(&mut app, player, full_price_balance);
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(
+            app.world().actor_data::<CastCycle>().is_casting(),
+            "full-price cast starts"
+        );
+        step_until(&mut app, 120, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(
+            uumma_current(&app, player),
+            full_price_balance - permanent_price,
+            "full-price cast pays the permanent price"
+        );
+        use az::CheckedAs as _;
+        let cooldown_steps = (f64::from(definition.cooldown_s.expect("discount cooldown"))
+            / STEP.as_secs_f64())
+        .checked_as::<usize>()
+        .expect("cooldown step count fits in usize")
+            + 60;
+        step_until(&mut app, cooldown_steps, |world| {
+            !world.actor_data::<ActorStatuses>().is_cooling_down(&key)
+        });
+        press_mouse(&mut app, MouseButton::Left);
+        step_until(&mut app, 60, |world| {
+            world
+                .actor_data::<ActorStatuses>()
+                .instances()
+                .iter()
+                .any(|instance| instance.key.effect_id == NEXT_CAST_DISCOUNT)
+        });
+        assert_eq!(
+            player_quote(&app).cost,
+            discounted_price,
+            "after re-triggering, the next cast is discounted again"
+        );
+    }
+
     #[test]
     fn dodge_cancels_cast_without_spending_uumma() {
         let (mut app, player) = powers_test_app();
@@ -1552,6 +1784,7 @@ mod tests {
             target: player,
             damage: 5,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         assert!(app.world().actor_data::<CastCycle>().is_casting());
@@ -1752,6 +1985,7 @@ mod tests {
             target: player,
             damage: 5,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         });
         app.update();
         let before = app.world().get::<Health>(player).expect("health").current();

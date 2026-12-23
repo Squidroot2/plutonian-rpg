@@ -2717,7 +2717,9 @@ fn seed_sleep_statuses(
             .admit(
                 discount,
                 discount_group,
-                key(discount.id, "sleep_test_discount", player),
+                // The shipped Battlemage trigger's source identity: the
+                // charge a confirmed staff hit granted before the night.
+                key(discount.id, "battlemage", player),
             )
             .expect("discount admitted");
         assert!(statuses.reserve_use(discount_id), "discount use reserved");
@@ -2857,6 +2859,25 @@ fn assert_checkpoint_restoration_starts_clean(dir: &TestDirectory, checkpoint: S
             },
         )
         .expect("slow re-admitted after restoration");
+    // The learned Battlemage perk likewise triggers again from a clean
+    // restoration: checkpoints keep the capability, not the pending charge.
+    let discount = catalog
+        .get(ContentId::new("next_cast_discount"))
+        .expect("shipped discount status");
+    let discount_group = catalog.group(discount.group).expect("discount group");
+    fresh
+        .get_mut::<ActorStatuses>(player)
+        .expect("player statuses")
+        .admit(
+            discount,
+            discount_group,
+            crate::statuses::StatusSourceKey {
+                effect_id: discount.id,
+                grant_id: ContentId::new("battlemage"),
+                source_actor: player,
+            },
+        )
+        .expect("discount re-admitted after restoration");
 }
 
 #[test]

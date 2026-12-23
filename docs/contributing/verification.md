@@ -484,8 +484,12 @@ before clicking Guard to enter the game.
   It prints `DRILL SMOKE PASS` on success and uses a 240-second virtual budget.
 - `--smoke-statuses` loads the shipped outpost with isolated temporary save and config directories
   to verify the shared temporary status lifecycle and HUD end to end.
-  Using catalog-backed scenario sources for `next_cast_discount`,
-  it checks resource shortage before a grant,
+  It learns Battlemage rank one from the shipped catalogs
+  and earns the first `next_cast_discount` grants
+  from real staff-origin hits through combat confirmation
+  (later lifecycle phases re-arm the same perk-keyed charge
+  with scenario events before sleep, reload and transfer).
+  It checks resource shortage before a grant,
   grant and refresh without spare uses or premature cooldown,
   discounted affordability on the Power HUD,
   cast start reservation,

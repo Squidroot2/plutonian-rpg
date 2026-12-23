@@ -688,6 +688,47 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
 }
 
 #[test]
+fn triggered_status_perks_validate_against_the_status_catalog() {
+    let statuses = test_statuses();
+    test_skills()
+        .validate_status_triggers(statuses)
+        .expect("shipped perk triggers reference shipped confirmed-hit statuses");
+
+    let mut unknown = test_skills().clone();
+    for effect in &mut test_skill_mut(&mut unknown, "battlemage").ranks[0].effects {
+        if let SkillEffect::TriggeredStatus { status, .. } = effect {
+            *status = ContentId::new("no_such_status");
+        }
+    }
+    let error = unknown
+        .validate_status_triggers(statuses)
+        .expect_err("unknown triggered status must fail validation");
+    assert!(error.contains("unknown status"), "{error}");
+
+    let mut wrong_trigger = statuses.clone();
+    for definition in &mut wrong_trigger.statuses {
+        if definition.id == ContentId::new("next_cast_discount") {
+            definition.trigger = StatusTriggerEvent::ConfirmedCast;
+        }
+    }
+    let error = test_skills()
+        .validate_status_triggers(&wrong_trigger)
+        .expect_err("cast-triggered statuses are not perk triggers yet");
+    assert!(error.contains("only support confirmed hits"), "{error}");
+
+    let mut impossible = test_skills().clone();
+    for effect in &mut test_skill_mut(&mut impossible, "battlemage").ranks[0].effects {
+        if let SkillEffect::TriggeredStatus { conditions, .. } = effect {
+            *conditions = vec![SkillCondition::Stationary];
+        }
+    }
+    let error = impossible
+        .validate()
+        .expect_err("stationary is not a confirmed-hit fact");
+    assert!(error.contains("not a confirmed-hit weapon fact"), "{error}");
+}
+
+#[test]
 fn dialogue_skill_requirements_fail_content_validation() {
     // Read the shipped perk and its cap from the catalog so retuning the
     // graph cannot silently change what "impossible" means here.

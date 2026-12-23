@@ -212,6 +212,7 @@ pub(super) fn defeat(app: &mut App, target: Entity) {
         target,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     app.update();
     assert!(

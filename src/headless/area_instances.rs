@@ -353,6 +353,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
         target: player,
         damage: u16::MAX,
         contact: None,
+        origin: crate::combat::AttackOrigin::Other,
     });
     step_until(&mut app, 10, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver

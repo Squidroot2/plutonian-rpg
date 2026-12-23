@@ -112,7 +112,7 @@ This keeps a long cast from changing price mid-animation.
 
 ### A staff hit and the next Power
 
-Consider [Battlemage](skill-trees.md#a-possible-staff-interaction) with a single refreshing charge
+Consider [Battlemage](skill-trees.md#the-staff-interaction) with a single refreshing charge
 and a cooldown after use.
 Start with the perk learned, no charge and the trigger ready.
 

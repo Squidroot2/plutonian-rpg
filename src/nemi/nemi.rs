@@ -417,6 +417,7 @@ mod tests {
             target: keeper,
             damage: 0,
             contact: None,
+            origin: crate::combat::AttackOrigin::Other,
         };
         world.write_message(strike);
         world.write_message(Hit {
@@ -544,11 +545,18 @@ mod tests {
         let single = 1.0 - f64::from(definition.strength.amount) / 100.0;
 
         let (mut slowed_app, player, keeper) = flee_app(true);
+        // The armed fixture began a spear swing; its hit carries that
+        // swing's origin through confirmation.
         slowed_app.world_mut().write_message(Hit {
             source: player,
             target: keeper,
             damage: 1,
             contact: None,
+            origin: crate::combat::AttackOrigin::Swing {
+                hand: Hand::Main,
+                item: ItemKind::FieldSpear,
+                weapon: crate::equipment::WeaponKind::Spear,
+            },
         });
         slowed_app.update();
         assert!(
@@ -577,6 +585,9 @@ mod tests {
             target: keeper,
             damage: 1,
             contact: None,
+            // The unarmed fixture began a fist swing, which carries no
+            // weapon facts and admits no slow.
+            origin: crate::combat::AttackOrigin::Fist { hand: Hand::Main },
         });
         plain_app.update();
         assert!(

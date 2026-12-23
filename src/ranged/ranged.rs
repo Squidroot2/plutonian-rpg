@@ -906,6 +906,7 @@ fn advance_shots(
                         position: hit.point1,
                         normal: hit.normal1,
                     }),
+                    origin: crate::combat::AttackOrigin::Projectile,
                 });
             }
             commands.entity(entity).despawn();
