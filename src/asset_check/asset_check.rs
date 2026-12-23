@@ -1,6 +1,7 @@
 use super::{areas, expectations, gear, inventory, rig};
 
 use crate::{
+    content::SurfaceRole,
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
 };
@@ -58,6 +59,8 @@ pub struct Animation {
 pub struct Model {
     pub scenes: Vec<Vec<usize>>,
     pub meshes: Vec<Vec<Bounds>>,
+    /// Exported material names, in glTF order (empty for unnamed).
+    pub materials: Vec<String>,
     pub nodes: Vec<Node>,
     pub has_skin: bool,
     pub has_external_images: bool,
@@ -122,6 +125,7 @@ pub fn check_repository(
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
+        check_surface_roles(CHARACTER_MODEL, character, &mut failures);
         rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
             rig::check_weapons(character, items, &models, &mut failures);
@@ -134,6 +138,20 @@ pub fn check_repository(
         }
     }
     failures.0
+}
+
+/// Every registered surface role must resolve against the character
+/// export. Without this gate a renamed or dropped material would turn
+/// every tint of that role into a silent no-op at runtime.
+fn check_surface_roles(path: &str, model: &Model, failures: &mut Failures) {
+    for role in SurfaceRole::ALL {
+        let material = role.material_name();
+        failures.require(
+            model.materials.iter().any(|name| name == material),
+            path,
+            format!("expected surface material {material:?} for {role:?}"),
+        );
+    }
 }
 
 pub(super) fn require_node(
@@ -404,6 +422,7 @@ mod tests {
         let model = Model {
             scenes: vec![vec![]],
             meshes: vec![],
+            materials: vec![],
             nodes: vec![],
             has_skin: true,
             has_external_images: false,
@@ -453,6 +472,7 @@ mod tests {
         let model = Model {
             scenes: vec![vec![0]],
             meshes: vec![],
+            materials: vec![],
             nodes: vec![Node {
                 name: Some("Body".into()),
                 transform: Transform::Trs {
@@ -504,5 +524,54 @@ mod tests {
         assert_eq!(failures.0.len(), 2);
         assert!(failures.0[0].contains("pose seam mismatch"));
         assert!(failures.0[1].contains("jumps at sample 1->2"));
+    }
+
+    #[test]
+    fn surface_roles_must_resolve_against_the_character_export() {
+        fn model_with(materials: Vec<String>) -> Model {
+            Model {
+                scenes: vec![vec![]],
+                meshes: vec![],
+                materials,
+                nodes: vec![],
+                has_skin: true,
+                has_external_images: false,
+                has_external_buffers: false,
+                animations: vec![],
+                decode_failures: vec![],
+            }
+        }
+
+        let mut failures = Failures::default();
+        check_surface_roles(
+            "character.glb",
+            &model_with(vec!["Some other material".into()]),
+            &mut failures,
+        );
+        assert_eq!(failures.0.len(), SurfaceRole::ALL.len());
+        for role in SurfaceRole::ALL {
+            assert!(
+                failures.0[0].contains(role.material_name()),
+                "a missing surface names the registered material: {:?}",
+                failures.0
+            );
+        }
+
+        let mut failures = Failures::default();
+        check_surface_roles(
+            "character.glb",
+            &model_with(
+                SurfaceRole::ALL
+                    .iter()
+                    .map(|role| role.material_name().to_owned())
+                    .collect(),
+            ),
+            &mut failures,
+        );
+        assert!(
+            failures.0.is_empty(),
+            "registered surfaces resolve: {:?}",
+            failures.0
+        );
     }
 }

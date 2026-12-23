@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
+    appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
     content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
@@ -27,11 +28,7 @@ use crate::{
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
-use bevy::{
-    gltf::{Gltf, GltfMaterialName},
-    prelude::*,
-    world_serialization::WorldInstanceReady,
-};
+use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
 
 /// The two alternating leg groups use opposite gait phases.
 pub(crate) const VELLIK_LEGS: [[&str; 3]; 2] = [
@@ -662,6 +659,7 @@ fn spawn_stationed_speaker(
     key_issued: bool,
 ) {
     let (ranks, mut inventory, equipment) = npcs.loadout(id, items);
+    let appearance = npcs.appearance(id);
     // An issued key lives with the player; a fresh spawn must not
     // duplicate the catalog copy the keeper already handed over.
     if id == NpcId::Innkeeper && key_issued && inventory.count(ItemKind::CellarKey) > 0 {
@@ -709,11 +707,13 @@ fn spawn_stationed_speaker(
                 ActorVisual::Npc,
                 crate::loading::PendingScene,
                 WorldAssetRoot(character.clone()),
-                Transform::default(),
+                Transform::default().with_scale(Vec3::splat(appearance.scale())),
+                appearance,
             ))
             .observe(crate::loading::scene_ready)
             .observe(bind_actor_animation)
-            .observe(bind_equipment_attachments);
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance);
     });
 }
 
@@ -853,11 +853,11 @@ fn verify_samples(context: &mut DialogueContextMut<'_>) -> bool {
     true
 }
 
+/// Seating and carried kit for one wagon villager. Presentation (scale
+/// and cloak tint) lives in the NPC catalog profile for `id`, not here.
 struct Villager {
     id: NpcId,
     name: &'static str,
-    color: Color,
-    scale: f32,
     side: f32,
     kit: Vec3,
 }
@@ -866,32 +866,24 @@ const VILLAGERS: [Villager; 4] = [
     Villager {
         id: NpcId::Isera,
         name: "Isera",
-        color: Color::srgb(0.42, 0.27, 0.18),
-        scale: 1.09,
         side: 1.0,
         kit: Vec3::new(0.40, 0.18, 0.12),
     },
     Villager {
         id: NpcId::Vey,
         name: "Vey",
-        color: Color::srgb(0.22, 0.37, 0.37),
-        scale: 0.97,
         side: -1.0,
         kit: Vec3::new(0.25, 0.31, 0.14),
     },
     Villager {
         id: NpcId::Tovan,
         name: "Tovan",
-        color: Color::srgb(0.37, 0.30, 0.23),
-        scale: 1.03,
         side: -1.0,
         kit: Vec3::new(0.46, 0.20, 0.16),
     },
     Villager {
         id: NpcId::Orla,
         name: "Orla",
-        color: Color::srgb(0.35, 0.24, 0.37),
-        scale: 0.90,
         side: 1.0,
         kit: Vec3::new(0.26, 0.24, 0.12),
     },
@@ -1022,11 +1014,6 @@ pub(crate) fn apply_saved_pose(world: &mut World, saved: &SavedCaravan) {
 
 #[derive(Component)]
 struct ConvoyVisual;
-
-#[derive(Component)]
-struct VillagerVisual {
-    coat: Handle<StandardMaterial>,
-}
 
 #[derive(Component)]
 pub(super) struct MovingPart {
@@ -1219,11 +1206,7 @@ fn spawn_villager(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let coat = materials.add(StandardMaterial {
-        base_color: villager.color,
-        perceptual_roughness: 0.91,
-        ..default()
-    });
+    let appearance = npcs.appearance(villager.id);
     let kit_color = materials.add(StandardMaterial {
         base_color: Color::srgb(0.34, 0.24, 0.16),
         perceptual_roughness: 0.84,
@@ -1245,28 +1228,33 @@ fn spawn_villager(
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
         Name::new(villager.name),
-        Transform::from_xyz(villager.side * 2.38, 0.0, -0.2)
-            .with_scale(Vec3::splat(villager.scale)),
+        // Seating only: presentation scale lives on the visual child, so
+        // settling and restoration move the actor at unit scale.
+        Transform::from_xyz(villager.side * 2.38, 0.0, -0.2),
         Visibility::default(),
     ));
     entity.insert(body).with_children(|villager_root| {
         villager_root
             .spawn((
-                Transform::default(),
+                Transform::default().with_scale(Vec3::splat(appearance.scale())),
                 WorldAssetRoot(model),
                 crate::loading::PendingScene,
                 ActorVisual::Npc,
-                VillagerVisual { coat },
+                appearance,
             ))
             .observe(crate::loading::scene_ready)
-            .observe(bind_villager)
             .observe(bind_actor_animation)
-            .observe(bind_equipment_attachments);
-        villager_root.spawn((
-            Mesh3d(meshes.add(Cuboid::from_size(villager.kit))),
-            MeshMaterial3d(kit_color),
-            Transform::from_xyz(0.0, 0.92, -0.22),
-        ));
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance)
+            // The kit rides the visual child so it keeps the scaled size
+            // and offset the actor-level scale used to give it.
+            .with_children(|visual_root| {
+                visual_root.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(villager.kit))),
+                    MeshMaterial3d(kit_color),
+                    Transform::from_xyz(0.0, 0.92, -0.22),
+                ));
+            });
     });
 }
 
@@ -1459,24 +1447,6 @@ fn bind_moving_parts(
             rest_y: transform.translation.y,
             kind: part,
         });
-    }
-}
-
-fn bind_villager(
-    ready: On<WorldInstanceReady>,
-    costumes: Query<&VillagerVisual>,
-    hierarchy: Query<&Children>,
-    mut coats: Query<(&GltfMaterialName, &mut MeshMaterial3d<StandardMaterial>)>,
-) {
-    let Ok(costume) = costumes.get(ready.entity) else {
-        return;
-    };
-    for child in hierarchy.iter_descendants(ready.entity) {
-        if let Ok((name, mut mat)) = coats.get_mut(child)
-            && name.0 == "Woven basalt cloak"
-        {
-            mat.0 = costume.coat.clone();
-        }
     }
 }
 

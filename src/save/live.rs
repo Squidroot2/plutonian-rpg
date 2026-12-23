@@ -19,9 +19,9 @@ use crate::{
 pub(super) struct LiveActor {
     pub(super) position: [f32; 3],
     pub(super) rotation: [f32; 4],
-    /// Captured because settled caravan villagers carry per-person scales
-    /// from their wagon spawns; restoring at unit scale would resize them
-    /// and their colliders.
+    /// Captured with the rest of the actor transform so restoration
+    /// rebuilds it exactly. Appearance scale is not part of it: that lives
+    /// on the visual child, derived from the catalog profile at spawn.
     pub(super) scale: [f32; 3],
     pub(super) health: f64,
     pub(super) maximum: f64,

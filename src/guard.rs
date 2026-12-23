@@ -1,6 +1,7 @@
 //! The two outpost guards share an incident response and defend Nivalis.
 use crate::{
     GameState,
+    appearance::bind_actor_appearance,
     attributes::{CarryLimits, MeleeDamageMultiplier},
     combat::{
         ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, LootedCorpseFade,
@@ -146,6 +147,7 @@ fn spawn_guards(
         let item = equipment
             .get(EquipmentSlot::MainHand)
             .expect("a validated guard must have a main-hand weapon");
+        let appearance = npcs.appearance(npc);
         commands
             .spawn((
                 (
@@ -200,11 +202,14 @@ fn spawn_guards(
                         ActorVisual::Npc,
                         PendingScene,
                         WorldAssetRoot(scene.clone()),
-                        Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET),
+                        Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
+                            .with_scale(Vec3::splat(appearance.scale())),
+                        appearance,
                     ))
                     .observe(scene_ready)
                     .observe(bind_actor_animation)
-                    .observe(bind_equipment_attachments);
+                    .observe(bind_equipment_attachments)
+                    .observe(bind_actor_appearance);
                 enemy::spawn_hit_glow(parent);
             });
     }

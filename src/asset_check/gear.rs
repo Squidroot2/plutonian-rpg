@@ -367,6 +367,7 @@ mod tests {
             has_skin: true,
             has_external_images: false,
             has_external_buffers: false,
+            materials: vec![],
             animations: vec![Animation {
                 name: name.into(),
                 duration_s: Some(duration_s),

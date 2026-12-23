@@ -89,6 +89,8 @@ struct NpcDefinition {
     equipment: Vec<Gear>,
     #[serde(default)]
     inventory: Vec<Pickup>,
+    #[serde(default)]
+    appearance: Appearance,
 }
 
 #[derive(Clone, Deserialize)]
@@ -137,6 +139,132 @@ impl Ranks {
 struct Gear {
     slot: EquipmentSlot,
     item: ItemKind,
+}
+
+/// Bounds on the uniform visual scale a profile may author. The range is
+/// deliberately wider than the current roster so retuning a person stays a
+/// catalog change, while absurd values still fail validation at boot.
+const MIN_APPEARANCE_SCALE: f32 = 0.5;
+const MAX_APPEARANCE_SCALE: f32 = 2.0;
+
+/// A stable semantic surface role a profile may tint. The registry mapping
+/// from role to exported material name is private to this module; catalog
+/// entries and saves never name a material directly.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SurfaceRole {
+    Cloak,
+}
+
+impl SurfaceRole {
+    pub(crate) const ALL: [Self; 1] = [Self::Cloak];
+
+    pub(crate) const fn material_name(self) -> &'static str {
+        match self {
+            Self::Cloak => "Woven basalt cloak",
+        }
+    }
+
+    pub(crate) fn from_material_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|role| role.material_name() == name)
+    }
+}
+
+/// One authored tint of a [`SurfaceRole`] surface, as sRGB channels in
+/// `0.0..=1.0`.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SurfaceTint {
+    role: SurfaceRole,
+    color: [f32; 3],
+}
+
+/// The authored presentation of one NPC, validated into an
+/// [`NpcAppearance`]. An omitted field keeps the neutral default: native
+/// scale and the original materials.
+#[derive(Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Appearance {
+    scale: f32,
+    tints: Vec<SurfaceTint>,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            tints: Vec::new(),
+        }
+    }
+}
+
+impl Appearance {
+    fn build(&self) -> Result<NpcAppearance, String> {
+        if !self.scale.is_finite()
+            || !(MIN_APPEARANCE_SCALE..=MAX_APPEARANCE_SCALE).contains(&self.scale)
+        {
+            return Err(format!(
+                "appearance scale {} must be finite and in {MIN_APPEARANCE_SCALE}..={MAX_APPEARANCE_SCALE}",
+                self.scale
+            ));
+        }
+        let mut tints = BTreeMap::new();
+        for tint in &self.tints {
+            for channel in tint.color {
+                if !channel.is_finite() || !(0.0..=1.0).contains(&channel) {
+                    return Err(format!(
+                        "appearance tint {:?} colour channel {channel} must be finite and in 0.0..=1.0",
+                        tint.role
+                    ));
+                }
+            }
+            if tints.insert(tint.role, tint.color).is_some() {
+                return Err(format!("duplicate appearance tint for {:?}", tint.role));
+            }
+        }
+        Ok(NpcAppearance {
+            scale: self.scale,
+            tints,
+        })
+    }
+}
+
+/// The resolved presentation bound to one actor's visual child. Visual
+/// scale is applied once, to that child, at spawn; tints are applied by
+/// the shared appearance binder when the scene becomes ready. Neither is
+/// saved: restoration respawns the visual from the catalog profile.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(crate) struct NpcAppearance {
+    scale: f32,
+    tints: BTreeMap<SurfaceRole, [f32; 3]>,
+}
+
+impl Default for NpcAppearance {
+    /// The neutral profile: native scale and the original materials. The
+    /// player, and any NPC whose catalog entry omits an appearance, wears
+    /// this.
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            tints: BTreeMap::new(),
+        }
+    }
+}
+
+impl NpcAppearance {
+    pub(crate) fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    pub(crate) fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {
+        self.tints.get(&role).copied()
+    }
+
+    pub(crate) fn has_tints(&self) -> bool {
+        !self.tints.is_empty()
+    }
 }
 
 impl NpcDefinition {
@@ -208,6 +336,9 @@ impl Npcs {
             }
             npc.build(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+            npc.appearance
+                .build()
+                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
             // The cellar key is guaranteed: exactly one copy starts with
             // the keeper, so handover or corpse loot can never miss it.
             if npc.id == NpcId::Innkeeper
@@ -240,6 +371,23 @@ impl Npcs {
             }
         }
         Ok(())
+    }
+
+    /// The validated presentation profile for `id`, or the neutral
+    /// profile when the catalog has no entry for them. Profiles are keyed
+    /// by [`NpcId`] alone: spawn order, area, and restoration never alter
+    /// the result.
+    pub(crate) fn appearance(&self, id: NpcId) -> NpcAppearance {
+        self.0
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| {
+                entry
+                    .appearance
+                    .build()
+                    .expect("NPC appearances must be validated during boot")
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn loadout(
@@ -333,5 +481,126 @@ mod tests {
             .validate(items)
             .expect_err("the keeper's cellar key is guaranteed");
         assert!(error.contains("innkeeper") && error.contains("cellar key"));
+    }
+
+    #[test]
+    fn invalid_appearance_profiles_are_rejected() {
+        let items = crate::content::test_items();
+        // Cases mutate a tint this test inserts into a fixture entry, never
+        // the shipped catalog's own tint composition, so retuning a
+        // person's authored tint cannot break validation coverage.
+        fn colour(appearance: &mut Appearance) -> &mut [f32; 3] {
+            &mut appearance
+                .tints
+                .first_mut()
+                .expect("the fixture authors a tint")
+                .color
+        }
+        let cases: Vec<(&str, Box<dyn Fn(&mut Appearance)>)> = vec![
+            ("a zero scale", Box::new(|a| a.scale = 0.0)),
+            ("a negative scale", Box::new(|a| a.scale = -0.5)),
+            ("a NaN scale", Box::new(|a| a.scale = f32::NAN)),
+            ("an infinite scale", Box::new(|a| a.scale = f32::INFINITY)),
+            (
+                "a scale above the supported range",
+                Box::new(|a| a.scale = MAX_APPEARANCE_SCALE + 1.0),
+            ),
+            (
+                "a scale below the supported range",
+                Box::new(|a| a.scale = MIN_APPEARANCE_SCALE / 2.0),
+            ),
+            (
+                "a colour channel below zero",
+                Box::new(move |a| colour(a)[0] = -0.1),
+            ),
+            (
+                "a colour channel above one",
+                Box::new(move |a| colour(a)[1] = 1.1),
+            ),
+            (
+                "a NaN colour channel",
+                Box::new(move |a| colour(a)[2] = f32::NAN),
+            ),
+            (
+                "a duplicate tint role",
+                Box::new(|a| {
+                    a.tints.push(SurfaceTint {
+                        role: SurfaceRole::Cloak,
+                        color: [0.0, 0.0, 0.0],
+                    })
+                }),
+            ),
+        ];
+        for (label, mutate) in cases {
+            let mut npcs = test_npcs();
+            let entry = npcs
+                .0
+                .iter_mut()
+                .find(|entry| entry.id == NpcId::Sella)
+                .expect("Sella is catalogued");
+            entry.appearance = Appearance {
+                scale: 1.0,
+                tints: vec![SurfaceTint {
+                    role: SurfaceRole::Cloak,
+                    color: [0.2, 0.3, 0.4],
+                }],
+            };
+            mutate(&mut entry.appearance);
+            let error = npcs
+                .validate(items)
+                .expect_err("an invalid profile must be rejected");
+            assert!(
+                error.contains("sella"),
+                "{label} must name the offending NPC: {error}"
+            );
+        }
+
+        // Unknown keys are broken references, unlike omitted fields which
+        // keep the neutral defaults: both an unknown role and an unknown
+        // appearance field fail to parse at all.
+        for snippet in [
+            "[(id: nemi, appearance: (tints: [(role: bogus, color: (0.0, 0.0, 0.0))]))]",
+            "[(id: nemi, appearance: (bogus: 1.0))]",
+        ] {
+            let parsed: Result<Npcs, _> = ron::from_str(snippet);
+            assert!(parsed.is_err(), "unknown appearance keys must not parse");
+        }
+    }
+
+    #[test]
+    fn catalog_appearances_resolve_by_id_with_neutral_defaults() {
+        let npcs = test_npcs();
+        for id in [
+            NpcId::Sella,
+            NpcId::Orren,
+            NpcId::Nemi,
+            NpcId::Auditor,
+            NpcId::Innkeeper,
+        ]
+        .into_iter()
+        .chain(NpcId::CARAVAN)
+        {
+            let authored = npcs
+                .0
+                .iter()
+                .find(|entry| entry.id == id)
+                .expect("every roster id is catalogued")
+                .appearance
+                .build()
+                .expect("the shipped catalog validates");
+            assert_eq!(
+                npcs.appearance(id),
+                authored,
+                "{id:?} resolves its authored profile by id"
+            );
+        }
+        // An omitted appearance is the neutral profile the player wears:
+        // native scale and the original materials. Checked against an
+        // empty fixture catalog so retuning the shipped entries cannot
+        // break the default contract.
+        let neutral = Npcs(Vec::new()).appearance(NpcId::Sella);
+        assert_eq!(neutral, NpcAppearance::default());
+        assert_eq!(neutral.scale(), 1.0);
+        assert!(!neutral.has_tints());
     }
 }
