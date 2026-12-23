@@ -1183,6 +1183,13 @@ fn final_route_steps(
         focus: Some(AllocationFocus::Action(AllocationAction::SpendLater)),
         ..Default::default()
     })];
+    // Charm can be clipped below the list on short windows. Focus it from
+    // the footer, then let layout apply the scroll before aiming the mouse.
+    steps.push(AllocStep::Press(KeyCode::ArrowUp));
+    steps.push(AllocStep::Expect(ExpectDraft {
+        focus: Some(AllocationFocus::Attribute(AttributeId::Charm)),
+        ..Default::default()
+    }));
     for _ in 0..charm_shortfall {
         steps.push(AllocStep::ClickControl(
             AllocationControl::IncreaseAttribute(AttributeId::Charm),
