@@ -22,14 +22,14 @@ impl Plugin for MusicPlugin {
 }
 
 // Brief losses of sight between attacks should not restart either track.
-const DISENGAGE_DELAY: Duration = Duration::from_secs(3);
-
+const COMBAT_HOLD: Duration = Duration::from_secs(1);
 const COMBAT_FADE: Duration = Duration::from_secs(2);
+const DISENGAGE_DELAY: Duration = COMBAT_HOLD.saturating_add(COMBAT_FADE);
 const COMBAT_GAIN: f32 = 0.35;
 
 fn select_music(
     combat: Res<CombatState>,
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     mut remaining: Local<Duration>,
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -39,32 +39,33 @@ fn select_music(
     if state.is_changed()
         && matches!(
             state.get(),
-            GameState::Title
-                | GameState::Loading
-                | GameState::GameOver
-                | GameState::Transferring
-                | GameState::Sleeping
-                | GameState::Failed
+            GameState::Title | GameState::Loading | GameState::GameOver | GameState::Failed
         )
     {
         *remaining = Duration::ZERO;
     }
     let next = match state.get() {
         GameState::Title => Some(Track::Title),
-        GameState::Playing => {
-            *remaining = if *combat == CombatState::Engaged {
-                DISENGAGE_DELAY
-            } else {
-                remaining.saturating_sub(time.delta())
-            };
+        GameState::Boot | GameState::Loading | GameState::Failed | GameState::GameOver => None,
+        GameState::Playing if *combat == CombatState::Engaged => {
+            *remaining = DISENGAGE_DELAY;
+            Some(Track::Combat)
+        }
+        // Audio keeps playing while gameplay is paused. Finish an active fade
+        // without starting a new track in menus that have no music.
+        state
+            if !remaining.is_zero()
+                && (*combat == CombatState::Clear
+                    || matches!(state, GameState::Sleeping | GameState::Transferring)) =>
+        {
+            *remaining = remaining.saturating_sub(time.delta());
             Some(if remaining.is_zero() {
                 Track::Exploration
             } else {
                 Track::Combat
             })
         }
-        GameState::Boot | GameState::Loading | GameState::Failed | GameState::GameOver => None,
-        // Temporary menus and area transfers keep the current playback position.
+        GameState::Playing => Some(Track::Exploration),
         _ => return,
     };
     for (entity, track, mut settings) in &mut music {
@@ -181,6 +182,23 @@ mod tests {
         assert_eq!(gain(&mut app), full);
         app.world_mut().entity_mut(id).insert(Dead);
         elapsed = Duration::ZERO;
+        while elapsed < COMBAT_HOLD + step {
+            app.update();
+            elapsed += step;
+        }
+        for state in [
+            GameState::SleepMenu,
+            GameState::Sleeping,
+            GameState::Transferring,
+        ] {
+            let previous = gain(&mut app);
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+            elapsed += step;
+            assert!(gain(&mut app) < previous);
+        }
         while elapsed < DISENGAGE_DELAY {
             app.update();
             elapsed += step;
