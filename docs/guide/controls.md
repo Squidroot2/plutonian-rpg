@@ -200,13 +200,14 @@ Press **Enter** again to add one scrap.
 | `position` | Print your area and X, Y, Z coordinates. |
 | `hud.position` | Toggle live coordinates during play. |
 | `hud.movement` | Toggle live speed, gait, stamina, drain, recovery and trial settings during play. |
+| `ssao` | Toggle gameplay screen-space ambient occlusion. Reports when the GPU lacks required storage textures. |
 | `movement` | Show current movement settings. |
 | `movement.preset <name>` | Select `shipped`, `speeds`, `flat` or `efficiency`. |
 | `movement.set <field> <value>` | Set a value directly or use `+` or `-` to adjust by one step. |
 | `movement.gait <gait>` | Start moving at a `walk` or `run`. |
 | `movement.reset` | Restore shipped settings and start at a walk. |
 
-Append `on` or `off` to `god`, `hud.position` or `hud.movement` to set an explicit state.
+Append `on` or `off` to `god`, `hud.position`, `hud.movement` or `ssao` to set an explicit state.
 
 ### Movement fields
 

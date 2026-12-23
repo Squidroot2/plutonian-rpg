@@ -8,12 +8,19 @@ use bevy::{
         smaa::{Smaa, SmaaPreset},
         taa::TemporalAntiAliasing,
     },
-    core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
+    core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
-    pbr::{ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceReflections},
+    pbr::{
+        ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel,
+        ScreenSpaceReflections,
+    },
     post_process::bloom::Bloom,
     prelude::*,
-    render::camera::{MipBias, TemporalJitter},
+    render::{
+        RenderApp,
+        camera::{MipBias, TemporalJitter},
+        renderer::RenderDevice,
+    },
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
@@ -22,6 +29,41 @@ const VALLEY_MIN_PITCH_RAD: f32 = -1.5;
 const MAX_PITCH_RAD: f32 = 1.15;
 const CAMERA_CUT_DISTANCE_M: f32 = 2.5;
 const CAMERA_CUT_ANGLE_RAD: f32 = std::f32::consts::FRAC_PI_4;
+
+/// Minimum `max_storage_textures_per_shader_stage` required by Bevy's SSAO plugin.
+const MIN_SSAO_STORAGE_TEXTURES: u32 = 5;
+
+/// Default gameplay SSAO state.
+/// Informed by visual comparison and GPU pass timing on the desktop baseline.
+pub(crate) const DEFAULT_SSAO_ENABLED: bool = true;
+
+/// Tuned SSAO parameters for the game's stylized scale and polar-night lighting.
+pub(crate) const GAMEPLAY_SSAO: ScreenSpaceAmbientOcclusion = ScreenSpaceAmbientOcclusion {
+    quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium,
+    radius: 0.5,
+    constant_object_thickness: 0.2,
+};
+
+/// Runtime preference for screen-space ambient occlusion on [`FollowCamera`].
+/// Controlled by the developer console (`ssao [on|off]`) until Settings exposes it.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SsaoPreference(pub(crate) bool);
+
+impl Default for SsaoPreference {
+    fn default() -> Self {
+        Self(DEFAULT_SSAO_ENABLED)
+    }
+}
+
+/// Whether the active render device supports Bevy's SSAO compute passes.
+/// Defaults to `false` when no [`RenderApp`] is present (headless harnesses).
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SsaoSupport(pub(crate) bool);
+
+/// Pure capability check matching Bevy 0.20's `ScreenSpaceAmbientOcclusionPlugin`.
+pub(crate) const fn supports_ssao(max_storage_textures_per_shader_stage: u32) -> bool {
+    max_storage_textures_per_shader_stage >= MIN_SSAO_STORAGE_TEXTURES
+}
 
 /// Saved player anti-aliasing preference.
 /// `SettingsPlugin` loads this from `config.toml` and updates it when changed.
@@ -56,12 +98,13 @@ pub(crate) const fn resolve_anti_aliasing(
     }
 }
 
-const fn depth_prepass_required_by_other_effects(
+const fn depth_prepass_required(
     has_ssao: bool,
+    has_taa: bool,
     has_contact_shadows: bool,
     has_ssr: bool,
 ) -> bool {
-    has_ssao || has_contact_shadows || has_ssr
+    has_ssao || has_taa || has_contact_shadows || has_ssr
 }
 
 fn is_camera_cut(previous: Transform, current: Transform) -> bool {
@@ -111,7 +154,12 @@ impl Plugin for FollowCameraPlugin {
 
         app.init_resource::<Orbit>()
             .init_resource::<AntiAliasingPreference>()
-            .add_systems(Startup, (setup, apply_anti_aliasing).chain())
+            .init_resource::<SsaoPreference>()
+            .init_resource::<SsaoSupport>()
+            .add_systems(
+                Startup,
+                (setup, apply_ssao, ApplyDeferred, apply_anti_aliasing).chain(),
+            )
             .add_systems(
                 PreUpdate,
                 look.after(crate::ui::pause)
@@ -122,6 +170,8 @@ impl Plugin for FollowCameraPlugin {
             .add_systems(
                 PostUpdate,
                 (
+                    apply_ssao,
+                    ApplyDeferred,
                     apply_anti_aliasing,
                     reset_temporal_history_on_state_transition,
                 )
@@ -138,6 +188,23 @@ impl Plugin for FollowCameraPlugin {
                     },
                 ),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        let Some(render_app) = app.get_sub_app(RenderApp) else {
+            return;
+        };
+        let Some(device) = render_app.world().get_resource::<RenderDevice>() else {
+            return;
+        };
+        let limit = device.limits().max_storage_textures_per_shader_stage;
+        let supported = supports_ssao(limit);
+        if !supported {
+            warn!(
+                "Gameplay SSAO disabled: max_storage_textures_per_shader_stage ({limit}) < {MIN_SSAO_STORAGE_TEXTURES}."
+            );
+        }
+        app.insert_resource(SsaoSupport(supported));
     }
 }
 fn setup(mut commands: Commands) {
@@ -230,6 +297,60 @@ fn cursor(
         options.visible = !grab;
     }
 }
+/// Applies or removes [`ScreenSpaceAmbientOcclusion`] on [`FollowCamera`] only.
+///
+/// When disabled or unsupported, removes `ScreenSpaceAmbientOcclusion` and `NormalPrepass`
+/// while preserving `DepthPrepass` whenever another effect still requires it.
+/// Preview cameras (inventory turntable, art preview, dialogue) are never touched.
+pub(crate) fn apply_ssao(
+    mut commands: Commands,
+    preference: Res<SsaoPreference>,
+    support: Res<SsaoSupport>,
+    cameras: Query<
+        (
+            Entity,
+            Option<&ScreenSpaceAmbientOcclusion>,
+            Has<NormalPrepass>,
+            Has<DepthPrepass>,
+            Has<ContactShadows>,
+            Has<ScreenSpaceReflections>,
+            Has<TemporalAntiAliasing>,
+        ),
+        With<FollowCamera>,
+    >,
+) {
+    let want_ssao = preference.0 && support.0;
+    for (
+        entity,
+        current_ssao,
+        has_normal_prepass,
+        has_depth_prepass,
+        has_contact_shadows,
+        has_ssr,
+        has_taa,
+    ) in &cameras
+    {
+        let mut camera = commands.entity(entity);
+        if want_ssao {
+            if current_ssao != Some(&GAMEPLAY_SSAO) {
+                camera.insert(GAMEPLAY_SSAO);
+            }
+        } else {
+            if current_ssao.is_some() {
+                camera.remove::<ScreenSpaceAmbientOcclusion>();
+            }
+            if has_normal_prepass {
+                camera.remove::<NormalPrepass>();
+            }
+            if has_depth_prepass
+                && !depth_prepass_required(false, has_taa, has_contact_shadows, has_ssr)
+            {
+                camera.remove::<DepthPrepass>();
+            }
+        }
+    }
+}
+
 pub(crate) fn apply_anti_aliasing(
     mut commands: Commands,
     preference: Res<AntiAliasingPreference>,
@@ -303,7 +424,7 @@ pub(crate) fn apply_anti_aliasing(
                 camera.remove::<MotionVectorPrepass>();
             }
             if has_depth_prepass
-                && !depth_prepass_required_by_other_effects(has_ssao, has_contact_shadows, has_ssr)
+                && !depth_prepass_required(has_ssao, false, has_contact_shadows, has_ssr)
             {
                 camera.remove::<DepthPrepass>();
             }
@@ -411,7 +532,7 @@ pub(crate) fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::{core_pipeline::prepass::NormalPrepass, state::app::StatesPlugin};
+    use bevy::state::app::StatesPlugin;
 
     #[test]
     fn leaving_the_valley_preserves_the_view_until_the_player_looks_down() {
@@ -659,5 +780,123 @@ mod tests {
                 .reset,
             "explicit world helper resets TAA history"
         );
+    }
+
+    #[test]
+    fn apply_ssao_handles_capability_fallback_repeated_toggles_and_shared_prepasses() {
+        assert!(!supports_ssao(MIN_SSAO_STORAGE_TEXTURES - 1));
+        assert!(supports_ssao(MIN_SSAO_STORAGE_TEXTURES));
+        assert!(supports_ssao(8));
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<AntiAliasingPreference>()
+            .insert_resource(SsaoPreference(false))
+            .insert_resource(SsaoSupport(false))
+            .add_systems(
+                Startup,
+                (setup, apply_ssao, ApplyDeferred, apply_anti_aliasing).chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                (apply_ssao, ApplyDeferred, apply_anti_aliasing).chain(),
+            );
+
+        let preview = app
+            .world_mut()
+            .spawn((Camera3d::default(), Msaa::Sample4))
+            .id();
+        app.update();
+
+        let follow = app
+            .world_mut()
+            .query_filtered::<Entity, With<FollowCamera>>()
+            .single(app.world())
+            .expect("FollowCamera is spawned at startup");
+
+        // Unsupported GPU never attaches SSAO, NormalPrepass, or SMAA fallback.
+        app.world_mut().resource_mut::<SsaoPreference>().0 = true;
+        app.update();
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(follow)
+                .is_none()
+        );
+        assert!(app.world().get::<NormalPrepass>(follow).is_none());
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
+        assert!(app.world().get::<Smaa>(follow).is_none());
+        assert!(app.world().get::<DepthPrepass>(follow).is_some());
+
+        // Enable GPU support: repeated toggles attach/remove SSAO and restore AA cleanly.
+        app.world_mut().resource_mut::<SsaoSupport>().0 = true;
+        for _ in 0..2 {
+            app.world_mut().resource_mut::<SsaoPreference>().0 = true;
+            app.update();
+            assert_eq!(
+                app.world().get::<ScreenSpaceAmbientOcclusion>(follow),
+                Some(&GAMEPLAY_SSAO)
+            );
+            assert!(app.world().get::<DepthPrepass>(follow).is_some());
+            assert!(app.world().get::<NormalPrepass>(follow).is_some());
+            assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
+            assert!(matches!(
+                app.world().get::<Smaa>(follow),
+                Some(Smaa {
+                    preset: SmaaPreset::High
+                })
+            ));
+
+            app.world_mut().resource_mut::<SsaoPreference>().0 = false;
+            app.update();
+            assert!(
+                app.world()
+                    .get::<ScreenSpaceAmbientOcclusion>(follow)
+                    .is_none()
+            );
+            assert!(app.world().get::<NormalPrepass>(follow).is_none());
+            assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
+            assert!(app.world().get::<Smaa>(follow).is_none());
+            assert!(
+                app.world().get::<DepthPrepass>(follow).is_some(),
+                "DepthPrepass stays while ContactShadows requires it"
+            );
+        }
+
+        // With TAA active, toggling SSAO leaves TAA and its prepasses intact.
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Taa;
+        app.world_mut().resource_mut::<SsaoPreference>().0 = true;
+        app.update();
+        assert!(app.world().get::<TemporalAntiAliasing>(follow).is_some());
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(follow)
+                .is_some()
+        );
+        app.world_mut().resource_mut::<SsaoPreference>().0 = false;
+        app.update();
+        assert!(app.world().get::<TemporalAntiAliasing>(follow).is_some());
+        assert!(app.world().get::<DepthPrepass>(follow).is_some());
+        assert!(app.world().get::<MotionVectorPrepass>(follow).is_some());
+        assert!(app.world().get::<NormalPrepass>(follow).is_none());
+
+        // When no remaining effect needs DepthPrepass, disabling SSAO removes it.
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Off;
+        app.world_mut()
+            .entity_mut(follow)
+            .remove::<ContactShadows>();
+        app.update();
+        assert!(app.world().get::<DepthPrepass>(follow).is_none());
+        assert!(app.world().get::<NormalPrepass>(follow).is_none());
+
+        // Preview camera is never touched.
+        assert_eq!(app.world().get::<Msaa>(preview), Some(&Msaa::Sample4));
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(preview)
+                .is_none()
+        );
+        assert!(app.world().get::<NormalPrepass>(preview).is_none());
+        assert!(app.world().get::<DepthPrepass>(preview).is_none());
     }
 }

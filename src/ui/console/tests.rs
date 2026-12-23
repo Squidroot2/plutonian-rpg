@@ -175,3 +175,23 @@ fn god_mode_allows_zero_health_and_retaliation_until_disabled() {
     tap_key(&mut app, KeyCode::Escape, "");
     assert!(app.world().get::<Dead>(player).is_some());
 }
+
+#[test]
+fn ssao_command_respects_gpu_support_and_toggles_preference() {
+    use crate::camera::{SsaoPreference, SsaoSupport};
+
+    let mut app = paused();
+    app.world_mut().resource_mut::<SsaoPreference>().0 = false;
+    app.world_mut().resource_mut::<SsaoSupport>().0 = false;
+
+    submit(&mut app, "ssao on");
+    assert!(!app.world().resource::<SsaoPreference>().0);
+
+    app.world_mut().resource_mut::<SsaoSupport>().0 = true;
+    submit(&mut app, "ssao on");
+    assert!(app.world().resource::<SsaoPreference>().0);
+    submit(&mut app, "ssao");
+    assert!(!app.world().resource::<SsaoPreference>().0);
+    submit(&mut app, "ssao off");
+    assert!(!app.world().resource::<SsaoPreference>().0);
+}

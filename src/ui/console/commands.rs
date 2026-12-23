@@ -1,6 +1,7 @@
 use super::hud::{self, Watches};
 use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK, MIN_RANK},
+    camera::{SsaoPreference, SsaoSupport},
     combat::{Dead, Health},
     content::{ItemKind, Items},
     food::Meal,
@@ -38,6 +39,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("hud.position", "[on|off]  Toggle live coordinates"),
     ("hud.movement", "[on|off]  Toggle live movement diagnostics"),
+    (
+        "ssao",
+        "[on|off]  Toggle gameplay screen-space ambient occlusion",
+    ),
 ];
 
 const PRESETS: &[(&str, TuningTrial)] = &[
@@ -78,7 +83,7 @@ pub(super) fn register(config: &mut ConsoleConfiguration) {
     for gait in ["walk", "run"] {
         suggest("movement.gait", gait);
     }
-    for name in ["god", "hud.position", "hud.movement"] {
+    for name in ["god", "hud.position", "hud.movement", "ssao"] {
         for value in ["on", "off"] {
             suggest(name, value);
         }
@@ -121,6 +126,8 @@ pub(super) fn execute(
     mut journal: ResMut<QuestJournal>,
     mut tuning: ResMut<MovementTuning>,
     mut watches: ResMut<Watches>,
+    mut ssao: ResMut<SsaoPreference>,
+    ssao_support: Res<SsaoSupport>,
 ) {
     let Ok((mut player, pose, mut health, mut ranks, mut stamina, meal, mut bag)) =
         players.single_mut()
@@ -142,6 +149,13 @@ pub(super) fn execute(
         ("position", []) => hud::position(&player, pose),
         ("hud.position", args) => switch(name, &mut watches.position, args),
         ("hud.movement", args) => switch(name, &mut watches.movement, args),
+        ("ssao", args) => {
+            if !ssao_support.0 {
+                "ssao unavailable (GPU lacks required storage textures)".into()
+            } else {
+                switch(name, &mut ssao.0, args)
+            }
+        }
         ("god", args) => switch(name, &mut health.god_mode, args),
         ("items", [] | [_]) => list_items(&items, args.first().copied().unwrap_or_default()),
         ("give", [item]) => grant(item, &items, &mut bag, &mut journal),
