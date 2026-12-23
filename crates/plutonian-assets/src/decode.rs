@@ -72,6 +72,10 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
             .scenes()
             .map(|scene| scene.nodes().map(|node| node.index()).collect())
             .collect(),
+        materials: gltf
+            .materials()
+            .map(|material| material.name().unwrap_or_default().to_owned())
+            .collect(),
         meshes,
         nodes,
         has_skin: gltf.skins().next().is_some(),

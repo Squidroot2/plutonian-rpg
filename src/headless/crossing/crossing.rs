@@ -6,14 +6,14 @@ use crate::headless_harness::{
 use crate::{
     GameState,
     combat::{Dead, Health, Hit},
-    content::{ContentId, NpcId, Placements},
+    content::{ContentId, NpcId, Placements, SurfaceRole, test_npcs},
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     dungeon::DungeonTarget,
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
     nemi::dialogue::REPORT_CAVERN_HUSHCAPS,
-    player::{NpcGait, Player, PlayerWorldExt},
+    player::{ActorVisual, NpcGait, Player, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestJournal,
         QuestStatus, TOVANS_MYCELIUM,
@@ -24,7 +24,7 @@ use crate::{
     world::WorldLayout,
 };
 use avian3d::prelude::*;
-use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName, prelude::*};
 use strum::VariantArray;
 
 const EARLY_HUSHCAP: &str = "cave_gallery_far_hushcap";
@@ -81,6 +81,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     );
     assert_waiting_residents(world);
     watch_residents_walk_home(&mut app);
+    assert_villager_appearances(app.world_mut());
     petting::exercise_parked_velliks(&mut app);
     app.world_mut()
         .run_system_once(geometry::check_village_rooms)
@@ -89,6 +90,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     trade_with_tovan(&mut app);
     geometry::walk_flats_road(&mut app);
     save_casualty_and_reload(&mut app);
+    assert_villager_appearances(app.world_mut());
 }
 
 fn round_trip_during_convoy_movement(app: &mut App) {
@@ -323,6 +325,96 @@ fn assert_waiting_residents(world: &mut World) {
     for entity in residents(world) {
         assert!(world.get::<Homebound>(entity).is_some());
         assert!(world.get::<Speaker>(entity).is_none());
+    }
+}
+
+/// Settled and restored villagers keep their catalog appearance on the
+/// visual child through the real scene binder: scale on the child (never
+/// the actor), a tinted cloak clone when the profile authors one, and the
+/// neutral player untouched beside them. Expectations are read from the
+/// catalog fixture, so retuning a profile cannot break this check.
+fn assert_villager_appearances(world: &mut World) {
+    fn visual_child(world: &World, actor: Entity, player: bool) -> Entity {
+        world
+            .get::<Children>(actor)
+            .expect("the actor carries its visual child")
+            .iter()
+            .find(|child| {
+                world
+                    .get::<ActorVisual>(*child)
+                    .is_some_and(|kind| matches!(kind, ActorVisual::Player) == player)
+            })
+            .expect("the actor carries its visual child")
+    }
+
+    fn cloak(world: &World, visual: Entity) -> (Handle<StandardMaterial>, Color) {
+        let mut stack = vec![visual];
+        while let Some(entity) = stack.pop() {
+            if let Some(children) = world.get::<Children>(entity) {
+                stack.extend(children.iter());
+            }
+            if world
+                .get::<GltfMaterialName>(entity)
+                .is_some_and(|name| name.0 == SurfaceRole::Cloak.material_name())
+            {
+                let handle = world
+                    .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                    .expect("the cloak mesh carries a material")
+                    .0
+                    .clone();
+                let color = world
+                    .resource::<Assets<StandardMaterial>>()
+                    .get(&handle)
+                    .expect("the cloak material asset survives")
+                    .base_color;
+                return (handle, color);
+            }
+        }
+        panic!("the visual child carries no cloak mesh");
+    }
+
+    let npcs = test_npcs();
+    // HOMES order: Isera then Vey lead the comparison pair.
+    let actors = residents(world);
+    let mut players = world.query_filtered::<Entity, With<Player>>();
+    let player = players.single(world).expect("one player");
+    let (player_handle, _) = cloak(world, visual_child(world, player, true));
+
+    let mut tinted: Vec<(NpcId, [f32; 3], Color)> = Vec::new();
+    for (actor, id) in [actors[0], actors[1]]
+        .into_iter()
+        .zip([NpcId::Isera, NpcId::Vey])
+    {
+        let profile = npcs.appearance(id);
+        let visual = visual_child(world, actor, false);
+        assert_eq!(
+            world.get::<Transform>(actor).expect("resident pose").scale,
+            Vec3::ONE,
+            "{id:?} keeps appearance scale off the actor"
+        );
+        assert_eq!(
+            world.get::<Transform>(visual).expect("visual pose").scale,
+            Vec3::splat(profile.scale()),
+            "{id:?} keeps its catalog scale on the visual child"
+        );
+        let (handle, color) = cloak(world, visual);
+        if let Some(tint) = profile.tint(SurfaceRole::Cloak) {
+            assert_ne!(
+                handle, player_handle,
+                "{id:?}'s tint must not recolour the neutral player"
+            );
+            assert_eq!(
+                color,
+                Color::srgb(tint[0], tint[1], tint[2]),
+                "{id:?}'s cloak keeps its catalog tint"
+            );
+            tinted.push((id, tint, color));
+        }
+    }
+    if let [(first, tint_a, color_a), (second, tint_b, color_b)] = tinted.as_slice()
+        && tint_a != tint_b
+    {
+        assert_ne!(color_a, color_b, "{first:?} and {second:?} stay distinct");
     }
 }
 

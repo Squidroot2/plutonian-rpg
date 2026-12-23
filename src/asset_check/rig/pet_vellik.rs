@@ -559,6 +559,7 @@ mod tests {
         Model {
             scenes: vec![vec![0]],
             meshes: vec![],
+            materials: vec![],
             nodes,
             has_skin: true,
             has_external_images: false,

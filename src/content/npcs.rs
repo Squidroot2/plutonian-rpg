@@ -157,6 +157,8 @@ pub(crate) enum SurfaceRole {
 }
 
 impl SurfaceRole {
+    pub(crate) const ALL: [Self; 1] = [Self::Cloak];
+
     pub(crate) const fn material_name(self) -> &'static str {
         match self {
             Self::Cloak => "Woven basalt cloak",
@@ -164,7 +166,7 @@ impl SurfaceRole {
     }
 
     pub(crate) fn from_material_name(name: &str) -> Option<Self> {
-        [Self::Cloak]
+        Self::ALL
             .into_iter()
             .find(|role| role.material_name() == name)
     }
@@ -484,11 +486,14 @@ mod tests {
     #[test]
     fn invalid_appearance_profiles_are_rejected() {
         let items = crate::content::test_items();
+        // Cases mutate a tint this test inserts into a fixture entry, never
+        // the shipped catalog's own tint composition, so retuning a
+        // person's authored tint cannot break validation coverage.
         fn colour(appearance: &mut Appearance) -> &mut [f32; 3] {
             &mut appearance
                 .tints
                 .first_mut()
-                .expect("Isera authors a tint")
+                .expect("the fixture authors a tint")
                 .color
         }
         let cases: Vec<(&str, Box<dyn Fn(&mut Appearance)>)> = vec![
@@ -531,14 +536,21 @@ mod tests {
             let entry = npcs
                 .0
                 .iter_mut()
-                .find(|entry| entry.id == NpcId::Isera)
-                .expect("Isera is catalogued");
+                .find(|entry| entry.id == NpcId::Sella)
+                .expect("Sella is catalogued");
+            entry.appearance = Appearance {
+                scale: 1.0,
+                tints: vec![SurfaceTint {
+                    role: SurfaceRole::Cloak,
+                    color: [0.2, 0.3, 0.4],
+                }],
+            };
             mutate(&mut entry.appearance);
             let error = npcs
                 .validate(items)
                 .expect_err("an invalid profile must be rejected");
             assert!(
-                error.contains("isera"),
+                error.contains("sella"),
                 "{label} must name the offending NPC: {error}"
             );
         }
@@ -583,17 +595,12 @@ mod tests {
             );
         }
         // An omitted appearance is the neutral profile the player wears:
-        // native scale and the original materials.
-        let neutral = npcs.appearance(NpcId::Sella);
+        // native scale and the original materials. Checked against an
+        // empty fixture catalog so retuning the shipped entries cannot
+        // break the default contract.
+        let neutral = Npcs(Vec::new()).appearance(NpcId::Sella);
         assert_eq!(neutral, NpcAppearance::default());
         assert_eq!(neutral.scale(), 1.0);
         assert!(!neutral.has_tints());
-        // The caravan keeps its authored cloak differences in the catalog.
-        for id in NpcId::CARAVAN {
-            assert!(
-                npcs.appearance(id).tint(SurfaceRole::Cloak).is_some(),
-                "{id:?} authors a cloak tint"
-            );
-        }
     }
 }

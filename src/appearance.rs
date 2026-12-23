@@ -97,18 +97,30 @@ fn tinted_variant(
     tint: [f32; 3],
 ) -> Option<Handle<StandardMaterial>> {
     let key = tint.map(f32::to_bits);
+    // Always start from the true source. A repeated binding hands us the
+    // previously tinted variant: with the same tint it is already correct
+    // and is reused as-is; with another tint its origin is the source to
+    // clone, so the cache never grows variant-of-variant entries.
+    let mut origin = source.clone();
+    loop {
+        match cache.variants.iter().find(|entry| entry.variant == origin) {
+            Some(entry) if entry.tint == key => return Some(origin),
+            Some(entry) => origin = entry.source.clone(),
+            None => break,
+        }
+    }
     if let Some(entry) = cache
         .variants
         .iter()
-        .find(|entry| &entry.source == source && entry.tint == key)
+        .find(|entry| entry.source == origin && entry.tint == key)
     {
         return Some(entry.variant.clone());
     }
-    let mut variant = materials.get(source)?.clone();
+    let mut variant = materials.get(&origin)?.clone();
     variant.base_color = Color::srgb(tint[0], tint[1], tint[2]);
     let handle = materials.add(variant);
     cache.variants.push(AppearanceVariant {
-        source: source.clone(),
+        source: origin,
         tint: key,
         variant: handle.clone(),
     });
@@ -207,19 +219,37 @@ mod tests {
             "a respawn with the same tint reuses the cached variant"
         );
 
-        // Rebinding an already tinted mesh from its clone cannot compound
-        // the tint: the colour is assigned absolutely from the source tint.
-        let rebound = tinted_assignments(&[(first, tint_a, variant_a)], &mut materials, &mut cache);
-        let rebound_material = materials
-            .get(&rebound[0].1)
-            .expect("the rebound variant survives");
+        // Rebinding an already tinted mesh starts from the true source: the
+        // same tint reuses the variant as-is instead of cloning it again,
+        // and another tint resolves through the cached origin instead of
+        // cloning the clone.
+        let rebound = tinted_assignments(
+            &[(first, tint_a, variant_a.clone())],
+            &mut materials,
+            &mut cache,
+        );
         assert_eq!(
-            rebound_material.base_color,
-            Color::srgb(tint_a[0], tint_a[1], tint_a[2]),
+            rebound,
+            [(first, variant_a.clone())],
+            "rebinding with the same tint reuses the variant"
+        );
+        let retinted =
+            tinted_assignments(&[(first, tint_b, variant_a)], &mut materials, &mut cache);
+        assert_eq!(
+            retinted,
+            [(first, variant_b.clone())],
+            "rebinding with another tint resolves from the true source"
+        );
+        let retinted_material = materials
+            .get(&retinted[0].1)
+            .expect("the retinted variant survives");
+        assert_eq!(
+            retinted_material.base_color,
+            Color::srgb(tint_b[0], tint_b[1], tint_b[2]),
             "rebinding never compounds a tint"
         );
         assert_eq!(
-            rebound_material.perceptual_roughness, 0.37,
+            retinted_material.perceptual_roughness, 0.37,
             "rebinding still preserves unrelated properties"
         );
     }
