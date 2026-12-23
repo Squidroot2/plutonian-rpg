@@ -691,16 +691,8 @@ fn volume_drag(
     }
 }
 
-fn volume_drag_end(
-    event: On<PointerDragEnd>,
-    settings: Res<SettingsMenu>,
-    volume: Res<MasterVolume>,
-    config: Res<ConfigFile>,
-) {
-    if event.button == PointerButton::Primary
-        && settings.is_open()
-        && settings.active_section() == Section::Sound
-    {
+fn volume_drag_end(event: On<PointerDragEnd>, volume: Res<MasterVolume>, config: Res<ConfigFile>) {
+    if event.button == PointerButton::Primary {
         config.save_master_volume(volume.0);
     }
 }
@@ -817,12 +809,15 @@ fn select_hovered_target(
     sections: Query<&Section>,
     parents: Query<&ChildOf>,
 ) {
-    let active = settings.active_section();
-    let targets = page_targets(active);
     let target = pointer.target(|entity| {
+        if !settings.open || settings.capture.is_some() {
+            return None;
+        }
+        let active = settings.active_section();
         if entity_section(entity, &sections, &parents) != Some(active) {
             return None;
         }
+        let targets = page_targets(active);
         if let Ok((&action, node)) = actions.get(entity) {
             let target = SelectionTarget::Action(action);
             return (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target);
@@ -832,10 +827,7 @@ fn select_hovered_target(
             && tracks.get(entity).is_ok_and(|node| node.size != Vec2::ZERO))
         .then_some(SelectionTarget::Volume)
     });
-    if settings.open
-        && settings.capture.is_none()
-        && let Some(target) = target
-    {
+    if let Some(target) = target {
         selection.0 = target;
     }
 }
@@ -1642,6 +1634,94 @@ mod tests {
     }
 
     #[test]
+    fn pointer_volume_click_and_drag_respect_active_page_and_persist_on_release() {
+        let dir = IsolatedConfigDir::new("volume_pointer");
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        open_paused_settings(&mut app);
+
+        let track = {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<Entity, With<VolumeTrack>>();
+            query.single(world).expect("volume track")
+        };
+        {
+            let mut entity = app.world_mut().entity_mut(track);
+            entity.get_mut::<ComputedNode>().expect("track layout").size = Vec2::new(100.0, 12.0);
+            *entity
+                .get_mut::<UiGlobalTransform>()
+                .expect("track transform") = UiGlobalTransform::from_xy(100.0, 0.0);
+        }
+        let pointer_at = |x: f32, button: PointerButton| {
+            let mut click = crate::interaction::pointer_click(track);
+            click.button = button;
+            click.pointer.position = Vec2::new(x, 0.0);
+            click
+        };
+        let drag_at = |x: f32| {
+            let click = pointer_at(x, PointerButton::Primary);
+            PointerDrag {
+                entity: track,
+                pointer: click.pointer,
+                button: PointerButton::Primary,
+                distance: Vec2::ZERO,
+                delta: Vec2::ZERO,
+            }
+        };
+        let drag_end = || {
+            let click = pointer_at(0.0, PointerButton::Primary);
+            PointerDragEnd {
+                entity: track,
+                pointer: click.pointer,
+                button: PointerButton::Primary,
+                distance: Vec2::ZERO,
+            }
+        };
+
+        let initial_volume = app.world().resource::<MasterVolume>().0;
+        // Pointer clicks and drags on the hidden VolumeTrack do nothing off the Sound page.
+        app.world_mut()
+            .trigger(pointer_at(70.0, PointerButton::Primary));
+        app.world_mut().trigger(drag_at(60.0));
+        app.update();
+        assert_eq!(app.world().resource::<MasterVolume>().0, initial_volume);
+        assert_eq!(
+            config::load_master_volume(Some(&dir.file())),
+            initial_volume
+        );
+
+        // On Sound, secondary click is ignored while primary click updates and persists.
+        click_settings_action(&mut app, Action::OpenSound, PointerButton::Primary);
+        app.world_mut()
+            .trigger(pointer_at(70.0, PointerButton::Secondary));
+        app.update();
+        assert_eq!(app.world().resource::<MasterVolume>().0, initial_volume);
+
+        app.world_mut()
+            .trigger(pointer_at(70.0, PointerButton::Primary));
+        app.update();
+        assert_eq!(app.world().resource::<MasterVolume>().0, 0.2);
+        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.2);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Volume
+        );
+
+        // Drag updates live; leaving Sound and closing Settings before release must still persist.
+        app.world_mut().trigger(drag_at(110.0));
+        app.update();
+        assert_eq!(app.world().resource::<MasterVolume>().0, 0.6);
+        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.2);
+
+        press_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<SettingsMenu>().is_open());
+
+        app.world_mut().trigger(drag_end());
+        app.update();
+        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.6);
+    }
+
+    #[test]
     fn settings_reflow_keeps_keyboard_focus_until_the_pointer_moves() {
         let mut app = tutorial_settings_app(None, GameState::Playing);
         open_paused_settings(&mut app);
@@ -1766,7 +1846,7 @@ mod tests {
         }
         app.update();
 
-        // Supply layout on the navigation frame, with the general Back button still hidden.
+        // Supply layout on the navigation frame, with Back buttons on other pages still hidden.
         app.add_systems(
             PostUpdate,
             layout_keybinds_back_button.in_set(UiSystems::Layout),
@@ -3332,7 +3412,7 @@ mod tests {
             .query_filtered::<&Node, With<AntiAliasingNotice>>();
         let node = query
             .single(app.world())
-            .expect("AntiAliasingNotice is spawned in General settings");
+            .expect("AntiAliasingNotice is spawned in Display settings");
         node.display != Display::None
     }
 
