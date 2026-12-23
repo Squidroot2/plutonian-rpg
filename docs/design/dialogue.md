@@ -67,8 +67,11 @@ A skill-gated choice must only ever offer an optional solution,
 never the sole route to a required objective.
 
 Edit the `text` field to revise wording for an existing outcome or notice.
-  A profile's RON `id` is an `NpcId` variant, not a free-form string,
-  so renaming the variant renames the authored key in both places at once.
+  A profile's RON `id` is an `NpcId` variant, not a free-form string:
+  its authored key is the variant name in snake_case (for example `nemi`).
+  Renaming a variant renames neither the RON `id` nor `NpcId::key()`,
+  so update both when renaming,
+  and a missed RON update fails deserialization at load, not at compile time.
   The RON `id` must exactly match the string value used in Rust for registered quest topics, replies, and notices.
   Update both locations when renaming one of those IDs.
   To add a quest outcome, add an `(id: "outcome_id", text: "Reply text")` entry to the speaker's `replies` list and register that ID with the handler that can return it.
