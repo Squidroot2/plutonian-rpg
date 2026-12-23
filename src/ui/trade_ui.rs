@@ -620,6 +620,11 @@ fn click(
         next.set(GameState::Playing);
         return;
     };
+    // Clicking a control selects it, like the other menus: the next
+    // keyboard navigation continues from the clicked control even when
+    // the pointer never moved over it. Row activation still moves focus
+    // to Confirm inside activate_control.
+    ui.focus = control;
     activate_control(
         control,
         (merchant_entity, merchant),
@@ -1300,6 +1305,23 @@ mod tests {
             app.world().resource::<TradeUiState>().focus(),
             TradeControl::Close
         );
+
+        // Regression for click-without-move: clicking a control selects it
+        // even when the pointer never moved over it (parked pointer, or
+        // layout moved it under the pointer), so the next keyboard
+        // navigation continues from the clicked control.
+        click_control(&mut app, TradeControl::IncreaseQty);
+        assert_eq!(
+            app.world().resource::<TradeUiState>().focus(),
+            TradeControl::IncreaseQty
+        );
+        assert_eq!(app.world().resource::<TradeUiState>().quantity(), 2);
+        click_control(&mut app, TradeControl::DecreaseQty);
+        assert_eq!(
+            app.world().resource::<TradeUiState>().focus(),
+            TradeControl::DecreaseQty
+        );
+        assert_eq!(app.world().resource::<TradeUiState>().quantity(), 1);
     }
 
     #[test]

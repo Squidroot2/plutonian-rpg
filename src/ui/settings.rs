@@ -628,6 +628,7 @@ fn spawn_volume_row(parent: &mut ChildSpawnerCommands) {
                         height: percent(100),
                         ..default()
                     },
+                    Pickable::IGNORE,
                 ));
             });
         });
@@ -1476,6 +1477,37 @@ mod tests {
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::ToggleDisplay)
+        );
+
+        // Regression for the topmost-hit mechanism: the volume fill covers
+        // the filled part of the track and PointerMove lookup only matches
+        // action/track entities, so the fill must be unpickable or moving
+        // over the filled bar never selects Volume. Pin the mechanism and
+        // the resulting hover selection on the track picking now reports.
+        let fill = {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<Entity, With<VolumeFill>>();
+            query.iter(world).next().expect("volume fill")
+        };
+        assert_eq!(
+            *app.world().get::<Pickable>(fill).expect("fill pickable"),
+            Pickable::IGNORE
+        );
+        let track = {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<Entity, With<VolumeTrack>>();
+            query.iter(world).next().expect("volume track")
+        };
+        app.world_mut()
+            .entity_mut(track)
+            .get_mut::<ComputedNode>()
+            .expect("track layout")
+            .size = Vec2::new(240., 12.);
+        menu_ui::move_pointer(&mut app, track);
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Volume
         );
     }
 
