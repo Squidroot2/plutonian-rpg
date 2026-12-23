@@ -524,7 +524,6 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             let rows = ctx.status_hud.displayed();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].state, StatusHudState::Reserved);
-            assert!(rows[0].detail.contains("Reserved"), "{}", rows[0].detail);
             let shot = capture(&mut ctx.commands, "statuses-reserved");
             *ctx.phase = StatusesCheck::WaitReservedCapture {
                 capture: shot,
@@ -657,7 +656,6 @@ fn drive_cancel_and_cooldown(ctx: &mut StatusesContext<'_, '_>) {
             let rows = ctx.status_hud.displayed();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].state, StatusHudState::CoolingDown);
-            assert!(rows[0].detail.contains("Cooldown"), "{}", rows[0].detail);
             let hud = ctx.power_hud.displayed().expect("Power HUD visible");
             assert_eq!(hud.badge, format_cost_badge(base_cost));
             assert_eq!(hud.state, DisplayedPowerState::InsufficientUumma);

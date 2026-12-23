@@ -15,7 +15,7 @@ use crate::{
     powers::{KnownPowers, power_cast_context, quote_power_cost},
     save::BedSaveSet,
     skills::{SkillContext, SkillModifiers},
-    statuses::ActorStatuses,
+    statuses::{ActorStatuses, StatusSystems},
 };
 #[cfg(feature = "smoke")]
 use bevy::ecs::system::SystemParam;
@@ -56,6 +56,7 @@ impl Plugin for PowerHudPlugin {
             refresh
                 .after(InteractionSystems)
                 .after(CombatSystems::Resolve)
+                .after(StatusSystems::Apply)
                 .after(BedSaveSet),
         );
     }
@@ -901,7 +902,9 @@ mod tests {
             .get(ContentId::new("next_cast_discount"))
             .expect("shipped discount");
         let group = catalog.group(discount.group).expect("discount group");
-        let base = f64::from(powers.get(CRYSTAL_BOLT).expect("bolt").cost);
+        let bolt = powers.get(CRYSTAL_BOLT).expect("bolt");
+        let base = f64::from(bolt.cost);
+        let min_focus = bolt.min_focus;
         let discounted = base * (1.0 - f64::from(discount.strength.amount) / 100.0);
 
         let mut statuses = ActorStatuses::default();
@@ -924,11 +927,12 @@ mod tests {
         let mut app = hud_test_app();
         app.insert_resource(powers);
         app.insert_resource(catalog.clone());
-        let low_focus = AttributeRanks::default().with_rank(AttributeId::Focus, 5);
-        let high_focus = AttributeRanks::default().with_rank(AttributeId::Focus, 20);
+        let low_focus =
+            AttributeRanks::default().with_rank(AttributeId::Focus, min_focus.saturating_sub(1));
+        let high_focus = AttributeRanks::default().with_rank(AttributeId::Focus, min_focus);
 
         // Even with a status discount and low Uumma, unmet Focus takes priority
-        // and renders with its own border and `F20` badge.
+        // and renders with its own border and Focus-requirement badge.
         let player = app
             .world_mut()
             .spawn((
@@ -944,7 +948,7 @@ mod tests {
             displayed_power(app.world_mut()),
             Some(DisplayedPowerHud {
                 power: CRYSTAL_BOLT,
-                badge: "F20".into(),
+                badge: format!("F{min_focus}"),
                 state: DisplayedPowerState::UnmetFocus,
             })
         );

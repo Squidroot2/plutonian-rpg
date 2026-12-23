@@ -49,7 +49,8 @@ pub(super) fn refresh(
     mut labels: Query<&mut Text>,
     mut commands: Commands,
     mut last_stationary: Local<Option<bool>>,
-    mut last_availability: Local<Vec<(ContentId, PowerAvailability)>>,
+    mut last_availability: Local<Vec<(ContentId, PowerAvailability, f64)>>,
+    mut last_cost_inputs_present: Local<Option<(bool, bool)>>,
 ) {
     let (Some(powers), Ok((known, multiplier, caster, ranks, uumma, modifiers, statuses))) =
         (powers, player.single())
@@ -69,31 +70,47 @@ pub(super) fn refresh(
     // tick is always fresh and would rebuild rows every frame.
     let stationary_changed = last_stationary.is_none_or(|previous| previous != context.stationary);
     *last_stationary = Some(context.stationary);
+    let catalog_changed = catalog.as_ref().is_some_and(|catalog| catalog.is_changed());
+    // Re-quote only when an input that can move the price changed; between
+    // such changes the cached cost is exact, and only Uumma or ranks can
+    // move availability. Component presence is an input too: losing the
+    // statuses or modifiers component reprices to the permanent cost.
+    let presence = (statuses.is_some(), modifiers.is_some());
+    let presence_changed = last_cost_inputs_present.is_none_or(|previous| previous != presence);
+    *last_cost_inputs_present = Some(presence);
+    let cost_inputs_changed = modifiers_changed
+        || statuses_changed
+        || catalog_changed
+        || stationary_changed
+        || presence_changed
+        || powers.is_changed();
     let current_uumma = uumma.map_or(f64::INFINITY, Uumma::current);
     let availability_changed = known.known.len() != last_availability.len()
-        || known
-            .known
-            .iter()
-            .zip(last_availability.iter())
-            .any(|(&id, &(prev_id, prev))| {
+        || known.known.iter().zip(last_availability.iter()).any(
+            |(&id, &(prev_id, prev_availability, prev_cost))| {
                 if id != prev_id {
                     return true;
                 }
                 let Ok(power) = powers.get(id) else {
                     return true;
                 };
-                let cost = quote_power_cost(
-                    power,
-                    modifiers.as_deref(),
-                    &context,
-                    statuses.as_deref(),
-                    catalog.as_deref(),
-                )
-                .cost;
-                power_availability(power, ranks.as_deref(), current_uumma, cost) != prev
-            });
+                let cost = if cost_inputs_changed {
+                    quote_power_cost(
+                        power,
+                        modifiers.as_deref(),
+                        &context,
+                        statuses.as_deref(),
+                        catalog.as_deref(),
+                    )
+                    .cost
+                } else {
+                    prev_cost
+                };
+                power_availability(power, ranks.as_deref(), current_uumma, cost)
+                    != prev_availability
+            },
+        );
     let (list, children) = *list;
-    let catalog_changed = catalog.as_ref().is_some_and(|catalog| catalog.is_changed());
     if children.is_some()
         && !(known.is_changed()
             || multiplier.is_changed()
@@ -129,7 +146,7 @@ pub(super) fn refresh(
                 )
                 .cost;
                 let availability = power_availability(power, ranks.as_deref(), current_uumma, cost);
-                last_availability.push((row.0, availability));
+                last_availability.push((row.0, availability, cost));
                 background.set_if_neq(row_background(active));
                 label.set_if_neq(row_text(power, *multiplier, cost, active, availability));
             }
@@ -160,7 +177,7 @@ pub(super) fn refresh(
             )
             .cost;
             let availability = power_availability(power, ranks.as_deref(), current_uumma, cost);
-            last_availability.push((power.id, availability));
+            last_availability.push((power.id, availability, cost));
             list.spawn((PowerRow(power.id), button()))
                 .insert(row_background(active))
                 .observe(select)
@@ -272,7 +289,10 @@ mod tests {
         ui::{
             StatusBar, StatusBarKind,
             menu_ui::PlayerMenuPlugin,
-            power_hud::{DisplayedPowerHud, DisplayedPowerState, PowerHudPlugin, displayed_power},
+            power_hud::{
+                DisplayedPowerHud, DisplayedPowerState, PowerHudPlugin, displayed_power,
+                format_cost_badge,
+            },
             refresh_status_bars, setup,
         },
     };
@@ -427,7 +447,13 @@ mod tests {
         assert!(row(&mut app, CRYSTAL_BOLT).1.contains("Active"));
         close_menu(&mut app);
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
-        let heal_badge = "40";
+        let heal_badge = format_cost_badge(f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal")
+                .cost,
+        ));
         assert_eq!(
             displayed_power(app.world_mut()),
             Some(DisplayedPowerHud {
@@ -465,7 +491,7 @@ mod tests {
             displayed_power(app.world_mut()),
             Some(DisplayedPowerHud {
                 power: HEAL,
-                badge: heal_badge.into(),
+                badge: heal_badge,
                 state: DisplayedPowerState::Ready,
             })
         );
@@ -619,7 +645,13 @@ mod tests {
 
         let heal_ready = Some(DisplayedPowerHud {
             power: HEAL,
-            badge: "40".into(),
+            badge: format_cost_badge(f64::from(
+                app.world()
+                    .resource::<Powers>()
+                    .get(HEAL)
+                    .expect("heal")
+                    .cost,
+            )),
             state: DisplayedPowerState::Ready,
         });
         close_menu(&mut app);

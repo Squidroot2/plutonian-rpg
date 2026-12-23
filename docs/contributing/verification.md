@@ -327,7 +327,7 @@ The workflow runs nightly at 07:00 UTC and on release as well.
 Other workflows can call `.github/workflows/smoke.yml` through `workflow_call`
 with a required `ref` input to test an exact commit;
 it exposes `tested_sha` and `result` outputs.
-It builds once and runs Arena, World, Nemi, Quest Tracking, and Drill sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, Quest Tracking, Drill, and Statuses sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for the tested revision and each scenario's result.
 
@@ -339,14 +339,16 @@ The virtual time budget counts these steps;
 World and Drill use a 240-second virtual budget:
 World for its several sleep nights and death recoveries,
 and Drill for driving the full route on foot twice through the training ground
-with a mid-drill checkpoint restore,
-while the other scenarios keep the 90-second budget.
+with a mid-drill checkpoint restore;
+Statuses uses a 180-second budget for its cooldown, slow-recovery, sleep, and transfer phases;
+the other scenarios keep the 90-second budget.
 The wall clock watchdog defaults to 15 minutes.
 CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give Arena 25 minutes,
 World 30 minutes,
 Nemi 20 minutes,
 Quest Tracking 25 minutes,
-and Drill 25 minutes for software rendering.
+Drill 25 minutes,
+and Statuses 20 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.

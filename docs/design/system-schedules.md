@@ -36,10 +36,10 @@ Each owning file defines its internal system chain.
 | `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Status clearing and application, reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Runs before shared ground movement and fleeing-actor movement so expired deadlines release before new movement decisions; advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
-| `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others. |
+| `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others; the Power and status HUD refreshes and the Powers menu refresh follow the set so same-frame grants and clearings show immediately. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: sleep fade progression in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
-| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest HUDs. |
+| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest/status HUDs. |
 | `SleepEffectsSet` | `Update`: non-saving sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
@@ -367,8 +367,10 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
-  (with experience notice also following `ExperienceUpdates`),
-  so HUDs reflect same-frame combat, interaction, and sleep/save outcomes
+  (with experience notice also following `ExperienceUpdates`;
+  the Power and status HUD refreshes also follow `StatusSystems::Apply`,
+  since both read `ActorStatuses` for their quoted price and displayed rows),
+  so HUDs reflect same-frame combat, interaction, status-application, and sleep/save outcomes
   ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/power_hud.rs`](../../src/ui/power_hud.rs), [`src/ui/status_hud.rs`](../../src/ui/status_hud.rs), [`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs), [`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
   The tracked quest HUD follows the same ordering,
   shows tracked quests newest first as quest/objective title pairs,

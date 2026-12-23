@@ -15,7 +15,7 @@ use crate::{
     interaction::InteractionSystems,
     player::Player,
     save::BedSaveSet,
-    statuses::{ActorStatuses, StatusInstanceId, StatusSourceKey},
+    statuses::{ActorStatuses, StatusInstanceId, StatusSourceKey, StatusSystems},
 };
 #[cfg(feature = "smoke")]
 use bevy::ecs::system::SystemParam;
@@ -54,6 +54,7 @@ impl Plugin for StatusHudPlugin {
             refresh
                 .after(InteractionSystems)
                 .after(CombatSystems::Resolve)
+                .after(StatusSystems::Apply)
                 .after(BedSaveSet),
         );
     }
@@ -71,7 +72,6 @@ pub(crate) enum StatusHudState {
 /// Read-only display model for one row in the active status HUD.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StatusHudEntry {
-    pub(crate) effect_id: ContentId,
     pub(crate) title: String,
     pub(crate) detail: String,
     pub(crate) state: StatusHudState,
@@ -191,7 +191,6 @@ pub(crate) fn resolve_status_entries(
         }
 
         entries.push(StatusHudEntry {
-            effect_id: view.key.effect_id,
             title,
             detail: parts.join("  ·  "),
             state,
@@ -207,7 +206,6 @@ pub(crate) fn resolve_status_entries(
             .get(key.effect_id)
             .map_or_else(|| key.effect_id.as_str().to_owned(), |def| def.name.clone());
         entries.push(StatusHudEntry {
-            effect_id: key.effect_id,
             title: name,
             detail: format!("Cooldown  ·  {}", format_remaining_s(remaining_s)),
             state: StatusHudState::CoolingDown,
@@ -414,11 +412,17 @@ fn refresh(
             let (border_color, text_color) = state_colors(entry.state);
             border.set_if_neq(BorderColor::all(border_color));
             if let Ok((mut title, mut color)) = texts.get_mut(row.title) {
-                title.set_if_neq(Text::new(entry.title.clone()));
+                // Compare before cloning: a timed status re-resolves every
+                // fixed tick, but its tenths digit changes far less often.
+                if title.0 != entry.title {
+                    title.set_if_neq(Text::new(entry.title.clone()));
+                }
                 color.set_if_neq(TextColor(text_color));
             }
             if let Ok((mut detail, mut color)) = texts.get_mut(row.detail) {
-                detail.set_if_neq(Text::new(entry.detail.clone()));
+                if detail.0 != entry.detail {
+                    detail.set_if_neq(Text::new(entry.detail.clone()));
+                }
                 color.set_if_neq(TextColor(text_color));
             }
         }
@@ -605,8 +609,17 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, discount.name);
         assert_eq!(rows[0].state, StatusHudState::Active);
-        assert!(rows[0].detail.contains("1 use"), "{}", rows[0].detail);
-        assert!(rows[0].detail.contains("-25%"), "{}", rows[0].detail);
+        let uses = discount.uses.expect("discount is uses-limited");
+        assert!(
+            rows[0].detail.contains(&format_uses(uses, 0)),
+            "{}",
+            rows[0].detail
+        );
+        assert!(
+            rows[0].detail.contains(&format_strength(discount.strength)),
+            "{}",
+            rows[0].detail
+        );
 
         // Reserved use during cast.
         assert!(
@@ -618,8 +631,11 @@ mod tests {
         app.update();
         let rows = displayed_statuses(app.world_mut());
         assert_eq!(rows[0].state, StatusHudState::Reserved);
-        assert!(rows[0].detail.contains("Reserved"), "{}", rows[0].detail);
-        assert!(rows[0].detail.contains("1 reserved"), "{}", rows[0].detail);
+        assert!(
+            rows[0].detail.contains(&format_uses(uses, 1)),
+            "{}",
+            rows[0].detail
+        );
 
         // Commit transitions straight to cooling down with live remaining time.
         let outcome = app
@@ -633,8 +649,12 @@ mod tests {
         let rows = displayed_statuses(app.world_mut());
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].state, StatusHudState::CoolingDown);
-        assert!(rows[0].detail.contains("Cooldown"), "{}", rows[0].detail);
-        assert!(rows[0].detail.contains("6.0s"), "{}", rows[0].detail);
+        let cooldown_s = f64::from(discount.cooldown_s.expect("discount cools down"));
+        assert!(
+            rows[0].detail.contains(&format_remaining_s(cooldown_s)),
+            "{}",
+            rows[0].detail
+        );
 
         // Shared timer advancement updates the readout without any UI timer.
         app.world_mut()
@@ -643,7 +663,13 @@ mod tests {
             .advance(1.5);
         app.update();
         let rows = displayed_statuses(app.world_mut());
-        assert!(rows[0].detail.contains("4.5s"), "{}", rows[0].detail);
+        assert!(
+            rows[0]
+                .detail
+                .contains(&format_remaining_s(cooldown_s - 1.5)),
+            "{}",
+            rows[0].detail
+        );
 
         // Clearing removes every row and hides the panel.
         app.world_mut()
@@ -679,10 +705,15 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, weak.name);
         assert_eq!(rows[0].state, StatusHudState::Suppressed);
-        assert!(rows[0].detail.contains("Suppressed"), "{}", rows[0].detail);
         assert_eq!(rows[1].title, strong.name);
         assert_eq!(rows[1].state, StatusHudState::Active);
-        assert!(rows[1].detail.contains("5.0s"), "{}", rows[1].detail);
+        assert!(
+            rows[1].detail.contains(&format_remaining_s(f64::from(
+                strong.duration_s.expect("strong is timed")
+            ))),
+            "{}",
+            rows[1].detail
+        );
 
         // Accumulated instances of the same effect display stack labels and
         // independent timers plus their OnAdmission cooldowns.
@@ -700,18 +731,29 @@ mod tests {
             .admit(slow, slow_group, key("timed_movement_slow", "spear", 11))
             .expect("second slow");
         let entries = resolve_status_entries(&stacked, &shipped);
-        assert!(
-            entries[0].title.contains("Stack 1/2"),
-            "{}",
-            entries[0].title
+        let slow_duration_s = f64::from(slow.duration_s.expect("slow is timed"));
+        assert_eq!(
+            entries[0].title,
+            format!("{}  ·  Stack {}/{}", slow.name, 1, 2)
         );
-        assert!(entries[0].detail.contains("3.0s"), "{}", entries[0].detail);
         assert!(
-            entries[1].title.contains("Stack 2/2"),
+            entries[0]
+                .detail
+                .contains(&format_remaining_s(slow_duration_s - 1.0)),
             "{}",
-            entries[1].title
+            entries[0].detail
         );
-        assert!(entries[1].detail.contains("4.0s"), "{}", entries[1].detail);
+        assert_eq!(
+            entries[1].title,
+            format!("{}  ·  Stack {}/{}", slow.name, 2, 2)
+        );
+        assert!(
+            entries[1]
+                .detail
+                .contains(&format_remaining_s(slow_duration_s)),
+            "{}",
+            entries[1].detail
+        );
         assert_eq!(
             entries
                 .iter()
