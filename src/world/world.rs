@@ -1,9 +1,10 @@
 use crate::{
+    appearance::bind_actor_appearance,
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     content::{
-        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes,
-        Skills,
+        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcAppearance, NpcId, Npcs,
+        Powers, Recipes, Skills,
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
@@ -513,18 +514,24 @@ fn spawn_player(
     if let Some(id) = background {
         player.insert(id);
     }
+    // The player is the neutral reference every profile is measured
+    // against: native scale and the original materials, bound through the
+    // same appearance path as the NPCs.
+    let appearance = NpcAppearance::default();
     player.with_children(|parent| {
         parent
             .spawn((
                 ActorVisual::Player,
                 PendingScene,
                 WorldAssetRoot(character),
-                Transform::from_xyz(0.0, -0.9, 0.0),
+                Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
+                appearance,
             ))
             .observe(scene_ready)
             .observe(super::sole_contact::bind)
             .observe(bind_actor_animation)
-            .observe(bind_equipment_attachments);
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance);
     });
 }
 
@@ -542,6 +549,7 @@ fn spawn_nemi(
         .scenes[0]
         .clone();
     let (ranks, inventory, equipment) = npcs.loadout(NpcId::Nemi, items);
+    let appearance = npcs.appearance(NpcId::Nemi);
     commands
         .spawn((
             SessionEntity,
@@ -572,11 +580,15 @@ fn spawn_nemi(
                     ActorVisual::Npc,
                     PendingScene,
                     WorldAssetRoot(character),
-                    Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(1.12)),
+                    // Scale lives on the visual child only, so the actor's
+                    // collider and restored poses never change size.
+                    Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
+                    appearance,
                 ))
                 .observe(scene_ready)
                 .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments);
+                .observe(bind_equipment_attachments)
+                .observe(bind_actor_appearance);
         });
 }
 

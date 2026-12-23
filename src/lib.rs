@@ -1,3 +1,4 @@
+mod appearance;
 /// Desktop screenshots of character poses, equipment, and standalone animated GLBs.
 #[cfg(feature = "smoke")]
 pub mod art_preview;
@@ -330,6 +331,7 @@ fn add_game_plugins(
         ))
         .add_plugins(statuses::StatusesPlugin)
         .add_plugins(skills::SkillsPlugin)
+        .add_plugins(appearance::AppearancePlugin)
         .add_plugins(inn_cellar::InnCellarPlugin);
 }
 

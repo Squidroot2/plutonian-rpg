@@ -11,7 +11,7 @@ pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locatio
 pub(crate) use locations::{RegionBounds, RegionDefinition};
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
-pub(crate) use npcs::{NpcId, Npcs};
+pub(crate) use npcs::{NpcAppearance, NpcId, Npcs, SurfaceRole};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 #[allow(
     unused_imports,

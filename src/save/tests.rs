@@ -5360,7 +5360,7 @@ fn stage_live_people(
     let isera = world
         .spawn((
             NpcId::Isera,
-            Transform::from_translation(isera_pose).with_scale(Vec3::splat(1.09)),
+            Transform::from_translation(isera_pose),
             Health::new(64.0),
             HealthRecovery::character(2.0),
             isera_flee,
@@ -5403,7 +5403,7 @@ fn stage_live_people(
     let vey = world
         .spawn((
             NpcId::Vey,
-            Transform::from_translation(vey_pose).with_scale(Vec3::splat(0.97)),
+            Transform::from_translation(vey_pose),
             Health::new(55.0),
             HealthRecovery::character(2.0),
             FleeState::civilian(),
@@ -5628,7 +5628,7 @@ fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
         vey = parent
             .spawn((
                 NpcId::Vey,
-                Transform::from_xyz(-2.38, 0.0, -0.2).with_scale(Vec3::splat(0.97)),
+                Transform::from_xyz(-2.38, 0.0, -0.2),
                 Health::new(55.0),
                 HealthRecovery::character(2.0),
                 crate::crossing::CaravanBody {
@@ -5927,8 +5927,8 @@ fn assert_live_people_rebuilt(
             .get::<Transform>(fresh.isera)
             .expect("Isera pose")
             .scale,
-        Vec3::splat(1.09),
-        "a settled villager keeps her spawned scale"
+        Vec3::ONE,
+        "appearance scale lives on the visual child, never on the restored actor"
     );
     assert_eq!(
         world
@@ -5948,7 +5948,8 @@ fn assert_live_people_rebuilt(
     );
     assert_eq!(
         world.get::<Transform>(fresh.vey).expect("Vey pose").scale,
-        Vec3::splat(0.97)
+        Vec3::ONE,
+        "restoration never multiplies or invents a villager's visual scale"
     );
     assert_eq!(
         world
