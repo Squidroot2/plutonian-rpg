@@ -430,6 +430,13 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
 
 During play, the [developer HUD](../../src/ui/console/hud.rs) refreshes enabled readouts after `Update`.
 
+`FollowCameraPlugin` syncs gameplay bloom in `Startup` and `PostUpdate`,
+in the same chain as SSAO and anti-aliasing and before `TransformSystems::Propagate`.
+`Boot`, `Title`, `Loading`, and `Failed` remove `Bloom` from `FollowCamera`,
+so the first rendered frame skips the bloom pass;
+every other state resolves the selected gameplay quality through `resolve_bloom`
+([`src/camera.rs`](../../src/camera.rs)).
+
 In `Playing`:
 
 - [Surface lighting](../../src/world/sky.rs) updates the gameplay camera after follow,
