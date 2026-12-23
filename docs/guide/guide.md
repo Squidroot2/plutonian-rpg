@@ -114,7 +114,7 @@ Advancing a quest's objective updates its objective title in place without chang
 Completing or failing a quest removes it from the HUD without filling the empty slot with another active quest.
 
 Newly started quests are tracked automatically by default.
-Open **Settings** from the title or pause menu and toggle **Auto-track new quests** to change whether future quests check themselves when they begin.
+Open **Settings → Gameplay** from the title or pause menu and toggle **Auto-track new quests** to change whether future quests check themselves when they begin.
 Changing this preference affects only quests that start afterwards,
 never rewrites the quests you are already tracking,
 and persists between sessions while keeping Quest Log checkboxes usable either way.
@@ -248,7 +248,7 @@ and notes that only **Sleep and Save** writes a checkpoint.
 It times out on its own,
 reappears if you leave Nivalis and return before resting,
 and clears after either sleep choice completes the quest.
-You can turn **Tutorials** off in **Settings** independently of quest tracking;
+You can turn **Tutorials** off in **Settings → Gameplay** independently of quest tracking;
 the bed choices, allocation screen, **Spend Later**, and both saves stay usable either way.
 Once the beacon is lit, use E at the round hatch to enter the Relay.
 Follow the amber lamps to the maintenance switch, pass through the raised gate,
@@ -532,7 +532,7 @@ Movement is locked while either attack is active.
 Walls stop attacks.
 Press X to holster equipped weapons and press it again to draw them.
 Both hands must finish recovering before you can holster.
-Rebind this action in **Settings → Keybinds → Gameplay → Holster / Draw Weapons**.
+Rebind this action in **Settings → Controls → Keybinds → Gameplay → Holster / Draw Weapons**.
 With both hands empty, X instead holsters or draws your fists:
 an empty-handed player starts holstered,
 and drawing your fists puts you in a raised guard
@@ -552,7 +552,7 @@ if Marksmanship is ever too low, the game displays a warning like the Strength o
 Draw the musket, then press the main-hand attack to fire while it is loaded.
 Firing empties the weapon; pressing attack while empty starts a reload,
 which consumes one pouch from your bag when it finishes.
-Press R (Reload, rebindable in **Settings → Keybinds → Gameplay**) to reload every empty ranged weapon you have drawn at once.
+Press R (Reload, rebindable in **Settings → Controls → Keybinds → Gameplay**) to reload every empty ranged weapon you have drawn at once.
 Loaded weapons and melee weapons are left alone.
 When everything is already loaded, nothing happens.
 Reloading takes 2.5 s at base Agility and runs faster at higher Agility.
