@@ -33,8 +33,8 @@ Each owning file defines its internal system chain.
 | `CaravanArrivalSystems` | `FixedUpdate`: gate lift, caravan staging and movement, villager settlement, auditor placement, and auditor door sync in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | Guard action planning follows the set; villager homeward walk follows auditor placement. |
 | `InteractionSystems` | `Update`: dialogue input, target selection, and interaction dispatch in [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs). | Player facing and blocking, `CombatSystems::Detect` producers, experience, quest effects, save processing, cursor, and HUD/dialogue UI. |
 <| `AttributeUpdates` | `Update`: capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
-| `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
-| `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Status clearing and application, reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
+| `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat/mod.rs`](../../src/combat/mod.rs) chains the combat sets. |
+| `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat/mod.rs`](../../src/combat/mod.rs). | Status clearing and application, reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `CombatSystems::Engagement` | `Update` after damage resolution and guard alarms. [Combat engagement](../../src/combat/engagement.rs) derives `CombatState` from living threats. | [Music](../../src/music.rs) reads the same-frame result and owns its own delay after disengagement. |
 | `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Runs before shared ground movement and fleeing-actor movement so expired deadlines release before new movement decisions; advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
 | `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others; the Power and status HUD refreshes and the Powers menu refresh follow the set so same-frame grants and clearings show immediately. |
@@ -167,7 +167,7 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   Villager homeward movement follows auditor placement and precedes ground-enemy movement;
   homeward animation follows shared ground movement and precedes fleeing-actor movement ([`src/crossing/village.rs`](../../src/crossing/village.rs)),
   which also follows player movement ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs)).
-- `CombatPlugin` schedules protection, health/uumma recovery, recovery-wait timers, and corpse expiration on the fixed clock ([`src/combat.rs`](../../src/combat.rs)).
+- `CombatPlugin` schedules protection, health/uumma recovery, recovery-wait timers, and corpse expiration on the fixed clock ([`src/combat/mod.rs`](../../src/combat/mod.rs)).
 - `StatusesPlugin` advances active status durations and source cooldowns in `StatusSystems::Advance` on the fixed clock,
   before shared ground movement and fleeing-actor movement evaluate movement factors ([`src/statuses/statuses.rs`](../../src/statuses/statuses.rs)).
 - Orren's *Find Your Footing* crediting runs in `FixedUpdate` after player movement ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
@@ -244,7 +244,7 @@ so restored or newly confirmed ranks are compiled before the first input or comb
 `CombatSystems::Detect` producers (melee attacks, guard strikes, player shots, and enemy spit) run after `InteractionSystems`;
 projectile paths skip flight while dialogue is open, and enemy spit advances existing shots before planning new ones.
 Contacts and strikes feed `Hit` to `CombatSystems::Resolve`,
-which produces `ConfirmedHit` and `ActorDefeated` for downstream consumers ([`src/combat.rs`](../../src/combat.rs)).
+which produces `ConfirmedHit` and `ActorDefeated` for downstream consumers ([`src/combat/mod.rs`](../../src/combat/mod.rs)).
 
 After `CombatSystems::Resolve`, animation, reactions and presentation use confirmed outcomes from the same frame:
 
