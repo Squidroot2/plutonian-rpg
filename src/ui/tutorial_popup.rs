@@ -1,14 +1,14 @@
 //! Presentation for the active contextual tutorial tip (#726).
 //!
-//! Renders at most one compact, translucent panel above the bottom HUD and
-//! interaction prompt whenever [`TutorialTips::visible_tip_view`] returns a
-//! tip. Control bindings are resolved strictly at display time through
-//! [`menu_ui::first_binding_label`] (primary, else secondary, keyboard or
-//! mouse), never baked into tip text or quest/dialogue data. Unbound controls
-//! describe the action without displaying a placeholder key.
+//! Renders at most one prominent, high-contrast callout panel above the bottom
+//! HUD and interaction prompt whenever [`TutorialTips::visible_tip_view`]
+//! returns a tip. Control bindings are resolved strictly at display time
+//! through [`menu_ui::first_binding_label`] (primary, else secondary, keyboard
+//! or mouse), never baked into tip text or quest/dialogue data. Unbound
+//! controls describe the action without displaying a placeholder key.
 
 use super::{
-    HUD_TEXT_BACKING, menu_ui, text_style,
+    menu_ui, text_style,
     tutorial::{TipPriority, TipRequest, TutorialTips},
 };
 use crate::controls::{Control, Keybinds};
@@ -19,26 +19,40 @@ use bevy::prelude::*;
 /// `StatusText` (`left: 30px, bottom: 65px`), including when a long interaction
 /// prompt wraps onto two lines at compact window widths.
 pub(crate) const TUTORIAL_POPUP_BOTTOM_PX: f32 = 128.0;
-/// Maximum panel width so multi-part instructions fit on one compact line
-/// with default bindings while still wrapping long labels on narrow viewports.
-pub(crate) const TUTORIAL_POPUP_MAX_WIDTH_PX: f32 = 520.0;
+/// Maximum panel width so multi-part instructions stay comfortable to read at
+/// the larger font size while still fitting inside a 640px compact viewport
+/// with both side margins preserved.
+pub(crate) const TUTORIAL_POPUP_MAX_WIDTH_PX: f32 = 600.0;
 /// Minimum horizontal viewport margin kept clear on either side of the panel.
 pub(crate) const TUTORIAL_POPUP_SIDE_MARGIN_PX: f32 = 16.0;
-const TUTORIAL_POPUP_PADDING_X_PX: f32 = 14.0;
-const TUTORIAL_POPUP_PADDING_Y_PX: f32 = 8.0;
-const TUTORIAL_POPUP_RADIUS_PX: f32 = 4.0;
-const TUTORIAL_POPUP_FONT_SIZE_PX: f32 = 16.0;
-/// Soft cyan border matching the HUD slot hue while staying quieter than
-/// active combat/equipment frames.
-const TUTORIAL_POPUP_BORDER_COLOR: Color = Color::srgba(0.36, 0.78, 0.88, 0.45);
-/// Base text color matching [`text_style`].
-const TUTORIAL_POPUP_TEXT_COLOR: Color = Color::srgb(0.78, 0.9, 0.94);
+const TUTORIAL_POPUP_PADDING_X_PX: f32 = 22.0;
+const TUTORIAL_POPUP_PADDING_Y_PX: f32 = 14.0;
+const TUTORIAL_POPUP_ROW_GAP_PX: f32 = 4.0;
+const TUTORIAL_POPUP_BORDER_PX: f32 = 2.0;
+const TUTORIAL_POPUP_ACCENT_BORDER_PX: f32 = 5.0;
+const TUTORIAL_POPUP_RADIUS_PX: f32 = 8.0;
+const TUTORIAL_POPUP_LABEL_FONT_SIZE_PX: f32 = 12.0;
+const TUTORIAL_POPUP_FONT_SIZE_PX: f32 = 22.0;
+/// Darker, higher-opacity slate backing matching the menu panel palette so
+/// the callout separates cleanly from bright ice terrain and dim caves.
+const TUTORIAL_POPUP_BG_COLOR: Color = Color::srgba(0.025, 0.055, 0.085, 0.94);
+/// Bright cyan framing for normal tips.
+const TUTORIAL_POPUP_BORDER_COLOR: Color = Color::srgba(0.38, 0.84, 0.95, 0.72);
+const TUTORIAL_POPUP_ACCENT_COLOR: Color = Color::srgba(0.45, 0.90, 1.0, 0.98);
+/// Warm amber framing for recovery tips so urgent unblockers read distinctly.
+const TUTORIAL_POPUP_RECOVERY_BORDER_COLOR: Color = Color::srgba(0.95, 0.74, 0.28, 0.78);
+const TUTORIAL_POPUP_RECOVERY_ACCENT_COLOR: Color = Color::srgba(1.0, 0.82, 0.34, 0.98);
+/// High-contrast ice-white body text.
+const TUTORIAL_POPUP_TEXT_COLOR: Color = Color::srgb(0.94, 0.98, 1.0);
 
 #[derive(Component)]
 pub(crate) struct TutorialPopupRow;
 
 #[derive(Component)]
 pub(crate) struct TutorialPopupPanel;
+
+#[derive(Component)]
+pub(crate) struct TutorialPopupLabel;
 
 #[derive(Component)]
 pub(crate) struct TutorialPopupText;
@@ -168,21 +182,38 @@ pub(super) fn setup(mut commands: Commands) {
             TutorialPopupPanel,
             Node {
                 max_width: px(TUTORIAL_POPUP_MAX_WIDTH_PX),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(TUTORIAL_POPUP_ROW_GAP_PX),
                 padding: UiRect::axes(
                     px(TUTORIAL_POPUP_PADDING_X_PX),
                     px(TUTORIAL_POPUP_PADDING_Y_PX),
                 ),
-                border: UiRect::all(px(1)),
+                border: UiRect::new(
+                    px(TUTORIAL_POPUP_ACCENT_BORDER_PX),
+                    px(TUTORIAL_POPUP_BORDER_PX),
+                    px(TUTORIAL_POPUP_BORDER_PX),
+                    px(TUTORIAL_POPUP_BORDER_PX),
+                ),
                 border_radius: BorderRadius::all(px(TUTORIAL_POPUP_RADIUS_PX)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(HUD_TEXT_BACKING),
-            BorderColor::all(TUTORIAL_POPUP_BORDER_COLOR),
+            BackgroundColor(TUTORIAL_POPUP_BG_COLOR),
+            popup_border_color(TipPriority::Normal, 1.0),
             Pickable::IGNORE,
         ))
         .id();
+    let (label_font, _) = text_style(TUTORIAL_POPUP_LABEL_FONT_SIZE_PX);
+    commands.spawn((
+        ChildOf(panel),
+        TutorialPopupLabel,
+        Text::new("TIP"),
+        label_font,
+        TextColor(TUTORIAL_POPUP_ACCENT_COLOR),
+        TextLayout::new(Justify::Center, LineBreak::NoWrap),
+        Pickable::IGNORE,
+    ));
     let (font, _) = text_style(TUTORIAL_POPUP_FONT_SIZE_PX);
     commands.spawn((
         ChildOf(panel),
@@ -195,12 +226,46 @@ pub(super) fn setup(mut commands: Commands) {
     ));
 }
 
+fn popup_palette(priority: TipPriority) -> (&'static str, Color, Color) {
+    match priority {
+        TipPriority::Normal => (
+            "TIP",
+            TUTORIAL_POPUP_BORDER_COLOR,
+            TUTORIAL_POPUP_ACCENT_COLOR,
+        ),
+        TipPriority::Recovery => (
+            "RECOVERY",
+            TUTORIAL_POPUP_RECOVERY_BORDER_COLOR,
+            TUTORIAL_POPUP_RECOVERY_ACCENT_COLOR,
+        ),
+    }
+}
+
+fn popup_border_color(priority: TipPriority, opacity: f32) -> BorderColor {
+    let (_, border, accent) = popup_palette(priority);
+    let outer = border.with_alpha(border.alpha() * opacity);
+    let left = accent.with_alpha(accent.alpha() * opacity);
+    BorderColor {
+        top: outer,
+        right: outer,
+        bottom: outer,
+        left,
+    }
+}
+
 pub(super) fn refresh(
     tips: Res<TutorialTips>,
     bindings: Option<Res<Keybinds>>,
     mut row: Single<&mut Node, With<TutorialPopupRow>>,
     mut panel: Single<(&mut BackgroundColor, &mut BorderColor), With<TutorialPopupPanel>>,
-    mut text: Single<(&mut Text, &mut TextColor), With<TutorialPopupText>>,
+    mut label: Single<
+        (&mut Text, &mut TextColor),
+        (With<TutorialPopupLabel>, Without<TutorialPopupText>),
+    >,
+    mut text: Single<
+        (&mut Text, &mut TextColor),
+        (With<TutorialPopupText>, Without<TutorialPopupLabel>),
+    >,
     mut cached_tip: Local<Option<(TipRequest, bool)>>,
 ) {
     let Some((request, opacity)) = tips.visible_tip_view() else {
@@ -236,15 +301,21 @@ pub(super) fn refresh(
     if row.display != Display::Flex {
         row.display = Display::Flex;
     }
-    let bg = BackgroundColor(HUD_TEXT_BACKING.with_alpha(HUD_TEXT_BACKING.alpha() * opacity));
-    let border = BorderColor::all(
-        TUTORIAL_POPUP_BORDER_COLOR.with_alpha(TUTORIAL_POPUP_BORDER_COLOR.alpha() * opacity),
+    let (kicker, _, accent) = popup_palette(request.priority);
+    if label.0.0 != kicker {
+        label.0.0 = kicker.to_owned();
+    }
+    let bg = BackgroundColor(
+        TUTORIAL_POPUP_BG_COLOR.with_alpha(TUTORIAL_POPUP_BG_COLOR.alpha() * opacity),
     );
+    let border = popup_border_color(request.priority, opacity);
+    let label_color = TextColor(accent.with_alpha(accent.alpha() * opacity));
     let text_color = TextColor(
         TUTORIAL_POPUP_TEXT_COLOR.with_alpha(TUTORIAL_POPUP_TEXT_COLOR.alpha() * opacity),
     );
     panel.0.set_if_neq(bg);
     panel.1.set_if_neq(border);
+    label.1.set_if_neq(label_color);
     text.1.set_if_neq(text_color);
 }
 
@@ -287,7 +358,10 @@ mod tests {
             STATUS_BAR_BOTTOM_PX, STATUS_BAR_STACK_HEIGHT_PX,
             menu_ui::{MenuTab, PlayerMenu},
             settings::SettingsMenu,
-            tutorial::{TIP_FADE_OUT_SECONDS, TIP_VISIBLE_SECONDS, TipId, TutorialPlugin},
+            tutorial::{
+                TIP_FADE_OUT_SECONDS, TIP_MIN_VISIBLE_SECONDS, TIP_VISIBLE_SECONDS, TipId,
+                TutorialPlugin,
+            },
         },
     };
     use az::CheckedAs;
@@ -597,22 +671,31 @@ mod tests {
         app.update();
         assert!(displayed_popup(app.world_mut()).is_some());
 
-        // Recovery replaces the movement tip, and retiring recovery restores it.
+        // Recovery waits for the jump tip's minimum hold before replacing it,
+        // and retiring recovery holds it for its own minimum window before restoring jump.
         request(&mut app, tip(RECOVERY_TIP, TipPriority::Recovery, &[]));
         app.update();
+        let jump_key = menu_ui::binding_label(&Keybinds::default(), Control::Jump);
+        let (held_jump, _) = displayed_popup(app.world_mut()).expect("jump tip holds");
+        assert!(held_jump.contains(&jump_key));
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         let (recovery_text, _) = displayed_popup(app.world_mut()).expect("recovery visible");
         assert!(recovery_text.to_ascii_lowercase().contains("walk"));
         app.world_mut()
             .resource_mut::<TutorialTips>()
             .retire(RECOVERY_TIP);
         app.update();
-        let jump_key = menu_ui::binding_label(&Keybinds::default(), Control::Jump);
+        assert!(displayed_popup(app.world_mut()).is_some());
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         let (restored, _) = displayed_popup(app.world_mut()).expect("jump tip restored");
         assert!(restored.contains(&jump_key));
 
         // Advancing into the final fade-out window lowers opacity below 1.0
         // before retirement hides the panel completely with no input required.
-        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - TIP_FADE_OUT_SECONDS * 0.5);
+        // Jump already spent its minimum hold window before recovery took over.
+        let jump_left_to_fade =
+            TIP_VISIBLE_SECONDS - TIP_MIN_VISIBLE_SECONDS - TIP_FADE_OUT_SECONDS * 0.5 - 0.1;
+        advance_seconds(&mut app, jump_left_to_fade);
         let (_, fading_alpha) = displayed_popup(app.world_mut()).expect("still fading out");
         assert!(
             fading_alpha > 0.0 && fading_alpha < 1.0,
@@ -652,6 +735,13 @@ mod tests {
             .expect("popup panel");
         assert_eq!(*panel_pick, Pickable::IGNORE);
         assert_eq!(panel_node.max_width, px(TUTORIAL_POPUP_MAX_WIDTH_PX));
+
+        let (label_pick, label_layout) = world
+            .query_filtered::<(&Pickable, &TextLayout), With<TutorialPopupLabel>>()
+            .single(world)
+            .expect("popup label");
+        assert_eq!(*label_pick, Pickable::IGNORE);
+        assert_eq!(label_layout.linebreak, LineBreak::NoWrap);
 
         let (layout, text_pick) = world
             .query_filtered::<(&TextLayout, &Pickable), With<TutorialPopupText>>()
@@ -709,7 +799,8 @@ mod tests {
             "idle hidden frames must not mark TutorialPopupText changed"
         );
 
-        // Showing and then retiring the only visible tip hides the panel and clears its text.
+        // Showing and then retiring the only visible tip keeps it through its
+        // minimum hold before hiding the panel and clearing its text.
         request(
             &mut app,
             tip(JUMP_TIP, TipPriority::Normal, &[Control::Jump]),
@@ -721,6 +812,8 @@ mod tests {
             .resource_mut::<TutorialTips>()
             .retire(JUMP_TIP);
         app.update();
+        assert!(displayed_popup(app.world_mut()).is_some());
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(displayed_popup(app.world_mut()), None);
         assert_eq!(
             app.world().get::<Node>(row_entity).expect("row").display,

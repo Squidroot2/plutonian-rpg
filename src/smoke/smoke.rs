@@ -1308,7 +1308,7 @@ fn check_pause_and_movement(
                     (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::X, 0.001),
                     "the unarmed player must face right while moving right"
                 );
-                tips.retire(SMOKE_TUTORIAL_TIP);
+                tips.retire_immediately(SMOKE_TUTORIAL_TIP);
                 capture(&mut commands, "strafe");
                 // Switch inputs before the next fixed step.
                 *step = ArenaStep::Backpedal {

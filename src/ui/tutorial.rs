@@ -32,7 +32,12 @@ use bevy::prelude::*;
 
 /// Seconds a tip stays visible before it times out.
 /// The timer runs only while the tip is the visible one.
-pub(crate) const TIP_VISIBLE_SECONDS: f32 = 6.0;
+pub(crate) const TIP_VISIBLE_SECONDS: f32 = 12.0;
+/// Minimum unobscured seconds a visible tip stays on screen before yielding
+/// to action completion, objective advancement, withdrawal, or a
+/// higher-priority tip. Hard clears (disabled tutorials, loading, death,
+/// hostility) still remove tips immediately.
+pub(crate) const TIP_MIN_VISIBLE_SECONDS: f32 = 5.0;
 /// Final seconds of a tip's visible time during which the panel fades out
 /// smoothly before retiring without input.
 pub(crate) const TIP_FADE_OUT_SECONDS: f32 = 0.6;
@@ -156,11 +161,22 @@ enum TipState {
     Rearming { cooldown_seconds: f32 },
 }
 
+/// Deferred end requested while a visible tip is still inside
+/// [`TIP_MIN_VISIBLE_SECONDS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingEnd {
+    None,
+    Retire,
+    Withdraw,
+}
+
 #[derive(Clone, Debug)]
 struct TipEntry {
     request: TipRequest,
     order: u64,
     state: TipState,
+    elapsed_seconds: f32,
+    pending_end: PendingEnd,
 }
 
 /// All live tip requests plus the one currently visible.
@@ -205,11 +221,54 @@ impl TutorialTips {
         self.entries.iter().any(|entry| entry.request.id == id)
     }
 
+    /// Whether a request with `id` currently has an exhausted (timed-out)
+    /// entry, without mutating change detection.
+    pub(crate) fn is_exhausted(&self, id: TipId) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.request.id == id && matches!(entry.state, TipState::Exhausted))
+    }
+
+    /// Clear an exhausted (timed-out) entry so its owner can immediately
+    /// request a fresh display opportunity. Does nothing if the entry is
+    /// absent, active, or re-arming.
+    pub(crate) fn rearm_exhausted(&mut self, id: TipId) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.request.id == id && matches!(entry.state, TipState::Exhausted))
+        else {
+            return false;
+        };
+        self.entries.remove(index);
+        true
+    }
+
     /// Whether a request with `id` is currently active or exhausted and can
     /// be withdrawn into a re-arm cooldown without mutating change detection.
     pub(crate) fn can_withdraw(&self, id: TipId) -> bool {
         self.entries.iter().any(|entry| {
-            entry.request.id == id && !matches!(entry.state, TipState::Rearming { .. })
+            entry.request.id == id
+                && !matches!(entry.state, TipState::Rearming { .. })
+                && entry.pending_end == PendingEnd::None
+        })
+    }
+
+    /// Whether a request with `id` still has an entry that has not already
+    /// begun a deferred retirement, without mutating change detection.
+    pub(crate) fn can_retire(&self, id: TipId) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.request.id == id && entry.pending_end != PendingEnd::Retire)
+    }
+
+    /// Whether a request with `id` is currently holding on screen before
+    /// transitioning to re-arm cooldown, so re-entry can cancel the withdrawal.
+    pub(crate) fn is_pending_withdraw(&self, id: TipId) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.request.id == id
+                && matches!(entry.state, TipState::Active { .. })
+                && entry.pending_end == PendingEnd::Withdraw
         })
     }
 
@@ -264,9 +323,11 @@ impl TutorialTips {
 
     /// Register or refresh a tip request. A duplicate request for a
     /// live tip updates its priority, controls, and objective binding
-    /// without restarting its display timer. Returns whether the
-    /// request is live (it is not while tutorials are disabled, the
-    /// tip has timed out this visit, or it is re-arming).
+    /// without restarting its display timer. Re-requesting a tip whose
+    /// withdrawal is still holding cancels that withdrawal and restores
+    /// its remaining full window. Returns whether the request is live
+    /// (it is not while tutorials are disabled, the tip has timed out
+    /// this visit, is retiring, or is re-arming).
     pub(crate) fn request(&mut self, request: TipRequest) -> bool {
         if !self.enabled {
             return false;
@@ -276,7 +337,14 @@ impl TutorialTips {
             .iter_mut()
             .find(|entry| entry.request.id == request.id)
         {
-            if matches!(entry.state, TipState::Active { .. }) {
+            if let TipState::Active { remaining_seconds } = &mut entry.state {
+                if entry.pending_end == PendingEnd::Retire {
+                    return false;
+                }
+                if entry.pending_end == PendingEnd::Withdraw {
+                    entry.pending_end = PendingEnd::None;
+                    *remaining_seconds = (TIP_VISIBLE_SECONDS - entry.elapsed_seconds).max(0.0);
+                }
                 entry.request = request;
                 return true;
             }
@@ -290,29 +358,55 @@ impl TutorialTips {
             state: TipState::Active {
                 remaining_seconds: TIP_VISIBLE_SECONDS,
             },
+            elapsed_seconds: 0.0,
+            pending_end: PendingEnd::None,
         });
         true
     }
 
     /// The player left this tip's exercise context without finishing
-    /// it. The tip hides now and may be requested again fresh once
-    /// the re-arm cooldown has elapsed.
+    /// it. If the tip is currently visible and has not yet met
+    /// [`TIP_MIN_VISIBLE_SECONDS`], it finishes that hold before
+    /// entering its re-arm cooldown; otherwise it transitions at once.
     pub(crate) fn withdraw(&mut self, id: TipId) {
-        if self.visible == Some(id) {
-            self.visible = None;
-        }
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.request.id == id)
-            && !matches!(entry.state, TipState::Rearming { .. })
-        {
+        let is_visible = self.visible == Some(id);
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.request.id == id) {
+            if entry.pending_end == PendingEnd::Retire
+                || matches!(entry.state, TipState::Rearming { .. })
+            {
+                return;
+            }
+            if is_visible && defer_entry_end(entry, PendingEnd::Withdraw) {
+                return;
+            }
             entry.state = TipState::Rearming {
                 cooldown_seconds: TIP_REARM_COOLDOWN_SECONDS,
             };
+            entry.pending_end = PendingEnd::None;
+        }
+        if is_visible {
+            self.visible = None;
         }
     }
 
     /// The request is permanently over: success, failure, or the
-    /// objective moved on. Clears the tip and any timeout state.
+    /// objective moved on. If the tip is currently visible and has not
+    /// yet met [`TIP_MIN_VISIBLE_SECONDS`], it stays on screen until
+    /// that hold finishes before clearing; otherwise it clears at once.
     pub(crate) fn retire(&mut self, id: TipId) {
+        if self.visible == Some(id)
+            && let Some(entry) = self.entries.iter_mut().find(|entry| entry.request.id == id)
+            && defer_entry_end(entry, PendingEnd::Retire)
+        {
+            return;
+        }
+        self.retire_immediately(id);
+    }
+
+    /// Remove a tip immediately without waiting for
+    /// [`TIP_MIN_VISIBLE_SECONDS`], for hard interrupts such as outpost
+    /// hostility or test teardown.
+    pub(crate) fn retire_immediately(&mut self, id: TipId) {
         if self.visible == Some(id) {
             self.visible = None;
         }
@@ -320,10 +414,37 @@ impl TutorialTips {
     }
 }
 
-/// The eligible tip to show: highest priority first, then the tip
-/// already showing (so equal-priority tips do not swap and flicker),
-/// then the earliest request.
+/// If `entry` is active and still inside [`TIP_MIN_VISIBLE_SECONDS`],
+/// mark its deferred end and clamp remaining time to at least
+/// [`TIP_FADE_OUT_SECONDS`] so the popup never snaps down from full
+/// opacity during the final sliver of the hold.
+fn defer_entry_end(entry: &mut TipEntry, end: PendingEnd) -> bool {
+    let hold_left = TIP_MIN_VISIBLE_SECONDS - entry.elapsed_seconds;
+    if hold_left <= 0.0 {
+        return false;
+    }
+    let TipState::Active { remaining_seconds } = &mut entry.state else {
+        return false;
+    };
+    entry.pending_end = end;
+    let fade_remaining = hold_left.max(TIP_FADE_OUT_SECONDS);
+    *remaining_seconds = (*remaining_seconds).min(fade_remaining);
+    true
+}
+
+/// The eligible tip to show: any active tip that has already started
+/// showing and is still inside [`TIP_MIN_VISIBLE_SECONDS`] stays put
+/// (even across an obscuring pause where `current` was cleared);
+/// otherwise highest priority wins, then the tip already showing (so
+/// equal-priority tips do not swap and flicker), then the earliest request.
 fn choose_visible(entries: &[TipEntry], current: Option<TipId>) -> Option<TipId> {
+    if let Some(holding) = entries.iter().find(|entry| {
+        matches!(entry.state, TipState::Active { .. })
+            && entry.elapsed_seconds > 0.0
+            && entry.elapsed_seconds < TIP_MIN_VISIBLE_SECONDS
+    }) {
+        return Some(holding.request.id);
+    }
     let mut best: Option<&TipEntry> = None;
     for entry in entries {
         if !matches!(entry.state, TipState::Active { .. }) {
@@ -373,26 +494,11 @@ fn tick(
         }
         return;
     }
-    // A tip bound to a journal objective retires silently once that
-    // objective is no longer current, including while obscured.
-    if let Some(journal) = journal.as_deref()
-        && tips.entries.iter().any(|entry| {
-            entry.request.objective.is_some_and(|binding| {
-                journal.current_objective(binding.quest) != Some(binding.objective)
-            })
-        })
-    {
-        tips.entries.retain(|entry| {
-            entry.request.objective.is_none_or(|binding| {
-                journal.current_objective(binding.quest) == Some(binding.objective)
-            })
-        });
-        if tips
-            .visible
-            .is_some_and(|id| !tips.entries.iter().any(|entry| entry.request.id == id))
-        {
-            tips.visible = None;
-        }
+    // A tip bound to a journal objective retires once that objective is
+    // no longer current; a currently visible tip inside its minimum hold
+    // finishes that hold before disappearing.
+    if let Some(journal) = journal.as_deref() {
+        prune_stale_objectives(&mut tips, journal);
     }
     // Obscured gameplay hides the panel and pauses every timer;
     // requests keep their remaining reading opportunity.
@@ -426,6 +532,7 @@ fn tick(
             .retain(|entry| !matches!(entry.state, TipState::Rearming { cooldown_seconds } if cooldown_seconds <= 0.0));
     }
     // Only the visible tip's timer runs.
+    let mut retire_visible = false;
     if let Some(visible) = tips.visible
         && let Some(entry) = tips
             .entries
@@ -433,14 +540,65 @@ fn tick(
             .find(|entry| entry.request.id == visible)
         && let TipState::Active { remaining_seconds } = &mut entry.state
     {
+        entry.elapsed_seconds += delta;
         *remaining_seconds -= delta;
         if *remaining_seconds <= 0.0 {
-            entry.state = TipState::Exhausted;
+            match entry.pending_end {
+                PendingEnd::Retire => retire_visible = true,
+                PendingEnd::Withdraw => {
+                    entry.state = TipState::Rearming {
+                        cooldown_seconds: TIP_REARM_COOLDOWN_SECONDS,
+                    };
+                    entry.pending_end = PendingEnd::None;
+                }
+                PendingEnd::None => entry.state = TipState::Exhausted,
+            }
         }
+    }
+    if retire_visible && let Some(visible) = tips.visible.take() {
+        tips.entries.retain(|entry| entry.request.id != visible);
     }
     let next = choose_visible(&tips.entries, tips.visible);
     if tips.visible != next {
         tips.visible = next;
+    }
+}
+
+/// Retire entries whose bound journal objective is no longer current,
+/// letting the currently visible tip finish [`TIP_MIN_VISIBLE_SECONDS`].
+fn prune_stale_objectives(tips: &mut TutorialTips, journal: &QuestJournal) {
+    let visible = tips.visible;
+    let mut changed = false;
+    for entry in &mut tips.entries {
+        let is_stale = entry.request.objective.is_some_and(|binding| {
+            journal.current_objective(binding.quest) != Some(binding.objective)
+        });
+        if !is_stale {
+            continue;
+        }
+        if Some(entry.request.id) == visible {
+            if entry.pending_end != PendingEnd::Retire {
+                let _ = defer_entry_end(entry, PendingEnd::Retire);
+                changed = true;
+            }
+        } else {
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    tips.entries.retain(|entry| {
+        let is_stale = entry.request.objective.is_some_and(|binding| {
+            journal.current_objective(binding.quest) != Some(binding.objective)
+        });
+        !is_stale || (Some(entry.request.id) == visible && entry.pending_end == PendingEnd::Retire)
+    });
+    if tips
+        .visible
+        .is_some_and(|id| !tips.entries.iter().any(|entry| entry.request.id == id))
+    {
+        tips.visible = None;
     }
 }
 
@@ -676,16 +834,22 @@ mod tests {
         assert_eq!(
             visible_id(&mut app),
             Some(RECOVERY),
-            "recovery advice that unblocks the move wins"
+            "recovery advice that unblocks the move wins once the hold has elapsed"
         );
 
-        // Stamina recovers: the recovery request retires (success
-        // path), and the still-current movement tip resumes with
-        // its remaining time rather than a fresh or expired one.
+        // Stamina recovers immediately: recovery holds for its minimum
+        // visible window before yielding back to the still-current
+        // movement tip, which resumes with its pre-recovery remainder.
         app.world_mut()
             .resource_mut::<TutorialTips>()
             .retire(RECOVERY);
         app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(RECOVERY),
+            "retired recovery tip stays on screen during its minimum hold"
+        );
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
         advance_seconds(&mut app, 1.0);
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
@@ -695,6 +859,85 @@ mod tests {
             None,
             "the movement tip kept only its pre-recovery remainder"
         );
+    }
+
+    #[test]
+    fn visible_tip_holds_against_preemption_retirement_and_withdrawal_until_min_time() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        // A higher-priority tip waits until the visible tip finishes its
+        // minimum display window, including across an obscuring menu pause.
+        advance_seconds(&mut app, 0.5);
+        assert!(request(&mut app, recovery_tip()));
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "higher-priority tip must not cut off a freshly shown tip"
+        );
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Quest);
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "hidden while menu is open");
+        *app.world_mut().resource_mut::<PlayerMenu>() = PlayerMenu::default();
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "minimum hold survives an obscuring menu pause"
+        );
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS - 0.3);
+        assert_eq!(
+            visible_id(&mut app),
+            Some(RECOVERY),
+            "higher-priority tip takes over once the minimum hold ends"
+        );
+
+        // Withdrawing inside the minimum hold keeps the tip up, and
+        // re-requesting before the hold finishes cancels the withdrawal.
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .withdraw(RECOVERY);
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(RECOVERY));
+        assert!(request(&mut app, recovery_tip()));
+        advance_seconds(
+            &mut app,
+            TIP_MIN_VISIBLE_SECONDS - TIP_FADE_OUT_SECONDS * 0.5,
+        );
+        assert_eq!(
+            visible_id(&mut app),
+            Some(RECOVERY),
+            "re-entering before the hold finished keeps the tip visible"
+        );
+
+        // Retiring inside the final fade-out sliver of the hold keeps full
+        // opacity and fades smoothly over TIP_FADE_OUT_SECONDS instead of snapping.
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire(RECOVERY);
+        let (_, opacity_at_retire) = app
+            .world()
+            .resource::<TutorialTips>()
+            .visible_tip_view()
+            .expect("still visible right after late retire");
+        assert!(
+            (opacity_at_retire - 1.0).abs() < f32::EPSILON,
+            "late retire must not snap opacity down, got {opacity_at_retire}"
+        );
+        advance_seconds(&mut app, TIP_FADE_OUT_SECONDS + 0.1);
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        // Immediate retirement still bypasses the hold for hard interrupts.
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire_immediately(MOVEMENT);
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
     }
 
     #[test]
@@ -735,10 +978,22 @@ mod tests {
             .resource_mut::<TutorialTips>()
             .retire(MOVEMENT);
         app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "first tip stays visible through its minimum hold after retirement"
+        );
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(visible_id(&mut app), Some(DODGE));
 
         app.world_mut().resource_mut::<TutorialTips>().retire(DODGE);
         app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(DODGE),
+            "next tip also keeps its minimum hold before clearing"
+        );
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(visible_id(&mut app), None);
     }
 
@@ -837,16 +1092,18 @@ mod tests {
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
 
         // The journal advances (success): the tip bound to the old
-        // objective retires without the requester retiring it.
+        // objective holds for its minimum visible window before retiring.
         app.world_mut()
             .resource_mut::<QuestJournal>()
             .record(QuestAction::TalkedToNemi);
         app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(visible_id(&mut app), None);
 
         // A tip bound to the new current objective shows, and a
         // journal restored at a later objective (as after loading a
-        // checkpoint past this step) retires it in turn.
+        // checkpoint past this step) holds then clears it in turn.
         let mut next = movement_tip();
         next.objective = Some(TipObjective::new("last_light", "recover_core"));
         assert!(request(&mut app, next));
@@ -863,10 +1120,12 @@ mod tests {
         );
         app.insert_resource(restored);
         app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         assert_eq!(
             visible_id(&mut app),
             None,
-            "loading into a different objective clears the stale tip"
+            "stale bound tip clears once its minimum hold finishes"
         );
     }
 }
