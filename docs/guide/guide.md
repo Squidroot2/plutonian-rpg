@@ -23,7 +23,7 @@ but it can still be deleted from the list.
 Use Interact (E by default) near a bed to open the sleep menu.
 You cannot sleep or save at a bed during combat.
 You can try again as soon as the last enemy disengages or dies,
-even if the combat music is still playing.
+even while the combat music fades out.
 The crossing inn bed has an additional restriction:
 until you clear the keeper's stores and cellar and tell the keeper,
 interacting there shows a notice instead of the menu,
