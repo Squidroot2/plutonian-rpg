@@ -16,6 +16,7 @@ pub(crate) mod ranged_hud;
 pub(crate) mod settings;
 pub(crate) mod sleep;
 pub(crate) mod sleep_allocation;
+pub(crate) mod status_hud;
 pub(crate) mod storage_ui;
 pub(crate) mod title;
 pub(crate) mod trade_ui;

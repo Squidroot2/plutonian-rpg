@@ -2,20 +2,23 @@ use super::{
     BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, HUD_SLOT_UNAVAILABLE_BG_ALPHA,
     HUD_SLOT_UNAVAILABLE_BORDER, HUD_SLOT_UNAVAILABLE_GLYPH_TINT, STATUS_BAR_STACK_HEIGHT_PX,
     bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node,
-    menu_ui::PlayerMenu, spawn_bottom_hud_row,
+    menu_ui::PlayerMenu, spawn_bottom_hud_row, text_style,
 };
 use crate::{
     GameState,
+    attributes::{AttributeId, AttributeRanks},
     combat::{CombatSystems, Dead, Uumma},
-    content::{ContentId, Powers, Statuses},
+    content::{ContentId, PowerDefinition, Powers, Statuses},
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
     powers::{KnownPowers, power_cast_context, quote_power_cost},
     save::BedSaveSet,
     skills::{SkillContext, SkillModifiers},
-    statuses::ActorStatuses,
+    statuses::{ActorStatuses, StatusSystems},
 };
+#[cfg(feature = "smoke")]
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
@@ -25,6 +28,18 @@ const POWER_ICON_GAP_PX: f32 = 12.0;
 /// Square side length matching the three stacked pool bars and one-handed
 /// ranged weapon slots.
 const ICON_SIZE_PX: f32 = STATUS_BAR_STACK_HEIGHT_PX;
+const BADGE_TEXT_SIZE_PX: f32 = 11.0;
+/// High-opacity badge backing so effective cost digits stay legible over bright
+/// Power glyphs such as Heal.
+const BADGE_BG_ALPHA: f32 = 0.94;
+/// Costs closer than this are treated as the same displayed price.
+pub(super) const POWER_COST_DISPLAY_EPSILON: f64 = 1e-9;
+/// Accent border and badge color for a ready Power priced below its catalog cost.
+pub(super) const POWER_DISCOUNTED_COLOR: Color = Color::srgb(0.42, 0.90, 0.72);
+/// Border and badge color for an unmet Focus requirement, kept distinct from
+/// greyed-out resource shortage so both failure modes read clearly at a glance.
+pub(super) const POWER_UNMET_FOCUS_COLOR: Color = Color::srgb(0.86, 0.62, 0.28);
+const POWER_SHORTAGE_TEXT_COLOR: Color = Color::srgba(0.62, 0.66, 0.70, 0.75);
 
 /// Canonical mapping from stable Power content ID to its HUD icon asset path.
 const POWER_ICONS: &[(ContentId, &str)] = &[
@@ -41,40 +56,95 @@ impl Plugin for PowerHudPlugin {
             refresh
                 .after(InteractionSystems)
                 .after(CombatSystems::Resolve)
+                .after(StatusSystems::Apply)
                 .after(BedSaveSet),
         );
     }
 }
 
-/// Complete HUD readout for the player's active Power on one frame.
+/// Why the active Power can or cannot currently be cast, derived from the
+/// same Focus gate and read-only cost quote that cast start enforces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PowerAvailability {
+    /// Meets minimum Focus and has enough Uumma for the effective cost.
+    Ready,
+    /// Meets minimum Focus, but current Uumma is below the effective cost.
+    InsufficientUumma,
+    /// Focus is below the Power's minimum requirement; a discount never waives it.
+    UnmetFocus { required: u8, current: u8 },
+}
+
+/// Evaluate Power availability using cast start's exact ordering:
+/// minimum Focus first (never waived by a discount), then Uumma against
+/// the quoted effective cost.
+pub(super) fn power_availability(
+    definition: &PowerDefinition,
+    ranks: Option<&AttributeRanks>,
+    uumma: f64,
+    effective_cost: f64,
+) -> PowerAvailability {
+    if let Some(ranks) = ranks {
+        let current = ranks.rank(AttributeId::Focus);
+        if current < definition.min_focus {
+            return PowerAvailability::UnmetFocus {
+                required: definition.min_focus,
+                current,
+            };
+        }
+    }
+    if uumma >= effective_cost {
+        PowerAvailability::Ready
+    } else {
+        PowerAvailability::InsufficientUumma
+    }
+}
+
+/// Format an effective Power cost compactly without a trailing `.0`.
+pub(crate) fn format_cost_badge(cost: f64) -> String {
+    let rounded = cost.round();
+    if (cost - rounded).abs() <= POWER_COST_DISPLAY_EPSILON {
+        format!("{rounded:.0}")
+    } else {
+        format!("{cost:.1}")
+    }
+}
+
+/// Complete HUD readout for the player's active Power on one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum PowerHudView {
     Hidden,
-    Visible { power: ContentId, affordable: bool },
+    Visible {
+        power: ContentId,
+        cost: f64,
+        base_cost: f64,
+        availability: PowerAvailability,
+    },
 }
 
 /// Last quoted cost reused across frames until an input that can change it
 /// (active Power, stationary fact, or a changed catalog, modifier set or
 /// status state) moves. Affordability itself is still compared against
-/// current Uumma every frame.
+/// current Uumma and Focus every frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct HudQuoteCache {
     power: ContentId,
     stationary: bool,
     cost: f64,
+    base_cost: f64,
+    min_focus: u8,
 }
 
 /// Resolve what the active Power HUD should display from the player's state.
 ///
-/// Affordability compares current Uumma against the same read-only quote
-/// a cast would start from under `context`, never the bare catalog cost,
-/// so the icon greys out exactly when starting a cast would refuse for
-/// cost. Asking repeatedly spends and reserves nothing.
+/// Availability checks minimum Focus first and then compares current Uumma
+/// against the same read-only quote a cast would start from under `context`,
+/// never the bare catalog cost. Asking repeatedly spends and reserves nothing.
 #[cfg(test)]
 pub(crate) fn resolve_hud_view(
     known: &KnownPowers,
     uumma: &Uumma,
     powers: &Powers,
+    ranks: Option<&AttributeRanks>,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
     statuses: Option<&ActorStatuses>,
@@ -82,27 +152,31 @@ pub(crate) fn resolve_hud_view(
 ) -> PowerHudView {
     quoted_hud_cost(known, powers, modifiers, context, statuses, catalog).map_or(
         PowerHudView::Hidden,
-        |(power, cost)| PowerHudView::Visible {
+        |(power, definition, cost)| PowerHudView::Visible {
             power,
-            affordable: uumma.current() >= cost,
+            cost,
+            base_cost: f64::from(definition.cost),
+            availability: power_availability(definition, ranks, uumma.current(), cost),
         },
     )
 }
 
-/// The active Power and its quoted cost, or `None` when there is nothing to
-/// show. Shared by the pure view above and the refresh system's cache miss.
-fn quoted_hud_cost(
+/// The active Power, its definition, and its quoted cost, or `None` when
+/// there is nothing to show. Shared by the pure view above and the refresh
+/// system's cache miss.
+fn quoted_hud_cost<'a>(
     known: &KnownPowers,
-    powers: &Powers,
+    powers: &'a Powers,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
     statuses: Option<&ActorStatuses>,
     catalog: Option<&Statuses>,
-) -> Option<(ContentId, f64)> {
+) -> Option<(ContentId, &'a PowerDefinition, f64)> {
     let power = known.active()?;
     let definition = powers.get(power).ok()?;
     Some((
         power,
+        definition,
         quote_power_cost(definition, modifiers, context, statuses, catalog).cost,
     ))
 }
@@ -135,35 +209,114 @@ pub(crate) struct PowerHudSlot;
 #[derive(Component)]
 struct PowerHudGlyph;
 
-/// Read the currently displayed Power ID and affordability state, or `None` when hidden.
+/// Compact effective-cost or unmet-Focus badge carried on the Power icon slot.
+#[derive(Component)]
+pub(crate) struct PowerHudBadge;
+
+/// Visual state read back from the rendered Power HUD slot.
+#[cfg(any(test, feature = "smoke"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DisplayedPowerHud {
+    pub(crate) power: ContentId,
+    pub(crate) badge: String,
+    pub(crate) state: DisplayedPowerState,
+}
+
+#[cfg(any(test, feature = "smoke"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DisplayedPowerState {
+    Ready,
+    Discounted,
+    InsufficientUumma,
+    UnmetFocus,
+}
+
+#[cfg(any(test, feature = "smoke"))]
+fn decode_power_state(border: Color, glyph_tint: Color) -> DisplayedPowerState {
+    if border == POWER_DISCOUNTED_COLOR && glyph_tint == Color::WHITE {
+        DisplayedPowerState::Discounted
+    } else if border == HUD_SLOT_BORDER && glyph_tint == Color::WHITE {
+        DisplayedPowerState::Ready
+    } else if border == HUD_SLOT_UNAVAILABLE_BORDER && glyph_tint == HUD_SLOT_UNAVAILABLE_GLYPH_TINT
+    {
+        DisplayedPowerState::InsufficientUumma
+    } else if border == POWER_UNMET_FOCUS_COLOR && glyph_tint == HUD_SLOT_UNAVAILABLE_GLYPH_TINT {
+        DisplayedPowerState::UnmetFocus
+    } else {
+        panic!("unexpected power HUD styling: border={border:?} glyph={glyph_tint:?}");
+    }
+}
+
+/// Read the currently displayed Power ID, badge text, and visual state, or
+/// `None` when hidden.
 #[cfg(test)]
-pub(crate) fn displayed_power(world: &mut World) -> Option<(ContentId, bool)> {
-    let slot_display = world
-        .query_filtered::<&Node, With<PowerHudSlot>>()
-        .single(world)
-        .expect("power HUD slot")
-        .display;
+pub(crate) fn displayed_power(world: &mut World) -> Option<DisplayedPowerHud> {
+    let (slot_display, border_top) = {
+        let (node, border) = world
+            .query_filtered::<(&Node, &BorderColor), With<PowerHudSlot>>()
+            .single(world)
+            .expect("power HUD slot");
+        (node.display, border.top)
+    };
     if slot_display == Display::None {
         return None;
     }
-    let glyph = world
-        .query_filtered::<&ImageNode, With<PowerHudGlyph>>()
+    let (glyph_image, glyph_color) = {
+        let glyph = world
+            .query_filtered::<&ImageNode, With<PowerHudGlyph>>()
+            .single(world)
+            .expect("power HUD glyph");
+        (glyph.image.clone(), glyph.color)
+    };
+    let badge = world
+        .query_filtered::<&Text, With<PowerHudBadge>>()
         .single(world)
-        .expect("power HUD glyph");
+        .expect("power HUD badge")
+        .0
+        .clone();
     let icons = world.resource::<PowerIconAssets>();
-    let (&id, _) = icons
+    let (&power, _) = icons
         .icons
         .iter()
-        .find(|(_, handle)| **handle == glyph.image)
+        .find(|(_, handle)| **handle == glyph_image)
         .expect("displayed power HUD glyph matches a mapped icon");
-    let affordable = if glyph.color == Color::WHITE {
-        true
-    } else if glyph.color == HUD_SLOT_UNAVAILABLE_GLYPH_TINT {
-        false
-    } else {
-        panic!("unexpected power HUD glyph tint: {:?}", glyph.color);
-    };
-    Some((id, affordable))
+    Some(DisplayedPowerHud {
+        power,
+        badge,
+        state: decode_power_state(border_top, glyph_color),
+    })
+}
+
+/// Read-only view of the rendered Power HUD slot for desktop smoke checks.
+#[cfg(feature = "smoke")]
+#[derive(SystemParam)]
+pub(crate) struct PowerHudRead<'w, 's> {
+    slot: Query<'w, 's, (&'static Node, &'static BorderColor), With<PowerHudSlot>>,
+    glyph: Query<'w, 's, &'static ImageNode, With<PowerHudGlyph>>,
+    badge: Query<'w, 's, &'static Text, With<PowerHudBadge>>,
+    icons: Res<'w, PowerIconAssets>,
+}
+
+#[cfg(feature = "smoke")]
+impl PowerHudRead<'_, '_> {
+    pub(crate) fn displayed(&self) -> Option<DisplayedPowerHud> {
+        let (node, border) = self.slot.single().ok()?;
+        if node.display == Display::None {
+            return None;
+        }
+        let glyph = self.glyph.single().ok()?;
+        let badge = self.badge.single().ok()?.0.clone();
+        let (&power, _) = self
+            .icons
+            .icons
+            .iter()
+            .find(|(_, handle)| **handle == glyph.image)?;
+        Some(DisplayedPowerHud {
+            power,
+            badge,
+            state: decode_power_state(border.top, glyph.color),
+        })
+    }
 }
 
 fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
@@ -200,6 +353,22 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
         PowerHudGlyph,
         hud_slot_glyph(Handle::default()),
     ));
+    commands.spawn((
+        ChildOf(slot),
+        PowerHudBadge,
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(2),
+            bottom: px(2),
+            padding: UiRect::axes(px(3), px(1)),
+            border_radius: BorderRadius::all(px(2)),
+            ..default()
+        },
+        BackgroundColor(BAR_TRACK_COLOR.with_alpha(BADGE_BG_ALPHA)),
+        Text::default(),
+        text_style(BADGE_TEXT_SIZE_PX),
+        Pickable::IGNORE,
+    ));
     commands.spawn((ChildOf(root), bottom_hud_track_spacer(), Pickable::IGNORE));
     commands.spawn((ChildOf(root), bottom_hud_side_spacer(), Pickable::IGNORE));
 }
@@ -216,6 +385,7 @@ fn refresh(
             Ref<KnownPowers>,
             &Uumma,
             &Player,
+            Option<Ref<AttributeRanks>>,
             Option<Ref<SkillModifiers>>,
             Option<Ref<ActorStatuses>>,
         ),
@@ -223,21 +393,31 @@ fn refresh(
     >,
     slot: Single<
         (&mut Node, &mut BackgroundColor, &mut BorderColor),
-        (With<PowerHudSlot>, Without<PowerHudGlyph>),
+        (
+            With<PowerHudSlot>,
+            Without<PowerHudGlyph>,
+            Without<PowerHudBadge>,
+        ),
     >,
     glyph: Single<&mut ImageNode, With<PowerHudGlyph>>,
+    badge: Single<(&mut Text, &mut TextColor), With<PowerHudBadge>>,
     mut quote_cache: Local<Option<HudQuoteCache>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
+    if !playing {
+        // Drop the cached quote while hidden so changes that land during
+        // Pause, Sleep, Loading, Transfer, menus, or dialogue cannot leave
+        // a stale price once the HUD returns (Bevy advances last_run even
+        // when is_changed() is skipped).
+        *quote_cache = None;
+    }
     let view = powers
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
         .map_or(PowerHudView::Hidden, |(definitions, player)| {
-            let (known, uumma, caster, modifiers, statuses) = player;
+            let (known, uumma, caster, ranks, modifiers, statuses) = player;
             let context = power_cast_context(caster);
-            // Change ticks are only consulted on frames the HUD is visible,
-            // so a change made while it is hidden still misses the cache.
             let inputs_changed = known.is_changed()
                 || powers.as_ref().is_some_and(|powers| powers.is_changed())
                 || catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
@@ -255,13 +435,13 @@ fn refresh(
                 && quote_cache.as_ref().is_some_and(|cached| {
                     cached.power == power && cached.stationary == context.stationary
                 });
-            let cost = if cache_hit {
-                quote_cache
+            let (cost, base_cost, min_focus) = if cache_hit {
+                let cached = quote_cache
                     .as_ref()
-                    .expect("cache hit implies a cached quote")
-                    .cost
+                    .expect("cache hit implies a cached quote");
+                (cached.cost, cached.base_cost, cached.min_focus)
             } else {
-                let Some((_, cost)) = quoted_hud_cost(
+                let Some((_, definition, cost)) = quoted_hud_cost(
                     &known,
                     definitions,
                     modifiers.as_deref(),
@@ -272,41 +452,86 @@ fn refresh(
                     *quote_cache = None;
                     return PowerHudView::Hidden;
                 };
+                let base_cost = f64::from(definition.cost);
+                let min_focus = definition.min_focus;
                 *quote_cache = Some(HudQuoteCache {
                     power,
                     stationary: context.stationary,
                     cost,
+                    base_cost,
+                    min_focus,
                 });
-                cost
+                (cost, base_cost, min_focus)
+            };
+            let availability = match ranks.as_deref() {
+                Some(ranks) if ranks.rank(AttributeId::Focus) < min_focus => {
+                    PowerAvailability::UnmetFocus {
+                        required: min_focus,
+                        current: ranks.rank(AttributeId::Focus),
+                    }
+                }
+                _ if uumma.current() >= cost => PowerAvailability::Ready,
+                _ => PowerAvailability::InsufficientUumma,
             };
             PowerHudView::Visible {
                 power,
-                affordable: uumma.current() >= cost,
+                cost,
+                base_cost,
+                availability,
             }
         });
 
     let (mut slot_node, mut bg, mut border) = slot.into_inner();
     let mut glyph = glyph.into_inner();
-    let PowerHudView::Visible { power, affordable } = view else {
-        hide_slot(&mut slot_node, &mut glyph);
+    let (mut badge_text, mut badge_color) = badge.into_inner();
+    let PowerHudView::Visible {
+        power,
+        cost,
+        base_cost,
+        availability,
+    } = view
+    else {
+        hide_slot(&mut slot_node, &mut glyph, &mut badge_text);
         return;
     };
     let Some(handle) = icons.handle(power) else {
-        hide_slot(&mut slot_node, &mut glyph);
+        hide_slot(&mut slot_node, &mut glyph, &mut badge_text);
         return;
     };
 
     if slot_node.display != Display::Flex {
         slot_node.display = Display::Flex;
     }
-    let (bg_alpha, border_color, tint) = if affordable {
-        (HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, Color::WHITE)
-    } else {
-        (
+    let discounted = cost + POWER_COST_DISPLAY_EPSILON < base_cost;
+    let (bg_alpha, border_color, tint, label, label_color) = match availability {
+        PowerAvailability::Ready if discounted => (
+            HUD_SLOT_BG_ALPHA,
+            POWER_DISCOUNTED_COLOR,
+            Color::WHITE,
+            format_cost_badge(cost),
+            POWER_DISCOUNTED_COLOR,
+        ),
+        PowerAvailability::Ready => (
+            HUD_SLOT_BG_ALPHA,
+            HUD_SLOT_BORDER,
+            Color::WHITE,
+            format_cost_badge(cost),
+            Color::WHITE,
+        ),
+        PowerAvailability::InsufficientUumma => (
             HUD_SLOT_UNAVAILABLE_BG_ALPHA,
             HUD_SLOT_UNAVAILABLE_BORDER,
             HUD_SLOT_UNAVAILABLE_GLYPH_TINT,
-        )
+            format_cost_badge(cost),
+            POWER_SHORTAGE_TEXT_COLOR,
+        ),
+        PowerAvailability::UnmetFocus { required, .. } => (
+            HUD_SLOT_UNAVAILABLE_BG_ALPHA,
+            POWER_UNMET_FOCUS_COLOR,
+            HUD_SLOT_UNAVAILABLE_GLYPH_TINT,
+            format!("F{required}"),
+            POWER_UNMET_FOCUS_COLOR,
+        ),
     };
     bg.set_if_neq(BackgroundColor(BAR_TRACK_COLOR.with_alpha(bg_alpha)));
     border.set_if_neq(BorderColor::all(border_color));
@@ -316,9 +541,11 @@ fn refresh(
     if glyph.color != tint {
         glyph.color = tint;
     }
+    badge_text.set_if_neq(Text::new(label));
+    badge_color.set_if_neq(TextColor(label_color));
 }
 
-fn hide_slot(slot_node: &mut Mut<Node>, glyph: &mut Mut<ImageNode>) {
+fn hide_slot(slot_node: &mut Mut<Node>, glyph: &mut Mut<ImageNode>, badge_text: &mut Mut<Text>) {
     if slot_node.display != Display::None {
         slot_node.display = Display::None;
     }
@@ -326,13 +553,16 @@ fn hide_slot(slot_node: &mut Mut<Node>, glyph: &mut Mut<ImageNode>) {
     if glyph.image != empty {
         glyph.image = empty;
     }
+    if !badge_text.0.is_empty() {
+        badge_text.0.clear();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        attributes::AttributeId,
+        attributes::{AttributeId, AttributeRanks},
         content::{
             ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
             test_conditional_modifier, test_powers, test_requirement, test_statuses,
@@ -372,6 +602,7 @@ mod tests {
         app.update();
         assert_eq!(displayed_power(app.world_mut()), None);
 
+        let heal_badge = format_cost_badge(f64::from(test_powers().get(HEAL).expect("heal").cost));
         let mut known = KnownPowers::default();
         known.learn(HEAL);
         let player = app
@@ -387,7 +618,14 @@ mod tests {
             .set_active(Some(HEAL))
             .expect("heal is learned");
         app.update();
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: HEAL,
+                badge: heal_badge,
+                state: DisplayedPowerState::Ready,
+            })
+        );
 
         // Clearing the active power hides the slot.
         app.world_mut()
@@ -402,6 +640,9 @@ mod tests {
     #[test]
     fn visibility_follows_gameplay_gates_without_requiring_ranged_weapons() {
         let mut app = hud_test_app();
+        let bolt_badge = format_cost_badge(f64::from(
+            test_powers().get(CRYSTAL_BOLT).expect("bolt").cost,
+        ));
         let mut known = KnownPowers::default();
         known.learn(CRYSTAL_BOLT);
         known.set_active(Some(CRYSTAL_BOLT)).expect("bolt learned");
@@ -409,8 +650,13 @@ mod tests {
             .world_mut()
             .spawn((Player::default(), known, Uumma::new(100.0, 1.0)))
             .id();
+        let expected = Some(DisplayedPowerHud {
+            power: CRYSTAL_BOLT,
+            badge: bolt_badge,
+            state: DisplayedPowerState::Ready,
+        });
         app.update();
-        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
+        assert_eq!(displayed_power(app.world_mut()), expected);
 
         // Open player menu -> hidden.
         app.world_mut()
@@ -422,7 +668,7 @@ mod tests {
         // Close menu -> visible again.
         *app.world_mut().resource_mut::<PlayerMenu>() = PlayerMenu::default();
         app.update();
-        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
+        assert_eq!(displayed_power(app.world_mut()), expected);
 
         // Pause game -> hidden.
         app.world_mut()
@@ -437,7 +683,7 @@ mod tests {
             .set(GameState::Playing);
         app.update();
         app.update();
-        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
+        assert_eq!(displayed_power(app.world_mut()), expected);
 
         // Dead player -> hidden.
         app.world_mut().entity_mut(player).insert(Dead);
@@ -454,7 +700,7 @@ mod tests {
         known.learn(HEAL);
         known.set_active(Some(HEAL)).expect("heal active");
 
-        // Exactly equal to cost is affordable; slightly below is unaffordable.
+        // Exactly equal to cost is ready; slightly below is resource shortage.
         let mut uumma = Uumma::new(heal_cost + 20.0, 1.0);
         uumma.spend(20.0);
         assert_eq!(
@@ -463,13 +709,16 @@ mod tests {
                 &uumma,
                 powers,
                 None,
+                None,
                 &SkillContext::default(),
                 None,
                 None
             ),
             PowerHudView::Visible {
                 power: HEAL,
-                affordable: true,
+                cost: heal_cost,
+                base_cost: heal_cost,
+                availability: PowerAvailability::Ready,
             }
         );
         uumma.spend(0.01);
@@ -479,13 +728,16 @@ mod tests {
                 &uumma,
                 powers,
                 None,
+                None,
                 &SkillContext::default(),
                 None,
                 None
             ),
             PowerHudView::Visible {
                 power: HEAL,
-                affordable: false,
+                cost: heal_cost,
+                base_cost: heal_cost,
+                availability: PowerAvailability::InsufficientUumma,
             }
         );
     }
@@ -528,14 +780,15 @@ mod tests {
         known.learn(HEAL);
         known.set_active(Some(HEAL)).expect("heal active");
 
-        // Exactly the effective price: affordable with the discount while
-        // stationary, unaffordable at catalog cost or once moving.
+        // Exactly the effective price: ready with the discount while
+        // stationary, resource shortage at catalog cost or once moving.
         let uumma = Uumma::new(effective, 1.0);
         assert_eq!(
             resolve_hud_view(
                 &known,
                 &uumma,
                 powers,
+                None,
                 Some(&modifiers),
                 &stationary,
                 None,
@@ -543,14 +796,18 @@ mod tests {
             ),
             PowerHudView::Visible {
                 power: HEAL,
-                affordable: true,
+                cost: effective,
+                base_cost: base,
+                availability: PowerAvailability::Ready,
             }
         );
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &stationary, None, None),
+            resolve_hud_view(&known, &uumma, powers, None, None, &stationary, None, None),
             PowerHudView::Visible {
                 power: HEAL,
-                affordable: false,
+                cost: base,
+                base_cost: base,
+                availability: PowerAvailability::InsufficientUumma,
             }
         );
         assert_eq!(
@@ -558,6 +815,7 @@ mod tests {
                 &known,
                 &uumma,
                 powers,
+                None,
                 Some(&modifiers),
                 &moving,
                 None,
@@ -565,7 +823,9 @@ mod tests {
             ),
             PowerHudView::Visible {
                 power: HEAL,
-                affordable: false,
+                cost: base,
+                base_cost: base,
+                availability: PowerAvailability::InsufficientUumma,
             }
         );
     }
@@ -608,13 +868,16 @@ mod tests {
                     &uumma,
                     powers,
                     None,
+                    None,
                     &SkillContext::default(),
                     Some(&statuses),
                     Some(catalog),
                 ),
                 PowerHudView::Visible {
                     power: HEAL,
-                    affordable: true,
+                    cost: discounted,
+                    base_cost: base,
+                    availability: PowerAvailability::Ready,
                 },
                 "exactly the discounted price is affordable"
             );
@@ -622,5 +885,175 @@ mod tests {
         let live = statuses.instance(instance).expect("discount live");
         assert_eq!(live.reserved_uses, 0, "HUD previews reserve nothing");
         assert_eq!(live.remaining_uses, discount.uses);
+    }
+
+    #[test]
+    fn hud_distinguishes_unmet_focus_resource_shortage_and_discounted_readiness() {
+        let powers: Powers = ron::from_str(
+            r#"[
+                (id: "crystal_bolt", name: "Crystal Bolt", targeting: Projectile(
+                    damage: 30, speed_mps: 18.0, travel_m: 45.0),
+                    cost: 40, cast_s: 0.5, min_focus: 20),
+            ]"#,
+        )
+        .expect("synthetic focus-gated Power catalog");
+        let catalog = test_statuses();
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let group = catalog.group(discount.group).expect("discount group");
+        let bolt = powers.get(CRYSTAL_BOLT).expect("bolt");
+        let base = f64::from(bolt.cost);
+        let min_focus = bolt.min_focus;
+        let discounted = base * (1.0 - f64::from(discount.strength.amount) / 100.0);
+
+        let mut statuses = ActorStatuses::default();
+        statuses
+            .admit(
+                discount,
+                group,
+                StatusSourceKey {
+                    effect_id: discount.id,
+                    grant_id: ContentId::new("test_grant"),
+                    source_actor: Entity::from_bits(7),
+                },
+            )
+            .expect("admit discount");
+
+        let mut known = KnownPowers::default();
+        known.learn(CRYSTAL_BOLT);
+        known.set_active(Some(CRYSTAL_BOLT)).expect("bolt active");
+
+        let mut app = hud_test_app();
+        app.insert_resource(powers);
+        app.insert_resource(catalog.clone());
+        let low_focus =
+            AttributeRanks::default().with_rank(AttributeId::Focus, min_focus.saturating_sub(1));
+        let high_focus = AttributeRanks::default().with_rank(AttributeId::Focus, min_focus);
+
+        // Even with a status discount and low Uumma, unmet Focus takes priority
+        // and renders with its own border and Focus-requirement badge.
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                known,
+                low_focus,
+                Uumma::new(discounted - 1.0, 1.0),
+                statuses,
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: CRYSTAL_BOLT,
+                badge: format!("F{min_focus}"),
+                state: DisplayedPowerState::UnmetFocus,
+            })
+        );
+
+        // Meeting Focus while still short of the discounted cost shows shortage
+        // with the discounted effective price, not the Focus warning.
+        app.world_mut().entity_mut(player).insert(high_focus);
+        app.update();
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: CRYSTAL_BOLT,
+                badge: format_cost_badge(discounted),
+                state: DisplayedPowerState::InsufficientUumma,
+            })
+        );
+
+        // Raising Uumma to the discounted price flips to the discounted ready state.
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Uumma::new(discounted, 1.0));
+        app.update();
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: CRYSTAL_BOLT,
+                badge: format_cost_badge(discounted),
+                state: DisplayedPowerState::Discounted,
+            })
+        );
+    }
+
+    #[test]
+    fn clearing_statuses_while_hidden_invalidates_the_cached_power_cost() {
+        let powers = test_powers().clone();
+        let catalog = test_statuses().clone();
+        let base = f64::from(powers.get(HEAL).expect("heal").cost);
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let group = catalog.group(discount.group).expect("discount group");
+        let discounted = base * (1.0 - f64::from(discount.strength.amount) / 100.0);
+
+        let mut statuses = ActorStatuses::default();
+        statuses
+            .admit(
+                discount,
+                group,
+                StatusSourceKey {
+                    effect_id: discount.id,
+                    grant_id: ContentId::new("test_grant"),
+                    source_actor: Entity::from_bits(9),
+                },
+            )
+            .expect("admit discount");
+
+        let mut known = KnownPowers::default();
+        known.learn(HEAL);
+        known.set_active(Some(HEAL)).expect("heal active");
+
+        let mut app = hud_test_app();
+        app.insert_resource(powers);
+        app.insert_resource(catalog);
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), known, Uumma::new(base, 1.0), statuses))
+            .id();
+        app.update();
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: HEAL,
+                badge: format_cost_badge(discounted),
+                state: DisplayedPowerState::Discounted,
+            })
+        );
+
+        // Regression guard: mutating ActorStatuses on a hidden frame (such as
+        // Sleeping or Transferring) advances PowerHud's last_run tick without
+        // consulting is_changed(); returning to Playing must not reuse the
+        // stale discounted quote.
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Sleeping);
+        app.update();
+        app.update();
+        assert_eq!(displayed_power(app.world_mut()), None);
+        app.world_mut()
+            .get_mut::<ActorStatuses>(player)
+            .expect("player statuses")
+            .clear();
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: HEAL,
+                badge: format_cost_badge(base),
+                state: DisplayedPowerState::Ready,
+            })
+        );
     }
 }

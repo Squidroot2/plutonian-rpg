@@ -220,6 +220,7 @@ impl Plugin for PlayerMenuPlugin {
                     (
                         powers_ui::refresh
                             .after(AttributeUpdates)
+                            .after(crate::statuses::StatusSystems::Apply)
                             .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Powers)),
                         map_ui::refresh
                             .after(ExperienceUpdates)
