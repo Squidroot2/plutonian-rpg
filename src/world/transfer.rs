@@ -6,6 +6,7 @@ use crate::{
     GameState,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
+    content::NpcId,
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId},
     dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
@@ -13,12 +14,16 @@ use crate::{
     loading::GameAssets,
     player::{Dodge, MovementInput, PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
-    save::{LiveAreaRecords, LiveRestoreMode, capture_area_records},
+    save::{EncounterId, LiveAreaRecords, LiveRestoreMode, capture_area_records},
+    statuses::{ActorStatuses, ConfirmedStatusEvent, StatusEventLog},
     weapon::WeaponAttack,
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, gltf::Gltf, prelude::*};
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 const FADE_SECONDS: f32 = 0.16;
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -77,9 +82,113 @@ pub(crate) enum Transfer {
     InProgress(Transaction),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum StatusActorKey {
+    Player,
+    Encounter(EncounterId),
+    Npc(NpcId),
+}
+
+/// Post-cancellation status snapshot held only inside an active transfer
+/// [`Transaction`] for rollback; never persisted in `LiveAreaRecords`.
+struct RollbackStatuses {
+    actors: Vec<(StatusActorKey, ActorStatuses)>,
+    source_entities: BTreeMap<Entity, StatusActorKey>,
+}
+
+impl RollbackStatuses {
+    fn capture(world: &mut World, source: Entity) -> Self {
+        let mut actors = Vec::new();
+        let mut source_entities = BTreeMap::new();
+        let mut query = world.query::<(
+            Entity,
+            Option<&Player>,
+            Option<&EncounterId>,
+            Option<&NpcId>,
+            Option<&AreaMember>,
+            Option<&ActorStatuses>,
+            Has<Dead>,
+        )>();
+        for (entity, player, encounter, npc, owner, statuses, dead) in query.iter(world) {
+            let is_player = player.is_some();
+            if !is_player && owner.is_none_or(|member| member.0 != source) {
+                continue;
+            }
+            let key = match (is_player, encounter, npc) {
+                (true, _, _) => StatusActorKey::Player,
+                (false, Some(&id), _) => StatusActorKey::Encounter(id),
+                (false, None, Some(&id)) => StatusActorKey::Npc(id),
+                _ => continue,
+            };
+            source_entities.insert(entity, key);
+            if !dead
+                && let Some(statuses) = statuses
+                && !statuses.is_empty()
+            {
+                actors.push((key, statuses.clone()));
+            }
+        }
+        Self {
+            actors,
+            source_entities,
+        }
+    }
+
+    fn restore(&self, world: &mut World, area_instance: Entity) {
+        if self.actors.is_empty() {
+            return;
+        }
+        let mut current_entities = BTreeMap::new();
+        let mut living = std::collections::BTreeSet::new();
+        let mut query = world.query::<(
+            Entity,
+            Option<&Player>,
+            Option<&EncounterId>,
+            Option<&NpcId>,
+            Option<&AreaMember>,
+            Has<Dead>,
+        )>();
+        for (entity, player, encounter, npc, owner, dead) in query.iter(world) {
+            let is_player = player.is_some();
+            if !is_player && owner.is_none_or(|member| member.0 != area_instance) {
+                continue;
+            }
+            let key = match (is_player, encounter, npc) {
+                (true, _, _) => StatusActorKey::Player,
+                (false, Some(&id), _) => StatusActorKey::Encounter(id),
+                (false, None, Some(&id)) => StatusActorKey::Npc(id),
+                _ => continue,
+            };
+            current_entities.insert(key, entity);
+            if !dead {
+                living.insert(entity);
+            }
+        }
+        for (actor_key, snapshot) in &self.actors {
+            let Some(&target) = current_entities.get(actor_key) else {
+                continue;
+            };
+            if !living.contains(&target) {
+                continue;
+            }
+            let mut restored = snapshot.clone();
+            restored.remap_source_actors(|old_source| {
+                self.source_entities
+                    .get(&old_source)
+                    .and_then(|key| current_entities.get(key).copied())
+                    .unwrap_or(old_source)
+            });
+            if let Some(mut statuses) = world.get_mut::<ActorStatuses>(target) {
+                *statuses = restored;
+            }
+        }
+    }
+}
+
 pub(crate) struct Transaction {
     arrival: Arrival,
     departure: Departure,
+    rollback_statuses: RollbackStatuses,
     started: Instant,
     phase: Phase,
 }
@@ -167,12 +276,14 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         return None;
     }
     clear_transients(world, entity);
+    let rollback_statuses = RollbackStatuses::capture(world, source);
     world
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Transferring);
     Some(Transaction {
         arrival,
         departure,
+        rollback_statuses,
         started: Instant::now(),
         phase: Phase::FadeOut(0.0),
     })
@@ -191,6 +302,9 @@ fn clear_transients(world: &mut World, entity: Entity) {
     world.resource_mut::<Messages<Hit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
+    world
+        .resource_mut::<Messages<ConfirmedStatusEvent>>()
+        .clear();
     let mut crosshairs = world.query_filtered::<Entity, With<crate::ranged::CrosshairMarker>>();
     if let Ok(crosshair) = crosshairs.single(world) {
         world.despawn(crosshair);
@@ -342,6 +456,9 @@ impl Transaction {
             player.grounded = true;
         }
         *pose = self.departure.pose;
+        if let Some(source) = find_instance(world, self.departure.area) {
+            self.rollback_statuses.restore(world, source);
+        }
         crate::camera::reset_temporal_history_in_world(world);
         world.resource_scope(|world, catalog: Mut<DialogueCatalog>| {
             world
@@ -420,6 +537,7 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
     if arrival.area != Area::Surface {
         player.interior_ground = Some(*pose);
     }
+    discard_outgoing_statuses(world);
     if let Some(yaw) = arrival.yaw {
         let mut orbit = world.resource_mut::<Orbit>();
         orbit.yaw = yaw;
@@ -435,6 +553,16 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
         // the crossing inn remains the single Surface discovery.
         Some(DungeonTarget::InnCellarEntrance | DungeonTarget::InnCellarExit) => {}
         _ => {}
+    }
+}
+
+fn discard_outgoing_statuses(world: &mut World) {
+    let mut players = world.query_filtered::<&mut ActorStatuses, With<Player>>();
+    if let Ok(mut statuses) = players.single_mut(world) {
+        statuses.clear();
+    }
+    if let Some(mut event_log) = world.get_resource_mut::<StatusEventLog>() {
+        event_log.clear();
     }
 }
 
@@ -524,7 +652,8 @@ mod tests {
             .init_resource::<MovementInput>()
             .add_message::<Hit>()
             .add_message::<ConfirmedHit>()
-            .add_message::<ActorDefeated>();
+            .add_message::<ActorDefeated>()
+            .add_message::<ConfirmedStatusEvent>();
         let player = app
             .world_mut()
             .spawn((

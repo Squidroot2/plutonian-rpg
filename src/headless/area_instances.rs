@@ -330,6 +330,24 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     );
     use_dungeon(&mut app, DungeonTarget::Exit);
     let player = app.world().player_entity();
+    let catalog = crate::content::test_statuses();
+    let slow = catalog
+        .get(crate::content::ContentId::new("timed_movement_slow"))
+        .expect("shipped slow");
+    let slow_group = catalog.group(slow.group).expect("slow group");
+    app.world_mut()
+        .get_mut::<crate::statuses::ActorStatuses>(player)
+        .expect("player statuses")
+        .admit(
+            slow,
+            slow_group,
+            crate::statuses::StatusSourceKey {
+                effect_id: slow.id,
+                grant_id: crate::content::ContentId::new("lethal_departure_test"),
+                source_actor: player,
+            },
+        )
+        .expect("slow admitted");
     app.world_mut().write_message(Hit {
         source: player,
         target: player,
@@ -340,6 +358,373 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     assert_resident(app.world_mut(), Area::OldRelay);
+    assert!(
+        app.world()
+            .get::<crate::statuses::ActorStatuses>(player)
+            .expect("player statuses")
+            .is_empty(),
+        "lethal departure frame clears statuses before GameOver"
+    );
+}
+
+struct SeededTransferStatuses {
+    discount_id: crate::statuses::StatusInstanceId,
+    discount_uses: Option<u32>,
+    player_slow_key: crate::statuses::StatusSourceKey,
+    nemi_slow_key: crate::statuses::StatusSourceKey,
+    player_slow_remaining: f64,
+    player_cooldown_remaining: f64,
+    nemi_slow_remaining: f64,
+    nemi_cooldown_remaining: f64,
+    meal: crate::food::Meal,
+    health: f64,
+    uumma: f64,
+    checkpoint_addr: Option<usize>,
+}
+
+fn nemi_entity(world: &mut World) -> Entity {
+    world
+        .query::<(Entity, &crate::content::NpcId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == crate::content::NpcId::Nemi).then_some(entity))
+        .expect("Nemi exists on Surface")
+}
+
+fn seed_transfer_statuses(
+    world: &mut World,
+    player: Entity,
+    nemi: Entity,
+) -> SeededTransferStatuses {
+    let meal = crate::food::Meal::eaten(crate::food::MealEffects {
+        health: Some(crate::food::PoolBonus::Fortify(5)),
+        stamina: None,
+        uumma: None,
+    });
+    world.entity_mut(player).insert(meal);
+    let mut health = world
+        .get::<Health>(player)
+        .expect("player health")
+        .current();
+    if health > 10.0 {
+        health -= 5.0;
+        world
+            .get_mut::<Health>(player)
+            .expect("player health")
+            .set_current(health);
+    }
+    let mut uumma = world
+        .get::<crate::combat::Uumma>(player)
+        .expect("player uumma")
+        .current();
+    if uumma > 10.0 {
+        uumma -= 5.0;
+        world
+            .get_mut::<crate::combat::Uumma>(player)
+            .expect("player uumma")
+            .set_current(uumma);
+    }
+    let catalog = crate::content::test_statuses();
+    let discount = catalog
+        .get(crate::content::ContentId::new("next_cast_discount"))
+        .expect("shipped discount");
+    let discount_group = catalog.group(discount.group).expect("discount group");
+    let slow = catalog
+        .get(crate::content::ContentId::new("timed_movement_slow"))
+        .expect("shipped slow");
+    let slow_group = catalog.group(slow.group).expect("slow group");
+
+    let discount_key = crate::statuses::StatusSourceKey {
+        effect_id: discount.id,
+        grant_id: crate::content::ContentId::new("transfer_discount"),
+        source_actor: player,
+    };
+    let player_slow_key = crate::statuses::StatusSourceKey {
+        effect_id: slow.id,
+        grant_id: crate::content::ContentId::new("nemi_slow"),
+        source_actor: nemi,
+    };
+    let nemi_slow_key = crate::statuses::StatusSourceKey {
+        effect_id: slow.id,
+        grant_id: crate::content::ContentId::new("player_slow"),
+        source_actor: player,
+    };
+
+    let (discount_id, player_slow_id) = {
+        let mut statuses = world
+            .get_mut::<crate::statuses::ActorStatuses>(player)
+            .expect("player statuses");
+        let discount_id = statuses
+            .admit(discount, discount_group, discount_key)
+            .expect("discount admitted");
+        assert!(statuses.reserve_use(discount_id));
+        let slow_id = statuses
+            .admit(slow, slow_group, player_slow_key)
+            .expect("player slow admitted");
+        (discount_id, slow_id)
+    };
+    let nemi_slow_id = world
+        .get_mut::<crate::statuses::ActorStatuses>(nemi)
+        .expect("Nemi statuses")
+        .admit(slow, slow_group, nemi_slow_key)
+        .expect("Nemi slow admitted");
+
+    world
+        .entity_mut(player)
+        .insert(crate::powers::CastCycle::Casting {
+            power: crate::content::ContentId::new("heal"),
+            elapsed: 0.0,
+            duration: 1.0,
+            cost: 20.0,
+            status_uses: vec![discount_id],
+        });
+    assert!(
+        world
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(42)))
+    );
+    // Advance timers once before recording the baseline so rollback tests
+    // distinguish preserved remaining time from a fresh full-duration reset.
+    world
+        .get_mut::<crate::statuses::ActorStatuses>(player)
+        .expect("player statuses")
+        .advance(0.5);
+    world
+        .get_mut::<crate::statuses::ActorStatuses>(nemi)
+        .expect("Nemi statuses")
+        .advance(0.5);
+
+    let player_statuses = world
+        .get::<crate::statuses::ActorStatuses>(player)
+        .expect("player statuses");
+    let nemi_statuses = world
+        .get::<crate::statuses::ActorStatuses>(nemi)
+        .expect("Nemi statuses");
+    SeededTransferStatuses {
+        discount_id,
+        discount_uses: discount.uses,
+        player_slow_key,
+        nemi_slow_key,
+        player_slow_remaining: player_statuses
+            .instance(player_slow_id)
+            .expect("player slow")
+            .remaining_s
+            .expect("timed slow"),
+        player_cooldown_remaining: player_statuses
+            .cooldown_remaining(&player_slow_key)
+            .expect("player cooldown"),
+        nemi_slow_remaining: nemi_statuses
+            .instance(nemi_slow_id)
+            .expect("Nemi slow")
+            .remaining_s
+            .expect("timed slow"),
+        nemi_cooldown_remaining: nemi_statuses
+            .cooldown_remaining(&nemi_slow_key)
+            .expect("Nemi cooldown"),
+        meal,
+        health,
+        uumma,
+        checkpoint_addr: world
+            .resource::<RunSave>()
+            .checkpoint()
+            .map(|snapshot| std::ptr::from_ref(snapshot).addr()),
+    }
+}
+
+fn assert_preserved_time(actual: f64, expected: f64, label: &str) {
+    assert!(
+        actual > 0.0 && actual <= expected + 1e-6 && expected - actual <= 0.12,
+        "{label}: expected remaining ~{expected:.3}s (within departure/return steps), got {actual:.3}s"
+    );
+}
+
+fn assert_restored_statuses(
+    world: &World,
+    player: Entity,
+    nemi: Entity,
+    seeded: &SeededTransferStatuses,
+    phase: &str,
+) {
+    assert!(
+        matches!(
+            world.get::<crate::powers::CastCycle>(player),
+            Some(crate::powers::CastCycle::Idle)
+        ),
+        "{phase}: cancelled cast does not restart"
+    );
+    let expected_player_key = crate::statuses::StatusSourceKey {
+        source_actor: nemi,
+        ..seeded.player_slow_key
+    };
+    let player_statuses = world
+        .get::<crate::statuses::ActorStatuses>(player)
+        .expect("player statuses");
+    let discount = player_statuses
+        .instance(seeded.discount_id)
+        .expect("discount remains live");
+    assert_eq!(
+        discount.remaining_uses, seeded.discount_uses,
+        "{phase}: uses kept"
+    );
+    assert_eq!(discount.reserved_uses, 0, "{phase}: reservation released");
+    let player_slow = player_statuses
+        .instances()
+        .iter()
+        .find(|inst| inst.key == expected_player_key)
+        .expect("player slow restored with remapped source_actor");
+    assert_preserved_time(
+        player_slow.remaining_s.expect("timed slow"),
+        seeded.player_slow_remaining,
+        &format!("{phase}: player slow remaining time"),
+    );
+    let player_cd = player_statuses
+        .cooldown_remaining(&expected_player_key)
+        .expect("player cooldown restored with remapped source_actor");
+    assert_preserved_time(
+        player_cd,
+        seeded.player_cooldown_remaining,
+        &format!("{phase}: player cooldown remaining time"),
+    );
+
+    let nemi_statuses = world
+        .get::<crate::statuses::ActorStatuses>(nemi)
+        .expect("Nemi statuses");
+    let nemi_slow = nemi_statuses
+        .instances()
+        .iter()
+        .find(|inst| inst.key == seeded.nemi_slow_key)
+        .expect("Nemi slow restored");
+    assert_preserved_time(
+        nemi_slow.remaining_s.expect("timed slow"),
+        seeded.nemi_slow_remaining,
+        &format!("{phase}: Nemi slow remaining time"),
+    );
+    let nemi_cd = nemi_statuses
+        .cooldown_remaining(&seeded.nemi_slow_key)
+        .expect("Nemi cooldown restored");
+    assert_preserved_time(
+        nemi_cd,
+        seeded.nemi_cooldown_remaining,
+        &format!("{phase}: Nemi cooldown remaining time"),
+    );
+}
+
+fn assert_meal_pools_checkpoint(world: &World, player: Entity, seeded: &SeededTransferStatuses) {
+    assert_eq!(world.get::<crate::food::Meal>(player), Some(&seeded.meal));
+    let health = world.get::<Health>(player).expect("health");
+    assert!(
+        health.current() >= seeded.health - 1e-6 && health.current() < health.maximum(),
+        "health pool must stay wounded without reset or extra loss (was {}, now {}/{})",
+        seeded.health,
+        health.current(),
+        health.maximum()
+    );
+    let uumma = world.get::<crate::combat::Uumma>(player).expect("uumma");
+    assert!(
+        uumma.current() >= seeded.uumma - 1e-6 && uumma.current() < uumma.maximum(),
+        "uumma pool must neither pay the cancelled cast nor reset (was {}, now {}/{})",
+        seeded.uumma,
+        uumma.current(),
+        uumma.maximum()
+    );
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .map(|snapshot| std::ptr::from_ref(snapshot).addr()),
+        seeded.checkpoint_addr,
+        "Area transfer must not modify the saved checkpoint"
+    );
+}
+
+#[test]
+fn transfer_rollback_preserves_statuses_and_success_discards_them() {
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    power_relay(world);
+    let source = instance(world, Area::Surface);
+    let player = world.player_entity();
+    let old_nemi = nemi_entity(world);
+    let hatch = dungeon_entity(world, DungeonTarget::Hatch);
+    let seeded = seed_transfer_statuses(world, player, old_nemi);
+
+    // Phase 1: failed preparation before teardown.
+    let relay = world.resource_mut::<GameAssets>().relay.take();
+    world.trigger(UseDungeonTarget(hatch));
+    wait_for_transfer(&mut app, Area::Surface);
+    assert_eq!(instance(app.world_mut(), Area::Surface), source);
+    assert_restored_statuses(app.world(), player, old_nemi, &seeded, "failed preparation");
+    assert_meal_pools_checkpoint(app.world(), player, &seeded);
+    app.world_mut().resource_mut::<GameAssets>().relay = relay;
+
+    // Phase 2: failed landing after teardown and source reconstruction.
+    assert!(
+        app.world_mut()
+            .get_mut::<crate::statuses::ActorStatuses>(player)
+            .expect("player statuses")
+            .reserve_use(seeded.discount_id)
+    );
+    app.world_mut()
+        .entity_mut(player)
+        .insert(crate::powers::CastCycle::Casting {
+            power: crate::content::ContentId::new("heal"),
+            elapsed: 0.0,
+            duration: 1.0,
+            cost: 20.0,
+            status_uses: vec![seeded.discount_id],
+        });
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area: Area::OldRelay,
+            probe: Vec3::new(999.0, 999.0, 999.0),
+            yaw: None,
+            notice: crate::dungeon::HATCH_OBSTRUCTED,
+            portal: Some(DungeonTarget::Hatch),
+        });
+    wait_for_transfer(&mut app, Area::Surface);
+    let rebuilt_surface = instance(app.world_mut(), Area::Surface);
+    let rebuilt_nemi = nemi_entity(app.world_mut());
+    assert_ne!(rebuilt_surface, source);
+    assert_ne!(rebuilt_nemi, old_nemi);
+    assert_restored_statuses(app.world(), player, rebuilt_nemi, &seeded, "failed landing");
+    assert_meal_pools_checkpoint(app.world(), player, &seeded);
+
+    // Phase 3: successful transfer and return discard all temporary status state.
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, Area::OldRelay);
+    assert!(
+        app.world()
+            .get::<crate::statuses::ActorStatuses>(player)
+            .expect("player statuses")
+            .is_empty(),
+        "successful transfer discards player statuses"
+    );
+    assert!(
+        app.world_mut()
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(42))),
+        "successful transfer clears StatusEventLog"
+    );
+    assert_meal_pools_checkpoint(app.world(), player, &seeded);
+
+    use_dungeon(&mut app, DungeonTarget::Exit);
+    wait_for_transfer(&mut app, Area::Surface);
+    let final_nemi = nemi_entity(app.world_mut());
+    assert!(
+        app.world()
+            .get::<crate::statuses::ActorStatuses>(player)
+            .expect("player statuses")
+            .is_empty(),
+        "return transfer keeps player statuses empty"
+    );
+    assert!(
+        app.world()
+            .get::<crate::statuses::ActorStatuses>(final_nemi)
+            .expect("Nemi statuses")
+            .is_empty(),
+        "return transfer restores no temporary statuses on source actors"
+    );
+    assert_meal_pools_checkpoint(app.world(), player, &seeded);
 }
 
 fn outgoing_shot(world: &mut World) -> Entity {
