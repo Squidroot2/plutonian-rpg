@@ -127,8 +127,9 @@ only inside that exercise's practice zone,
 names your current bindings in use order,
 times out on its own,
 and stays hidden while dialogue, menus, or pause are open.
-Rebinding a control updates the popup text immediately,
-including while it is showing.
+A control rebound in Settings
+is named by the popup the next time it shows or resumes
+after Settings closes.
 If stamina cannot fund the current exercise,
 a recovery tip (Hold Forward to walk until stamina recovers)
 temporarily replaces the movement tip.

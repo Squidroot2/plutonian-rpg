@@ -224,28 +224,32 @@ pub(super) struct JumpPlan {
 
 const NARROW_FIRST_PLAN: JumpPlan = JumpPlan {
     site: JumpSite::NarrowFirst,
-    trigger_x: -23.8,
+    trigger_x: NARROW_CROSSING.takeoff.min_x + 0.4,
     eastbound: false,
     gait: Gait::Walk,
     target: Vec2::new(-30.0, -16.5),
 };
 const NARROW_REDO_PLAN: JumpPlan = JumpPlan {
     site: JumpSite::NarrowRedo,
-    trigger_x: -23.8,
+    trigger_x: NARROW_CROSSING.takeoff.min_x + 0.4,
     eastbound: false,
     gait: Gait::Walk,
     target: Vec2::new(-30.0, -16.5),
 };
 const WIDE_MISS_PLAN: JumpPlan = JumpPlan {
     site: JumpSite::WideMiss,
-    trigger_x: -33.5,
+    trigger_x: WIDE_CROSSING.takeoff.max_x - 0.5,
     eastbound: true,
     gait: Gait::Run,
     target: Vec2::new(-15.0, -26.5),
 };
 const WIDE_SUCCESS_PLAN: JumpPlan = JumpPlan {
     site: JumpSite::WideSuccess,
-    trigger_x: -33.7,
+    // West of the lip by several sprint frames (about 0.17 m per
+    // 20 ms frame): the trigger is only observed on a later frame
+    // than the step that crossed it, and the takeoff zone ends at
+    // the lip, so a trigger at the lip can overshoot the zone.
+    trigger_x: WIDE_CROSSING.takeoff.max_x - 0.7,
     eastbound: true,
     gait: Gait::Sprint,
     target: Vec2::new(-15.0, -26.5),
@@ -308,8 +312,10 @@ pub(super) enum DrillCheck {
         frames: u32,
     },
     DodgeObserve,
-    JumpRunUp(JumpPlan),
-    JumpPress(JumpPlan),
+    JumpRunUp {
+        plan: JumpPlan,
+        frames: u32,
+    },
     JumpAirWait {
         plan: JumpPlan,
         frames: u32,
@@ -514,8 +520,7 @@ pub(super) fn drive_playing(mut ctx: DrillContext) {
         | DrillCheck::DodgeAirWait { .. }
         | DrillCheck::DodgeLandingWait { .. }
         | DrillCheck::DodgeObserve => drive_dodge(&mut ctx),
-        DrillCheck::JumpRunUp(_)
-        | DrillCheck::JumpPress(_)
+        DrillCheck::JumpRunUp { .. }
         | DrillCheck::JumpAirWait { .. }
         | DrillCheck::JumpLandingWait { .. }
         | DrillCheck::JumpObserve(_) => drive_jump(&mut ctx),
@@ -836,7 +841,7 @@ fn observe_talk_opened(ctx: &mut DrillContext, who: TalkWho) {
 
 fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
     let text = ctx.dialogue.text().expect("the reply page carries text");
-    assert_no_control_labels(ctx, text, "dialogue reply");
+    assert_no_control_labels(text, "dialogue reply");
     match who {
         TalkWho::NemiHelp => {
             assert!(ctx.journal.expects(QuestAction::RecoveredCore));
@@ -915,16 +920,19 @@ fn after_talk_closed(ctx: &mut DrillContext, who: TalkWho) {
     };
 }
 
-/// Binding labels that must never appear in in-world text. Checked
-/// before the Jump rebind, while every label is a distinct word.
-fn assert_no_control_labels(ctx: &DrillContext, text: &str, what: &str) {
+/// Default binding labels that must never appear in in-world text.
+/// The shipped defaults are checked deliberately, not the player's
+/// live bindings: after Jump is rebound to a single letter, a live
+/// substring check would degenerate into matching prose words.
+fn assert_no_control_labels(text: &str, what: &str) {
+    let defaults = Keybinds::default();
     for control in [
         Control::ToggleRun,
         Control::Sprint,
         Control::Jump,
         Control::Dodge,
     ] {
-        let label = binding_label(&ctx.bindings, control);
+        let label = binding_label(&defaults, control);
         assert!(
             !text.contains(&label),
             "{what} must not name the {control:?} binding {label:?}: {text}"
@@ -938,11 +946,11 @@ fn assert_journal_has_no_control_text(ctx: &DrillContext) {
         .entries()
         .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
         .expect("the accepted drill has a journal entry");
-    assert_no_control_labels(ctx, &quest.title, "tracked quest title");
-    assert_no_control_labels(ctx, &quest.summary, "journal summary");
+    assert_no_control_labels(&quest.title, "tracked quest title");
+    assert_no_control_labels(&quest.summary, "journal summary");
     for objective in &quest.objectives {
-        assert_no_control_labels(ctx, &objective.title, "tracked objective title");
-        assert_no_control_labels(ctx, &objective.directions, "journal directions");
+        assert_no_control_labels(&objective.title, "tracked objective title");
+        assert_no_control_labels(&objective.directions, "journal directions");
     }
 }
 
@@ -1042,9 +1050,18 @@ fn after_toggle_run(ctx: &mut DrillContext, target: ToggleTarget) {
             gait: Gait::Run,
             after: RouteAfter::ToBeacon,
         },
-        ToggleTarget::NarrowWalkFirst => DrillCheck::JumpRunUp(NARROW_FIRST_PLAN),
-        ToggleTarget::NarrowWalkRedo => DrillCheck::JumpRunUp(NARROW_REDO_PLAN),
-        ToggleTarget::WideRun => DrillCheck::JumpRunUp(WIDE_MISS_PLAN),
+        ToggleTarget::NarrowWalkFirst => DrillCheck::JumpRunUp {
+            plan: NARROW_FIRST_PLAN,
+            frames: 0,
+        },
+        ToggleTarget::NarrowWalkRedo => DrillCheck::JumpRunUp {
+            plan: NARROW_REDO_PLAN,
+            frames: 0,
+        },
+        ToggleTarget::WideRun => DrillCheck::JumpRunUp {
+            plan: WIDE_MISS_PLAN,
+            frames: 0,
+        },
     };
 }
 
@@ -1098,7 +1115,7 @@ fn drive_dodge(ctx: &mut DrillContext) {
 
 fn drive_jump(ctx: &mut DrillContext) {
     match *ctx.phase {
-        DrillCheck::JumpRunUp(plan) => {
+        DrillCheck::JumpRunUp { plan, frames } => {
             steer(ctx, plan.target, plan.gait);
             let x = ctx.position().x;
             let crossed = if plan.eastbound {
@@ -1107,14 +1124,22 @@ fn drive_jump(ctx: &mut DrillContext) {
                 x <= plan.trigger_x
             };
             if crossed {
-                *ctx.phase = DrillCheck::JumpPress(plan);
+                // Press Jump on the crossing frame itself: deferring
+                // to a later frame spends another frame of travel
+                // past the trigger before the jump input lands.
+                let key = jump_key(ctx);
+                ctx.keys.press(key);
+                *ctx.phase = DrillCheck::JumpAirWait { plan, frames: 0 };
+            } else {
+                let frames = frames + 1;
+                assert!(
+                    frames <= MAX_ROUTE_FRAMES,
+                    "the {:?} run-up never reached its jump trigger at {:?}",
+                    plan.site,
+                    ctx.position()
+                );
+                *ctx.phase = DrillCheck::JumpRunUp { plan, frames };
             }
-        }
-        DrillCheck::JumpPress(plan) => {
-            steer(ctx, plan.target, plan.gait);
-            let key = jump_key(ctx);
-            ctx.keys.press(key);
-            *ctx.phase = DrillCheck::JumpAirWait { plan, frames: 0 };
         }
         DrillCheck::JumpAirWait { plan, frames } => {
             steer(ctx, plan.target, plan.gait);
@@ -1466,7 +1491,10 @@ fn after_capture(ctx: &mut DrillContext, after: CaptureAfter) {
             });
             DrillCheck::WideTipCompact { compact }
         }
-        CaptureAfter::WideTipCompact => DrillCheck::JumpRunUp(WIDE_SUCCESS_PLAN),
+        CaptureAfter::WideTipCompact => DrillCheck::JumpRunUp {
+            plan: WIDE_SUCCESS_PLAN,
+            frames: 0,
+        },
         CaptureAfter::Completion => DrillCheck::TalkClosePress(TalkWho::OrrenReport),
     };
     if after == CaptureAfter::WideTipCompact {

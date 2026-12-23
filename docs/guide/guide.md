@@ -220,7 +220,7 @@ and your tracked choices,
 defeat and **Continue** restore that checkpoint
 and roll back only what happened after it,
 and the current step's tip re-derives from the restored state.
-You may untrack the drill in the Quest Log or on the HUD at any time;
+You may untrack the drill with its Quest Log checkbox at any time;
 the exercises still credit while untracked.
 
 The sealed hatch at the Old Relay northwest of the beacon can be inspected to add that quest.
