@@ -1,7 +1,7 @@
 (
     profiles: [
         (
-            id: "sella",
+            id: sella,
             name: "Sella",
             refusal: Some("I have a post to keep. Make it quick."),
             topics: [
@@ -10,8 +10,7 @@
             replies: [],
         ),
         (
-            // Match the speaker's Rust profile ID in src/footing_drill.rs.
-            id: "orren",
+            id: orren,
             name: "Orren",
             refusal: Some("I'm on watch. Keep moving."),
             topics: [
@@ -34,8 +33,7 @@
             ],
         ),
         (
-            // Match the speaker's Rust profile ID (PROFILE in src/nemi/dialogue.rs).
-            id: "nemi",
+            id: nemi,
             name: "Nemi",
             refusal: Some("Stay away from me."),
             topics: [
@@ -140,7 +138,7 @@
             ],
         ),
         (
-            id: "isera",
+            id: isera,
             name: "Isera",
             topics: [
                 (id: "greetings", label: "Greetings", reply: Quest),
@@ -155,7 +153,7 @@
             ],
         ),
         (
-            id: "tovan",
+            id: tovan,
             name: "Tovan",
             topics: [
                 (id: "greetings", label: "Greetings", reply: Quest),
@@ -181,7 +179,7 @@
             ],
         ),
         (
-            id: "vey",
+            id: vey,
             name: "Vey",
             topics: [
                 (id: "greetings", label: "Greetings", reply: Quest),
@@ -192,7 +190,7 @@
             ],
         ),
         (
-            id: "orla",
+            id: orla,
             name: "Orla",
             topics: [
                 (id: "greetings", label: "Greetings", reply: Quest),
@@ -207,7 +205,7 @@
             ],
         ),
         (
-            id: "auditor",
+            id: auditor,
             name: "Auditor",
             topics: [
                 (id: "auditor_meeting", label: "Who are you?", opening: "That light out there. Which of you moved first?", reply: Quest),
@@ -220,7 +218,7 @@
             ],
         ),
         (
-            id: "innkeeper",
+            id: innkeeper,
             name: "Innkeeper",
             topics: [
                 (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching his pace. He stopped to mend a strap and it waited for him. I wrote that down in his own words. If you saw something on the way here, tell me while it’s fresh.")),

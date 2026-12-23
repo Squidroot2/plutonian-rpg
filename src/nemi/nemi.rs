@@ -4,7 +4,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
-    content::{Items, Statuses},
+    content::{Items, NpcId, Statuses},
     crossing::village::{Doorway, Homebound},
     dialogue::{Availability, Dialogue, DialogueRegistry, Speaker},
     equipment::Equipment,
@@ -37,7 +37,7 @@ pub(crate) const GROUND_OFFSET: f32 = 0.9;
 pub(crate) struct NemiPlugin;
 
 pub(crate) fn speaker() -> Speaker {
-    Speaker::new(dialogue::PROFILE, Area::Surface, INTERACTION_HEIGHT)
+    Speaker::new(NpcId::Nemi, Area::Surface, INTERACTION_HEIGHT)
 }
 
 #[derive(Component, Default)]

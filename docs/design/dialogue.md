@@ -32,12 +32,18 @@ The game loads `data/dialogue/catalog.dialogue.ron` from the same data source as
 ),
 ```
 
-For a new speaker, add a profile with a unique `id`, a `name`, and a `topics` list.
-  Attach `Speaker::new(profile_id, area, interaction_height)` to the actor at spawn.
+For a new speaker, add an `NpcId` variant for the actor,
+then add a profile whose `id` is that variant authored as its snake_case key, for example `id: nemi`,
+plus a `name` and a `topics` list.
+  Every `NpcId` variant needs exactly one profile:
+  validation rejects a duplicate `NpcId` and fails clearly when one is missing,
+  and an unknown or misspelled speaker ID fails deserialization while loading.
+  Attach `Speaker::new(npc_id, area, interaction_height)` to the actor at spawn,
+  passing the actor's own `NpcId`.
   Use the actor's behavior systems to set `Speaker::availability` when their willingness to talk changes.
   A refusing speaker can be approached when their profile supplies refusal text, for example `refusal: Some("Come back later.")`.
 
-For a gameplay topic, use `reply: Quest` and register its profile and topic IDs with `DialogueRegistry` in the feature's plugin.
+For a gameplay topic, use `reply: Quest` and register its `NpcId` profile and topic ID with `DialogueRegistry` in the feature's plugin.
   Availability functions take `&DialogueContextRef<'_>` and decide which choices appear.
   Reply functions take `&mut DialogueContextMut<'_>`, apply gameplay effects, and return a `ReplyId` from the set declared at registration.
   Both forms of `DialogueContext` borrow the live journal and player inventory.
@@ -61,8 +67,10 @@ A skill-gated choice must only ever offer an optional solution,
 never the sole route to a required objective.
 
 Edit the `text` field to revise wording for an existing outcome or notice.
-  The RON `id` must exactly match the string value used in Rust for speaker profiles, registered quest topics, replies, and notices.
-  Update both locations when renaming an ID.
+  A profile's RON `id` is an `NpcId` variant, not a free-form string,
+  so renaming the variant renames the authored key in both places at once.
+  The RON `id` must exactly match the string value used in Rust for registered quest topics, replies, and notices.
+  Update both locations when renaming one of those IDs.
   To add a quest outcome, add an `(id: "outcome_id", text: "Reply text")` entry to the speaker's `replies` list and register that ID with the handler that can return it.
   To add a notice, put its ID and text in `notices` and register the ID with `require_notices` in the feature's plugin.
   Loading rejects duplicate IDs, blank text, and missing registered replies or notices.

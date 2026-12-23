@@ -29,8 +29,7 @@ use crate::{
         dialogue::{
             BEACON_BRIEFING, CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING, CORE_DIRECTIONS,
             CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED, OUT_OF_PRACTICE,
-            OUT_OF_PRACTICE_ORREN, PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE,
-            register_topics,
+            OUT_OF_PRACTICE_ORREN, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
         },
     },
     player::{CharacterProgress, Player, PlayerWorldExt as _},
@@ -284,7 +283,7 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
 fn orren_profile(world: &World) -> &dialogue::Profile {
     world
         .resource::<DialogueCatalog>()
-        .profile(crate::footing_drill::PROFILE)
+        .profile(NpcId::Orren)
         .expect("Orren's profile must be loaded")
 }
 
@@ -298,7 +297,7 @@ fn assert_orren_reply(world: &World, reply: dialogue::ReplyId) {
 fn spawn_orren(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
-            Speaker::new(crate::footing_drill::PROFILE, Area::Surface, 0.35),
+            Speaker::new(NpcId::Orren, Area::Surface, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ))
         .id()
@@ -858,7 +857,7 @@ fn shows_topic(app: &mut App, id: &str) -> bool {
 fn nemi_profile(world: &World) -> &dialogue::Profile {
     world
         .resource::<DialogueCatalog>()
-        .profile(PROFILE)
+        .profile(NpcId::Nemi)
         .expect("Nemi's profile must be loaded")
 }
 
@@ -936,7 +935,7 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
     let mut app = test_app();
     let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
-        (id: "traveller", name: "Traveller", topics: [
+        (id: nemi, name: "Traveller", topics: [
             (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
         ]),
@@ -948,7 +947,7 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
     *world.actor_data_mut::<AttributeRanks>() =
         AttributeRanks::default().with_rank(AttributeId::Charm, 5);
     world.spawn((
-        Speaker::new("traveller", Area::Surface, 0.35),
+        Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
         Transform::from_xyz(0.0, 0.0, -2.0),
     ));
 
@@ -1027,7 +1026,7 @@ fn skill_gate_app() -> (App, ContentId) {
     let mut app = test_app();
     let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
-        (id: "traveller", name: "Traveller", topics: [
+        (id: nemi, name: "Traveller", topics: [
             (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Quest),
             (id: "secret", label: "Ask about the side trail", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Text("The side trail keeps to the lee of the ridge.")),
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
@@ -1040,7 +1039,7 @@ fn skill_gate_app() -> (App, ContentId) {
     let world = app.world_mut();
     world.insert_resource(catalog);
     world.resource_mut::<DialogueRegistry>().register(
-        "traveller",
+        NpcId::Nemi,
         "offer_solution",
         |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
         &[SOLUTION_ACCEPTED],
@@ -1064,7 +1063,7 @@ fn skill_gate_app() -> (App, ContentId) {
     }
     assert!(journal.expects(QuestAction::ShowedTovanMycelium));
     world.spawn((
-        Speaker::new("traveller", Area::Surface, 0.35),
+        Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
         Transform::from_xyz(0.0, 0.0, -2.0),
     ));
     (app, ContentId::new(ALPHA))
@@ -1534,7 +1533,7 @@ fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
     let mut app = test_app();
     let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
-        (id: "traveller", name: "Traveller", topics: [
+        (id: nemi, name: "Traveller", topics: [
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
         ]),
     ])"#,
@@ -1543,7 +1542,7 @@ fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
     let world = app.world_mut();
     world.insert_resource(catalog);
     world.spawn((
-        Speaker::new("traveller", Area::Surface, 0.35),
+        Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
         Transform::from_xyz(0.0, 0.0, -2.0),
     ));
 
@@ -2392,7 +2391,7 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     }
     world.spawn((
         NpcId::Tovan,
-        Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+        Speaker::new(NpcId::Tovan, Area::Surface, 1.0),
         crate::crossing::tovan_merchant(),
         Dead,
         Transform::from_xyz(0.0, 0.0, -1.0),
@@ -2496,7 +2495,7 @@ fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
     app.world_mut()
         .spawn((
             npc,
-            Speaker::new(npc.key(), Area::Surface, 1.0),
+            Speaker::new(npc, Area::Surface, 1.0),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
         .id()
@@ -2511,7 +2510,7 @@ fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, reply: ReplyId) 
         let world = app.world();
         let profile = world
             .resource::<DialogueCatalog>()
-            .profile(npc.key())
+            .profile(npc)
             .unwrap_or_else(|| panic!("{npc:?} profile must be loaded"));
         assert_eq!(
             world.resource::<Dialogue>().text(),
@@ -2725,7 +2724,7 @@ fn setup_tovan_tutorial(world: &mut World) -> Entity {
     world
         .spawn((
             NpcId::Tovan,
-            Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+            Speaker::new(NpcId::Tovan, Area::Surface, 1.0),
             crate::crossing::tovan_merchant(),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
@@ -2937,7 +2936,7 @@ fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
     let orla = world
         .spawn((
             NpcId::Orla,
-            Speaker::new(NpcId::Orla.key(), Area::Surface, 0.0),
+            Speaker::new(NpcId::Orla, Area::Surface, 0.0),
             Transform::from_translation(origin + Vec3::X * 0.3),
         ))
         .id();
@@ -3069,7 +3068,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
         let entity = world
             .spawn((
                 npc,
-                Speaker::new(npc.key(), Area::Surface, 0.0),
+                Speaker::new(npc, Area::Surface, 0.0),
                 Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
             ))
             .id();

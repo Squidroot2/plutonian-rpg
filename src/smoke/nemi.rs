@@ -7,7 +7,7 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Health},
     combat_feedback::DeathAnimation,
-    content::{Items, Locations},
+    content::{Items, Locations, NpcId},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{DungeonTarget, HATCH},
     equipment::Equipment,
@@ -15,7 +15,7 @@ use crate::{
     experience::{DiscoveredLocations, Experience, ExperienceReward},
     interaction::{BEACON_RESTORED, CORE_RECOVERED_SOLO, InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},
-    nemi::{FleeState, Nemi, dialogue::PROFILE},
+    nemi::{FleeState, Nemi},
     player::PlayerWrite,
     player::{CharacterProgress, Dodge, Player},
     quest::{Beacon, LAST_LIGHT, OLD_RELAY, QuestJournal, QuestStatus, RELIGHT_BEACON},
@@ -417,7 +417,7 @@ fn check_nemi_reactions(
             assert_eq!(
                 dialogue.text(),
                 catalog
-                    .profile(PROFILE)
+                    .profile(NpcId::Nemi)
                     .and_then(|profile| profile.refusal())
             );
             // Dismiss the refusal with a real pointer click on Continue,

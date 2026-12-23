@@ -432,7 +432,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
             let home = entry.home();
             assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
             assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);
-            assert_eq!(speaker.profile, entry.npc().key());
+            assert_eq!(speaker.profile, entry.npc());
             assert_eq!(
                 speaker.point(pose),
                 pose.translation + Vec3::Y * entry.interaction_height_m
@@ -738,7 +738,7 @@ fn footing_run_to_beacon(app: &mut App) {
         Some(
             app.world()
                 .resource::<crate::dialogue::DialogueCatalog>()
-                .profile(crate::footing_drill::PROFILE)
+                .profile(crate::content::NpcId::Orren)
                 .expect("Orren's profile is loaded")
                 .reply_text(crate::footing_drill::DRILL_ACCEPTED)
         )
@@ -1026,7 +1026,7 @@ fn footing_report_to_orren(app: &mut App) {
         Some(
             app.world()
                 .resource::<DialogueCatalog>()
-                .profile(crate::footing_drill::PROFILE)
+                .profile(crate::content::NpcId::Orren)
                 .expect("Orren's profile is loaded")
                 .reply_text(crate::footing_drill::DRILL_REPORTED)
         )

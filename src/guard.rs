@@ -191,7 +191,7 @@ fn spawn_guards(
                         stacks: vec![Pickup { item, quantity: 1 }],
                         area: Area::Surface,
                     },
-                    Speaker::new(npc.key(), Area::Surface, entry.interaction_height_m),
+                    Speaker::new(npc, Area::Surface, entry.interaction_height_m),
                 ),
             ))
             .with_children(|parent| {
