@@ -642,6 +642,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
     assert_resident(app.world_mut(), Area::Surface);
 
     // A bed save while the cellar is absent records its loose pickup and clock.
+    super::outpost::place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
     let tent = tent_bed(app.world_mut());
     app.world_mut().write_message(SaveAtBed::new(tent));
     app.update();

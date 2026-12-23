@@ -500,6 +500,15 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     app.world_mut()
         .resource_mut::<crate::guard::OutpostSecurity>()
         .hostile = true;
+    // Preserve the alarm in the checkpoint, but end the fight before resting.
+    let guards = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::guard::GuardPost>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for guard in guards {
+        defeat(&mut app, guard);
+    }
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),
