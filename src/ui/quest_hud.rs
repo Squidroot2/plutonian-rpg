@@ -41,17 +41,20 @@ impl Plugin for QuestHudPlugin {
     }
 }
 
+/// Collected form of `tracked_pair_iter` for unit tests and `smoke` checks.
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) fn tracked_pairs(journal: &QuestJournal) -> Vec<(&str, &str)> {
+    tracked_pair_iter(journal).collect()
+}
+
 /// Quest title and current objective title pairs for the tracked quests,
 /// newest tracked first. Terminal or unknown tracked entries are skipped:
 /// the journal removes terminal quests from the tracked list as actions
 /// settle, so an active entry is the norm, but a stale entry must never
 /// panic the HUD. Directions and counters are deliberately excluded.
-pub(crate) fn tracked_pairs(journal: &QuestJournal) -> Vec<(&str, &str)> {
-    tracked_pair_iter(journal).collect()
-}
-
-/// Lazy form of [`tracked_pairs`]: `refresh` consumes it into a stack
-/// array, so idle frames recompute the display without allocating.
+///
+/// Lazy iterator form: `refresh` consumes it into a stack array, so idle
+/// frames recompute the display without allocating.
 fn tracked_pair_iter(journal: &QuestJournal) -> impl Iterator<Item = (&str, &str)> {
     journal
         .tracked_quests()

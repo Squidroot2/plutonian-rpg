@@ -848,10 +848,6 @@ impl StatusEventLog {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "consumed by transfer discard and sleep/reload resets in #901 and #903"
-    )]
     pub(crate) fn clear(&mut self) {
         self.seen.clear();
     }

@@ -87,9 +87,6 @@ pub(crate) struct StorageUiState {
     active_side: StorageSide,
     selected: Option<StorageRow>,
     selected_index: usize,
-    // Track hover changes so a stationary pointer does not override
-    // keyboard selection, mirroring the other menus.
-    last_hovered: Option<StorageRow>,
 }
 
 impl StorageUiState {
@@ -762,39 +759,19 @@ fn navigate(
 }
 
 fn select_hovered(
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut ui: ResMut<StorageUiState>,
-    buttons: Query<(&StorageAction, Option<&PickingInteraction>)>,
+    buttons: Query<&StorageAction>,
     lists: Query<&StorageList>,
 ) {
-    let hovered = buttons.iter().find_map(|(action, interaction)| {
-        let hovered = matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        );
-        match (hovered, action) {
-            (true, StorageAction::Transfer(row, _)) => Some(*row),
-            _ => None,
-        }
-    });
-    if hovered != ui.last_hovered {
-        // A transfer can despawn the hovered row and slide a sibling
-        // under the stationary pointer. That sibling is not a pointer
-        // move, so re-baseline to it without stealing keyboard focus.
-        let previous_gone = ui.last_hovered.is_some_and(|previous| {
-            lists
-                .iter()
-                .find(|list| list.side == previous.side())
-                .is_none_or(|list| !list.rows.iter().any(|&(row, _, _)| row == previous))
-        });
-        if !previous_gone && let Some(row) = hovered {
-            let index = lists
-                .iter()
-                .find(|list| list.side == row.side())
-                .and_then(|list| list.rows.iter().position(|&(current, _, _)| current == row))
-                .unwrap_or(0);
-            ui.select(row, index);
-        }
-        ui.last_hovered = hovered;
+    let target = pointer.target(|entity| buttons.get(entity).ok());
+    if let Some(&StorageAction::Transfer(row, _)) = target
+        && let Some(index) = lists
+            .iter()
+            .find(|list| list.side == row.side())
+            .and_then(|list| list.rows.iter().position(|&(current, _, _)| current == row))
+    {
+        ui.select(row, index);
     }
 }
 

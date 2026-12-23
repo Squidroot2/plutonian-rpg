@@ -34,6 +34,11 @@ The game opens in borderless fullscreen.
   tracked quests, rewards, interaction prompts, or keybindings,
   and turning it back on shows only help relevant to the current exercise.
 
+In menus where moving the mouse selects a row,
+you can keep navigating with the keyboard while the pointer rests over a control.
+Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
+Move the pointer over a control or click it to select it with the mouse.
+
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
   Select either binding button and press its new key.
@@ -62,7 +67,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
 | Caps Lock | Toggle between walking and running |
-| Left Shift | Sprint while moving straight forward |
+| Left Shift | Sprint (hold). With weapons or fists drawn, sprint engages only while moving straight forward (Forward alone, no strafe or backward). Holstered, sprint engages in any movement direction, including strafing and backpedalling. Grounded only; drains stamina. Aiming, blocking, casting, and drinking suppress sprint and the run toggle |
 | Left click | Attack with the main-hand weapon, or punch with the main fist when fists are drawn |
 | Right click | Attack with the off-hand weapon, or punch with the off fist when fists are drawn |
 | X | Holster or draw all equipped weapons; with both hands empty, holster or draw your fists |
@@ -92,6 +97,50 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
   Quit to Start returns to the title screen, discarding progress since the last bed save.
   Losing window focus pauses the game.
   Emergency fall recovery returns you to the outpost and preserves current progress.
+
+## Find Your Footing bindings and hints
+
+Orren's optional drill behind the Barracks uses four gameplay bindings,
+all rebindable under **Settings → Keybinds → Gameplay**:
+
+| Drill step | Default binding | Behaviour |
+| --- | --- | --- |
+| Run to the beacon | Caps Lock (Toggle walk / run) | Toggles between walking and running while you move. |
+| Sprint to the dummy | Left Shift (Sprint, hold) | Forward only with weapons or fists drawn; any direction holstered. |
+| Dodge beside the dummy | Left Ctrl (Dodge) | Dodge hop in the WASD direction, or backward with no movement input. Grounded only. |
+| Jump the fissure crossings | Space (Jump) | Grounded only. The wide crossing needs a grounded sprint before takeoff. |
+
+Sprinting drains the stamina pool,
+and a jump or dodge spends its tick-marked cost.
+If sprinting empties the pool,
+you are exhausted:
+release Sprint, walk or stand while stamina recovers,
+then hold Sprint again.
+Walking back to a place where stamina has recovered always works,
+and a missed crossing costs no health.
+Turning the guards hostile fails an active drill immediately,
+even after the last jump and before reporting to Orren.
+
+With **Tutorials** on,
+a brief popup for the current exercise appears
+only inside that exercise's practice zone,
+names your current bindings in use order,
+times out on its own,
+and stays hidden while dialogue, menus, or pause are open.
+A control rebound in Settings
+is named by the popup the next time it shows or resumes
+after Settings closes.
+If stamina cannot fund the current exercise,
+a recovery tip (Hold Forward to walk until stamina recovers)
+temporarily replaces the movement tip.
+With **Tutorials** off,
+no drill popups appear,
+and the drill, its Quest Log directions, tracked titles,
+interaction prompts, and rewards are unaffected:
+the exercises credit and complete either way.
+Turning tutorials back on shows only the tip for the step you are on.
+The Quest Log and tracked HUD titles never name bindings;
+untracking *Find Your Footing* changes nothing about crediting.
 
 ## Character and sleep allocation
 
@@ -128,34 +177,52 @@ Ranks confirmed on a previous night are permanent and cannot be undone here.
 Only **Sleep and Save** preserves confirmed allocations across **Load Game** and **Continue** after defeat;
 ordinary **Sleep** changes the live run only and rolls back on reload or death.
 
-## Developer menu
+## Developer console
 
-Press **backtick** (`` ` ``) during play to open or close the developer menu.
-The game keeps running while you check your Area and live X, Y, Z coordinates.
+Press **backtick** (`` ` ``) during play to pause and open the console.
+Close any player menu or dialogue first.
+Press **Escape** or **backtick** to resume.
 
-Backtick, the arrow keys and Enter are fixed for this menu.
-Changing your menu bindings leaves these shortcuts unchanged.
-If you bind a gameplay action to the same key,
-one press can trigger both actions.
+Type `help` to see the commands or `help movement.set` for one command.
+**Tab** cycles suggestions.
+**Enter** accepts a highlighted suggestion or executes a completed command.
+**Up/Down** recall commands from this session.
 
-Use **Up/Down** to select a row.
+For example, type `give scr`, press **Tab**, then **Enter** to complete `give scrap`.
+Press **Enter** again to add one scrap.
 
-- **God mode** — Press **Enter** to toggle protection.
-  You still take damage and can fight at zero health.
-  Turning protection off at zero kills your character.
-- **Base attributes** — Press **Left/Right** to subtract or add a rank
-  without spending or refunding points.
-- **Item** — Browse the catalog with **Left/Right**.
-  Press **Enter** to add one copy to your inventory.
-- **Movement tuning** — The Trial row cycles with **Left/Right** through the shipped settings and the simulator's trial settings.
-  Select a speed, sprint drain, or recovery row and press **Left/Right** to adjust it during play.
-  Speeds change by 0.5 m/s, sprint drain by 1 stamina/s, and recovery by half a second of refill time.
-  The **Start gait** row sets whether you begin moving at a walk or a run: press **Enter** to toggle it, or **Left/Right** to choose Walk or Run.
-  **Reset tuning** restores the shipped speeds, drain, recovery, and start gait.
-  The panel also shows your actual horizontal speed, current gait, stamina, effective sprint drain, and recovery rates.
-  **FREE** means sprinting costs no stamina at your current Endurance; **EXHAUSTED** means sprinting is spent until you release and press sprint again.
-  Tuning stays on after you close the panel, so you can keep moving and test it unobstructed.
+| Command | Effect |
+| --- | --- |
+| `god` | Toggle protection from defeat. You still take damage. Turning it off at zero health allows normal defeat when you resume. |
+| `attribute` | List all base ranks. Use `attribute strength` to check one or `attribute strength 20` to set it without changing your points. |
+| `items` | Browse item IDs and names. Try `items armor` to filter the list. |
+| `give <item_id>` | Add one item. Unique items still have a limit of one. |
+| `position` | Print your area and X, Y, Z coordinates. |
+| `hud.position` | Toggle live coordinates during play. |
+| `hud.movement` | Toggle live speed, gait, stamina, drain, recovery and trial settings during play. |
+| `movement` | Show current movement settings. |
+| `movement.preset <name>` | Select `shipped`, `speeds`, `flat` or `efficiency`. |
+| `movement.set <field> <value>` | Set a value directly or use `+` or `-` to adjust by one step. |
+| `movement.gait <gait>` | Start moving at a `walk` or `run`. |
+| `movement.reset` | Restore shipped settings and start at a walk. |
 
-Your next save includes item and attribute changes, but never movement tuning.
-Movement tuning clears when you start a fresh run, load a checkpoint, or return to the title screen.
+Append `on` or `off` to `god`, `hud.position` or `hud.movement` to set an explicit state.
+
+### Movement fields
+
+- `walk`, `run` and `sprint` set speed in m/s.
+  Each step changes speed by 0.5 m/s.
+- `drain` sets base sprint cost in stamina per second.
+  Each step changes the cost by one.
+- `walk_refill` and `stand_refill` set seconds to refill the stamina bar.
+  A `+` step raises recovery by shortening refill time by half a second.
+  A `-` step lengthens it by half a second.
+
+Try `movement.preset efficiency`, `movement.set run 5.5` and `hud.movement on`,
+then resume and sprint.
+**FREE** means sprinting costs no stamina at your current Endurance.
+**EXHAUSTED** means you must recover and press sprint again.
+
+Item and attribute changes follow normal save rules.
+Movement trials and live readouts clear when starting a run, loading or returning to the title.
 God mode switches off when you load a character.

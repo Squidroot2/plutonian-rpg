@@ -28,7 +28,8 @@ use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
     DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH,
     PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina,
-    TuningField, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input, movement,
+    TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input,
+    movement,
 };
 use super::movement::{FootstepCadence, footsteps};
 #[cfg(test)]
@@ -49,6 +50,7 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MovementInput>()
             .init_resource::<MovementTuning>()
+            .add_systems(OnEnter(GameState::Console), freeze)
             .add_systems(OnEnter(GameState::Paused), freeze)
             .add_systems(OnEnter(GameState::Looting), freeze)
             .add_systems(OnEnter(GameState::Storage), freeze)
@@ -57,6 +59,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(GameState::SleepMenu), freeze)
             .add_systems(OnEnter(GameState::Sleeping), freeze)
             .add_systems(OnEnter(GameState::Transferring), freeze)
+            .add_systems(OnExit(GameState::Console), resume)
             .add_systems(OnExit(GameState::Paused), resume)
             .add_systems(OnExit(GameState::Looting), resume)
             .add_systems(OnExit(GameState::Storage), resume)

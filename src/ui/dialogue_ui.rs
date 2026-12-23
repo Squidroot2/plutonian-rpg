@@ -64,7 +64,6 @@ pub(crate) struct ButtonChoice {
 impl Plugin for DialogueUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShopUnlocks>()
-            .init_resource::<Hover>()
             .add_systems(
                 Update,
                 select_hovered.after(InteractionSystems).before(render),
@@ -639,36 +638,20 @@ fn choose(
     }
 }
 
-/// Track hover changes so a stationary pointer does not override keyboard selection.
-#[derive(Resource, Default)]
-struct Hover(Option<Choice>);
-
 fn select_hovered(
-    mut hover: ResMut<Hover>,
+    mut pointer: crate::ui::menu_ui::MenuPointer,
     mut dialogue: ResMut<Dialogue>,
     state: Res<State<GameState>>,
-    buttons: Query<(&ButtonChoice, Option<&PickingInteraction>)>,
+    buttons: Query<&ButtonChoice>,
 ) {
+    let target = pointer.target(|entity| buttons.get(entity).ok());
     if *state.get() != GameState::Playing {
-        if hover.0.is_some() {
-            hover.0 = None;
-        }
         return;
     }
-    let hovered = buttons.iter().find_map(|(button, interaction)| {
-        matches!(
-            interaction,
-            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
-        )
-        .then_some(&button.choice)
-    });
-    if hovered == hover.0.as_ref() {
-        return;
-    }
-    hover.0 = hovered.cloned();
-    let Some(choice) = hovered else {
+    let Some(button) = target else {
         return;
     };
+    let choice = &button.choice;
     if !matches!(
         dialogue.screen(),
         Some(Screen::Conversation {
@@ -1025,7 +1008,6 @@ mod tests {
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
         world.insert_resource(dialogue);
-        world.init_resource::<Hover>();
         let first = world
             .spawn((
                 ButtonChoice {
@@ -1046,6 +1028,8 @@ mod tests {
             ))
             .id();
 
+        world.init_resource::<Messages<PointerMove>>();
+        world.write_message(crate::ui::menu_ui::pointer_move(first));
         world
             .run_system_once(select_hovered)
             .expect("hover selects the hovered topic");
@@ -1054,6 +1038,7 @@ mod tests {
             Some(topics[0].as_str())
         );
 
+        world.resource_mut::<Messages<PointerMove>>().clear();
         // Keyboard selection takes over while the pointer stays parked.
         world
             .resource_mut::<Dialogue>()
@@ -1075,6 +1060,7 @@ mod tests {
             .select_topic(Some(topics[0].clone()));
         world.entity_mut(first).remove::<PickingInteraction>();
         world.entity_mut(second).insert(PickingInteraction::Hovered);
+        world.write_message(crate::ui::menu_ui::pointer_move(second));
         world
             .run_system_once(select_hovered)
             .expect("hover the other topic");
@@ -1084,15 +1070,19 @@ mod tests {
         );
 
         // Hovering Goodbye clears the topic selection.
-        world.spawn((
-            ButtonChoice {
-                revision: 0,
-                choice: Choice::Goodbye,
-            },
-            BackgroundColor(BUTTON),
-            PickingInteraction::Hovered,
-        ));
+        let goodbye = world
+            .spawn((
+                ButtonChoice {
+                    revision: 0,
+                    choice: Choice::Goodbye,
+                },
+                BackgroundColor(BUTTON),
+                PickingInteraction::Hovered,
+            ))
+            .id();
         world.entity_mut(second).remove::<PickingInteraction>();
+        world.resource_mut::<Messages<PointerMove>>().clear();
+        world.write_message(crate::ui::menu_ui::pointer_move(goodbye));
         world
             .run_system_once(select_hovered)
             .expect("hover Goodbye");
@@ -1172,13 +1162,15 @@ mod tests {
         }
 
         let (panel, pane, buttons) = panel_state(&mut app);
+        // A repeatable topic: one-shot quest choices (such as Nemi's
+        // out-of-practice offer) legitimately disappear once taken.
         let topic_id = buttons
             .iter()
             .find_map(|(_, choice)| match choice {
-                Choice::Topic(id) => Some(id.clone()),
+                Choice::Topic(id) if id == "about_nemi" => Some(id.clone()),
                 _ => None,
             })
-            .expect("the topics page must offer a topic button");
+            .expect("the topics page must offer the repeatable topic button");
         let want = Choice::Topic(topic_id.clone());
         let (button, position) = laid_out_choice(&mut app, &want);
 

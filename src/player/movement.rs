@@ -269,14 +269,21 @@ pub(crate) enum TuningField {
     StandingRecovery,
 }
 
-/// Temporary player-only movement overrides chosen in the developer menu.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TuningEdit {
+    Increase,
+    Decrease,
+    Set(f64),
+}
+
+/// Temporary player-only movement overrides chosen in the developer console.
 ///
 /// Shipped is the default and applies nothing: the ordinary attribute
 /// derivations, including meal bonuses, own the live player. Any other
 /// trial replaces only the player's stamina pool and recovery rates from
 /// the candidate formula; speeds and sprint drain are read from the
 /// candidate by movement every tick. The start-gait choice is the
-/// player's own run toggle, set by the menu like the Caps Lock toggle.
+/// player's own run toggle, set by the console like the Caps Lock toggle.
 /// Nothing here is saved.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MovementTuning {
@@ -295,6 +302,23 @@ impl Default for MovementTuning {
 
 impl MovementTuning {
     pub(crate) fn from_candidate(candidate: TravelCandidate) -> Self {
+        let mut candidate = candidate;
+        // Shipped gait speeds originate as f32 constants widened to f64,
+        // while console edits parse displayed decimal text as f64
+        // (5.2 parses to a different f64 than 5.2f32 widened). Gameplay
+        // consumes speeds as f32, so canonicalise through f32: typed
+        // values that play identically to a preset recognise as it.
+        for speed in [
+            &mut candidate.walk_speed_mps,
+            &mut candidate.run_speed_mps,
+            &mut candidate.sprint_speed_mps,
+        ] {
+            *speed = f64::from(
+                (*speed)
+                    .checked_as::<f32>()
+                    .expect("validated tuning speeds fit in f32"),
+            );
+        }
         Self {
             trial: TuningTrial::recognised(&candidate),
             candidate,
@@ -321,70 +345,50 @@ impl MovementTuning {
         *self = Self::default();
     }
 
-    pub(crate) fn cycle_trial(&mut self, direction: i8) {
-        let presets = TuningTrial::PRESETS;
-        let next = match (
-            presets.iter().position(|trial| *trial == self.trial),
-            direction,
-        ) {
-            (_, 0) => return,
-            (Some(index), 1..) => presets[(index + 1) % presets.len()],
-            (Some(index), ..) => presets[(index + presets.len() - 1) % presets.len()],
-            (None, 1..) => presets[0],
-            (None, ..) => presets[presets.len() - 1],
-        };
-        let candidate = next
-            .candidate()
-            .expect("every preset trial carries a candidate");
-        *self = Self::from_candidate(candidate);
-    }
-
-    /// Apply one bounded step, returning whether the candidate changed.
-    /// Recovery steps move the refill time in the opposite direction,
-    /// so pressing Right always raises the displayed recovery rate.
-    pub(crate) fn adjust(&mut self, field: TuningField, direction: i8) -> bool {
-        if direction == 0 {
-            return false;
-        }
-        let step = f64::from(direction);
+    /// A positive step raises the recovery rate by shortening refill time.
+    /// Numeric edits specify absolute values in the candidate's native units.
+    pub(crate) fn edit(&mut self, field: TuningField, input: TuningEdit) -> Result<(), String> {
         let mut candidate = self.candidate;
-        match field {
-            TuningField::WalkSpeed => {
-                candidate.walk_speed_mps = (candidate.walk_speed_mps
-                    + step * TUNING_SPEED_STEP_MPS)
-                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
-            }
-            TuningField::RunSpeed => {
-                candidate.run_speed_mps = (candidate.run_speed_mps + step * TUNING_SPEED_STEP_MPS)
-                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
-            }
-            TuningField::SprintSpeed => {
-                candidate.sprint_speed_mps = (candidate.sprint_speed_mps
-                    + step * TUNING_SPEED_STEP_MPS)
-                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
-            }
-            TuningField::SprintDrain => {
-                candidate.sprint_drain_per_second = (candidate.sprint_drain_per_second
-                    + step * TUNING_DRAIN_STEP_PER_SECOND)
-                    .clamp(0.0, TUNING_MAX_DRAIN_PER_SECOND);
-            }
-            TuningField::WalkingRecovery => {
-                candidate.walk_refill_seconds = (candidate.walk_refill_seconds
-                    - step * TUNING_REFILL_STEP_SECONDS)
-                    .clamp(TUNING_MIN_REFILL_SECONDS, TUNING_MAX_REFILL_SECONDS);
-            }
-            TuningField::StandingRecovery => {
-                candidate.standing_refill_seconds = (candidate.standing_refill_seconds
-                    - step * TUNING_REFILL_STEP_SECONDS)
-                    .clamp(TUNING_MIN_REFILL_SECONDS, TUNING_MAX_REFILL_SECONDS);
-            }
+        let speed = (
+            TUNING_SPEED_STEP_MPS,
+            TUNING_MIN_SPEED_MPS,
+            TUNING_MAX_SPEED_MPS,
+        );
+        let refill = (
+            -TUNING_REFILL_STEP_SECONDS,
+            TUNING_MIN_REFILL_SECONDS,
+            TUNING_MAX_REFILL_SECONDS,
+        );
+        let (value, (step, min, max)) = match field {
+            TuningField::WalkSpeed => (&mut candidate.walk_speed_mps, speed),
+            TuningField::RunSpeed => (&mut candidate.run_speed_mps, speed),
+            TuningField::SprintSpeed => (&mut candidate.sprint_speed_mps, speed),
+            TuningField::SprintDrain => (
+                &mut candidate.sprint_drain_per_second,
+                (
+                    TUNING_DRAIN_STEP_PER_SECOND,
+                    0.,
+                    TUNING_MAX_DRAIN_PER_SECOND,
+                ),
+            ),
+            TuningField::WalkingRecovery => (&mut candidate.walk_refill_seconds, refill),
+            TuningField::StandingRecovery => (&mut candidate.standing_refill_seconds, refill),
+        };
+        let updated = match input {
+            TuningEdit::Increase => (*value + step).clamp(min, max),
+            TuningEdit::Decrease => (*value - step).clamp(min, max),
+            TuningEdit::Set(value) => value,
+        };
+        if !(min..=max).contains(&updated) {
+            return Err(format!("Expected a value from {min} to {max}"));
         }
-        if candidate.validate().is_err() || candidate == self.candidate {
-            return false;
+        if updated == *value && !matches!(input, TuningEdit::Set(_)) {
+            return Err("Tuning limit reached".into());
         }
-        self.candidate = candidate;
-        self.trial = TuningTrial::recognised(&candidate);
-        true
+        *value = updated;
+        candidate.validate()?;
+        *self = Self::from_candidate(candidate);
+        Ok(())
     }
 
     pub(crate) fn speed(&self, pace: Pace) -> f32 {
@@ -1343,17 +1347,52 @@ mod tests {
 
     #[test]
     fn tuning_adjustments_are_bounded_and_recognise_presets() {
-        use super::TuningField;
+        use super::{TuningEdit, TuningField};
         use crate::travel::TravelCandidate;
 
         let mut tuning = MovementTuning::default();
-        assert!(tuning.adjust(TuningField::SprintDrain, -1));
+        // Regression for the f64/f32 widening mismatch: shipped speeds are
+        // f32 gait constants widened to f64, while console edits parse the
+        // displayed decimal text as f64. Typing the displayed shipped
+        // speeds must recognise the shipped trial again, not Custom.
+        let shipped = TravelCandidate::shipped();
+        for (field, displayed) in [
+            (TuningField::WalkSpeed, shipped.walk_speed_mps),
+            (TuningField::RunSpeed, shipped.run_speed_mps),
+            (TuningField::SprintSpeed, shipped.sprint_speed_mps),
+        ] {
+            let typed: f64 = format!("{displayed:.2}")
+                .parse()
+                .expect("displayed shipped speed parses as typed");
+            tuning
+                .edit(field, TuningEdit::Set(typed))
+                .expect("displayed shipped speed is in range");
+            assert_eq!(
+                tuning.trial(),
+                super::TuningTrial::Shipped,
+                "typing the displayed shipped {field:?} speed restores shipped"
+            );
+            assert!(!tuning.is_active());
+        }
+        assert!(
+            tuning
+                .edit(TuningField::SprintDrain, TuningEdit::Decrease)
+                .is_ok()
+        );
         for _ in 0..20 {
-            tuning.adjust(TuningField::SprintDrain, -1);
+            let _ = tuning.edit(TuningField::SprintDrain, TuningEdit::Decrease);
         }
         assert_eq!(tuning.candidate().sprint_drain_per_second, 0.0);
-        assert!(!tuning.adjust(TuningField::SprintDrain, -1));
-        assert!(tuning.adjust(TuningField::WalkingRecovery, 1));
+        assert!(
+            tuning
+                .edit(TuningField::SprintDrain, TuningEdit::Decrease)
+                .is_err()
+        );
+        assert!(
+            tuning
+                .edit(TuningField::WalkingRecovery, TuningEdit::Increase)
+                .is_ok()
+        );
         assert!(
             tuning.candidate().walk_refill_seconds < TravelCandidate::shipped().walk_refill_seconds
         );

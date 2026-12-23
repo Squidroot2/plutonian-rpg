@@ -2665,6 +2665,309 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
     assert_eq!(*world.actor_data::<Meal>(), Meal::default());
 }
 
+struct SeededSleepStatuses {
+    player: ActorStatuses,
+    nemi: ActorStatuses,
+    guard: ActorStatuses,
+    meal: Meal,
+}
+
+/// Give the player, Nemi, and a guard live temporary statuses (a reserved
+/// limited-use discount on the player, timed slows with admission
+/// cooldowns on all three) plus an eaten meal, mirroring the statuses a
+/// night must clear or preserve. Values come from the shipped catalog;
+/// assertions compare snapshots, never catalog numbers.
+fn seed_sleep_statuses(
+    world: &mut World,
+    player: Entity,
+    nemi: Entity,
+    guard: Entity,
+) -> SeededSleepStatuses {
+    let catalog = crate::content::test_statuses();
+    let discount = catalog
+        .get(ContentId::new("next_cast_discount"))
+        .expect("shipped discount status");
+    let discount_group = catalog.group(discount.group).expect("discount group");
+    let slow = catalog
+        .get(ContentId::new("timed_movement_slow"))
+        .expect("shipped slow status");
+    let slow_group = catalog.group(slow.group).expect("slow group");
+    let meal = Meal::eaten(crate::food::MealEffects {
+        health: Some(crate::food::PoolBonus::Fortify(5)),
+        stamina: None,
+        uumma: None,
+    });
+    world
+        .entity_mut(player)
+        .insert((ActorStatuses::default(), meal));
+    world.entity_mut(nemi).insert(ActorStatuses::default());
+    world.entity_mut(guard).insert(ActorStatuses::default());
+    let key = |effect_id: ContentId, grant_id: &str, source_actor: Entity| {
+        crate::statuses::StatusSourceKey {
+            effect_id,
+            grant_id: ContentId::new(grant_id),
+            source_actor,
+        }
+    };
+    {
+        let mut statuses = world
+            .get_mut::<ActorStatuses>(player)
+            .expect("player statuses");
+        let discount_id = statuses
+            .admit(
+                discount,
+                discount_group,
+                key(discount.id, "sleep_test_discount", player),
+            )
+            .expect("discount admitted");
+        assert!(statuses.reserve_use(discount_id), "discount use reserved");
+        statuses
+            .admit(slow, slow_group, key(slow.id, "nemi_slow", nemi))
+            .expect("player slow admitted");
+    }
+    world
+        .get_mut::<ActorStatuses>(nemi)
+        .expect("Nemi statuses")
+        .admit(slow, slow_group, key(slow.id, "player_slow", player))
+        .expect("Nemi slow admitted");
+    world
+        .get_mut::<ActorStatuses>(guard)
+        .expect("guard statuses")
+        .admit(slow, slow_group, key(slow.id, "player_slow", player))
+        .expect("guard slow admitted");
+    let seeded = SeededSleepStatuses {
+        player: world
+            .get::<ActorStatuses>(player)
+            .expect("player statuses")
+            .clone(),
+        nemi: world
+            .get::<ActorStatuses>(nemi)
+            .expect("Nemi statuses")
+            .clone(),
+        guard: world
+            .get::<ActorStatuses>(guard)
+            .expect("guard statuses")
+            .clone(),
+        meal,
+    };
+    assert!(
+        !seeded.player.is_empty() && !seeded.nemi.is_empty() && !seeded.guard.is_empty(),
+        "seeded actors carry live statuses"
+    );
+    seeded
+}
+
+fn assert_sleep_statuses_preserved(
+    world: &mut World,
+    seeded: &SeededSleepStatuses,
+    actors: (Entity, Entity, Entity),
+    event_id: u64,
+    phase: &str,
+) {
+    let (player, nemi, guard) = actors;
+    for (actor, expected) in [
+        (player, &seeded.player),
+        (nemi, &seeded.nemi),
+        (guard, &seeded.guard),
+    ] {
+        let statuses = world
+            .get::<ActorStatuses>(actor)
+            .expect("seeded actor statuses");
+        assert_eq!(
+            statuses.instances(),
+            expected.instances(),
+            "{phase} changed live status instances"
+        );
+        assert_eq!(
+            statuses.cooldowns(),
+            expected.cooldowns(),
+            "{phase} changed live status cooldowns"
+        );
+    }
+    assert_eq!(
+        world.get::<Meal>(player),
+        Some(&seeded.meal),
+        "{phase} changed the meal"
+    );
+    assert!(
+        !world
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(event_id))),
+        "{phase} cleared the status event log"
+    );
+}
+
+fn assert_sleep_statuses_cleared(world: &mut World, event_id: u64, phase: &str) {
+    let mut actors = world.query::<&ActorStatuses>();
+    let mut seen = 0;
+    for statuses in actors.iter(world) {
+        seen += 1;
+        assert!(statuses.is_empty(), "{phase} left temporary statuses live");
+    }
+    assert!(seen >= 3, "{phase} checked no seeded actors");
+    assert!(
+        world
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(event_id))),
+        "{phase} kept the status event log"
+    );
+}
+
+/// Load a checkpoint onto freshly seeded (reused) actors: neither the
+/// session reset nor actor restoration may revive temporary statuses,
+/// and a learned trigger admits again immediately afterwards.
+fn assert_checkpoint_restoration_starts_clean(dir: &TestDirectory, checkpoint: Snapshot) {
+    let (mut fresh, _, player, _) = bed_world(dir.path());
+    init_session_reset_resources(&mut fresh);
+    fresh.init_resource::<crate::statuses::StatusEventLog>();
+    let nemi = fresh
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&fresh)
+        .expect("fixture Nemi");
+    let guard = find_encounter(&mut fresh, EncounterId::Guard(GuardPost::West));
+    seed_sleep_statuses(&mut fresh, player, nemi, guard);
+    assert!(
+        fresh
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(42)))
+    );
+    fresh.insert_resource(RunSave(Some(Arc::new(checkpoint))));
+    reset_session(&mut fresh);
+    assert_sleep_statuses_cleared(&mut fresh, 42, "session reset");
+    seed_sleep_statuses(&mut fresh, player, nemi, guard);
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    assert_sleep_statuses_cleared(&mut fresh, 42, "checkpoint restoration");
+    let catalog = crate::content::test_statuses();
+    let slow = catalog
+        .get(ContentId::new("timed_movement_slow"))
+        .expect("shipped slow status");
+    let slow_group = catalog.group(slow.group).expect("slow group");
+    fresh
+        .get_mut::<ActorStatuses>(player)
+        .expect("player statuses")
+        .admit(
+            slow,
+            slow_group,
+            crate::statuses::StatusSourceKey {
+                effect_id: slow.id,
+                grant_id: ContentId::new("nemi_slow"),
+                source_actor: nemi,
+            },
+        )
+        .expect("slow re-admitted after restoration");
+}
+
+#[test]
+fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    world.init_resource::<crate::statuses::StatusEventLog>();
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("fixture Nemi");
+    let guard = find_encounter(&mut world, EncounterId::Guard(GuardPost::West));
+
+    // An earlier checkpoint exists before anything goes wrong.
+    interact_with(&mut world, bed);
+    let earlier = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("earlier checkpoint")
+        .clone();
+    assert_eq!(earlier.meal, Meal::default());
+    let earlier_day = world.resource::<RespawnClock>().day;
+
+    let seeded = seed_sleep_statuses(&mut world, player, nemi, guard);
+    assert!(
+        world
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(42)))
+    );
+    let actors = (player, nemi, guard);
+
+    // Projection is read-only: previewing a night mutates nothing live.
+    let projected = project_rest(
+        world.resource::<QuestJournal>(),
+        world.get::<Experience>(player).expect("player experience"),
+        world
+            .get::<CharacterProgress>(player)
+            .expect("player progress"),
+    );
+    drop(projected);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "projection");
+
+    // Failed validation: an unlearnable build never commits the night.
+    let valid_skills = world
+        .get::<SkillRanks>(player)
+        .expect("player skills")
+        .clone();
+    world
+        .entity_mut(player)
+        .insert(SkillRanks::default().with_rank(ContentId::new("removed_perk"), 1));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, earlier_day);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "failed validation");
+    world.entity_mut(player).insert(valid_skills);
+
+    // Failed write: no slot, no commit; retrying below must still work.
+    world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, earlier_day);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "failed write");
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+
+    // Loading the earlier checkpoint after those failures starts clean.
+    assert_checkpoint_restoration_starts_clean(&dir, earlier);
+
+    // Successful Sleep and Save commits the same morning live and on disk.
+    interact_with(&mut world, bed);
+    assert_sleep_statuses_cleared(&mut world, 42, "sleep and save");
+    let morning = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("morning checkpoint")
+        .clone();
+    assert_eq!(morning.meal, Meal::default());
+    assert_eq!(
+        read_save(&dir.path())
+            .expect("disk morning checkpoint")
+            .meal,
+        Meal::default()
+    );
+    let retained_arc = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("morning checkpoint arc");
+
+    // Plain Sleep clears live effects and the meal, retaining the checkpoint.
+    seed_sleep_statuses(&mut world, player, nemi, guard);
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain sleep");
+    assert_sleep_statuses_cleared(&mut world, 42, "plain sleep");
+    let active = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("retained checkpoint");
+    assert!(
+        Arc::ptr_eq(&active, &retained_arc),
+        "plain sleep replaced the checkpoint"
+    );
+    assert_eq!(active.world.day, morning.world.day);
+    assert!(world.resource::<RespawnClock>().day > morning.world.day);
+
+    // The morning checkpoint likewise restores no temporary effects.
+    assert_checkpoint_restoration_starts_clean(&dir, morning);
+}
+
 #[test]
 fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
     let dir = TestDirectory::new();

@@ -66,6 +66,7 @@ use crate::{
     powers::KnownPowers,
     quest::{QuestAction, QuestJournal, SavedJournal},
     skills::{SkillModifiers, SkillRanks, validate_learned_build},
+    statuses::{ActorStatuses, ConfirmedStatusEvent, StatusEventLog},
     storage::{ChestStorage, WeaponRackStorage},
     trading::{ActiveMerchant, Merchant, SavedMerchant, Scrip, ShopUnlocks},
     ui::death_screen::request_game_over,

@@ -387,12 +387,22 @@ pub(crate) fn save_at_bed(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     mut notice: ResMut<SaveNotice>,
-    (mut clock, mut renewals, mut merchants, mut live, mut experience_notice): (
+    (
+        mut clock,
+        mut renewals,
+        mut merchants,
+        mut live,
+        mut experience_notice,
+        mut statuses,
+        mut event_log,
+    ): (
         ResMut<RespawnClock>,
         MessageWriter<RenewArea>,
         Query<&mut Merchant>,
         ResMut<LiveAreaRecords>,
         ResMut<ExperienceNotice>,
+        Query<&mut ActorStatuses>,
+        Option<ResMut<StatusEventLog>>,
     ),
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
@@ -516,6 +526,8 @@ pub(crate) fn save_at_bed(
                 &mut live,
                 &placements,
                 &mut collected,
+                &mut statuses,
+                &mut event_log,
             );
             // The write succeeded, so commit the same projected rest and
             // confirmed joint allocation live that the checkpoint captured.
@@ -610,7 +622,9 @@ fn merged_merchants(
 /// (its unlooted loot is lost) and hidden, while consequential corpses
 /// persist until looted, with their remaining stacks saved by the bed-save
 /// snapshot. Cleared corpses stay on their entity so a later bed save still
-/// records the kill; area renewal replaces them when due.
+/// records the kill; area renewal replaces them when due. The turnover
+/// also expires the meal and clears every resident actor's temporary
+/// statuses, reservations, and cooldowns for the morning.
 fn commit_sleep_effects(
     clock: &mut RespawnClock,
     next: RespawnClock,
@@ -625,6 +639,8 @@ fn commit_sleep_effects(
     live: &mut LiveAreaRecords,
     placements: &Placements,
     collected: &mut CollectedPickups,
+    statuses: &mut Query<&mut ActorStatuses>,
+    event_log: &mut Option<ResMut<StatusEventLog>>,
 ) {
     *clock = next;
     commands.trigger(SleepCommitted(PlutonianDate::from_day(clock.day)));
@@ -641,6 +657,20 @@ fn commit_sleep_effects(
     // may have just changed) with the meal expired, whether or not either
     // changed the values: applying unchanged effects is a no-op.
     let _ = meal.set_if_neq(Meal::default());
+    // A committed night ends every temporary effect: instances,
+    // reservations, and cooldowns clear on all resident actors, and the
+    // event log resets so learned triggers are ready in the morning.
+    // Callers reach this only after validation (plain Sleep) or a
+    // successful write (Sleep and Save), so failed and cancelled nights
+    // leave live status state untouched.
+    for mut actor_statuses in statuses.iter_mut() {
+        if !actor_statuses.is_empty() {
+            actor_statuses.clear();
+        }
+    }
+    if let Some(log) = event_log.as_deref_mut() {
+        log.clear();
+    }
     pools.apply(&ranks.effects());
     pools.health.restore();
     for mut health in living_npcs {
@@ -704,10 +734,12 @@ pub(super) fn sleep_without_saving(
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
-    (placements, mut collected, mut live): (
+    (placements, mut collected, mut live, mut statuses, mut event_log): (
         Res<Placements>,
         ResMut<CollectedPickups>,
         ResMut<LiveAreaRecords>,
+        Query<&mut ActorStatuses>,
+        Option<ResMut<StatusEventLog>>,
     ),
     mut journal: ResMut<QuestJournal>,
 ) {
@@ -768,6 +800,8 @@ pub(super) fn sleep_without_saving(
         &mut live,
         &placements,
         &mut collected,
+        &mut statuses,
+        &mut event_log,
     );
     apply_projected_rest(
         &mut journal,
@@ -794,6 +828,21 @@ pub(crate) fn reset_session(world: &mut World) {
     let roots: Vec<_> = query.iter(world).collect();
     for root in roots {
         let _ = world.try_despawn(root);
+    }
+    // Any actor that survives the despawn still starts the new session
+    // clean: checkpoints omit temporary statuses, so no instance,
+    // reservation, or cooldown may ride a reused entity into the load.
+    let mut surviving = world.query::<&mut ActorStatuses>();
+    for mut statuses in surviving.iter_mut(world) {
+        if !statuses.is_empty() {
+            statuses.clear();
+        }
+    }
+    if let Some(mut event_log) = world.get_resource_mut::<StatusEventLog>() {
+        event_log.clear();
+    }
+    if let Some(mut events) = world.get_resource_mut::<Messages<ConfirmedStatusEvent>>() {
+        events.clear();
     }
     let checkpoint = world.resource::<RunSave>().0.clone();
     let mut clock = checkpoint
@@ -910,7 +959,21 @@ pub(super) fn restore_actors(
     mut merchants: Query<&mut Merchant>,
     mut shop_unlocks: ResMut<ShopUnlocks>,
     mut commands: Commands,
+    mut statuses: Query<&mut ActorStatuses>,
+    mut event_log: Option<ResMut<StatusEventLog>>,
 ) {
+    // Restoration starts clean even when actors are reused: checkpoints
+    // omit temporary statuses, so every resident actor's instances,
+    // reservations, and cooldowns clear and learned triggers are ready,
+    // whatever state the reused entities carried into the load.
+    for mut actor_statuses in &mut statuses {
+        if !actor_statuses.is_empty() {
+            actor_statuses.clear();
+        }
+    }
+    if let Some(log) = event_log.as_deref_mut() {
+        log.clear();
+    }
     let Some(save) = run.checkpoint() else {
         return;
     };

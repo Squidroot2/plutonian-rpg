@@ -17,7 +17,7 @@ and do not form an independent frame stage.
 | [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, drinking, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
 | [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat and status timers. | Run movement, AI and gameplay timers on the fixed clock. |
 | [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
-| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling, developer menu readout. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
+| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling, developer HUD readouts. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
 | [`Last`](#postupdate-and-last) | Menu and dialogue dismissal, inventory prompt and warning dismissal, and action maintenance (casting, drinking, ranged aim). | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
 
 ## System sets
@@ -72,6 +72,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Playing` | Successful loading, finishing an Area transfer, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | Cancels active attacks, blocking, petting, and combat effects, and hides the player menu on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/player/petting.rs`](../../src/player/petting.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
 | `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` detects a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
+| `Console` | Backtick during unobstructed play. Commands run while gameplay is paused. | Escape or backtick requests `Playing` and restores enabled readouts. | Yes / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. Cleans up confirmation and picker screens on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
@@ -132,6 +133,8 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
 
 ## Input before simulation
 
+- The [console](../../src/ui/console/plugin.rs) handles its toggle after `InputSystems` and before pause input.
+  It clears gameplay button state while typing and on both transition frames.
 - `InputSystems` makes current input available to pause handling and pause-menu input ([`src/ui/ui.rs`](../../src/ui/ui.rs)).
   Player movement input and camera look follow pause handling in `Playing` ([`src/player/player.rs`](../../src/player/player.rs), [`src/camera.rs`](../../src/camera.rs)).
   Transfer input gating ([`src/world/transfer.rs`](../../src/world/transfer.rs)) suppresses pause, movement input, camera look, casting, drinking, and ranged input
@@ -227,8 +230,8 @@ so detection sees current facing and shield stance while `advance_petting` locks
 Clearing `Petting` also runs on `OnExit(GameState::Playing)` so leaving play restores the prior weapon stance cleanly.
 Defense sync runs between `CombatSystems::Detect` and `CombatSystems::Resolve` when `Items` is available,
 so resolution sees the resulting defense state ([`src/player/player.rs`](../../src/player/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
-[Developer menu input](../../src/ui/developer.rs) applies edits before `AttributeUpdates`
-so rank changes affect combat in the same frame.
+[Console commands](../../src/ui/console/commands.rs) apply edits in `Console`.
+Derived attributes synchronize when play resumes.
 `AttributesPlugin` puts `AttributeUpdates` before `CombatSystems::Detect` so combat reads synchronized capabilities
 ([`src/attributes.rs`](../../src/attributes.rs)),
 including pool bonuses when the day's meal changes.
@@ -385,9 +388,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `FootingDrillPlugin` syncs the current *Find Your Footing* exercise tip
   in the same position ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
   requests, withdrawals, and recovery advice derive from the journal objective,
-  the practice or takeoff zone, and the stamina pool,
+  the campaign `Surface` area, and the stamina pool
+  (with the practice or takeoff zone used only to re-arm a timed-out tip on entry),
   nothing is requested while dialogue is open,
-  and guard hostility or drill completion retires every drill tip that frame.
+  guard hostility clears every drill tip immediately that frame,
+  and drill completion retires them with the visible tip finishing its minimum hold.
   `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
   before `TutorialSystems` in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)),
@@ -397,9 +402,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   so movement-derived requests and journal credit from the same
   frame are already settled when tips arbitrate;
   a request submitted after the tick shows on the next frame.
-  A tip bound to a journal objective retires in the tick
+  A tip bound to a journal objective retires immediately when waiting or obscured
   once that objective is no longer current,
-  and `Loading`, death, and the tutorials preference
+  while a currently visible tip finishes `TIP_MIN_VISIBLE_SECONDS` before retiring
+  (and `choose_visible` preserves an in-progress hold across obscured pauses).
+  `Loading`, death, and the tutorials preference
   clear every request rather than hiding it.
   Display timers run only while a tip is visible in `Playing`
   with no menu, dialogue, settings, or level-up banner open,
@@ -419,7 +426,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
 
 ## PostUpdate and Last
 
-During play, the developer menu refreshes its open overlay after `Update` ([`src/ui/developer.rs`](../../src/ui/developer.rs)).
+During play, the [developer HUD](../../src/ui/console/hud.rs) refreshes enabled readouts after `Update`.
 
 In `Playing`:
 

@@ -64,6 +64,7 @@
                     requires_skill: Some((id: "surveyor", minimum_rank: 1)),
                     reply: Text("Then you already read more in that iron rim than most travelers do. The first crews mapped the safe ice. Beside each crossing they marked how many lamps they took out and how many lights the watch saw from the Relay. Those numbers ought to match."),
                 ),
+                (id: "out_of_practice", label: "I'm a little out of practice", reply: Quest),
             ],
             replies: [
                 // Each ID must exactly match the string in a ReplyId constant in
@@ -105,8 +106,8 @@
                     text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
                 ),
                 (
-                    id: "beacon_briefing_orren",
-                    text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.\n\nBefore you venture out onto the ice, speak to Orren at the Barracks. He keeps a watch drill behind it for anyone about to cross — a little practice there will steady your footing. It costs nothing but time, and the beacon will keep until you have tried it.",
+                    id: "out_of_practice_orren",
+                    text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
                 ),
                 (
                     id: "core_directions",

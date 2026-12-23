@@ -40,11 +40,13 @@ grew toward the warm gate channels.
 
 Orren, who guards the Barracks, runs an optional watch drill
 behind it for anyone about to cross the ice.
-Nemi's first briefing sends the player his way for practice,
-but the recommendation is only advice:
-either beacon route works without it,
+Nemi's first briefing is plain beacon directions:
+either beacon route works without the drill,
 and Orren's offer can be taken or declined freely,
 before or after meeting Nemi.
+Admitting to Nemi that they are a little out of practice
+sends them to Orren
+and starts the drill in that exchange.
 Running to the beacon, sprinting to the practice dummy,
 dodging beside it, and jumping both ends of the training-ground fissure
 teach the footing the crossing demands,

@@ -25,8 +25,18 @@ pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
 pwsh scripts/smoke.ps1 nemi
 pwsh scripts/smoke.ps1 quest-tracking
+pwsh scripts/smoke.ps1 drill
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
+
+To verify the [developer console](../guide/controls.md#developer-console),
+run `cargo run --locked -- --windowed`.
+During play, press **backtick** to pause and open the console.
+Type `give scr`, press **Tab** to highlight a suggestion,
+then **Enter** to accept it and **Enter** again to grant one item.
+Use **Up** to recall a command.
+Press **Escape** or **backtick** to resume and check the inventory.
+Item grants follow the normal save rules.
 
 For changes beyond Markdown, CI builds and tests the workspace in parallel
 on Ubuntu and Windows with MSVC.
@@ -316,7 +326,7 @@ The workflow runs nightly at 07:00 UTC and on release as well.
 Other workflows can call `.github/workflows/smoke.yml` through `workflow_call`
 with a required `ref` input to test an exact commit;
 it exposes `tested_sha` and `result` outputs.
-It builds once and runs Arena, World, Nemi, and Quest Tracking sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, Quest Tracking, and Drill sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for the tested revision and each scenario's result.
 
@@ -325,13 +335,17 @@ Read the run summary for the tested revision and each scenario's result.
 Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
 The virtual time budget counts these steps;
-World uses a 240-second virtual budget for its several sleep nights and death recoveries,
+World and Drill use a 240-second virtual budget:
+World for its several sleep nights and death recoveries,
+and Drill for driving the full route on foot twice through the training ground
+with a mid-drill checkpoint restore,
 while the other scenarios keep the 90-second budget.
 The wall clock watchdog defaults to 15 minutes.
 CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give Arena 25 minutes,
 World 30 minutes,
 Nemi 20 minutes,
-and Quest Tracking 25 minutes for software rendering.
+Quest Tracking 25 minutes,
+and Drill 25 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
@@ -403,6 +417,16 @@ before clicking Guard to enter the game.
   Both balances are verified in the draft and after every wake, reload point, and recovery.
   Before clicking the Charm controls, the driver uses keyboard focus to scroll the row into view.
   On short windows, the clipped row's coordinates can overlap the Cancel button.
+  To check keyboard focus during a resize,
+  switch from 1280×800 to 840×850 while the first rehearsal previews Vitality.
+  The attribute panes should stack,
+  and Left should undo the Vitality increase even when another row moves under the pointer.
+  Widen the window again to check that the panes return to two columns.
+  To check compact Orbit picking, start the scenario in a narrow window such as 630×695.
+  When the graph stacks above the skill details, it can replace the initial buttons.
+  The driver checks that each allocation button receives the hover and press before releasing.
+  Widening the window after the reset capture should still let **Spend Later** advance to the next day.
+  The joint-skills and reset captures confirm the first rehearsal advanced past all three purchases.
   With screenshots enabled, it also captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success and uses a 240-second virtual budget
   for its several nights and recoveries.
@@ -431,6 +455,30 @@ before clicking Guard to enter the game.
   retracks and completes The Last Light by returning the core to Nemi to verify completed-quest removal without backfilling while Old Relay advances (`plutonian-quest-tracking-terminal.png`),
   and switches to the Completed subtab to confirm completed rows carry no checkboxes (`plutonian-quest-tracking-completed-log.png`).
   It prints `QUEST TRACKING SMOKE PASS` on success.
+- `--smoke-drill` runs on the shipped outpost with isolated temporary save and config directories
+  and drives the full friendly *Find Your Footing* route through real dialogue choices and movement,
+  with no injected journal credit and no teleport across an exercise under test.
+  It takes Nemi's briefing, then accepts at the Barracks,
+  checks the in-world Quest Log (`plutonian-drill-quest-log.png`)
+  and untracks the drill there without affecting crediting,
+  then turns **Tutorials** off and rebounds **Jump** in Settings
+  (in the isolated config) before running to the beacon,
+  sprinting to the dummy, and dodging beside it with hints disabled.
+  A mid-drill tent-bed **Sleep and Save** checkpoint is restored through death and **Continue**,
+  losing only the post-checkpoint narrow crossing before it is redone.
+  It captures both marked crossings (`plutonian-drill-narrow-crossing.png`, `plutonian-drill-wide-crossing.png`),
+  misses the wide jump at a run, walks the return slope and bypasses back,
+  turns tutorials back on, and captures the rebound sprint-jump tip
+  (`plutonian-drill-tutorial-popup.png`) plus its constrained 640 px row layout
+  (`plutonian-drill-tutorial-popup-compact.png`)
+  before sprint-jumping back across and reporting to Orren for the single reward
+  (`plutonian-drill-completion.png`).
+  A second bed checkpoint taken after completion is reloaded through death
+  to confirm the completion and its XP survive,
+  with no control text asserted in dialogue, tracked titles, or journal directions.
+  Repeated logic cases stay in the headless drill tests;
+  this driver keeps only the rendered route, picking, and captures.
+  It prints `DRILL SMOKE PASS` on success and uses a 240-second virtual budget.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;
