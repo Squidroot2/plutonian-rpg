@@ -221,6 +221,29 @@ impl TutorialTips {
         self.entries.iter().any(|entry| entry.request.id == id)
     }
 
+    /// Whether a request with `id` currently has an exhausted (timed-out)
+    /// entry, without mutating change detection.
+    pub(crate) fn is_exhausted(&self, id: TipId) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.request.id == id && matches!(entry.state, TipState::Exhausted))
+    }
+
+    /// Clear an exhausted (timed-out) entry so its owner can immediately
+    /// request a fresh display opportunity. Does nothing if the entry is
+    /// absent, active, or re-arming.
+    pub(crate) fn rearm_exhausted(&mut self, id: TipId) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.request.id == id && matches!(entry.state, TipState::Exhausted))
+        else {
+            return false;
+        };
+        self.entries.remove(index);
+        true
+    }
+
     /// Whether a request with `id` is currently active or exhausted and can
     /// be withdrawn into a re-arm cooldown without mutating change detection.
     pub(crate) fn can_withdraw(&self, id: TipId) -> bool {
@@ -392,7 +415,9 @@ impl TutorialTips {
 }
 
 /// If `entry` is active and still inside [`TIP_MIN_VISIBLE_SECONDS`],
-/// mark its deferred end and clamp remaining time to the hold remainder.
+/// mark its deferred end and clamp remaining time to at least
+/// [`TIP_FADE_OUT_SECONDS`] so the popup never snaps down from full
+/// opacity during the final sliver of the hold.
 fn defer_entry_end(entry: &mut TipEntry, end: PendingEnd) -> bool {
     let hold_left = TIP_MIN_VISIBLE_SECONDS - entry.elapsed_seconds;
     if hold_left <= 0.0 {
@@ -402,23 +427,23 @@ fn defer_entry_end(entry: &mut TipEntry, end: PendingEnd) -> bool {
         return false;
     };
     entry.pending_end = end;
-    *remaining_seconds = (*remaining_seconds).min(hold_left);
+    let fade_remaining = hold_left.max(TIP_FADE_OUT_SECONDS);
+    *remaining_seconds = (*remaining_seconds).min(fade_remaining);
     true
 }
 
-/// The eligible tip to show: a currently visible tip inside its
-/// [`TIP_MIN_VISIBLE_SECONDS`] hold stays put; otherwise highest
-/// priority wins, then the tip already showing (so equal-priority tips
-/// do not swap and flicker), then the earliest request.
+/// The eligible tip to show: any active tip that has already started
+/// showing and is still inside [`TIP_MIN_VISIBLE_SECONDS`] stays put
+/// (even across an obscuring pause where `current` was cleared);
+/// otherwise highest priority wins, then the tip already showing (so
+/// equal-priority tips do not swap and flicker), then the earliest request.
 fn choose_visible(entries: &[TipEntry], current: Option<TipId>) -> Option<TipId> {
-    if let Some(current_id) = current
-        && entries.iter().any(|entry| {
-            entry.request.id == current_id
-                && matches!(entry.state, TipState::Active { .. })
-                && entry.elapsed_seconds < TIP_MIN_VISIBLE_SECONDS
-        })
-    {
-        return Some(current_id);
+    if let Some(holding) = entries.iter().find(|entry| {
+        matches!(entry.state, TipState::Active { .. })
+            && entry.elapsed_seconds > 0.0
+            && entry.elapsed_seconds < TIP_MIN_VISIBLE_SECONDS
+    }) {
+        return Some(holding.request.id);
     }
     let mut best: Option<&TipEntry> = None;
     for entry in entries {
@@ -844,7 +869,7 @@ mod tests {
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
 
         // A higher-priority tip waits until the visible tip finishes its
-        // minimum display window.
+        // minimum display window, including across an obscuring menu pause.
         advance_seconds(&mut app, 0.5);
         assert!(request(&mut app, recovery_tip()));
         app.update();
@@ -852,6 +877,18 @@ mod tests {
             visible_id(&mut app),
             Some(MOVEMENT),
             "higher-priority tip must not cut off a freshly shown tip"
+        );
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Quest);
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "hidden while menu is open");
+        *app.world_mut().resource_mut::<PlayerMenu>() = PlayerMenu::default();
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "minimum hold survives an obscuring menu pause"
         );
         advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS - 0.3);
         assert_eq!(
@@ -868,18 +905,31 @@ mod tests {
         app.update();
         assert_eq!(visible_id(&mut app), Some(RECOVERY));
         assert!(request(&mut app, recovery_tip()));
-        advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.5);
+        advance_seconds(
+            &mut app,
+            TIP_MIN_VISIBLE_SECONDS - TIP_FADE_OUT_SECONDS * 0.5,
+        );
         assert_eq!(
             visible_id(&mut app),
             Some(RECOVERY),
             "re-entering before the hold finished keeps the tip visible"
         );
 
-        // Once past the minimum hold, retiring immediately yields.
+        // Retiring inside the final fade-out sliver of the hold keeps full
+        // opacity and fades smoothly over TIP_FADE_OUT_SECONDS instead of snapping.
         app.world_mut()
             .resource_mut::<TutorialTips>()
             .retire(RECOVERY);
-        app.update();
+        let (_, opacity_at_retire) = app
+            .world()
+            .resource::<TutorialTips>()
+            .visible_tip_view()
+            .expect("still visible right after late retire");
+        assert!(
+            (opacity_at_retire - 1.0).abs() < f32::EPSILON,
+            "late retire must not snap opacity down, got {opacity_at_retire}"
+        );
+        advance_seconds(&mut app, TIP_FADE_OUT_SECONDS + 0.1);
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
 
         // Immediate retirement still bypasses the hold for hard interrupts.

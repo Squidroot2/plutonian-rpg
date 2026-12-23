@@ -42,7 +42,7 @@ use crate::{
         Area, WorldLayout,
         training_ground::{
             BEACON_PRACTICE_ZONE, DUMMY_PRACTICE_ZONE, FissureCrossing, NARROW_CROSSING,
-            TRAINING_GROUND_ZONE, WIDE_CROSSING, is_below_shelf_rim,
+            SurfaceRect, TRAINING_GROUND_ZONE, WIDE_CROSSING, is_below_shelf_rim,
         },
     },
 };
@@ -166,40 +166,47 @@ const ALL_TIP_IDS: [TipId; 6] = [
     RECOVERY_TIP_ID,
 ];
 
-/// One exercise's movement tip: its journal objective and the controls
-/// the popup names in use order. Tips show anywhere on the campaign
-/// Surface once their objective is current, so the player sees the
-/// control hint before reaching the credit zone rather than after.
+/// One exercise's movement tip: its journal objective, the practice or
+/// takeoff zone that re-arms the tip on entry after a timeout, and the
+/// controls the popup names in use order. Initial display is Surface-wide
+/// so the player sees the control hint before reaching the credit zone
+/// rather than after.
 #[derive(Clone, Copy)]
 struct MovementTip {
     id: TipId,
     objective: &'static str,
+    rearm_zone: SurfaceRect,
     controls: &'static [Control],
 }
 
 const RUN_TIP: MovementTip = MovementTip {
     id: RUN_TIP_ID,
     objective: RUN_OBJECTIVE,
+    rearm_zone: BEACON_PRACTICE_ZONE,
     controls: &[Control::ToggleRun],
 };
 const SPRINT_TIP: MovementTip = MovementTip {
     id: SPRINT_TIP_ID,
     objective: SPRINT_OBJECTIVE,
+    rearm_zone: DUMMY_PRACTICE_ZONE,
     controls: &[Control::Sprint],
 };
 const DODGE_TIP: MovementTip = MovementTip {
     id: DODGE_TIP_ID,
     objective: DODGE_OBJECTIVE,
+    rearm_zone: DUMMY_PRACTICE_ZONE,
     controls: &[Control::Dodge],
 };
 const JUMP_TIP: MovementTip = MovementTip {
     id: JUMP_TIP_ID,
     objective: NARROW_OBJECTIVE,
+    rearm_zone: NARROW_CROSSING.takeoff,
     controls: &[Control::Jump],
 };
 const SPRINT_JUMP_TIP: MovementTip = MovementTip {
     id: SPRINT_JUMP_TIP_ID,
     objective: WIDE_OBJECTIVE,
+    rearm_zone: WIDE_CROSSING.takeoff,
     controls: &[Control::Sprint, Control::Jump],
 };
 
@@ -496,20 +503,31 @@ fn retire_all_tips(tips: &mut TutorialTips) {
 /// Request, withdraw, and retire the current exercise's tip from live
 /// journal state, area, and stamina. Tips show anywhere on the campaign
 /// Surface (grounded or airborne) so the player sees each instruction
-/// before entering the credit zone. Requests happen only once per entry
-/// and withdrawals only from a live state, so idle frames never mutate
-/// `TutorialTips`. While dialogue is open nothing is requested: the tip
-/// connects to the exercise only after the conversation closes (the
-/// tutorial tick also hides and pauses tips behind dialogue). Hostile
-/// drills clear everything immediately; completed drills let the visible
-/// tip finish its minimum hold.
+/// before entering the credit zone. Entering `tip.rearm_zone` after a
+/// tip times out re-arms it once per entry so travelling slowly or
+/// retrying after a miss never loses the hint for good. Requests happen
+/// only once per entry and withdrawals only from a live state, so idle
+/// frames never mutate `TutorialTips`. While dialogue is open nothing is
+/// requested: the tip connects to the exercise only after the
+/// conversation closes (the tutorial tick also hides and pauses tips
+/// behind dialogue). Hostile drills clear everything immediately;
+/// completed drills let the visible tip finish its minimum hold.
 fn sync_footing_tips(
     journal: Option<Res<QuestJournal>>,
     security: Option<Res<OutpostSecurity>>,
     layout: Option<Res<WorldLayout>>,
     dialogue: Option<Res<Dialogue>>,
-    players: Query<(&Player, Option<&Stamina>, Option<&MovementCosts>), Without<Dead>>,
+    players: Query<
+        (
+            &Player,
+            &Transform,
+            Option<&Stamina>,
+            Option<&MovementCosts>,
+        ),
+        Without<Dead>,
+    >,
     tips: Option<ResMut<TutorialTips>>,
+    mut zone_entry: Local<Option<(TipId, bool)>>,
 ) {
     let Some(mut tips) = tips else {
         return;
@@ -522,6 +540,7 @@ fn sync_footing_tips(
         .current_objective(FIND_YOUR_FOOTING)
         .and_then(movement_tip)
     else {
+        *zone_entry = None;
         if any_tip_present(&tips) {
             if hostile {
                 retire_all_tips_immediately(&mut tips);
@@ -532,6 +551,7 @@ fn sync_footing_tips(
         return;
     };
     if hostile {
+        *zone_entry = None;
         if any_tip_present(&tips) {
             retire_all_tips_immediately(&mut tips);
         }
@@ -540,12 +560,13 @@ fn sync_footing_tips(
     if dialogue.as_deref().is_some_and(Dialogue::is_open) {
         return;
     }
-    let Ok((player, stamina, costs)) = players.single() else {
+    let Ok((player, transform, stamina, costs)) = players.single() else {
         return;
     };
     let in_context =
         layout.as_deref() == Some(&WorldLayout::Campaign) && player.area == Area::Surface;
     if !in_context {
+        *zone_entry = None;
         if tips.can_withdraw(tip.id) {
             tips.withdraw(tip.id);
         }
@@ -554,10 +575,17 @@ fn sync_footing_tips(
         }
         return;
     }
+    let in_zone = tip.rearm_zone.contains_xz(transform.translation.xz());
+    let entered_zone =
+        matches!(*zone_entry, Some((prev_id, false)) if prev_id == tip.id) && in_zone;
+    *zone_entry = Some((tip.id, in_zone));
     for id in ALL_TIP_IDS {
         if id != tip.id && id != RECOVERY_TIP_ID && tips.can_retire(id) {
             tips.retire(id);
         }
+    }
+    if tips.is_enabled() && entered_zone && tips.is_exhausted(tip.id) {
+        tips.rearm_exhausted(tip.id);
     }
     if tips.is_enabled() && (!tips.has_entry(tip.id) || tips.is_pending_withdraw(tip.id)) {
         tips.request(tip.request());
@@ -1372,6 +1400,49 @@ mod tests {
             }
         }
         assert!(rearmed, "returning after the cooldown re-arms the tip");
+
+        // Let the wide sprint-jump tip time out while away from its takeoff
+        // slab: entering the slab afterwards re-arms it once, and staying
+        // inside after a timeout does not nag in a loop.
+        use crate::ui::tutorial::TIP_VISIBLE_SECONDS;
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = Vec3::ZERO;
+        app.update();
+        assert_eq!(visible_tip(&app), Some(super::SPRINT_JUMP_TIP_ID));
+        let mut timed_out = false;
+        for _ in 0..ticks_for(TIP_VISIBLE_SECONDS + 1.0) {
+            app.update();
+            if visible_tip(&app).is_none() {
+                timed_out = true;
+                break;
+            }
+        }
+        assert!(timed_out, "tip times out while travelling away from zone");
+        let slab = WIDE_CROSSING.takeoff.center();
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = Vec3::new(slab.x, 0.0, slab.y);
+        app.update();
+        assert_eq!(
+            visible_tip(&app),
+            Some(super::SPRINT_JUMP_TIP_ID),
+            "entering the takeoff slab re-arms a timed-out tip"
+        );
+        for _ in 0..ticks_for(TIP_VISIBLE_SECONDS + 1.0) {
+            app.update();
+            if visible_tip(&app).is_none() {
+                break;
+            }
+        }
+        app.update();
+        assert_eq!(
+            visible_tip(&app),
+            None,
+            "staying inside the slab after timeout does not re-arm in a loop"
+        );
 
         // Hostility fails the drill: the alarm and its journal mirror
         // clear the current tip and every waiting entry with it.

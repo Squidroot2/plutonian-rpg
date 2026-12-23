@@ -385,9 +385,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `FootingDrillPlugin` syncs the current *Find Your Footing* exercise tip
   in the same position ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
   requests, withdrawals, and recovery advice derive from the journal objective,
-  the practice or takeoff zone, and the stamina pool,
+  the campaign `Surface` area, and the stamina pool
+  (with the practice or takeoff zone used only to re-arm a timed-out tip on entry),
   nothing is requested while dialogue is open,
-  and guard hostility or drill completion retires every drill tip that frame.
+  guard hostility clears every drill tip immediately that frame,
+  and drill completion retires them with the visible tip finishing its minimum hold.
   `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
   before `TutorialSystems` in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)),
@@ -397,9 +399,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   so movement-derived requests and journal credit from the same
   frame are already settled when tips arbitrate;
   a request submitted after the tick shows on the next frame.
-  A tip bound to a journal objective retires in the tick
+  A tip bound to a journal objective retires immediately when waiting or obscured
   once that objective is no longer current,
-  and `Loading`, death, and the tutorials preference
+  while a currently visible tip finishes `TIP_MIN_VISIBLE_SECONDS` before retiring
+  (and `choose_visible` preserves an in-progress hold across obscured pauses).
+  `Loading`, death, and the tutorials preference
   clear every request rather than hiding it.
   Display timers run only while a tip is visible in `Playing`
   with no menu, dialogue, settings, or level-up banner open,

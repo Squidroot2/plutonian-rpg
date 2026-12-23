@@ -25,24 +25,25 @@ so a player who disables tutorials loses hints and nothing else.
 ## Why instruction appears in place
 
 Control knowledge that arrives before its occasion is forgotten,
-and control knowledge withheld until after a failure arrives too late.
-The popup therefore appears only when its exercise can be attempted now:
-the owning feature knows the player is at the place,
-in the state,
-and on the objective where the action is possible.
-A player standing at a practice approach,
-grounded and facing the crossing,
-can immediately test what the tip says
-and see the result in the [ballistic jump](movement.md)
-the takeoff produces.
-Cause and effect stay adjacent that way:
+and control knowledge withheld until after the player already
+crossed the threshold arrives too late.
+Each lesson therefore defines an active context wide enough
+to show the control hint before the player has to execute the move:
+for *Find Your Footing*, that is anywhere on the campaign Surface
+once the exercise objective is current;
+for *Rest Before the Relay*, that is anywhere in Nivalis.
+A player standing at the Barracks or crossing the courtyard
+immediately sees what the drill asks for
+before reaching the credit zone,
+and a player who arrives at a practice approach
+can test what the tip says and feel the result in the
+[ballistic jump](movement.md) the takeoff produces.
+Cause and effect stay adjacent at the crossing:
 sprinting before takeoff,
 and only before takeoff,
 is what carries speed across a gap,
 because sprint is ground effort
 and holding sprint in the air never raises airborne speed.
-A tip shown anywhere else could state that rule,
-but could not let the player feel it.
 
 Safe retry is part of the occasion.
 Orren's crossings are built so a miss is harmless:
@@ -50,9 +51,11 @@ the player who falls short
 walks back around or returns to the approach
 and tries again with completed exercises intact,
 including after an early sprint takeoff at the wide lip.
-Instruction belongs in that loop,
-repeated on re-entry,
-never as a one-time gate the player can miss forever.
+Instruction belongs in that loop:
+if a drill tip times out while the player is travelling
+or deliberating on the Surface,
+entering the matching practice or takeoff zone re-arms it once,
+never leaving the tip as a one-time gate the player can miss forever.
 Where a miss would be punishing,
 repeated hints alone would not make the lesson fair;
 the drill goes where failure is cheap.
@@ -198,10 +201,13 @@ the request retires silently.
 
 Duplicate and competing requests resolve by currency first.
 A request whose objective is no longer current,
-whose exercise can no longer be attempted at that place,
+whose exercise can no longer be attempted in its active context,
 or whose owning success or failure has happened
-is obsolete and clears immediately,
-whether it is showing or waiting.
+is obsolete.
+Waiting tips, tips behind obscured gameplay, and hard interrupts
+clear immediately;
+a currently visible tip finishes its minimum unobscured hold
+(with a smooth fade-out) before clearing.
 Between two current requests,
 the one that unblocks the other wins:
 advice that makes the taught action possible
@@ -227,7 +233,7 @@ read the same stamina pool and movement costs,
 so the popup never contradicts the bar it sits above.
 Once stamina funds the step again,
 the recovery condition is gone,
-its request retires,
+its request retires (finishing its minimum hold if currently visible),
 and the sprint-jump tip — still current, still waiting —
 appears with its full opportunity intact.
 Had the player arrived with a full pool,
@@ -237,14 +243,15 @@ The journal credits nothing in either trace;
 only the actual grounded sprint, takeoff, and landing do.
 
 Leaving and returning is ordinary play, not an interruption to punish.
-Walking away from an unfinished exercise hides its tip,
+Leaving the lesson's active context (for *Find Your Footing*, leaving the Surface;
+for *Rest Before the Relay*, leaving Nivalis) withdraws its tip
+after any remaining minimum hold,
 keeps every completed objective credited in the journal,
 and changes nothing else.
-Coming back re-derives the current step's tip from the journal
-and shows it again in its context.
-No tip state is remembered across the absence,
-because none needs to be:
-eligibility is recomputed from the current objective and place.
+Coming back after the re-arm cooldown re-derives the current step's tip
+from the journal and shows it again in its context.
+Inside the Surface, entering a practice or takeoff zone
+also re-arms that step's tip if it already timed out.
 
 ## The preference and the transient presentation
 
@@ -369,12 +376,14 @@ in the order the quest defines:
 6. Follow the far bank and sprint-jump back across the wide end.
 7. Report to Orren.
 
-Each step's tip appears only inside that step's exercise context,
-when the player can attempt it,
+Each step's tip appears anywhere on the campaign Surface
+once that step is current,
 and only in that step's order:
 no later lesson is shown early,
 however capable the player looks,
 because the journal owns the sequence.
+Crediting stays inside each step's authored practice or takeoff zone,
+so seeing a hint early never grants early progress.
 The run to the beacon teaches the run toggle where running is the task,
 though a player already running is credited for running itself,
 not for toggling again.
@@ -409,13 +418,13 @@ the objective is unchanged,
 and no credit is recorded for the partial flight.
 If walking back to recover stamina is what the moment needs,
 the recovery tip shows, as described above.
-When the player returns to the approach,
-stamina sufficient and grounded,
-the sprint-jump tip re-arms with both bindings in use order.
+When the player returns to the takeoff slab
+after a timeout or miss,
+entering the slab re-arms the sprint-jump tip with both bindings in use order.
 A delayed retry is equally supported:
 standing at the approach deliberating lets the tip time out and fade,
-the player who then walks out of the exercise context
-and back in receives it again,
+the player who then steps off the slab
+and back onto it receives it again,
 and the player who simply jumps successfully
 mid-fade or after it
 is credited by the landing either way —
