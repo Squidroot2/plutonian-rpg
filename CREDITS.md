@@ -19,7 +19,8 @@ see `assets/fonts/OFL.txt`.
 ## Music
 
 The title theme, *Ashes of the Old World*,
-and the exploration track, *The Long Road*,
+the exploration track, *The Long Road*,
+and the combat track, *The Iron Vow*,
 were generated with OpenAI Sound for Plutonian.
 
 ## Sound Effects
