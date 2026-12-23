@@ -5,3 +5,4 @@ __pycache__/
 .codex/
 .serena/
 /golden-saves/**/*.save
+/assets/music/

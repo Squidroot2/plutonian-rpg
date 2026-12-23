@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,6 +36,27 @@ class PackageTests(unittest.TestCase):
         subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
         subprocess.run(['git', 'add', 'assets', 'data'], cwd=self.root, check=True)
         self.files = game.runtime_files(self.root, self.binary)
+
+    def test_music_is_generated_from_tracked_masters_only(self):
+        master = self.root / 'art/music/theme.wav'
+        master.parent.mkdir(parents=True)
+        with wave.open(str(master), 'wb') as audio:
+            audio.setparams((2, 2, 48000, 0, 'NONE', ''))
+            audio.writeframes(bytes(48000))
+        subprocess.run(['git', 'add', 'art/music'], cwd=self.root, check=True)
+        files = game.runtime_files(self.root, self.binary)
+        track = files['assets/music/theme.ogg']
+        self.assertTrue(track.read_bytes().startswith(b'OggS'))
+        self.assertNotIn('art/music/theme.wav', files)
+        (track.parent / 'obsolete.ogg').touch()
+        with patch('build_music.tempfile.TemporaryDirectory', side_effect=AssertionError):
+            self.assertEqual(files, game.runtime_files(self.root, self.binary))
+        track.write_bytes(b'corrupt')
+        game.runtime_files(self.root, self.binary)
+        self.assertTrue(track.read_bytes().startswith(b'OggS'))
+        master.write_bytes(b'version https://git-lfs.github.com/spec/v1')
+        with self.assertRaisesRegex(ValueError, 'git lfs pull'):
+            game.runtime_files(self.root, self.binary)
 
     def test_missing_inputs(self):
         for path in (self.catalog, self.asset):

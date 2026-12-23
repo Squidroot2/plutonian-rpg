@@ -12,6 +12,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import build_music
+
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = 'assets/models/battery.glb'
 WINDOWS = sys.platform == 'win32'
@@ -32,11 +34,18 @@ def digest(path):
 def runtime_files(root, binary):
     # A filesystem walk alone would silently accept a deleted catalog.
     tracked = (
-        subprocess.check_output(['git', 'ls-files', '-z', '--', 'assets', 'data'], cwd=root)
+        subprocess.check_output(
+            ['git', 'ls-files', '-z', '--', 'assets', 'data', 'art/music/*.wav'], cwd=root
+        )
         .decode()
         .split('\0')
     )
-    files = {name: root / name for name in tracked if name}
+    files = {}
+    for name in filter(None, tracked):
+        path = root / name
+        if name.startswith('art/music/'):
+            path = build_music.export(path, root)
+        files[path.relative_to(root).as_posix()] = path
     for name in ('LICENSE', 'CREDITS.md', 'assets/fonts/OFL.txt', MODEL):
         files[name] = root / name
     files[PLAYER] = binary

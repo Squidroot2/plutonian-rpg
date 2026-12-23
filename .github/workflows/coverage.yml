@@ -30,7 +30,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
+          sudo apt-get install --no-install-recommends -y ffmpeg \
             build-essential pkg-config libx11-dev libwayland-dev \
             libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
 

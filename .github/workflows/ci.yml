@@ -72,6 +72,9 @@ jobs:
           lfs: true
           persist-credentials: false
 
+      - name: Install FFmpeg for music generation
+        run: choco install ffmpeg -y --no-progress
+
       - name: Install Rust 1.100.0
         run: rustup toolchain install 1.100.0-x86_64-pc-windows-msvc --profile minimal
 
@@ -107,7 +110,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
+          sudo apt-get install --no-install-recommends -y ffmpeg \
             build-essential pkg-config libx11-dev libwayland-dev \
             libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
 
