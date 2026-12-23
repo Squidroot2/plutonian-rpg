@@ -30,8 +30,8 @@ CAVE_RIM = [
 ]
 RIM = [
     (-25, 26.8),
-    (-25, 45),
-    (-37.5, 54),
+    (-25, 47),
+    (-36, 57),
     (-37, 73),
     (-43, 98),
     (-62, 112),
@@ -73,8 +73,8 @@ RIM = [
     (-73, -7),
     (-77, 36),
     (-57, 45),
-    (-43, 54),
-    (-35, 48),
+    (-42, 50),
+    (-38, 44),
     (-35, 26.8),
 ]
 FLOOR = -1.46
@@ -119,8 +119,8 @@ def flats():
     # The approach is wide enough for the wagons and leaves the crossing open after arrival.
     road = [
         (-30, 28),
-        (-30, 42),
-        (-34, 51),
+        (-32.5, 42),
+        (-36.5, 49.5),
         (-47, 57),
         (-61, 63),
         (-75, 67),
@@ -135,7 +135,7 @@ def flats():
         (-61, 63),
     ]
     track_ice = material('Compressed crossing ice', (0.105, 0.182, 0.237), metal=0.30)
-    road_mesh(road, track_ice)
+    road_mesh(road, track_ice, width=5.0)
     road_mesh(
         [(-107.5, 89), (-109, 99), (-112, 102), (-115, 100)],
         track_ice,
@@ -281,10 +281,10 @@ def road_normal(road, index):
     return Vector((b[1] - a[1], a[0] - b[0])).normalized()
 
 
-def road_mesh(road, material, name='Polished wagon track'):
+def road_mesh(road, material, name='Polished wagon track', *, width=3.0):
     vertices, faces = [], []
     for i, (x, z) in enumerate(road):
-        offset = road_normal(road, i) * 1.5
+        offset = road_normal(road, i) * (width / 2)
         vertices.extend(
             (
                 (x - offset.x, FLOOR + 0.013, z - offset.y),
