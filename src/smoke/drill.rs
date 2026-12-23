@@ -1,7 +1,7 @@
 //! Desktop smoke scenario for Orren's *Find Your Footing* drill (#734).
 //!
 //! Drives the full friendly route on the shipped outpost with real
-//! dialogue choices, movement, jumps and reporting: Nemi's recommendation,
+//! dialogue choices, movement, jumps and reporting: Nemi's briefing,
 //! acceptance at the Barracks, a run to the beacon, a sprint to the dummy
 //! and a dodge beside it, a mid-drill tent-bed checkpoint restored through
 //! death, the narrow fissure crossing, a missed wide jump at a run, the
@@ -39,7 +39,7 @@ use crate::{
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
     level::Level,
-    nemi::{Nemi, dialogue::BEACON_BRIEFING_ORREN, dialogue::PROFILE as NEMI_PROFILE},
+    nemi::{Nemi, dialogue::BEACON_BRIEFING, dialogue::PROFILE as NEMI_PROFILE},
     player::{CharacterProgress, DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
     quest::{FIND_YOUR_FOOTING, QuestAction, QuestJournal},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
@@ -850,8 +850,8 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
                 ctx.catalog
                     .profile(NEMI_PROFILE)
                     .expect("Nemi profile")
-                    .reply_text(BEACON_BRIEFING_ORREN),
-                "Nemi's first briefing must carry the Orren recommendation"
+                    .reply_text(BEACON_BRIEFING),
+                "Nemi's first briefing must be the plain beacon briefing"
             );
         }
         TalkWho::OrrenAccept => {

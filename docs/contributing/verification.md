@@ -458,7 +458,7 @@ before clicking Guard to enter the game.
 - `--smoke-drill` runs on the shipped outpost with isolated temporary save and config directories
   and drives the full friendly *Find Your Footing* route through real dialogue choices and movement,
   with no injected journal credit and no teleport across an exercise under test.
-  It follows Nemi's recommendation, accepts at the Barracks,
+  It takes Nemi's briefing, then accepts at the Barracks,
   checks the in-world Quest Log (`plutonian-drill-quest-log.png`)
   and untracks the drill there without affecting crediting,
   then turns **Tutorials** off and rebounds **Jump** in Settings

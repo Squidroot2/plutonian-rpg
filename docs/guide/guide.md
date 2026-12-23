@@ -139,12 +139,14 @@ You can ask Nemi about Nemi or Nivalis by clicking a topic,
 or moving through topics with Menu Up and Menu Down and pressing Menu Action.
 
 **Find Your Footing** is an optional watch drill Orren keeps behind the Barracks.
-Nemi's first briefing recommends speaking to Orren about it,
-by the pikes at the Barracks entrance.
-You can also walk up to Orren first,
+Nemi offers an *I'm a little out of practice* choice
+that accepts the drill and sends you to Orren at the Barracks,
+by the pikes at its entrance,
+who keeps a training ground behind it.
+You can also walk up to Orren first and take his same offer,
 before or after meeting Nemi, and after relighting the beacon.
-Reading his other topics or closing the conversation starts nothing:
-only choosing his offer to take the drill begins the quest.
+Reading other topics or closing the conversation starts nothing:
+only choosing one of those offers begins the quest.
 You may ignore it entirely,
 and neither beacon route depends on it.
 The Quest Log carries the route in ordinary in-world directions,
