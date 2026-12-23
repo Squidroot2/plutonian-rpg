@@ -405,7 +405,7 @@ revalidating the selected bed at commit.
 It captures the selected bed's stable identity with the snapshot.
 This applies to interior beds as well as Surface beds:
 world state belonging to absent Areas must come from their live records,
-including Nemi when she is not resident.
+including Nemi when he is not resident.
 It runs after interaction, combat resolution, the outpost and Nemi's reactions, and experience updates,
 and after the night's allocation outcome,
 so the checkpoint includes that frame's consequences and that morning's ranks.

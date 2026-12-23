@@ -259,7 +259,7 @@ while loading checks restore checkpoint discoveries without repaying discovery X
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
 After `ExperienceUpdates`,
 [the overlook encounter](../../src/crossing/overlook.rs) checks sightlines,
-plays spatial echoes and directs the auditor's ground movement.
+replays the player’s movement in the second light and directs the auditor's ground movement.
 Opening dialogue after interaction keeps the triggering frame's input out of the new conversation.
 
 `ExperienceUpdates` triggers `LevelGained` only when the award advances the player,

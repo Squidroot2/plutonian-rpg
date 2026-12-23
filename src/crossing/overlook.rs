@@ -9,7 +9,6 @@ use crate::{
     enemy::{GroundMovement, clear_path},
     experience::ExperienceUpdates,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
-    loading::GameAssets,
     nemi::FleeState,
     player::{NpcGait, Player},
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal, QuestStatus},
@@ -18,10 +17,8 @@ use crate::{
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
-use bevy::{
-    audio::{SpatialScale, Volume},
-    prelude::*,
-};
+use bevy::prelude::*;
+use std::collections::VecDeque;
 
 const VALLEY_EAST_X: f32 = -85.0;
 const VALLEY_LIP_Z: f32 = 65.0;
@@ -32,13 +29,20 @@ const LIGHT_LEAD_M: f32 = 52.0;
 const FAR_WALL_Z: f32 = -24.0;
 const LIGHT_HEIGHT_M: f32 = 6.5;
 const LOOK_ANGLE_DEG: f32 = 17.0;
-const ECHO_COUNT: u8 = 3;
-const ECHO_VOLUME: f32 = 0.36;
-const ECHO_SCALE: f32 = 0.014;
+const RESPONSE_S: [f32; 3] = [0.85, 0.38, 0.0];
+const TURN_M: f32 = 0.45;
+const SYNC_PAUSE_S: f32 = 0.65;
+const STILL_S: f32 = 4.5;
+const WATCH_LIMIT_S: f32 = 12.0;
+const INDEPENDENT_STEP_M: f32 = 3.0;
+const STEP_SPEED_MPS: f32 = 4.0;
+const HOLD_S: f32 = 1.0;
+const MAX_OFFSET_M: f32 = 12.0;
 const ARRIVAL_M: f32 = 1.85;
 const APPROACH_M: f32 = 4.0;
 const APPROACH_HEIGHT_TOLERANCE_M: f32 = 0.45;
-const OVERLOOK_APPROACH_Z: f32 = 76.0;
+const OVERLOOK_APPROACH_Z: f32 = 90.0;
+const RIDGE_Z: f32 = 69.5;
 const RETRY_AFTER_S: f32 = 5.0;
 const TALK_PITCH: f32 = 0.26;
 // Keep the auditor beside the player's silhouette in the third-person view.
@@ -48,11 +52,8 @@ const TALK_OFFSET_RAD: f32 = 0.52;
 enum Encounter {
     #[default]
     Waiting,
-    Echoes {
-        remaining: u8,
-        delay: f32,
-        interval: f32,
-    },
+    Learning(Imitation),
+    Ready,
     Approach {
         elapsed: f32,
     },
@@ -106,7 +107,7 @@ pub(crate) fn in_valley(position: Vec3) -> bool {
 
 fn light_position(player: Vec3) -> Vec3 {
     // The ice ends here. Carry the remaining retreat up the sheer wall.
-    let lead = player.z - LIGHT_LEAD_M;
+    let lead = player.z.min(RIDGE_Z) - LIGHT_LEAD_M;
     let climb = (FAR_WALL_Z - lead).max(0.0);
     Vec3::new(
         LIGHT_X,
@@ -161,7 +162,6 @@ fn encounter(
     mut commands: Commands,
     time: Res<Time>,
     spatial: SpatialQuery,
-    assets: Res<GameAssets>,
     journal: Res<QuestJournal>,
     catalog: Res<DialogueCatalog>,
     mut dialogue: ResMut<Dialogue>,
@@ -196,7 +196,7 @@ fn encounter(
     else {
         return;
     };
-    if controller.area != Area::Surface || !journal.has_occurred(QuestAction::DiscoveredOverlook) {
+    if controller.area != Area::Surface {
         return;
     }
     let position = pose.translation;
@@ -214,39 +214,33 @@ fn encounter(
         return;
     }
     visibility.set_if_neq(Visibility::Inherited);
-    light.translation = light_position(position);
+    let mut target = light_position(position);
+    if !matches!(*scene, Encounter::Waiting) {
+        target.x = light.translation.x;
+    }
+    light.translation = target;
     if dialogue.is_open() || menu.is_some_and(|menu| menu.is_open()) {
         return;
     }
     match scene.as_mut() {
         Encounter::Waiting => {
-            if sees_light(&spatial, camera, eye, light.translation, player) {
-                let interval = controller.pace.footstep_interval();
-                *scene = Encounter::Echoes {
-                    remaining: ECHO_COUNT,
-                    delay: interval,
-                    interval,
-                };
+            if active
+                && journal.has_occurred(QuestAction::DiscoveredOverlook)
+                && sees_light(&spatial, camera, eye, light.translation, player)
+            {
+                *scene = Encounter::Learning(Imitation::new(position.x));
             }
             return;
         }
-        Encounter::Echoes {
-            remaining,
-            delay,
-            interval,
-        } => {
-            if !echo(
-                &mut commands,
-                &assets,
-                light.translation,
-                time.delta_secs(),
-                remaining,
-                delay,
-                *interval,
-            ) {
+        Encounter::Learning(motion) => {
+            let done = motion.advance(position.x, time.delta_secs());
+            light.translation.x = LIGHT_X + motion.offset;
+            if !done {
                 return;
             }
+            *scene = Encounter::Ready;
         }
+        Encounter::Ready => {}
         Encounter::Talking => return,
         Encounter::Approach { .. } => {}
     }
@@ -258,7 +252,7 @@ fn encounter(
         walk.destination = None;
         return;
     }
-    if matches!(*scene, Encounter::Echoes { .. }) {
+    if matches!(*scene, Encounter::Ready) {
         if !controller.grounded {
             return;
         }
@@ -297,11 +291,7 @@ fn encounter(
         walk.destination = None;
         *visible = Visibility::Hidden;
         traveler.translation = super::caravan::OFFSTAGE;
-        *scene = Encounter::Echoes {
-            remaining: 0,
-            delay: 0.0,
-            interval: 0.0,
-        };
+        *scene = Encounter::Ready;
     } else {
         walk.destination = Some(position);
         if walk.moving {
@@ -310,32 +300,121 @@ fn encounter(
     }
 }
 
-/// Return true after the last echo has had one stride to decay.
-fn echo(
-    commands: &mut Commands,
-    assets: &GameAssets,
-    position: Vec3,
-    dt: f32,
-    remaining: &mut u8,
-    delay: &mut f32,
-    interval: f32,
-) -> bool {
-    *delay -= dt;
-    if *delay > 0.0 {
-        return false;
+/// Replay lateral travel along the ridge. Each deliberate reversal shortens
+/// the replay delay. The final reversal belongs to the light alone.
+#[derive(Default)]
+struct Imitation {
+    origin: f32,
+    extreme: f32,
+    direction: f32,
+    turns: usize,
+    delay: f32,
+    elapsed: f32,
+    still: f32,
+    samples: VecDeque<(f32, f32)>,
+    offset: f32,
+    lead: Option<f32>,
+    held: f32,
+}
+
+impl Imitation {
+    fn new(x: f32) -> Self {
+        Self {
+            origin: x,
+            delay: RESPONSE_S[0],
+            extreme: x,
+            ..default()
+        }
     }
-    if *remaining == 0 {
-        return true;
+
+    fn advance(&mut self, x: f32, dt: f32) -> bool {
+        if let Some(goal) = self.lead {
+            let step = STEP_SPEED_MPS * dt;
+            self.offset += (goal - self.offset).clamp(-step, step);
+            if self.offset == goal {
+                self.held += dt;
+            }
+            return self.held >= HOLD_S;
+        }
+        self.elapsed += dt;
+        self.still += dt;
+        let travel = x - self.extreme;
+        if travel * self.direction > 0.0 {
+            self.extreme = x;
+            self.still = 0.0;
+        } else if travel.abs() >= TURN_M {
+            if self.direction != 0.0 {
+                self.turns += 1;
+            }
+            self.direction = travel.signum();
+            self.extreme = x;
+            self.still = 0.0;
+        }
+        // Catch up at twice normal speed instead of jumping over the turn.
+        let target = RESPONSE_S[self.turns.min(RESPONSE_S.len() - 1)];
+        self.delay = (self.delay - dt).max(target);
+        self.samples.push_back((
+            self.elapsed,
+            (x - self.origin).clamp(-MAX_OFFSET_M, MAX_OFFSET_M),
+        ));
+        while let Some(&(at, offset)) = self.samples.front() {
+            if at > self.elapsed - self.delay {
+                break;
+            }
+            self.offset = offset;
+            self.samples.pop_front();
+        }
+        // A motionless observer must also see the light take the initiative.
+        if (self.delay == 0.0 && self.still >= SYNC_PAUSE_S)
+            || self.still >= STILL_S
+            || self.elapsed >= WATCH_LIMIT_S
+        {
+            let direction = if self.direction == 0.0 {
+                1.0
+            } else {
+                -self.direction
+            };
+            self.lead = Some(self.offset + direction * INDEPENDENT_STEP_M);
+        }
+        false
     }
-    commands.spawn((
-        AudioPlayer::new(assets.footstep_sound.clone()),
-        PlaybackSettings::DESPAWN
-            .with_spatial(true)
-            .with_spatial_scale(SpatialScale::new(ECHO_SCALE))
-            .with_volume(Volume::Linear(ECHO_VOLUME)),
-        Transform::from_translation(position),
-    ));
-    *remaining -= 1;
-    *delay += interval;
-    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_lags_then_matches_then_reverses_without_the_player() {
+        let mut light = Imitation::new(0.0);
+        let dt = RESPONSE_S[0] / 20.0;
+        let stride = TURN_M * 2.0;
+        light.advance(stride, dt);
+        assert_eq!(light.offset, 0.0);
+        while light.elapsed < RESPONSE_S[0] + 2.0 * dt {
+            light.advance(stride, dt);
+        }
+        assert_eq!(light.offset, stride);
+        light.advance(0.0, dt);
+        assert_eq!(light.offset, stride);
+        let reversed_at = light.elapsed;
+        while light.elapsed < reversed_at + RESPONSE_S[1] + dt * 2.0 {
+            light.advance(0.0, dt);
+        }
+        assert_eq!(light.offset, 0.0);
+        light.advance(stride, dt);
+        let turned_at = light.elapsed;
+        while light.elapsed < turned_at + RESPONSE_S[1] {
+            light.advance(stride, dt);
+        }
+        light.advance(stride * 2.0, dt);
+        assert_eq!(light.offset, stride * 2.0);
+        let stopped_at = light.elapsed;
+        while light.elapsed < stopped_at + SYNC_PAUSE_S && light.lead.is_none() {
+            light.advance(stride * 2.0, dt);
+        }
+        light.advance(stride * 2.0, dt);
+        light.advance(stride * 2.0, dt);
+        assert!(light.offset < stride * 2.0);
+    }
 }

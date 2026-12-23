@@ -84,7 +84,7 @@ const AUDITOR: &str = NpcId::Auditor.key();
 const INNKEEPER: &str = NpcId::Innkeeper.key();
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
-// Keep a saveable actor outside the playable surface until the echoes finish.
+// Keep a saveable actor outside the playable surface until the light moves first.
 pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// The auditor's standing post in Nivalis on the meeting day, facing Nemi
 /// at conversational distance (feet origin, grounded by probe).

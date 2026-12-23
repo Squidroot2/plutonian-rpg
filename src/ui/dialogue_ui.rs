@@ -80,6 +80,7 @@ impl Plugin for DialogueUiPlugin {
 
 #[derive(Clone, PartialEq)]
 struct TopicButtonData {
+    opening: String,
     label: String,
     choice: Choice,
     eligible: bool,
@@ -203,12 +204,14 @@ fn desired_panel(
             let eligible = topic.charm_requirement_met(charm);
             topics.push((topic.id.clone(), eligible));
             buttons.push(TopicButtonData {
+                opening: topic.opening.clone(),
                 label: topic.display_label(),
                 choice: Choice::Topic(topic.id.clone()),
                 eligible,
             });
         }
         buttons.push(TopicButtonData {
+            opening: String::new(),
             label: "Goodbye".into(),
             choice: Choice::Goodbye,
             eligible: true,
@@ -567,6 +570,13 @@ fn fill_pane(pane: &mut ChildSpawnerCommands, desired: &DesiredPane, revision: u
         }
         DesiredPane::Topics { buttons, .. } => {
             for button in buttons {
+                if !button.opening.is_empty() {
+                    pane.spawn((
+                        Text::new(&button.opening),
+                        text_style(20.0),
+                        Pickable::IGNORE,
+                    ));
+                }
                 spawn_topic_button(pane, button, revision);
             }
         }

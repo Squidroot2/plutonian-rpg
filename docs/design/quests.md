@@ -211,48 +211,51 @@ The next objective requires eating braised worm as the day's meal.
 Players who have already eaten must sleep first.
 Reporting to Orla awards the catalog XP and leaves any remaining dishes in the backpack.
 Orla's death hides the quest before acceptance or fails it while active.
-Her death triggers no doom notice.
-Her closing dialogue hints at life beyond the outpost.
+His death triggers no doom notice.
+His closing dialogue hints at life beyond the outpost.
 
 ## The Second Light
 
 After the caravan parks, Isera offers *The Second Light* by dialogue.
-The journal does not show it before she is asked, and her death hides it before acceptance or fails it while active, with no doom notice.
+The journal does not show it before he is asked, and his death hides it before acceptance or fails it while active, with no doom notice.
 Walking the road west of the gate and standing the overlook settles the first objective
 when the overlook is discovered,
 including when the overlook was discovered before the quest was accepted,
 and pays the overlook's one-time discovery XP.
 Reporting back to Isera awards the catalog XP and changes no other world state.
-Isera's reply confirms a second light paced her crossing too.
-Once the overlook has been stood, Nemi can be asked about the returning footsteps;
-his framing leaves what the light is unexplained.
+Isera's reply confirms a second light paced his crossing too.
+Once the overlook has been stood, Nemi can be asked about what keeps pace on the Flats.
+His framing leaves what the light is unexplained.
 
 ## The Traveler on the Overlook
 
 Discovering the cliff or descending into its valley starts *The Traveler on the Overlook*,
 whether or not Isera has offered *The Second Light*.
 The player keeps control of the view and movement.
-Looking toward the distant light with a clear sightline
-brings back the sound of the player's steps from the light,
-at the pace the player was moving when they saw it.
+The light is visible on the approach.
+Looking at it with a clear sightline after discovery starts the encounter.
+It copies lateral movement with less delay each time the player reverses,
+until it moves in step and then turns on its own.
+The light also moves first if the player stands still or walks continuously,
+so experimenting with it is optional.
 The light retreats across the valley and up the far wall
 so jumping down never lets the player catch it.
 
-Only after the echoes fade does the auditor walk up from behind.
-They approach on the player's side of the drop,
-even if the player jumped during the echoes.
-Once they reach speaking distance,
-the camera turns toward them and their topic list opens automatically.
+Only after the light moves independently does the auditor walk up from behind.
+He approaches on the player's side of the drop,
+even if the player jumped while watching the light.
+Once he reaches speaking distance,
+the camera turns toward him and his topic list opens automatically.
 The light stays until the meeting is complete and the conversation closes.
-The sightline, echoes and approach are handled by
+The sightline, imitation and approach are handled by
 [the overlook encounter](../../src/crossing/overlook.rs).
 
 Speaking with the auditor completes the quest
 and awards the catalog XP once;
 repeated talks grant nothing further.
 The auditor is an ordinary depended-on NPC, not critical:
-their death while the quest is active fails it,
-their death before it starts hides it,
+his death while the quest is active fails it,
+his death before it starts hides it,
 and later legs that require its completion never start,
 so the thread ends quietly with no doom notice.
 The first reply apologizes for the startle,
@@ -271,7 +274,7 @@ when the meeting dialogue closes on the meeting day,
 the auditor walks back from the overlook or valley floor along the road
 to stand in front of Nemi in Nivalis,
 conferring with him,
-and from the next day on they stand in their room at the inn,
+and from the next day on the auditor stands in his room at the inn,
 after any sleep anywhere.
 The meeting day is persisted in the checkpoint's world state,
 so the placement survives reloads,
@@ -281,11 +284,11 @@ settles when the inn Location is discovered,
 including when the inn was found before the meeting happened.
 The debrief itself stays gated on the day boundary:
 the *Meet the auditor at the inn* objective settles only once the auditor
-actually stands in their room,
+actually stands in his room,
 so finding the inn early cannot open the debrief in the courtyard.
 The final objective, *Debrief the auditor*,
 completes through dialogue at the inn:
-the player reports what kept pace with them,
+the player reports what kept pace with him,
 and the auditor interprets it against the caravan's account,
 entering it in the Gelida Survey's record.
 That exchange is the standing briefing shape —
@@ -295,7 +298,7 @@ which future legs of the survey thread will reuse.
 Completing the debrief awards the catalog XP once;
 repeated talks grant nothing further.
 The auditor is an ordinary depended-on NPC here as well, not critical:
-their death fails an active debrief,
+his death fails an active debrief,
 hides an unstarted one,
 and no doom notice fires.
 The in-world placement is ambient only:

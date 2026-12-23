@@ -7,7 +7,7 @@
         starts_when: [SessionStart],
         first_objective: "meet_nemi",
         interrupts: [
-            (on: AttackedNemi, reason: "You attacked Nemi, and they will no longer help you. You can still restore the beacon yourself. See Relight the Beacon."),
+            (on: AttackedNemi, reason: "You attacked Nemi, and he will no longer help you. You can still restore the beacon yourself. See Relight the Beacon."),
         ],
         objectives: [
             (
@@ -168,7 +168,7 @@
             (
                 id: "greet_isera",
                 title: "Greet Isera",
-                directions: "Find Isera in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                directions: "Find Isera in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Action(GreetedIsera), to: Objective("greet_vey")),
                     (when: Occurred(GreetedIsera), to: Objective("greet_vey"), credit_early: true),
@@ -177,7 +177,7 @@
             (
                 id: "greet_vey",
                 title: "Greet Vey",
-                directions: "Find Vey in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                directions: "Find Vey in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Action(GreetedVey), to: Objective("greet_tovan")),
                     (when: Occurred(GreetedVey), to: Objective("greet_tovan"), credit_early: true),
@@ -195,7 +195,7 @@
             (
                 id: "greet_orla",
                 title: "Greet Orla",
-                directions: "Find Orla in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                directions: "Find Orla in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Action(GreetedOrla), to: Complete),
                     (when: Occurred(GreetedOrla), to: Complete, credit_early: true),
@@ -316,7 +316,7 @@
         id: "second_light",
         title: "The Second Light",
         completion_xp: 40,
-        summary: "Isera crossed behind a second light that kept pace on the right. She asks you to walk the road west of the gate and stand the overlook above the route.",
+        summary: "Isera crossed behind a second light that kept pace on the right. He asks you to walk the road west of the gate and stand the overlook above the route.",
         outpost_only: true,
         depends_on: ["isera"],
         starts_when: [Action(AcceptedIseraWalk)],
@@ -331,11 +331,11 @@
             (
                 id: "report_isera",
                 title: "Report back to Isera",
-                directions: "Return to Isera in Nivalis and tell her what kept pace on the road west.",
+                directions: "Return to Isera in Nivalis and tell him what kept pace on the road west.",
                 transitions: [(when: Action(ReportedIseraWalk), to: Complete)],
             ),
         ],
-        completion: "You walked the road west of the gate and stood the overlook, and told Isera what kept pace out there. A second light had paced her crossing too.",
+        completion: "You walked the road west of the gate and stood the overlook, and told Isera what kept pace out there. A second light had paced his crossing too.",
     ),
     (
         id: "auditor_meeting",
@@ -350,17 +350,17 @@
             (
                 id: "speak_with_traveler",
                 title: "Speak with the traveler",
-                directions: "Look out between the markers into the valley. Follow the distant light with your eyes and listen.",
+                directions: "Look out between the markers into the valley. Watch the light as you walk back and forth along the ridge.",
                 transitions: [(when: Action(SpokeToAuditor), to: Complete)],
             ),
         ],
-        completion: "You met the Gelida Survey auditor keeping watch at the overlook. They took your account of the pacing light and are headed to Nivalis to speak with Nemi and the caravan.",
+        completion: "You met the Gelida Survey auditor keeping watch at the overlook. He took your account of the pacing light and is headed to Nivalis to speak with Nemi and the caravan.",
     ),
     (
         id: "inn_debrief",
         title: "Debrief at the Inn",
         completion_xp: 40,
-        summary: "The Gelida Survey auditor keeps a room at the inn down the crossing road. Find the inn, then go over your account of the pacing light with them properly.",
+        summary: "The Gelida Survey auditor keeps a room at the inn down the crossing road. Find the inn, then go over your account of the pacing light with him properly.",
         outpost_only: true,
         depends_on: ["auditor"],
         starts_when: [QuestCompleted("auditor_meeting")],
@@ -381,11 +381,11 @@
             (
                 id: "debrief_auditor",
                 title: "Debrief the auditor",
-                directions: "Find the auditor in the room facing the inn entrance. Tell them what kept pace with you out on the ice and hear how it stands against the caravan's account.",
+                directions: "Find the auditor in the room facing the inn entrance. Tell him what kept pace with you out on the ice and hear how it stands against the caravan's account.",
                 transitions: [(when: Action(DebriefedAuditor), to: Complete)],
             ),
         ],
-        completion: "You debriefed the auditor at the inn. They entered your account beside the caravan's, and what kept pace with you out on the road west now stands in the Gelida Survey's record too.",
+        completion: "You debriefed the auditor at the inn. He entered your account beside the caravan's, and what kept pace with you out on the road west now stands in the Gelida Survey's record too.",
     ),
     (
         id: "inn_infestation",

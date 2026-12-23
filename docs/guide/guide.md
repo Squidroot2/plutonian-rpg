@@ -189,7 +189,7 @@ Weapons holster briefly while you reach out and stroke its head, then return to 
 Move, jump, or dodge at any time to step away and cancel.
 Follow the road west of the gate past the cairn of wagon bells and climb the track to the cliff.
 Look out between the two markers for a light across the valley.
-Listen for your own footsteps coming back from it.
+Try walking back and forth along the ridge while you watch it.
 A traveler will approach and speak to you.
 Ask who they are to complete **The Traveler on the Overlook**,
 whether or not Isera sent you.
@@ -215,7 +215,7 @@ Accepting **Learn to Craft** teaches you the recipe so it appears at crafting st
 Only potions you craft count toward the journal objective.
 Report back to Tovan for quest XP once you've made enough.
 Then visit Orla and accept **Learn to Cook**.
-Her house has [an amber hearth vent on the roof](../images/nivalis-hearth.png),
+His house has [an amber hearth vent on the roof](../images/nivalis-hearth.png),
 beside the house with three blue lenses.
 Make braised worm from worm meat at a cooking pot and eat it.
 If you've already eaten that day, sleep first.

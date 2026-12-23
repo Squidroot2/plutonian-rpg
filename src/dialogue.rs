@@ -91,6 +91,8 @@ pub(crate) struct Topic {
     pub(crate) id: String,
     pub(crate) label: String,
     #[serde(default)]
+    pub(crate) opening: String,
+    #[serde(default)]
     pub(crate) min_charm: Option<u8>,
     #[serde(default)]
     pub(crate) requires_skill: Option<HasSkill>,

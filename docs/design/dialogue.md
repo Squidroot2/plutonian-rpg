@@ -23,21 +23,22 @@ and conversational choices for the beacon, the Old Relay, and the Hushcaps.
   and he examines five samples once they are brought to him.
   Isera offers the walk west of the gate once the caravan has parked,
   and takes the report after the overlook has been stood.
-  Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
-After the player sees the second light and hears their steps return,
+  Once the overlook has been stood, Nemi can be asked about what keeps pace on the Flats.
+After the player sees the second light move on its own,
 the auditor walks up from behind.
-The camera turns to them and their topics open automatically,
-with the question about the encounter selected.
+The camera turns to him and his topics open automatically,
+with the auditor asking which of them moved first above the choices.
+The player can ask who the auditor is.
 The first conversation sits at the bottom of the view
 so the player can see who walked up.
-Asking it completes the meeting.
+Asking who the auditor is completes the meeting.
 The auditor stays in reach until the player closes the conversation.
-They then stand in the Nivalis courtyard for the rest of the meeting day
+He then stands in the Nivalis courtyard for the rest of the meeting day
 and at the inn from the next day on,
-where their debrief topic completes *Debrief at the Inn*
+where his debrief topic completes *Debrief at the Inn*
 once the inn has been found and a day has turned;
-their remaining topic is a repeatable account of the watch.
-The innkeeper keeps their repeatable sightings topic throughout.
+his remaining topic is a repeatable account of the watch.
+The innkeeper keeps his repeatable sightings topic throughout.
 Asking what has been moving in the stores and cellar gives the full briefing —
 the storeroom roach, the locked cellar, and why no traveler should stay —
 but starts nothing by itself:

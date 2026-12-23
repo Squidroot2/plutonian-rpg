@@ -56,9 +56,9 @@ and a completed drill stands whatever happens after.
 Tovan opens his workshop to trade after buying the Mycelium
 and teaches the player to make healing potions.
 Once the player makes the potions and reports back,
-Tovan sends them to Orla.
-She teaches the player to braise worm meat at a cooking pot
-and asks them to eat their dish before coming back to her.
+Tovan sends the player to Orla.
+He teaches the player to braise worm meat at a cooking pot
+and asks the player to eat the dish before returning to Orla.
 After the meal, Orla explains how a cooked dish can nourish several pools
 and mentions how different the ice sounds now that the wagons have stopped.
 
@@ -67,29 +67,30 @@ and mentions how different the ice sounds now that the wagons have stopped.
 Walking the road west of the gate,
 the player reaches a cliff above a long valley.
 Out on the ice the second light Isera described keeps its distance.
-When the player looks toward it,
-their footsteps come back from the light.
-As the echoes fade,
-a traveler walks up behind them and speaks.
-The light is gone when they turn back.
+It is already there when the player arrives.
+It follows the player's movements along the ridge a little late at first,
+then in time with him.
+When it moves first,
+a traveler approaches from behind and asks which of them moved first.
+The light is gone when the player turns back.
 The stranger is the Gelida Survey's auditor,
 heir to the first survey crews,
 in Nivalis's country to investigate the phenomenon itself.
-They apologize for the startle,
-take the player's account,
-and say they are headed to Nivalis to speak with Nemi and the caravan,
+He apologizes for the startle,
+takes the player's account,
+and says he is headed to Nivalis to speak with Nemi and the caravan,
 naming an inn down the crossing road
 as the place to meet again tomorrow.
-No one in Nivalis has met them yet,
-so their questions will arrive as a stranger's.
+No one in Nivalis has met him yet,
+so his questions will arrive as a stranger's.
 On the day of the meeting the auditor stands in front of Nemi in Nivalis,
 conferring with him,
-and from the next day on they keep their post at the inn down the crossing road.
-There the player debriefs them properly:
+and from the next day on the auditor keeps his post at the inn down the crossing road.
+There the player debriefs him properly:
 the player reports what kept pace out on the road west,
 and the auditor enters the account beside the caravan's own,
 interpreting the two against each other without explaining either away.
-That is where the auditor settles into their standing role:
+That is where the auditor settles into his standing role:
 the Survey's handler in this country,
 the one who takes travelers' accounts of the ice
 and keeps the record future reports will be compared against.
