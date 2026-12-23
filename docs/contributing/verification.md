@@ -344,11 +344,11 @@ Statuses uses a 180-second budget for its cooldown, slow-recovery, sleep, and tr
 the other scenarios keep the 90-second budget.
 The wall clock watchdog defaults to 15 minutes.
 CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give Arena 25 minutes,
-World 30 minutes,
+World 50 minutes,
 Nemi 20 minutes,
 Quest Tracking 25 minutes,
-Drill 25 minutes,
-and Statuses 20 minutes for software rendering.
+Drill 120 minutes,
+and Statuses 35 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
