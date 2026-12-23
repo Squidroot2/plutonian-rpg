@@ -44,6 +44,49 @@ pub(crate) const GAMEPLAY_SSAO: ScreenSpaceAmbientOcclusion = ScreenSpaceAmbient
     constant_object_thickness: 0.2,
 };
 
+/// Tuned gameplay bloom for [`FollowCamera`].
+/// This is the existing world appearance; a saved quality choice (#521)
+/// folds into [`resolve_bloom`] without changing the state suppression.
+pub(crate) const GAMEPLAY_BLOOM: Bloom = Bloom {
+    intensity: 0.085,
+    ..Bloom::NATURAL
+};
+
+/// States outside gameplay where the bloom pass is skipped entirely,
+/// so menu, loading, and failure frames never pay for or show it.
+pub(crate) const fn bloom_suppressed(state: GameState) -> bool {
+    matches!(
+        state,
+        GameState::Boot | GameState::Title | GameState::Loading | GameState::Failed
+    )
+}
+
+/// Resolve the effective bloom for [`FollowCamera`] in one place.
+/// Suppressed states get no bloom component (the pass is skipped);
+/// every other state, including `Paused` and `Transferring`, gets the
+/// selected gameplay quality. Until #521 supplies a saved choice that
+/// is always the current world default.
+pub(crate) const fn resolve_bloom(state: GameState) -> Option<Bloom> {
+    if bloom_suppressed(state) {
+        None
+    } else {
+        Some(GAMEPLAY_BLOOM)
+    }
+}
+
+/// Field-wise equality for [`Bloom`], which derives neither `PartialEq` nor `Debug`.
+fn bloom_eq(left: &Bloom, right: &Bloom) -> bool {
+    left.intensity == right.intensity
+        && left.low_frequency_boost == right.low_frequency_boost
+        && left.low_frequency_boost_curvature == right.low_frequency_boost_curvature
+        && left.high_pass_frequency == right.high_pass_frequency
+        && left.prefilter.threshold == right.prefilter.threshold
+        && left.prefilter.threshold_softness == right.prefilter.threshold_softness
+        && left.composite_mode == right.composite_mode
+        && left.max_mip_dimension == right.max_mip_dimension
+        && left.scale == right.scale
+}
+
 /// Runtime preference for screen-space ambient occlusion on [`FollowCamera`].
 /// Controlled by the developer console (`ssao [on|off]`) until Settings exposes it.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +201,14 @@ impl Plugin for FollowCameraPlugin {
             .init_resource::<SsaoSupport>()
             .add_systems(
                 Startup,
-                (setup, apply_ssao, ApplyDeferred, apply_anti_aliasing).chain(),
+                (
+                    setup,
+                    apply_ssao,
+                    ApplyDeferred,
+                    apply_bloom,
+                    apply_anti_aliasing,
+                )
+                    .chain(),
             )
             .add_systems(
                 PreUpdate,
@@ -172,6 +222,7 @@ impl Plugin for FollowCameraPlugin {
                 (
                     apply_ssao,
                     ApplyDeferred,
+                    apply_bloom,
                     apply_anti_aliasing,
                     reset_temporal_history_on_state_transition,
                 )
@@ -226,10 +277,7 @@ const GROUND_CONTACTS: ContactShadows = ContactShadows {
 pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog, ContactShadows) {
     (
         Camera3d::default(),
-        Bloom {
-            intensity: 0.085,
-            ..Bloom::NATURAL
-        },
+        GAMEPLAY_BLOOM,
         DistanceFog {
             color: Color::srgb(0.092, 0.078, 0.126),
             falloff: FogFalloff::Linear {
@@ -428,6 +476,32 @@ pub(crate) fn apply_anti_aliasing(
             {
                 camera.remove::<DepthPrepass>();
             }
+        }
+    }
+}
+
+/// Applies or removes [`Bloom`] on [`FollowCamera`] only, from [`resolve_bloom`].
+///
+/// Removing the component skips the bloom pass in suppressed states;
+/// the saved-choice rule (#521) will resolve through the same function,
+/// so a transition alone never re-enables an Off choice. Preview and
+/// auxiliary cameras are never touched.
+pub(crate) fn apply_bloom(
+    mut commands: Commands,
+    state: Res<State<GameState>>,
+    cameras: Query<(Entity, Option<&Bloom>), With<FollowCamera>>,
+) {
+    let desired = resolve_bloom(*state.get());
+    for (entity, current) in &cameras {
+        let mut camera = commands.entity(entity);
+        match &desired {
+            Some(bloom) if !current.is_some_and(|current| bloom_eq(current, bloom)) => {
+                camera.insert(bloom.clone());
+            }
+            None if current.is_some() => {
+                camera.remove::<Bloom>();
+            }
+            _ => {}
         }
     }
 }
@@ -898,5 +972,104 @@ mod tests {
         );
         assert!(app.world().get::<NormalPrepass>(preview).is_none());
         assert!(app.world().get::<DepthPrepass>(preview).is_none());
+    }
+
+    fn bloom_app(initial: GameState) -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(initial)
+            .add_systems(Startup, (setup, ApplyDeferred, apply_bloom).chain())
+            .add_systems(PostUpdate, apply_bloom);
+        let preview = app
+            .world_mut()
+            .spawn((Camera3d::default(), GAMEPLAY_BLOOM))
+            .id();
+        app.update();
+        let follow = app
+            .world_mut()
+            .query_filtered::<Entity, With<FollowCamera>>()
+            .single(app.world())
+            .expect("FollowCamera is spawned at startup");
+        (app, follow, preview)
+    }
+
+    fn assert_effective_bloom(app: &App, follow: Entity, preview: Entity, present: bool) {
+        if present {
+            assert!(
+                app.world()
+                    .get::<Bloom>(follow)
+                    .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM)),
+                "gameplay states keep the selected bloom quality"
+            );
+        } else {
+            assert!(
+                app.world().get::<Bloom>(follow).is_none(),
+                "Boot, Title, Loading and Failed skip the bloom pass"
+            );
+        }
+        // Other camera effects survive every transition.
+        assert!(app.world().get::<DistanceFog>(follow).is_some());
+        assert!(app.world().get::<ContactShadows>(follow).is_some());
+        // Auxiliary cameras are never touched.
+        assert!(
+            app.world()
+                .get::<Bloom>(preview)
+                .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM))
+        );
+    }
+
+    #[test]
+    fn bloom_is_suppressed_from_the_first_frame_in_each_excluded_initial_state() {
+        // One row per GameState variant: direct startup (including Title)
+        // must already be bloom-free after the startup systems run.
+        for (initial, present) in [
+            (GameState::Boot, false),
+            (GameState::Title, false),
+            (GameState::Loading, false),
+            (GameState::Failed, false),
+            (GameState::Playing, true),
+            (GameState::Transferring, true),
+            (GameState::GameOver, true),
+            (GameState::Paused, true),
+            (GameState::Console, true),
+            (GameState::Looting, true),
+            (GameState::Storage, true),
+            (GameState::Trading, true),
+            (GameState::Crafting, true),
+            (GameState::SleepMenu, true),
+            (GameState::Sleeping, true),
+        ] {
+            let (app, follow, preview) = bloom_app(initial);
+            assert_effective_bloom(&app, follow, preview, present);
+        }
+    }
+
+    #[test]
+    fn bloom_follows_title_loading_playing_paused_and_failed_recovery_sequence() {
+        let (mut app, follow, preview) = bloom_app(GameState::Title);
+        assert_effective_bloom(&app, follow, preview, false);
+
+        // Title -> Loading -> Playing -> Paused -> Playing -> Title ->
+        // Loading -> Playing, then a failed load (Loading -> Failed)
+        // and its recovery (Loading -> Playing).
+        for (next, present) in [
+            (GameState::Loading, false),
+            (GameState::Playing, true),
+            (GameState::Paused, true),
+            (GameState::Playing, true),
+            (GameState::Title, false),
+            (GameState::Loading, false),
+            (GameState::Playing, true),
+            (GameState::Loading, false),
+            (GameState::Failed, false),
+            (GameState::Loading, false),
+            (GameState::Playing, true),
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(next);
+            app.update();
+            assert_effective_bloom(&app, follow, preview, present);
+        }
     }
 }
