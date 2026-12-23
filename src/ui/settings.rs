@@ -1012,7 +1012,7 @@ struct RenderingPreferences<'w> {
 
 impl RenderingPreferences<'_> {
     fn ssao_is_supported(&self) -> bool {
-        self.ssao_support.as_ref().is_some_and(|support| support.0)
+        ssao_supported(self.ssao_support.as_deref())
     }
 }
 
@@ -1475,12 +1475,12 @@ fn refresh_labels(
             }
         }
         for (mut node, mut text) in &mut ssao_notice {
-            set_display(&mut node, true);
-            text.set_if_neq(Text::new(if supported {
-                "SSAO adds contact shading and depth around objects, at higher GPU cost. Off saves that cost; turning it off also restores a saved MSAA 4× choice."
-            } else {
-                "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide."
-            }));
+            set_display(&mut node, !supported);
+            if !supported {
+                text.set_if_neq(Text::new(
+                    "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide.",
+                ));
+            }
         }
     }
 }
@@ -3705,13 +3705,12 @@ mod tests {
         assert!(app.world().get::<TemporalAntiAliasing>(cam).is_some());
     }
 
-    fn ssao_notice_text(app: &mut App) -> String {
-        let mut query = app.world_mut().query_filtered::<&Text, With<SsaoNotice>>();
-        query
+    fn ssao_notice_visible(app: &mut App) -> bool {
+        let mut query = app.world_mut().query_filtered::<&Node, With<SsaoNotice>>();
+        let node = query
             .single(app.world())
-            .expect("SsaoNotice is spawned in Display settings")
-            .0
-            .clone()
+            .expect("SsaoNotice is spawned in Display settings");
+        node.display != Display::None
     }
 
     #[test]
@@ -3765,8 +3764,8 @@ mod tests {
             "supported hardware reports the default state as on"
         );
         assert!(
-            ssao_notice_text(&mut title_app).contains("GPU cost"),
-            "the notice explains the shading versus cost trade-off"
+            !ssao_notice_visible(&mut title_app),
+            "supported hardware shows no SSAO notice"
         );
         for _ in 0..3 {
             press_key(&mut title_app, KeyCode::KeyS);
@@ -3885,7 +3884,10 @@ mod tests {
         let label = action_label_text(&mut app, Action::ToggleSsao);
         assert!(label.contains("Unavailable"), "{label}");
         assert!(!label.contains(": On"), "{label}");
-        assert!(ssao_notice_text(&mut app).contains("unavailable"));
+        assert!(
+            ssao_notice_visible(&mut app),
+            "unsupported hardware shows the SSAO notice"
+        );
         assert!(
             app.world()
                 .get::<ScreenSpaceAmbientOcclusion>(cam)
@@ -3903,6 +3905,10 @@ mod tests {
         assert!(
             action_label_text(&mut app, Action::ToggleSsao).contains(": On"),
             "restoring support reports the untouched preference again"
+        );
+        assert!(
+            !ssao_notice_visible(&mut app),
+            "restoring support hides the SSAO notice again"
         );
         assert_eq!(
             app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
