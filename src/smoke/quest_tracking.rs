@@ -78,11 +78,15 @@ pub(super) enum QuestTrackingCheck {
 
     ClickPauseSettings(ClickPhase),
     WaitSettingsOpen,
+    OpenGameplay(ClickPhase),
+    WaitGameplayOpen,
     VerifyAutoTrackOn,
     ToggleAutoTrackOff(ClickPhase),
     VerifyAutoTrackOff,
     CaptureSettings,
     WaitSettingsCapture(Entity),
+    BackFromGameplay(ClickPhase),
+    WaitSettingsListAfterGameplay,
     CloseSettings(ClickPhase),
     WaitPauseAfterSettings,
     ResumeFromPause(ClickPhase),
@@ -1098,6 +1102,19 @@ pub(super) fn drive_paused(
         QuestTrackingCheck::WaitSettingsOpen
             if settings_menu.is_open() && **settings_panel == Visibility::Inherited =>
         {
+            *phase = QuestTrackingCheck::OpenGameplay(ClickPhase::Move);
+        }
+        QuestTrackingCheck::OpenGameplay(click)
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::OpenGameplay
+            }) =>
+        {
+            *phase = click.next().map_or(
+                QuestTrackingCheck::WaitGameplayOpen,
+                QuestTrackingCheck::OpenGameplay,
+            );
+        }
+        QuestTrackingCheck::WaitGameplayOpen => {
             *phase = QuestTrackingCheck::VerifyAutoTrackOn;
         }
         QuestTrackingCheck::VerifyAutoTrackOn => {
@@ -1142,6 +1159,19 @@ pub(super) fn drive_paused(
             *phase = QuestTrackingCheck::WaitSettingsCapture(shot);
         }
         QuestTrackingCheck::WaitSettingsCapture(shot) if !captures.contains(shot) => {
+            *phase = QuestTrackingCheck::BackFromGameplay(ClickPhase::Move);
+        }
+        QuestTrackingCheck::BackFromGameplay(click)
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::Back
+            }) =>
+        {
+            *phase = click.next().map_or(
+                QuestTrackingCheck::WaitSettingsListAfterGameplay,
+                QuestTrackingCheck::BackFromGameplay,
+            );
+        }
+        QuestTrackingCheck::WaitSettingsListAfterGameplay => {
             *phase = QuestTrackingCheck::CloseSettings(ClickPhase::Move);
         }
         QuestTrackingCheck::CloseSettings(click)

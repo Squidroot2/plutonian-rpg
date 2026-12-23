@@ -2,7 +2,10 @@
 
 The game opens in borderless fullscreen.
   Run `cargo run --locked -- --windowed` to open it in a window.
-  Open **Settings** from the title screen or pause menu to switch display modes during the current session.
+  Open **Settings** from the title screen or pause menu to browse **Display**, **Gameplay**, **Sound**, and **Controls**, or choose **Back** to return.
+  Selecting a category opens its titled page with focus on the first control;
+  **Back** or Esc returns to the previous page with focus restored to the category you just left.
+  Under **Display**, switch display modes during the current session.
   The **FPS counter** setting cycles through the four screen corners and Off.
   It starts in the top left.
   The **VSync** setting paces frames to the display refresh when on
@@ -17,7 +20,7 @@ The game opens in borderless fullscreen.
   Settings explains the fallback,
   turning **SSAO** off restores **MSAA 4×** unless you explicitly choose another mode,
   and explicit **Off**, **SMAA**, or **TAA** selections stay unchanged.
-  The **Auto-track new quests** setting checks each quest as it starts when on
+  The **Auto-track new quests** setting under **Gameplay** checks each quest as it starts when on
   and leaves new quests unchecked when off;
   it applies only to quests that start afterwards,
   never alters currently tracked quests,
@@ -25,7 +28,7 @@ The game opens in borderless fullscreen.
   and is remembered between sessions.
   Up to three active quests can be tracked on the HUD at once,
   with a fourth replacing the oldest tracked quest.
-  The **Tutorials** setting shows contextual control popups during lessons when on
+  The **Tutorials** setting under **Gameplay** shows contextual control popups during lessons when on
   and hides them when off;
   it defaults to on,
   applies immediately,
@@ -39,7 +42,7 @@ you can keep navigating with the keyboard while the pointer rests over a control
 Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
 Move the pointer over a control or click it to select it with the mouse.
 
-Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
+Under **Controls → Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
   Select either binding button and press its new key.
   All gameplay actions also accept mouse buttons in either slot;
@@ -101,7 +104,7 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
 ## Find Your Footing bindings and hints
 
 Orren's optional drill behind the Barracks uses four gameplay bindings,
-all rebindable under **Settings → Keybinds → Gameplay**:
+all rebindable under **Settings → Controls → Keybinds → Gameplay**:
 
 | Drill step | Default binding | Behaviour |
 | --- | --- | --- |

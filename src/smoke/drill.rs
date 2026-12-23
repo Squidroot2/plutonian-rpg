@@ -361,8 +361,14 @@ pub(super) enum DrillCheck {
     // Settings trip A (paused): tutorials off, Jump rebound to J.
     TripAClickSettings(ClickPhase),
     TripAWaitSettings,
+    TripAOpenGameplay(ClickPhase),
+    TripAWaitGameplay,
     TripAToggleTutorialsOff(ClickPhase),
     TripAVerify,
+    TripABackFromGameplay(ClickPhase),
+    TripAWaitCategories,
+    TripAOpenControls(ClickPhase),
+    TripAWaitControls,
     TripAOpenKeybinds(ClickPhase),
     TripAWaitKeybinds,
     TripARebindNav {
@@ -377,6 +383,8 @@ pub(super) enum DrillCheck {
     // Settings trip B (paused): tutorials back on for the rebound tip.
     TripBClickSettings(ClickPhase),
     TripBWaitSettings,
+    TripBOpenGameplay(ClickPhase),
+    TripBWaitGameplay,
     TripBToggleTutorialsOn(ClickPhase),
     TripBVerify,
     TripBCloseSettings,
@@ -1604,6 +1612,8 @@ pub(super) fn drive_paused(
     match *phase {
         DrillCheck::TripBClickSettings(_)
         | DrillCheck::TripBWaitSettings
+        | DrillCheck::TripBOpenGameplay(_)
+        | DrillCheck::TripBWaitGameplay
         | DrillCheck::TripBToggleTutorialsOn(_)
         | DrillCheck::TripBVerify
         | DrillCheck::TripBCloseSettings
@@ -1667,8 +1677,20 @@ fn drive_trip_a_paused(
         }
         DrillCheck::TripAWaitSettings => {
             if settings_menu.is_open() && **settings_panel == Visibility::Inherited {
-                *phase = DrillCheck::TripAToggleTutorialsOff(ClickPhase::Move);
+                *phase = DrillCheck::TripAOpenGameplay(ClickPhase::Move);
             }
+        }
+        DrillCheck::TripAOpenGameplay(click) => {
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::OpenGameplay
+            }) {
+                *phase = click
+                    .next()
+                    .map_or(DrillCheck::TripAWaitGameplay, DrillCheck::TripAOpenGameplay);
+            }
+        }
+        DrillCheck::TripAWaitGameplay => {
+            *phase = DrillCheck::TripAToggleTutorialsOff(ClickPhase::Move);
         }
         DrillCheck::TripAToggleTutorialsOff(click) => {
             if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
@@ -1685,6 +1707,31 @@ fn drive_trip_a_paused(
                 !load_tutorials(config.0.as_deref()),
                 "the tutorials preference must persist to the isolated config"
             );
+            *phase = DrillCheck::TripABackFromGameplay(ClickPhase::Move);
+        }
+        DrillCheck::TripABackFromGameplay(click) => {
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::Back
+            }) {
+                *phase = click.next().map_or(
+                    DrillCheck::TripAWaitCategories,
+                    DrillCheck::TripABackFromGameplay,
+                );
+            }
+        }
+        DrillCheck::TripAWaitCategories => {
+            *phase = DrillCheck::TripAOpenControls(ClickPhase::Move);
+        }
+        DrillCheck::TripAOpenControls(click) => {
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::OpenControls
+            }) {
+                *phase = click
+                    .next()
+                    .map_or(DrillCheck::TripAWaitControls, DrillCheck::TripAOpenControls);
+            }
+        }
+        DrillCheck::TripAWaitControls => {
             *phase = DrillCheck::TripAOpenKeybinds(ClickPhase::Move);
         }
         DrillCheck::TripAOpenKeybinds(click) => {
@@ -1796,8 +1843,20 @@ fn drive_trip_b_paused(
         }
         DrillCheck::TripBWaitSettings => {
             if settings_menu.is_open() && **settings_panel == Visibility::Inherited {
-                *phase = DrillCheck::TripBToggleTutorialsOn(ClickPhase::Move);
+                *phase = DrillCheck::TripBOpenGameplay(ClickPhase::Move);
             }
+        }
+        DrillCheck::TripBOpenGameplay(click) => {
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::OpenGameplay
+            }) {
+                *phase = click
+                    .next()
+                    .map_or(DrillCheck::TripBWaitGameplay, DrillCheck::TripBOpenGameplay);
+            }
+        }
+        DrillCheck::TripBWaitGameplay => {
+            *phase = DrillCheck::TripBToggleTutorialsOn(ClickPhase::Move);
         }
         DrillCheck::TripBToggleTutorialsOn(click) => {
             if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
