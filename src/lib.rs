@@ -110,6 +110,8 @@ pub struct Options {
     pub nemi: bool,
     pub quest_tracking: bool,
     pub drill: bool,
+    /// Exercise the shared temporary status lifecycle and HUD on desktop.
+    pub statuses: bool,
     /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
     pub bench: bool,
     /// Skip screenshot captures during the selected smoke scenario.
@@ -135,6 +137,7 @@ impl Default for Options {
             nemi: false,
             quest_tracking: false,
             drill: false,
+            statuses: false,
             bench: false,
             no_screenshots: false,
             windowed: false,
@@ -153,6 +156,7 @@ pub fn run(options: Options) {
         nemi,
         quest_tracking,
         drill,
+        statuses,
         bench,
         windowed,
         diagnostics,
@@ -160,7 +164,7 @@ pub fn run(options: Options) {
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi || quest_tracking || drill || bench;
+    let smoke = arena || world || nemi || quest_tracking || drill || statuses || bench;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -203,6 +207,7 @@ pub fn run(options: Options) {
             nemi,
             quest_tracking,
             drill,
+            statuses,
             bench,
             no_screenshots: options.no_screenshots || bench,
         });

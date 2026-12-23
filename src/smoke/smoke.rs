@@ -10,7 +10,7 @@ use super::{
     },
     nemi, quest_tracking,
     spear::{SpearSmoke, SpearSmokePlugin},
-    world,
+    statuses, world,
 };
 use crate::{
     GameState,
@@ -112,6 +112,7 @@ pub struct SmokePlugin {
     pub nemi: bool,
     pub quest_tracking: bool,
     pub drill: bool,
+    pub statuses: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
@@ -281,6 +282,8 @@ impl Plugin for SmokePlugin {
                             .run_if(in_state(GameState::GameOver)),
                     ),
                 );
+        } else if self.statuses {
+            statuses::register(app);
         } else if self.quest_tracking {
             app.init_resource::<quest_tracking::QuestTrackingCheck>()
                 .add_systems(
@@ -695,6 +698,7 @@ fn watchdog(
     nemi: Option<Res<nemi::Check>>,
     quest_tracking: Option<Res<quest_tracking::QuestTrackingCheck>>,
     drill_check: Option<Res<drill::DrillCheck>>,
+    statuses_check: Option<Res<statuses::StatusesCheck>>,
 ) {
     assert_ne!(
         *state.get(),
@@ -708,12 +712,14 @@ fn watchdog(
         WORLD_TIMEOUT
     } else if drill_check.is_some() {
         DRILL_TIMEOUT
+    } else if statuses_check.is_some() {
+        statuses::STATUSES_TIMEOUT
     } else {
         TIMEOUT
     };
     if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0, limit) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}, statuses {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -724,6 +730,7 @@ fn watchdog(
             nemi.as_deref(),
             quest_tracking.as_deref(),
             drill_check.as_deref(),
+            statuses_check.as_deref(),
         );
     }
 }

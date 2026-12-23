@@ -34,6 +34,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.quest_tracking = true;
         } else if arg == "--smoke-drill" {
             options.drill = true;
+        } else if arg == "--smoke-statuses" {
+            options.statuses = true;
         } else if arg == "--smoke-bench" {
             options.bench = true;
         } else if arg == "--no-screenshots" {
@@ -52,6 +54,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         options.nemi,
         options.quest_tracking,
         options.drill,
+        options.statuses,
         options.bench,
     ]
     .into_iter()

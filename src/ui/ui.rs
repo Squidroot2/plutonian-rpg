@@ -280,6 +280,7 @@ impl Plugin for GameUiPlugin {
             quest_hud::QuestHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
+            super::status_hud::StatusHudPlugin,
             super::tutorial::TutorialPlugin,
         ))
         .add_systems(Startup, setup)

@@ -26,6 +26,7 @@ pwsh scripts/smoke.ps1 world
 pwsh scripts/smoke.ps1 nemi
 pwsh scripts/smoke.ps1 quest-tracking
 pwsh scripts/smoke.ps1 drill
+pwsh scripts/smoke.ps1 statuses
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -479,6 +480,27 @@ before clicking Guard to enter the game.
   Repeated logic cases stay in the headless drill tests;
   this driver keeps only the rendered route, picking, and captures.
   It prints `DRILL SMOKE PASS` on success and uses a 240-second virtual budget.
+- `--smoke-statuses` loads the shipped outpost with isolated temporary save and config directories
+  to verify the shared temporary status lifecycle and HUD end to end.
+  Using catalog-backed scenario sources for `next_cast_discount`,
+  it checks resource shortage before a grant,
+  grant and refresh without spare uses or premature cooldown,
+  discounted affordability on the Power HUD,
+  cast start reservation,
+  dodge cancellation releasing the charge,
+  retry payment and `OnLastUse` cooldown,
+  and return to ordinary pricing once the cooldown expires.
+  It then checks that a real melee hit slows Nemi through the shared system
+  and that her movement factor recovers after the slow expires,
+  and verifies stale status indicators disappear after plain **Sleep**,
+  checkpoint reload through death and **Continue**,
+  and an Area transfer through the Old Relay hatch.
+  With screenshots enabled, it captures `plutonian-statuses-granted.png`,
+  `plutonian-statuses-reserved.png`,
+  `plutonian-statuses-cooldown.png`,
+  `plutonian-statuses-nemi-slowed.png`,
+  and `plutonian-statuses-after-transfer.png`.
+  It prints `STATUSES SMOKE PASS` on success and uses a 180-second virtual budget.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;

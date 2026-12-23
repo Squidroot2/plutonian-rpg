@@ -3,11 +3,12 @@ use super::{
         BUTTON, MenuTab, PlayerMenu, SELECTED, button, menu_direction, scroll_pane,
         scroll_row_into_view,
     },
+    power_hud::{POWER_COST_DISPLAY_EPSILON, PowerAvailability, power_availability},
     text_style,
 };
 use crate::{
-    attributes::PowerStrengthMultiplier,
-    combat::Dead,
+    attributes::{AttributeRanks, PowerStrengthMultiplier},
+    combat::{Dead, Uumma},
     content::{ContentId, PowerDefinition, PowerTargeting, Powers, Statuses},
     controls::Keybinds,
     player::Player,
@@ -36,6 +37,8 @@ pub(super) fn refresh(
             Ref<KnownPowers>,
             Ref<PowerStrengthMultiplier>,
             &Player,
+            Option<Ref<AttributeRanks>>,
+            Option<&Uumma>,
             Option<Ref<SkillModifiers>>,
             Option<Ref<ActorStatuses>>,
         ),
@@ -46,8 +49,9 @@ pub(super) fn refresh(
     mut labels: Query<&mut Text>,
     mut commands: Commands,
     mut last_stationary: Local<Option<bool>>,
+    mut last_availability: Local<Vec<(ContentId, PowerAvailability)>>,
 ) {
-    let (Some(powers), Ok((known, multiplier, caster, modifiers, statuses))) =
+    let (Some(powers), Ok((known, multiplier, caster, ranks, uumma, modifiers, statuses))) =
         (powers, player.single())
     else {
         return;
@@ -58,12 +62,36 @@ pub(super) fn refresh(
     let statuses_changed = statuses
         .as_ref()
         .is_some_and(|statuses| statuses.is_changed());
+    let ranks_changed = ranks.as_ref().is_some_and(|ranks| ranks.is_changed());
     let context = power_cast_context(caster);
     // Key the rebuild on the stationary bit itself, not the `Player`
     // change tick: movement writes `Player` every fixed tick, so that
     // tick is always fresh and would rebuild rows every frame.
     let stationary_changed = last_stationary.is_none_or(|previous| previous != context.stationary);
     *last_stationary = Some(context.stationary);
+    let current_uumma = uumma.map_or(f64::INFINITY, Uumma::current);
+    let availability_changed = known.known.len() != last_availability.len()
+        || known
+            .known
+            .iter()
+            .zip(last_availability.iter())
+            .any(|(&id, &(prev_id, prev))| {
+                if id != prev_id {
+                    return true;
+                }
+                let Ok(power) = powers.get(id) else {
+                    return true;
+                };
+                let cost = quote_power_cost(
+                    power,
+                    modifiers.as_deref(),
+                    &context,
+                    statuses.as_deref(),
+                    catalog.as_deref(),
+                )
+                .cost;
+                power_availability(power, ranks.as_deref(), current_uumma, cost) != prev
+            });
     let (list, children) = *list;
     let catalog_changed = catalog.as_ref().is_some_and(|catalog| catalog.is_changed());
     if children.is_some()
@@ -73,11 +101,14 @@ pub(super) fn refresh(
             || catalog_changed
             || stationary_changed
             || statuses_changed
-            || modifiers_changed)
+            || modifiers_changed
+            || ranks_changed
+            || availability_changed)
     {
         return;
     }
 
+    last_availability.clear();
     let definitions = known.known.iter().filter_map(|&id| powers.get(id).ok());
     if let Some(children) = children
         && !powers.is_changed()
@@ -97,8 +128,10 @@ pub(super) fn refresh(
                     catalog.as_deref(),
                 )
                 .cost;
+                let availability = power_availability(power, ranks.as_deref(), current_uumma, cost);
+                last_availability.push((row.0, availability));
                 background.set_if_neq(row_background(active));
-                label.set_if_neq(row_text(power, *multiplier, cost, active));
+                label.set_if_neq(row_text(power, *multiplier, cost, active, availability));
             }
         }
         return;
@@ -126,11 +159,13 @@ pub(super) fn refresh(
                 catalog.as_deref(),
             )
             .cost;
+            let availability = power_availability(power, ranks.as_deref(), current_uumma, cost);
+            last_availability.push((power.id, availability));
             list.spawn((PowerRow(power.id), button()))
                 .insert(row_background(active))
                 .observe(select)
                 .with_child((
-                    row_text(power, *multiplier, cost, active),
+                    row_text(power, *multiplier, cost, active, availability),
                     text_style(17.0),
                     Pickable::IGNORE,
                 ));
@@ -143,16 +178,32 @@ fn row_text(
     multiplier: PowerStrengthMultiplier,
     cost: f64,
     active: bool,
+    availability: PowerAvailability,
 ) -> Text {
+    let base_cost = f64::from(power.cost);
+    let discounted = cost + POWER_COST_DISPLAY_EPSILON < base_cost;
     let base = match power.targeting {
         PowerTargeting::SelfHeal { strength } => strength,
         PowerTargeting::Projectile { damage, .. } => damage,
     };
     let name = &power.name;
     let status = if active { "  ·  Active" } else { "" };
+    let state = match availability {
+        PowerAvailability::UnmetFocus { required, current } => {
+            format!("  ·  Needs Focus {required} (have {current})")
+        }
+        PowerAvailability::InsufficientUumma => "  ·  Insufficient Uumma".into(),
+        PowerAvailability::Ready if discounted => "  ·  Discounted".into(),
+        PowerAvailability::Ready => String::new(),
+    };
+    let cost_label = if discounted {
+        format!("{cost} (base {base_cost})")
+    } else {
+        format!("{cost}")
+    };
     let strength = multiplier.scale(base);
     Text::new(format!(
-        "{name}{status}\nUumma cost: {cost}    Strength: {strength}    Minimum Focus: {}",
+        "{name}{status}{state}\nUumma cost: {cost_label}    Strength: {strength}    Minimum Focus: {}",
         power.min_focus,
     ))
 }
@@ -221,7 +272,7 @@ mod tests {
         ui::{
             StatusBar, StatusBarKind,
             menu_ui::PlayerMenuPlugin,
-            power_hud::{PowerHudPlugin, displayed_power},
+            power_hud::{DisplayedPowerHud, DisplayedPowerState, PowerHudPlugin, displayed_power},
             refresh_status_bars, setup,
         },
     };
@@ -359,7 +410,8 @@ mod tests {
             .resource::<Powers>()
             .get(CRYSTAL_BOLT)
             .expect("test Crystal Bolt");
-        assert!(focus < bolt.min_focus);
+        let min_focus = bolt.min_focus;
+        assert!(focus < min_focus);
         let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
             panic!("test Crystal Bolt is a projectile");
         };
@@ -375,8 +427,21 @@ mod tests {
         assert!(row(&mut app, CRYSTAL_BOLT).1.contains("Active"));
         close_menu(&mut app);
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
-        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
+        let heal_badge = "40";
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: CRYSTAL_BOLT,
+                badge: format!("F{min_focus}"),
+                state: DisplayedPowerState::UnmetFocus,
+            })
+        );
         open_powers_tab(&mut app);
+        let (_, unmet_text, _) = row(&mut app, CRYSTAL_BOLT);
+        assert!(
+            unmet_text.contains(&format!("Needs Focus {min_focus} (have {focus})")),
+            "row must explain unmet Focus requirement: {unmet_text}"
+        );
 
         app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
         app.world_mut()
@@ -387,15 +452,23 @@ mod tests {
             .actor_data::<PowerStrengthMultiplier>()
             .scale(damage);
         assert_ne!(strength, multiplier.scale(damage));
+        let (_, bolt_text, _) = row(&mut app, CRYSTAL_BOLT);
+        assert!(bolt_text.contains(&format!("Strength: {strength}")));
         assert!(
-            row(&mut app, CRYSTAL_BOLT)
-                .1
-                .contains(&format!("Strength: {strength}"))
+            !bolt_text.contains("Needs Focus"),
+            "Focus requirement clears once met: {bolt_text}"
         );
         press(&mut app, KeyCode::ArrowDown);
         assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(HEAL));
         close_menu(&mut app);
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(
+            displayed_power(app.world_mut()),
+            Some(DisplayedPowerHud {
+                power: HEAL,
+                badge: heal_badge.into(),
+                state: DisplayedPowerState::Ready,
+            })
+        );
     }
 
     #[test]
@@ -449,12 +522,12 @@ mod tests {
 
         let (_, text, _) = row(&mut app, HEAL);
         assert!(
-            text.contains(&format!("Uumma cost: {effective}")),
-            "row must display the effective cost {effective}: {text}"
+            text.contains(&format!("Uumma cost: {effective} (base {base})")),
+            "row must display the effective and base cost {effective}/{base}: {text}"
         );
         assert!(
-            !text.contains(&format!("Uumma cost: {base}    ")),
-            "row must not still display the catalog cost: {text}"
+            text.contains("Discounted"),
+            "row must label a discounted ready Power: {text}"
         );
 
         // Losing the stationary condition reprices the row back to catalog.
@@ -544,12 +617,17 @@ mod tests {
         click_row(&mut app, HEAL);
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
 
+        let heal_ready = Some(DisplayedPowerHud {
+            power: HEAL,
+            badge: "40".into(),
+            state: DisplayedPowerState::Ready,
+        });
         close_menu(&mut app);
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(displayed_power(app.world_mut()), heal_ready);
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(displayed_power(app.world_mut()), heal_ready);
 
         for _ in 0..20 {
             app.update();
@@ -557,7 +635,7 @@ mod tests {
                 break;
             }
             assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
-            assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+            assert_eq!(displayed_power(app.world_mut()), heal_ready);
         }
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         let width_after_cast = uumma_fill(&mut app);
@@ -566,7 +644,7 @@ mod tests {
         assert!((f64::from(width_after_cast) - 100.0 * pool.fraction()).abs() < 0.001);
         app.update();
         assert!(uumma_fill(&mut app) > width_after_cast);
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(displayed_power(app.world_mut()), heal_ready);
 
         // At exactly the cast cost the power stays affordable and casts.
         let mut app = powers_menu_app();
@@ -585,7 +663,7 @@ mod tests {
         let spend = uumma.current() - heal_cost;
         uumma.spend(spend);
         app.update();
-        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        assert_eq!(displayed_power(app.world_mut()), heal_ready);
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
     }
