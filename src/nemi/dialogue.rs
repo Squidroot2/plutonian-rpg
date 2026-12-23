@@ -4,10 +4,11 @@
 
 use crate::{
     dialogue::{DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
+    footing_drill::can_accept_drill,
     inventory::ItemKind,
     quest::{
-        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, GREET_THE_CARAVAN, LAST_LIGHT, OLD_RELAY,
-        QuestAction, QuestJournal, QuestStatus,
+        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal,
+        QuestStatus,
     },
 };
 
@@ -64,7 +65,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
         PROFILE,
         OUT_OF_PRACTICE,
-        can_offer_footing_drill,
+        can_accept_drill,
         &[OUT_OF_PRACTICE_ORREN],
         speak_out_of_practice,
     );
@@ -123,15 +124,6 @@ fn can_return_core(context: &DialogueContextRef<'_>) -> bool {
         && (journal.expects(QuestAction::ReturnedCore)
             || (journal.expects(QuestAction::TalkedToNemi)
                 && journal.has_occurred(QuestAction::RecoveredCore)))
-}
-
-/// Nemi's follow-up to admitting rustiness: the same gates as Orren's own
-/// offer, on the sampled guard alarm as well as the journal mirror.
-fn can_offer_footing_drill(context: &DialogueContextRef<'_>) -> bool {
-    !context.guards_hostile
-        && context
-            .journal
-            .can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
 }
 
 fn speak_out_of_practice(context: &mut DialogueContextMut<'_>) -> ReplyId {

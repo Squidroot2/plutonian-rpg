@@ -107,7 +107,11 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     );
 }
 
-fn can_accept_drill(context: &DialogueContextRef<'_>) -> bool {
+/// The one acceptance gate for the drill, shared by Orren's own offer
+/// and Nemi's out-of-practice choice so the two paths cannot diverge:
+/// the watch must not be hostile and the journal must still be able to
+/// start the quest (which also refuses a dead Orren).
+pub(crate) fn can_accept_drill(context: &DialogueContextRef<'_>) -> bool {
     !context.guards_hostile
         && context
             .journal
