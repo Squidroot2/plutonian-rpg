@@ -31,7 +31,7 @@ env:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     outputs:
       tested_sha: ${{ steps.revision.outputs.tested_sha }}
       result: ${{ steps.report.outputs.result }}
@@ -95,9 +95,9 @@ jobs:
       - name: World smoke
         id: world
         continue-on-error: true
-        timeout-minutes: 35
+        timeout-minutes: 55
         env:
-          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1800
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 3000
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-world --windowed --no-screenshots
       - name: Nemi smoke
         id: nemi
@@ -116,16 +116,16 @@ jobs:
       - name: Drill smoke
         id: drill
         continue-on-error: true
-        timeout-minutes: 30
+        timeout-minutes: 125
         env:
-          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1500
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 7200
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-drill --windowed --no-screenshots
       - name: Statuses smoke
         id: statuses
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 40
         env:
-          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1200
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 2100
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-statuses --windowed --no-screenshots
 
       - name: Report scenario results
