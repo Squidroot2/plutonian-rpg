@@ -27,9 +27,10 @@ use crate::{
     nemi::{
         self,
         dialogue::{
-            BEACON_BRIEFING, BEACON_BRIEFING_ORREN, CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING,
-            CORE_DIRECTIONS, CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED,
-            PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
+            BEACON_BRIEFING, CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING, CORE_DIRECTIONS,
+            CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED, OUT_OF_PRACTICE,
+            OUT_OF_PRACTICE_ORREN, PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE,
+            register_topics,
         },
     },
     player::{CharacterProgress, Player, PlayerWorldExt as _},
@@ -134,10 +135,10 @@ fn footing_journal_to_report(journal: &mut QuestJournal) {
 }
 
 #[test]
-fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available() {
+fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
     let cases: Vec<(&str, dialogue::ReplyId)> = vec![
-        ("available", BEACON_BRIEFING_ORREN),
-        ("orren_first_declined", BEACON_BRIEFING_ORREN),
+        ("available", BEACON_BRIEFING),
+        ("orren_first_declined", BEACON_BRIEFING),
         ("orren_dead", BEACON_BRIEFING),
         ("hostile", BEACON_BRIEFING),
         ("drill_active", BEACON_BRIEFING),
@@ -150,8 +151,9 @@ fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available
         let mut app = test_app();
         if case == "orren_first_declined" {
             // Meet Orren first and decline by reading only his lore and
-            // leaving: nothing is recorded, so the drill is still
-            // available and Nemi's later briefing still recommends it.
+            // leaving: nothing is recorded, and Nemi's later briefing
+            // stays the plain one while the drill remains available
+            // through the separate out-of-practice choice.
             let orren = spawn_orren(&mut app);
             press_interact(&mut app);
             app.world_mut()
@@ -189,7 +191,7 @@ fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available
                 "early_core_carried" | "early_core_stored" => {
                     journal.record(QuestAction::RecoveredCore);
                 }
-                _ => panic!("unknown nemi recommendation case {case}"),
+                _ => panic!("unknown nemi briefing case {case}"),
             }
         }
         if case == "early_core_carried" {
@@ -212,6 +214,69 @@ fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available
                 .status(FIND_YOUR_FOOTING),
             footing_before,
             "{case}: the briefing must neither start nor change the drill"
+        );
+    }
+}
+
+#[test]
+fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() {
+    let mut app = test_app();
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    press_interact(&mut app);
+    assert!(shows_topic(&mut app, OUT_OF_PRACTICE));
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some(OUT_OF_PRACTICE.to_owned()));
+    press_key(&mut app, KeyCode::Enter);
+    assert_nemi_reply(app.world(), OUT_OF_PRACTICE_ORREN);
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.has_occurred(QuestAction::TalkedToNemi));
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::RanToBeacon));
+    }
+    press_key(&mut app, KeyCode::Enter);
+    assert!(
+        !shows_topic(&mut app, OUT_OF_PRACTICE),
+        "the spent choice disappears once the drill is under way"
+    );
+    close_dialogue(&mut app);
+
+    for case in ["orren_dead", "hostile", "drill_active", "drill_complete"] {
+        let mut app = test_app();
+        app.world_mut()
+            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+        {
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            match case {
+                "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
+                "hostile" => journal.sync_guard_hostility(true),
+                "drill_active" => journal.record(QuestAction::AcceptedFindYourFooting),
+                _ => {
+                    for action in FOOTING_STEPS {
+                        journal.record(action);
+                    }
+                    journal.record(QuestAction::ReportedFindYourFooting);
+                }
+            }
+        }
+        let footing_before = app
+            .world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING);
+        press_interact(&mut app);
+        assert!(
+            !shows_topic(&mut app, OUT_OF_PRACTICE),
+            "{case}: no offer while the drill cannot be taken"
+        );
+        stale_topic_choice(&mut app, OUT_OF_PRACTICE);
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(FIND_YOUR_FOOTING),
+            footing_before,
+            "{case}: a stale choice starts nothing"
         );
     }
 }
