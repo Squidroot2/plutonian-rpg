@@ -29,7 +29,7 @@ use crate::{
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     config::{ConfigFile, load_keybinds, load_tutorials},
-    content::Placements,
+    content::{NpcId, Placements},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
     experience::Experience,
@@ -39,7 +39,7 @@ use crate::{
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
     level::Level,
-    nemi::{Nemi, dialogue::BEACON_BRIEFING, dialogue::PROFILE as NEMI_PROFILE},
+    nemi::{Nemi, dialogue::BEACON_BRIEFING},
     player::{CharacterProgress, DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
     quest::{FIND_YOUR_FOOTING, QuestAction, QuestJournal},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
@@ -856,7 +856,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
             assert_eq!(
                 text,
                 ctx.catalog
-                    .profile(NEMI_PROFILE)
+                    .profile(NpcId::Nemi)
                     .expect("Nemi profile")
                     .reply_text(BEACON_BRIEFING),
                 "Nemi's first briefing must be the plain beacon briefing"
@@ -867,7 +867,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
             assert_eq!(
                 text,
                 ctx.catalog
-                    .profile(crate::footing_drill::PROFILE)
+                    .profile(NpcId::Orren)
                     .expect("Orren profile")
                     .reply_text(DRILL_ACCEPTED)
             );
@@ -882,7 +882,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
             assert_eq!(
                 text,
                 ctx.catalog
-                    .profile(crate::footing_drill::PROFILE)
+                    .profile(NpcId::Orren)
                     .expect("Orren profile")
                     .reply_text(DRILL_REPORTED)
             );

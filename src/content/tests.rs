@@ -699,14 +699,30 @@ fn dialogue_skill_requirements_fail_content_validation() {
     let above_cap =
         u8::try_from(known.max_rank() + 1).expect("the shipped rank cap fits a rank byte");
     let dialogue_with_requirement = |skill_id: &str, minimum_rank: u8| {
-        format!(
-            r#"(profiles: [(id: "traveller", name: "Traveller", topics: [(
+        use strum::VariantArray;
+        let profiles = NpcId::VARIANTS
+            .iter()
+            .map(|id| {
+                if *id == NpcId::Nemi {
+                    format!(
+                        r#"(id: {}, name: "Nemi", topics: [(
                 id: "route",
                 label: "Ask about the route",
                 requires_skill: Some((id: "{skill_id}", minimum_rank: {minimum_rank})),
                 reply: Text("Follow the blue lamps."),
-            )])])"#
-        )
+            )])"#,
+                        id.key()
+                    )
+                } else {
+                    format!(
+                        r#"(id: {}, name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
+                        id.key()
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("(profiles: [{profiles}])")
     };
     let cases: [(String, u8); 3] = [
         ("missing_perk".to_owned(), 1),
@@ -728,7 +744,7 @@ fn dialogue_skill_requirements_fail_content_validation() {
             "unexpected error: {error}"
         );
         assert!(
-            error.contains("traveller/route") && error.contains(&skill_id),
+            error.contains("nemi/route") && error.contains(&skill_id),
             "the error must name the topic and skill: {error}"
         );
     }
@@ -747,13 +763,20 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     let temp = TempDataRoot::copy_shipped("skill-inspect-requirement");
     // Replace dialogue with a skill-gate-free catalog so validation reaches
     // the code-authored inspection check instead of stopping at dialogue gates.
+    use strum::VariantArray;
+    let profiles = NpcId::VARIANTS
+        .iter()
+        .map(|id| {
+            format!(
+                r#"(id: {}, name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
+                id.key()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     std::fs::write(
         temp.path().join("dialogue/catalog.dialogue.ron"),
-        r#"(profiles: [(id: "traveller", name: "Traveller", topics: [(
-            id: "route",
-            label: "Ask about the route",
-            reply: Text("Follow the blue lamps."),
-        )])])"#,
+        format!("(profiles: [{profiles}])"),
     )
     .expect("dialogue catalog writes");
     // Authored as RON text because the CLI path reads files, not parsed data.

@@ -1,8 +1,9 @@
-//! Keep `PROFILE`, the quest topic IDs registered in `register_topics`,
+//! Keep the quest topic IDs registered in `register_topics`,
 //! and the strings inside the `ReplyId` constants in sync with Nemi's profile,
 //! topic, and reply IDs in `data/dialogue/catalog.dialogue.ron`.
 
 use crate::{
+    content::NpcId,
     dialogue::{DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     footing_drill::can_accept_drill,
     inventory::ItemKind,
@@ -11,8 +12,6 @@ use crate::{
         QuestStatus,
     },
 };
-
-pub(crate) const PROFILE: &str = "nemi";
 
 pub(crate) const RETURN_BEACON_CORE: &str = "return_beacon_core";
 pub(crate) const OUT_OF_PRACTICE: &str = "out_of_practice";
@@ -49,42 +48,42 @@ const CAVERN_REPLIES: &[ReplyId] = &[CAVERN_BRIEFING, CARAVAN_DIRECTIONS, CAVERN
 
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         LAST_LIGHT,
         |context| active(context.journal, LAST_LIGHT) && !can_return_core(context),
         BEACON_REPLIES,
         speak_about_beacon,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         RETURN_BEACON_CORE,
         can_return_core,
         BEACON_REPLIES,
         speak_about_beacon,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         OUT_OF_PRACTICE,
         can_accept_drill,
         &[OUT_OF_PRACTICE_ORREN],
         speak_out_of_practice,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         OLD_RELAY,
         |context| active(context.journal, OLD_RELAY),
         RELAY_REPLIES,
         speak_about_relay,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         REPORT_ARCHIVE_HUSHCAP,
         |context| context.journal.expects(QuestAction::ReportedArchiveHushcap),
         CAVERN_REPLIES,
         speak_about_cavern,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         CONTAIN_THE_HUSHCAPS,
         |context| {
             let journal = context.journal;
@@ -95,14 +94,14 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         speak_about_cavern,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         REPORT_CAVERN_HUSHCAPS,
         |context| context.journal.expects(QuestAction::ReportedCavernHushcaps),
         &[CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING],
         speak_about_cavern_report,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Nemi,
         "footsteps_ahead",
         |context| {
             context

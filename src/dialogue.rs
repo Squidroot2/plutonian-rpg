@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
-    content::{Items, Skills},
+    content::{Items, NpcId, Skills},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
@@ -20,6 +20,7 @@ use bevy::{
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use strum::VariantArray;
 
 pub(crate) struct DialoguePlugin;
 
@@ -76,7 +77,7 @@ fn validate_lines(lines: &[AuthoredLine], context: &str) -> Result<(), String> {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
-    id: String,
+    id: NpcId,
     pub(crate) name: String,
     #[serde(default)]
     refusal: Option<String>,
@@ -109,7 +110,7 @@ enum Reply {
 impl DialogueCatalog {
     pub(crate) const PATH: &str = "dialogue/catalog.dialogue.ron";
 
-    pub(crate) fn profile(&self, id: &str) -> Option<&Profile> {
+    pub(crate) fn profile(&self, id: NpcId) -> Option<&Profile> {
         self.profiles.iter().find(|profile| profile.id == id)
     }
 
@@ -122,8 +123,8 @@ impl DialogueCatalog {
         validate_lines(&self.notices, "notices")?;
         let mut profiles = BTreeSet::new();
         for profile in &self.profiles {
-            if profile.id.trim().is_empty() || !profiles.insert(&profile.id) {
-                return Err(format!("Blank or duplicate speaker ID: {:?}", profile.id));
+            if !profiles.insert(profile.id) {
+                return Err(format!("Duplicate speaker ID: {}", profile.id.key()));
             }
             if profile.name.trim().is_empty()
                 || profile.topics.is_empty()
@@ -134,16 +135,20 @@ impl DialogueCatalog {
             {
                 return Err(format!(
                     "Speaker {} needs a name and topics, and any refusal must have text",
-                    profile.id
+                    profile.id.key()
                 ));
             }
-            validate_lines(&profile.replies, &format!("speaker {} replies", profile.id))?;
+            validate_lines(
+                &profile.replies,
+                &format!("speaker {} replies", profile.id.key()),
+            )?;
             let mut topics = BTreeSet::new();
             for topic in &profile.topics {
                 if topic.id.trim().is_empty() || !topics.insert(&topic.id) {
                     return Err(format!(
                         "Blank or duplicate topic ID {:?} for {}",
-                        topic.id, profile.id
+                        topic.id,
+                        profile.id.key()
                     ));
                 }
                 if topic.label.trim().is_empty()
@@ -151,7 +156,8 @@ impl DialogueCatalog {
                 {
                     return Err(format!(
                         "Topic {}/{} needs a label and reply",
-                        profile.id, topic.id
+                        profile.id.key(),
+                        topic.id
                     ));
                 }
                 if topic
@@ -160,9 +166,15 @@ impl DialogueCatalog {
                 {
                     return Err(format!(
                         "Topic {}/{} has invalid min_charm (must be 1..={MAX_RANK})",
-                        profile.id, topic.id
+                        profile.id.key(),
+                        topic.id
                     ));
                 }
+            }
+        }
+        for id in NpcId::VARIANTS {
+            if !profiles.contains(id) {
+                return Err(format!("Missing speaker profile for {}", id.key()));
             }
         }
         Ok(())
@@ -172,11 +184,12 @@ impl DialogueCatalog {
         for profile in &self.profiles {
             for topic in &profile.topics {
                 if matches!(topic.reply, Reply::Quest)
-                    && registry.get(&profile.id, &topic.id).is_none()
+                    && registry.get(profile.id, &topic.id).is_none()
                 {
                     return Err(format!(
                         "Missing dialogue handler for {}/{}",
-                        profile.id, topic.id
+                        profile.id.key(),
+                        topic.id
                     ));
                 }
             }
@@ -188,12 +201,13 @@ impl DialogueCatalog {
                         .topic(topic)
                         .is_some_and(|entry| matches!(entry.reply, Reply::Quest))
                 }) else {
-                    return Err(format!("Missing quest topic {profile}/{topic}"));
+                    return Err(format!("Missing quest topic {}/{topic}", profile.key()));
                 };
                 for id in handler.replies {
                     if line_text(&definition.replies, id.0).is_none() {
                         return Err(format!(
-                            "Missing reply {profile}/{} for topic {topic}",
+                            "Missing reply {}/{} for topic {topic}",
+                            profile.key(),
                             id.0
                         ));
                     }
@@ -218,7 +232,8 @@ impl DialogueCatalog {
                 {
                     return Err(format!(
                         "Topic {}/{} requires skill: {error}",
-                        profile.id, topic.id
+                        profile.id.key(),
+                        topic.id
                     ));
                 }
             }
@@ -305,7 +320,7 @@ type TopicReply = fn(&mut DialogueContextMut<'_>) -> ReplyId;
 /// Loading rejects missing IDs.
 #[derive(Resource, Default)]
 pub(crate) struct DialogueRegistry {
-    topics: BTreeMap<&'static str, BTreeMap<&'static str, QuestTopic>>,
+    topics: BTreeMap<NpcId, BTreeMap<&'static str, QuestTopic>>,
     notices: BTreeSet<&'static str>,
 }
 
@@ -322,7 +337,7 @@ impl DialogueRegistry {
 
     pub(crate) fn register(
         &mut self,
-        profile: &'static str,
+        profile: NpcId,
         topic: &'static str,
         available: TopicAvailable,
         replies: &'static [ReplyId],
@@ -341,12 +356,13 @@ impl DialogueRegistry {
                     }
                 )
                 .is_none(),
-            "duplicate dialogue handler for {profile}/{topic}",
+            "duplicate dialogue handler for {}/{topic}",
+            profile.key()
         );
     }
 
-    fn get(&self, profile: &str, topic: &str) -> Option<&QuestTopic> {
-        self.topics.get(profile)?.get(topic)
+    fn get(&self, profile: NpcId, topic: &str) -> Option<&QuestTopic> {
+        self.topics.get(&profile)?.get(topic)
     }
 }
 
@@ -396,7 +412,7 @@ impl Profile {
             .filter(move |topic| match topic.reply {
                 Reply::Text(_) => true,
                 Reply::Quest => handlers
-                    .get(&self.id, &topic.id)
+                    .get(self.id, &topic.id)
                     .is_some_and(|handler| (handler.available)(context)),
                 Reply::Trade => context.can_trade,
             })
@@ -423,14 +439,14 @@ pub(crate) enum Availability {
 
 #[derive(Component)]
 pub(crate) struct Speaker {
-    pub(crate) profile: &'static str,
+    pub(crate) profile: NpcId,
     pub(crate) area: Area,
     height: f32,
     pub(crate) availability: Availability,
 }
 
 impl Speaker {
-    pub(crate) fn new(profile: &'static str, area: Area, height: f32) -> Self {
+    pub(crate) fn new(profile: NpcId, area: Area, height: f32) -> Self {
         Self {
             profile,
             area,
@@ -465,7 +481,7 @@ pub(crate) enum Screen {
     Notice(String),
     Conversation {
         speaker: Entity,
-        profile: &'static str,
+        profile: NpcId,
         page: Page,
     },
 }
@@ -590,7 +606,7 @@ impl Dialogue {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    fn set_page(&mut self, speaker: Entity, profile: &'static str, page: Page) {
+    fn set_page(&mut self, speaker: Entity, profile: NpcId, page: Page) {
         self.replace(Some(Screen::Conversation {
             speaker,
             profile,
@@ -771,7 +787,7 @@ pub(crate) fn handle_input(
 
 fn handle_topics(
     mut dialogue: Mut<Dialogue>,
-    (speaker, profile_id): (Entity, &'static str),
+    (speaker, profile_id): (Entity, NpcId),
     profile: &Profile,
     handlers: &DialogueRegistry,
     context: &mut DialogueContextMut<'_>,
@@ -816,13 +832,14 @@ fn handle_topics(
                     let reply = match &topic.reply {
                         Reply::Text(text) => text.clone(),
                         Reply::Quest => {
-                            let Some(handler) = handlers.get(&profile.id, &id) else {
+                            let Some(handler) = handlers.get(profile.id, &id) else {
                                 return;
                             };
                             let id = (handler.reply)(context);
                             assert!(
                                 handler.replies.contains(&id),
-                                "dialogue handler {profile_id}/{id:?} must register every reply it can return"
+                                "dialogue handler {}/{id:?} must register every reply it can return",
+                                profile_id.key()
                             );
                             profile.reply_text(id).to_owned()
                         }
@@ -883,7 +900,7 @@ mod tests {
                 .validate_registry(&DialogueRegistry::default())
                 .is_err()
         );
-        profile_mut(&mut catalog, "nemi").topics.remove(0);
+        profile_mut(&mut catalog, NpcId::Nemi).topics.remove(0);
         assert!(catalog.validate_registry(&handlers).is_err());
     }
 
@@ -911,7 +928,7 @@ mod tests {
             Err("Missing notice old_relay.survey_log".into())
         );
 
-        let nemi = profile_mut(&mut catalog, "nemi");
+        let nemi = profile_mut(&mut catalog, NpcId::Nemi);
         nemi.replies.retain(|line| line.id != "early_core_returned");
         let error = catalog
             .validate_registry(&registry)
@@ -930,13 +947,28 @@ mod tests {
         assert!(error.contains(&first.id));
         catalog.notices.pop();
 
-        let reply = &mut profile_mut(&mut catalog, "nemi").replies[0];
+        let reply = &mut profile_mut(&mut catalog, NpcId::Nemi).replies[0];
         reply.text.clear();
         let id = reply.id.clone();
         let error = catalog
             .validate_content()
             .expect_err("blank reply text must fail loading");
         assert!(error.contains("nemi") && error.contains(&id));
+
+        let mut catalog = test_catalog();
+        let nemi = profile_mut(&mut catalog, NpcId::Nemi).clone();
+        catalog.profiles.push(nemi);
+        let error = catalog
+            .validate_content()
+            .expect_err("duplicate speaker profiles must fail loading");
+        assert!(error.contains("Duplicate") && error.contains("nemi"));
+
+        let mut catalog = test_catalog();
+        catalog.profiles.retain(|profile| profile.id != NpcId::Vey);
+        let error = catalog
+            .validate_content()
+            .expect_err("a missing speaker profile must fail loading");
+        assert!(error.contains("Missing") && error.contains("vey"));
     }
 
     #[test]
@@ -965,7 +997,7 @@ mod tests {
         );
     }
 
-    fn profile_mut<'a>(catalog: &'a mut DialogueCatalog, id: &str) -> &'a mut Profile {
+    fn profile_mut(catalog: &mut DialogueCatalog, id: NpcId) -> &mut Profile {
         catalog
             .profiles
             .iter_mut()
@@ -975,18 +1007,30 @@ mod tests {
 
     #[test]
     fn charm_gated_topic_validates_and_formats_requirement() {
-        let mut catalog: DialogueCatalog = ron::from_str(
-            r#"(profiles: [
-            (id: "traveller", name: "Traveller", topics: [
-                (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
-                (id: "route", label: "Route", reply: Text("Follow the blue lamps.")),
-            ]),
-        ])"#,
-        )
-        .expect("the traveller profile with min_charm must parse");
+        let mut catalog = test_catalog();
+        profile_mut(&mut catalog, NpcId::Nemi).topics = vec![
+            Topic {
+                id: "persuade".to_owned(),
+                label: "Tell me the truth".to_owned(),
+                opening: String::new(),
+                min_charm: Some(10),
+                requires_skill: None,
+                reply: Reply::Text("Fine, here is the truth.".to_owned()),
+            },
+            Topic {
+                id: "route".to_owned(),
+                label: "Route".to_owned(),
+                opening: String::new(),
+                min_charm: None,
+                requires_skill: None,
+                reply: Reply::Text("Follow the blue lamps.".to_owned()),
+            },
+        ];
         assert!(catalog.validate_content().is_ok());
 
-        let profile = &catalog.profiles[0];
+        let profile = catalog
+            .profile(NpcId::Nemi)
+            .expect("the profile with min_charm must exist");
         let gated = &profile.topics[0];
         assert_eq!(gated.display_label(), "[Charm 10] Tell me the truth");
         assert!(!gated.charm_requirement_met(9));
@@ -1017,9 +1061,9 @@ mod tests {
             Some("persuade")
         );
 
-        catalog.profiles[0].topics[0].min_charm = Some(0);
+        profile_mut(&mut catalog, NpcId::Nemi).topics[0].min_charm = Some(0);
         assert!(catalog.validate_content().is_err());
-        catalog.profiles[0].topics[0].min_charm = Some(MAX_RANK + 1);
+        profile_mut(&mut catalog, NpcId::Nemi).topics[0].min_charm = Some(MAX_RANK + 1);
         assert!(catalog.validate_content().is_err());
     }
 
@@ -1087,7 +1131,7 @@ mod tests {
         let registry = shipped_registry();
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
-        let topic_visible = |speaker: &str, topic_id: &str, ranks: &SkillRanks| {
+        let topic_visible = |speaker: NpcId, topic_id: &str, ranks: &SkillRanks| {
             let context = DialogueContextRef {
                 journal: &journal,
                 inventory: &inventory,
@@ -1101,7 +1145,7 @@ mod tests {
                 .available_topics(&registry, &context)
                 .any(|topic| topic.id == topic_id)
         };
-        let gate_for = |speaker: &str, topic_id: &str| {
+        let gate_for = |speaker: NpcId, topic_id: &str| {
             catalog
                 .profile(speaker)
                 .expect("shipped speaker exists")
@@ -1110,8 +1154,8 @@ mod tests {
                 .requires_skill
                 .expect("topic is skill-gated")
         };
-        let nemi_gate = gate_for("nemi", "survey_records");
-        let tovan_gate = gate_for("tovan", "batch_conservation");
+        let nemi_gate = gate_for(NpcId::Nemi, "survey_records");
+        let tovan_gate = gate_for(NpcId::Tovan, "batch_conservation");
         assert!(nemi_gate.minimum_rank >= 1);
         assert!(tovan_gate.minimum_rank >= 1);
 
@@ -1125,19 +1169,31 @@ mod tests {
         // Nemi's optional survey topic: hidden below its required rank,
         // visible at the required rank, and hidden again on rollback while
         // default topics stay available.
-        assert!(!topic_visible("nemi", "survey_records", &empty));
-        assert!(!topic_visible("nemi", "survey_records", &nemi_below));
-        assert!(topic_visible("nemi", "about_nemi", &empty));
-        assert!(topic_visible("nemi", "survey_records", &nemi_met));
-        assert!(!topic_visible("nemi", "survey_records", &nemi_below));
+        assert!(!topic_visible(NpcId::Nemi, "survey_records", &empty));
+        assert!(!topic_visible(NpcId::Nemi, "survey_records", &nemi_below));
+        assert!(topic_visible(NpcId::Nemi, "about_nemi", &empty));
+        assert!(topic_visible(NpcId::Nemi, "survey_records", &nemi_met));
+        assert!(!topic_visible(NpcId::Nemi, "survey_records", &nemi_below));
 
         // Tovan's optional batch-conservation topic: hidden below its required
         // rank, visible at the required rank, and hidden again on rollback.
-        assert!(!topic_visible("tovan", "batch_conservation", &empty));
-        assert!(!topic_visible("tovan", "batch_conservation", &tovan_below));
-        assert!(topic_visible("tovan", "craft", &empty));
-        assert!(topic_visible("tovan", "batch_conservation", &tovan_met));
-        assert!(!topic_visible("tovan", "batch_conservation", &tovan_below));
+        assert!(!topic_visible(NpcId::Tovan, "batch_conservation", &empty));
+        assert!(!topic_visible(
+            NpcId::Tovan,
+            "batch_conservation",
+            &tovan_below
+        ));
+        assert!(topic_visible(NpcId::Tovan, "craft", &empty));
+        assert!(topic_visible(
+            NpcId::Tovan,
+            "batch_conservation",
+            &tovan_met
+        ));
+        assert!(!topic_visible(
+            NpcId::Tovan,
+            "batch_conservation",
+            &tovan_below
+        ));
 
         // Staged draft ranks never satisfy a dialogue check before committing.
         let mut starting_skills = SkillRanks::default();
@@ -1153,9 +1209,13 @@ mod tests {
                 starting_skills.set_rank(gate.id, below);
             }
         }
-        assert!(!topic_visible("nemi", "survey_records", &starting_skills));
         assert!(!topic_visible(
-            "tovan",
+            NpcId::Nemi,
+            "survey_records",
+            &starting_skills
+        ));
+        assert!(!topic_visible(
+            NpcId::Tovan,
             "batch_conservation",
             &starting_skills
         ));
@@ -1182,28 +1242,31 @@ mod tests {
             .buy_skill(skills_catalog, tovan_gate.id)
             .expect("propose tovan gated skill");
         assert!(!topic_visible(
-            "nemi",
+            NpcId::Nemi,
             "survey_records",
             draft.starting_skills()
         ));
         assert!(!topic_visible(
-            "tovan",
+            NpcId::Tovan,
             "batch_conservation",
             draft.starting_skills()
         ));
         assert!(topic_visible(
-            "nemi",
+            NpcId::Nemi,
             "survey_records",
             &draft.proposed_skills()
         ));
         assert!(topic_visible(
-            "tovan",
+            NpcId::Tovan,
             "batch_conservation",
             &draft.proposed_skills()
         ));
 
         // Both gated topics author non-empty text replies.
-        for (speaker, id) in [("nemi", "survey_records"), ("tovan", "batch_conservation")] {
+        for (speaker, id) in [
+            (NpcId::Nemi, "survey_records"),
+            (NpcId::Tovan, "batch_conservation"),
+        ] {
             let topic = catalog
                 .profile(speaker)
                 .expect("speaker exists")
@@ -1211,7 +1274,9 @@ mod tests {
                 .expect("gated topic exists");
             assert!(
                 matches!(&topic.reply, Reply::Text(text) if !text.trim().is_empty()),
-                "{speaker}/{id} must carry a non-empty authored text reply"
+                "{}/{} must carry a non-empty authored text reply",
+                speaker.key(),
+                id
             );
         }
     }

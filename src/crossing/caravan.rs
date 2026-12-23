@@ -76,12 +76,6 @@ pub(crate) fn pet_crown_lean_weight(elapsed_s: f32) -> f32 {
     }
 }
 
-const TOVAN: &str = NpcId::Tovan.key();
-const ORLA: &str = NpcId::Orla.key();
-const ISERA: &str = NpcId::Isera.key();
-const VEY: &str = NpcId::Vey.key();
-const AUDITOR: &str = NpcId::Auditor.key();
-const INNKEEPER: &str = NpcId::Innkeeper.key();
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the light moves first.
@@ -126,7 +120,7 @@ const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
     Merchant::new(
-        ContentId::new(TOVAN),
+        ContentId::new(NpcId::Tovan.key()),
         BTreeMap::from([
             (ItemKind::MethanePouch, 4),
             (ItemKind::Scrap, 8),
@@ -149,7 +143,7 @@ const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
 
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
-        TOVAN,
+        NpcId::Tovan,
         GREETINGS,
         |context| {
             let journal = context.journal;
@@ -161,7 +155,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         greet_tovan,
     );
     handlers.register(
-        ISERA,
+        NpcId::Isera,
         GREETINGS,
         |context| can_greet(context.journal, QuestAction::GreetedIsera),
         &[ISERA_GREETED],
@@ -171,7 +165,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        VEY,
+        NpcId::Vey,
         GREETINGS,
         |context| can_greet(context.journal, QuestAction::GreetedVey),
         &[VEY_GREETED],
@@ -181,7 +175,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        ORLA,
+        NpcId::Orla,
         GREETINGS,
         |context| can_greet(context.journal, QuestAction::GreetedOrla),
         &[ORLA_GREETED],
@@ -191,14 +185,14 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        TOVAN,
+        NpcId::Tovan,
         SHOW_MYCELIUM,
         |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
         &[SAMPLES_NEEDED, SAMPLES_EXAMINED],
         examine_samples,
     );
     handlers.register(
-        TOVAN,
+        NpcId::Tovan,
         LEARN_CRAFTING,
         |context| {
             context.can_trade
@@ -215,7 +209,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        TOVAN,
+        NpcId::Tovan,
         REPORT_CRAFTING,
         |context| context.journal.expects(QuestAction::ReportedTovanCrafting),
         &[CRAFTING_REPORTED],
@@ -225,7 +219,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        ORLA,
+        NpcId::Orla,
         "learn_cooking",
         |context| {
             context.journal.is_complete(TOVANS_CRAFTING)
@@ -241,7 +235,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        ORLA,
+        NpcId::Orla,
         "report_cooking",
         |context| context.journal.expects(QuestAction::ReportedOrlaCooking),
         &[COOKING_REPORTED],
@@ -251,7 +245,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        ISERA,
+        NpcId::Isera,
         "second_light",
         |context| {
             context.journal.has_occurred(QuestAction::CaravanArrived)
@@ -266,7 +260,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        ISERA,
+        NpcId::Isera,
         "report_second_light",
         |context| context.journal.expects(QuestAction::ReportedIseraWalk),
         &[SECOND_LIGHT_REPORTED],
@@ -276,7 +270,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        AUDITOR,
+        NpcId::Auditor,
         "auditor_meeting",
         |context| context.journal.expects(QuestAction::SpokeToAuditor),
         &[AUDITOR_MET],
@@ -286,7 +280,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
     );
     handlers.register(
-        AUDITOR,
+        NpcId::Auditor,
         "inn_debrief",
         |context| context.journal.expects(QuestAction::DebriefedAuditor),
         &[AUDITOR_DEBRIEFED],
@@ -300,21 +294,21 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
 
 fn register_innkeeper_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
-        INNKEEPER,
+        NpcId::Innkeeper,
         ASK_INFESTATION,
         can_ask_infestation,
         &[INFESTATION_BRIEFED],
         ask_about_infestation,
     );
     handlers.register(
-        INNKEEPER,
+        NpcId::Innkeeper,
         ACCEPT_INFESTATION,
         can_accept_infestation,
         &[INFESTATION_ACCEPTED, INFESTATION_KEY_BAG_FULL],
         accept_infestation,
     );
     handlers.register(
-        INNKEEPER,
+        NpcId::Innkeeper,
         REPORT_INFESTATION,
         can_report_infestation,
         &[

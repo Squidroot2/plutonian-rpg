@@ -28,7 +28,7 @@ use crate::{
     GameState,
     attributes::MovementCosts,
     combat::{CombatSystems, Dead},
-    content::ContentId,
+    content::{ContentId, NpcId},
     controls::Control,
     dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     experience::ExperienceUpdates,
@@ -72,8 +72,6 @@ const FOOTING_MOVEMENT_ACTIONS: [QuestAction; 6] = [
     QuestAction::SprintJumpedWideFissure,
 ];
 
-/// Orren's dialogue profile ID in `data/dialogue/catalog.dialogue.ron`.
-pub(crate) const PROFILE: &str = "orren";
 /// Explicit acceptance of the drill. Reading lore or leaving the
 /// conversation never selects this topic, so neither starts the quest.
 pub(crate) const ACCEPT_TOPIC: &str = "accept_footing_drill";
@@ -92,14 +90,14 @@ pub(crate) const DRILL_REPORTED: ReplyId = ReplyId("footing_drill_reported");
 /// hidden, and a stale choice naming it is rejected before invoking.
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
-        PROFILE,
+        NpcId::Orren,
         ACCEPT_TOPIC,
         can_accept_drill,
         &[DRILL_ACCEPTED],
         accept_drill,
     );
     handlers.register(
-        PROFILE,
+        NpcId::Orren,
         REPORT_TOPIC,
         can_report_drill,
         &[DRILL_REPORTED],

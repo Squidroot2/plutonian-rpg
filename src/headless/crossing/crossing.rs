@@ -361,7 +361,7 @@ fn watch_residents_walk_home(app: &mut App) {
                     "{id:?} stopped short at {at}"
                 );
                 assert_eq!(*gait, NpcGait::Idle);
-                assert_eq!(speaker.map(|speaker| speaker.profile), Some(id.key()));
+                assert_eq!(speaker.map(|speaker| speaker.profile), Some(id));
                 settled += 1;
             }
         }
@@ -400,7 +400,7 @@ fn trade_with_tovan(app: &mut App) {
     assert!(matches!(
         app.world().resource::<Dialogue>().screen(),
         Some(Screen::Conversation {
-            profile: "tovan",
+            profile: NpcId::Tovan,
             ..
         })
     ));
@@ -563,7 +563,7 @@ fn assert_restored_crossing(world: &mut World) {
         assert!(world.get::<Homebound>(entity).is_none());
         assert_eq!(
             world.get::<Speaker>(entity).map(|speaker| speaker.profile),
-            Some(id.key())
+            Some(id)
         );
         assert_eq!(world.get::<Dead>(entity).is_some(), id == NpcId::Isera);
     }

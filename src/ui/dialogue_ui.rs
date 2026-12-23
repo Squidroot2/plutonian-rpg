@@ -2,6 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
+    content::NpcId,
     controls::{Control, Keybinds},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
@@ -170,9 +171,9 @@ fn desired_panel(
     guards_hostile: bool,
 ) -> Desired {
     let name = match dialogue.screen() {
-        Some(Screen::Conversation { profile, .. }) => {
-            catalog.profile(profile).map(|profile| profile.name.clone())
-        }
+        Some(Screen::Conversation { profile, .. }) => catalog
+            .profile(*profile)
+            .map(|profile| profile.name.clone()),
         _ => None,
     };
     let pane = if let Some(text) = dialogue.text() {
@@ -184,7 +185,7 @@ fn desired_panel(
     } = dialogue
         .screen()
         .expect("a textless screen is a conversation")
-        && let Some(profile) = catalog.profile(profile)
+        && let Some(profile) = catalog.profile(*profile)
     {
         let can_trade = merchants
             .get(*speaker)
@@ -324,7 +325,7 @@ fn render(
     let has_panel = panels.iter().any(|(_, panel, _)| panel.is_some());
     if !has_panel {
         let overlook = matches!(dialogue.screen(), Some(Screen::Conversation { profile, .. })
-            if *profile == crate::content::NpcId::Auditor.key()
+            if *profile == NpcId::Auditor
                 && journal.expects(crate::quest::QuestAction::SpokeToAuditor));
         spawn_panel(&mut commands, &desired, dialogue.revision(), overlook);
     } else {
@@ -903,16 +904,16 @@ mod tests {
         world
             .entity_mut(player)
             .insert(Transform::from_translation(far));
-        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
         let speaker_entity = world
             .spawn((
-                Speaker::new("nemi", Area::Surface, 0.0),
+                Speaker::new(NpcId::Nemi, Area::Surface, 0.0),
                 Transform::from_translation(far + Vec3::new(0.0, 0.0, -2.0)),
             ))
             .id();
         let catalog = test_catalog();
         let profile = catalog
-            .profile("nemi")
+            .profile(NpcId::Nemi)
             .expect("the shipped catalogue must carry the Nemi profile");
         let mut dialogue = Dialogue::default();
         dialogue.start(speaker_entity, &speaker, profile, None);
@@ -980,7 +981,7 @@ mod tests {
 
         let catalog = test_catalog();
         let profile = catalog
-            .profile("nemi")
+            .profile(NpcId::Nemi)
             .expect("the shipped catalogue must carry the Nemi profile");
         let journal = QuestJournal::default();
         let inventory = Inventory::<crate::inventory::ItemKind>::default();
@@ -1004,7 +1005,7 @@ mod tests {
 
         let mut world = World::new();
         world.insert_resource(State::new(GameState::Playing));
-        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
         world.insert_resource(dialogue);
@@ -1264,17 +1265,17 @@ mod tests {
             .collect::<Vec<_>>()
             .join(", ");
         let catalog: DialogueCatalog = ron::from_str(&format!(
-            "(profiles: [(id: \"traveller\", name: \"Traveller\", topics: [{topics}])])"
+            "(profiles: [(id: nemi, name: \"Traveller\", topics: [{topics}])])"
         ))
         .expect("the traveller profile must parse");
         let mut app = dialogue_app();
         app.insert_resource(catalog);
         let catalog = app.world().resource::<DialogueCatalog>();
         let profile = catalog
-            .profile("traveller")
+            .profile(NpcId::Nemi)
             .expect("the traveller profile must exist")
             .clone();
-        let speaker = Speaker::new("traveller", Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
         app.world_mut().insert_resource(dialogue);
