@@ -63,7 +63,7 @@ The game already guides the player in persistent in-world layers,
 and popups must not blur into any of them:
 
 - **Dialogue** is spoken by a person in the world.
-  Nemi's initial beacon briefing recommends Orren's drill,
+  Nemi's out-of-practice choice sends the player to Orren's drill,
   and Orren offers, explains, and takes the final report in conversation.
   Dialogue carries no control keys:
   who to see and why to practice are story facts,
@@ -278,13 +278,13 @@ toggling one never rewrites the other's effect,
 following the tracked-list rules in [quests.md](quests.md).
 
 Disabling tutorials leaves the complete drill available:
-Nemi's recommendation, Orren's offer and report,
+Nemi's out-of-practice choice, Orren's offer and report,
 journal directions for every step,
 tracking, safe retries, and the completion reward
 all work exactly as they do with hints on.
 A player who never accepts the drill loses nothing either:
-the recommendation starts no quest,
-neither beacon route depends on it,
+the plain briefing starts no quest,
+neither beacon route depends on the drill,
 and Orren's ordinary lore topics remain.
 
 ## Bindings in the popup
@@ -334,17 +334,19 @@ not the reading of the tip.
 
 The drill is an optional watch exercise behind the Barracks,
 reachable before or after meeting Nemi,
-and only explicit acceptance from Orren starts it.
-During the initial beacon briefing —
+and only explicit acceptance starts it:
+Orren's offer at his post,
+or **I'm a little out of practice** in Nemi's dialogue.
+The initial beacon briefing —
 the first-meeting reply in Nemi's dialogue —
-Nemi recommends speaking to Orren at the Barracks
-for practice before venturing out on the ice.
-That recommendation is dialogue text in the world:
+is plain directions to the cavern in every case:
 it starts no quest, gates no beacon route,
-names no controls,
-and is offered only while the lesson is still available to take.
-A player who meets Orren first,
-without the recommendation,
+and names no controls.
+The out-of-practice choice, offered only while the lesson
+is still available to take,
+gives the direction to Orren at the Barracks in Nemi's words
+and starts the drill in that exchange.
+A player who meets Orren first
 finds the same offer at his post,
 and a player who declines or walks away
 keeps both beacon routes and may return and accept later.
@@ -457,7 +459,7 @@ even with Orren alive and no guard pursuing:
 - **Before acceptance** there is no entry to fail.
   The drill simply cannot be offered:
   Orren makes no offer and takes no report while hostile,
-  and Nemi's recommendation is suppressed with it.
+  and Nemi's out-of-practice choice is suppressed with it.
   Nothing is recorded,
   and nothing about the journal changes.
 - **During practice**, at any step,
@@ -580,7 +582,8 @@ so implementation starts from settled decisions:
   already agree that exercises credit actual movement and landings,
   that the alignment of successful moves and tip retirement
   follows the drill's credit rather than the popup,
-  and that Nemi's recommendation introduces Orren without starting the quest.
+  and that Nemi's plain briefing starts no quest,
+  while the out-of-practice choice in the same dialogue starts it.
   This design settles their presentation edge:
   tips connect only after dialogue closes,
   rejected inputs neither credit nor retire a tip,
@@ -603,7 +606,7 @@ would tune the lesson, not redesign it.
   journal progress, tracking, and the drill's eventual definition —
   see [quests.md](quests.md).
 - `src/nemi/dialogue.rs` and `data/dialogue/catalog.dialogue.ron`:
-  the initial beacon briefing and recommendation wording —
+  the initial beacon briefing and out-of-practice wording —
   see [dialogue.md](dialogue.md).
 - `src/player/movement.rs` and `src/attributes.rs`:
   gait selection, takeoff momentum, and the stamina costs

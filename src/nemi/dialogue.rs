@@ -14,6 +14,7 @@ use crate::{
 pub(crate) const PROFILE: &str = "nemi";
 
 pub(crate) const RETURN_BEACON_CORE: &str = "return_beacon_core";
+pub(crate) const OUT_OF_PRACTICE: &str = "out_of_practice";
 pub(crate) const REPORT_ARCHIVE_HUSHCAP: &str = "report_archive_hushcap";
 pub(crate) const REPORT_CAVERN_HUSHCAPS: &str = "report_cavern_hushcaps";
 
@@ -26,7 +27,7 @@ pub(crate) const CORE_RETURNED: ReplyId = ReplyId("core_returned");
 pub(crate) const EARLY_CORE_STORED: ReplyId = ReplyId("early_core_stored");
 pub(crate) const CORE_MISSING: ReplyId = ReplyId("core_missing");
 pub(crate) const BEACON_BRIEFING: ReplyId = ReplyId("beacon_briefing");
-pub(crate) const BEACON_BRIEFING_ORREN: ReplyId = ReplyId("beacon_briefing_orren");
+pub(crate) const OUT_OF_PRACTICE_ORREN: ReplyId = ReplyId("out_of_practice_orren");
 pub(crate) const CORE_DIRECTIONS: ReplyId = ReplyId("core_directions");
 pub(crate) const CARAVAN_DIRECTIONS: ReplyId = ReplyId("caravan_directions");
 pub(crate) const CAVERN_BRIEFING: ReplyId = ReplyId("cavern_briefing");
@@ -41,7 +42,6 @@ const BEACON_REPLIES: &[ReplyId] = &[
     EARLY_CORE_STORED,
     CORE_MISSING,
     BEACON_BRIEFING,
-    BEACON_BRIEFING_ORREN,
     CORE_DIRECTIONS,
 ];
 const CAVERN_REPLIES: &[ReplyId] = &[CAVERN_BRIEFING, CARAVAN_DIRECTIONS, CAVERN_DIRECTIONS];
@@ -60,6 +60,13 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         can_return_core,
         BEACON_REPLIES,
         speak_about_beacon,
+    );
+    handlers.register(
+        PROFILE,
+        OUT_OF_PRACTICE,
+        can_offer_footing_drill,
+        &[OUT_OF_PRACTICE_ORREN],
+        speak_out_of_practice,
     );
     handlers.register(
         PROFILE,
@@ -118,6 +125,24 @@ fn can_return_core(context: &DialogueContextRef<'_>) -> bool {
                 && journal.has_occurred(QuestAction::RecoveredCore)))
 }
 
+/// Nemi's follow-up to admitting rustiness: the same gates as Orren's own
+/// offer, on the sampled guard alarm as well as the journal mirror.
+fn can_offer_footing_drill(context: &DialogueContextRef<'_>) -> bool {
+    !context.guards_hostile
+        && context
+            .journal
+            .can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
+}
+
+fn speak_out_of_practice(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    let quest = &mut context.journal;
+    if quest.expects(QuestAction::TalkedToNemi) {
+        quest.record(QuestAction::TalkedToNemi);
+    }
+    quest.record(QuestAction::AcceptedFindYourFooting);
+    OUT_OF_PRACTICE_ORREN
+}
+
 fn speak_about_relay(context: &mut DialogueContextMut<'_>) -> ReplyId {
     let journal = &context.journal;
     if !journal.beacon_powered() {
@@ -150,18 +175,10 @@ fn speak_about_beacon(context: &mut DialogueContextMut<'_>) -> ReplyId {
         }
         return CORE_MISSING;
     }
+    // The first briefing is plain beacon directions in every case:
+    // starting Orren's drill is the separate out-of-practice choice.
     if first_meeting {
-        // The recommendation rides only on this first briefing, and only
-        // while Orren's drill can still be taken: a player who met Orren
-        // first, finished or lost the drill, or faces a dead or hostile
-        // watch hears the plain briefing instead. It starts nothing.
-        if !context.guards_hostile
-            && quest.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
-        {
-            BEACON_BRIEFING_ORREN
-        } else {
-            BEACON_BRIEFING
-        }
+        BEACON_BRIEFING
     } else {
         CORE_DIRECTIONS
     }

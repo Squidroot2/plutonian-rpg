@@ -65,20 +65,25 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   Installing the core solo carries the same recommendation in the beacon restoration notice,
   so the guidance never depends on speaking to Nemi.
   On a first meeting that has not yet returned the core,
-  the beacon briefing also recommends speaking to Orren at the Barracks
-  for practice before venturing onto the ice,
-  but only while his watch drill can still be taken:
+  the beacon briefing is plain directions to the cavern in every case:
+  it neither recommends the drill nor starts it,
+  whatever state Orren's drill is in,
+  and it gates no beacon route.
+  Answering **I'm a little out of practice** in the same conversation
+  sends the player to Orren in Nemi's words
+  and starts *Find Your Footing* in that exchange,
+  while the drill can still be taken:
   a player who already took the drill,
   or faces a dead Orren or hostile guards,
-  hears the plain briefing instead.
+  sees no such choice.
   Meeting Orren first and declining changes nothing:
-  the drill is still available, so the recommendation still stands.
-  The recommendation starts no quest and gates no beacon route,
+  the drill is still available at his post and through Nemi's choice,
   the early-core replies keep their existing outcomes,
-  and repeat visits give plain core directions with no recommendation.
+  and repeat visits give plain core directions.
   Orren makes the same offer at his own post,
   so a player who meets him first needs no introduction from Nemi.
-  Only the explicit drill topic accepts *Find Your Footing*:
+  Only an explicit acceptance — Orren's drill topic,
+  or Nemi's out-of-practice choice — accepts *Find Your Footing*:
   reading his lore topics, asking about the trail,
   or leaving the conversation alone starts nothing,
   and the player may decline and return later.
@@ -91,7 +96,8 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   His two lore topics stay available throughout,
   in every phase of the drill.
   While the guards are hostile,
-  the recommendation, the offer, and the report are all suppressed,
+  Nemi's out-of-practice choice, Orren's offer,
+  and the report are all suppressed,
   and hostility fails an active drill through the journal rules
   in [quests.md](quests.md),
   clearing its contextual tips as [tutorials.md](tutorials.md) defines.
@@ -99,7 +105,7 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   through the quest's dependency on him.
   The current exercise's tip connects only after the conversation closes,
   so accepting or reporting in dialogue never shows a popup mid-talk.
-  The recommendation stays in-world advice with no controls or menu instructions,
+  The out-of-practice choice stays in-world advice with no controls or menu instructions,
   and it gates nothing:
   *Rest Before the Relay* remains a non-blocking side quest,
   and the powered hatch opens whether or not the player rests first

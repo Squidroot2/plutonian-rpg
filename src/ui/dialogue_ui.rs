@@ -1162,13 +1162,15 @@ mod tests {
         }
 
         let (panel, pane, buttons) = panel_state(&mut app);
+        // A repeatable topic: one-shot quest choices (such as Nemi's
+        // out-of-practice offer) legitimately disappear once taken.
         let topic_id = buttons
             .iter()
             .find_map(|(_, choice)| match choice {
-                Choice::Topic(id) => Some(id.clone()),
+                Choice::Topic(id) if id == "about_nemi" => Some(id.clone()),
                 _ => None,
             })
-            .expect("the topics page must offer a topic button");
+            .expect("the topics page must offer the repeatable topic button");
         let want = Choice::Topic(topic_id.clone());
         let (button, position) = laid_out_choice(&mut app, &want);
 
