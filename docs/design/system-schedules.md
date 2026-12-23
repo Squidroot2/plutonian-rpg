@@ -313,7 +313,9 @@ flowchart TD
     Fade -->|When the fade finishes| Playing
 ```
 
-1. Bed interaction records the active bed and requests `SleepMenu` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
+1. Bed interaction queues a request until after `CombatSystems::Engagement`.
+   Combat blocks both sleep actions and shows a brief notice without pausing play.
+   Otherwise the request records the active bed and opens `SleepMenu` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
    `SleepPlugin` opens the modal on entry; Cancel returns to `Playing`.
    Choosing **Sleep** or **Sleep and Save** validates the selected bed for that action
    and projects the rest's quest completion, XP, levels, and both point balances

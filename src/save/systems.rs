@@ -330,7 +330,10 @@ fn assemble_bed_snapshot(
 }
 
 pub(crate) fn save_at_bed(
-    mut requests: MessageReader<SaveAtBed>,
+    (mut requests, combat): (
+        MessageReader<SaveAtBed>,
+        Option<Res<crate::combat::CombatState>>,
+    ),
     beds: Query<&CheckpointBed>,
     mut player: Query<
         (
@@ -408,6 +411,10 @@ pub(crate) fn save_at_bed(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
+    if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
+        requests.clear();
+        return;
+    }
     let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
         .read()
         .map(|request| (request.bed, request.allocation.clone()))
@@ -707,7 +714,10 @@ pub(crate) fn bed_area(
 }
 
 pub(super) fn sleep_without_saving(
-    mut requests: MessageReader<SleepWithoutSaving>,
+    (mut requests, combat): (
+        MessageReader<SleepWithoutSaving>,
+        Option<Res<crate::combat::CombatState>>,
+    ),
     beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: Query<&AreaInstance>,
     mut player: Query<
@@ -743,6 +753,10 @@ pub(super) fn sleep_without_saving(
     ),
     mut journal: ResMut<QuestJournal>,
 ) {
+    if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
+        requests.clear();
+        return;
+    }
     let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
         .read()
         .map(|request| (request.bed, request.allocation.clone()))

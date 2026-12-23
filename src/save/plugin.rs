@@ -6,6 +6,13 @@ pub(crate) struct SaveNotice {
     pub(super) remaining: f32,
 }
 
+impl SaveNotice {
+    pub(crate) fn sleep_blocked(&mut self) {
+        self.text = Some("You cannot sleep during combat.");
+        self.remaining = 2.0;
+    }
+}
+
 fn age_notice(time: Res<Time>, mut notice: ResMut<SaveNotice>) {
     if notice.text.is_some() {
         notice.remaining -= time.delta_secs();
@@ -81,6 +88,7 @@ impl Plugin for SavePlugin {
                 Update,
                 save_at_bed
                     .in_set(BedSaveSet)
+                    .after(CombatSystems::Engagement)
                     .after(InteractionSystems)
                     .after(CombatSystems::Resolve)
                     .after(ExperienceUpdates)
@@ -94,6 +102,7 @@ impl Plugin for SavePlugin {
                 Update,
                 sleep_without_saving
                     .in_set(SleepEffectsSet)
+                    .after(CombatSystems::Engagement)
                     .after(crate::ui::sleep::SleepFadeSet)
                     .run_if(in_state(GameState::Sleeping)),
             )
