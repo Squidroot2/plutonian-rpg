@@ -35,7 +35,7 @@ Each owning file defines its internal system chain.
 <| `AttributeUpdates` | `Update`: capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
 | `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat/combat.rs`](../../src/combat/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat/combat.rs`](../../src/combat/combat.rs). | Status clearing and application, reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
-| `CombatSystems::Engagement` | `Update` after damage resolution and guard alarms. [Combat engagement](../../src/combat/engagement.rs) derives `CombatState` from living threats. | [Music](../../src/music.rs) reads the same-frame result and owns its own delay after disengagement. |
+| `CombatSystems::Engagement` | `Update` after damage resolution and guard alarms. [Combat engagement](../../src/combat/engagement.rs) derives `CombatState` from living threats. | [Music](../../src/music.rs) reads the same-frame result and owns its own delay after disengagement; bed interaction ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)) and both sleep commit systems (`save_at_bed`, `sleep_without_saving` in [`src/save/systems.rs`](../../src/save/systems.rs)/[`src/save/plugin.rs`](../../src/save/plugin.rs)) order after the set so a same-frame alarm or final death decides whether a bed request opens the menu or is refused with a notice. |
 | `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Runs before shared ground movement and fleeing-actor movement so expired deadlines release before new movement decisions; advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
 | `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others; the Power and status HUD refreshes and the Powers menu refresh follow the set so same-frame grants and clearings show immediately. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
@@ -298,7 +298,9 @@ Only a successful rest commits progression and clears active statuses.
 
 ```mermaid
 flowchart TD
-    Bed["Bed interaction in Playing"] --> Menu["SleepMenu"]
+    Bed["Bed interaction in Playing"] --> Engaged{"Player engaged<br/>in combat?"}
+    Engaged -->|Yes| Blocked["Combat notice<br/>Stay in Playing"]
+    Engaged -->|No| Menu["SleepMenu"]
     Menu -->|Cancel| Playing["Return to Playing"]
     Menu -->|Sleep or Sleep and Save| Project["Validate & project the rest"]
     Project -->|Either projected balance has points| Allocation["Sleep allocation step"]

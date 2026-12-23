@@ -459,7 +459,7 @@ pub(crate) fn save_at_bed(
         warn!("Confirmed sleep allocation rejected at the bed save");
         *notice = SaveNotice {
             text: Some("Could not save."),
-            remaining: 2.0,
+            remaining: SAVE_NOTICE_DURATION_SECONDS,
         };
         return;
     };
@@ -472,7 +472,7 @@ pub(crate) fn save_at_bed(
                 warn!("Could not save game: {error}");
                 *notice = SaveNotice {
                     text: Some("Could not save."),
-                    remaining: 2.0,
+                    remaining: SAVE_NOTICE_DURATION_SECONDS,
                 };
                 return;
             }
@@ -560,7 +560,7 @@ pub(crate) fn save_at_bed(
     };
     *notice = SaveNotice {
         text: Some(text),
-        remaining: 2.0,
+        remaining: SAVE_NOTICE_DURATION_SECONDS,
     };
 }
 
@@ -832,7 +832,7 @@ pub(super) fn sleep_without_saving(
     );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
-        remaining: 2.0,
+        remaining: SAVE_NOTICE_DURATION_SECONDS,
     };
 }
 

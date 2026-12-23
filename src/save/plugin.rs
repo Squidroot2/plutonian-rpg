@@ -1,5 +1,7 @@
 use super::*;
 
+pub(crate) const SAVE_NOTICE_DURATION_SECONDS: f32 = 2.0;
+
 #[derive(Resource, Default)]
 pub(crate) struct SaveNotice {
     pub(crate) text: Option<&'static str>,
@@ -9,7 +11,7 @@ pub(crate) struct SaveNotice {
 impl SaveNotice {
     pub(crate) fn sleep_blocked(&mut self) {
         self.text = Some("You cannot sleep during combat.");
-        self.remaining = 2.0;
+        self.remaining = SAVE_NOTICE_DURATION_SECONDS;
     }
 }
 

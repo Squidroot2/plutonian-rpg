@@ -1,7 +1,7 @@
 use super::{clock, plugin, save_io, slot, snapshot, systems, types};
 
 pub(crate) use clock::{PlutonianDate, RenewArea, RespawnClock, Weekday};
-pub(crate) use plugin::{SaveNotice, SavePlugin};
+pub(crate) use plugin::{SAVE_NOTICE_DURATION_SECONDS, SaveNotice, SavePlugin};
 pub(crate) use save_io::{
     create_from_json, data_path, inspection_data, inspection_schema, read_save,
 };

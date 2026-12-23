@@ -9,7 +9,9 @@ from it; it does not serialize the live Bevy world.
 
 ## Goals and boundaries
 
-- Every bed offers **Sleep** and **Sleep and Save**, including beds in interior Areas.
+- Every bed offers **Sleep** and **Sleep and Save**, including beds in interior Areas,
+  except while the player is in combat,
+  when interacting with a bed shows a notice and changes nothing.
   The crossing inn bed is the first additional checkpoint,
   offering both choices once the stores hand-in earns the guest room.
 - **Sleep** changes the live day and world but leaves the checkpoint and files unchanged.
@@ -257,8 +259,13 @@ so the allocation a player confirms is the allocation the morning
    Plain **Sleep** requires a bed in the player's current Area;
    **Sleep and Save** additionally requires the bed's stable checkpoint
    identity to resolve to that Area.
-   Both choices require a living player;
+   Both choices require a living player
+   and a player who is not in combat (`CombatState::Engaged`);
    the save path also requires no pending state transition, as today.
+   A combat-engaged bed request is refused the same way as the inn gate below —
+   with no day, healing, rest record, checkpoint, or save-file change —
+   and bed interaction shows a brief combat notice for it
+   while gameplay continues uninterrupted.
    A refused bed offers no allocation screen and changes nothing.
    The crossing inn bed is refused the same way —
    with no day, healing, rest record, or checkpoint change —
@@ -400,7 +407,8 @@ Choosing **Sleep and Save** there leads through the order above —
 validation, projection, and any allocation —
 before the confirmed request reaches the save system as `SaveAtBed`.
 The save system accepts a valid bed request
-with a living player in the bed's Area and no pending state transition,
+with a living player who is not in combat,
+in the bed's Area and with no pending state transition,
 revalidating the selected bed at commit.
 It captures the selected bed's stable identity with the snapshot.
 This applies to interior beds as well as Surface beds:
@@ -622,7 +630,8 @@ Update fixtures when a schema or catalog change invalidates them.
 ## Implementation implications
 
 The starting tent bed and the crossing inn bed are checkpoint beds in shipped gameplay,
-so every shipped bed offers both sleep choices once the inn bed's hand-in gate is earned.
+so every shipped bed offers both sleep choices once the inn bed's hand-in gate is earned
+and the player is not in combat.
 Plain **Sleep** at either open bed applies the normal sleep effects
 — including its projected rest completion and any confirmed allocation —
 while leaving the checkpoint and save files untouched.
@@ -633,10 +642,12 @@ where it exercises the same choices in an interior Area.
 Loading and death recovery build and ground the checkpoint bed's Area
 and spawn the player at its arrival pose,
 with the other Areas reconstructed as absent records from the checkpoint.
-Both sleep systems accept a valid bed in the player's current Area:
+Both sleep systems accept a valid bed in the player's current Area
+when the player is not in combat:
 **Sleep and Save** requires the bed's stable identity to resolve to that Area,
 and **Sleep** resolves the bed's Area from its identity or owning Area instance.
-The crossing inn bed is the one shipped exception:
+The crossing inn bed is the one shipped bed-gate exception
+(the combat refusal above is a player-state refusal, not a bed refusal):
 both systems refuse it until the infestation hand-in completes,
 and accept both choices freely forever after,
 including after the keeper's death.
