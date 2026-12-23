@@ -158,6 +158,14 @@ A request that is waiting —
 behind a competing tip,
 or hidden while gameplay is obscured —
 keeps its whole reading opportunity.
+A visible tip also holds for a minimum unobscured display window
+before yielding to completion, objective advancement, withdrawal,
+or a higher-priority tip,
+so acting quickly or triggering the next prompt does not snatch it away
+before the player can read it.
+Hard interrupts — disabling tutorials, loading, death,
+and outpost hostility —
+still clear tips immediately.
 A visible tip that times out
 fades without input
 and stays retired for that visit to its exercise context,
@@ -620,8 +628,8 @@ would tune the lesson, not redesign it.
   while `rest_before_the_relay` is active on `sleep_at_cot` inside the `nivalis` region,
   formatted with the current `Control::Interact` binding in `src/ui/tutorial_popup.rs`.
 - `src/footing_drill.rs`: requests, withdraws, and retires each *Find Your Footing*
-  exercise tip while its objective is current inside the matching practice
-  or takeoff zone, with recovery advice preempting while stamina cannot
+  exercise tip while its objective is current anywhere on the campaign Surface,
+  with recovery advice preempting while stamina cannot
   fund the exercise, and registers Orren's offer and report topics.
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.

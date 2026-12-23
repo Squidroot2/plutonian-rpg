@@ -621,7 +621,7 @@ fn sync_rest_tip(
         journal.current_objective(REST_BEFORE_THE_RELAY) == Some(REST_BEFORE_THE_RELAY_OBJECTIVE)
     });
     if !objective_active {
-        if tips.has_entry(REST_TIP_ID) {
+        if tips.can_retire(REST_TIP_ID) {
             tips.retire(REST_TIP_ID);
         }
         return;
@@ -636,7 +636,9 @@ fn sync_rest_tip(
         .region_at(locations, player.area, transform.translation)
         .is_some_and(|region| region.id == NIVALIS_REGION);
     if in_nivalis {
-        if tips.is_enabled() && !tips.has_entry(REST_TIP_ID) {
+        if tips.is_enabled()
+            && (!tips.has_entry(REST_TIP_ID) || tips.is_pending_withdraw(REST_TIP_ID))
+        {
             tips.request(REST_TIP);
         }
     } else if tips.can_withdraw(REST_TIP_ID) {
