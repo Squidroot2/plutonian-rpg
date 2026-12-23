@@ -3134,7 +3134,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     app.update();
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
 
-    // Nemi frames the echoes once the overlook has been stood.
+    // Nemi frames the phenomenon once the overlook has been stood.
     app.world_mut().despawn(isera);
     let nemi = spawn_speaker(&mut app, NpcId::Nemi);
     place_player(&mut app, home);
@@ -3193,7 +3193,7 @@ fn second_light(world: &mut World) -> (Vec3, Visibility) {
 }
 
 #[test]
-fn the_auditor_walks_up_only_after_the_player_looks_and_the_echoes_return() {
+fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() {
     let mut app = crate::headless::playing_game();
     let (auditor, _) = auditor_in(&mut app);
     assert_eq!(
@@ -3202,6 +3202,16 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_echoes_return() {
     );
     app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;
     let (overlook, overlook_xp) = catalog_location(&app, "overlook");
+    place_player(
+        &mut app,
+        overlook + Vec3::Z * 6.0 + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    assert_ne!(second_light(app.world_mut()).1, Visibility::Hidden);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::DiscoveredOverlook)
+    );
     let mut xp = *app.world().actor_data::<Experience>();
     let mut progress = *app.world().actor_data::<CharacterProgress>();
     xp.gain(overlook_xp, &mut progress);
@@ -3240,30 +3250,32 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_echoes_return() {
     for _ in 0..150 {
         app.update();
     }
-    assert!(
-        !app.world_mut()
-            .query::<&PlaybackSettings>()
-            .iter(app.world())
-            .any(|sound| sound.spatial)
-    );
+    assert_eq!(second_light(app.world_mut()).0.x, source.x);
     app.world_mut().despawn(obstruction);
-    step_until(&mut app, 100, |world| {
-        world
-            .query::<(&PlaybackSettings, &Transform, &AudioPlayer)>()
-            .iter(world)
-            .any(|(sound, pose, clip)| {
-                sound.spatial
-                    && pose.translation.distance(source) < 0.01
-                    && clip.0
-                        == world
-                            .resource::<crate::loading::GameAssets>()
-                            .footstep_sound
-            })
+    step_until(&mut app, 350, |world| {
+        (second_light(world).0.x - source.x).abs() > 0.1
     });
     assert_eq!(
         app.world().get::<Visibility>(auditor),
         Some(&Visibility::Hidden)
     );
+    // Leaving the overlook mid-lesson cancels it rather than summoning
+    // the auditor wherever the player went.
+    let (inn, _) = catalog_location(&app, "inn");
+    place_player(
+        &mut app,
+        inn + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(second_light(app.world_mut()).1, Visibility::Hidden);
+    place_player(
+        &mut app,
+        overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    xp = *app.world().actor_data::<Experience>();
+    progress = *app.world().actor_data::<CharacterProgress>();
+    step_until(&mut app, 350, |world| {
+        (second_light(world).0.x - source.x).abs() > 0.1
+    });
     step_until(&mut app, 150, |world| {
         world.get::<Visibility>(auditor) != Some(&Visibility::Hidden)
     });
@@ -3373,7 +3385,7 @@ fn a_dead_auditor_does_not_force_dialogue() {
 }
 
 fn wait_for_auditor(app: &mut App) {
-    step_until(app, 400, |world| {
+    step_until(app, 600, |world| {
         world.resource::<Dialogue>().selected_topic() == Some(AUDITOR_MEETING)
     });
 }

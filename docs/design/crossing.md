@@ -127,7 +127,7 @@ A villager who flees before reaching home returns to the walk when it is safe.
 Settled residents return to their standing positions through their entrances.
 Sella and Orren take up new posts outside their shared barracks.
 Nemi tends the beacon from the courtyard.
-Her hut sits south of the player’s shelter with its hatch facing back toward the village,
+His hut sits south of the player’s shelter with its hatch facing back toward the village,
   leaving the starting doorway and the route to South Basin open.
 
 The village’s ceramic shells have open, ramped hatches, supported decks, and solid large furnishings.

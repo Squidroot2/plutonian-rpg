@@ -5,6 +5,19 @@ not a complete history.
 Pluto is fictional and stylized rather than a hard-science prediction:
 its dark, mysterious ice is a place for alien life, shelter, and unsettling hints.
 
+## Plutonians
+
+Plutonians have no gender.
+A Plutonian can reproduce on his own.
+The community raises children together.
+Plutonians form close friendships and family bonds.
+They do not experience romantic attraction or form romantic relationships.
+
+In English, *he*, *him* and *his* are gender-neutral pronouns for any Plutonian.
+Use them in dialogue and narration.
+When two people share a scene,
+use a name or role where a pronoun would be ambiguous.
+
 ## Nivalis and the long dark
 
 Nivalis is a small settlement on the ice,
@@ -14,9 +27,9 @@ Paired blue waystones mark a safe trail north from the outpost;
 beyond it, fresh snow can hide cracks in the shelf.
 Nemi keeps the crossing light and listens for returning families.
 
-The ice carries sounds strangely.
-Nemi speaks of the shelf returning footsteps from ahead
-and of knocks on the ice after everyone is accounted for.
+The watch sometimes counts more lights on the Flats than travelers carry.
+Nemi tells of a light that followed a traveler’s turns
+until he found himself following it.
 Such accounts give the world an unsettling character
 without yet explaining what lies behind them.
 

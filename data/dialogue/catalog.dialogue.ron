@@ -5,7 +5,7 @@
             name: "Sella",
             refusal: Some("I have a post to keep. Make it quick."),
             topics: [
-                (id: "the_long_dark", label: "How is the watch?", reply: Text("Quiet, mostly. The ice carries sounds a long way at night. Sometimes I hear footsteps before I see anyone on the trail.")),
+                (id: "the_long_dark", label: "How is the watch?", reply: Text("Quiet, mostly. I count the lanterns coming in off the Flats. Some nights I count again when they reach the gate.")),
             ],
             replies: [],
         ),
@@ -47,22 +47,22 @@
                 (id: "report_archive_hushcap", label: "I saw a mushroom creature in the archive", reply: Quest),
                 (id: "contain_the_hushcaps", label: "What should I do about the Hushcaps?", reply: Quest),
                 (id: "report_cavern_hushcaps", label: "I defeated five Hushcaps in the caverns.", reply: Quest),
-                (id: "footsteps_ahead", label: "On the Flats, my footsteps came back from ahead.", reply: Quest),
+                (id: "footsteps_ahead", label: "What keeps pace with people on the Flats?", reply: Quest),
                 (
                     id: "about_nemi",
                     label: "Tell me about yourself",
-                    reply: Text("I keep the crossing light. In the long dark, I listen for families knocking at the beacon door to tell me they've made it home. Some nights, after everyone's accounted for, the ice knocks too."),
+                    reply: Text("I keep the crossing light. In the long dark, I listen for families knocking at the beacon door to tell me they've made it home. Some nights there's still a light out there after everyone's accounted for."),
                 ),
                 (
                     id: "about_nivalis",
                     label: "Tell me about Nivalis",
-                    reply: Text("Nivalis is the last warm door for a long way across the ice. In the long dark, the shelf sometimes gives you back your own footsteps from somewhere up ahead. Keep your eyes on the paired blue waystones. They'll bring you home."),
+                    reply: Text("Nivalis is the last warm door for a long way across the ice. In the long dark, it's easy to mistake a light out on the Flats for our beacon. Keep your eyes on the paired blue waystones. They'll bring you home."),
                 ),
                 (
                     id: "survey_records",
                     label: "I know the Gelida Survey's ledger marks. What did the first crews leave in the Relay?",
                     requires_skill: Some((id: "surveyor", minimum_rank: 1)),
-                    reply: Text("Then you already read more in that iron rim than most travelers do. The first survey crews didn't only map safe ice — they kept count of what answered back across the shelf. Nivalis kept the beacon burning because the log told us where shelter ends and the listening ice begins."),
+                    reply: Text("Then you already read more in that iron rim than most travelers do. The first crews mapped the safe ice. Beside each crossing they marked how many lamps they took out and how many lights the watch saw from the Relay. Those numbers ought to match."),
                 ),
                 (id: "out_of_practice", label: "I'm a little out of practice", reply: Quest),
             ],
@@ -135,7 +135,7 @@
                 ),
                 (
                     id: "ice_returns",
-                    text: "The ice returns what it hears. Out on the Flats it gives your own sounds back from ahead of you, as if something out there is keeping the pace with you. I don't ask what it is. I keep the beacon lit, and I listen for the knock that means somebody made it home.",
+                    text: "A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home.",
                 ),
             ],
         ),
@@ -151,7 +151,7 @@
             replies: [
                 (id: "isera_greeted", text: "You kept the beacon lit. We walked behind that light the whole way home."),
                 (id: "second_light_offered", text: "The road west of the gate runs past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT"),
-                (id: "second_light_reported", text: "You heard it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped listening for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT"),
+                (id: "second_light_reported", text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT"),
             ],
         ),
         (
@@ -198,7 +198,7 @@
                 (id: "greetings", label: "Greetings", reply: Quest),
                 (id: "learn_cooking", label: "Can you teach me to cook?", reply: Quest),
                 (id: "report_cooking", label: "I cooked and ate the braised worm.", reply: Quest),
-                (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Out on the crossing, every sound tried to be a voice.")),
+                (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Little things like that. You miss them after days of staring at the ice.")),
             ],
             replies: [
                 (id: "orla_greeted", text: "Home, at last. The kettle is already missed less than the quiet is."),
@@ -210,9 +210,9 @@
             id: "auditor",
             name: "Auditor",
             topics: [
-                (id: "auditor_meeting", label: "Who are you? Did you hear that too?", reply: Quest),
+                (id: "auditor_meeting", label: "Who are you?", opening: "That light out there. Which of you moved first?", reply: Quest),
                 (id: "inn_debrief", label: "Here is my account from the overlook.", reply: Quest),
-                (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people hear out here. I don't explain it away.")),
+                (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people see out here. I don't explain it away.")),
             ],
             replies: [
                 (id: "auditor_met", text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
@@ -223,7 +223,7 @@
             id: "innkeeper",
             name: "Innkeeper",
             topics: [
-                (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching her pace, even when she stopped to listen. The next party swore they heard wagon bells with nobody ahead of them. I keep their accounts. If you saw something on the way here, tell me while it’s fresh.")),
+                (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching his pace. He stopped to mend a strap and it waited for him. I wrote that down in his own words. If you saw something on the way here, tell me while it’s fresh.")),
                 // Quest topic IDs must match the registrations in register_topics in
                 // src/crossing/caravan.rs.
                 (id: "ask_infestation", label: "What has been moving in the stores and cellar?", reply: Quest),

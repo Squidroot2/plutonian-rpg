@@ -3,6 +3,9 @@
 ## Topics and quest choices
 
 A conversation starts with the speaker's topic list.
+A topic can include an optional `opening` line from the speaker.
+It appears above the choice while the topic is available,
+so the speaker can ask a question before the player responds.
   Each answer returns to that list, so the player can ask another question, reread a reply, or leave.
   Repeatable topics suit short conversations about a person or a place without requiring the player to replay an introductory exchange.
 
