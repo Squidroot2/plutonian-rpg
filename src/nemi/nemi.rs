@@ -9,7 +9,7 @@ use crate::{
     interaction::InteractionSystems,
     inventory::Inventory,
     navigation::{AgentSize, Navigation, PathFollower},
-    player::{NpcGait, Pace, Player},
+    player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player},
     quest::{QuestAction, QuestJournal},
     statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
@@ -32,6 +32,15 @@ const TURN_SPEED: f32 = 12.0;
 const HIT_REACTION_SECONDS: f32 = 0.16;
 const EXPERIENCE_REWARD: u16 = 35;
 pub(crate) const GROUND_OFFSET: f32 = 0.9;
+/// Nemi stands taller than other Plutonians.
+const COLLIDER_HEIGHT_M: f32 = 2.06;
+
+pub(crate) fn collider() -> Collider {
+    Collider::capsule(
+        PLUTONIAN_COLLIDER_RADIUS_M,
+        COLLIDER_HEIGHT_M - 2.0 * PLUTONIAN_COLLIDER_RADIUS_M,
+    )
+}
 
 pub(crate) struct NemiPlugin;
 
@@ -536,7 +545,7 @@ mod tests {
             StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
             ActorStatuses::default(),
             Transform::from_xyz(0.0, GROUND_OFFSET, 1.5),
-            Collider::capsule(0.38, 1.3),
+            collider(),
             RigidBody::Kinematic,
             CustomPositionIntegration,
         ));

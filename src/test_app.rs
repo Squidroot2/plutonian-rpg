@@ -17,7 +17,7 @@ use crate::{
     GameState,
     content::{ActorCapability, ActorKind, test_items, test_powers},
     inventory::InventoryNotice,
-    player::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, Player},
+    player::{PLAYER_COLLIDER_LENGTH, PLUTONIAN_COLLIDER_RADIUS_M, Player},
     statuses::{ActorStatuses, StatusProfile},
 };
 
@@ -101,7 +101,7 @@ pub(crate) fn spawn_player(app: &mut App) -> Entity {
             Player::default(),
             RigidBody::Kinematic,
             CustomPositionIntegration,
-            Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+            Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             Transform::from_xyz(0.0, 0.905, 0.0),
             StatusProfile::new(
                 ActorKind::Player,

@@ -233,7 +233,7 @@ fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
     use bevy::input::ButtonState::{Pressed, Released};
 
     const GATE_FACE_Z: f32 = 26.65;
-    const GATE_STOP_Z: f32 = GATE_FACE_Z - crate::player::PLAYER_COLLIDER_RADIUS;
+    const GATE_STOP_Z: f32 = GATE_FACE_Z - crate::player::PLUTONIAN_COLLIDER_RADIUS_M;
     let mut app = playing_game();
     place_player(&mut app, Vec3::new(-30.0, 0.2, 23.0));
     app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;

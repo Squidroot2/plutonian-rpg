@@ -435,7 +435,7 @@ mod tests {
         content::{EnemyArchetype, test_enemies},
         dialogue::Dialogue,
         enemy::{EnemyPose, tests::test_app},
-        player::PLAYER_GROUND_OFFSET,
+        player::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
     };
 
     fn config() -> SpitterConfig {
@@ -464,7 +464,7 @@ mod tests {
                 Health::new(500.0),
                 Transform::from_translation(player_pos),
                 RigidBody::Static,
-                Collider::capsule(0.32, 1.15),
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             ))
             .id();
         let spitter = spawn(

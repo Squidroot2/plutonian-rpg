@@ -5717,7 +5717,7 @@ fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
                 Health::new(55.0),
                 HealthRecovery::character(2.0),
                 crate::crossing::CaravanBody {
-                    size: Vec3::new(0.67, 1.66, 0.6),
+                    size: crate::crossing::VILLAGER_BODY_SIZE,
                     npc: Some(NpcId::Vey),
                 },
                 Collider::sphere(0.5),

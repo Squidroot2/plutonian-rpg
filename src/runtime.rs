@@ -52,7 +52,7 @@ pub mod loading {
 }
 pub mod player {
     pub use crate::player::{
-        ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLAYER_COLLIDER_RADIUS,
+        ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLUTONIAN_COLLIDER_RADIUS_M,
         PROFILE_CLIPS, PetVellikContract, ProfileClips, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
         WEAPON_MASK_REFERENCE, WeaponPoseMask, add_weapon_mask_groups, directional_walk_clips,
         overlay_mask, profile_clips,
