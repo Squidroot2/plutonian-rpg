@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, music volume, effects volume, VSync, anti-aliasing, SSAO, bloom, directional shadows, auto-tracking new quests, and tutorials share the same document.
+Keybinds, master volume, music volume, effects volume, VSync, anti-aliasing, SSAO, bloom, directional shadows, auto-tracking new quests, tutorials, and mouse sensitivity share the same document.
 
 ## Location
 
@@ -48,6 +48,15 @@ Level changes apply to sounds already playing without restarting them.
 Spatial sounds keep their emitter placement and spatial settings;
 only their sink volume is scaled,
 so distance attenuation is preserved.
+The top-level `mouse_sensitivity` number is a multiplier on mouse look,
+defaulting to `1.0` when absent,
+which leaves the tuned turn rate unchanged.
+It scales horizontal and vertical motion equally,
+before the pitch limits,
+so the limits themselves never move.
+Camera zoom and the menu pointer are unaffected.
+Settings offers `0.1` to `3.0` in steps of `0.05`;
+the bounds are named constants in [`src/config.rs`](../../src/config.rs).
 The top-level `vsync` boolean paces presented frames to the display refresh when `true`
 and uncaps frame pacing when `false`,
 defaulting to `true` when absent.
@@ -177,6 +186,9 @@ so the hard-coded Enter conflicts with nothing.
 An out-of-range master, music, or effects volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config,
 for the music and effects levels just as for master.
+An out-of-range `mouse_sensitivity` is clamped to the Settings range,
+and an entry that is not a number, `nan` included, is a broken config.
+`nan` is a broken config for the volume levels too.
 A `vsync` entry that is not a boolean is a broken config too.
 An `anti_aliasing` entry that is not a string or does not name `"off"`, `"msaa_4x"`, `"smaa"`, or `"taa"` is a broken config too.
 An `ssao` entry that is not a boolean is a broken config too.
@@ -198,6 +210,8 @@ clearing either slot with Delete, or Reset Bindings,
 the file is rewritten immediately with the full current `[keybinds]` table.
 The write is synchronous, never deferred to exit,
 so a crash right after a rebind cannot lose it.
+The volume and mouse sensitivity sliders write on each keyboard step, click and drag release,
+not on every frame of a drag.
 Rewriting any one setting preserves the others and any other top-level tables,
 and writes through a temporary file plus rename like game saves.
 Code paths that build `Keybinds` directly in tests and headless runs

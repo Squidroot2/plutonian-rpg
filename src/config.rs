@@ -26,6 +26,11 @@ const MUSIC_VOLUME: &str = "music_volume";
 pub(crate) const DEFAULT_MUSIC_VOLUME: f32 = 1.0;
 const EFFECTS_VOLUME: &str = "effects_volume";
 pub(crate) const DEFAULT_EFFECTS_VOLUME: f32 = 1.0;
+const MOUSE_SENSITIVITY: &str = "mouse_sensitivity";
+pub(crate) const DEFAULT_MOUSE_SENSITIVITY: f32 = 1.0;
+pub(crate) const MIN_MOUSE_SENSITIVITY: f32 = 0.1;
+pub(crate) const MAX_MOUSE_SENSITIVITY: f32 = 3.0;
+pub(crate) const MOUSE_SENSITIVITY_STEP: f32 = 0.05;
 const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
 const ANTI_ALIASING: &str = "anti_aliasing";
@@ -223,6 +228,14 @@ impl ConfigFile {
         );
     }
 
+    pub(crate) fn save_mouse_sensitivity(&self, multiplier: f32) {
+        save_value(
+            self.0.as_deref(),
+            MOUSE_SENSITIVITY,
+            toml::Value::Float(f64::from(multiplier)),
+        );
+    }
+
     pub(crate) fn save_vsync(&self, enabled: bool) {
         save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
     }
@@ -280,11 +293,25 @@ pub(crate) fn load_effects_volume(path: Option<&Path>) -> f32 {
     load_volume(path, EFFECTS_VOLUME, DEFAULT_EFFECTS_VOLUME)
 }
 
-/// Load one linear volume level: a missing file or key defaults to unity,
-/// out-of-range numbers clamp to `0.0`–`1.0`, and a non-number is a broken
-/// config, exactly like Master. Every level shares these rules so a mix
-/// saved by an older build loads unchanged.
+pub(crate) fn load_mouse_sensitivity(path: Option<&Path>) -> f32 {
+    load_number(
+        path,
+        MOUSE_SENSITIVITY,
+        DEFAULT_MOUSE_SENSITIVITY,
+        (MIN_MOUSE_SENSITIVITY, MAX_MOUSE_SENSITIVITY),
+    )
+}
+
+/// Every volume level shares Master's rules,
+/// so a mix saved by an older build loads unchanged.
 fn load_volume(path: Option<&Path>, key: &str, default: f32) -> f32 {
+    load_number(path, key, default, (0.0, 1.0))
+}
+
+/// Load one bounded number: a missing file or key takes the default,
+/// out-of-range numbers clamp, and anything else (`nan` included) is a
+/// broken config.
+fn load_number(path: Option<&Path>, key: &str, default: f32, (min, max): (f32, f32)) -> f32 {
     let Some(path) = path.filter(|path| path.exists()) else {
         return default;
     };
@@ -304,11 +331,12 @@ fn load_volume(path: Option<&Path>, key: &str, default: f32) -> f32 {
                     .as_integer()
                     .map(|value| value.checked_as::<f64>().expect("TOML integers fit in f64"))
             })
+            .filter(|number| !number.is_nan())
             .ok_or_else(|| format!("{key} must be a number"))?;
         Ok(number
-            .clamp(0.0, 1.0)
+            .clamp(f64::from(min), f64::from(max))
             .checked_as::<f32>()
-            .expect("clamped volume fits in f32"))
+            .expect("clamped setting fits in f32"))
     })();
     result.unwrap_or_else(|problem| broken_config(path, problem))
 }
@@ -1027,6 +1055,48 @@ mod tests {
             );
             assert!(
                 message.contains(&format!("{key} must be a number")),
+                "{message}"
+            );
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
+    fn mouse_sensitivity_loads_defaults_clamps_and_rejects_bad_values() {
+        let dir = TestDirectory::new();
+        for path in [None, Some(dir.file())] {
+            assert_eq!(
+                load_mouse_sensitivity(path.as_deref()),
+                DEFAULT_MOUSE_SENSITIVITY
+            );
+        }
+        for (written, expected) in [
+            ("vsync = false\n", DEFAULT_MOUSE_SENSITIVITY),
+            ("mouse_sensitivity = 1.5\n", 1.5),
+            ("mouse_sensitivity = 2\n", 2.0),
+            ("mouse_sensitivity = 0\n", MIN_MOUSE_SENSITIVITY),
+            ("mouse_sensitivity = -4.0\n", MIN_MOUSE_SENSITIVITY),
+            ("mouse_sensitivity = 40\n", MAX_MOUSE_SENSITIVITY),
+            ("mouse_sensitivity = inf\n", MAX_MOUSE_SENSITIVITY),
+        ] {
+            fs::write(dir.file(), written).expect("write sensitivity value");
+            assert_eq!(
+                load_mouse_sensitivity(Some(&dir.file())),
+                expected,
+                "{written}"
+            );
+        }
+        for written in [
+            "mouse_sensitivity = \"fast\"\n",
+            "mouse_sensitivity = true\n",
+            "mouse_sensitivity = nan\n",
+        ] {
+            fs::write(dir.file(), written).expect("write broken sensitivity");
+            let message = panic_message(&dir.file(), || {
+                load_mouse_sensitivity(Some(&dir.file()));
+            });
+            assert!(
+                message.contains("mouse_sensitivity must be a number"),
                 "{message}"
             );
             assert!(message.contains("delete the file"), "{message}");

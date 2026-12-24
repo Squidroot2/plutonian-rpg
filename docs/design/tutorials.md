@@ -646,7 +646,7 @@ would tune the lesson, not redesign it.
   fund the exercise.
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.
-- `src/ui/settings.rs` and `src/config.rs`:
+- `src/ui/settings/settings.rs` and `src/config.rs`:
   the live preference pattern and its durable home —
   see [configuration.md](configuration.md).
 - `src/guard.rs`: `OutpostSecurity.hostile` and `react_to_player_hit`,

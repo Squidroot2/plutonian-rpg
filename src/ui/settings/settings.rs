@@ -1,7 +1,8 @@
+use super::slider::{self, Slider, SliderTrack, SliderValues};
 use crate::{
     camera::{
-        AntiAliasingPreference, BloomPreference, FollowCamera, SsaoPreference, SsaoSupport,
-        resolve_anti_aliasing,
+        AntiAliasingPreference, BloomPreference, FollowCamera, MouseSensitivity, SsaoPreference,
+        SsaoSupport, resolve_anti_aliasing,
     },
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
@@ -29,7 +30,7 @@ pub(crate) const FULLSCREEN_MODE: WindowMode =
     WindowMode::BorderlessFullscreen(MonitorSelection::Primary);
 
 #[derive(Resource, Clone, Copy, PartialEq)]
-struct MasterVolume(f32);
+pub(super) struct MasterVolume(pub(super) f32);
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 struct VsyncEnabled(bool);
@@ -130,7 +131,7 @@ impl SettingsMenu {
         self.open && self.page == Section::Keybinds
     }
 
-    fn active_section(&self) -> Section {
+    pub(super) fn active_section(&self) -> Section {
         if self.capture.is_some() {
             Section::Capture
         } else {
@@ -157,7 +158,7 @@ pub(crate) struct SettingsPanel;
 struct SettingsTitle;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Section {
+pub(super) enum Section {
     #[default]
     Categories,
     Display,
@@ -238,8 +239,8 @@ pub(crate) enum Action {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SelectionTarget {
-    Volume,
+pub(super) enum SelectionTarget {
+    Slider(Slider),
     Action(Action),
 }
 
@@ -254,7 +255,7 @@ impl Default for SelectionTarget {
 /// highlight does not mark the menu itself as changed (opening the menu
 /// relies on change detection to swallow the key that opened it).
 #[derive(Resource, Default)]
-struct SettingsSelection(SelectionTarget);
+pub(super) struct SettingsSelection(pub(super) SelectionTarget);
 
 fn page_targets(section: Section) -> Vec<SelectionTarget> {
     match section {
@@ -281,10 +282,11 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
             SelectionTarget::Action(Action::Back),
         ],
         Section::Sound => vec![
-            SelectionTarget::Volume,
+            SelectionTarget::Slider(Slider::MasterVolume),
             SelectionTarget::Action(Action::Back),
         ],
         Section::Controls => vec![
+            SelectionTarget::Slider(Slider::MouseSensitivity),
             SelectionTarget::Action(Action::Keybinds),
             SelectionTarget::Action(Action::Back),
         ],
@@ -332,29 +334,6 @@ fn adjacent_target(
     targets[usize::try_from(index).expect("remainder is non-negative")]
 }
 
-const MASTER_VOLUME_STEP: f32 = 0.05;
-const VOLUME_STEP_ALIGNMENT_EPSILON: f32 = 0.0001;
-
-fn step_master_volume(volume: f32, direction: isize) -> f32 {
-    let steps = volume / MASTER_VOLUME_STEP;
-    let nearest = steps.round();
-    let aligned = (steps - nearest).abs() < VOLUME_STEP_ALIGNMENT_EPSILON;
-    let next = if direction > 0 {
-        if aligned {
-            nearest + 1.0
-        } else {
-            steps.floor() + 1.0
-        }
-    } else {
-        if aligned {
-            nearest - 1.0
-        } else {
-            steps.ceil() - 1.0
-        }
-    };
-    (next * MASTER_VOLUME_STEP).clamp(0.0, 1.0)
-}
-
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         // Load the persisted bindings once so every consumer reads the
@@ -366,6 +345,7 @@ impl Plugin for SettingsPlugin {
             crate::audio_mix::MusicVolume(config::load_music_volume(path.as_deref()));
         let effects_volume =
             crate::audio_mix::EffectsVolume(config::load_effects_volume(path.as_deref()));
+        let mouse_sensitivity = MouseSensitivity(config::load_mouse_sensitivity(path.as_deref()));
         let vsync_enabled = VsyncEnabled(
             self.vsync_override
                 .unwrap_or_else(|| config::load_vsync(path.as_deref())),
@@ -388,6 +368,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(master_volume)
             .insert_resource(music_volume)
             .insert_resource(effects_volume)
+            .insert_resource(mouse_sensitivity)
             .insert_resource(vsync_enabled)
             .insert_resource(anti_aliasing)
             .insert_resource(auto_track_new_quests)
@@ -417,7 +398,7 @@ impl Plugin for SettingsPlugin {
                     apply_vsync,
                     apply_auto_track,
                     apply_tutorials.before(TutorialSystems),
-                    refresh_volume,
+                    slider::refresh,
                 ),
             )
             .add_systems(
@@ -560,7 +541,7 @@ fn setup(mut commands: Commands) {
                 ],
             );
             spawn_sound_section(panel);
-            spawn_button_section(panel, Section::Controls, &[Action::Keybinds, Action::Back]);
+            spawn_controls_section(panel);
             spawn_keybinds_section(panel);
             spawn_capture_section(panel);
         });
@@ -664,8 +645,19 @@ fn spawn_sound_section(panel: &mut ChildSpawnerCommands) {
     panel
         .spawn((Section::Sound, section_layout()))
         .with_children(|menu| {
-            spawn_volume_row(menu);
+            slider::spawn_row(menu, Slider::MasterVolume);
             spawn_button(menu, Action::Back, percent(100));
+        });
+}
+
+fn spawn_controls_section(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((Section::Controls, section_layout()))
+        .with_children(|menu| {
+            slider::spawn_row(menu, Slider::MouseSensitivity);
+            for action in [Action::Keybinds, Action::Back] {
+                spawn_button(menu, action, percent(100));
+            }
         });
 }
 
@@ -737,146 +729,6 @@ fn spawn_capture_section(panel: &mut ChildSpawnerCommands) {
         });
 }
 
-#[derive(Component)]
-struct VolumeLabel;
-#[derive(Component)]
-struct VolumeTrack;
-#[derive(Component)]
-struct VolumeFill;
-
-fn volume_fraction(pointer_x: f32, track_center_x: f32, track_width: f32) -> f32 {
-    ((pointer_x - (track_center_x - track_width / 2.0)) / track_width).clamp(0.0, 1.0)
-}
-
-fn volume_click(
-    event: On<PointerClick>,
-    settings: Res<SettingsMenu>,
-    tracks: Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    mut selection: ResMut<SettingsSelection>,
-    mut volume: ResMut<MasterVolume>,
-    config: Res<ConfigFile>,
-) {
-    if event.button != PointerButton::Primary
-        || !settings.is_open()
-        || settings.active_section() != Section::Sound
-    {
-        return;
-    }
-    selection.0 = SelectionTarget::Volume;
-    set_volume_from_pointer(event.pointer.position.x, &tracks, &mut volume);
-    config.save_master_volume(volume.0);
-}
-
-fn volume_drag(
-    event: On<PointerDrag>,
-    settings: Res<SettingsMenu>,
-    tracks: Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    mut volume: ResMut<MasterVolume>,
-) {
-    if event.button == PointerButton::Primary
-        && settings.is_open()
-        && settings.active_section() == Section::Sound
-    {
-        set_volume_from_pointer(event.pointer.position.x, &tracks, &mut volume);
-    }
-}
-
-fn volume_drag_end(event: On<PointerDragEnd>, volume: Res<MasterVolume>, config: Res<ConfigFile>) {
-    if event.button == PointerButton::Primary {
-        config.save_master_volume(volume.0);
-    }
-}
-
-fn set_volume_from_pointer(
-    pointer_x: f32,
-    tracks: &Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    volume: &mut MasterVolume,
-) {
-    let Ok((node, transform)) = tracks.single() else {
-        return;
-    };
-    let center_x = transform.to_scale_angle_translation().2.x;
-    volume.0 = volume_fraction(pointer_x, center_x, node.size.x);
-}
-
-fn spawn_volume_row(parent: &mut ChildSpawnerCommands) {
-    parent
-        .spawn(Node {
-            width: percent(100),
-            min_height: px(36),
-            flex_direction: FlexDirection::Row,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            column_gap: px(12),
-            ..default()
-        })
-        .with_children(|row| {
-            row.spawn((
-                Text::new("Master volume"),
-                ui::text_style(16.0),
-                Pickable::IGNORE,
-            ));
-            row.spawn((
-                VolumeLabel,
-                Text::new("100%"),
-                ui::text_style(16.0),
-                Pickable::IGNORE,
-            ));
-            row.spawn((
-                VolumeTrack,
-                BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
-                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
-                Node {
-                    width: px(240),
-                    max_width: percent(55),
-                    flex_shrink: 1.0,
-                    height: px(12),
-                    border: UiRect::all(px(1)),
-                    ..default()
-                },
-            ))
-            .observe(volume_click)
-            .observe(volume_drag)
-            .observe(volume_drag_end)
-            .with_children(|track| {
-                track.spawn((
-                    VolumeFill,
-                    BackgroundColor(Color::srgb(0.18, 0.58, 0.72)),
-                    Node {
-                        width: percent(100),
-                        height: percent(100),
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ));
-            });
-        });
-}
-
-fn refresh_volume(
-    volume: Res<MasterVolume>,
-    mut labels: Query<&mut Text, With<VolumeLabel>>,
-    mut fills: Query<&mut Node, With<VolumeFill>>,
-) {
-    if !volume.is_changed() {
-        return;
-    }
-    let percentage = (volume.0 * 100.0)
-        .round()
-        .checked_as::<u32>()
-        .expect("master volume percentage is between zero and one hundred");
-    for mut label in &mut labels {
-        label.set_if_neq(Text::new(format!("{percentage}%")));
-    }
-    for mut node in &mut fills {
-        node.width = percent(
-            percentage
-                .checked_as::<f32>()
-                .expect("master volume percentage fits in f32"),
-        );
-    }
-}
-
 fn entity_section(
     mut entity: Entity,
     sections: &Query<&Section>,
@@ -895,7 +747,7 @@ fn select_hovered_target(
     settings: Res<SettingsMenu>,
     mut selection: ResMut<SettingsSelection>,
     actions: Query<(&Action, &ComputedNode)>,
-    tracks: Query<&ComputedNode, With<VolumeTrack>>,
+    tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
     sections: Query<&Section>,
     parents: Query<&ChildOf>,
 ) {
@@ -912,10 +764,9 @@ fn select_hovered_target(
             let target = SelectionTarget::Action(action);
             return (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target);
         }
-        (active == Section::Sound
-            && targets.contains(&SelectionTarget::Volume)
-            && tracks.get(entity).is_ok_and(|node| node.size != Vec2::ZERO))
-        .then_some(SelectionTarget::Volume)
+        let (&slider, node) = tracks.get(entity).ok()?;
+        let target = SelectionTarget::Slider(slider);
+        (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target)
     });
     if let Some(target) = target {
         selection.0 = target;
@@ -924,8 +775,8 @@ fn select_hovered_target(
 
 fn style_selected_target(
     selection: Res<SettingsSelection>,
-    mut actions: Query<(&Action, &mut BorderColor), Without<VolumeTrack>>,
-    mut tracks: Query<&mut BorderColor, With<VolumeTrack>>,
+    mut actions: Query<(&Action, &mut BorderColor), Without<SliderTrack>>,
+    mut tracks: Query<(&Slider, &mut BorderColor), With<SliderTrack>>,
 ) {
     for (action, mut border) in &mut actions {
         border.set_if_neq(BorderColor::all(
@@ -936,9 +787,9 @@ fn style_selected_target(
             },
         ));
     }
-    for mut border in &mut tracks {
+    for (&slider, mut border) in &mut tracks {
         border.set_if_neq(BorderColor::all(
-            if selection.0 == SelectionTarget::Volume {
+            if selection.0 == SelectionTarget::Slider(slider) {
                 menu_ui::MENU_SELECTED_BORDER
             } else {
                 menu_ui::MENU_IDLE_BORDER
@@ -1094,7 +945,7 @@ fn navigate(
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut volume: ResMut<MasterVolume>,
+    mut sliders: SliderValues,
     mut rendering: RenderingPreferences,
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
@@ -1198,7 +1049,7 @@ fn navigate(
     if direction != 0 {
         selection.0 = adjacent_target(&targets, selection.0, direction);
     }
-    if selection.0 == SelectionTarget::Volume {
+    if let SelectionTarget::Slider(slider) = selection.0 {
         let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
             -1
         } else if bindings.just_pressed(Control::MenuRight, &keys) {
@@ -1207,8 +1058,7 @@ fn navigate(
             0
         };
         if direction != 0 {
-            volume.0 = step_master_volume(volume.0, direction);
-            config.save_master_volume(volume.0);
+            sliders.step(slider, direction, &config);
         }
     }
     if bindings.just_pressed(Control::MenuAction, &keys)
@@ -1862,31 +1712,12 @@ mod tests {
     }
 
     #[test]
-    fn volume_fraction_and_steps_clamp_and_snap() {
-        for (x, expected) in [(10.0, 0.0), (90.0, 1.0), (-20.0, 0.0), (120.0, 1.0)] {
-            assert_eq!(volume_fraction(x, 50.0, 80.0), expected);
-        }
-        assert_eq!(volume_fraction(50.0, 50.0, 80.0), 0.5);
-        assert_eq!(volume_fraction(620.0, 640.0, 100.0), 0.3);
-        assert_eq!(step_master_volume(0.35, 1), 0.4);
-        assert_eq!(step_master_volume(0.35, -1), 0.3);
-        assert_eq!(step_master_volume(0.37, 1), 0.4);
-        assert_eq!(step_master_volume(0.37, -1), 0.35);
-        assert_eq!(step_master_volume(0.0, -1), 0.0);
-        assert_eq!(step_master_volume(1.0, 1), 1.0);
-    }
-
-    #[test]
     fn pointer_volume_click_and_drag_respect_active_page_and_persist_on_release() {
         let dir = IsolatedConfigDir::new("volume_pointer");
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
         open_paused_settings(&mut app);
 
-        let track = {
-            let world = app.world_mut();
-            let mut query = world.query_filtered::<Entity, With<VolumeTrack>>();
-            query.single(world).expect("volume track")
-        };
+        let track = slider_track(&mut app, Slider::MasterVolume);
         {
             let mut entity = app.world_mut().entity_mut(track);
             entity.get_mut::<ComputedNode>().expect("track layout").size = Vec2::new(100.0, 12.0);
@@ -1921,7 +1752,7 @@ mod tests {
         };
 
         let initial_volume = app.world().resource::<MasterVolume>().0;
-        // Pointer clicks and drags on the hidden VolumeTrack do nothing off the Sound page.
+        // Pointer clicks and drags on the hidden SliderTrack do nothing off the Sound page.
         app.world_mut()
             .trigger(pointer_at(70.0, PointerButton::Primary));
         app.world_mut().trigger(drag_at(60.0));
@@ -1946,7 +1777,7 @@ mod tests {
         assert_eq!(config::load_master_volume(Some(&dir.file())), 0.2);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Volume
+            SelectionTarget::Slider(Slider::MasterVolume)
         );
 
         // Drag updates live; leaving Sound and closing Settings before release must still persist.
@@ -1962,6 +1793,125 @@ mod tests {
         app.world_mut().trigger(drag_end());
         app.update();
         assert_eq!(config::load_master_volume(Some(&dir.file())), 0.6);
+    }
+
+    #[test]
+    fn mouse_sensitivity_edits_from_title_and_pause_apply_and_survive_relaunch() {
+        let dir = IsolatedConfigDir::new("mouse_sensitivity");
+        let sensitivity = |app: &App| app.world().resource::<MouseSensitivity>().0;
+        let saved = || config::load_mouse_sensitivity(Some(&dir.file()));
+
+        // Title: a rebound Menu Right steps the slider, and Keybinds returns
+        // to its own row.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .resource_mut::<Keybinds>()
+            .assign(
+                Control::MenuRight,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::KeyT),
+            )
+            .expect("an unused key");
+        title_app.update();
+        title_app.world_mut().resource_mut::<SettingsMenu>().open();
+        title_app.update();
+        click_settings_action(&mut title_app, Action::OpenControls, PointerButton::Primary);
+        let unity = sensitivity(&title_app);
+        assert_eq!(unity, config::DEFAULT_MOUSE_SENSITIVITY);
+        press_key(&mut title_app, KeyCode::KeyT);
+        let stepped = sensitivity(&title_app);
+        assert!(stepped > unity);
+        assert_eq!(saved(), stepped);
+        press_key(&mut title_app, KeyCode::KeyS);
+        press_key(&mut title_app, KeyCode::Enter);
+        assert!(
+            title_app
+                .world()
+                .resource::<SettingsMenu>()
+                .is_keybinds_open()
+        );
+        press_key(&mut title_app, KeyCode::Escape);
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Keybinds)
+        );
+
+        // Pause: click and drag the same slider; a drag saves on release.
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        assert_eq!(sensitivity(&app), stepped, "the title choice loads");
+        open_paused_settings(&mut app);
+        let track = slider_track(&mut app, Slider::MouseSensitivity);
+        let mut entity = app.world_mut().entity_mut(track);
+        // A 2x display: layout is twice the pointer's logical coordinates,
+        // leaving a track 100 wide centered on 100.
+        let mut layout = entity.get_mut::<ComputedNode>().expect("track layout");
+        layout.size = Vec2::new(200.0, 24.0);
+        layout.inverse_scale_factor = 0.5;
+        *entity
+            .get_mut::<UiGlobalTransform>()
+            .expect("track transform") = UiGlobalTransform::from_xy(200.0, 0.0);
+        let click_at = |x: f32| {
+            let mut click = crate::interaction::pointer_click(track);
+            click.pointer.position = Vec2::new(x, 0.0);
+            click
+        };
+        app.world_mut().trigger(click_at(150.0));
+        app.update();
+        assert_eq!(
+            sensitivity(&app),
+            stepped,
+            "hidden pages ignore the pointer"
+        );
+        click_settings_action(&mut app, Action::OpenControls, PointerButton::Primary);
+        app.world_mut().trigger(click_at(150.0));
+        app.update();
+        assert_eq!(sensitivity(&app), config::MAX_MOUSE_SENSITIVITY);
+        assert_eq!(saved(), config::MAX_MOUSE_SENSITIVITY);
+        let pointer = click_at(50.0).pointer;
+        app.world_mut().trigger(PointerDrag {
+            entity: track,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            distance: Vec2::ZERO,
+            delta: Vec2::ZERO,
+        });
+        app.update();
+        assert_eq!(sensitivity(&app), config::MIN_MOUSE_SENSITIVITY);
+        assert_eq!(saved(), config::MAX_MOUSE_SENSITIVITY);
+        app.world_mut().trigger(PointerDragEnd {
+            entity: track,
+            pointer,
+            button: PointerButton::Primary,
+            distance: Vec2::ZERO,
+        });
+        app.update();
+        assert_eq!(saved(), config::MIN_MOUSE_SENSITIVITY);
+    }
+
+    fn slider_track(app: &mut App, slider: Slider) -> Entity {
+        app.world_mut()
+            .query_filtered::<(Entity, &Slider), With<SliderTrack>>()
+            .iter(app.world())
+            .find_map(|(entity, found)| (*found == slider).then_some(entity))
+            .expect("slider track")
     }
 
     #[test]
@@ -2039,7 +1989,7 @@ mod tests {
         app.update();
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Volume
+            SelectionTarget::Slider(Slider::MasterVolume)
         );
 
         // Regression for the topmost-hit mechanism: the volume fill covers
@@ -2049,18 +1999,17 @@ mod tests {
         // the resulting hover selection on the track picking now reports.
         let fill = {
             let world = app.world_mut();
-            let mut query = world.query_filtered::<Entity, With<VolumeFill>>();
-            query.iter(world).next().expect("volume fill")
+            let mut query = world.query_filtered::<(Entity, &Slider), With<slider::SliderFill>>();
+            query
+                .iter(world)
+                .find_map(|(entity, slider)| (*slider == Slider::MasterVolume).then_some(entity))
+                .expect("volume fill")
         };
         assert_eq!(
             *app.world().get::<Pickable>(fill).expect("fill pickable"),
             Pickable::IGNORE
         );
-        let track = {
-            let world = app.world_mut();
-            let mut query = world.query_filtered::<Entity, With<VolumeTrack>>();
-            query.iter(world).next().expect("volume track")
-        };
+        let track = slider_track(&mut app, Slider::MasterVolume);
         app.world_mut()
             .entity_mut(track)
             .get_mut::<ComputedNode>()
@@ -2070,7 +2019,7 @@ mod tests {
         app.update();
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Volume
+            SelectionTarget::Slider(Slider::MasterVolume)
         );
     }
 
@@ -2206,7 +2155,7 @@ mod tests {
         assert_eq!(settings_title_text(app), "Sound");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Volume
+            SelectionTarget::Slider(Slider::MasterVolume)
         );
         let before_volume = app.world().resource::<MasterVolume>().0;
         press(app, KeyCode::KeyA);
@@ -2286,8 +2235,9 @@ mod tests {
         assert_eq!(settings_title_text(&mut app), "Controls");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::Keybinds)
+            SelectionTarget::Slider(Slider::MouseSensitivity)
         );
+        press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(settings_title_text(&mut app), "Keybinds");
@@ -3047,7 +2997,7 @@ mod tests {
     #[test]
     fn fps_overlay_remains_visible_on_name_entry_and_game_over() {
         let mut name_entry_app = overlay_app(cfg!(feature = "diagnostics"));
-        let mut name_entry = super::super::title::NameEntry::default();
+        let mut name_entry = crate::ui::title::NameEntry::default();
         name_entry.reopen();
         name_entry_app.world_mut().insert_resource(name_entry);
         name_entry_app.update();
@@ -3158,7 +3108,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            super::super::tutorial::TutorialPlugin,
+            crate::ui::tutorial::TutorialPlugin,
             SettingsPlugin {
                 smoke: directory.is_none(),
                 diagnostics: false,
@@ -3169,7 +3119,7 @@ mod tests {
         .insert_state(state)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<super::super::menu_ui::PlayerMenu>()
+        .init_resource::<crate::ui::menu_ui::PlayerMenu>()
         .init_resource::<crate::dialogue::Dialogue>()
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(20),
@@ -3178,9 +3128,9 @@ mod tests {
         app
     }
 
-    fn sample_tip(name: &'static str) -> super::super::tutorial::TipRequest {
-        use super::super::tutorial::{TipId, TipPriority, TipRequest};
+    fn sample_tip(name: &'static str) -> crate::ui::tutorial::TipRequest {
         use crate::content::ContentId;
+        use crate::ui::tutorial::{TipId, TipPriority, TipRequest};
         TipRequest {
             id: TipId::new(ContentId::new("move_drill"), ContentId::new(name)),
             priority: TipPriority::Normal,
@@ -3231,7 +3181,7 @@ mod tests {
                 directory: Some(disabled_dir.0.clone()),
                 vsync_override: None,
             },
-            super::super::tutorial::TutorialPlugin,
+            crate::ui::tutorial::TutorialPlugin,
         ));
         assert!(!settings_first.world().resource::<TutorialsEnabled>().0);
         assert!(
@@ -3287,7 +3237,7 @@ mod tests {
             .init_resource::<crate::save::RunSave>()
             .add_plugins((
                 TitlePlugin,
-                super::super::tutorial::TutorialPlugin,
+                crate::ui::tutorial::TutorialPlugin,
                 SettingsPlugin {
                     smoke: false,
                     diagnostics: false,
@@ -3420,7 +3370,7 @@ mod tests {
         );
         app.update();
         assert!(
-            super::super::tutorial_popup::displayed_popup(app.world_mut()).is_some(),
+            crate::ui::tutorial_popup::displayed_popup(app.world_mut()).is_some(),
             "unfinished lesson popup shows while Tutorials is on"
         );
 
@@ -3435,7 +3385,7 @@ mod tests {
         // Return to play: cleared tips stay gone and new requests are ignored.
         resume_playing_from_settings(&mut app);
         assert_eq!(
-            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            crate::ui::tutorial_popup::displayed_popup(app.world_mut()),
             None
         );
         assert!(
@@ -3446,7 +3396,7 @@ mod tests {
         );
         app.update();
         assert_eq!(
-            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            crate::ui::tutorial_popup::displayed_popup(app.world_mut()),
             None
         );
 
@@ -3459,7 +3409,7 @@ mod tests {
         assert!(config::load_tutorials(Some(&dir.file())));
         resume_playing_from_settings(&mut app);
         assert_eq!(
-            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            crate::ui::tutorial_popup::displayed_popup(app.world_mut()),
             None,
             "re-enabling must not resurrect previously cleared lessons"
         );
@@ -3476,7 +3426,7 @@ mod tests {
                 .map(|tip| tip.id),
             Some(current_lesson.id)
         );
-        assert!(super::super::tutorial_popup::displayed_popup(app.world_mut()).is_some());
+        assert!(crate::ui::tutorial_popup::displayed_popup(app.world_mut()).is_some());
 
         // Disabling and immediately re-enabling before resuming still clears
         // the interrupted lesson rather than resurrecting it.
@@ -3486,7 +3436,7 @@ mod tests {
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
         resume_playing_from_settings(&mut app);
         assert_eq!(
-            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            crate::ui::tutorial_popup::displayed_popup(app.world_mut()),
             None
         );
 

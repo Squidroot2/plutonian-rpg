@@ -65,6 +65,15 @@ you can keep navigating with the keyboard while the pointer rests over a control
 Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
 Move the pointer over a control or click it to select it with the mouse.
 
+**Mouse sensitivity** under **Controls** sets how far the camera turns for the same mouse movement,
+both horizontally and vertically,
+from **10%** to **300%**.
+  It starts at **100%**.
+  Use Menu Left and Menu Right to step by 5%,
+  or click or drag the slider.
+  It does not change scroll zoom or the menu pointer,
+  and is remembered between sessions.
+
 Under **Controls → Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
   Select either binding button and press its new key.
