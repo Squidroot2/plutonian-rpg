@@ -195,7 +195,7 @@ impl Section {
 }
 
 #[derive(Component)]
-struct KeybindsPane;
+pub(crate) struct KeybindsPane;
 
 /// The row holding the scrolling pane beside its scrollbar, above the
 /// always-visible footer buttons.
@@ -808,21 +808,6 @@ fn entity_section(
     }
 }
 
-/// Whether `ancestor` is on `entity`'s parent chain, excluding itself.
-fn is_descendant_of(entity: Entity, ancestor: Entity, parents: &Query<&ChildOf>) -> bool {
-    let mut current = entity;
-    loop {
-        let Ok(parent) = parents.get(current) else {
-            return false;
-        };
-        let parent = parent.parent();
-        if parent == ancestor {
-            return true;
-        }
-        current = parent;
-    }
-}
-
 fn select_hovered_target(
     mut pointer: crate::ui::menu_ui::MenuPointer,
     settings: Res<SettingsMenu>,
@@ -942,7 +927,9 @@ fn scroll_keybinds(
         && let Some((_, _, row, row_transform)) = buttons.iter().find(|(entity, action, row, _)| {
             **action == selected
                 && row.size() != Vec2::ZERO
-                && is_descendant_of(*entity, *pane_entity, &parents)
+                && parents
+                    .iter_ancestors(*entity)
+                    .any(|ancestor| ancestor == *pane_entity)
         })
     {
         menu_ui::scroll_row_into_view(list, list_transform, position, row, row_transform);
