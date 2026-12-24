@@ -1,8 +1,5 @@
-use super::{
-    compass_plane,
-    menu_ui::{self, MenuTab, PlayerMenu},
-    styled_text, text_style,
-};
+use super::{compass_plane, menu_ui, styled_text, text_style};
+use crate::player_menu::{MenuTab, PlayerMenu};
 use crate::{
     content::{LandmarkKind, LocationDefinition, Locations},
     experience::{DiscoveredLocations, LastDiscovery},

@@ -8,9 +8,9 @@ use crate::{
     interaction::pointer_click,
     level_up::LevelBanner,
     player::{Dodge, Player},
+    player_menu::{MenuTab, PlayerMenu},
     quest::{MAX_TRACKED_QUESTS, QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     ui::{
-        menu_ui::{MenuTab, PlayerMenu},
         quest_hud::tracked_pairs,
         quest_ui::{QuestRow, QuestSelection},
         settings::FpsPosition,

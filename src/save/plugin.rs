@@ -97,7 +97,7 @@ impl Plugin for SavePlugin {
                     .after(nemi::react_to_player_hit)
                     .after(guard::react_to_player_hit)
                     .after(request_game_over)
-                    .after(crate::ui::sleep::SleepFadeSet)
+                    .after(SleepFadeSet)
                     .run_if(playing_or_sleeping),
             )
             .add_systems(
@@ -105,7 +105,7 @@ impl Plugin for SavePlugin {
                 sleep_without_saving
                     .in_set(SleepEffectsSet)
                     .after(CombatSystems::Engagement)
-                    .after(crate::ui::sleep::SleepFadeSet)
+                    .after(SleepFadeSet)
                     .run_if(in_state(GameState::Sleeping)),
             )
             .add_systems(

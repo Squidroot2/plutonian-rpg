@@ -112,6 +112,11 @@ pub(crate) struct BedSaveSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepEffectsSet;
 
+/// The sleep fade, which sends the sleep and save requests
+/// that [`BedSaveSet`] and [`SleepEffectsSet`] commit.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SleepFadeSet;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum EncounterId {
     Guard(GuardPost),

@@ -14,12 +14,13 @@ use crate::{
         DropRequest, EquippedConsumable, Inventory, InventoryEntry, InventoryKey, InventoryNotice,
         ItemKind, ReadManual, SelectConsumable,
     },
-    player::Player,
-    player::PlayerRead,
-    ui::menu_ui::{
-        self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, scroll_pane, set_display,
+    player::{Player, PlayerRead},
+    player_menu::{MenuTab, PlayerMenu},
+    ui::{
+        format_weight_kg,
+        menu_ui::{self, BUTTON, DISABLED, SELECTED, column, scroll_pane, set_display},
+        text_style as font,
     },
-    ui::{format_weight_kg, text_style as font},
 };
 use bevy::{
     ecs::system::SystemParam,
@@ -1465,7 +1466,7 @@ fn refresh_labels(
             ),
             PanelText::ActionsLabel => format!(
                 "Actions [{}]",
-                menu_ui::binding_labels(&bindings, Control::MenuAction)
+                crate::controls::binding_labels(&bindings, Control::MenuAction)
             ),
             PanelText::BagChamber(key) => inventory
                 .entry(key)

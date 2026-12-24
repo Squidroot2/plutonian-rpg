@@ -17,8 +17,8 @@ use crate::{
     player::{CharacterProgress, Player},
     quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
-        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepWithoutSaving,
-        bed_area, inn_bed_refuses_sleep, project_rest,
+        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepFadeSet,
+        SleepWithoutSaving, bed_area, inn_bed_refuses_sleep, project_rest,
     },
     skills::SkillRanks,
     world::{AreaInstance, AreaMember},
@@ -49,9 +49,6 @@ const REST_TIP: TipRequest = TipRequest {
         REST_BEFORE_THE_RELAY_OBJECTIVE,
     )),
 };
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct SleepFadeSet;
 
 /// Intra-module stages inside `GameState::SleepMenu` so allocation input,
 /// bed-choice input, and UI synchronization execute in one deterministic order.

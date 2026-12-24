@@ -9,7 +9,7 @@ use crate::{
     attributes::PriceMultiplier,
     combat::Dead,
     content::Items,
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     dialogue::Speaker,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, ItemKind},
@@ -20,8 +20,8 @@ use crate::{
     ui::{
         menu_ui::{
             BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label,
-            binding_labels, button, interaction_modal, menu_direction, scroll_hovered,
-            scrollable_pane, set_display, wide_panel,
+            button, interaction_modal, menu_direction, scroll_hovered, scrollable_pane,
+            set_display, wide_panel,
         },
         text_style,
     },

@@ -324,7 +324,7 @@ pub(super) fn register(app: &mut App) {
                 .after(bevy::input::InputSystems)
                 .before(bevy::picking::PickingSystems::ProcessInput)
                 .before(crate::player::input)
-                .before(crate::ui::pause)
+                .before(crate::pause::PauseInputSystems)
                 .run_if(in_state(GameState::Playing)),
             drive_sleep_menu
                 .after(bevy::input::InputSystems)

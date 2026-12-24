@@ -1271,6 +1271,7 @@ pub(crate) mod tests {
         combat::{CombatPlugin, ConfirmedHit, Defense},
         equipment::Equipment,
         inventory::{Inventory, ItemKind},
+        player::request_game_over,
         player::{
             MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
         },
@@ -1278,7 +1279,6 @@ pub(crate) mod tests {
         roach::{self, Roach},
         statuses::StatusesPlugin,
         test_app::{base_app, finish_app, spawn_static_floor},
-        ui::death_screen::request_game_over,
         weapon::{Hand, WeaponAttack},
         world::WorldLayout,
         worm::{GROUND_OFFSET, Worm},

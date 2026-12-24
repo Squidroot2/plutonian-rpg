@@ -3,12 +3,13 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     content::{ContentId, Skills},
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
     level::Level,
     player::{CharacterProgress, MovementTuning, Player, Stamina},
+    player_menu::{MenuTab, PlayerMenu},
     skills::{
         SkillRanks, SkillViolation, dependent_skills, next_rank_gate, purchase_violations,
         stranded_skills_after_removal, validate_learned_build,
@@ -16,8 +17,8 @@ use crate::{
     ui::{
         format_weight_kg,
         menu_ui::{
-            BUTTON, MenuTab, PANEL, PlayerMenu, SELECTED, binding_labels, button, column,
-            menu_direction, modal_overlay, scroll_pane, set_display,
+            BUTTON, PANEL, SELECTED, button, column, menu_direction, modal_overlay, scroll_pane,
+            set_display,
         },
         orbit_ui::{OrbitView, OrbitViewData, spawn_orbit_view},
     },
@@ -2243,7 +2244,7 @@ mod tests {
     /// The Character tab shows the saved profession from the backgrounds catalog.
     #[test]
     fn character_tab_shows_the_chosen_profession() {
-        use crate::{content::test_backgrounds, player::PlayerName, ui::menu_ui::PlayerMenu};
+        use crate::{content::test_backgrounds, player::PlayerName, player_menu::PlayerMenu};
         use bevy::ecs::system::RunSystemOnce;
 
         for (background, expected) in [
@@ -2286,7 +2287,7 @@ mod tests {
     /// balance and offers no spend control.
     #[test]
     fn character_tab_shows_banked_points_without_a_spend_control() {
-        use crate::{player::PlayerName, ui::menu_ui::PlayerMenu};
+        use crate::{player::PlayerName, player_menu::PlayerMenu};
         use bevy::ecs::system::RunSystemOnce;
 
         let mut app = App::new();
@@ -2824,8 +2825,9 @@ mod tests {
         use crate::{
             content::test_skills,
             player::PlayerName,
+            player_menu::PlayerMenu,
             ui::{
-                menu_ui::{PlayerMenu, PlayerMenuPlugin},
+                menu_ui::PlayerMenuPlugin,
                 orbit_ui::{OrbitGraphCanvas, OrbitUiPlugin, OrbitView},
             },
         };
@@ -2904,12 +2906,10 @@ mod tests {
         use crate::{
             content::ContentId,
             interaction::pointer_click,
-            ui::{
-                menu_ui::PlayerMenu,
-                orbit_ui::{
-                    OrbitNodeButton, OrbitNodeState, OrbitNodeVisualState, OrbitTarget, OrbitView,
-                    OrbitViewData,
-                },
+            player_menu::PlayerMenu,
+            ui::orbit_ui::{
+                OrbitNodeButton, OrbitNodeState, OrbitNodeVisualState, OrbitTarget, OrbitView,
+                OrbitViewData,
             },
         };
 

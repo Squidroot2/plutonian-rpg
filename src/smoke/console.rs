@@ -166,7 +166,7 @@ pub(super) fn register(app: &mut App) {
             .after(bevy::input::InputSystems)
             .in_set(ScriptText)
             .before(crate::player::input)
-            .before(crate::ui::pause),
+            .before(crate::pause::PauseInputSystems),
     );
 }
 

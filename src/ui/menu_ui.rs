@@ -4,6 +4,7 @@ use crate::{
     content::Items,
     controls::{Binding, Control, Keybinds},
     experience::ExperienceUpdates,
+    player_menu::{MenuTab, PlayerMenu},
     ui::{inventory_ui, map_ui, powers_ui, quest_ui, text_style},
 };
 use bevy::{
@@ -51,132 +52,6 @@ pub(crate) fn move_pointer(app: &mut App, entity: Entity) {
     app.world_mut().write_message(pointer_move(entity));
 }
 
-#[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
-pub(crate) enum MenuTab {
-    #[default]
-    Quest,
-    Inventory,
-    Equipment,
-    Character,
-    Powers,
-    Map,
-}
-
-impl MenuTab {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Quest => "Quest",
-            Self::Inventory => "Inventory",
-            Self::Equipment => "Equipment",
-            Self::Character => "Character",
-            Self::Powers => "Powers",
-            Self::Map => "Map",
-        }
-    }
-}
-
-#[derive(Resource, Default)]
-pub(crate) struct PlayerMenu {
-    open: bool,
-    close_requested: bool,
-    tab: MenuTab,
-}
-
-impl PlayerMenu {
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// True if the menu is open on the given tab
-    pub(crate) fn is_on(&self, tab: MenuTab) -> bool {
-        self.open && self.tab == tab
-    }
-
-    /// True if menu is on tab and the menu is not closing
-    pub(crate) fn accepts(&self, tab: MenuTab) -> bool {
-        self.is_on(tab) && !self.close_requested
-    }
-
-    /// Shows the given tab. Opens the menu if it's not open
-    pub(crate) fn show(&mut self, tab: MenuTab) {
-        self.open = true;
-        self.close_requested = false;
-        self.tab = tab;
-    }
-
-    /// Ctrl+Tab cycles pages without taking left/right from controls within a page.
-    pub(crate) fn cycle_tab(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
-        if !self.open
-            || self.close_requested
-            || !keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
-        {
-            return false;
-        }
-        let tabs = MenuTab::VARIANTS;
-        let index = tabs
-            .iter()
-            .position(|&tab| tab == self.tab)
-            .expect("the active tab must be in the player menu");
-        let step = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
-            tabs.len() - 1
-        } else {
-            1
-        };
-        self.show(tabs[(index + step) % tabs.len()]);
-        true
-    }
-
-    // Keep capturing raw input until the end of the closing frame.
-    pub(crate) fn shortcuts(
-        &mut self,
-        tab: bool,
-        inventory: bool,
-        quest_log: bool,
-        map: bool,
-        equipment: bool,
-        character: bool,
-        powers: bool,
-        escape: bool,
-    ) -> bool {
-        if escape {
-            if self.open {
-                self.close_requested = true;
-                return true;
-            }
-            return false;
-        }
-        if tab {
-            if self.open {
-                self.close_requested = true;
-            } else {
-                self.show(self.tab);
-            }
-        } else if let Some(target) = [
-            (inventory, MenuTab::Inventory),
-            (quest_log, MenuTab::Quest),
-            (map, MenuTab::Map),
-            (equipment, MenuTab::Equipment),
-            (character, MenuTab::Character),
-            (powers, MenuTab::Powers),
-        ]
-        .into_iter()
-        .find_map(|(pressed, target)| pressed.then_some(target))
-        {
-            if self.is_on(target) {
-                self.close_requested = true;
-            } else {
-                self.show(target);
-            }
-        }
-        self.open
-    }
-
-    fn hide(&mut self) {
-        self.open = false;
-        self.close_requested = false;
-    }
-}
-
 #[derive(Component)]
 pub(crate) struct PlayerMenuScreen;
 
@@ -207,7 +82,7 @@ impl Plugin for PlayerMenuPlugin {
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
-                    .after(crate::ui::pause)
+                    .after(crate::pause::PauseInputSystems)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
             )
             .add_systems(
@@ -304,20 +179,6 @@ pub(crate) fn binding_label(bindings: &Keybinds, control: Control) -> String {
     first_binding_label(bindings, control).unwrap_or_else(|| "None".into())
 }
 
-/// Every binding of a control joined for display,
-/// for hints that name the key that activates a menu.
-pub(crate) fn binding_labels(bindings: &Keybinds, control: Control) -> String {
-    let labels: Vec<String> = bindings
-        .bindings(control)
-        .map(|binding| binding.label())
-        .collect();
-    if labels.is_empty() {
-        "None".into()
-    } else {
-        labels.join(" / ")
-    }
-}
-
 /// A centered modal that follows the lifetime of an interaction state.
 pub(crate) fn interaction_modal(state: GameState) -> impl Bundle {
     (DespawnOnExit(state), modal_overlay())
@@ -360,6 +221,17 @@ fn panel_sized(height: Val, max_height: Val) -> impl Bundle {
     )
 }
 
+fn tab_label(tab: MenuTab) -> &'static str {
+    match tab {
+        MenuTab::Quest => "Quest",
+        MenuTab::Inventory => "Inventory",
+        MenuTab::Equipment => "Equipment",
+        MenuTab::Character => "Character",
+        MenuTab::Powers => "Powers",
+        MenuTab::Map => "Map",
+    }
+}
+
 fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
     let default_bindings = Keybinds::default();
     let bindings = bindings.as_deref().unwrap_or(&default_bindings);
@@ -394,7 +266,7 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
                             .with_children(|tabs| {
                                 for &tab in MenuTab::VARIANTS {
                                     tabs.spawn((tab, button())).observe(select).with_child((
-                                        Text::new(tab.label()),
+                                        Text::new(tab_label(tab)),
                                         text_style(17.0),
                                         Pickable::IGNORE,
                                     ));
@@ -443,7 +315,7 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
 
 fn select(click: On<PointerClick>, tabs: Query<&MenuTab>, mut menu: ResMut<PlayerMenu>) {
     if menu.is_open()
-        && !menu.close_requested
+        && !menu.is_closing()
         && click.button == PointerButton::Primary
         && let Ok(&tab) = tabs.get(click.entity)
     {
@@ -453,12 +325,12 @@ fn select(click: On<PointerClick>, tabs: Query<&MenuTab>, mut menu: ResMut<Playe
 
 fn close_button(click: On<PointerClick>, mut menu: ResMut<PlayerMenu>) {
     if menu.is_open() && click.button == PointerButton::Primary {
-        menu.close_requested = true;
+        menu.request_close();
     }
 }
 
 pub(crate) fn close(mut menu: ResMut<PlayerMenu>) {
-    if menu.close_requested {
+    if menu.is_closing() {
         menu.hide();
     }
 }
@@ -473,7 +345,7 @@ fn visibility(
         return;
     }
     for mut visibility in &mut screen {
-        visibility.set_if_neq(visible(menu.open));
+        visibility.set_if_neq(visible(menu.is_open()));
     }
     for (page, mut visibility) in &mut pages {
         visibility.set_if_neq(visible(menu.is_on(page.0)));

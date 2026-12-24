@@ -2,9 +2,9 @@ use super::TitleInput;
 use crate::{
     GameState,
     content::{Items, Placements},
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
-    ui::menu_ui::{binding_labels, modal_overlay, scroll_hovered},
+    ui::menu_ui::{modal_overlay, scroll_hovered},
 };
 use az::CheckedAs;
 use bevy::{

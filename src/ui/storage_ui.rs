@@ -9,18 +9,21 @@ use bevy::{
 use crate::{
     GameState,
     content::Items,
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, InventoryKey, ItemKind},
-    player::Player,
-    player::{PlayerRead, PlayerWrite},
+    player::{Player, PlayerRead, PlayerWrite},
     storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
-    ui::menu_ui::{
-        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, binding_labels,
-        button, interaction_modal, menu_direction, scroll_hovered, scroll_row_into_view,
-        scrollable_pane, set_display, wide_panel,
+    ui::{
+        format_weight_kg,
+        inventory_ui::chamber_label,
+        menu_ui::{
+            BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, button,
+            interaction_modal, menu_direction, scroll_hovered, scroll_row_into_view,
+            scrollable_pane, set_display, wide_panel,
+        },
+        text_style,
     },
-    ui::{format_weight_kg, inventory_ui::chamber_label, text_style},
     world::Area,
 };
 

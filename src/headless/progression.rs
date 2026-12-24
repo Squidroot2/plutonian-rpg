@@ -19,6 +19,7 @@ use crate::{
     level::Level,
     level_up::LevelBanner,
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt, Stamina},
+    player_menu::{MenuTab, PlayerMenu},
     quest::{QuestAction, QuestJournal, QuestStatus, REST_BEFORE_THE_RELAY},
     save::{
         CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot, Weekday,
@@ -28,7 +29,7 @@ use crate::{
     ui::{
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
-        menu_ui::{MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED},
+        menu_ui::{MENU_SELECTED_BORDER, SELECTED},
         sleep::{Fade, WakeDate},
         sleep_allocation::{
             AllocationAction, AllocationControl, AllocationTab, SleepAllocation, SleepChoice,

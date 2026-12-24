@@ -23,6 +23,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     nemi,
     player::{CharacterProgress, Player, PlayerWorldExt as _},
+    player_menu::PlayerMenu,
     quest::{
         AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON,
         GREET_THE_CARAVAN, INN_DEBRIEF, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
@@ -34,11 +35,8 @@ use crate::{
     storage::{ChestId, ChestStorage, StoragePlugin},
     test_app::finish_app,
     trading::{ActiveMerchant, BuyFromMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
-    ui::{
-        menu_ui::PlayerMenu,
-        storage_ui::{
-            StorageAction, StorageRow, StorageSide, StorageUiPlugin, StorageUiState, TransferAmount,
-        },
+    ui::storage_ui::{
+        StorageAction, StorageRow, StorageSide, StorageUiPlugin, StorageUiState, TransferAmount,
     },
     world::Area,
 };
@@ -4145,7 +4143,7 @@ fn inventory_tab_blocks_collection() {
         .id();
     app.world_mut()
         .resource_mut::<PlayerMenu>()
-        .show(crate::ui::menu_ui::MenuTab::Inventory);
+        .show(crate::player_menu::MenuTab::Inventory);
     app.update();
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
@@ -4508,7 +4506,7 @@ fn setup_pet_vellik_case(case: PetVellikCase) -> (App, Entity) {
     if matches!(case, PetVellikCase::MenuOpen) {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
-            .show(crate::ui::menu_ui::MenuTab::Inventory);
+            .show(crate::player_menu::MenuTab::Inventory);
     }
     for _ in 0..3 {
         app.update();

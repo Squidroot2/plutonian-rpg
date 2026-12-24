@@ -8,9 +8,8 @@ use crate::{
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     powers::CrystalBoltVisual,
-    quest::{QuestCatalog, QuestJournal, SavedJournal},
+    quest::{AutoTrackNewQuests, QuestCatalog, QuestJournal, SavedJournal},
     save::{self, RunSave, SaveSlot},
-    ui::settings::AutoTrackNewQuests,
     world::{
         Area, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
     },
