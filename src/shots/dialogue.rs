@@ -288,11 +288,16 @@ fn speaking(dialogue: &Dialogue) -> Option<NpcId> {
 /// Refuse to save a capture that does not show what its name says.
 fn check(drive: &Drive, capture: Capture) -> Result<(), String> {
     if capture == Capture::AfterLeaving {
-        return if drive.dialogue.is_open() {
-            Err("the conversation is still open".into())
-        } else {
-            Ok(())
-        };
+        if drive.dialogue.is_open() {
+            return Err("the conversation is still open".into());
+        }
+        if drive.framing.is_on_speaker() {
+            return Err("the camera is still on the speaker".into());
+        }
+        return Ok(());
+    }
+    if !drive.framing.is_on_speaker() {
+        return Err("the camera did not frame the speaker".into());
     }
     let Some(Screen::Conversation { page, .. }) = drive.dialogue.screen() else {
         return Err("no conversation is open".into());
@@ -300,8 +305,12 @@ fn check(drive: &Drive, capture: Capture) -> Result<(), String> {
     let Ok((pane, pane_transform)) = drive.panes.single() else {
         return Err("the dialogue panel is missing".into());
     };
-    let on_reply = matches!(page, Page::Reply(_));
-    if on_reply != (capture == Capture::NemiReply) {
+    let expected_page = match page {
+        Page::Reply(_) => capture == Capture::NemiReply,
+        Page::Topics => capture != Capture::NemiReply,
+        Page::Refusal(_) => false,
+    };
+    if !expected_page {
         return Err("the conversation is on the wrong page".into());
     }
     if capture == Capture::ScaledTop && pane.content_size().y <= pane.size().y {

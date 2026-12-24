@@ -84,6 +84,13 @@ impl ConversationFraming {
         self.weight == 0.0 || self.weight == 1.0
     }
 
+    /// Whether the camera has fully arrived at the speaker's shot,
+    /// as opposed to easing or keeping the player's own view.
+    #[cfg(feature = "smoke")]
+    pub(crate) fn is_on_speaker(&self) -> bool {
+        self.weight == 1.0
+    }
+
     fn advance(&mut self, framed: Option<Rig>, delta_s: f32) {
         let step = delta_s / EASE_S;
         if let Some(rig) = framed {

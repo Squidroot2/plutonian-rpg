@@ -731,7 +731,8 @@ and `dialogue-innkeeper.png` (a speaker behind the inn counter).
 The run opens, navigates and leaves conversations with key presses,
 and waits for the camera to finish easing before each capture.
 It fails naming the step when a conversation does not open
-or a capture would not show what its name says.
+or a capture would not show what its name says,
+including when the camera keeps the player's view instead of framing the speaker.
 
 For Settings layout work,
 capture every page at the normal `1280×800` size
