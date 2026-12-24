@@ -17,7 +17,7 @@ The gate leaf rises with its kinematic collider and the caravan stages on suppor
   The wagons start when the player approaches and part into two parking bays inside the gate.
   Each wagon moves on its own route and drives its animal, wheels, and walkers from its travel.
   When both wagons reach their bays, the four villagers leave in staggered order.
-  They walk around the parked rigs and branch from the courtyard toward their homes.
+  Their routes home come from the [navigation mesh](navigation.md).
   Each villager’s dialogue opens when they reach their home.
 
 The Listening Flats form a separate shelf beyond the gate.
@@ -145,3 +145,20 @@ as is the inn bed once the stores hand-in has earned the guest room.
 The bed checkpoint preserves defeated state, defeated poses, and active flee state.
 Living caravan residents load at full health.
 A peaceful survivor restores at home if the wagons had parked, including a villager still on the walk at save time.
+
+## Homeward walks
+
+The villagers and the auditor walk in with only a destination, a facing and a departure delay.
+The [navigation mesh](navigation.md) routes them from wherever they stand,
+so a new destination needs no authored route
+and a walker displaced by a flee or a restore still finds the way.
+The auditor's destination is the courtyard post.
+
+A captured walk keeps only the remaining delay.
+The route is planned again from the restored position.
+
+The mesh leaves out the gate, doors and other actors,
+so collision stops a walker at any of them until the way is clear.
+A walker with no route stands idle and retries at the mesh's replan rate,
+logging one warning for that walk.
+It never teleports or walks through geometry.

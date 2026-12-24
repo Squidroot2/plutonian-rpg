@@ -15,7 +15,7 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use bevy_rerecast::{NavmeshApp as _, NavmeshSettings, rerecast::TriMesh};
 
 /// A ground point under `from`, ignoring everything but the Area's terrain.
-fn ground(world: &mut World, instance: Entity, from: Vec3) -> Vec3 {
+pub(super) fn ground(world: &mut World, instance: Entity, from: Vec3) -> Vec3 {
     world
         .run_system_once(
             move |spatial: SpatialQuery,
@@ -35,7 +35,7 @@ fn ground(world: &mut World, instance: Entity, from: Vec3) -> Vec3 {
         .unwrap_or_else(|| panic!("no ground under {from}"))
 }
 
-fn instance_of(world: &mut World, area: Area) -> Entity {
+pub(super) fn instance_of(world: &mut World, area: Area) -> Entity {
     world
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
