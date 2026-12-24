@@ -58,17 +58,6 @@ For schedule dependencies and state transitions, see the [system schedules refer
 
 Use semantic line breaks (one clause per line) when writing Markdown files
 
-## Testing Guidelines
-
-Use `#[test]` with descriptive behavior names.
-  Cover quest progression, premature actions, and duplicates.
-  Test gameplay systems without a renderer.
-
-Run the relevant desktop smoke scenarios for movement, combat, UI, loading, and changes to the smoke drivers themselves.
-  They require a desktop and save `plutonian-*.png` screenshots in the system temporary directory.
-  For frame-driven checks, separate input, state assertions, and screenshot capture when they depend on different frames.
-  Report which scenarios passed, which needed retries, and any that could not run.
-
 ## Blender Asset Workflow
 
 Export edited `.blend` sources with the README's `--export` command.
