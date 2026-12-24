@@ -872,9 +872,15 @@ fn format_skill_violation(violation: &SkillViolation, catalog: Option<&Skills>) 
         SkillViolation::RankAboveCap { max_rank, .. } => {
             format!("already at maximum rank ({max_rank})")
         }
-        SkillViolation::Overspent { spent, earned } => {
-            format!("build overspent ({spent} spent, {earned} earned)")
-        }
+        SkillViolation::SkillPointMismatch {
+            spent,
+            pool,
+            earned,
+            granted,
+        } => format!(
+            "build overspent ({spent} spent, {pool} banked, {} earned and granted)",
+            earned.saturating_add(*granted)
+        ),
         SkillViolation::NoSkillPointsRemaining => "no skill points remaining".to_string(),
         SkillViolation::MissingAttribute {
             attribute,
@@ -1704,6 +1710,7 @@ fn spawn_skills_tab(
                             crate::skills::SkillRanks::default(),
                             crate::attributes::AttributeRanks::default(),
                             crate::level::Level::FIRST,
+                            0,
                         );
                         let view = OrbitView::new(initial_data).with_input(false, false);
                         scroll
@@ -3973,6 +3980,8 @@ mod tests {
         let live_progress = CharacterProgress {
             level: Level::new(4).expect("valid test level"),
             unspent: 6,
+            skill_unspent: 2,
+            granted_skill_points: 0,
         };
         let active_meal = Meal::eaten(MealEffects {
             health: Some(PoolBonus::Fortify(20)),
@@ -4121,11 +4130,16 @@ mod tests {
         }
         app.update();
         let before_joint = snapshot_live(app.world());
+        let projected_level = Level::new(8).expect("projected level");
+        let skill_pool = crate::skills::earned_skill_points(projected_level)
+            .saturating_sub(starting_skills.spent_points());
         let joint_draft = AttributeAllocationDraft::new_with_skills(
             joint_ranks,
             unspent,
             starting_skills,
-            Level::new(8).expect("projected level"),
+            projected_level,
+            skill_pool,
+            0,
             &catalog,
         )
         .expect("valid staged joint draft");
@@ -4196,11 +4210,16 @@ mod tests {
         level: u32,
     ) {
         let catalog = app.world().resource::<Skills>().clone();
+        let projected_level = Level::new(level).expect("valid test level");
+        let skill_pool = crate::skills::earned_skill_points(projected_level)
+            .saturating_sub(skills.spent_points());
         let draft = AttributeAllocationDraft::new_with_skills(
             ranks,
             attr_points,
             skills,
-            Level::new(level).expect("valid test level"),
+            projected_level,
+            skill_pool,
+            0,
             &catalog,
         )
         .expect("valid joint test draft");
@@ -4345,10 +4364,8 @@ mod tests {
 
         let empty_skills = crate::skills::SkillRanks::default();
         let skill_pts_at = |lvl| {
-            crate::skills::available_skill_points(
-                Level::new(lvl).expect("valid test level"),
-                &empty_skills,
-            )
+            crate::skills::earned_skill_points(Level::new(lvl).expect("valid test level"))
+                .saturating_sub(empty_skills.spent_points())
         };
         // Table over starting budgets: attribute-only, skill-only, and both.
         let cases = [
@@ -4465,10 +4482,9 @@ mod tests {
         let mut app = joint_test_app();
         let attrs = base_attrs.with_rank(AttributeId::Strength, str_req - 1);
         let starting_skills = crate::skills::SkillRanks::default();
-        let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(8).expect("valid test level"),
-            &starting_skills,
-        );
+        let start_skill_pts =
+            crate::skills::earned_skill_points(Level::new(8).expect("valid test level"))
+                .saturating_sub(starting_skills.spent_points());
         assert!(start_skill_pts >= 4, "need 4 skill points for this path");
         open_staged_joint(
             &mut app,
@@ -4591,10 +4607,9 @@ mod tests {
         let confirmed = crate::skills::SkillRanks::default().with_rank(gatherer, 1);
 
         let mut app = joint_test_app();
-        let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(12).expect("valid test level"),
-            &confirmed,
-        );
+        let start_skill_pts =
+            crate::skills::earned_skill_points(Level::new(12).expect("valid test level"))
+                .saturating_sub(confirmed.spent_points());
         assert!(start_skill_pts >= 5, "need 5 skill points for both routes");
         open_staged_joint(
             &mut app,
@@ -4781,10 +4796,9 @@ mod tests {
         // Verify keyboard Backspace undoes a single draft skill rank on the Skills tab,
         // and entering SkillGraph with MenuUp/MenuDown is selection-neutral.
         let mut app = joint_test_app();
-        let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(8).expect("valid test level"),
-            &confirmed_skills,
-        );
+        let start_skill_pts =
+            crate::skills::earned_skill_points(Level::new(8).expect("valid test level"))
+                .saturating_sub(confirmed_skills.spent_points());
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
@@ -4864,10 +4878,9 @@ mod tests {
         str_req: u8,
         concentration: ContentId,
     ) {
-        let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(8).expect("valid test level"),
-            confirmed_skills,
-        );
+        let start_skill_pts =
+            crate::skills::earned_skill_points(Level::new(8).expect("valid test level"))
+                .saturating_sub(confirmed_skills.spent_points());
         assert!(start_skill_pts >= 1, "need at least 1 skill point");
         // Reset All trial: clears edits on both tabs while keeping confirmed ranks.
         open_staged_joint(

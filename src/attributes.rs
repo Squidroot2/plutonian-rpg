@@ -10,7 +10,7 @@ use crate::{
     level::Level,
     player::{CharacterProgress, MovementTuning, Player, Stamina},
     skills::{
-        SkillRanks, SkillViolation, available_skill_points, dependent_skills, next_rank_gate,
+        SkillRanks, SkillViolation, dependent_skills, next_rank_gate,
         stranded_skills_after_removal, validate_learned_build,
     },
     ui::{
@@ -795,6 +795,9 @@ impl ValidatedAllocation {
 
     /// Revalidate both attribute and skill ranks, both balances, and the
     /// projected level against the live confirmed state at commit.
+    /// `skill_pool` is the stored pool at the projected level, including
+    /// any points the projected rest itself earned, and
+    /// `granted_skill_points` is the recorded granted total.
     pub(crate) fn validate_against_with_skills(
         &self,
         catalog: &Skills,
@@ -802,6 +805,8 @@ impl ValidatedAllocation {
         available_points: u32,
         starting_skills: &SkillRanks,
         projected_level: Level,
+        skill_pool: u32,
+        granted_skill_points: u32,
     ) -> Result<(), AllocationError> {
         if self.projected_level != projected_level {
             return Err(AllocationError::LevelMismatch {
@@ -810,18 +815,25 @@ impl ValidatedAllocation {
             });
         }
         self.validate_against(starting, available_points)?;
-        validate_learned_build(catalog, starting_skills, starting, projected_level)
-            .map_err(AllocationError::InvalidSkillBuild)?;
+        validate_learned_build(
+            catalog,
+            starting_skills,
+            starting,
+            projected_level,
+            skill_pool,
+            granted_skill_points,
+        )
+        .map_err(AllocationError::InvalidSkillBuild)?;
         let expected_spent = validate_skill_progression(starting_skills, &self.skills)?;
-        let expected_available = available_skill_points(projected_level, starting_skills);
-        let expected_remaining = expected_available.checked_sub(expected_spent).ok_or(
-            AllocationError::SkillBudgetMismatch {
-                expected_remaining: 0,
-                expected_spent: expected_available,
-                actual_remaining: self.remaining_skill_points,
-                actual_spent: self.spent_skill_points,
-            },
-        )?;
+        let expected_remaining =
+            skill_pool
+                .checked_sub(expected_spent)
+                .ok_or(AllocationError::SkillBudgetMismatch {
+                    expected_remaining: 0,
+                    expected_spent: skill_pool,
+                    actual_remaining: self.remaining_skill_points,
+                    actual_spent: self.spent_skill_points,
+                })?;
         if expected_spent != self.spent_skill_points
             || expected_remaining != self.remaining_skill_points
         {
@@ -832,8 +844,15 @@ impl ValidatedAllocation {
                 actual_spent: self.spent_skill_points,
             });
         }
-        validate_learned_build(catalog, &self.skills, &self.ranks, projected_level)
-            .map_err(AllocationError::InvalidSkillBuild)?;
+        validate_learned_build(
+            catalog,
+            &self.skills,
+            &self.ranks,
+            projected_level,
+            self.remaining_skill_points,
+            granted_skill_points,
+        )
+        .map_err(AllocationError::InvalidSkillBuild)?;
         Ok(())
     }
 }
@@ -941,7 +960,12 @@ pub(crate) struct AttributeAllocationDraft {
     starting_skills: SkillRanks,
     skill_increases: BTreeMap<ContentId, u8>,
     projected_level: Level,
+    /// Stored pool at the projected level, including any points the
+    /// projected rest itself earned: the budget this draft spends from.
     available_skill_points: u32,
+    /// Recorded granted total at the projected level, carried through so
+    /// build validation accounts for granted points.
+    granted_skill_points: u32,
     spent_skill_points: u32,
 }
 
@@ -966,23 +990,35 @@ impl AttributeAllocationDraft {
             skill_increases: BTreeMap::new(),
             projected_level: Level::FIRST,
             available_skill_points: 0,
+            granted_skill_points: 0,
             spent_skill_points: 0,
         })
     }
 
     /// Start a shared draft covering both attributes and Orbit skills using
-    /// the projected level including rest XP.
+    /// the projected level including rest XP. `skill_pool` is the stored
+    /// pool at that projected level — the live pool plus any skill points
+    /// the projected rest itself earns — and `granted_skill_points` is the
+    /// recorded granted total carried beside it.
     pub(crate) fn new_with_skills(
         starting: AttributeRanks,
         available_points: u32,
         starting_skills: SkillRanks,
         projected_level: Level,
+        skill_pool: u32,
+        granted_skill_points: u32,
         catalog: &Skills,
     ) -> Result<Self, AllocationError> {
         validate_rank_bounds(&starting)?;
-        validate_learned_build(catalog, &starting_skills, &starting, projected_level)
-            .map_err(AllocationError::InvalidSkillBuild)?;
-        let skill_budget = available_skill_points(projected_level, &starting_skills);
+        validate_learned_build(
+            catalog,
+            &starting_skills,
+            &starting,
+            projected_level,
+            skill_pool,
+            granted_skill_points,
+        )
+        .map_err(AllocationError::InvalidSkillBuild)?;
         Ok(Self {
             starting,
             increases: [0; AttributeId::VARIANTS.len()],
@@ -991,7 +1027,8 @@ impl AttributeAllocationDraft {
             starting_skills,
             skill_increases: BTreeMap::new(),
             projected_level,
-            available_skill_points: skill_budget,
+            available_skill_points: skill_pool,
+            granted_skill_points,
             spent_skill_points: 0,
         })
     }
@@ -1039,6 +1076,10 @@ impl AttributeAllocationDraft {
 
     pub(crate) fn available_skill_points(&self) -> u32 {
         self.available_skill_points
+    }
+
+    pub(crate) fn granted_skill_points(&self) -> u32 {
+        self.granted_skill_points
     }
 
     pub(crate) fn spent_skill_points(&self) -> u32 {
@@ -1123,7 +1164,7 @@ impl AttributeAllocationDraft {
             catalog,
             &self.proposed_skills(),
             &self.proposed_ranks(),
-            self.projected_level,
+            self.remaining_skill_points(),
             skill,
         );
         if gate.is_eligible() {
@@ -1156,6 +1197,9 @@ impl AttributeAllocationDraft {
             &prospective,
             &self.proposed_ranks(),
             self.projected_level,
+            // Undoing the draft rank refunds its point to the pool.
+            self.remaining_skill_points().saturating_add(1),
+            self.granted_skill_points,
         )
         .map_err(AllocationError::InvalidSkillBuild)?;
         Ok(())
@@ -1312,6 +1356,8 @@ impl AttributeAllocationDraft {
             self.available_points,
             &self.starting_skills,
             self.projected_level,
+            self.available_skill_points,
+            self.granted_skill_points,
         )?;
         Ok(validated)
     }
@@ -1855,6 +1901,7 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands, bindings: &Keybin
                     SkillRanks::default(),
                     AttributeRanks::default(),
                     Level::FIRST,
+                    0,
                 )),
                 bindings,
             );
@@ -2019,7 +2066,7 @@ fn refresh_character(
     {
         return;
     }
-    let skill_unspent = available_skill_points(progress.level, &skills);
+    let skill_unspent = progress.skill_unspent;
     for (label, mut text) in &mut texts {
         let value = match *label {
             CharacterText::Name => name.0.clone(),
@@ -2104,7 +2151,12 @@ fn sync_character_orbit(
     let (orbit_focused, focus_changed) = inspection
         .as_deref()
         .map_or((false, false), |i| (i.orbit_focused, i.orbit_focus_changed));
-    let data = OrbitViewData::read_only((*skills).clone(), (*ranks).clone(), progress.level);
+    let data = OrbitViewData::read_only(
+        (*skills).clone(),
+        (*ranks).clone(),
+        progress.level,
+        progress.skill_unspent,
+    );
     // The latch is cleared by `navigate_character` next frame, which also
     // reopens this gate; here it only suppresses handling this frame.
     let input = (true, orbit_focused && !focus_changed);
@@ -2186,6 +2238,8 @@ mod tests {
                 CharacterProgress {
                     level: Level::new(2).expect("valid test level"),
                     unspent: 3,
+                    skill_unspent: 1,
+                    granted_skill_points: 0,
                 },
             ))
             .id();
@@ -2417,7 +2471,9 @@ mod tests {
             world.get::<CharacterProgress>(player),
             Some(&CharacterProgress {
                 level: Level::new(3).expect("valid test level"),
-                unspent: 6
+                unspent: 6,
+                skill_unspent: 1,
+                granted_skill_points: 0,
             })
         );
         assert_eq!(
@@ -2513,6 +2569,9 @@ mod tests {
             .init_resource::<CharacterInspection>();
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        // Level 2 earned one skill point; the pool banks what the fixture's
+        // ranks did not spend.
+        let skill_unspent = 1u32.saturating_sub(skills.spent_points());
         let player = world
             .spawn((
                 Player::default(),
@@ -2521,6 +2580,8 @@ mod tests {
                 CharacterProgress {
                     level: Level::new(2).expect("valid test level"),
                     unspent,
+                    skill_unspent,
+                    granted_skill_points: 0,
                 },
             ))
             .id();
@@ -2792,6 +2853,8 @@ mod tests {
                     CharacterProgress {
                         level: Level::new(2).expect("valid test level"),
                         unspent: 2,
+                        skill_unspent: 1,
+                        granted_skill_points: 0,
                     },
                 ))
                 .id();
@@ -2917,11 +2980,18 @@ mod tests {
         .insert_resource(test_skills().clone());
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let skill_unspent =
+            crate::skills::earned_skill_points(level).saturating_sub(confirmed.spent_points());
         let player = world
             .spawn((
                 Player::default(),
                 PlayerName("Smoke".into()),
-                CharacterProgress { level, unspent },
+                CharacterProgress {
+                    level,
+                    unspent,
+                    skill_unspent,
+                    granted_skill_points: 0,
+                },
             ))
             .id();
         world.entity_mut(player).insert(confirmed);
@@ -3015,7 +3085,7 @@ mod tests {
         };
         assert_eq!(
             orbit(&app).1,
-            OrbitViewData::read_only(confirmed.clone(), AttributeRanks::default(), level6),
+            OrbitViewData::read_only(confirmed.clone(), AttributeRanks::default(), level6, 2),
             "the embedded Orbit must read the confirmed level and ranks"
         );
         assert_eq!(
@@ -3433,6 +3503,8 @@ mod tests {
         let live_progress = CharacterProgress {
             level: Level::new(2).expect("valid test level"),
             unspent: 3,
+            skill_unspent: 1,
+            granted_skill_points: 0,
         };
         let player = app
             .world_mut()
@@ -3527,6 +3599,15 @@ mod tests {
         app.update();
         assert_eq!(snapshot_live(app.world()), before_live);
 
+        assert_morning_matches_preview(&mut app, draft, projected, &vitality_preview);
+    }
+
+    fn assert_morning_matches_preview(
+        app: &mut App,
+        draft: AttributeAllocationDraft,
+        projected: CharacterProgress,
+        vitality_preview: &AttributePreview,
+    ) {
         // Confirming and applying the morning state (meal cleared) matches the preview.
         let confirmed = draft
             .resolve(AllocationOutcome::Confirm)
@@ -3539,8 +3620,10 @@ mod tests {
                 CharacterProgress {
                     level: projected.level,
                     unspent: confirmed.remaining_points(),
+                    skill_unspent: projected.skill_unspent,
+                    granted_skill_points: projected.granted_skill_points,
                 },
-                Meal::default(),
+                crate::food::Meal::default(),
             ))
             .id();
         app.update();
@@ -3632,6 +3715,8 @@ mod tests {
             initial_attr_budget,
             SkillRanks::default(),
             level_2,
+            1,
+            0,
             catalog,
         )
         .expect("valid level 2 draft");
@@ -3644,13 +3729,16 @@ mod tests {
         assert_eq!(banked.remaining_skill_points(), 1);
         assert_eq!(banked.skills(), &SkillRanks::default());
 
-        // Project an even level rest (level 6 grants 3 total skill points).
+        // Project an even level rest: the banked point plus the two points
+        // the rest itself earns crossing levels 4 and 6 make the pool.
         let level_6 = Level::new(6).expect("valid projected level");
         let mut draft = AttributeAllocationDraft::new_with_skills(
             banked.ranks().clone(),
             banked.remaining_points(),
             banked.skills().clone(),
             level_6,
+            banked.remaining_skill_points() + 2,
+            0,
             catalog,
         )
         .expect("valid projected level draft");
@@ -3720,6 +3808,8 @@ mod tests {
                 initial_attr_budget,
                 &SkillRanks::default(),
                 level_6,
+                3,
+                0,
             ),
             Ok(())
         );
@@ -3745,6 +3835,8 @@ mod tests {
             str_gap,
             SkillRanks::default(),
             level_10,
+            5,
+            0,
             catalog,
         )
         .expect("valid draft");
@@ -3831,6 +3923,8 @@ mod tests {
             3,
             confirmed_skills.clone(),
             level_6,
+            2,
+            0,
             catalog,
         )
         .expect("valid upgrade draft");
@@ -3901,6 +3995,8 @@ mod tests {
             0,
             SkillRanks::default(),
             Level::new(4).expect("valid level"),
+            2,
+            0,
             catalog,
         )
         .expect("valid unspendable draft");
@@ -3925,6 +4021,8 @@ mod tests {
             2,
             SkillRanks::default(),
             level_4,
+            2,
+            0,
             catalog,
         )
         .expect("valid draft");
@@ -3943,6 +4041,8 @@ mod tests {
                 2,
                 &SkillRanks::default(),
                 Level::new(6).expect("valid level"),
+                3,
+                0,
             ),
             Err(AllocationError::LevelMismatch {
                 expected: Level::new(6).expect("valid level"),
@@ -3953,7 +4053,16 @@ mod tests {
         // Live confirmed skill rank advanced past the proposal.
         let live_skills = SkillRanks::default().with_rank(concentration, 2);
         assert_eq!(
-            proposal.validate_against_with_skills(catalog, &starting, 2, &live_skills, level_4),
+            // The live pool already spent both points on the two ranks.
+            proposal.validate_against_with_skills(
+                catalog,
+                &starting,
+                2,
+                &live_skills,
+                level_4,
+                0,
+                0,
+            ),
             Err(AllocationError::SkillBelowStartingRank {
                 skill: concentration,
                 starting: 2,
@@ -3964,7 +4073,15 @@ mod tests {
         // Live confirmed skill already contains the proposed rank -> budget mismatch.
         let already_learned = SkillRanks::default().with_rank(concentration, 1);
         assert_eq!(
-            proposal.validate_against_with_skills(catalog, &starting, 2, &already_learned, level_4),
+            proposal.validate_against_with_skills(
+                catalog,
+                &starting,
+                2,
+                &already_learned,
+                level_4,
+                1,
+                0,
+            ),
             Err(AllocationError::SkillBudgetMismatch {
                 expected_remaining: 1,
                 expected_spent: 0,
@@ -3981,6 +4098,8 @@ mod tests {
                 2,
                 invalid_starting,
                 level_4,
+                1,
+                0,
                 catalog,
             ),
             Err(AllocationError::InvalidSkillBuild(_))

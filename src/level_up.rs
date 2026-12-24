@@ -9,7 +9,6 @@ use crate::{
     },
     experience::{ExperienceUpdates, LevelGained},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET},
-    skills::{SkillRanks, available_skill_points},
     ui::title::TITLE_FONT,
 };
 
@@ -125,7 +124,7 @@ fn show_level_up(
     banners: Query<&ChildOf, With<LevelBanner>>,
     bursts: Query<Entity, With<LevelBurst>>,
     assets: Res<BurstAssets>,
-    players: Query<(&CharacterProgress, &AttributeRanks, &SkillRanks)>,
+    players: Query<(&CharacterProgress, &AttributeRanks)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
@@ -144,10 +143,10 @@ fn show_level_up(
     // for points that are already gone.
     let (total_unspent, total_skill, capped) = players.get(gain.player).map_or(
         (gain.points, gain.skill_points, false),
-        |(progress, ranks, skills)| {
+        |(progress, ranks)| {
             (
                 progress.unspent,
-                available_skill_points(progress.level, skills),
+                progress.skill_unspent,
                 all_attributes_capped(ranks),
             )
         },
@@ -505,11 +504,14 @@ mod tests {
                 CharacterProgress {
                     level: Level::new(6).expect("valid test level"),
                     unspent: 5,
+                    // Three earned, one spent by the rank below: two banked
+                    // in the stored pool, distinct from this award.
+                    skill_unspent: 2,
+                    granted_skill_points: 0,
                 },
                 AttributeRanks::default(),
-                // Level 6 earned three skill points; one spent leaves a
-                // banked skill balance of two, distinct from this award.
-                SkillRanks::default().with_rank(crate::content::ContentId::new("footwork"), 1),
+                crate::skills::SkillRanks::default()
+                    .with_rank(crate::content::ContentId::new("footwork"), 1),
             ))
             .id();
         app.world_mut().trigger(LevelGained {

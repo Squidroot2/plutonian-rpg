@@ -415,6 +415,8 @@ fn stage_joint_draft(allocation: &mut SleepAllocation, catalog: &Skills) {
         2,
         SkillRanks::default(),
         Level::new(8).expect("valid joint capture level"),
+        4,
+        0,
         catalog,
     )
     .expect("joint sample draft is valid");

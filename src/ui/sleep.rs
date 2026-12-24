@@ -18,7 +18,7 @@ use crate::{
         ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepWithoutSaving,
         bed_area, inn_bed_refuses_sleep, project_rest,
     },
-    skills::{SkillRanks, available_skill_points},
+    skills::SkillRanks,
     world::{AreaInstance, AreaMember},
 };
 use bevy::prelude::*;
@@ -406,7 +406,8 @@ fn allocation_draft(
         return None;
     }
     let projected = project_rest(journal, experience, progress);
-    let projected_skill_balance = available_skill_points(projected.progress.level, starting_skills);
+    // The projected pool already includes any skill points this rest earn.
+    let projected_skill_balance = projected.progress.skill_unspent;
     if projected.progress.unspent == 0 && projected_skill_balance == 0 {
         return None;
     }
@@ -415,6 +416,8 @@ fn allocation_draft(
         projected.progress.unspent,
         starting_skills.clone(),
         projected.progress.level,
+        projected_skill_balance,
+        projected.progress.granted_skill_points,
         catalog,
     )
     .ok()

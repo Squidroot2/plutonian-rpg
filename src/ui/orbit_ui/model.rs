@@ -1,9 +1,9 @@
 //! Pure view-model, classification, detail formatting, and graph navigation
 //! for the Orbit skill tree UI (#796).
 //!
-//! All eligibility, balance, and blocker checks delegate directly to
-//! [`crate::skills::next_rank_gate`] and [`crate::skills::available_skill_points`]
-//! so read-only inspection and draft previews never diverge from the rules.
+//! All eligibility and blocker checks delegate directly to
+//! [`crate::skills::next_rank_gate`] over the stored skill-point pool, so
+//! read-only inspection and draft previews never diverge from the rules.
 
 use crate::{
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
@@ -13,7 +13,7 @@ use crate::{
     },
     equipment::{Handedness, WeaponKind},
     level::Level,
-    skills::{NextRankGate, SkillRanks, SkillViolation, available_skill_points, next_rank_gate},
+    skills::{NextRankGate, SkillRanks, SkillViolation, next_rank_gate},
 };
 use bevy::prelude::*;
 use std::collections::BTreeSet;
@@ -190,6 +190,9 @@ pub(crate) struct OrbitViewData {
     pub(crate) proposed_ranks: SkillRanks,
     pub(crate) attributes: AttributeRanks,
     pub(crate) level: Level,
+    /// Stored pool of unspent skill points before any draft spending: the
+    /// confirmed pool read-only, the projected pool in a draft.
+    pub(crate) banked_skill_points: u32,
 }
 
 #[cfg_attr(
@@ -200,11 +203,13 @@ pub(crate) struct OrbitViewData {
     )
 )]
 impl OrbitViewData {
-    /// Build a read-only view from confirmed ranks, permanent attributes, and level.
+    /// Build a read-only view from confirmed ranks, permanent attributes,
+    /// level, and the stored pool of unspent skill points.
     pub(crate) fn read_only(
         confirmed_ranks: SkillRanks,
         attributes: AttributeRanks,
         level: Level,
+        banked_skill_points: u32,
     ) -> Self {
         let proposed_ranks = confirmed_ranks.clone();
         Self {
@@ -213,6 +218,7 @@ impl OrbitViewData {
             proposed_ranks,
             attributes,
             level,
+            banked_skill_points,
         }
     }
 
@@ -224,6 +230,7 @@ impl OrbitViewData {
             proposed_ranks: draft.proposed_skills(),
             attributes: draft.proposed_ranks(),
             level: draft.projected_level(),
+            banked_skill_points: draft.available_skill_points(),
         }
     }
 
@@ -234,8 +241,15 @@ impl OrbitViewData {
         }
     }
 
+    /// Pool points still available to the effective ranks: the banked pool
+    /// read-only, less any ranks the draft has proposed.
     pub(crate) fn remaining_skill_points(&self) -> u32 {
-        available_skill_points(self.level, self.effective_ranks())
+        match self.mode {
+            OrbitViewMode::ReadOnly => self.banked_skill_points,
+            OrbitViewMode::Draft => self
+                .banked_skill_points
+                .saturating_sub(self.draft_spent_points()),
+        }
     }
 
     pub(crate) fn draft_spent_points(&self) -> u32 {
@@ -272,7 +286,7 @@ pub(crate) fn gate_for_skill(
         catalog,
         data.effective_ranks(),
         &data.attributes,
-        data.level,
+        data.remaining_skill_points(),
         id,
     )
 }
@@ -715,9 +729,15 @@ fn build_blocker_lines(catalog: &Skills, gate: &NextRankGate) -> Vec<String> {
             SkillViolation::RankAboveCap { max_rank, .. } => {
                 lines.push(format!("Already at maximum rank ({max_rank})."));
             }
-            SkillViolation::Overspent { spent, earned } => {
+            SkillViolation::SkillPointMismatch {
+                spent,
+                pool,
+                earned,
+                granted,
+            } => {
                 lines.push(format!(
-                    "Build overspent: {spent} spent with only {earned} earned."
+                    "Build overspent: {spent} spent, {pool} banked, {} earned and granted.",
+                    earned.saturating_add(*granted)
                 ));
             }
             SkillViolation::NoSkillPointsRemaining => {
@@ -1270,7 +1290,6 @@ mod tests {
     fn node_states_and_blockers_cover_readonly_and_draft_cases() {
         let catalog = test_skills();
         let footwork = ContentId::new("footwork");
-        let wide_sweep = ContentId::new("wide_sweep");
         let battlemage = ContentId::new("battlemage");
         let battlemage_def = skill(catalog, "battlemage");
 
@@ -1303,14 +1322,24 @@ mod tests {
         let cases = [
             (
                 "missing skill point only",
-                OrbitViewData::read_only(SkillRanks::default(), attrs_for_entry.clone(), level(1)),
+                OrbitViewData::read_only(
+                    SkillRanks::default(),
+                    attrs_for_entry.clone(),
+                    level(1),
+                    0,
+                ),
                 footwork,
                 OrbitNodeState::Locked,
                 Some(vec![ExpectedBlocker::NoPoints]),
             ),
             (
                 "entry available when point and attrs met",
-                OrbitViewData::read_only(SkillRanks::default(), attrs_for_entry.clone(), level(2)),
+                OrbitViewData::read_only(
+                    SkillRanks::default(),
+                    attrs_for_entry.clone(),
+                    level(2),
+                    1,
+                ),
                 footwork,
                 OrbitNodeState::Available,
                 Some(vec![]),
@@ -1321,6 +1350,7 @@ mod tests {
                     SkillRanks::default().with_rank(footwork, 1),
                     attrs_for_entry.clone(),
                     level(4),
+                    1,
                 ),
                 footwork,
                 OrbitNodeState::Learned,
@@ -1332,6 +1362,7 @@ mod tests {
                     SkillRanks::default(),
                     meeting_all(catalog, "battlemage", 1),
                     level(2),
+                    1,
                 ),
                 battlemage,
                 OrbitNodeState::Locked,
@@ -1339,14 +1370,14 @@ mod tests {
             ),
             (
                 "hybrid missing attributes and disconnected reports both",
-                OrbitViewData::read_only(SkillRanks::default(), attrs_low_hybrid, level(2)),
+                OrbitViewData::read_only(SkillRanks::default(), attrs_low_hybrid, level(2), 1),
                 battlemage,
                 OrbitNodeState::Locked,
                 Some(low_hybrid_blockers),
             ),
             (
                 "combined no point and low attributes",
-                OrbitViewData::read_only(SkillRanks::default(), combined_attrs, level(1)),
+                OrbitViewData::read_only(SkillRanks::default(), combined_attrs, level(1), 0),
                 battlemage,
                 OrbitNodeState::Locked,
                 Some(combined_blockers),
@@ -1364,12 +1395,21 @@ mod tests {
             }
         }
 
+        assert_draft_and_learned_node_states(catalog);
+    }
+
+    fn assert_draft_and_learned_node_states(catalog: &Skills) {
+        let footwork = ContentId::new("footwork");
+        let wide_sweep = ContentId::new("wide_sweep");
+
         // Draft mode distinguishes Proposed from Learned without altering confirmed ranks.
         let mut draft = AttributeAllocationDraft::new_with_skills(
             meeting_all(catalog, "wide_sweep", 1),
             1,
             SkillRanks::default().with_rank(footwork, 1),
             level(6),
+            2,
+            0,
             catalog,
         )
         .expect("draft setup valid");
@@ -1399,6 +1439,7 @@ mod tests {
             SkillRanks::default().with_rank(footwork, 1),
             capped_low,
             level(4),
+            1,
         );
         let detail = build_orbit_detail(catalog, &learned_data, OrbitTarget::Skill(footwork));
         assert_eq!(
