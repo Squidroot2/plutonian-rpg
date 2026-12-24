@@ -220,7 +220,7 @@ pub struct FollowCameraPlugin;
 pub struct Orbit {
     pub yaw: f32,
     pub(crate) pitch: f32,
-    pub(crate) distance: f32,
+    pub distance: f32,
 }
 impl Default for Orbit {
     fn default() -> Self {
@@ -326,7 +326,7 @@ const GROUND_CONTACTS: ContactShadows = ContactShadows {
     length: 0.16,
 };
 
-pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog, ContactShadows) {
+pub fn world_camera() -> (Camera3d, Bloom, DistanceFog, ContactShadows) {
     (
         Camera3d::default(),
         GAMEPLAY_BLOOM,

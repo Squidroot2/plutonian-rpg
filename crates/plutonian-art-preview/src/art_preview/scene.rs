@@ -3,15 +3,15 @@ use super::{
     pose::SampledPose,
     recipe::{ACTOR_ORIGIN, Companion, Effect, Mount, Pose, Shot, model_path},
 };
-use crate::{
-    loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
-    storage::{RACK_POSITION, rack_display_transform},
-};
 use bevy::{
     asset::{AssetPath, LoadState, RecursiveDependencyLoadState},
     gltf::Gltf,
     prelude::*,
     world_serialization::WorldInstanceReady,
+};
+use plutonian_rpg::runtime::{
+    loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
+    storage::{RACK_POSITION, rack_display_transform},
 };
 use std::collections::BTreeMap;
 
@@ -410,12 +410,14 @@ fn apply_node_rotations(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{art_preview::recipe, headless};
+    use crate::art_preview::recipe;
+    use plutonian_rpg::runtime::headless;
 
     #[test]
     fn interior_mount_loads_only_the_recipe_model_at_the_identity() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
+            "/../..",
             "/docs/contributing/previews/worm-nest-interior.ron"
         );
         for name in ["gallery-north", "gallery-south"] {
@@ -443,6 +445,7 @@ mod tests {
     fn actor_companion_is_queued_relative_to_the_actor_origin() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
+            "/../..",
             "/docs/contributing/previews/pet-vellik.ron"
         );
         let (_, expected_shot, _) =
@@ -560,6 +563,7 @@ mod tests {
         assert_layered_shot(
             concat!(
                 env!("CARGO_MANIFEST_DIR"),
+                "/../..",
                 "/docs/contributing/previews/powers.ron"
             ),
             "cast-walk",

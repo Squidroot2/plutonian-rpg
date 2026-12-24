@@ -13,10 +13,8 @@ pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
-pub(crate) use caravan::{
-    OVERLOOK_LOCATION_ID, TameVellik, VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
-    sync_crossing_discoveries,
-};
+pub(crate) use caravan::{OVERLOOK_LOCATION_ID, TameVellik, sync_crossing_discoveries};
+pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 #[cfg(test)]
 pub(crate) use caravan::{
     accept_infestation, ask_about_infestation, handover_cellar_key, register_topics,
@@ -37,12 +35,12 @@ use bevy::{gltf::Gltf, prelude::*};
 pub(crate) const FLATS_FAR_WALL_Z: f32 = 532.0;
 pub(crate) const WEST_RECOVERY_X: f32 = -135.0;
 pub(crate) const GATE_CENTER: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
-pub(crate) const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
-pub(crate) const FLATS_MODEL: &str = "models/listening_flats.glb";
-pub(crate) const GATE_MODEL: &str = "models/nivalis_gate.glb";
-pub(crate) const VELLIK_MODEL: &str = "models/vellik.glb";
-pub(crate) const WAGON_MODEL: &str = "models/crossing_wagon.glb";
-pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
+pub const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
+pub const FLATS_MODEL: &str = "models/listening_flats.glb";
+pub const GATE_MODEL: &str = "models/nivalis_gate.glb";
+pub const VELLIK_MODEL: &str = "models/vellik.glb";
+pub const WAGON_MODEL: &str = "models/crossing_wagon.glb";
+pub const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 pub(crate) const INNKEEPER_POST: Vec3 = Vec3::new(-105.0, -1.46, 507.0);
 pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);

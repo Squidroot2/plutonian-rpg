@@ -1,3 +1,3 @@
 pub(crate) mod entries;
 mod inventory;
-pub(crate) use inventory::*;
+pub use inventory::*;

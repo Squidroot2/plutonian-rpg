@@ -30,13 +30,17 @@ pub(crate) const STEP: Duration = Duration::from_millis(20);
 /// title-screen flow keeps its empty default until a name is entered.
 pub(crate) const DEFAULT_PLAYER_NAME: &str = "Smoke";
 
-pub(crate) fn app() -> App {
+pub fn app() -> App {
     let mut app = App::new();
-    app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
+    let (assets, data) = crate::paths::desktop_roots();
+    app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
     app.add_plugins((
         MinimalPlugins,
         TransformPlugin,
-        AssetPlugin::default(),
+        AssetPlugin {
+            file_path: assets.into(),
+            ..default()
+        },
         ImagePlugin::default(),
         MeshPlugin,
         WorldSerializationPlugin,
@@ -165,11 +169,7 @@ pub(crate) fn load_session(app: &mut App) {
     });
 }
 
-pub(crate) fn step_until(
-    app: &mut App,
-    budget: usize,
-    mut condition: impl FnMut(&mut World) -> bool,
-) {
+pub fn step_until(app: &mut App, budget: usize, mut condition: impl FnMut(&mut World) -> bool) {
     for _ in 0..budget {
         app.update();
         if condition(app.world_mut()) {

@@ -6,13 +6,13 @@ use super::super::{
     require_node,
 };
 use super::{PoseTracks, parents, sample_frame};
-use crate::{
+use bevy::math::{Mat4, Vec3};
+use plutonian_rpg::runtime::{
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
     equipment::{HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLAYER_COLLIDER_RADIUS, WEAPON_ARM_BONES},
 };
-use bevy::math::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
 const HEAD_BONE: &str = "head";

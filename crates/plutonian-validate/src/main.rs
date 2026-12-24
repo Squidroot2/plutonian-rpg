@@ -11,8 +11,11 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    match plutonian_rpg::validate_data_root(&Cli::parse().data_root) {
-        Ok(()) => ExitCode::SUCCESS,
+    use plutonian_rpg::runtime::content::{CatalogSelection, load_catalogs_with_report};
+    match load_catalogs_with_report(&Cli::parse().data_root, CatalogSelection::ALL, |path| {
+        println!("Validated {path}");
+    }) {
+        Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE

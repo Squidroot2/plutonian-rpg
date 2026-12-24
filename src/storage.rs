@@ -99,7 +99,7 @@ pub(crate) struct WeaponRack;
 
 /// Between the two grip forks beside the Barracks hatch in `scripts/blender/village.py`.
 /// Local (u, v, h) maps to world (-9 - v, deck + h, -10.15 - u).
-pub(crate) const RACK_POSITION: Vec3 = Vec3::new(-6.85, 0.078, -7.21);
+pub const RACK_POSITION: Vec3 = Vec3::new(-6.85, 0.078, -7.21);
 pub(crate) const RACK_SLOT_BASES: [Vec3; 2] = [
     Vec3::new(-6.45, 0.078, -7.21),
     Vec3::new(-7.25, 0.078, -7.21),
@@ -185,7 +185,7 @@ pub(crate) struct RackDisplay {
 /// Display transform for a racked weapon, local to the rack entity.
 /// Worn weapons share a grip origin and +Z blade axis. Keep the blade
 /// upright and its broad face toward the aisle.
-pub(crate) fn rack_display_transform(slot: usize) -> Transform {
+pub fn rack_display_transform(slot: usize) -> Transform {
     Transform::from_translation(RACK_SLOT_BASES[slot] - RACK_POSITION)
         .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
 }

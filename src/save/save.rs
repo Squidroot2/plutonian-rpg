@@ -2,9 +2,8 @@ use super::{clock, plugin, save_io, slot, snapshot, systems, types};
 
 pub(crate) use clock::{PlutonianDate, RenewArea, RespawnClock, Weekday};
 pub(crate) use plugin::{SAVE_NOTICE_DURATION_SECONDS, SaveNotice, SavePlugin};
-pub(crate) use save_io::{
-    create_from_json, data_path, inspection_data, inspection_schema, read_save,
-};
+pub(crate) use save_io::read_save;
+pub use save_io::{InspectorDocument, create_from_json, data_path, read_document};
 pub(crate) use slot::SaveEntry;
 pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;
@@ -23,7 +22,7 @@ use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
 pub(super) const HEADER: &[u8; 6] = b"PLUT\x2f\x00";
-pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
+pub const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
 pub(super) const OLD_RELAY: ContentId = ContentId::new("old_relay");

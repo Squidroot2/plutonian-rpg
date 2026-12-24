@@ -28,13 +28,13 @@ use std::{collections::BTreeMap, time::Instant};
 
 const LOADING_TIMEOUT_SECONDS: u64 = 90;
 
-pub(crate) const CHARACTER_MODEL: &str = "models/plutonian.glb";
-pub(crate) const OUTPOST_MODEL: &str = "models/outpost.glb";
-pub(crate) const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
-pub(crate) const RELAY_MODEL: &str = "models/old_relay.glb";
-pub(crate) const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
-pub(crate) const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
-pub(crate) const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
+pub const CHARACTER_MODEL: &str = "models/plutonian.glb";
+pub const OUTPOST_MODEL: &str = "models/outpost.glb";
+pub const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
+pub const RELAY_MODEL: &str = "models/old_relay.glb";
+pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
+pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
+pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
 
 #[derive(Resource)]
 pub(crate) struct EnemyVisuals(BTreeMap<&'static str, EnemyVisual>);
@@ -208,7 +208,7 @@ pub(crate) fn test_gltf() -> Gltf {
 #[derive(Component)]
 pub struct PendingScene;
 
-pub(crate) fn scene_ready(event: On<WorldInstanceReady>, mut commands: Commands) {
+pub fn scene_ready(event: On<WorldInstanceReady>, mut commands: Commands) {
     commands.entity(event.entity).try_remove::<PendingScene>();
 }
 

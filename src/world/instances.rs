@@ -16,7 +16,7 @@ use std::time::Duration;
 /// and despawning the instance despawns every member through it.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 #[relationship(relationship_target = AreaMembers)]
-pub(crate) struct AreaMember(pub(crate) Entity);
+pub struct AreaMember(pub(crate) Entity);
 
 /// The entities owned by one `AreaInstance` build.
 ///
@@ -26,7 +26,7 @@ pub(crate) struct AreaMember(pub(crate) Entity);
 /// instead of scanning the collection on every departure.
 #[derive(Component, Default, Debug)]
 #[relationship_target(relationship = AreaMember, linked_spawn)]
-pub(crate) struct AreaMembers(EntityHashSet);
+pub struct AreaMembers(EntityHashSet);
 
 #[derive(Component)]
 pub(crate) struct AreaInstance {

@@ -1,17 +1,17 @@
 //! Drawn-fist guard locomotion and per-hand punch art checks.
+use crate::asset_check::expectations::POSITION_TOLERANCE_M;
 
 use super::super::require_node;
 use super::super::{Failures, Model, check_duration};
 use super::sample_frame;
 use super::{PoseTracks, parents};
-use crate::{
-    asset_check::expectations::POSITION_TOLERANCE_M,
+use bevy::math::{Mat4, Vec3};
+use plutonian_rpg::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
     weapon::{ATTACK_CLIP_FPS, SwingKind},
 };
-use bevy::math::{Mat4, Vec3};
 
 const DIRECTIONAL_WALK_START: usize = 4;
 const LOCOMOTION_LEN: usize = 11;

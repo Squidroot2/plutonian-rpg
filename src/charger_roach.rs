@@ -40,7 +40,7 @@ use bevy::prelude::*;
 ///   - `ChargerDeath` (`0.800 s`): roach-family belly-up roll with the three plates separating
 ///     slightly and six dark legs curling upward; final resting shell clears the floor at
 ///     `Y = -0.32 m` (`>= -GROUND_OFFSET`).
-pub(crate) const MODEL: EnemyModel = EnemyModel {
+pub const MODEL: EnemyModel = EnemyModel {
     path: "models/charger_roach.glb",
     clips: [
         EnemyClip::new("ChargerIdle", 2.0),
@@ -52,7 +52,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     extra_clips: &[EnemyClip::new(RECOVERY_CLIP, RECOVERY_DURATION_S)],
 };
 
-pub(crate) const RECOVERY_CLIP: &str = "ChargerRecovery";
+pub const RECOVERY_CLIP: &str = "ChargerRecovery";
 pub(crate) const RECOVERY_DURATION_S: f32 = 1.0;
 
 pub(crate) const GROUND_OFFSET: f32 = 0.34;

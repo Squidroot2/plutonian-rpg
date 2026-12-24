@@ -5,7 +5,6 @@ use crate::{
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
     save::{PlutonianDate, RespawnClock, RunSave, SaveSlot},
-    save_inspector,
     smoke::compact_capture::{CompactCapture, CompactSize},
     ui::menu_ui::{MenuTab, PlayerMenu, PlayerMenuScreen},
 };
@@ -42,7 +41,7 @@ pub(super) fn stage_checkpoint(slot: &SaveSlot) -> Result<CheckpointFile, String
         .ok_or("Missing isolated screenshot save slot")?;
     let checkpoint = CheckpointFile(directory.join(CHECKPOINT_FILE));
     let fixture = FileAssetReader::get_base_path().join(RELAY_FIXTURE);
-    save_inspector::create(&fixture, &checkpoint.0)
+    crate::save::create_from_json(&fixture, &checkpoint.0)
         .map_err(|error| format!("Could not stage {}: {error}", fixture.display()))?;
     Ok(checkpoint)
 }

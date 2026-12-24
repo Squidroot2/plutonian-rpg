@@ -831,12 +831,12 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
         .expect("test save directory")
         .to_owned();
     let tent_save = newest_save(&directory);
-    let mut json = crate::save_inspector::inspect(Some(&tent_save)).expect("inspect tent save");
+    let mut json = crate::save::read_document(&tent_save).expect("inspect tent save");
     json["checkpoint_bed"] = serde_json::json!(bed.as_str());
     let input = directory.join("fabricated-checkpoint.json");
     fs::write(&input, json.to_string()).expect("write fabricated checkpoint");
     let output = directory.join(format!("fabricated-{bed}.save"));
-    crate::save_inspector::create(&input, &output)
+    crate::save::create_from_json(&input, &output)
         .expect("fabricated checkpoint validates and writes");
     let mut slot = SaveSlot::open(Some(directory));
     let index = slot

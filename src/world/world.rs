@@ -406,7 +406,7 @@ fn spawn_outpost(
     spawn_outpost_lights(commands);
 }
 
-pub(crate) fn spawn_outpost_lights(commands: &mut Commands) {
+pub fn spawn_outpost_lights(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
         Name::new("Starting tent lantern"),
@@ -666,7 +666,7 @@ fn spawn_beacon(
         ));
 }
 
-pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
+pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     commands.spawn((
         SessionEntity,
         DirectionalLight {
@@ -734,7 +734,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
 /// Marks a fixture parent node that already has its runtime light attached so
 /// multi-primitive glTF nodes never spawn duplicate lights.
 #[derive(Component)]
-pub(crate) struct FixtureLightBound;
+pub struct FixtureLightBound;
 
 /// Runtime light attachment derived from an imported fixture node and its mesh bounds.
 pub(crate) enum FixtureLightSpec {
@@ -873,7 +873,7 @@ fn fixture_spec(
 
 /// Bind lights to the imported nodes so they follow placement edits and
 /// despawn with their area. Both Charon and the panorama bypass terrain fog.
-pub(crate) fn configure_scene_lighting(
+pub fn configure_scene_lighting(
     mut commands: Commands,
     meshes: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
     bound: Query<(), With<FixtureLightBound>>,

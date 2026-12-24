@@ -82,14 +82,14 @@ pub(crate) enum AttackClips {
 
 /// Where one weapon profile's clips sit in [`CLIPS`], and which grip carries
 /// its worn model. A new profile is an entry here plus its clips.
-pub(crate) struct ProfileClips {
-    pub(crate) profile: WeaponKind,
+pub struct ProfileClips {
+    pub profile: WeaponKind,
     /// First clip of the profile's [`LOCOMOTION_LEN`]-clip carry block, when
     /// it has one; ranged carries are layered by `ranged_pose` instead.
     locomotion: Option<usize>,
     attack: AttackClips,
     /// The profile whose authored grip socket mounts the worn model.
-    pub(crate) grip: WeaponKind,
+    pub grip: WeaponKind,
 }
 
 impl ProfileClips {
@@ -97,7 +97,7 @@ impl ProfileClips {
         self.locomotion
     }
 
-    pub(crate) fn locomotion(&self) -> Option<std::ops::Range<usize>> {
+    pub fn locomotion(&self) -> Option<std::ops::Range<usize>> {
         self.locomotion.map(|start| start..start + LOCOMOTION_LEN)
     }
 
@@ -105,7 +105,7 @@ impl ProfileClips {
         self.attack
     }
 
-    pub(crate) fn attack_clips(&self) -> &[usize] {
+    pub fn attack_clips(&self) -> &[usize] {
         match &self.attack {
             AttackClips::None => &[],
             AttackClips::Shared(clip) => std::slice::from_ref(clip),
@@ -114,7 +114,7 @@ impl ProfileClips {
     }
 }
 
-pub(crate) const PROFILE_CLIPS: [ProfileClips; 5] = [
+pub const PROFILE_CLIPS: [ProfileClips; 5] = [
     ProfileClips {
         profile: WeaponKind::Spear,
         locomotion: Some(SPEAR_LOCOMOTION_START),
@@ -147,7 +147,7 @@ pub(crate) const PROFILE_CLIPS: [ProfileClips; 5] = [
     },
 ];
 
-pub(crate) fn profile_clips(profile: WeaponKind) -> &'static ProfileClips {
+pub fn profile_clips(profile: WeaponKind) -> &'static ProfileClips {
     PROFILE_CLIPS
         .iter()
         .find(|clips| clips.profile == profile)
@@ -290,8 +290,8 @@ pub(super) const SWORD_LOCOMOTION_START: usize = LOCOMOTION_LEN * 2;
 const SPEAR_THRUST_CLIP: usize = LOCOMOTION_LEN * 3;
 const SWORD_MAIN_SLASH_CLIP: usize = SPEAR_THRUST_CLIP + 1;
 const SWORD_OFF_SLASH_CLIP: usize = SWORD_MAIN_SLASH_CLIP + 1;
-pub(crate) const SWORD_SLASH_CLIPS: [usize; 2] = [SWORD_MAIN_SLASH_CLIP, SWORD_OFF_SLASH_CLIP];
-pub(crate) const ACTOR_DEATH_CLIP: usize = SWORD_OFF_SLASH_CLIP + 1;
+pub const SWORD_SLASH_CLIPS: [usize; 2] = [SWORD_MAIN_SLASH_CLIP, SWORD_OFF_SLASH_CLIP];
+pub const ACTOR_DEATH_CLIP: usize = SWORD_OFF_SLASH_CLIP + 1;
 pub(crate) const MUSKET_IDLE_CLIP: usize = ACTOR_DEATH_CLIP + 1;
 pub(crate) const MUSKET_AIM_CLIP: usize = MUSKET_IDLE_CLIP + 1;
 pub(crate) const MUSKET_FIRE_CLIP: usize = MUSKET_AIM_CLIP + 1;
@@ -313,29 +313,29 @@ const FIST_LOCOMOTION_START: usize = STAFF_SWEEP_CLIP + 1;
 const FIST_MAIN_PUNCH_CLIP: usize = FIST_LOCOMOTION_START + LOCOMOTION_LEN;
 const FIST_OFF_PUNCH_CLIP: usize = FIST_MAIN_PUNCH_CLIP + 1;
 pub(crate) const FIST_PUNCH_CLIPS: [usize; 2] = [FIST_MAIN_PUNCH_CLIP, FIST_OFF_PUNCH_CLIP];
-pub(crate) const PET_VELLIK_CLIP: usize = FIST_OFF_PUNCH_CLIP + 1;
+pub const PET_VELLIK_CLIP: usize = FIST_OFF_PUNCH_CLIP + 1;
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
 
 /// Shared timing and Vellik-relative staging contract for the `PetVellik` action.
-/// Both `src/asset_check` and runtime petting playback/reaction (#771) read this
+/// Both `crates/plutonian-assets/src/asset_check` and runtime petting playback/reaction (#771) read this
 /// data so validation and gameplay stay in lockstep.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PetVellikContract {
+pub struct PetVellikContract {
     /// Player ground stance position relative to the Vellik root (Bevy meters, Y up, Vellik +Z forward).
-    pub(crate) stance_offset_m: Vec3,
+    pub stance_offset_m: Vec3,
     /// Unit horizontal facing direction of the player relative to the Vellik (Bevy coordinates).
-    pub(crate) facing_in_vellik: Vec3,
+    pub facing_in_vellik: Vec3,
     /// Hand contact point on the front of the Vellik's head relative to the Vellik root (Bevy meters).
-    pub(crate) contact_point_m: Vec3,
+    pub contact_point_m: Vec3,
     /// Start of the gentle stroke across the Vellik's head, in seconds from clip start (24 fps).
-    pub(crate) stroke_start_s: f32,
+    pub stroke_start_s: f32,
     /// End of the gentle stroke before withdrawal, in seconds from clip start (24 fps).
-    pub(crate) stroke_end_s: f32,
+    pub stroke_end_s: f32,
     /// Full clip duration / recovery end back to relaxed idle, in seconds (24 fps).
-    pub(crate) recovery_end_s: f32,
+    pub recovery_end_s: f32,
 }
 
-pub(crate) const PET_VELLIK: PetVellikContract = PetVellikContract {
+pub const PET_VELLIK: PetVellikContract = PetVellikContract {
     stance_offset_m: Vec3::new(0.0, 0.0, 2.25),
     facing_in_vellik: Vec3::NEG_Z,
     contact_point_m: Vec3::new(0.0, 1.24, 1.52),
@@ -427,7 +427,7 @@ pub const CLIPS: [&str; PET_VELLIK_CLIP + 1] = [
 
 /// Directional walks are contiguous within the unarmed set and each
 /// profile's locomotion set.
-pub(crate) fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
+pub fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
     std::iter::once(0)
         .chain(
             PROFILE_CLIPS
@@ -440,7 +440,7 @@ pub(crate) fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
 }
 
 /// Upper arm and forearm, in main-hand then off-hand order.
-pub(crate) const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["arm1", "forearm1"]];
+pub const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["arm1", "forearm1"]];
 
 #[derive(Resource)]
 pub struct AnimationLibrary {
@@ -490,14 +490,14 @@ const MUSKET_GRIP_GROUP: u32 = 3;
 
 /// Disjoint ownership of a weapon pose and the locomotion it is layered over.
 #[derive(Clone, Copy)]
-pub(crate) enum WeaponPoseMask {
+pub enum WeaponPoseMask {
     Musket,
     Arm(Hand),
     BothArms,
 }
 
 impl WeaponPoseMask {
-    pub(crate) fn base(self) -> u64 {
+    pub fn base(self) -> u64 {
         match self {
             Self::Musket => ARM_MASKS[0] | ARM_MASKS[1] | (1 << MUSKET_GRIP_GROUP),
             Self::Arm(hand) => ARM_MASKS[usize::from(hand)],
@@ -505,7 +505,7 @@ impl WeaponPoseMask {
         }
     }
 
-    pub(crate) fn overlay(self) -> u64 {
+    pub fn overlay(self) -> u64 {
         match self {
             Self::Musket => 1 << BODY_GROUP,
             Self::Arm(hand) => {
@@ -516,30 +516,9 @@ impl WeaponPoseMask {
     }
 }
 
-pub(crate) const WEAPON_MASK_REFERENCE: &str = CLIPS[SWORD_LOCOMOTION_START];
+pub const WEAPON_MASK_REFERENCE: &str = CLIPS[SWORD_LOCOMOTION_START];
 
-#[cfg(feature = "smoke")]
-pub(crate) fn preview_overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
-    // The shield art contract uses the off-hand mask; stance playback is integrated separately.
-    if matches!(
-        clip,
-        "ShieldRaise" | "ShieldLower" | "ShieldBlockIdle" | "ShieldBlockedHit"
-    ) {
-        return Some(WeaponPoseMask::Arm(Hand::Off));
-    }
-    if clip == "PowerCast" {
-        return Some(WeaponPoseMask::BothArms);
-    }
-    if clip == "FistMainPunch" {
-        return Some(WeaponPoseMask::Arm(Hand::Main));
-    }
-    if clip == "FistOffPunch" {
-        return Some(WeaponPoseMask::Arm(Hand::Off));
-    }
-    ranged_pose::overlay_mask(clip)
-}
-
-pub(crate) fn add_weapon_mask_groups(
+pub fn add_weapon_mask_groups(
     graph: &mut AnimationGraph,
     idle_clip: &AnimationClip,
 ) -> Result<(), String> {
@@ -1109,42 +1088,5 @@ mod tests {
                 "{label}: playback {playback} must be {expected_playback}"
             );
         }
-    }
-
-    #[cfg(feature = "smoke")]
-    #[test]
-    fn pistol_preview_masks_aim_as_both_arms_and_fire_or_reload_per_hand() {
-        assert!(matches!(
-            preview_overlay_mask("PistolMainAim"),
-            Some(WeaponPoseMask::BothArms)
-        ));
-        assert!(matches!(
-            preview_overlay_mask("PistolOffAim"),
-            Some(WeaponPoseMask::BothArms)
-        ));
-        assert!(matches!(
-            preview_overlay_mask("PistolMainFire"),
-            Some(WeaponPoseMask::Arm(Hand::Main))
-        ));
-        assert!(matches!(
-            preview_overlay_mask("PistolMainReload"),
-            Some(WeaponPoseMask::Arm(Hand::Main))
-        ));
-        assert!(matches!(
-            preview_overlay_mask("PistolOffFire"),
-            Some(WeaponPoseMask::Arm(Hand::Off))
-        ));
-        assert!(matches!(
-            preview_overlay_mask("PistolOffReload"),
-            Some(WeaponPoseMask::Arm(Hand::Off))
-        ));
-        assert!(matches!(
-            preview_overlay_mask("FistMainPunch"),
-            Some(WeaponPoseMask::Arm(Hand::Main))
-        ));
-        assert!(matches!(
-            preview_overlay_mask("FistOffPunch"),
-            Some(WeaponPoseMask::Arm(Hand::Off))
-        ));
     }
 }

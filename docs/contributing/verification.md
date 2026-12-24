@@ -27,6 +27,9 @@ pwsh scripts/smoke.ps1 nemi
 pwsh scripts/smoke.ps1 quest-tracking
 pwsh scripts/smoke.ps1 drill
 pwsh scripts/smoke.ps1 statuses
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/musket.ron drawn
+cargo run --locked -p plutonian-validate
+cargo run --locked -p plutonian-save -- schema
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -167,12 +170,17 @@ and probe for walkable ground and player capsule clearance before pressing Inter
 The Heal and Crystal Bolt manuals must be collectible,
 and the starting tent bed must still open the sleep menu with the Heal manual present.
 
+The four workspace tools use the [shared runtime API](../../src/runtime.rs).
+Keep command handling and reporting in the tool crates.
+The game library owns the catalog rules, save format, model declarations,
+and rendering systems those commands share with gameplay.
+
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
 pickup dimensions, and the animated rigs without starting the game.
 Enemy clips and durations come from the runtime model registry.
 Area collision companions pair by the `_collision.glb` suffix.
-Declare bodies that must exist in both halves of a pair in `src/asset_check/expectations.rs`.
+Declare bodies that must exist in both halves of a pair in `crates/plutonian-assets/src/asset_check/expectations.rs`.
 
 The `plutonian-sim` report ends with a sustained-travel comparison
 that needs no window.

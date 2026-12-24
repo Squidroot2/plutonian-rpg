@@ -478,7 +478,8 @@ live progress, including live confirmed allocations.
 [`src/save/save.rs`](../../src/save/save.rs) defines the save header.
 [`src/save/snapshot.rs`](../../src/save/snapshot.rs) defines and validates the runtime snapshot,
 and [`src/save/content_ids.rs`](../../src/save/content_ids.rs) defines the wire representation.
-[`src/save/io.rs`](../../src/save/io.rs) handles file and inspector I/O,
+[`src/save/io.rs`](../../src/save/io.rs) handles binary saves and validated JSON conversion,
+[`plutonian-save`](../../crates/plutonian-save/src/save_inspector.rs) selects files and generates reports and schemas,
 and [`src/save/slot.rs`](../../src/save/slot.rs) owns checkpoint and save-slot resources.
 [`src/save/capture.rs`](../../src/save/capture.rs) captures saved state,
 [`src/save/live.rs`](../../src/save/live.rs) captures and restores the live

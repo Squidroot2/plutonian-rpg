@@ -98,7 +98,7 @@ cargo run --locked -p plutonian-assets
 It validates GLB structure, resources, skin, animation names and durations, and equipment bounds, and asserts every exported GLB has a matching `.blend` source in `art/`.
 If it fails, fix the cause and rerun — do not hand the user an export that fails it.
 For in-engine equipment and creature screenshots,
-use `cargo run --locked --features smoke --bin plutonian-art-preview -- <recipe.ron> <shot>`.
+use `cargo run --locked -p plutonian-art-preview -- <recipe.ron> <shot>`.
 It uses game lighting and can preview models before catalog or gameplay integration.
 See the [equipment preview instructions and musket example](../../../docs/contributing/blender_workflow.md#in-engine-equipment-previews) for player, rack, and pickup shots.
 See the [creature preview instructions and ice worm example](../../../docs/contributing/blender_workflow.md#in-engine-creature-previews) for sampling a standalone GLB's own named clips and adjusting its framing.

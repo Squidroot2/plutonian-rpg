@@ -1,7 +1,5 @@
 use super::outpost;
 
-#[cfg(feature = "smoke")]
-pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
     DEFAULT_PLAYER_NAME, encounter, gather_pickup, load_session, place_player, placed_pickups,

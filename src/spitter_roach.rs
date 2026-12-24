@@ -50,7 +50,7 @@ use bevy::prelude::*;
 ///   - `SpitterDeath` (`0.800 s`): roach-family belly-up roll with the frill dimmed and pleated
 ///     beneath the overturned shell and all six legs curled upward; final resting shell sits at
 ///     `Y = -0.33 m` (within `1 cm` of `-GROUND_OFFSET`).
-pub(crate) const MODEL: EnemyModel = EnemyModel {
+pub const MODEL: EnemyModel = EnemyModel {
     path: "models/spitter_roach.glb",
     clips: [
         EnemyClip::new("SpitterIdle", 2.0),
@@ -62,7 +62,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     extra_clips: &[EnemyClip::new(RECOVERY_CLIP, RECOVERY_DURATION_S)],
 };
 
-pub(crate) const RECOVERY_CLIP: &str = "SpitterRecovery";
+pub const RECOVERY_CLIP: &str = "SpitterRecovery";
 pub(crate) const RECOVERY_DURATION_S: f32 = 0.9;
 
 pub(crate) const GROUND_OFFSET: f32 = 0.32;

@@ -1,6 +1,6 @@
 //! Authored export requirements without a gameplay counterpart.
 
-use crate::{
+use plutonian_rpg::runtime::{
     content::ItemKind,
     crossing::FLATS_MODEL,
     inn_cellar::INN_CELLAR_MODEL,

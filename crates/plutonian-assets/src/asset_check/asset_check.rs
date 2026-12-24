@@ -1,6 +1,6 @@
 use super::{areas, expectations, gear, inventory, rig};
 
-use crate::{
+use plutonian_rpg::runtime::{
     content::SurfaceRole,
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
@@ -54,8 +54,7 @@ pub struct Animation {
     pub tracks: Vec<Track>,
 }
 
-/// Data decoded by the tool crate. The game library owns the validation rules
-/// and can share runtime declarations without depending on the GLB decoder.
+/// Decoded GLB data used by the model checks.
 pub struct Model {
     pub scenes: Vec<Vec<usize>>,
     pub meshes: Vec<Vec<Bounds>>,
@@ -101,23 +100,12 @@ impl Failures {
 }
 
 /// Checks the inventory and model contracts relative to the repository root.
-/// The frontend supplies the two parsers and decides how to print the failures.
-pub fn check_repository(
-    root: &Path,
-    rust_model_paths: impl Fn(&str) -> Result<BTreeSet<String>, String>,
-    decode_glb: impl Fn(&[u8]) -> Result<Model, String>,
-) -> Vec<String> {
+pub fn check_repository(root: &Path) -> Vec<String> {
     let mut failures = Failures::default();
     let items = inventory::load_items(root, &mut failures);
     let gear = gear::load(root, &mut failures);
-    let paths = inventory::model_paths(
-        root,
-        items.as_ref(),
-        gear.as_ref(),
-        rust_model_paths,
-        &mut failures,
-    );
-    let models = inventory::load_models(root, &paths, decode_glb, &mut failures);
+    let paths = inventory::model_paths(root, items.as_ref(), gear.as_ref(), &mut failures);
+    let models = inventory::load_models(root, &paths, &mut failures);
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
     }
@@ -254,18 +242,18 @@ const MAX_FRAME_ROTATION_STEP_RAD: f32 = 0.35;
 fn check_roach_variant_continuity(models: &BTreeMap<String, Model>, failures: &mut Failures) {
     let variants = [
         (
-            crate::charger_roach::MODEL.path,
+            plutonian_rpg::runtime::charger_roach::MODEL.path,
             "ChargerIdle",
             "ChargerCrawl",
             "ChargerCharge",
-            crate::charger_roach::RECOVERY_CLIP,
+            plutonian_rpg::runtime::charger_roach::RECOVERY_CLIP,
         ),
         (
-            crate::spitter_roach::MODEL.path,
+            plutonian_rpg::runtime::spitter_roach::MODEL.path,
             "SpitterIdle",
             "SpitterCrawl",
             "SpitterSpit",
-            crate::spitter_roach::RECOVERY_CLIP,
+            plutonian_rpg::runtime::spitter_roach::RECOVERY_CLIP,
         ),
     ];
     for (path, idle, crawl, attack, recovery) in variants {
@@ -400,7 +388,7 @@ fn quat_angle(a: [f32; 4], b: [f32; 4]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enemy::EnemyClip;
+    use plutonian_rpg::runtime::enemy::EnemyClip;
 
     #[test]
     fn registry_entry_checks_missing_extra_clips_and_durations() {

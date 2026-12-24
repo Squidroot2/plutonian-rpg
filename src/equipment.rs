@@ -479,7 +479,7 @@ struct EquipmentAttachment {
 /// overrides that for non-weapon off-hand gear, and `profile_holsters`
 /// overrides the weapon holster for specific weapon profiles sharing a grip.
 #[derive(Clone, Copy)]
-pub(crate) struct SocketDef {
+pub struct SocketDef {
     pub bone: &'static str,
     pub slot: EquipmentSlot,
     pub hands: Option<Handedness>,
@@ -489,22 +489,22 @@ pub(crate) struct SocketDef {
     pub profile_holsters: &'static [(WeaponKind, &'static str)],
 }
 
-pub(crate) const SPINE_BONE: &str = "spine";
-pub(crate) const MUSKET_GRIP: &str = "musket_grip";
-pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
-pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
+pub const SPINE_BONE: &str = "spine";
+pub const MUSKET_GRIP: &str = "musket_grip";
+pub const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
+pub const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const SHIELD_HOLSTER_BONE: &str = "shield_holster";
-pub(crate) const STAFF_HOLSTER_BONE: &str = "staff_holster";
+pub const STAFF_HOLSTER_BONE: &str = "staff_holster";
 pub(crate) const MUSKET_HOLSTER_BONE: &str = "musket_holster";
-pub(crate) const POLEARM_HOLSTER_BONE: &str = "polearm_holster";
-pub(crate) const RIGHT_HIP_HOLSTER_BONE: &str = "right_hip_holster";
-pub(crate) const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
+pub const POLEARM_HOLSTER_BONE: &str = "polearm_holster";
+pub const RIGHT_HIP_HOLSTER_BONE: &str = "right_hip_holster";
+pub const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
 pub(crate) const PISTOL_HOLSTER_RIGHT_BONE: &str = "pistol_holster_right";
 pub(crate) const PISTOL_HOLSTER_LEFT_BONE: &str = "pistol_holster_left";
-pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
+pub const HOLSTER_ROOT_BONE: &str = "root";
 /// Shared unnormalized spine-plane direction used by back-slung holsters, matching `scripts/blender/assets.py`.
-pub(crate) const BACK_SLING_DIRECTION: Vec3 = Vec3::new(0.62, 0.78, 0.0);
-pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
+pub const BACK_SLING_DIRECTION: Vec3 = Vec3::new(0.62, 0.78, 0.0);
+pub const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
     SocketDef {
         bone: SPINE_BONE,
         slot: EquipmentSlot::Body,
