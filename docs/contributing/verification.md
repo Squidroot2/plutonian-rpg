@@ -1,8 +1,8 @@
 # Verification
 
 These commands can be run from the repository root with Rust 1.100 or newer.
-PowerShell 7 (`pwsh`) on `PATH` is required for the smoke scenarios and the golden-saves launcher;
-install PowerShell 7 for your platform if `pwsh` is not found.
+PowerShell 7.6 (`pwsh`) or newer on `PATH` is required for the smoke scenarios and the golden-saves launcher;
+install PowerShell 7.6+ for your platform if `pwsh` is not found.
 
 ```sh
 cargo run --locked # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
@@ -89,8 +89,14 @@ from the repository root
 or install both pinned packages into the environment you run it from.
 PSScriptAnalyzer 1.25.0 lints every tracked `.ps1` file under `scripts/` in CI,
 configured by `PSScriptAnalyzerSettings.psd1` at the repository root
-with the default rule set at `Error` and `Warning` severity.
-Formatting rules (off by default) and compatibility rules remain disabled for now,
+with the default rule set at `Error` and `Warning` severity
+and `PSUseCompatibleSyntax` targeting PowerShell `7.6`.
+Note that PSScriptAnalyzer 1.25.0 compares major versions only for `PSUseCompatibleSyntax`
+(so `'7.6'` maps to `7.0` internally),
+and ships no built-in `7.6` profiles for `PSUseCompatibleCmdlets`,
+`PSUseCompatibleCommands`, or `PSUseCompatibleTypes`,
+so those rules remain disabled.
+Formatting rules (off by default) also remain disabled for now,
 and findings are printed directly to the CI log with the rule name, file, and line.
 Any rule suppression,
 in settings or inline,
