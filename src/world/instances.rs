@@ -1,5 +1,6 @@
 use super::{Area, SessionEntity, WorldLayout};
 use crate::loading::PendingScene;
+use crate::navigation::NavigationReadiness;
 use crate::save::LiveRestoreMode;
 use avian3d::prelude::*;
 use bevy::{
@@ -37,11 +38,41 @@ pub(crate) struct AreaInstance {
     pub(crate) scenes_ready: bool,
     pub(crate) colliders_ready: bool,
     pub(crate) grounded: bool,
+    pub(crate) navigation: NavigationReadiness,
 }
 
 impl AreaInstance {
     pub(crate) fn ready(&self) -> bool {
+        self.built() && self.navigation == NavigationReadiness::Ready
+    }
+
+    /// Whether the scenes, colliders and placement are done,
+    /// which leaves nothing for [`prepare_instances`] to look at.
+    fn built(&self) -> bool {
         self.scenes_ready && self.colliders_ready && self.grounded
+    }
+
+    /// A build that waits only on its meshes, for tests that stage bare geometry.
+    #[cfg(test)]
+    pub(crate) fn awaiting_navigation(area: Area) -> Self {
+        Self {
+            area,
+            startup: false,
+            restore_live: None,
+            restored_at: None,
+            scenes_ready: true,
+            colliders_ready: true,
+            grounded: true,
+            navigation: NavigationReadiness::default(),
+        }
+    }
+
+    /// Why this build can never become ready.
+    pub(crate) fn navigation_error(&self) -> Option<&str> {
+        match &self.navigation {
+            NavigationReadiness::Failed(error) => Some(error),
+            NavigationReadiness::Pending | NavigationReadiness::Ready => None,
+        }
     }
 }
 
@@ -137,6 +168,7 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
                 scenes_ready: false,
                 colliders_ready: false,
                 grounded: false,
+                navigation: NavigationReadiness::default(),
             },
         ))
         .id();
@@ -246,7 +278,7 @@ fn prepare_instances(
     mut commands: Commands,
 ) {
     for (entity, mut instance) in &mut instances {
-        if instance.ready() || instance.restored_at == Some(fixed.elapsed()) {
+        if instance.built() || instance.restored_at == Some(fixed.elapsed()) {
             continue;
         }
         let mut scenes_ready = true;

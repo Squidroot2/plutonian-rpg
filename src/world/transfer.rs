@@ -404,6 +404,9 @@ impl Transaction {
         } else {
             self.arrival.area
         };
+        let navigation_failed = world
+            .get::<AreaInstance>(instance)
+            .is_some_and(|built| built.navigation_error().is_some());
         if world
             .get::<AreaInstance>(instance)
             .is_some_and(AreaInstance::ready)
@@ -423,7 +426,7 @@ impl Transaction {
                 self.phase = Phase::FadeIn(0.0);
                 return;
             }
-        } else if Instant::now() < deadline {
+        } else if !navigation_failed && Instant::now() < deadline {
             return;
         }
         warn!("Could not finish building or find a clear landing in {area:?}");

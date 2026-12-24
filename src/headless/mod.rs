@@ -8,6 +8,7 @@ mod compass;
 mod crossing;
 mod headless;
 mod inn_cellar;
+mod navigation;
 mod outpost;
 mod pickup_reachability;
 mod progression;

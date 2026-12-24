@@ -39,6 +39,7 @@ mod level;
 mod level_up;
 mod loading;
 mod music;
+mod navigation;
 mod nemi;
 mod paths;
 mod player;

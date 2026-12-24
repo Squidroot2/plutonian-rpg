@@ -142,7 +142,8 @@ does not change what a bed save promises to restore.
 
 ## Transfers
 
-Use a dedicated transfer phase with the scene and collider readiness machinery shared with initial loading.
+Use a dedicated transfer phase with the scene, collider and [navigation mesh](navigation.md) readiness machinery
+shared with initial loading.
 Entering the run's existing `Loading` state would rebuild from the checkpoint,
 so it remains the path for a new run, an explicit load, or combat death recovery.
 Prefer a short fade and hold it with a loading indication if preparation takes longer.
@@ -160,7 +161,8 @@ Prefer a short fade and hold it with a loading indication if preparation takes l
    An already committed lethal hit takes the combat death path.
    Check destination assets before tearing down the source,
    and keep enough source state to recover the departure pose and gameplay state if preparation fails.
-3. Despawn the source, build the destination, and wait for its required scenes and physics registration.
+3. Despawn the source, build the destination, and wait for its required scenes, physics registration
+   and navigation meshes.
    Probe for walkable ground and enough player clearance at the destination landing.
    A pending scene, a stale collider, or an arbitrary hit from unrelated geometry is insufficient.
 4. Commit the resident Area, player pose, camera orientation, and map/HUD context together.
@@ -190,6 +192,8 @@ Local light entities belong to their respective Areas.
 
 Keep the existing asset handles warm in the [loading layer](../../src/loading.rs) initially.
 Holding scene, mesh, and animation assets does not keep their world instances alive.
+[Navigation meshes](navigation.md#caching) are likewise kept for the process,
+so only the first entry to an Area generates them.
 This avoids a second asset load on a round trip,
 but still pays for scene instantiation, collider construction, and the first rendered frame.
 Measure first entry, warm re-entry, and the Surface rebuild before changing the cache policy.

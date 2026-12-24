@@ -415,7 +415,12 @@ fn check(
         return;
     }
     if status.spawning {
-        if pending_session.is_empty() && !areas.is_empty() && areas.iter().all(AreaInstance::ready)
+        if let Some(error) = areas.iter().find_map(AreaInstance::navigation_error) {
+            status.error = Some(error.to_owned());
+            next.set(GameState::Failed);
+        } else if pending_session.is_empty()
+            && !areas.is_empty()
+            && areas.iter().all(AreaInstance::ready)
         {
             next.set(GameState::Playing);
         }
