@@ -22,6 +22,10 @@ pub(crate) const CONFIG_FILE_NAME: &str = "config.toml";
 const KEYBINDS_TABLE: &str = "keybinds";
 const MASTER_VOLUME: &str = "master_volume";
 pub(crate) const DEFAULT_MASTER_VOLUME: f32 = 1.0;
+const MUSIC_VOLUME: &str = "music_volume";
+pub(crate) const DEFAULT_MUSIC_VOLUME: f32 = 1.0;
+const EFFECTS_VOLUME: &str = "effects_volume";
+pub(crate) const DEFAULT_EFFECTS_VOLUME: f32 = 1.0;
 const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
 const ANTI_ALIASING: &str = "anti_aliasing";
@@ -147,6 +151,32 @@ impl ConfigFile {
         );
     }
 
+    // Saved by the Music and Effects sliders when they land (#926);
+    // exercised by the config tests until then.
+    #[allow(
+        dead_code,
+        reason = "the #926 Sound sliders save these levels; config tests exercise them meanwhile"
+    )]
+    pub(crate) fn save_music_volume(&self, volume: f32) {
+        save_value(
+            self.0.as_deref(),
+            MUSIC_VOLUME,
+            toml::Value::Float(f64::from(volume)),
+        );
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the #926 Sound sliders save these levels; config tests exercise them meanwhile"
+    )]
+    pub(crate) fn save_effects_volume(&self, volume: f32) {
+        save_value(
+            self.0.as_deref(),
+            EFFECTS_VOLUME,
+            toml::Value::Float(f64::from(volume)),
+        );
+    }
+
     pub(crate) fn save_vsync(&self, enabled: bool) {
         save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
     }
@@ -185,8 +215,24 @@ impl ConfigFile {
 }
 
 pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
+    load_volume(path, MASTER_VOLUME, DEFAULT_MASTER_VOLUME)
+}
+
+pub(crate) fn load_music_volume(path: Option<&Path>) -> f32 {
+    load_volume(path, MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME)
+}
+
+pub(crate) fn load_effects_volume(path: Option<&Path>) -> f32 {
+    load_volume(path, EFFECTS_VOLUME, DEFAULT_EFFECTS_VOLUME)
+}
+
+/// Load one linear volume level: a missing file or key defaults to unity,
+/// out-of-range numbers clamp to `0.0`–`1.0`, and a non-number is a broken
+/// config, exactly like Master. Every level shares these rules so a mix
+/// saved by an older build loads unchanged.
+fn load_volume(path: Option<&Path>, key: &str, default: f32) -> f32 {
     let Some(path) = path.filter(|path| path.exists()) else {
-        return DEFAULT_MASTER_VOLUME;
+        return default;
     };
     let result: Result<f32, String> = (|| {
         let text = fs::read_to_string(path)
@@ -194,8 +240,8 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
         let document: toml::Table = text
             .parse()
             .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(MASTER_VOLUME) else {
-            return Ok(DEFAULT_MASTER_VOLUME);
+        let Some(value) = document.get(key) else {
+            return Ok(default);
         };
         let number = value
             .as_float()
@@ -204,7 +250,7 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
                     .as_integer()
                     .map(|value| value.checked_as::<f64>().expect("TOML integers fit in f64"))
             })
-            .ok_or_else(|| format!("{MASTER_VOLUME} must be a number"))?;
+            .ok_or_else(|| format!("{key} must be a number"))?;
         Ok(number
             .clamp(0.0, 1.0)
             .checked_as::<f32>()
@@ -692,6 +738,13 @@ mod tests {
     fn volume_and_bool_settings_load_defaults_clamp_and_reject_bad_values() {
         let dir = TestDirectory::new();
         assert_eq!(load_master_volume(Some(&dir.file())), DEFAULT_MASTER_VOLUME);
+        assert_eq!(load_music_volume(Some(&dir.file())), DEFAULT_MUSIC_VOLUME);
+        assert_eq!(
+            load_effects_volume(Some(&dir.file())),
+            DEFAULT_EFFECTS_VOLUME
+        );
+        assert_eq!(load_music_volume(None), DEFAULT_MUSIC_VOLUME);
+        assert_eq!(load_effects_volume(None), DEFAULT_EFFECTS_VOLUME);
         assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
         assert_eq!(
             load_auto_track_new_quests(Some(&dir.file())),
@@ -707,6 +760,7 @@ mod tests {
 
         fs::write(dir.file(), "master_volume = 1.4\n").expect("write out-of-range value");
         assert_eq!(load_master_volume(Some(&dir.file())), 1.0);
+        category_volume_cases(&dir);
         assert_eq!(
             load_tutorials(Some(&dir.file())),
             DEFAULT_TUTORIALS,
@@ -748,6 +802,8 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("delete the file"), "{message}");
+
+        category_volume_rejects(&dir);
 
         for written in ["vsync = \"off\"\n", "vsync = 1\n"] {
             fs::write(dir.file(), written).expect("write broken vsync value");
@@ -804,6 +860,98 @@ mod tests {
                 "{message}"
             );
             assert!(message.contains("ssao must be a boolean"), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    /// Music and Effects share Master's clamp and integer rules, and load
+    /// independently of each other and of Master.
+    fn category_volume_cases(dir: &TestDirectory) {
+        let cases: [(&str, fn(Option<&Path>) -> f32, f32, &str); 6] = [
+            (
+                "music_volume = 1.4\n",
+                load_music_volume,
+                1.0,
+                "music above range clamps to full",
+            ),
+            (
+                "music_volume = -0.5\n",
+                load_music_volume,
+                0.0,
+                "music below range clamps to mute",
+            ),
+            (
+                "music_volume = 0\n",
+                load_music_volume,
+                0.0,
+                "an integer music level loads as a number",
+            ),
+            (
+                "effects_volume = 2\n",
+                load_effects_volume,
+                1.0,
+                "effects above range clamps to full",
+            ),
+            (
+                "effects_volume = -1.25\n",
+                load_effects_volume,
+                0.0,
+                "effects below range clamps to mute",
+            ),
+            (
+                "effects_volume = 0.25\nmusic_volume = 0.75\n",
+                load_effects_volume,
+                0.25,
+                "effects loads independently of music",
+            ),
+        ];
+        for (written, load, expected, label) in cases {
+            fs::write(dir.file(), written).expect("write volume value");
+            assert_eq!(load(Some(&dir.file())), expected, "{label}");
+        }
+        fs::write(
+            dir.file(),
+            "master_volume = 0.5\nmusic_volume = 0.75\neffects_volume = 0.25\n",
+        )
+        .expect("write all three levels");
+        assert_eq!(load_master_volume(Some(&dir.file())), 0.5);
+        assert_eq!(load_music_volume(Some(&dir.file())), 0.75);
+        assert_eq!(load_effects_volume(Some(&dir.file())), 0.25);
+    }
+
+    /// Non-numeric Music and Effects levels are broken configs, like Master.
+    fn category_volume_rejects(dir: &TestDirectory) {
+        let cases: [(&str, fn(Option<&Path>) -> f32, &str); 4] = [
+            (
+                "music_volume = \"loud\"\n",
+                load_music_volume,
+                "music_volume",
+            ),
+            ("music_volume = true\n", load_music_volume, "music_volume"),
+            (
+                "effects_volume = \"loud\"\n",
+                load_effects_volume,
+                "effects_volume",
+            ),
+            (
+                "effects_volume = true\n",
+                load_effects_volume,
+                "effects_volume",
+            ),
+        ];
+        for (written, load, key) in cases {
+            fs::write(dir.file(), written).expect("write invalid volume value");
+            let message = panic_message(&dir.file(), || {
+                load(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(
+                message.contains(&format!("{key} must be a number")),
+                "{message}"
+            );
             assert!(message.contains("delete the file"), "{message}");
         }
     }
@@ -1021,12 +1169,38 @@ mod tests {
             BloomQuality::Low,
             "changing another setting preserves the bloom choice"
         );
+        config.save_music_volume(0.3);
+        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert_eq!(
+            load_effects_volume(config.0.as_deref()),
+            DEFAULT_EFFECTS_VOLUME
+        );
+        config.save_effects_volume(0.8);
+        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        config.save_vsync(false);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
+        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        config.save(&bindings);
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
+        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        config.save_master_volume(0.9);
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.9);
+        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
+        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = false"), "{text}");
         assert!(text.contains("tutorials = true"), "{text}");
         assert!(text.contains("anti_aliasing = \"taa\""), "{text}");
         assert!(text.contains("ssao = true"), "{text}");
         assert!(text.contains("bloom = \"low\""), "{text}");
+        assert!(text.contains("music_volume = 0.3"), "{text}");
+        assert!(text.contains("effects_volume = 0.8"), "{text}");
     }
 
     #[test]

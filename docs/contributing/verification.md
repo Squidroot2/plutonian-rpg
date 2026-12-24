@@ -27,6 +27,7 @@ pwsh scripts/smoke.ps1 nemi
 pwsh scripts/smoke.ps1 quest-tracking
 pwsh scripts/smoke.ps1 drill
 pwsh scripts/smoke.ps1 statuses
+pwsh scripts/smoke.ps1 audio
 cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/musket.ron drawn
 cargo run --locked -p plutonian-validate
 cargo run --locked -p plutonian-save -- schema
@@ -335,7 +336,7 @@ The workflow runs nightly at 07:00 UTC and on release as well.
 Other workflows can call `.github/workflows/smoke.yml` through `workflow_call`
 with a required `ref` input to test an exact commit;
 it exposes `tested_sha` and `result` outputs.
-It builds once and runs Arena, World, Nemi, Quest Tracking, Drill, and Statuses sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, Quest Tracking, Drill, Statuses, and Audio sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for the tested revision and each scenario's result.
 
@@ -356,7 +357,7 @@ World 50 minutes,
 Nemi 20 minutes,
 Quest Tracking 25 minutes,
 Drill 120 minutes,
-and Statuses 35 minutes for software rendering.
+Statuses 35 minutes, and Audio 15 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
@@ -511,6 +512,16 @@ before clicking Guard to enter the game.
   `plutonian-statuses-nemi-slowed.png`,
   and `plutonian-statuses-after-transfer.png`.
   It prints `STATUSES SMOKE PASS` on success and uses a 180-second virtual budget.
+- `--smoke-audio` plays overlapping categorized test sources on the real audio output,
+  including a spatial effects source,
+  then changes the Effects and Music levels and mutes and restores Master
+  while they are still playing,
+  and starts additional sounds at the changed levels.
+  It verifies each sink volume is its source gain times its category level times Master,
+  applied exactly once with relative gains unchanged and no playback restart,
+  and prints `AUDIO SMOKE PASS` on success.
+  CI points ALSA's default PCM at a null output (`~/.asoundrc`, `type null`) because the hosted runner has no sound device and Bevy inserts no sinks without one;
+  with no working output device the driver fails fast with that diagnosis instead of idling to the virtual budget.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;

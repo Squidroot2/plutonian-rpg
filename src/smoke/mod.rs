@@ -1,4 +1,5 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
+mod audio;
 mod bench;
 pub(crate) mod compact_capture;
 mod drill;
