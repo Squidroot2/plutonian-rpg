@@ -112,7 +112,7 @@ const INFESTATION_STILL_STOREROOM: ReplyId = ReplyId("infestation_still_storeroo
 const INFESTATION_STILL_CELLAR: ReplyId = ReplyId("infestation_still_cellar");
 const INFESTATION_REPORTED: ReplyId = ReplyId("infestation_reported");
 /// Shared caravan-villager body size for colliders and settled poses.
-const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
+pub(crate) const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {

@@ -33,7 +33,7 @@ use std::time::Instant;
 use strum::VariantArray;
 
 /// Selects the world content and spawn configuration for the session.
-#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WorldLayout {
     #[default]
     Campaign,
@@ -105,6 +105,7 @@ impl WorldLayout {
     Default,
     PartialEq,
     Eq,
+    Hash,
     VariantArray,
     bitcode::Encode,
     bitcode::Decode,
@@ -187,6 +188,7 @@ pub(crate) fn spawn_arena(
     commands.spawn((
         SessionEntity,
         Name::new("Smoke arena floor"),
+        super::AreaTerrain,
         Mesh3d(meshes.add(Cuboid::from_size(floor))),
         MeshMaterial3d(materials.add(Color::srgb(0.16, 0.23, 0.32))),
         RigidBody::Static,
@@ -197,6 +199,7 @@ pub(crate) fn spawn_arena(
     commands.spawn((
         SessionEntity,
         Name::new("Smoke arena wall"),
+        super::AreaTerrain,
         Mesh3d(meshes.add(Cuboid::from_size(wall))),
         MeshMaterial3d(materials.add(Color::srgb(0.4, 0.24, 0.12))),
         RigidBody::Static,
@@ -216,7 +219,11 @@ impl Plugin for WorldPlugin {
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
-            .add_plugins((super::AreaInstancesPlugin, super::transfer::TransferPlugin))
+            .add_plugins((
+                super::AreaInstancesPlugin,
+                super::transfer::TransferPlugin,
+                crate::navigation::NavigationPlugin,
+            ))
             .init_resource::<DirectionalShadowPreference>()
             .add_systems(
                 Update,

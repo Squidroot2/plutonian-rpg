@@ -4,7 +4,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 pub(crate) const MAX_GROUND_STEP: f32 = 0.25;
-const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
+pub(crate) const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
 
 /// Find walkable support and return the actor origin height above it.
 pub fn walkable_height(

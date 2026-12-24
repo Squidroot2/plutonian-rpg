@@ -69,7 +69,7 @@ the normal UI sends that request only from `Sleeping`.
 | --- | --- | --- | --- |
 | `Boot` | Desktop launch. `ContentPlugin` requests, validates, and inserts the catalogs as resources ([`src/content/content.rs`](../../src/content/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
 | `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, save-picker UI, and ambient backdrop animation ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/backdrop.rs`](../../src/ui/title/backdrop.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
-| `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
+| `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes, collision and navigation readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
 | `Playing` | Successful loading, finishing an Area transfer, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | Cancels active attacks, blocking, petting, and combat effects, and hides the player menu on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/player/petting.rs`](../../src/player/petting.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
 | `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` detects a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
@@ -106,7 +106,15 @@ then runs `GroundArea` to place its actors and fixtures against local collision.
 Initial grounding also places the player.
 A live rebuild restores its records after grounding
 and waits for any scenes those records add.
-Startup waits for the startup Area instance and the player scene before requesting `Playing`.
+An instance also waits for its [navigation meshes](navigation.md):
+`NavigationPlugin` requests them in `Update` once the terrain colliders are registered
+([`src/navigation/mesh.rs`](../../src/navigation/mesh.rs)),
+Recast generates them on the async compute pool,
+and Landmass builds their query data in `PostUpdate`.
+Cached meshes make this step immediate on a later visit.
+Startup waits for the startup Area instance and the player scene before requesting `Playing`,
+and a failed mesh takes the loading-failure path to `Failed`.
+A failed mesh during a transfer rebuilds the source Area like any other failed build.
 
 The `Loading` → `Playing` transition restores resident checkpoint actor state,
 syncs dead NPCs and credited inn defeats into the journal,
