@@ -235,7 +235,7 @@
                         (
                             id: "second_light_offered",
                             effects: [Record(AcceptedIseraWalk)],
-                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track — south-southwest, then west — not the main road as it loops back east, and not the track south to the inn, before the grade climbs north to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
+                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
                         ),
                     ]),
                 ),

@@ -325,7 +325,7 @@
             (
                 id: "walk_crossing",
                 title: "Walk the southwest road to the overlook",
-                directions: "Go southwest through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells to the road's far bend. There, turn south-southwest, then west, onto the track marked by the tall cyan waystone — not the main road as it loops back east, and not the track south to the crossing inn. The grade then climbs north above the valley to the overlook.",
+                directions: "Go southwest through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells to the road's far bend. There, turn south-southwest, then west, onto the track marked by the tall cyan waystone. The grade then climbs north above the valley to the overlook.",
                 transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
             ),
             (
