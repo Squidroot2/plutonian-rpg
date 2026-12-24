@@ -18,8 +18,8 @@ use super::{
 use crate::{
     GameState,
     attributes::{
-        AttributeAllocationDraft, AttributeId, AttributeRanks, CharacterInspection,
-        CharacterListPane, CharacterOrbit, unspent_skill_points_label,
+        AttributeAllocationDraft, AttributeId, AttributeRanks, CharacterOrbit, CharacterPane,
+        CharacterSubtab, SkillTreeOpen, unspent_skill_points_label,
     },
     camera::Orbit,
     combat::{Dead, Hit, Uumma},
@@ -207,12 +207,13 @@ pub(super) enum WorldCheck {
     WaitLevelUpBannerClear,
     OpenCharacterTab,
     InspectCharacterDown,
-    OrbitFocusCharacter,
+    OpenSkillTree,
     OrbitInspectGatherer,
     CaptureCharacterBanked {
         settle: u8,
     },
     CloseCharacterTab(Entity),
+    CloseSkillTree,
     ApproachTentBed {
         night: Night,
     },
@@ -300,12 +301,13 @@ pub(super) struct WorldDrive<'w, 's> {
     allocation: Res<'w, SleepAllocation>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
-    character_panes: Query<'w, 's, Entity, With<CharacterListPane>>,
+    character_panes: Query<'w, 's, (Entity, &'static CharacterPane)>,
     character_orbit: Query<'w, 's, &'static OrbitView, With<CharacterOrbit>>,
     children: Query<'w, 's, &'static Children>,
     texts: Query<'w, 's, (&'static Text, Option<&'static Visibility>)>,
     menu: Res<'w, PlayerMenu>,
-    inspection: Res<'w, CharacterInspection>,
+    subtab: Res<'w, CharacterSubtab>,
+    tree: Res<'w, SkillTreeOpen>,
     tutorials: ResMut<'w, TutorialTips>,
     nearby: Res<'w, Nearby>,
     next: Res<'w, NextState<GameState>>,
@@ -338,10 +340,11 @@ pub(super) fn drive(mut ctx: WorldDrive, mut press_frames: Local<u32>) {
         | WorldCheck::WaitLevelUpBannerClear
         | WorldCheck::OpenCharacterTab
         | WorldCheck::InspectCharacterDown
-        | WorldCheck::OrbitFocusCharacter
+        | WorldCheck::OpenSkillTree
         | WorldCheck::OrbitInspectGatherer
         | WorldCheck::CaptureCharacterBanked { .. }
-        | WorldCheck::CloseCharacterTab(_) => drive_banner_and_character(&mut ctx),
+        | WorldCheck::CloseCharacterTab(_)
+        | WorldCheck::CloseSkillTree => drive_banner_and_character(&mut ctx),
         WorldCheck::Allocating { .. } => drive_allocating_closed(&mut ctx),
         WorldCheck::ApproachTentBed { .. }
         | WorldCheck::OpenTentBedMenu { .. }
@@ -539,19 +542,18 @@ fn drive_banner_and_character(ctx: &mut WorldDrive) {
             *ctx.phase = WorldCheck::InspectCharacterDown;
         }
         WorldCheck::InspectCharacterDown if ctx.menu.is_on(MenuTab::Character) => {
-            assert_eq!(ctx.inspection.selected, AttributeId::Vitality);
-            ctx.keys.press(KeyCode::ArrowDown);
-            *ctx.phase = WorldCheck::OrbitFocusCharacter;
-        }
-        WorldCheck::OrbitFocusCharacter => {
-            assert_eq!(ctx.inspection.selected, AttributeId::Endurance);
+            assert_eq!(*ctx.subtab, CharacterSubtab::Attributes);
             ctx.keys.press(KeyCode::ArrowRight);
+            *ctx.phase = WorldCheck::OpenSkillTree;
+        }
+        WorldCheck::OpenSkillTree if *ctx.subtab == CharacterSubtab::Skills => {
+            ctx.keys.press(KeyCode::Enter);
             *ctx.phase = WorldCheck::OrbitInspectGatherer;
         }
-        WorldCheck::OrbitInspectGatherer if ctx.inspection.orbit_focused => {
+        WorldCheck::OrbitInspectGatherer if ctx.tree.0 => {
             assert!(
                 ctx.character_orbit.single().is_ok(),
-                "Character tab must embed a read-only Orbit view"
+                "Character tab must embed a read-only skill graph"
             );
             ctx.keys.press(KeyCode::ArrowDown);
             *ctx.phase = WorldCheck::CaptureCharacterBanked {
@@ -568,6 +570,12 @@ fn drive_banner_and_character(ctx: &mut WorldDrive) {
             }
         }
         WorldCheck::CloseCharacterTab(photo) if !ctx.captures.contains(photo) => {
+            // The first Escape closes only the skill tree.
+            ctx.keys.press(KeyCode::Escape);
+            *ctx.phase = WorldCheck::CloseSkillTree;
+        }
+        WorldCheck::CloseSkillTree if !ctx.tree.0 => {
+            assert!(ctx.menu.is_on(MenuTab::Character));
             ctx.keys.press(KeyCode::Escape);
             ctx.tutorials.set_enabled(false);
             assert!(!ctx.tutorials.is_enabled());
@@ -591,7 +599,7 @@ fn assert_character_banked(ctx: &WorldDrive, ranks: &AttributeRanks, progress: &
         .as_ref()
         .expect("starting skills captured");
     assert!(ctx.menu.is_on(MenuTab::Character));
-    assert_eq!(ctx.inspection.selected, AttributeId::Endurance);
+    assert_eq!(*ctx.subtab, CharacterSubtab::Skills);
     assert_eq!(ranks, starting);
     let skills = ctx.skill_ranks.single().expect("confirmed skills");
     assert_eq!(skills, starting_skills);
@@ -599,8 +607,10 @@ fn assert_character_banked(ctx: &WorldDrive, ranks: &AttributeRanks, progress: &
     let skill_balance = progress.skill_unspent;
     let pane = ctx
         .character_panes
-        .single()
-        .expect("one Character tab pane");
+        .iter()
+        .find(|(_, pane)| pane.0 == CharacterSubtab::Attributes)
+        .map(|(entity, _)| entity)
+        .expect("the Character tab has an Attributes pane");
     let visible_texts: Vec<String> = ctx
         .children
         .iter_descendants(pane)
@@ -615,11 +625,19 @@ fn assert_character_banked(ctx: &WorldDrive, ranks: &AttributeRanks, progress: &
             .any(|text| text.contains("bed") && text.contains(&progress.unspent.to_string())),
         "Character tab must remind the player to rest at a bed when points are banked: {visible_texts:?}"
     );
+    let skills_pane = ctx
+        .character_panes
+        .iter()
+        .find(|(_, pane)| pane.0 == CharacterSubtab::Skills)
+        .map(|(entity, _)| entity)
+        .expect("the Character tab has a Skills pane");
     assert!(
-        visible_texts
-            .iter()
-            .any(|text| text.contains(&unspent_skill_points_label(skill_balance))),
-        "Character tab must show the banked skill balance: {visible_texts:?}"
+        ctx.children.iter_descendants(skills_pane).any(|entity| {
+            ctx.texts
+                .get(entity)
+                .is_ok_and(|(text, _)| text.0.contains(&unspent_skill_points_label(skill_balance)))
+        }),
+        "the Skills subtab must show the banked skill balance"
     );
     let view = ctx
         .character_orbit

@@ -109,7 +109,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 
 | Control | Action |
 | --- | --- |
-| W / S | Move forward / backward in play. Move selection up / down in Inventory, Character, Powers, and sleep allocation. |
+| W / S | Move forward / backward in play. Move selection up / down in Inventory, Powers, and sleep allocation, or scroll the Character tab. |
 | A / D | Strafe left / right in play. Add / undo a draft attribute increase (Menu Right / Menu Left) on the sleep allocation screen, or move between its footer buttons. |
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
@@ -192,11 +192,15 @@ untracking *Find Your Footing* changes nothing about crediting.
 ## Character and sleep allocation
 
 The **Character** tab (H by default) is read-only:
-use Menu Up / Menu Down, hover, or click an attribute to inspect its confirmed effects and next-rank preview.
-Press Menu Right to focus the Orbit graph below the attributes
-(Menu Left returns focus to the attributes),
+it opens on the **Attributes** subtab,
+where every attribute shows what it governs, its current effects, and its next rank
+(Menu Up / Menu Down or the mouse wheel scrolls).
+Press Menu Left or Menu Right, or click a subtab, to switch between **Attributes** and **Skills**.
+**Skills** lists the skills you have learned.
+Press Menu Action or click **Open Skill Tree** for the full-size tree,
 then use the menu directions or click a perk node to inspect confirmed ranks,
 next-rank effects, attribute requirements, and missing connections.
+Menu Action, Escape, or **Close** returns to the list.
 No input there spends points.
 
 When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points in either balance

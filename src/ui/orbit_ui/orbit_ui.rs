@@ -80,7 +80,7 @@ const DASH_GAP_PX: f32 = 5.0;
 const SIZE_CHANGE_EPSILON_PX: f32 = 0.5;
 const DETAIL_SCROLL_STEP_PX: f32 = 32.0;
 const NODE_FONT_MIN_PX: f32 = 9.0;
-const NODE_FONT_MAX_PX: f32 = 12.0;
+const NODE_FONT_MAX_PX: f32 = 18.0;
 
 fn branch_color(branch: OrbitBranch) -> Color {
     match branch {
@@ -468,7 +468,7 @@ fn spawn_graph_pane(body: &mut ChildSpawnerCommands, view: Entity, bindings: &Ke
             BackgroundColor(BUTTON),
         ))
         .with_children(|header| {
-            header.spawn((Text::new("ORBIT GRAPH"), text_style(13.0), Pickable::IGNORE));
+            header.spawn((Text::new("SKILL GRAPH"), text_style(13.0), Pickable::IGNORE));
             header.spawn((
                 OrbitDetailField::SelectedCallout,
                 OrbitFieldOwner {
