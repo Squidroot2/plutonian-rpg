@@ -200,6 +200,7 @@ fn floors_and_islands_stay_separate() {
 
 /// Replace collider input with `triangles`, standing in for terrain the generator cannot use.
 fn feed_generator(app: &mut App, triangles: TriMesh) {
+    app.world_mut().resource_mut::<NavigationMeshes>().isolate();
     app.set_navmesh_backend(move |_: In<NavmeshSettings>| triangles.clone());
 }
 

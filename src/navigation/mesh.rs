@@ -74,7 +74,10 @@ enum Entry {
 pub(crate) struct NavigationMeshes {
     entries: HashMap<MeshKey, Entry>,
     #[cfg(test)]
-    generations: usize,
+    builds: usize,
+    /// Set by a test that needs this App to run the generator itself.
+    #[cfg(test)]
+    isolated: bool,
 }
 
 impl NavigationMeshes {
@@ -93,10 +96,43 @@ impl NavigationMeshes {
         }
     }
 
-    /// How many times an Area's meshes have been requested from the generator.
+    /// How many times this cache has lacked an Area's meshes and had to build them.
     #[cfg(test)]
-    pub(crate) fn generations(&self) -> usize {
-        self.generations
+    pub(crate) fn builds(&self) -> usize {
+        self.builds
+    }
+
+    /// Stop taking meshes that other test Apps generated.
+    #[cfg(test)]
+    pub(crate) fn isolate(&mut self) {
+        self.isolated = true;
+    }
+
+    /// Count a missing entry, and fill it if another test App
+    /// generated meshes from the same authored terrain.
+    #[cfg(test)]
+    fn adopt_shared(
+        &mut self,
+        key: MeshKey,
+        landmass_meshes: &mut Assets<NavMesh3d>,
+        commands: &mut Commands,
+    ) -> bool {
+        self.builds += 1;
+        if self.isolated || key.layout != WorldLayout::Campaign {
+            return false;
+        }
+        let Some(shared) = AgentSize::VARIANTS
+            .iter()
+            .map(|&size| Some((size, super::shared::find(key.area, size)?)))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let meshes = shared.iter().map(|(size, navmesh)| (*size, navmesh));
+        let built = build(meshes, landmass_meshes).expect("a shared mesh already built once");
+        let classes = spawn_archipelagos(commands, built);
+        self.entries.insert(key, Entry::Built(classes));
+        true
     }
 }
 
@@ -175,6 +211,10 @@ fn prepare_navigation(
         };
         let outcome = match cache.entries.get(&key) {
             None => {
+                #[cfg(test)]
+                if cache.adopt_shared(key, &mut landmass_meshes, &mut commands) {
+                    continue;
+                }
                 let input = terrain_colliders(entity, &colliders, &terrain);
                 if input.is_empty() {
                     Err("there is no terrain collider".to_owned())
@@ -189,7 +229,17 @@ fn prepare_navigation(
                 started,
             }) => {
                 if meshes.iter().all(|(_, mesh)| navmeshes.contains(mesh)) {
-                    let built = build(meshes, &navmeshes, &mut landmass_meshes).map(|meshes| {
+                    let generated = meshes.iter().map(|(size, handle)| {
+                        let navmesh = navmeshes
+                            .get(handle)
+                            .expect("every requested mesh was just found");
+                        #[cfg(test)]
+                        if key.layout == WorldLayout::Campaign {
+                            super::shared::keep(key.area, *size, navmesh);
+                        }
+                        (*size, navmesh)
+                    });
+                    let built = build(generated, &mut landmass_meshes).map(|meshes| {
                         info!(
                             "NAVIGATION MESH {:?} {:?}: {:.1} ms",
                             key.layout,
@@ -264,24 +314,15 @@ fn request(
             started: Instant::now(),
         },
     );
-    #[cfg(test)]
-    {
-        cache.generations += 1;
-    }
 }
 
 /// Convert every generated mesh before spawning any, so a failure leaves nothing behind.
-fn build(
-    meshes: &[(AgentSize, Handle<Navmesh>)],
-    navmeshes: &Assets<Navmesh>,
+fn build<'a>(
+    meshes: impl Iterator<Item = (AgentSize, &'a Navmesh)>,
     landmass_meshes: &mut Assets<NavMesh3d>,
 ) -> Result<Vec<Converted>, String> {
     meshes
-        .iter()
-        .map(|(size, handle)| {
-            let navmesh = navmeshes
-                .get(handle)
-                .expect("every requested mesh was just found");
+        .map(|(size, navmesh)| {
             let origin = navmesh.polygon.aabb.min;
             let converted = convert(navmesh);
             let probe = origin
@@ -293,7 +334,7 @@ fn build(
                 nav_mesh: Arc::new(valid),
             });
             Ok(Converted {
-                size: *size,
+                size,
                 mesh,
                 origin,
                 probe,

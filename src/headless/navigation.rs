@@ -145,7 +145,7 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
 fn leaving_and_re_entering_an_area_reuses_its_mesh() {
     let mut app = playing_game();
     power_relay(app.world_mut());
-    let generations = |app: &App| app.world().resource::<NavigationMeshes>().generations();
+    let generations = |app: &App| app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations(&app), 1, "a new run generates the Surface");
     for visit in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
@@ -162,11 +162,12 @@ fn leaving_and_re_entering_an_area_reuses_its_mesh() {
 fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
     let mut app = playing_game();
     power_relay(app.world_mut());
+    app.world_mut().resource_mut::<NavigationMeshes>().isolate();
     app.set_navmesh_backend(|_: In<NavmeshSettings>| TriMesh::default());
 
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, Area::Surface);
 
-    let generations = app.world().resource::<NavigationMeshes>().generations();
+    let generations = app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations, 2, "the relay's mesh was requested");
 }

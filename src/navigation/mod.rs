@@ -7,6 +7,8 @@
 mod follow;
 mod mesh;
 mod query;
+#[cfg(test)]
+mod shared;
 mod size;
 
 #[cfg(test)]
