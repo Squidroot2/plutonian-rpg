@@ -29,8 +29,8 @@ from mathutils.bvhtree import BVHTree
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ACTOR = ROOT / 'art/plutonian.blend'
 PARITY_TOLERANCE = 1e-6
-# Mirrors PLAYER_COLLIDER_RADIUS in src/player/movement.rs; keep the two in sync.
-PLAYER_COLLIDER_RADIUS = 0.32
+# Mirrors PLUTONIAN_COLLIDER_RADIUS_M in src/player/movement.rs; keep the two in sync.
+PLUTONIAN_COLLIDER_RADIUS_M = 0.32
 # Bevy (x, y, z) -> Blender (x, -z, y): Y-up/+Z-forward becomes Z-up/-Y-forward.
 BEVY_TO_BLENDER = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
 
@@ -388,7 +388,7 @@ def add_arguments(parser):
     parser.add_argument(
         '--collider', type=parse_vector3, default=None, help='target box wx,wy,wz (Bevy)'
     )
-    parser.add_argument('--actor-radius', type=float, default=PLAYER_COLLIDER_RADIUS)
+    parser.add_argument('--actor-radius', type=float, default=PLUTONIAN_COLLIDER_RADIUS_M)
     parser.add_argument('--ref-action', type=parse_ref_action, default=None, help='<clip>:<frame>')
     parser.add_argument('--clearance', type=parse_clearance, action='append', default=[])
     parser.add_argument('--rotate-target', type=parse_rotate_target, action='append', default=[])
