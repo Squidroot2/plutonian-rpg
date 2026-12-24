@@ -34,7 +34,7 @@ pub(crate) struct TitleBackdrop;
 pub(crate) struct TitleInput;
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, VariantArray)]
-pub(super) enum MenuAction {
+pub(crate) enum MenuAction {
     #[default]
     Start,
     Load,

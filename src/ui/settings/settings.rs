@@ -158,7 +158,7 @@ pub(crate) struct SettingsPanel;
 struct SettingsTitle;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Section {
+pub(crate) enum Section {
     #[default]
     Categories,
     Display,
