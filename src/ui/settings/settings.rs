@@ -442,18 +442,20 @@ fn apply_master_volume(volume: Res<MasterVolume>, mut global: ResMut<GlobalVolum
 }
 
 /// Show the saved-for-later explanation only while no Music sound exists.
+/// Idle while Settings is closed, so play pays nothing for it.
 fn refresh_music_notice(
+    settings: Res<SettingsMenu>,
     sounds: Query<&CategorizedPlayback>,
-    mut notices: Query<(&mut Node, &mut Text), With<SilentMusicNotice>>,
+    mut notices: Query<&mut Node, With<SilentMusicNotice>>,
 ) {
+    if !settings.is_open() {
+        return;
+    }
     let silent = !sounds
         .iter()
         .any(|sound| sound.category == AudioCategory::Music);
-    for (mut node, mut text) in &mut notices {
+    for mut node in &mut notices {
         set_display(&mut node, silent);
-        text.set_if_neq(Text::new(
-            "No music is playing. Your Music level is saved for future playback.",
-        ));
     }
 }
 
@@ -590,13 +592,13 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             ] {
                 spawn_button(menu, action, percent(100));
             }
-            spawn_notice(menu, AntiAliasingNotice);
+            spawn_notice(menu, AntiAliasingNotice, "");
             spawn_button(menu, Action::CycleBloom, percent(100));
-            spawn_notice(menu, BloomNotice);
+            spawn_notice(menu, BloomNotice, "");
             spawn_button(menu, Action::CycleDirectionalShadows, percent(100));
-            spawn_notice(menu, DirectionalShadowsNotice);
+            spawn_notice(menu, DirectionalShadowsNotice, "");
             spawn_button(menu, Action::ToggleSsao, percent(100));
-            spawn_notice(menu, SsaoNotice);
+            spawn_notice(menu, SsaoNotice, "");
             for action in [Action::CycleFps, Action::Back] {
                 spawn_button(menu, action, percent(100));
             }
@@ -604,10 +606,11 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
 }
 
 /// A wrapped explanation under a row, hidden until its owner shows it.
-fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component) {
+/// Owners whose wording varies pass empty `text` and fill it in later.
+fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component, text: &str) {
     parent.spawn((
         marker,
-        Text::default(),
+        Text::new(text),
         TextFont {
             font_size: 13.0.into(),
             ..default()
@@ -629,7 +632,11 @@ fn spawn_sound_section(panel: &mut ChildSpawnerCommands) {
         .with_children(|menu| {
             slider::spawn_row(menu, Slider::MasterVolume);
             slider::spawn_row(menu, Slider::MusicVolume);
-            spawn_notice(menu, SilentMusicNotice);
+            spawn_notice(
+                menu,
+                SilentMusicNotice,
+                "No music is playing. Your Music level is saved for future playback.",
+            );
             slider::spawn_row(menu, Slider::EffectsVolume);
             spawn_button(menu, Action::Back, percent(100));
         });
