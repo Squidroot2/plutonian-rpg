@@ -1,6 +1,6 @@
 use crate::{
     GameState,
-    config::{AntiAliasing, BloomQuality},
+    config::{self, AntiAliasing, BloomQuality},
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
@@ -32,6 +32,8 @@ use bevy::{
 const MIN_PITCH_RAD: f32 = -0.15;
 const VALLEY_MIN_PITCH_RAD: f32 = -1.5;
 const MAX_PITCH_RAD: f32 = 1.15;
+/// Orbit rotation per mouse motion unit at unit sensitivity.
+const LOOK_RADIANS_PER_MOTION: f32 = 0.003;
 const CAMERA_CUT_DISTANCE_M: f32 = 2.5;
 const CAMERA_CUT_ANGLE_RAD: f32 = std::f32::consts::FRAC_PI_4;
 
@@ -215,6 +217,16 @@ pub(crate) fn reset_temporal_history_in_world(world: &mut World) {
     }
 }
 
+/// Player-selected multiplier on mouse look, persisted in `config.toml`.
+#[derive(Resource, Clone, Copy, PartialEq)]
+pub(crate) struct MouseSensitivity(pub(crate) f32);
+
+impl Default for MouseSensitivity {
+    fn default() -> Self {
+        Self(config::DEFAULT_MOUSE_SENSITIVITY)
+    }
+}
+
 pub struct FollowCameraPlugin;
 #[derive(Resource)]
 pub struct Orbit {
@@ -246,6 +258,7 @@ impl Plugin for FollowCameraPlugin {
         let cursor = cursor.run_if(not(resource_exists::<crate::smoke::IgnoreDesktopInput>));
 
         app.init_resource::<Orbit>()
+            .init_resource::<MouseSensitivity>()
             .init_resource::<BloomPreference>()
             .init_resource::<AntiAliasingPreference>()
             .init_resource::<SsaoPreference>()
@@ -345,6 +358,7 @@ fn look(
     player: Query<(&Player, &Transform)>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    sensitivity: Res<MouseSensitivity>,
     dialogue: Res<Dialogue>,
     keys: Res<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
@@ -356,11 +370,12 @@ fn look(
     {
         return;
     }
-    orbit.yaw -= motion.delta.x * 0.003;
+    let turn = motion.delta * LOOK_RADIANS_PER_MOTION * sensitivity.0;
+    orbit.yaw -= turn.x;
     let in_valley = player.single().is_ok_and(|(player, pose)| {
         player.area == crate::world::Area::Surface && crate::crossing::in_valley(pose.translation)
     });
-    orbit.pitch = adjusted_pitch(orbit.pitch, motion.delta.y * 0.003, in_valley);
+    orbit.pitch = adjusted_pitch(orbit.pitch, turn.y, in_valley);
     orbit.distance = (orbit.distance - scroll.delta.y * 0.4).clamp(2.0, 8.0);
 }
 
@@ -676,6 +691,99 @@ mod tests {
         assert_eq!(adjusted_pitch(lower, -0.1, false), lower);
         let level = adjusted_pitch(lower, -lower, false);
         assert_eq!(adjusted_pitch(level, high, false), MIN_PITCH_RAD);
+    }
+
+    /// Run one frame of `look` with the same raw motion and scroll.
+    fn looked(
+        sensitivity: f32,
+        motion: Vec2,
+        dialogue: Dialogue,
+        menu: PlayerMenu,
+        keys: &[KeyCode],
+    ) -> Orbit {
+        let mut input = ButtonInput::default();
+        for &key in keys {
+            input.press(key);
+        }
+        let mut app = App::new();
+        app.insert_resource(AccumulatedMouseMotion { delta: motion })
+            .insert_resource(AccumulatedMouseScroll {
+                delta: Vec2::Y,
+                ..default()
+            })
+            .insert_resource(MouseSensitivity(sensitivity))
+            .insert_resource(dialogue)
+            .insert_resource(menu)
+            .insert_resource(input)
+            .init_resource::<Orbit>()
+            .add_systems(Update, look);
+        app.update();
+        app.world_mut()
+            .remove_resource::<Orbit>()
+            .expect("the orbit under test")
+    }
+
+    #[test]
+    fn mouse_sensitivity_scales_both_look_axes_only() {
+        let start = Orbit::default();
+        let motion = Vec2::new(40.0, 20.0);
+        let turn = |sensitivity: f32| {
+            let orbit = looked(
+                sensitivity,
+                motion,
+                Dialogue::default(),
+                PlayerMenu::default(),
+                &[],
+            );
+            (
+                Vec2::new(orbit.yaw - start.yaw, orbit.pitch - start.pitch),
+                orbit.distance,
+            )
+        };
+        let (unity, distance) = turn(config::DEFAULT_MOUSE_SENSITIVITY);
+        assert_eq!(unity.x, -motion.x * LOOK_RADIANS_PER_MOTION);
+        assert!(distance < start.distance, "scrolling zooms");
+        for sensitivity in [0.5, 2.0] {
+            let (scaled, scaled_distance) = turn(sensitivity);
+            assert!(
+                scaled.abs_diff_eq(unity * sensitivity, 1e-6),
+                "{sensitivity}"
+            );
+            assert_eq!(scaled_distance, distance, "zoom ignores sensitivity");
+        }
+
+        // The limits apply after the multiplier, so it cannot move them.
+        for (direction, limit) in [(1.0, MAX_PITCH_RAD), (-1.0, MIN_PITCH_RAD)] {
+            let orbit = looked(
+                config::MAX_MOUSE_SENSITIVITY,
+                Vec2::new(0.0, direction * 10_000.0),
+                Dialogue::default(),
+                PlayerMenu::default(),
+                &[],
+            );
+            assert_eq!(orbit.pitch, limit);
+        }
+
+        // `PlayerMenu` shares the dialogue guard.
+        let mut menu = PlayerMenu::default();
+        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        let mut talking = Dialogue::default();
+        talking.show_notice_text("Talking");
+        for (dialogue, menu, keys) in [
+            (talking, PlayerMenu::default(), &[][..]),
+            (Dialogue::default(), menu, &[][..]),
+            (
+                Dialogue::default(),
+                PlayerMenu::default(),
+                &[KeyCode::Escape][..],
+            ),
+        ] {
+            let orbit = looked(config::MAX_MOUSE_SENSITIVITY, motion, dialogue, menu, keys);
+            assert_eq!(
+                (orbit.yaw, orbit.pitch, orbit.distance),
+                (start.yaw, start.pitch, start.distance)
+            );
+        }
     }
 
     #[test]

@@ -74,7 +74,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` detects a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Console` | Backtick during unobstructed play. Commands run while gameplay is paused. | Escape or backtick requests `Playing` and restores enabled readouts. | Yes / No |
-| `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. Cleans up confirmation and picker screens on exit. | Yes / No |
+| `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. Cleans up confirmation and picker screens on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue/dialogue.rs`](../../src/dialogue/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
@@ -86,7 +86,7 @@ the normal UI sends that request only from `Sleeping`.
 ## Startup and world construction
 
 `Startup` initializes the camera ([`src/camera.rs`](../../src/camera.rs)),
-HUD, ranged HUD and settings ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs)),
+HUD, ranged HUD and settings ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)),
 combat audio and feedback ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
 level-up burst assets ([`src/level_up.rs`](../../src/level_up.rs)),
 and player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
@@ -148,7 +148,7 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   keyboard and pointer selection both request `SelectPower` so the observer updates the player before the menu and HUD refresh ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs), [`src/powers.rs`](../../src/powers.rs)).
 - Save-picker keyboard input runs after `InputSystems` and before `TitleInput` in `Title` or `Paused` ([`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
   `TitlePlugin` runs title navigation inside `TitleInput` after `InputSystems` ([`src/ui/title/title.rs`](../../src/ui/title/title.rs)).
-  `SettingsPlugin` runs settings navigation after `InputSystems`, `TitleInput` and pause handling ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+  `SettingsPlugin` runs settings navigation after `InputSystems`, `TitleInput` and pause handling ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)).
 - `PowersPlugin`, `ConsumablesPlugin`, and the player `RangedPlugin` each run their active input/action cycles after pause handling
   ([`src/powers.rs`](../../src/powers.rs), [`src/consumables.rs`](../../src/consumables.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), [`src/ranged/handling.rs`](../../src/ranged/handling.rs)).
   Completed casts, drinks, shots, and chamber transfers apply their effects via observers in `PreUpdate`,
@@ -406,7 +406,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   and drill completion retires them with the visible tip finishing its minimum hold.
   `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
   before `TutorialSystems` in `Update`
-  ([`src/ui/settings.rs`](../../src/ui/settings.rs)),
+  ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)),
   so turning tutorials off clears active and waiting tips on the same frame
   before arbitration and popup refresh run.
   Movement runs earlier in `FixedUpdate`,
@@ -429,7 +429,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   so it displays the current conversation or interruption without respawning the panel on hover-only changes,
   and gates journal-driven refreshes on the `QuestJournal` revision
   ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
-  Settings hover styling also follows `InteractionSystems` ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+  Settings hover styling also follows `InteractionSystems` ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)).
 - Modal UIs (`TradeUiPlugin`, `StorageUiPlugin`, `CraftingUiPlugin`, `ProfessionPlugin`, `SavePickerPlugin`)
   process input and flush deferred spawns before refreshing views and styles in their respective states,
   and apply gameplay mutations via observers
@@ -461,7 +461,7 @@ In `Playing`:
 - `WormPlugin` fades worm mouths after `AnimationSystems` and before `AssetEventSystems`,
   using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
 - `SettingsPlugin` scrolls Keybinds after `UiSystems::Layout`
-  so it can bring the selected binding into view using current pane and button bounds ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+  so it can bring the selected binding into view using current pane and button bounds ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)).
 
 In `SleepMenu`:
 
