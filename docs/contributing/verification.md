@@ -1,7 +1,7 @@
 # Verification
 
 These commands can be run from the repository root with Rust 1.100 or newer.
-PowerShell 7 (`pwsh`) on `PATH` is required for the smoke scenarios and the golden-saves launcher;
+PowerShell 7.0 (`pwsh`) or newer on `PATH` is required for the smoke scenarios and the golden-saves launcher;
 install PowerShell 7 for your platform if `pwsh` is not found.
 
 ```sh
@@ -18,6 +18,7 @@ cargo clippy --locked --workspace --all-targets # runs lint checks with default 
 ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
 ruff format --check scripts/ # checks Python formatting with the same pinned Ruff (see below).
 pyright # type-checks the non-Blender Python scripts with Pyright 1.1.414 (see below).
+pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }' # lints the PowerShell scripts with PSScriptAnalyzer 1.25.0 (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7
 cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7 --travel-stamina-base 90 --travel-stamina-per-rank 1 --travel-sprint-drain-per-second 16 --travel-sprint-drain-endurance-fraction 1 --travel-sprint-drain-exponent 3
@@ -46,7 +47,7 @@ Item grants follow the normal save rules.
 
 For changes beyond Markdown, CI builds and tests the workspace in parallel
 on Ubuntu and Windows with MSVC.
-Ubuntu also runs formatting, Clippy, asset validation, and Python checks.
+Ubuntu also runs formatting, Clippy, asset validation, Python checks, and PowerShell linting.
 Windows GPU smoke scenarios run manually.
 
 Clippy enforces a 150-line function limit, including smoke drivers.
@@ -86,6 +87,33 @@ Run the same pinned check locally with
 from the repository root
 (the bare `pyright` command reads `pyproject.toml`),
 or install both pinned packages into the environment you run it from.
+PSScriptAnalyzer 1.25.0 lints every tracked `.ps1` file under `scripts/` in CI,
+configured by `PSScriptAnalyzerSettings.psd1` at the repository root
+with the default rule set at `Error` and `Warning` severity
+plus PowerShell `7.0` compatibility rules:
+`PSUseCompatibleSyntax` (`TargetVersions = @('7.0')`),
+`PSUseCompatibleCommands`, and `PSUseCompatibleTypes`
+against the built-in Linux and Windows `7.0.0` profiles.
+`PSUseCompatibleCmdlets` stays disabled because its newest built-in profile is `core-6.1.0`.
+Formatting rules (off by default) also remain disabled for now,
+and findings are printed directly to the CI log with the rule name, file, and line.
+Any rule suppression,
+in settings or inline,
+must carry a reason naming the reader or invariant.
+Install the pinned module version locally in PowerShell 7 with:
+
+```powershell
+Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force -Repository PSGallery
+```
+
+Then run the same check as CI from the repository root:
+
+```powershell
+$files = @(git ls-files -- 'scripts/*.ps1')
+$findings = @(foreach ($file in $files) { Invoke-ScriptAnalyzer -Path $file -Settings ./PSScriptAnalyzerSettings.psd1 })
+if ($findings.Count -gt 0) { $findings | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }
+```
+
 Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
 GitHub Actions builds, tests, and runs Clippy for pushes and pull requests to `master`
 when any non-Markdown file changes;
