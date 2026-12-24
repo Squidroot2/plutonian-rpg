@@ -1,26 +1,53 @@
-use super::{compass_plane, map_ui::PIN, styled_text};
+use super::{HUD_TEXT_BACKING, compass_plane, map_ui::PIN, styled_text};
 use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
-    content::{LocationId, Locations},
+    content::{LocationDefinition, LocationId, LocationKind, Locations},
     experience::DiscoveredLocations,
     player::Player,
     world::WorldLayout,
 };
 use bevy::prelude::*;
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
 
 const DIRECTIONS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const STEP_DEG: i16 = 15;
 const SPAN_DEG: f32 = 150.0;
-const PIN_SIZE_PX: f32 = 6.0;
-const PIN_BOTTOM_PX: f32 = 1.0;
+const STRIP_HEIGHT_PX: f32 = 44.0;
+/// Band below the direction marks that keeps pins from covering the heading.
+const PIN_ROW_HEIGHT_PX: f32 = 18.0;
+const PIN_SIZE_PX: f32 = 12.0;
+const PIN_BOTTOM_PX: f32 = 6.0;
+/// Pins shrink from the near scale to the far scale between these horizontal distances.
+const PIN_NEAR_M: f32 = 20.0;
+const PIN_FAR_M: f32 = 250.0;
+const PIN_NEAR_SCALE: f32 = 1.2;
+const PIN_FAR_SCALE: f32 = 0.85;
+/// A pin is named while its bearing is this close to the pointer.
+const FOCUS_TOLERANCE_DEG: f32 = 5.0;
+/// Width of the angular bins focus ranks bearings by;
+/// bearings in the same bin count as level, so distance decides between them.
+/// Fixed bins, unlike a pairwise tolerance, keep the order total.
+const BEARING_TIE_DEG: f32 = 0.5;
+const FOCUS_NAME_SIZE_PX: f32 = 14.0;
+/// Top offset for HUD panels beside the compass:
+/// clears the region label, the strip and the focused name,
+/// which narrow windows would otherwise run into.
+pub(super) const BELOW_COMPASS_TOP_PX: f32 = 104.0;
 const SILVER: Color = Color::srgb(0.92, 0.95, 0.96);
 const STEEL: Color = Color::srgb(0.63, 0.75, 0.8);
 const GOLD: Color = Color::srgb(1.0, 0.8, 0.46);
 
+/// The strip together with the focused place's name; hidden outside play.
+#[derive(Component)]
+pub(super) struct CompassRoot;
+
 #[derive(Component)]
 pub(super) struct Compass;
+
+/// The name of the focused pin, below the strip.
+#[derive(Component)]
+pub(crate) struct CompassFocusName;
 
 #[derive(Component)]
 pub(super) struct Scale;
@@ -31,11 +58,42 @@ pub(crate) struct CompassPin(pub(crate) LocationId);
 
 pub(super) fn spawn(hud: &mut ChildSpawnerCommands) {
     hud.spawn((
+        CompassRoot,
+        Node {
+            width: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(4),
+            ..default()
+        },
+        Visibility::Hidden,
+        Pickable::IGNORE,
+    ))
+    .with_children(|root| {
+        spawn_strip(root);
+        root.spawn((
+            CompassFocusName,
+            Text::default(),
+            styled_text(FOCUS_NAME_SIZE_PX, SILVER),
+            Node {
+                padding: UiRect::axes(px(8), px(1)),
+                border_radius: BorderRadius::all(px(3)),
+                ..default()
+            },
+            BackgroundColor(HUD_TEXT_BACKING),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+        ));
+    });
+}
+
+fn spawn_strip(root: &mut ChildSpawnerCommands) {
+    root.spawn((
         Compass,
         Node {
             width: percent(40),
             max_width: px(480),
-            height: px(26),
+            height: px(STRIP_HEIGHT_PX),
             border: UiRect::vertical(px(1)),
             overflow: Overflow::clip(),
             justify_content: JustifyContent::Center,
@@ -43,7 +101,6 @@ pub(super) fn spawn(hud: &mut ChildSpawnerCommands) {
         },
         BackgroundColor(Color::srgba(0.018, 0.035, 0.055, 0.65)),
         BorderColor::all(STEEL),
-        Visibility::Hidden,
         Pickable::IGNORE,
     ))
     .with_children(|strip| {
@@ -53,7 +110,8 @@ pub(super) fn spawn(hud: &mut ChildSpawnerCommands) {
                 Node {
                     position_type: PositionType::Absolute,
                     width: percent(100),
-                    height: percent(100),
+                    top: px(0),
+                    bottom: px(PIN_ROW_HEIGHT_PX),
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -64,7 +122,7 @@ pub(super) fn spawn(hud: &mut ChildSpawnerCommands) {
                     spawn_mark(scale, degrees);
                 }
             });
-        for (top, bottom) in [(px(-5), Val::Auto), (Val::Auto, px(-5))] {
+        for (top, bottom) in [(px(-5), Val::Auto), (Val::Auto, px(-8))] {
             strip.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -130,7 +188,7 @@ fn spawn_mark(scale: &mut ChildSpawnerCommands, degrees: i16) {
 pub(super) fn refresh(
     state: Res<State<GameState>>,
     orbit: Res<Orbit>,
-    mut compass: Query<&mut Visibility, With<Compass>>,
+    mut compass: Query<&mut Visibility, With<CompassRoot>>,
     mut scale: Query<&mut Node, With<Scale>>,
 ) {
     let Ok(mut visibility) = compass.single_mut() else {
@@ -162,67 +220,238 @@ pub(super) fn refresh(
     }
 }
 
-/// Reconcile the pins with the live discovery set.
+/// A discovered location on the visible arc, as seen from the player.
+pub(super) struct Sighting {
+    id: LocationId,
+    /// Position in [`Locations::locations`], valid for the frame that built it.
+    index: usize,
+    bearing: Bearing,
+    /// Whether a pin entity for it already exists.
+    pinned: bool,
+}
+
+/// Where a target lies relative to the camera.
+#[derive(Clone, Copy, Debug)]
+struct Bearing {
+    /// Clockwise angle from the pointer.
+    turn_deg: f32,
+    distance_m: f32,
+}
+
+/// Pin placement and drawing order for one frame.
+struct PinLayout {
+    kind: LocationKind,
+    left: Val,
+    transform: UiTransform,
+    order: ZIndex,
+}
+
+/// Reconcile the pins and the focused name with the live discovery set.
 ///
-/// Only discovered locations in the player's Area reach layout,
+/// Only discovered locations in the player's Area reach layout and focus,
 /// so an undiscovered location leaves no trace on the HUD.
 /// The smoke arena has no campaign locations, so it gets no pins.
-/// Pins join the strip as its last children, drawing over the marks and pointers.
+/// Pins join the strip as its last children, drawing over the marks and pointers,
+/// and overlapping pins stack in focus priority.
 pub(super) fn refresh_pins(
     orbit: Res<Orbit>,
     layout: Res<WorldLayout>,
     locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform, &DiscoveredLocations)>,
     compass: Query<Entity, With<Compass>>,
-    mut pins: Query<(Entity, &CompassPin, &mut Node)>,
+    mut pins: Query<(
+        Entity,
+        &CompassPin,
+        &mut Node,
+        &mut UiTransform,
+        &mut ZIndex,
+    )>,
+    mut name: Query<(&mut Text, &mut Visibility), With<CompassFocusName>>,
     mut commands: Commands,
+    // Reused between frames to keep the frame path free of allocations.
+    mut sightings: Local<Vec<Sighting>>,
 ) {
     let Ok(compass) = compass.single() else {
         return;
     };
-    let mut wanted = BTreeMap::new();
+    sightings.clear();
+    let locations = locations
+        .as_deref()
+        .map_or(&[][..], |catalog| catalog.locations.as_slice());
     if *layout != WorldLayout::SmokeArena
-        && let (Some(locations), Ok((player, pose, discovered))) = (locations, player.single())
+        && let Ok((player, pose, discovered)) = player.single()
     {
-        wanted.extend(
+        sightings.extend(
             locations
-                .locations
                 .iter()
-                .filter(|location| {
+                .enumerate()
+                .filter(|(_, location)| {
                     location.area == player.area && discovered.0.contains(&location.id)
                 })
-                .filter_map(|location| {
+                .filter_map(|(index, location)| {
                     let offset = Vec3::from_array(location.position) - pose.translation;
-                    Some((location.id, pin_left(orbit.yaw, offset)?))
+                    Some(Sighting {
+                        id: location.id,
+                        index,
+                        bearing: bearing_to(orbit.yaw, offset)?,
+                        pinned: false,
+                    })
                 }),
         );
     }
-    for (entity, pin, mut node) in &mut pins {
-        if let Some(position) = wanted.remove(&pin.0) {
-            let left = percent(position);
-            if node.left != left {
-                node.left = left;
-            }
-        } else {
-            commands.entity(entity).despawn();
+    // IDs are unique, so an unstable sort is deterministic and needs no scratch space.
+    sightings.sort_unstable_by(focus_order);
+    if let Ok((mut text, mut visibility)) = name.single_mut() {
+        let focused = sightings
+            .first()
+            .filter(|sighting| sighting.bearing.turn_deg.abs() <= FOCUS_TOLERANCE_DEG);
+        let wanted = focused.map_or("", |sighting| locations[sighting.index].name.as_str());
+        if text.0 != wanted {
+            wanted.clone_into(&mut text.0);
         }
+        visibility.set_if_neq(if focused.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
-    for (id, left) in wanted {
-        commands.entity(compass).with_child((
+    for (entity, pin, mut node, mut transform, mut order) in &mut pins {
+        let Some(rank) = sightings.iter().position(|sighting| sighting.id == pin.0) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let layout = pin_layout(&sightings, rank, locations);
+        sightings[rank].pinned = true;
+        if node.left != layout.left {
+            node.left = layout.left;
+        }
+        transform.set_if_neq(layout.transform);
+        order.set_if_neq(layout.order);
+    }
+    for (rank, sighting) in sightings.iter().enumerate() {
+        if sighting.pinned {
+            continue;
+        }
+        let layout = pin_layout(&sightings, rank, locations);
+        commands
+            .entity(compass)
+            .with_children(|strip| spawn_pin(strip, sighting.id, &layout));
+    }
+}
+
+/// Layout of the sighting at `rank` in focus order; the winner stacks on top.
+fn pin_layout(sightings: &[Sighting], rank: usize, locations: &[LocationDefinition]) -> PinLayout {
+    let sighting = &sightings[rank];
+    let order = i32::try_from(sightings.len() - rank).expect("pins fit in the location catalog");
+    PinLayout {
+        kind: locations[sighting.index].kind,
+        left: percent(strip_left(sighting.bearing.turn_deg)),
+        transform: UiTransform::from_scale(Vec2::splat(pin_scale(sighting.bearing.distance_m))),
+        order: ZIndex(order),
+    }
+}
+
+/// Closest bearing to the pointer first, then the nearer place, then the location ID.
+fn focus_order(a: &Sighting, b: &Sighting) -> Ordering {
+    let step = |sighting: &Sighting| (sighting.bearing.turn_deg.abs() / BEARING_TIE_DEG).round();
+    step(a)
+        .total_cmp(&step(b))
+        .then_with(|| a.bearing.distance_m.total_cmp(&b.bearing.distance_m))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
+fn pin_scale(distance_m: f32) -> f32 {
+    let far = ((distance_m - PIN_NEAR_M) / (PIN_FAR_M - PIN_NEAR_M)).clamp(0.0, 1.0);
+    PIN_NEAR_SCALE.lerp(PIN_FAR_SCALE, far)
+}
+
+fn spawn_pin(strip: &mut ChildSpawnerCommands, id: LocationId, layout: &PinLayout) {
+    strip
+        .spawn((
             CompassPin(id),
             Node {
                 position_type: PositionType::Absolute,
-                left: percent(left),
+                left: layout.left,
                 bottom: px(PIN_BOTTOM_PX),
                 margin: UiRect::left(px(-PIN_SIZE_PX / 2.0)),
                 width: px(PIN_SIZE_PX),
                 height: px(PIN_SIZE_PX),
-                border_radius: BorderRadius::MAX,
                 ..default()
             },
-            BackgroundColor(PIN),
+            layout.transform,
+            layout.order,
+            Pickable::IGNORE,
+        ))
+        .with_children(|pin| spawn_silhouette(pin, layout.kind));
+}
+
+/// Draw a kind's silhouette inside a `PIN_SIZE_PX` square.
+fn spawn_silhouette(pin: &mut ChildSpawnerCommands, kind: LocationKind) {
+    let block = |left: f32, top: f32, width: f32, height: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(width),
+        height: px(height),
+        ..default()
+    };
+    let solid = |pin: &mut ChildSpawnerCommands, node: Node| {
+        pin.spawn((node, BackgroundColor(PIN), Pickable::IGNORE));
+    };
+    let outline = |pin: &mut ChildSpawnerCommands, node: Node, turn: Rot2| {
+        pin.spawn((
+            node,
+            BorderColor::all(PIN),
+            UiTransform::from_rotation(turn),
             Pickable::IGNORE,
         ));
+    };
+    match kind {
+        // A house: a gabled roof over a block.
+        LocationKind::Settlement => {
+            pin.spawn((
+                block(2.5, 2.5, 7.0, 7.0),
+                UiTransform::from_rotation(Rot2::degrees(45.0)),
+                BackgroundColor(PIN),
+                Pickable::IGNORE,
+            ));
+            solid(pin, block(2.0, 6.0, 8.0, 6.0));
+        }
+        // A radio mast.
+        LocationKind::Facility => {
+            solid(pin, block(5.0, 0.0, 2.0, 12.0));
+            solid(pin, block(1.0, 2.0, 10.0, 2.0));
+            solid(pin, block(2.0, 10.0, 8.0, 2.0));
+        }
+        // An open-bottomed arch.
+        LocationKind::Cave => outline(
+            pin,
+            Node {
+                border: UiRect::new(px(3), px(3), px(3), px(0)),
+                border_radius: BorderRadius::top(px(6)),
+                ..block(0.0, 1.0, 12.0, 11.0)
+            },
+            Rot2::IDENTITY,
+        ),
+        // A hollow ring.
+        LocationKind::Nest => outline(
+            pin,
+            Node {
+                border: UiRect::all(px(2)),
+                border_radius: BorderRadius::MAX,
+                ..block(1.0, 1.0, 10.0, 10.0)
+            },
+            Rot2::IDENTITY,
+        ),
+        // A peak: the top corner of a turned square.
+        LocationKind::Vista => outline(
+            pin,
+            Node {
+                border: UiRect::new(px(3), px(0), px(3), px(0)),
+                ..block(1.5, 3.5, 9.0, 9.0)
+            },
+            Rot2::degrees(45.0),
+        ),
     }
 }
 
@@ -236,15 +465,24 @@ fn scale_left(yaw: f32) -> f32 {
     50.0 - bearing_deg(orbit_forward(yaw)) * 100.0 / SPAN_DEG
 }
 
-/// Strip position, in percent from the left, of a target `offset` from the player.
+/// Strip position, in percent from the left, of a bearing `turn_deg` from the pointer.
+fn strip_left(turn_deg: f32) -> f32 {
+    50.0 + turn_deg * 100.0 / SPAN_DEG
+}
+
+/// Bearing of a target `offset` from the player.
 ///
 /// `None` when the target is off the visible arc,
 /// or has no bearing because it is at zero horizontal distance.
-fn pin_left(yaw: f32, offset: Vec3) -> Option<f32> {
-    compass_plane(offset).try_normalize()?;
-    let turn =
+fn bearing_to(yaw: f32, offset: Vec3) -> Option<Bearing> {
+    let plane = compass_plane(offset);
+    plane.try_normalize()?;
+    let turn_deg =
         (bearing_deg(offset) - bearing_deg(orbit_forward(yaw)) + 180.0).rem_euclid(360.0) - 180.0;
-    (turn.abs() <= SPAN_DEG / 2.0).then(|| 50.0 + turn * 100.0 / SPAN_DEG)
+    (turn_deg.abs() <= SPAN_DEG / 2.0).then(|| Bearing {
+        turn_deg,
+        distance_m: plane.length(),
+    })
 }
 
 #[cfg(test)]
@@ -285,7 +523,8 @@ mod tests {
             (0., 280., None),
         ] {
             // Camera yaw turns counterclockwise, opposite to compass bearings.
-            let left = pin_left(-facing.to_radians(), toward(target));
+            let left = bearing_to(-facing.to_radians(), toward(target))
+                .map(|bearing| strip_left(bearing.turn_deg));
             match turn {
                 Some(turn) => {
                     let expected = 50. + turn * 100. / SPAN_DEG;
@@ -298,7 +537,7 @@ mod tests {
             }
         }
         // Height alone gives no bearing.
-        assert_eq!(pin_left(0.0, Vec3::Y * 10.0), None);
+        assert!(bearing_to(0.0, Vec3::Y * 10.0).is_none());
     }
 
     fn pins(app: &mut App) -> Vec<(LocationId, Val)> {
@@ -383,5 +622,84 @@ mod tests {
         app.insert_resource(WorldLayout::SmokeArena);
         app.update();
         assert_eq!(pins(&mut app), []);
+    }
+
+    fn focus_name(app: &mut App) -> Option<String> {
+        let world = app.world_mut();
+        let (text, visibility) = world
+            .query_filtered::<(&Text, &Visibility), With<CompassFocusName>>()
+            .single(world)
+            .expect("focus name");
+        (*visibility != Visibility::Hidden).then(|| text.0.clone())
+    }
+
+    #[test]
+    fn focus_prefers_bearing_then_distance_then_id_among_discovered_pins() {
+        let mut locations: Locations =
+            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
+                .expect("shipped locations parse");
+        let template = locations.locations[0].clone();
+        // Name, compass bearing, and distance from the player at the origin.
+        // "hidden" sits dead ahead and nearest, but is never discovered.
+        let places = [
+            ("hidden", 0.0_f32, 1.0_f32),
+            ("far", 0.0, 3.0),
+            ("near", 0.0, 2.0),
+            ("aside", 8.0, 1.5),
+            ("twin_b", 90.0, 2.0),
+            ("twin_a", 90.0, 2.0),
+        ];
+        locations.locations = places
+            .map(|(id, degrees, tens_of_m)| {
+                let mut place = template.clone();
+                place.id = LocationId::new(id);
+                id.clone_into(&mut place.name);
+                place.position = (toward(degrees) * tens_of_m).to_array();
+                place
+            })
+            .to_vec();
+        let discovered = DiscoveredLocations(
+            places[1..]
+                .iter()
+                .map(|(id, ..)| LocationId::new(id))
+                .collect(),
+        );
+        let mut app = App::new();
+        app.insert_resource(locations)
+            .insert_resource(WorldLayout::Campaign)
+            .insert_resource(Orbit {
+                yaw: 0.0,
+                ..default()
+            })
+            .add_systems(Update, refresh_pins);
+        app.world_mut().spawn(Compass);
+        app.world_mut()
+            .spawn((CompassFocusName, Text::default(), Visibility::Hidden));
+        app.world_mut()
+            .spawn((Player::default(), Transform::default(), discovered));
+        for (facing, winner) in [
+            (0.0_f32, Some("near")),
+            (3.0, Some("near")),
+            (5.0, Some("aside")),
+            (12.0, Some("aside")),
+            (30.0, None),
+            (90.0, Some("twin_a")),
+            (0.0, Some("near")),
+            (180.0, None),
+        ] {
+            app.world_mut().resource_mut::<Orbit>().yaw = -facing.to_radians();
+            app.update();
+            assert_eq!(focus_name(&mut app).as_deref(), winner, "facing {facing}");
+        }
+
+        app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
+        app.update();
+        let world = app.world_mut();
+        let top = world
+            .query::<(&CompassPin, &ZIndex)>()
+            .iter(world)
+            .max_by_key(|(_, order)| order.0)
+            .map(|(pin, _)| pin.0);
+        assert_eq!(top, Some(LocationId::new("near")));
     }
 }
