@@ -127,6 +127,13 @@ jobs:
         env:
           PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 2100
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-statuses --windowed --no-screenshots
+      - name: Audio smoke
+        id: audio
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 900
+        run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-audio --windowed --no-screenshots
 
       - name: Report scenario results
         id: report
@@ -140,6 +147,7 @@ jobs:
           QUEST_TRACKING: ${{ steps.quest_tracking.outcome }}
           DRILL: ${{ steps.drill.outcome }}
           STATUSES: ${{ steps.statuses.outcome }}
+          AUDIO: ${{ steps.audio.outcome }}
         run: |
           display_sha="${TESTED_SHA:-unknown}"
           display_value() {
@@ -166,6 +174,7 @@ jobs:
             echo "| Quest tracking | $(display_value "$QUEST_TRACKING") |"
             echo "| Drill | $(display_value "$DRILL") |"
             echo "| Statuses | $(display_value "$STATUSES") |"
+            echo "| Audio | $(display_value "$AUDIO") |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           failed=0
@@ -175,7 +184,8 @@ jobs:
             "Nemi:${NEMI}" \
             "Quest tracking:${QUEST_TRACKING}" \
             "Drill:${DRILL}" \
-            "Statuses:${STATUSES}"; do
+            "Statuses:${STATUSES}" \
+            "Audio:${AUDIO}"; do
             name="${entry%%:*}"
             outcome="${entry#*:}"
             if [[ "$outcome" != 'success' ]]; then

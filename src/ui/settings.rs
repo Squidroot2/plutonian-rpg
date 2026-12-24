@@ -356,6 +356,10 @@ impl Plugin for SettingsPlugin {
         let path = config::select_config_file(self.smoke, self.directory.clone());
         let bindings = config::load_keybinds(path.as_deref());
         let master_volume = MasterVolume(config::load_master_volume(path.as_deref()));
+        let music_volume =
+            crate::audio_mix::MusicVolume(config::load_music_volume(path.as_deref()));
+        let effects_volume =
+            crate::audio_mix::EffectsVolume(config::load_effects_volume(path.as_deref()));
         let vsync_enabled = VsyncEnabled(
             self.vsync_override
                 .unwrap_or_else(|| config::load_vsync(path.as_deref())),
@@ -374,6 +378,8 @@ impl Plugin for SettingsPlugin {
             .insert_resource(SettingsMenu::default())
             .insert_resource(ConfigFile(path))
             .insert_resource(master_volume)
+            .insert_resource(music_volume)
+            .insert_resource(effects_volume)
             .insert_resource(vsync_enabled)
             .insert_resource(anti_aliasing)
             .insert_resource(auto_track_new_quests)

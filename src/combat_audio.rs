@@ -12,6 +12,7 @@ use bevy::{
 
 use crate::{
     GameState,
+    audio_mix::{AudioCategory, EffectsVolume, categorized},
     combat::{CombatSystems, ConfirmedHit, Dead},
     enemy::Enemy,
     experience::LevelGained,
@@ -73,24 +74,45 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
 #[derive(Event)]
 pub(crate) struct ItemPickedUp;
 
-fn play_pickup(_: On<ItemPickedUp>, sounds: Res<Sounds>, mut commands: Commands) {
-    spawn_sound(&mut commands, &sounds.pickup);
+fn play_pickup(
+    _: On<ItemPickedUp>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    spawn_sound(&mut commands, &sounds.pickup, effects_level(&effects));
 }
 
-fn play_level_up(_: On<LevelGained>, sounds: Res<Sounds>, mut commands: Commands) {
-    spawn_sound(&mut commands, &sounds.level_up);
+fn play_level_up(
+    _: On<LevelGained>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    spawn_sound(&mut commands, &sounds.level_up, effects_level(&effects));
 }
 
-fn spawn_sound(commands: &mut Commands, sound: &Handle<Effect>) {
+/// The current Effects level, or unity when settings are absent (headless
+/// apps without the settings plugin keep the authored mix).
+fn effects_level(effects: &Option<Res<EffectsVolume>>) -> f32 {
+    effects.as_deref().map_or(1.0, |volume| volume.0)
+}
+
+fn spawn_sound(commands: &mut Commands, sound: &Handle<Effect>, effects_level: f32) {
     commands.spawn((
         AudioPlayer(sound.clone()),
-        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.2)),
+        categorized(
+            AudioCategory::Effects,
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.2)),
+            effects_level,
+        ),
     ));
 }
 
 fn play(
     mut commands: Commands,
     sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
     attacks: Query<&WeaponAttack, With<Player>>,
     cycles: Query<&RangedCycle, With<Player>>,
     mut hits: MessageReader<ConfirmedHit>,
@@ -103,20 +125,21 @@ fn play(
         ),
     >,
 ) {
+    let effects_level = effects_level(&effects);
     if attacks.iter().any(WeaponAttack::just_started) {
-        spawn_sound(&mut commands, &sounds.thrust);
+        spawn_sound(&mut commands, &sounds.thrust, effects_level);
     }
     if cycles.iter().any(|cycle| cycle.just_fired()) {
-        spawn_sound(&mut commands, &sounds.shot);
+        spawn_sound(&mut commands, &sounds.shot, effects_level);
     }
     if cycles.iter().any(|cycle| cycle.just_started_reload()) {
-        spawn_sound(&mut commands, &sounds.reload);
+        spawn_sound(&mut commands, &sounds.reload, effects_level);
     }
     for _ in hits.read() {
-        spawn_sound(&mut commands, &sounds.hit);
+        spawn_sound(&mut commands, &sounds.hit, effects_level);
     }
     for () in &deaths {
-        spawn_sound(&mut commands, &sounds.death);
+        spawn_sound(&mut commands, &sounds.death, effects_level);
     }
 }
 
@@ -256,5 +279,36 @@ impl Source for Samples {
                     .checked_as::<f64>()
                     .expect("sample rate is a small fixed integer"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_mix::{AudioCategory, CategorizedPlayback};
+
+    fn spawn_one(mut commands: Commands) {
+        spawn_sound(&mut commands, &Handle::default(), 0.5);
+    }
+
+    #[test]
+    fn combat_sounds_are_effects_at_their_authored_gain() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Startup, spawn_one);
+        app.update();
+        let world = app.world_mut();
+        let categorized = world
+            .query::<&CategorizedPlayback>()
+            .single(world)
+            .expect("the combat sound is categorized");
+        assert_eq!(categorized.category, AudioCategory::Effects);
+        assert_eq!(categorized.source_gain, 0.2);
+        let settings = world
+            .query::<&PlaybackSettings>()
+            .single(world)
+            .expect("the combat sound keeps playback settings");
+        assert_eq!(settings.volume.to_linear(), 0.2 * 0.5);
+        assert!(matches!(settings.mode, bevy::audio::PlaybackMode::Despawn));
     }
 }

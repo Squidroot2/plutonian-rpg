@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, VSync, anti-aliasing, SSAO, bloom, auto-tracking new quests, and tutorials share the same document.
+Keybinds, master volume, music volume, effects volume, VSync, anti-aliasing, SSAO, bloom, auto-tracking new quests, and tutorials share the same document.
 
 ## Location
 
@@ -30,6 +30,24 @@ just as smoke save runs ignore the player's save directory.
 The file is one TOML document, chosen because it is easy to edit by hand.
 The top-level `master_volume` number is a linear level from `0.0` (mute)
 to `1.0` (full volume), defaulting to `1.0` when absent.
+The top-level `music_volume` and `effects_volume` numbers are linear levels on the same scale,
+each defaulting to `1.0` when absent,
+so a mix saved before these keys existed loads unchanged.
+Every sound is categorized as Music or Effects when it starts:
+all one-shot effects are Effects,
+and the looping music tracks are Music.
+Its audible gain is its authored source gain multiplied by its category level
+and then by Master,
+with each factor applied exactly once.
+The authored source gain is retained on the playing sound,
+so changing a level, muting Master, and restoring it
+recomputes the gain from the original value
+instead of scaling an already-scaled one,
+and sounds started afterwards begin at the current levels.
+Level changes apply to sounds already playing without restarting them.
+Spatial sounds keep their emitter placement and spatial settings;
+only their sink volume is scaled,
+so distance attenuation is preserved.
 The top-level `vsync` boolean paces presented frames to the display refresh when `true`
 and uncaps frame pacing when `false`,
 defaulting to `true` when absent.
@@ -140,8 +158,9 @@ Menu Action's default primary (E) has to stay typable,
 and a stored config without the Enter secondary must still be able to proceed.
 No keybind is consumed on that screen,
 so the hard-coded Enter conflicts with nothing.
-An out-of-range master volume is clamped to `0.0`–`1.0`.
-An entry that is not a number is a broken config.
+An out-of-range master, music, or effects volume is clamped to `0.0`–`1.0`.
+An entry that is not a number is a broken config,
+for the music and effects levels just as for master.
 A `vsync` entry that is not a boolean is a broken config too.
 An `anti_aliasing` entry that is not a string or does not name `"off"`, `"msaa_4x"`, `"smaa"`, or `"taa"` is a broken config too.
 An `ssao` entry that is not a boolean is a broken config too.

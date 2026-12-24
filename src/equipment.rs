@@ -8,6 +8,7 @@ use strum::VariantArray;
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
+    audio_mix::{AudioCategory, EffectsVolume, categorized},
     combat::{CombatSystems, Dead},
     content::Items,
     inventory::{Inventory, InventoryKey, InventoryNotice, ItemKind},
@@ -353,6 +354,7 @@ fn equip(
     >,
     mut notice: ResMut<InventoryNotice>,
     assets: Option<Res<GameAssets>>,
+    effects: Option<Res<EffectsVolume>>,
     mut commands: Commands,
 ) {
     if *state.get() != GameState::Playing
@@ -401,9 +403,14 @@ fn equip(
                 }
             }
             if let Some(assets) = assets {
+                let effects_level = effects.as_deref().map_or(1.0, |volume| volume.0);
                 commands.spawn((
                     AudioPlayer::new(assets.equip_sound.clone()),
-                    PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
+                    categorized(
+                        AudioCategory::Effects,
+                        PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
+                        effects_level,
+                    ),
                 ));
             }
             format!("Equipped {}", items[item].name())
@@ -428,6 +435,7 @@ fn unequip(
     >,
     mut notice: ResMut<InventoryNotice>,
     assets: Option<Res<GameAssets>>,
+    effects: Option<Res<EffectsVolume>>,
     mut commands: Commands,
 ) {
     if *state.get() != GameState::Playing
@@ -449,9 +457,14 @@ fn unequip(
                 ranged.cancel_hand(hand);
             }
             if let Some(assets) = assets {
+                let effects_level = effects.as_deref().map_or(1.0, |volume| volume.0);
                 commands.spawn((
                     AudioPlayer::new(assets.unequip_sound.clone()),
-                    PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
+                    categorized(
+                        AudioCategory::Effects,
+                        PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
+                        effects_level,
+                    ),
                 ));
             }
             format!("Unequipped {}", request.0.name())

@@ -1,5 +1,6 @@
 use crate::{
     GameState,
+    audio_mix::{AudioCategory, CategorizedPlayback, MusicVolume, categorized},
     combat::{CombatState, CombatSystems},
 };
 use bevy::{audio::Volume, prelude::*};
@@ -16,8 +17,7 @@ enum Track {
 
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, select_music.after(CombatSystems::Engagement))
-            .add_systems(PostUpdate, sync_volume);
+        app.add_systems(Update, select_music.after(CombatSystems::Engagement));
     }
 }
 
@@ -30,11 +30,17 @@ const COMBAT_GAIN: f32 = 0.35;
 fn select_music(
     combat: Res<CombatState>,
     time: Res<Time<Real>>,
+    music_volume: Option<Res<MusicVolume>>,
     mut remaining: Local<Duration>,
     mut commands: Commands,
     assets: Res<AssetServer>,
     state: Res<State<GameState>>,
-    mut music: Query<(Entity, &Track, &mut PlaybackSettings)>,
+    mut music: Query<(
+        Entity,
+        &Track,
+        &mut PlaybackSettings,
+        &mut CategorizedPlayback,
+    )>,
 ) {
     if state.is_changed()
         && matches!(
@@ -68,13 +74,14 @@ fn select_music(
         GameState::Playing => Some(Track::Exploration),
         _ => return,
     };
-    for (entity, track, mut settings) in &mut music {
+    for (entity, track, mut settings, mut categorized) in &mut music {
         if Some(*track) == next {
             if *track == Track::Combat {
                 let fraction = remaining.div_duration_f32(COMBAT_FADE).min(1.);
-                let volume = Volume::Linear(COMBAT_GAIN * fraction);
-                if settings.volume != volume {
-                    settings.volume = volume;
+                let source_gain = COMBAT_GAIN * fraction;
+                if categorized.source_gain != source_gain {
+                    categorized.source_gain = source_gain;
+                    settings.volume = Volume::Linear(source_gain);
                 }
             }
             return;
@@ -87,23 +94,16 @@ fn select_music(
             Track::Combat => ("music/the-iron-vow.ogg", COMBAT_GAIN),
             Track::Exploration => ("music/the-long-road.ogg", 0.35),
         };
+        let music_level = music_volume.as_deref().map_or(1.0, |volume| volume.0);
         commands.spawn((
             track,
             AudioPlayer::new(assets.load(path)),
-            PlaybackSettings::LOOP.with_volume(Volume::Linear(gain)),
+            categorized(
+                AudioCategory::Music,
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(gain)),
+                music_level,
+            ),
         ));
-    }
-}
-
-// Bevy applies GlobalVolume only when creating a sink.
-fn sync_volume(
-    global: Res<GlobalVolume>,
-    mut music: Query<(Ref<PlaybackSettings>, &mut AudioSink), With<Track>>,
-) {
-    for (settings, mut sink) in &mut music {
-        if settings.is_changed() || global.is_changed() {
-            sink.set_volume(settings.volume * global.volume);
-        }
     }
 }
 
@@ -119,7 +119,11 @@ mod tests {
             .init_resource::<GlobalVolume>()
             .init_state::<GameState>()
             .init_resource::<crate::dialogue::Dialogue>()
-            .add_plugins((crate::combat::CombatPlugin, MusicPlugin));
+            .add_plugins((
+                crate::combat::CombatPlugin,
+                crate::audio_mix::AudioMixPlugin,
+                MusicPlugin,
+            ));
         app
     }
 
@@ -153,6 +157,17 @@ mod tests {
         };
         assert_eq!(track(&mut app), Track::Combat);
         assert_eq!(*app.world().resource::<CombatState>(), CombatState::Engaged);
+        // The combat track is categorized Music at its authored gain, so the
+        // mix applies the Music level and Master without touching the fade.
+        {
+            let world = app.world_mut();
+            let categorized = world
+                .query_filtered::<&CategorizedPlayback, With<Track>>()
+                .single(world)
+                .expect("the combat track is categorized");
+            assert_eq!(categorized.category, AudioCategory::Music);
+            assert_eq!(categorized.source_gain, COMBAT_GAIN);
+        }
         app.world_mut().entity_mut(id).insert(Dead);
         app.update();
         assert_eq!(track(&mut app), Track::Combat);

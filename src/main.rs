@@ -36,6 +36,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.drill = true;
         } else if arg == "--smoke-statuses" {
             options.statuses = true;
+        } else if arg == "--smoke-audio" {
+            options.audio = true;
         } else if arg == "--smoke-bench" {
             options.bench = true;
         } else if arg == "--no-screenshots" {
@@ -55,6 +57,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         options.quest_tracking,
         options.drill,
         options.statuses,
+        options.audio,
         options.bench,
     ]
     .into_iter()
@@ -180,7 +183,7 @@ mod tests {
         // One row per scenario flag beyond the arena/world/nemi cases
         // covered above: the flag selects exactly its scenario's mode,
         // and combining it with any second smoke mode is rejected.
-        let cases: [(&str, &str, fn(&plutonian_rpg::Options) -> bool); 3] = [
+        let cases: [(&str, &str, fn(&plutonian_rpg::Options) -> bool); 4] = [
             ("--smoke-quest-tracking", "--smoke-world", |options| {
                 options.quest_tracking
             }),
@@ -188,6 +191,7 @@ mod tests {
             ("--smoke-statuses", "--smoke-world", |options| {
                 options.statuses
             }),
+            ("--smoke-audio", "--smoke-world", |options| options.audio),
         ];
         for (flag, second, selected) in cases {
             let options = parse(&[flag]).expect("smoke flag option");
