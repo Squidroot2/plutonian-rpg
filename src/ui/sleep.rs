@@ -58,6 +58,9 @@ pub(crate) struct SleepFadeSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum SleepMenuStage {
     AllocationInput,
+    /// After allocation input, so a Cancel drops the black backdrop on the
+    /// frame the bed choices return.
+    Blackout,
     ChoiceInput,
     SyncUi,
 }
@@ -106,7 +109,7 @@ pub(super) struct SleepChoiceModal;
 struct SleepButton(SleepAction);
 
 #[derive(Component)]
-struct Fade(Timer, bool);
+pub(crate) struct Fade(Timer, bool);
 
 /// The sleep allocation waiting for the screen to reach black.
 /// Bed choices take no input while one is pending.
@@ -150,6 +153,7 @@ impl Plugin for SleepPlugin {
                 Update,
                 (
                     SleepMenuStage::AllocationInput,
+                    SleepMenuStage::Blackout,
                     SleepMenuStage::ChoiceInput,
                     SleepMenuStage::SyncUi,
                 )
@@ -174,10 +178,7 @@ impl Plugin for SleepPlugin {
                     .in_set(SleepMenuStage::SyncUi)
                     .run_if(in_state(GameState::SleepMenu)),
             )
-            .add_systems(
-                Update,
-                advance_blackout.in_set(SleepMenuStage::AllocationInput),
-            )
+            .add_systems(Update, advance_blackout.in_set(SleepMenuStage::Blackout))
             .add_systems(OnExit(GameState::SleepMenu), clear_pending_allocation)
             .add_systems(OnEnter(GameState::Playing), clear_bed)
             .add_systems(OnEnter(GameState::Sleeping), begin_fade)

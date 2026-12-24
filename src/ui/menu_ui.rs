@@ -506,6 +506,7 @@ fn scroll(
     menu: Res<PlayerMenu>,
     wheel: Res<AccumulatedMouseScroll>,
     inventory: Option<Res<inventory_ui::InventoryUiState>>,
+    skill_tree: Option<Res<crate::attributes::SkillTreeOpen>>,
     mut panes: Query<(&ScrollPane, &RelativeCursorPosition, &mut ScrollPosition)>,
 ) {
     if wheel.delta.y != 0.0 {
@@ -513,6 +514,9 @@ fn scroll(
             if menu.accepts(pane.0)
                 && !(pane.0 == MenuTab::Inventory
                     && inventory.as_ref().is_some_and(|ui| ui.popup_is_open()))
+                // The full-screen skill tree covers the pane it opened from.
+                && !(pane.0 == MenuTab::Character
+                    && skill_tree.as_ref().is_some_and(|tree| tree.0))
             {
                 scroll_hovered(wheel.delta.y, cursor, &mut position);
             }

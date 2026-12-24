@@ -463,7 +463,7 @@ In `Playing`:
 
 In `SleepMenu`:
 
-- Choosing a sleep with points to spend starts a fade to black in `SleepMenuStage::AllocationInput`,
+- Choosing a sleep with points to spend starts a fade to black in `SleepMenuStage::Blackout`, which follows allocation input,
   and the allocation screen opens when it completes;
   bed choices take no input meanwhile ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 - `SleepMenuStage::SyncUi` runs before `OrbitUiSystems`

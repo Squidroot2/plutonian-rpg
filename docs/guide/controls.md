@@ -97,7 +97,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 
 | Control | Action |
 | --- | --- |
-| W / S | Move forward / backward in play. Move selection up / down in Inventory, Character, Powers, and sleep allocation. |
+| W / S | Move forward / backward in play. Move selection up / down in Inventory, Powers, and sleep allocation, or scroll the Character tab. |
 | A / D | Strafe left / right in play. Add / undo a draft attribute increase (Menu Right / Menu Left) on the sleep allocation screen, or move between its footer buttons. |
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |

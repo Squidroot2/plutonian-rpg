@@ -407,8 +407,9 @@ before clicking Guard to enter the game.
   After recovery it records the shipped quest chain to a level-6 gain in Nivalis,
   verifies and captures the bed-directing banner (`plutonian-world-level-up.png`),
   and inspects the read-only Character tab with banked attribute and skill balances,
-  a keyboard-selected attribute preview, and keyboard Orbit inspection of Gatherer
-  (`plutonian-character-banked.png`).
+  switching to **Skills** and opening the skill tree by keyboard
+  to inspect Gatherer (`plutonian-character-banked.png`),
+  then checking that Escape closes the tree before the menu.
   From there it turns **Tutorials** off and exercises the tent bed across four nights,
   separating each input, its assertions, and screenshot capture across frames:
   a **Sleep and Save** rehearsal that previews and undoes a Vitality increase by keyboard,

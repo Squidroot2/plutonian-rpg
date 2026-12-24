@@ -2037,6 +2037,13 @@ fn spawn_skill_tree(commands: &mut Commands, bindings: &Keybinds) {
     let action = binding_labels(bindings, Control::MenuAction);
     commands
         .spawn((SkillTreeScreen, modal_overlay()))
+        // Hidden from its first frame; `sync_character_subtab` may not see
+        // the entity until the next one.
+        .queue_silenced(|mut screen: EntityWorldMut| {
+            if let Some(mut node) = screen.get_mut::<Node>() {
+                node.display = Display::None;
+            }
+        })
         .with_children(|overlay| {
             overlay
                 .spawn((
