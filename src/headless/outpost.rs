@@ -723,7 +723,7 @@ fn footing_run_to_beacon(app: &mut App) {
     // acceptance. Untracked and with tutorial tips disabled, the drill
     // must still run.
     app.world_mut().resource_mut::<TutorialsEnabled>().0 = false;
-    footing_open_orren(app, crate::footing_drill::ACCEPT_TOPIC);
+    footing_open_orren(app, "accept_footing_drill");
     assert_eq!(
         app.world()
             .resource::<QuestJournal>()
@@ -740,7 +740,7 @@ fn footing_run_to_beacon(app: &mut App) {
                 .resource::<crate::dialogue::DialogueCatalog>()
                 .profile(crate::content::NpcId::Orren)
                 .expect("Orren's profile is loaded")
-                .reply_text(crate::footing_drill::DRILL_ACCEPTED)
+                .outcome_text("accept_footing_drill", "footing_drill_accepted")
         )
     );
     footing_close_dialogue(app);
@@ -1014,7 +1014,7 @@ fn footing_report_to_orren(app: &mut App) {
         .completion_reward(FIND_YOUR_FOOTING)
         .expect("the drill carries a completion reward");
     let before = footing_lifetime_xp(app);
-    footing_open_orren(app, crate::footing_drill::REPORT_TOPIC);
+    footing_open_orren(app, "report_footing_drill");
     {
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.expects(QuestAction::ReportedFindYourFooting));
@@ -1028,7 +1028,7 @@ fn footing_report_to_orren(app: &mut App) {
                 .resource::<DialogueCatalog>()
                 .profile(crate::content::NpcId::Orren)
                 .expect("Orren's profile is loaded")
-                .reply_text(crate::footing_drill::DRILL_REPORTED)
+                .outcome_text("report_footing_drill", "footing_drill_reported")
         )
     );
     assert!(

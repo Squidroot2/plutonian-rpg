@@ -9,8 +9,7 @@ use crate::{
     crafting::ActiveCraftingStation,
     crossing::{Caravan, TameVellik},
     dialogue::{
-        self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
-        NoticeId, Speaker,
+        self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
     },
     dungeon::{DungeonTarget, UseDungeonTarget},
     guard::OutpostSecurity,
@@ -223,8 +222,7 @@ fn open_bed_menu(
 
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>()
-            .init_resource::<CollectedPickups>()
+        app.init_resource::<CollectedPickups>()
             .init_resource::<Nearby>()
             .init_resource::<Dialogue>()
             .init_resource::<DialogueCatalog>()
@@ -671,9 +669,8 @@ fn interact(
         Query<&AreaInstance>,
         Query<(&Caravan, Option<&AreaMember>)>,
     ),
-    (catalog, handlers, shop_unlocks, movement): (
+    (catalog, shop_unlocks, movement): (
         Res<DialogueCatalog>,
-        Res<DialogueRegistry>,
         Res<ShopUnlocks>,
         Option<Res<MovementInput>>,
     ),
@@ -738,16 +735,14 @@ fn interact(
                     let context = DialogueContextRef {
                         journal: &quest,
                         inventory: &inventory,
+                        items: &items,
                         skills: &skills,
                         can_trade,
                         guards_hostile: quest.guard_hostile()
                             || security.as_deref().is_some_and(|alarm| alarm.hostile),
                     };
-                    let first = profile.first_eligible_topic(
-                        &handlers,
-                        &context,
-                        ranks.rank(AttributeId::Charm),
-                    );
+                    let first =
+                        profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));
                     dialogue.start(entity, speaker, profile, first);
                 }
             }

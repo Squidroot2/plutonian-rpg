@@ -1,8 +1,10 @@
+pub(crate) use super::rules::DialogueReferences;
+use super::rules::{self, Condition, Outcome};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
-    content::{Items, NpcId, Skills},
+    content::{Items, NpcId},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
@@ -19,7 +21,7 @@ use bevy::{
     prelude::*,
 };
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use strum::VariantArray;
 
 pub(crate) struct DialoguePlugin;
@@ -43,20 +45,10 @@ pub(crate) struct DialogueCatalog {
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AuthoredLine {
-    id: String,
-    text: String,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct NoticeLine {
     id: NoticeId,
     text: String,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ReplyId(pub(crate) &'static str);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
 #[serde(rename_all = "snake_case")]
@@ -110,26 +102,6 @@ impl NoticeId {
     }
 }
 
-fn line_text<'a>(lines: &'a [AuthoredLine], id: &str) -> Option<&'a str> {
-    lines
-        .iter()
-        .find(|line| line.id == id)
-        .map(|line| line.text.as_str())
-}
-
-fn validate_lines(lines: &[AuthoredLine], context: &str) -> Result<(), String> {
-    let mut ids = BTreeSet::new();
-    for line in lines {
-        if line.id.trim().is_empty() || !ids.insert(line.id.as_str()) {
-            return Err(format!("Blank or duplicate ID {:?} in {context}", line.id));
-        }
-        if line.text.trim().is_empty() {
-            return Err(format!("Blank text for {context}/{}", line.id));
-        }
-    }
-    Ok(())
-}
-
 fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
     let mut ids = BTreeSet::new();
     for line in lines {
@@ -156,8 +128,6 @@ pub(crate) struct Profile {
     #[serde(default)]
     refusal: Option<String>,
     topics: Vec<Topic>,
-    #[serde(default)]
-    replies: Vec<AuthoredLine>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -171,13 +141,17 @@ pub(crate) struct Topic {
     pub(crate) min_charm: Option<u8>,
     #[serde(default)]
     pub(crate) requires_skill: Option<HasSkill>,
+    /// The topic is offered only while every condition holds.
+    #[serde(default)]
+    when: Vec<Condition>,
     reply: Reply,
 }
 
 #[derive(Clone, Deserialize)]
 enum Reply {
     Text(String),
-    Quest,
+    /// The first outcome whose conditions hold applies its effects and replies.
+    Outcomes(Vec<Outcome>),
     Trade,
 }
 
@@ -215,10 +189,6 @@ impl DialogueCatalog {
                     profile.id.key()
                 ));
             }
-            validate_lines(
-                &profile.replies,
-                &format!("speaker {} replies", profile.id.key()),
-            )?;
             let mut topics = BTreeSet::new();
             for topic in &profile.topics {
                 if topic.id.trim().is_empty() || !topics.insert(&topic.id) {
@@ -228,25 +198,9 @@ impl DialogueCatalog {
                         profile.id.key()
                     ));
                 }
-                if topic.label.trim().is_empty()
-                    || matches!(&topic.reply, Reply::Text(text) if text.trim().is_empty())
-                {
-                    return Err(format!(
-                        "Topic {}/{} needs a label and reply",
-                        profile.id.key(),
-                        topic.id
-                    ));
-                }
-                if topic
-                    .min_charm
-                    .is_some_and(|rank| !(1..=MAX_RANK).contains(&rank))
-                {
-                    return Err(format!(
-                        "Topic {}/{} has invalid min_charm (must be 1..={MAX_RANK})",
-                        profile.id.key(),
-                        topic.id
-                    ));
-                }
+                topic
+                    .validate_content()
+                    .map_err(|error| format!("Topic {}/{} {error}", profile.id.key(), topic.id))?;
             }
         }
         for id in NpcId::VARIANTS {
@@ -257,57 +211,16 @@ impl DialogueCatalog {
         Ok(())
     }
 
-    pub(crate) fn validate_registry(&self, registry: &DialogueRegistry) -> Result<(), String> {
+    /// Check every ID that topics borrow from another catalog.
+    pub(crate) fn validate_references(
+        &self,
+        references: DialogueReferences<'_>,
+    ) -> Result<(), String> {
         for profile in &self.profiles {
             for topic in &profile.topics {
-                if matches!(topic.reply, Reply::Quest)
-                    && registry.get(profile.id, &topic.id).is_none()
-                {
-                    return Err(format!(
-                        "Missing dialogue handler for {}/{}",
-                        profile.id.key(),
-                        topic.id
-                    ));
-                }
-            }
-        }
-        for (&profile, topics) in &registry.topics {
-            for (&topic, handler) in topics {
-                let Some(definition) = self.profile(profile).filter(|definition| {
-                    definition
-                        .topic(topic)
-                        .is_some_and(|entry| matches!(entry.reply, Reply::Quest))
-                }) else {
-                    return Err(format!("Missing quest topic {}/{topic}", profile.key()));
-                };
-                for id in handler.replies {
-                    if line_text(&definition.replies, id.0).is_none() {
-                        return Err(format!(
-                            "Missing reply {}/{} for topic {topic}",
-                            profile.key(),
-                            id.0
-                        ));
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Cross-catalog check: every `requires_skill` must name a skill in
-    /// the Orbit catalog at a rank the perk can actually reach.
-    pub(crate) fn validate_skill_requirements(&self, skills: &Skills) -> Result<(), String> {
-        for profile in &self.profiles {
-            for topic in &profile.topics {
-                if let Some(requirement) = topic.requires_skill
-                    && let Err(error) = requirement.validate(skills)
-                {
-                    return Err(format!(
-                        "Topic {}/{} requires skill: {error}",
-                        profile.id.key(),
-                        topic.id
-                    ));
-                }
+                topic
+                    .validate_references(references)
+                    .map_err(|error| format!("Topic {}/{} {error}", profile.id.key(), topic.id))?;
             }
         }
         Ok(())
@@ -341,12 +254,13 @@ impl AssetLoader for DialogueLoader {
     }
 }
 
-/// Borrows the live game state used to check topic availability.
+/// Borrows the live game state that dialogue conditions read.
 /// `skills` holds confirmed player ranks only: a draft proposal never
 /// reaches this context, so it cannot reveal a gated topic.
 pub(crate) struct DialogueContextRef<'a> {
     pub(crate) journal: &'a QuestJournal,
     pub(crate) inventory: &'a Inventory,
+    pub(crate) items: &'a Items,
     pub(crate) skills: &'a SkillRanks,
     pub(crate) can_trade: bool,
     /// Whether the shared guard alarm stands, sampled directly from
@@ -355,7 +269,7 @@ pub(crate) struct DialogueContextRef<'a> {
     pub(crate) guards_hostile: bool,
 }
 
-/// Borrows the live game state used to resolve quest dialogue replies.
+/// Borrows the live game state that dialogue effects change.
 pub(crate) struct DialogueContextMut<'a> {
     pub(crate) journal: Mut<'a, QuestJournal>,
     pub(crate) inventory: Mut<'a, Inventory>,
@@ -371,10 +285,11 @@ pub(crate) struct DialogueContextMut<'a> {
 }
 
 impl DialogueContextMut<'_> {
-    fn as_read_only(&self) -> DialogueContextRef<'_> {
+    pub(super) fn as_read_only(&self) -> DialogueContextRef<'_> {
         DialogueContextRef {
             journal: &self.journal,
             inventory: &self.inventory,
+            items: self.items,
             skills: self.skills,
             can_trade: self.can_trade,
             guards_hostile: self.guards_hostile,
@@ -382,57 +297,46 @@ impl DialogueContextMut<'_> {
     }
 }
 
-type TopicAvailable = fn(&DialogueContextRef<'_>) -> bool;
-type TopicReply = fn(&mut DialogueContextMut<'_>) -> ReplyId;
-
-/// Registers the Rust IDs that must match `data/dialogue/catalog.dialogue.ron` exactly.
-/// Each registered profile and quest topic needs a matching entry.
-/// Each `ReplyId` matches an entry in that profile's `replies` list.
-/// Loading rejects missing IDs.
-#[derive(Resource, Default)]
-pub(crate) struct DialogueRegistry {
-    topics: BTreeMap<NpcId, BTreeMap<&'static str, QuestTopic>>,
-}
-
-struct QuestTopic {
-    available: TopicAvailable,
-    replies: &'static [ReplyId],
-    reply: TopicReply,
-}
-
-impl DialogueRegistry {
-    pub(crate) fn register(
-        &mut self,
-        profile: NpcId,
-        topic: &'static str,
-        available: TopicAvailable,
-        replies: &'static [ReplyId],
-        reply: TopicReply,
-    ) {
-        assert!(
-            self.topics
-                .entry(profile)
-                .or_default()
-                .insert(
-                    topic,
-                    QuestTopic {
-                        available,
-                        replies,
-                        reply
-                    }
-                )
-                .is_none(),
-            "duplicate dialogue handler for {}/{topic}",
-            profile.key()
-        );
-    }
-
-    fn get(&self, profile: NpcId, topic: &str) -> Option<&QuestTopic> {
-        self.topics.get(&profile)?.get(topic)
-    }
-}
-
 impl Topic {
+    fn validate_content(&self) -> Result<(), String> {
+        if self.label.trim().is_empty() {
+            return Err("needs a label".into());
+        }
+        if self
+            .min_charm
+            .is_some_and(|rank| !(1..=MAX_RANK).contains(&rank))
+        {
+            return Err(format!("has invalid min_charm (must be 1..={MAX_RANK})"));
+        }
+        rules::validate_conditions(&self.when)?;
+        match &self.reply {
+            Reply::Text(text) if text.trim().is_empty() => Err("needs a reply".into()),
+            Reply::Text(_) | Reply::Trade => Ok(()),
+            Reply::Outcomes(outcomes) => rules::validate_outcomes(outcomes, &self.when),
+        }
+    }
+
+    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+        if let Some(requirement) = self.requires_skill {
+            requirement
+                .validate(references.skills)
+                .map_err(|error| format!("requires skill: {error}"))?;
+        }
+        rules::validate_condition_references(&self.when, references)?;
+        match &self.reply {
+            Reply::Outcomes(outcomes) => rules::validate_outcome_references(outcomes, references),
+            Reply::Text(_) | Reply::Trade => Ok(()),
+        }
+    }
+
+    /// Whether the topic's own rules offer it, apart from its Charm requirement,
+    /// which shows the topic disabled instead of hiding it.
+    fn is_offered(&self, context: &DialogueContextRef<'_>) -> bool {
+        self.skill_requirement_met(context.skills)
+            && rules::all_hold(&self.when, context)
+            && (context.can_trade || !matches!(self.reply, Reply::Trade))
+    }
+
     pub(crate) fn charm_requirement_met(&self, charm: u8) -> bool {
         self.min_charm.is_none_or(|required| charm >= required)
     }
@@ -454,9 +358,17 @@ impl Topic {
 }
 
 impl Profile {
-    pub(crate) fn reply_text(&self, id: ReplyId) -> &str {
-        line_text(&self.replies, id.0)
-            .expect("a quest dialogue handler must return a registered reply ID")
+    /// The authored text of one outcome, for checking which one a conversation reached.
+    #[cfg(any(test, feature = "smoke"))]
+    pub(crate) fn outcome_text(&self, topic: &str, outcome: &str) -> &str {
+        let Some(Reply::Outcomes(outcomes)) = self.topic(topic).map(|topic| &topic.reply) else {
+            panic!("{} has no topic {topic} with outcomes", self.name);
+        };
+        outcomes
+            .iter()
+            .find(|entry| entry.id == outcome)
+            .map(|entry| entry.text.as_str())
+            .unwrap_or_else(|| panic!("{}/{topic} has no outcome {outcome}", self.name))
     }
 
     pub(crate) fn topic(&self, id: &str) -> Option<&Topic> {
@@ -469,28 +381,19 @@ impl Profile {
 
     pub(crate) fn available_topics<'a>(
         &'a self,
-        handlers: &DialogueRegistry,
         context: &DialogueContextRef<'_>,
     ) -> impl Iterator<Item = &'a Topic> {
         self.topics
             .iter()
-            .filter(move |topic| topic.skill_requirement_met(context.skills))
-            .filter(move |topic| match topic.reply {
-                Reply::Text(_) => true,
-                Reply::Quest => handlers
-                    .get(self.id, &topic.id)
-                    .is_some_and(|handler| (handler.available)(context)),
-                Reply::Trade => context.can_trade,
-            })
+            .filter(move |topic| topic.is_offered(context))
     }
 
     pub(crate) fn first_eligible_topic<'a>(
         &'a self,
-        handlers: &DialogueRegistry,
         context: &DialogueContextRef<'_>,
         charm: u8,
     ) -> Option<&'a Topic> {
-        self.available_topics(handlers, context)
+        self.available_topics(context)
             .find(|topic| topic.charm_requirement_met(charm))
     }
 }
@@ -694,7 +597,7 @@ pub(crate) fn finish_close(mut dialogue: ResMut<Dialogue>) {
 pub(crate) fn handle_input(
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
-    (catalog, handlers, items): (Res<DialogueCatalog>, Res<DialogueRegistry>, Res<Items>),
+    (catalog, items): (Res<DialogueCatalog>, Res<Items>),
     (mut dialogue, mut click, mut next_state): (
         ResMut<Dialogue>,
         ResMut<DialogueClick>,
@@ -821,10 +724,10 @@ pub(crate) fn handle_input(
         }
         Page::Reply(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
             let context = context.as_read_only();
-            let first = definition.first_eligible_topic(&handlers, &context, charm_rank);
+            let first = definition.first_eligible_topic(&context, charm_rank);
             if let Some(id) = dialogue.selected_topic()
                 && !definition
-                    .available_topics(&handlers, &context)
+                    .available_topics(&context)
                     .any(|topic| topic.id == id && topic.charm_requirement_met(charm_rank))
             {
                 dialogue.selected_topic = first.map(|topic| topic.id.clone());
@@ -836,7 +739,6 @@ pub(crate) fn handle_input(
                 dialogue.reborrow(),
                 (speaker, profile),
                 definition,
-                &handlers,
                 &mut context,
                 charm_rank,
                 &keys,
@@ -855,7 +757,6 @@ fn handle_topics(
     mut dialogue: Mut<Dialogue>,
     (speaker, profile_id): (Entity, NpcId),
     profile: &Profile,
-    handlers: &DialogueRegistry,
     context: &mut DialogueContextMut<'_>,
     charm: u8,
     keys: &ButtonInput<KeyCode>,
@@ -865,9 +766,7 @@ fn handle_topics(
     active_merchant: &mut ActiveMerchant,
     next_state: &mut NextState<GameState>,
 ) {
-    let topics: Vec<_> = profile
-        .available_topics(handlers, &context.as_read_only())
-        .collect();
+    let topics: Vec<_> = profile.available_topics(&context.as_read_only()).collect();
     let selection = dialogue.selected_topic();
     let selected = selection.map_or(Some(topics.len()), |id| {
         topics.iter().position(|topic| topic.id == id)
@@ -883,33 +782,20 @@ fn handle_topics(
             }
             Choice::Continue => return,
             Choice::Topic(id) => {
-                if let Some(topic) = topics.iter().find(|topic| {
-                    topic.id == id
-                        && topic.charm_requirement_met(charm)
-                        && topic.skill_requirement_met(context.skills)
-                }) {
-                    if matches!(topic.reply, Reply::Trade) {
-                        dialogue.selected_topic = Some(id);
-                        dialogue.request_close();
-                        active_merchant.0 = Some(speaker);
-                        next_state.set(GameState::Trading);
-                        return;
-                    }
+                if let Some(topic) = topics
+                    .iter()
+                    .find(|topic| topic.id == id && topic.charm_requirement_met(charm))
+                {
                     let reply = match &topic.reply {
                         Reply::Text(text) => text.clone(),
-                        Reply::Quest => {
-                            let Some(handler) = handlers.get(profile.id, &id) else {
-                                return;
-                            };
-                            let id = (handler.reply)(context);
-                            assert!(
-                                handler.replies.contains(&id),
-                                "dialogue handler {}/{id:?} must register every reply it can return",
-                                profile_id.key()
-                            );
-                            profile.reply_text(id).to_owned()
+                        Reply::Outcomes(outcomes) => rules::resolve(outcomes, context).text.clone(),
+                        Reply::Trade => {
+                            dialogue.selected_topic = Some(id);
+                            dialogue.request_close();
+                            active_merchant.0 = Some(speaker);
+                            next_state.set(GameState::Trading);
+                            return;
                         }
-                        Reply::Trade => unreachable!("trade topic returns early above"),
                     };
                     dialogue.selected_topic = Some(id);
                     dialogue.set_page(speaker, profile_id, Page::Reply(reply));
@@ -947,55 +833,203 @@ fn handle_topics(
 
 #[cfg(test)]
 pub(crate) fn test_catalog() -> DialogueCatalog {
-    ron::from_str(include_str!("../data/dialogue/catalog.dialogue.ron"))
+    ron::from_str(include_str!("../../data/dialogue/catalog.dialogue.ron"))
         .expect("the shipped dialogue catalogue must parse")
+}
+
+/// Choose a shipped topic as its open conversation would.
+/// Returns the ID of the outcome it reached, or `None` when the topic is not offered.
+#[cfg(test)]
+pub(crate) fn choose_shipped_topic(
+    context: &mut DialogueContextMut<'_>,
+    speaker: NpcId,
+    topic: &str,
+) -> Option<String> {
+    let catalog = test_catalog();
+    let topic = catalog
+        .profile(speaker)
+        .and_then(|profile| profile.topic(topic))
+        .expect("the shipped catalogue must carry the chosen topic");
+    if !topic.is_offered(&context.as_read_only()) {
+        return None;
+    }
+    let Reply::Outcomes(outcomes) = &topic.reply else {
+        panic!("{} must resolve through outcomes", topic.id);
+    };
+    Some(rules::resolve(outcomes, context).id.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{content::Skills, quest::QuestCatalog};
 
-    #[test]
-    fn the_shipped_catalogue_matches_registered_quest_topics() {
-        let mut catalog = test_catalog();
-        let handlers = shipped_registry();
-        assert!(catalog.validate_content().is_ok());
-        assert!(catalog.validate_registry(&handlers).is_ok());
-        assert!(
-            catalog
-                .validate_registry(&DialogueRegistry::default())
-                .is_err()
-        );
-        profile_mut(&mut catalog, NpcId::Nemi).topics.remove(0);
-        assert!(catalog.validate_registry(&handlers).is_err());
+    fn shipped_references() -> DialogueReferences<'static> {
+        static QUESTS: std::sync::OnceLock<QuestCatalog> = std::sync::OnceLock::new();
+        DialogueReferences {
+            items: crate::content::test_items(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+            quests: QUESTS.get_or_init(|| {
+                ron::from_str(include_str!("../../data/quests/catalog.quest.ron"))
+                    .expect("the shipped quest catalog must parse")
+            }),
+        }
     }
 
-    fn shipped_registry() -> DialogueRegistry {
-        let mut registry = DialogueRegistry::default();
-        crate::nemi::dialogue::register_topics(&mut registry);
-        crate::crossing::register_topics(&mut registry);
-        crate::footing_drill::register_topics(&mut registry);
-        registry
+    /// Validate the shipped catalogue with one of Nemi's topics replaced.
+    fn validate_with_topic(authored: &str) -> Result<(), String> {
+        let topic = ron::from_str(authored)
+            .unwrap_or_else(|error| panic!("fixture topic must parse: {error}\n{authored}"));
+        let mut catalog = test_catalog();
+        profile_mut(&mut catalog, NpcId::Nemi).topics = vec![topic];
+        catalog.validate_content()?;
+        catalog.validate_references(shipped_references())
     }
 
     #[test]
-    fn missing_lines_report_their_reply_or_notice_id() {
-        let mut catalog = test_catalog();
-        let registry = shipped_registry();
+    fn shipped_dialogue_rules_validate() {
+        let catalog = test_catalog();
         catalog
-            .notices
-            .retain(|line| line.id != NoticeId::OldRelaySurveyLog);
-        assert_eq!(
-            catalog.validate_content(),
-            Err("Missing notice old_relay_survey_log".into())
-        );
+            .validate_content()
+            .expect("shipped topics are well formed");
+        catalog
+            .validate_references(shipped_references())
+            .expect("shipped topics name catalogued content");
+    }
 
-        let nemi = profile_mut(&mut catalog, NpcId::Nemi);
-        nemi.replies.retain(|line| line.id != "early_core_returned");
-        let error = catalog
-            .validate_registry(&registry)
-            .expect_err("a missing reply must fail loading");
-        assert!(error.contains("nemi/early_core_returned"));
+    #[test]
+    fn malformed_rules_fail_validation_and_name_the_topic() {
+        let topic = |when: &str, outcomes: &str| {
+            format!(r#"(id: "t", label: "Ask", when: [{when}], reply: Outcomes([{outcomes}]))"#)
+        };
+        let plain = r#"(id: "done", text: "Done.")"#;
+        let applying =
+            |effects: &str| format!(r#"(id: "done", effects: [{effects}], text: "Done.")"#);
+        let core = r#"HasItem(item: "beacon_core", count: 1)"#;
+        let take_core = applying(r#"TakeItem(item: "beacon_core", count: 1)"#);
+        let give_core = applying(r#"EnsureItem(item: "beacon_core", count: 1)"#);
+
+        for valid in [
+            topic("", plain),
+            topic(core, &take_core),
+            topic(
+                &format!("Any([All([CanTrade, {core}]), {core}])"),
+                &take_core,
+            ),
+            topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &give_core),
+        ] {
+            assert_eq!(validate_with_topic(&valid), Ok(()), "{valid}");
+        }
+
+        let cases = [
+            // Shape: a reply is always reachable and always says something.
+            (topic("", ""), "at least one outcome"),
+            (
+                topic("", r#"(id: "a", when: [CanTrade], text: "A.")"#),
+                "unconditional final outcome",
+            ),
+            (
+                topic("", &format!(r#"(id: "a", text: "A."), {plain}"#)),
+                "unreachable",
+            ),
+            (
+                topic(
+                    "",
+                    &format!(r#"(id: "done", when: [CanTrade], text: "A."), {plain}"#),
+                ),
+                "duplicate outcome",
+            ),
+            (topic("", r#"(id: "done", text: " ")"#), "blank text"),
+            (topic("Not(Any([]))", plain), "empty Any or All"),
+            // Safety: an effect that moves items is proved possible first.
+            (topic("", &take_core), "without a HasItem"),
+            (
+                topic(&format!("Not({core})"), &take_core),
+                "without a HasItem",
+            ),
+            (
+                topic(&format!("Any([CanTrade, {core}])"), &take_core),
+                "without a HasItem",
+            ),
+            (
+                topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &take_core),
+                "without a HasItem",
+            ),
+            (
+                topic(
+                    r#"HasItem(item: "scrap", count: 1)"#,
+                    &applying(r#"TakeItem(item: "scrap", count: 2)"#),
+                ),
+                "without a HasItem",
+            ),
+            (
+                topic(
+                    r#"HasItem(item: "scrap", count: 1)"#,
+                    &applying(
+                        r#"TakeItem(item: "scrap", count: 1), SellItem(item: "scrap", count: 1)"#,
+                    ),
+                ),
+                "more than once",
+            ),
+            (
+                topic(r#"HasItem(item: "beacon_core", count: 2)"#, plain),
+                "needs a count",
+            ),
+            // References: every borrowed ID exists and can matter.
+            (
+                topic(r#"QuestActive("no_such_quest")"#, plain),
+                "no_such_quest",
+            ),
+            (
+                topic(
+                    r#"CanStart(quest: "last_light", action: ReturnedCore)"#,
+                    plain,
+                ),
+                "can never hold",
+            ),
+            (
+                topic("Not(Expects(DiscoveredInn))", plain),
+                "can never hold",
+            ),
+            (
+                topic(r#"HasItem(item: "no_such_item", count: 1)"#, plain),
+                "no_such_item",
+            ),
+            (
+                topic("", &applying(r#"LearnRecipe("no_such_recipe")"#)),
+                "no_such_recipe",
+            ),
+            (
+                topic(
+                    core,
+                    &applying(r#"SellItem(item: "beacon_core", count: 1)"#),
+                ),
+                "no trade value",
+            ),
+        ];
+        for (authored, expected) in cases {
+            let error = validate_with_topic(&authored).expect_err(&authored);
+            assert!(
+                error.contains("nemi/t") && error.contains(expected),
+                "{authored}\nexpected {expected:?}, got: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_actions_and_shops_fail_deserialization() {
+        for unknown in [
+            "when: [Occurred(NoSuchAction)],",
+            "when: [NoSuchCondition],",
+        ] {
+            let authored = format!(r#"(id: "t", label: "Ask", {unknown} reply: Text("Yes."))"#);
+            assert!(ron::from_str::<Topic>(&authored).is_err(), "{authored}");
+        }
+        let shop = r#"(id: "t", label: "Ask", reply: Outcomes([
+            (id: "done", effects: [UnlockShop(nemi)], text: "Done."),
+        ]))"#;
+        assert!(ron::from_str::<Topic>(shop).is_err());
     }
 
     #[test]
@@ -1024,13 +1058,13 @@ mod tests {
             "unknown notice IDs must fail deserialization"
         );
 
-        let reply = &mut profile_mut(&mut catalog, NpcId::Nemi).replies[0];
-        reply.text.clear();
-        let id = reply.id.clone();
-        let error = catalog
-            .validate_content()
-            .expect_err("blank reply text must fail loading");
-        assert!(error.contains("nemi") && error.contains(&id));
+        catalog
+            .notices
+            .retain(|line| line.id != NoticeId::OldRelaySurveyLog);
+        assert_eq!(
+            catalog.validate_content(),
+            Err("Missing notice old_relay_survey_log".into())
+        );
 
         let mut catalog = test_catalog();
         let nemi = profile_mut(&mut catalog, NpcId::Nemi).clone();
@@ -1092,6 +1126,7 @@ mod tests {
                 opening: String::new(),
                 min_charm: Some(10),
                 requires_skill: None,
+                when: Vec::new(),
                 reply: Reply::Text("Fine, here is the truth.".to_owned()),
             },
             Topic {
@@ -1100,6 +1135,7 @@ mod tests {
                 opening: String::new(),
                 min_charm: None,
                 requires_skill: None,
+                when: Vec::new(),
                 reply: Reply::Text("Follow the blue lamps.".to_owned()),
             },
         ];
@@ -1114,26 +1150,26 @@ mod tests {
         assert!(gated.charm_requirement_met(10));
         assert!(gated.charm_requirement_met(15));
 
-        let registry = DialogueRegistry::default();
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
         let skills = SkillRanks::default();
         let context = DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
+            items: crate::content::test_items(),
             skills: &skills,
             can_trade: false,
             guards_hostile: false,
         };
         assert_eq!(
             profile
-                .first_eligible_topic(&registry, &context, 9)
+                .first_eligible_topic(&context, 9)
                 .map(|topic| topic.id.as_str()),
             Some("route")
         );
         assert_eq!(
             profile
-                .first_eligible_topic(&registry, &context, 10)
+                .first_eligible_topic(&context, 10)
                 .map(|topic| topic.id.as_str()),
             Some("persuade")
         );
@@ -1201,17 +1237,13 @@ mod tests {
     fn shipped_skill_gated_topics_validate_and_require_confirmed_ranks() {
         let catalog = test_catalog();
         let skills_catalog = crate::content::test_skills();
-        catalog
-            .validate_skill_requirements(skills_catalog)
-            .expect("shipped dialogue skill gates match the shipped Orbit catalog");
-
-        let registry = shipped_registry();
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
         let topic_visible = |speaker: NpcId, topic_id: &str, ranks: &SkillRanks| {
             let context = DialogueContextRef {
                 journal: &journal,
                 inventory: &inventory,
+                items: crate::content::test_items(),
                 skills: ranks,
                 can_trade: false,
                 guards_hostile: false,
@@ -1219,7 +1251,7 @@ mod tests {
             catalog
                 .profile(speaker)
                 .expect("shipped speaker exists")
-                .available_topics(&registry, &context)
+                .available_topics(&context)
                 .any(|topic| topic.id == topic_id)
         };
         let gate_for = |speaker: NpcId, topic_id: &str| {

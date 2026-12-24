@@ -379,6 +379,26 @@ pub(crate) struct QuestCatalog(Vec<QuestDefinition>);
 impl QuestCatalog {
     pub(crate) const PATH: &str = "quests/catalog.quest.ron";
 
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.0.iter().any(|quest| quest.id == id)
+    }
+
+    /// Whether recording `action` can activate the quest.
+    pub(crate) fn starts_on(&self, id: &str, action: QuestAction) -> bool {
+        self.0
+            .iter()
+            .any(|quest| quest.id == id && quest.starts_when.contains(&Condition::Action(action)))
+    }
+
+    /// Whether any quest objective advances on `action`.
+    pub(crate) fn awaits(&self, action: QuestAction) -> bool {
+        self.0
+            .iter()
+            .flat_map(|quest| &quest.objectives)
+            .flat_map(|objective| &objective.transitions)
+            .any(|transition| transition.when == Condition::Action(action))
+    }
+
     pub(crate) fn completion_xp(&self, id: &str) -> Option<u32> {
         self.0
             .iter()

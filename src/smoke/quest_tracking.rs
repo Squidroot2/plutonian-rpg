@@ -950,10 +950,7 @@ fn drive_completion(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::ChooseCoreTopic;
         }
         QuestTrackingCheck::ChooseCoreTopic if ctx.dialogue.is_open() => {
-            assert_eq!(
-                ctx.dialogue.selected_topic(),
-                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
-            );
+            assert_eq!(ctx.dialogue.selected_topic(), Some("return_beacon_core"));
             ctx.keys.press(KeyCode::Enter);
             *ctx.phase = QuestTrackingCheck::DismissCoreReply;
         }

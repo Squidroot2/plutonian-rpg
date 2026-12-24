@@ -13,26 +13,15 @@ use crate::{
         ActiveCraftingStation, BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted,
         CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
     },
-    dialogue::{
-        self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId, ReplyId,
-        Speaker,
-    },
+    dialogue::{self, Dialogue, DialogueCatalog, DialogueClick, NoticeId, Speaker},
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
-    footing_drill::{ACCEPT_TOPIC, REPORT_TOPIC},
     guard::OutpostSecurity,
     headless_harness::{
         SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key, tent_bed,
     },
     inventory::{Inventory, ItemKind, Pickup},
-    nemi::{
-        self,
-        dialogue::{
-            BEACON_BRIEFING, CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING, CORE_DIRECTIONS,
-            CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED, OUT_OF_PRACTICE,
-            OUT_OF_PRACTICE_ORREN, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
-        },
-    },
+    nemi,
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     quest::{
         AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON,
@@ -59,6 +48,30 @@ use bevy::{
     state::app::StatesPlugin, time::TimeUpdateStrategy, transform::TransformPlugin,
 };
 use std::time::Duration;
+
+/// A shipped topic ID and the ID of one of its outcomes.
+type Reached = (&'static str, &'static str);
+
+const ACCEPT_TOPIC: &str = "accept_footing_drill";
+const REPORT_TOPIC: &str = "report_footing_drill";
+const DRILL_ACCEPTED: Reached = (ACCEPT_TOPIC, "footing_drill_accepted");
+const DRILL_REPORTED: Reached = (REPORT_TOPIC, "footing_drill_reported");
+
+const BRIEFING_TOPIC: &str = "last_light";
+const BEACON_BRIEFING: Reached = (BRIEFING_TOPIC, "beacon_briefing");
+const CORE_DIRECTIONS: Reached = (BRIEFING_TOPIC, "core_directions");
+const CORE_MISSING: Reached = (BRIEFING_TOPIC, "core_missing");
+const EARLY_CORE_STORED: Reached = (BRIEFING_TOPIC, "early_core_stored");
+const RETURN_BEACON_CORE: &str = "return_beacon_core";
+const CORE_RETURNED: Reached = (RETURN_BEACON_CORE, "core_returned");
+const EARLY_CORE_RETURNED: Reached = (RETURN_BEACON_CORE, "early_core_returned");
+const OUT_OF_PRACTICE: &str = "out_of_practice";
+const OUT_OF_PRACTICE_ORREN: Reached = (OUT_OF_PRACTICE, "out_of_practice_orren");
+const REPORT_CAVERN_HUSHCAPS: &str = "report_cavern_hushcaps";
+const CAVERN_REPORTED: Reached = (REPORT_CAVERN_HUSHCAPS, "cavern_reported");
+const CAVERN_REPORTED_NO_GREETING: Reached =
+    (REPORT_CAVERN_HUSHCAPS, "cavern_reported_no_greeting");
+
 #[test]
 fn turn_in_requires_and_consumes_the_core() {
     for (meet_first, expected_reply) in [(true, CORE_MISSING), (false, EARLY_CORE_STORED)] {
@@ -136,7 +149,7 @@ fn footing_journal_to_report(journal: &mut QuestJournal) {
 
 #[test]
 fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
-    let cases: Vec<(&str, dialogue::ReplyId)> = vec![
+    let cases: Vec<(&str, Reached)> = vec![
         ("available", BEACON_BRIEFING),
         ("orren_first_declined", BEACON_BRIEFING),
         ("orren_dead", BEACON_BRIEFING),
@@ -288,11 +301,19 @@ fn orren_profile(world: &World) -> &dialogue::Profile {
         .expect("Orren's profile must be loaded")
 }
 
-fn assert_orren_reply(world: &World, reply: dialogue::ReplyId) {
+fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
+    let profile = world
+        .resource::<DialogueCatalog>()
+        .profile(npc)
+        .unwrap_or_else(|| panic!("{npc:?} profile must be loaded"));
     assert_eq!(
         world.resource::<Dialogue>().text(),
-        Some(orren_profile(world).reply_text(reply))
+        Some(profile.outcome_text(topic, outcome))
     );
+}
+
+fn assert_orren_reply(world: &World, reached: Reached) {
+    assert_reply(world, NpcId::Orren, reached);
 }
 
 fn spawn_orren(app: &mut App) -> Entity {
@@ -362,7 +383,7 @@ fn orren_drill_needs_explicit_acceptance_and_pays_the_report_once() {
     // Explicit acceptance starts the drill and explains the route.
     press_interact(&mut app);
     press_key(&mut app, KeyCode::Enter);
-    assert_orren_reply(app.world(), crate::footing_drill::DRILL_ACCEPTED);
+    assert_orren_reply(app.world(), DRILL_ACCEPTED);
     {
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
@@ -396,7 +417,7 @@ fn orren_drill_needs_explicit_acceptance_and_pays_the_report_once() {
         Some(REPORT_TOPIC)
     );
     press_key(&mut app, KeyCode::Enter);
-    assert_orren_reply(app.world(), crate::footing_drill::DRILL_REPORTED);
+    assert_orren_reply(app.world(), DRILL_REPORTED);
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
         assert!(journal.is_complete(FIND_YOUR_FOOTING));
@@ -567,10 +588,6 @@ fn interaction_app() -> App {
         StorageUiPlugin,
     ));
     app.insert_resource(dialogue::test_catalog());
-    let registry = &mut app.world_mut().resource_mut::<DialogueRegistry>();
-    register_topics(registry);
-    crate::crossing::register_topics(registry);
-    crate::footing_drill::register_topics(registry);
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Playing);
@@ -896,11 +913,8 @@ fn nemi_profile(world: &World) -> &dialogue::Profile {
         .expect("Nemi's profile must be loaded")
 }
 
-fn assert_nemi_reply(world: &World, reply: dialogue::ReplyId) {
-    assert_eq!(
-        world.resource::<Dialogue>().text(),
-        Some(nemi_profile(world).reply_text(reply))
-    );
+fn assert_nemi_reply(world: &World, reached: Reached) {
+    assert_reply(world, NpcId::Nemi, reached);
 }
 
 fn assert_teaches_rest_at_the_tent_cot(text: &str) {
@@ -1047,7 +1061,6 @@ fn labelled_topic_button(app: &mut App, label: &str) -> Option<Entity> {
         .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
 }
 
-const SOLUTION_ACCEPTED: ReplyId = ReplyId("solution_accepted");
 const ALPHA: &str = "alpha";
 const QUEST_LABEL: &str = "I can settle this your way";
 const SECRET_LABEL: &str = "Ask about the side trail";
@@ -1062,28 +1075,27 @@ fn skill_gate_app() -> (App, ContentId) {
     let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
         (id: nemi, name: "Traveller", topics: [
-            (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Quest),
+            (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)),
+                when: [Expects(ShowedTovanMycelium), HasItem(item: "mycelium", count: 1)],
+                reply: Outcomes([(
+                    id: "solution_accepted",
+                    effects: [SellItem(item: "mycelium", count: 1), Record(ShowedTovanMycelium)],
+                    text: "Then we settle it that way. Done.",
+                )])),
             (id: "secret", label: "Ask about the side trail", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Text("The side trail keeps to the lee of the ridge.")),
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
-        ], replies: [
-            (id: "solution_accepted", text: "Then we settle it that way. Done."),
         ]),
     ])"#,
     )
     .expect("the traveller profile with skill-gated topics must parse");
     let world = app.world_mut();
     world.insert_resource(catalog);
-    world.resource_mut::<DialogueRegistry>().register(
-        NpcId::Nemi,
-        "offer_solution",
-        |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
-        &[SOLUTION_ACCEPTED],
-        |context| {
-            context.journal.record(QuestAction::ShowedTovanMycelium);
-            context.scrip.0 += 5;
-            SOLUTION_ACCEPTED
-        },
-    );
+    // Two samples, so a repeated solution could sell again.
+    assert!(world.actor_data_mut::<Inventory>().add(
+        ItemKind::Mycelium,
+        2,
+        crate::content::test_items()
+    ));
     // Complete *The Last Light* so the beacon-gated mycelium objective
     // can start, then accept it: the fixture reply records the same
     // action the samples topic records.
@@ -1317,7 +1329,15 @@ fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
             .resource::<QuestJournal>()
             .is_complete(TOVANS_MYCELIUM)
     );
-    assert_eq!(app.world().actor_data::<Scrip>().get(), 5);
+    let sale = item_prices(
+        crate::content::test_items(),
+        ItemKind::Mycelium,
+        *app.world()
+            .actor_data::<crate::attributes::PriceMultiplier>(),
+    )
+    .expect("Mycelium is tradable")
+    .sell;
+    assert_eq!(app.world().actor_data::<Scrip>().get(), sale);
     press_key(&mut app, KeyCode::Enter);
     assert!(app.world().resource::<Dialogue>().text().is_none());
     assert!(
@@ -1329,7 +1349,7 @@ fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
     assert!(app.world().resource::<Dialogue>().text().is_none());
     assert_eq!(
         app.world().actor_data::<Scrip>().get(),
-        5,
+        sale,
         "a stale repeat must not invoke the reply again"
     );
 
@@ -2538,21 +2558,14 @@ fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
         .id()
 }
 
-fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, reply: ReplyId) {
+fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, outcome: &'static str) {
     let speaker = spawn_named_speaker(app, npc);
     app.update();
     press_interact(app);
     choose_topic(app, "greetings");
     {
         let world = app.world();
-        let profile = world
-            .resource::<DialogueCatalog>()
-            .profile(npc)
-            .unwrap_or_else(|| panic!("{npc:?} profile must be loaded"));
-        assert_eq!(
-            world.resource::<Dialogue>().text(),
-            Some(profile.reply_text(reply))
-        );
+        assert_reply(world, npc, ("greetings", outcome));
         assert!(world.resource::<QuestJournal>().has_occurred(action));
     }
     // Back at the topics, greetings has disappeared from the list:
@@ -2632,19 +2645,19 @@ fn caravan_greetings_credit_each_member_in_any_order_and_pay_once() {
         &mut app,
         NpcId::Orla,
         QuestAction::GreetedOrla,
-        ReplyId("orla_greeted"),
+        "orla_greeted",
     );
     greet_member(
         &mut app,
         NpcId::Isera,
         QuestAction::GreetedIsera,
-        ReplyId("isera_greeted"),
+        "isera_greeted",
     );
     greet_member(
         &mut app,
         NpcId::Tovan,
         QuestAction::GreetedTovan,
-        ReplyId("mycelium_offered"),
+        "mycelium_offered",
     );
     assert_eq!(
         app.world()
@@ -2652,12 +2665,7 @@ fn caravan_greetings_credit_each_member_in_any_order_and_pay_once() {
             .status(TOVANS_MYCELIUM),
         Some(QuestStatus::Active)
     );
-    greet_member(
-        &mut app,
-        NpcId::Vey,
-        QuestAction::GreetedVey,
-        ReplyId("vey_greeted"),
-    );
+    greet_member(&mut app, NpcId::Vey, QuestAction::GreetedVey, "vey_greeted");
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
     assert!(journal.is_complete(GREET_THE_CARAVAN));
     let reward = journal
@@ -2684,7 +2692,7 @@ fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
         &mut app,
         NpcId::Tovan,
         QuestAction::GreetedTovan,
-        ReplyId("tovan_greeted"),
+        "tovan_greeted",
     );
     let journal = app.world().resource::<QuestJournal>();
     assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
@@ -2702,7 +2710,7 @@ fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
         &mut app,
         NpcId::Tovan,
         QuestAction::GreetedTovan,
-        ReplyId("mycelium_offered"),
+        "mycelium_offered",
     );
     assert_eq!(
         app.world()

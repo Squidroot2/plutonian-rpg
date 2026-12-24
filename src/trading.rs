@@ -339,6 +339,13 @@ impl Merchant {
 #[derive(Resource, Default)]
 pub(crate) struct ActiveMerchant(pub(crate) Option<Entity>);
 
+/// A shop that starts closed and can be permanently unlocked.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ShopId {
+    Tovan,
+}
+
 /// World flags tracking which merchant shops have been permanently unlocked.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ShopUnlocks {
@@ -348,6 +355,12 @@ pub(crate) struct ShopUnlocks {
 impl ShopUnlocks {
     pub(crate) fn is_unlocked(&self, merchant_id: ContentId) -> bool {
         merchant_id == ContentId::new("tovan") && self.tovan
+    }
+
+    pub(crate) fn unlock(&mut self, shop: ShopId) {
+        match shop {
+            ShopId::Tovan => self.tovan = true,
+        }
     }
 }
 

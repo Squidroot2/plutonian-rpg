@@ -319,8 +319,13 @@ scenario for that new behavior.
 
 Actions are intentionally emitted by gameplay code,
 not by quest assets.
+Dialogue outcomes in `data/dialogue/catalog.dialogue.ron`
+are one such producer:
+their `Record(QuestAction)` effects record an action
+when the chosen conversation outcome succeeds.
 The authoritative inventory of quest actions lives in [`QuestAction`](../../src/quest.rs),
-each recorded where its gameplay interaction, zone transition, or combat outcome succeeds.
+each recorded where its gameplay interaction, zone transition, or combat outcome succeeds,
+or from the dialogue outcome representing that interaction.
 When creating a quest, follow the existing producer for the action you depend on
 so the action is recorded only after the underlying event succeeds.
 
@@ -332,6 +337,6 @@ so the action is recorded only after the underlying event succeeds.
 - `src/loading.rs`: catalog asset request and fresh/save-backed journal setup.
 - `src/ui/quest_ui.rs`, `src/ui/menu_ui.rs`, `src/controls.rs`: Quest Log display,
   menu tab, and shortcut.
-- `src/interaction/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
-  See [NPC dialogue](dialogue.md) for topic authoring and quest handler registration.
+- `src/interaction/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and the outcomes in `data/dialogue/catalog.dialogue.ron` produce quest actions and handle quest-dependent interactions.
+  See [NPC dialogue](dialogue.md) for topic authoring, conditions, and effects.
 - [`src/save/systems.rs`](../../src/save/systems.rs): bed-save snapshot and world restoration that consults journal history.

@@ -6,8 +6,7 @@ use crate::{
     appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
     content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
-    crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
-    dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
+    dialogue::Dialogue,
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
@@ -16,14 +15,11 @@ use crate::{
     loading::GameAssets,
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
-    quest::{
-        AUDITOR_MEETING, GREET_THE_CARAVAN, INN_INFESTATION, LEARN_TO_COOK, MYCELIUM_GOAL,
-        QuestAction, QuestJournal, QuestStatus, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-    },
+    quest::{AUDITOR_MEETING, QuestAction, QuestJournal},
     save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
     statuses::{ActorStatuses, StatusProfile},
     terrain::{ground_heading, walkable_height},
-    trading::{Merchant, item_prices},
+    trading::Merchant,
     weapon::{WeaponAttack, WeaponStance},
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -82,35 +78,6 @@ pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
 pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 const TOVAN_PURSE: u64 = 300;
-const GREETINGS: &str = "greetings";
-const TOVAN_GREETED: ReplyId = ReplyId("tovan_greeted");
-const ISERA_GREETED: ReplyId = ReplyId("isera_greeted");
-const VEY_GREETED: ReplyId = ReplyId("vey_greeted");
-const ORLA_GREETED: ReplyId = ReplyId("orla_greeted");
-const MYCELIUM_OFFERED: ReplyId = ReplyId("mycelium_offered");
-const SHOW_MYCELIUM: &str = "show_mycelium";
-const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
-const SAMPLES_EXAMINED: ReplyId = ReplyId("samples_examined");
-const LEARN_CRAFTING: &str = "learn_crafting";
-const REPORT_CRAFTING: &str = "report_crafting";
-const CRAFTING_TAUGHT: ReplyId = ReplyId("crafting_taught");
-const CRAFTING_REPORTED: ReplyId = ReplyId("crafting_reported");
-
-const COOKING_TAUGHT: ReplyId = ReplyId("cooking_taught");
-const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
-const SECOND_LIGHT_OFFERED: ReplyId = ReplyId("second_light_offered");
-const SECOND_LIGHT_REPORTED: ReplyId = ReplyId("second_light_reported");
-const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
-const AUDITOR_DEBRIEFED: ReplyId = ReplyId("auditor_debriefed");
-const ASK_INFESTATION: &str = "ask_infestation";
-const ACCEPT_INFESTATION: &str = "accept_infestation";
-const REPORT_INFESTATION: &str = "report_infestation";
-const INFESTATION_BRIEFED: ReplyId = ReplyId("infestation_briefed");
-const INFESTATION_ACCEPTED: ReplyId = ReplyId("infestation_accepted");
-const INFESTATION_KEY_BAG_FULL: ReplyId = ReplyId("infestation_key_bag_full");
-const INFESTATION_STILL_STOREROOM: ReplyId = ReplyId("infestation_still_storeroom");
-const INFESTATION_STILL_CELLAR: ReplyId = ReplyId("infestation_still_cellar");
-const INFESTATION_REPORTED: ReplyId = ReplyId("infestation_reported");
 /// Shared caravan-villager body size for colliders and settled poses.
 const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
@@ -137,246 +104,6 @@ const VELLIK_LEAD_M: f32 = 4.20;
 const STAGING_Y: f32 = -1.46;
 const SUPPORT_PROBE_Y: f32 = 2.0;
 const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
-
-pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
-    handlers.register(
-        NpcId::Tovan,
-        GREETINGS,
-        |context| {
-            let journal = context.journal;
-            (journal.has_occurred(QuestAction::CaravanArrived)
-                && journal.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium))
-                || can_greet(journal, QuestAction::GreetedTovan)
-        },
-        &[MYCELIUM_OFFERED, TOVAN_GREETED],
-        greet_tovan,
-    );
-    handlers.register(
-        NpcId::Isera,
-        GREETINGS,
-        |context| can_greet(context.journal, QuestAction::GreetedIsera),
-        &[ISERA_GREETED],
-        |context| {
-            context.journal.record(QuestAction::GreetedIsera);
-            ISERA_GREETED
-        },
-    );
-    handlers.register(
-        NpcId::Vey,
-        GREETINGS,
-        |context| can_greet(context.journal, QuestAction::GreetedVey),
-        &[VEY_GREETED],
-        |context| {
-            context.journal.record(QuestAction::GreetedVey);
-            VEY_GREETED
-        },
-    );
-    handlers.register(
-        NpcId::Orla,
-        GREETINGS,
-        |context| can_greet(context.journal, QuestAction::GreetedOrla),
-        &[ORLA_GREETED],
-        |context| {
-            context.journal.record(QuestAction::GreetedOrla);
-            ORLA_GREETED
-        },
-    );
-    handlers.register(
-        NpcId::Tovan,
-        SHOW_MYCELIUM,
-        |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
-        &[SAMPLES_NEEDED, SAMPLES_EXAMINED],
-        examine_samples,
-    );
-    handlers.register(
-        NpcId::Tovan,
-        LEARN_CRAFTING,
-        |context| {
-            context.can_trade
-                && context.journal.is_complete(TOVANS_MYCELIUM)
-                && context
-                    .journal
-                    .can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting)
-        },
-        &[CRAFTING_TAUGHT],
-        |context| {
-            context.journal.record(QuestAction::AcceptedTovanCrafting);
-            context.known_recipes.learn(HEALING_POTION_RECIPE);
-            CRAFTING_TAUGHT
-        },
-    );
-    handlers.register(
-        NpcId::Tovan,
-        REPORT_CRAFTING,
-        |context| context.journal.expects(QuestAction::ReportedTovanCrafting),
-        &[CRAFTING_REPORTED],
-        |context| {
-            context.journal.record(QuestAction::ReportedTovanCrafting);
-            CRAFTING_REPORTED
-        },
-    );
-    handlers.register(
-        NpcId::Orla,
-        "learn_cooking",
-        |context| {
-            context.journal.is_complete(TOVANS_CRAFTING)
-                && context
-                    .journal
-                    .can_start(LEARN_TO_COOK, QuestAction::AcceptedOrlaCooking)
-        },
-        &[COOKING_TAUGHT],
-        |context| {
-            context.journal.record(QuestAction::AcceptedOrlaCooking);
-            context.known_recipes.learn(BRAISED_WORM_RECIPE);
-            COOKING_TAUGHT
-        },
-    );
-    handlers.register(
-        NpcId::Orla,
-        "report_cooking",
-        |context| context.journal.expects(QuestAction::ReportedOrlaCooking),
-        &[COOKING_REPORTED],
-        |context| {
-            context.journal.record(QuestAction::ReportedOrlaCooking);
-            COOKING_REPORTED
-        },
-    );
-    handlers.register(
-        NpcId::Isera,
-        "second_light",
-        |context| {
-            context.journal.has_occurred(QuestAction::CaravanArrived)
-                && context
-                    .journal
-                    .can_start(SECOND_LIGHT, QuestAction::AcceptedIseraWalk)
-        },
-        &[SECOND_LIGHT_OFFERED],
-        |context| {
-            context.journal.record(QuestAction::AcceptedIseraWalk);
-            SECOND_LIGHT_OFFERED
-        },
-    );
-    handlers.register(
-        NpcId::Isera,
-        "report_second_light",
-        |context| context.journal.expects(QuestAction::ReportedIseraWalk),
-        &[SECOND_LIGHT_REPORTED],
-        |context| {
-            context.journal.record(QuestAction::ReportedIseraWalk);
-            SECOND_LIGHT_REPORTED
-        },
-    );
-    handlers.register(
-        NpcId::Auditor,
-        "auditor_meeting",
-        |context| context.journal.expects(QuestAction::SpokeToAuditor),
-        &[AUDITOR_MET],
-        |context| {
-            context.journal.record(QuestAction::SpokeToAuditor);
-            AUDITOR_MET
-        },
-    );
-    handlers.register(
-        NpcId::Auditor,
-        "inn_debrief",
-        |context| context.journal.expects(QuestAction::DebriefedAuditor),
-        &[AUDITOR_DEBRIEFED],
-        |context| {
-            context.journal.record(QuestAction::DebriefedAuditor);
-            AUDITOR_DEBRIEFED
-        },
-    );
-    register_innkeeper_topics(handlers);
-}
-
-fn register_innkeeper_topics(handlers: &mut DialogueRegistry) {
-    handlers.register(
-        NpcId::Innkeeper,
-        ASK_INFESTATION,
-        can_ask_infestation,
-        &[INFESTATION_BRIEFED],
-        ask_about_infestation,
-    );
-    handlers.register(
-        NpcId::Innkeeper,
-        ACCEPT_INFESTATION,
-        can_accept_infestation,
-        &[INFESTATION_ACCEPTED, INFESTATION_KEY_BAG_FULL],
-        accept_infestation,
-    );
-    handlers.register(
-        NpcId::Innkeeper,
-        REPORT_INFESTATION,
-        can_report_infestation,
-        &[
-            INFESTATION_STILL_STOREROOM,
-            INFESTATION_STILL_CELLAR,
-            INFESTATION_REPORTED,
-        ],
-        report_infestation,
-    );
-}
-
-/// The keeper's briefing is offered once, while the job can still be
-/// taken. Hearing it starts nothing: the player may decline by leaving
-/// the conversation and accept on a later visit.
-fn can_ask_infestation(context: &DialogueContextRef<'_>) -> bool {
-    context
-        .journal
-        .can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation)
-        && !context
-            .journal
-            .has_occurred(QuestAction::AskedAboutInfestation)
-}
-
-pub(crate) fn ask_about_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    context.journal.record(QuestAction::AskedAboutInfestation);
-    INFESTATION_BRIEFED
-}
-
-/// Acceptance follows the briefing, and only once the quest has not
-/// started yet. A keeper who cannot hand over the key (a full pack)
-/// keeps the offer open instead of starting a job the player cannot
-/// enter the cellar for.
-fn can_accept_infestation(context: &DialogueContextRef<'_>) -> bool {
-    context
-        .journal
-        .has_occurred(QuestAction::AskedAboutInfestation)
-        && context
-            .journal
-            .can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation)
-}
-
-pub(crate) fn accept_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    let handed_over =
-        handover_cellar_key(context) || context.inventory.count(ItemKind::CellarKey) > 0;
-    if !handed_over {
-        return INFESTATION_KEY_BAG_FULL;
-    }
-    context.journal.record(QuestAction::AcceptedInnInfestation);
-    INFESTATION_ACCEPTED
-}
-
-/// The report choice stays while the job is active. Before the last
-/// kill it answers with the keeper's directions instead of completing
-/// anything; only the final objective turns it into the hand-in.
-fn can_report_infestation(context: &DialogueContextRef<'_>) -> bool {
-    context.journal.status(INN_INFESTATION) == Some(QuestStatus::Active)
-}
-
-pub(crate) fn report_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    if context.journal.expects(QuestAction::ReportedInnInfestation) {
-        context.journal.record(QuestAction::ReportedInnInfestation);
-        INFESTATION_REPORTED
-    } else if !context
-        .journal
-        .has_occurred(QuestAction::DefeatedInnStoreroomRoach)
-    {
-        INFESTATION_STILL_STOREROOM
-    } else {
-        INFESTATION_STILL_CELLAR
-    }
-}
 
 /// Credit each defeated roster encounter to the infestation quest,
 /// whichever Area the player is standing in. The journal keeps the
@@ -437,23 +164,6 @@ pub(super) fn sync_inn_defeats(
         defeated.extend(checkpoint.dead_added_encounters());
     }
     journal.sync_inn_defeats(&defeated, &roster);
-}
-
-fn can_greet(journal: &QuestJournal, action: QuestAction) -> bool {
-    journal.status(GREET_THE_CARAVAN) == Some(QuestStatus::Active) && !journal.has_occurred(action)
-}
-
-fn greet_tovan(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    let journal = &mut context.journal;
-    let mycelium_offered = journal.has_occurred(QuestAction::CaravanArrived)
-        && journal.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium);
-    journal.record(QuestAction::GreetedTovan);
-    journal.record(QuestAction::AcceptedTovanMycelium);
-    if mycelium_offered {
-        MYCELIUM_OFFERED
-    } else {
-        TOVAN_GREETED
-    }
 }
 
 /// Where the auditor stands: offstage before the meeting, in front of
@@ -726,32 +436,6 @@ pub(crate) fn cellar_key_issued(journal: &QuestJournal) -> bool {
     journal.has_occurred(QuestAction::ReceivedCellarKey)
 }
 
-/// Hand the keeper's cellar key to the player for the acceptance dialogue.
-/// The caller speaks with the living keeper; this operation only moves
-/// the player's side and records issuance, and the keeper's own copy is
-/// withdrawn by [`withdraw_issued_cellar_key`] (or never reaches corpse
-/// loot once issued). Returns false without changing anything when the
-/// key was already issued, the player already carries it, or the bag
-/// cannot hold it, so an unsuccessful handover can never cost the
-/// player (or the keeper) the key. Owning the key records no quest
-/// progress by itself.
-pub(crate) fn handover_cellar_key(context: &mut DialogueContextMut<'_>) -> bool {
-    if cellar_key_issued(&context.journal)
-        || context.inventory.count(ItemKind::CellarKey) > 0
-        || !context
-            .inventory
-            .can_add(ItemKind::CellarKey, 1, context.items)
-    {
-        return false;
-    }
-    assert!(
-        context.inventory.add(ItemKind::CellarKey, 1, context.items),
-        "can_add just proved the bag accepts the single cellar key"
-    );
-    context.journal.record(QuestAction::ReceivedCellarKey);
-    true
-}
-
 /// Withdraw the cellar key from a living keeper once it has been issued,
 /// keeping exactly one copy in play between keeper, corpse, and player.
 pub(super) fn withdraw_issued_cellar_key(
@@ -821,36 +505,6 @@ pub(crate) fn sync_crossing_discoveries(
     {
         journal.record(QuestAction::DiscoveredOverlook);
     }
-}
-
-fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    if verify_samples(context) {
-        SAMPLES_EXAMINED
-    } else {
-        SAMPLES_NEEDED
-    }
-}
-
-fn verify_samples(context: &mut DialogueContextMut<'_>) -> bool {
-    if !context.journal.expects(QuestAction::ShowedTovanMycelium)
-        || context.inventory.count(ItemKind::Mycelium) < MYCELIUM_GOAL
-    {
-        return false;
-    }
-    let unit_sell = item_prices(context.items, ItemKind::Mycelium, context.charm)
-        .expect("Mycelium is tradable")
-        .sell;
-    let payout = unit_sell
-        .checked_mul(u64::from(MYCELIUM_GOAL))
-        .expect("five sell prices fit in u64");
-    assert!(
-        context.inventory.remove(ItemKind::Mycelium, MYCELIUM_GOAL),
-        "precondition checked Mycelium count >= MYCELIUM_GOAL"
-    );
-    context.scrip.0 = context.scrip.0.saturating_add(payout);
-    context.shop_unlocks.tovan = true;
-    context.journal.record(QuestAction::ShowedTovanMycelium);
-    true
 }
 
 /// Seating and carried kit for one wagon villager. Presentation (scale
@@ -1516,10 +1170,14 @@ mod tests {
         attributes::PriceMultiplier,
         content::test_items,
         crafting::KnownRecipes,
+        dialogue::{DialogueContextMut, choose_shipped_topic},
         inventory::Inventory,
-        quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal},
+        quest::{
+            CONTAIN_THE_HUSHCAPS, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus, TOVANS_MYCELIUM,
+            test_relay_journal,
+        },
         skills::SkillRanks,
-        trading::{Scrip, ShopUnlocks},
+        trading::{Scrip, ShopUnlocks, item_prices},
     };
 
     #[test]
@@ -1562,6 +1220,9 @@ mod tests {
 
         let items = test_items();
         let charm = PriceMultiplier::for_rank(50);
+        let show_samples = |context: &mut DialogueContextMut<'_>| {
+            choose_shipped_topic(context, NpcId::Tovan, "show_mycelium")
+        };
         let expected_payout = item_prices(items, ItemKind::Mycelium, charm)
             .expect("Mycelium is tradable")
             .sell
@@ -1594,33 +1255,39 @@ mod tests {
                 assert!(
                     context
                         .inventory
-                        .add(ItemKind::Mycelium, 4, crate::content::test_items())
+                        .add(ItemKind::Mycelium, MYCELIUM_GOAL - 1, items)
                 );
-                assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
+                assert_eq!(
+                    show_samples(&mut context).as_deref(),
+                    Some("samples_needed")
+                );
                 assert!(!context.journal.is_complete(TOVANS_MYCELIUM));
                 assert!(!context.shop_unlocks.tovan);
                 assert_eq!(context.scrip.get(), 0);
 
-                assert!(
-                    context
-                        .inventory
-                        .add(ItemKind::Mycelium, 1, crate::content::test_items())
+                assert!(context.inventory.add(ItemKind::Mycelium, 1, items));
+                assert_eq!(
+                    show_samples(&mut context).as_deref(),
+                    Some("samples_examined")
                 );
-                assert_eq!(examine_samples(&mut context), SAMPLES_EXAMINED);
                 assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
                 assert_eq!(context.scrip.get(), expected_payout);
                 assert!(context.shop_unlocks.tovan);
                 assert!(context.journal.is_complete(TOVANS_MYCELIUM));
                 assert_eq!(context.journal.take_completion_xp(), 60);
 
-                assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
+                assert_eq!(
+                    show_samples(&mut context),
+                    None,
+                    "the sale closes with the quest"
+                );
                 assert_eq!(context.journal.take_completion_xp(), 0);
                 assert_eq!(context.scrip.get(), expected_payout);
             });
         });
     }
 
-    fn with_handover_context(world: &mut World, run: impl FnOnce(&mut DialogueContextMut<'_>)) {
+    fn with_keeper_context(world: &mut World, run: impl FnOnce(&mut DialogueContextMut<'_>)) {
         world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
@@ -1646,62 +1313,6 @@ mod tests {
                     run(&mut context);
                 });
             });
-        });
-    }
-
-    #[test]
-    fn handover_issues_the_cellar_key_once_without_completing_anything() {
-        let mut world = World::new();
-        world.insert_resource(crate::content::test_items().clone());
-        world.insert_resource(crate::quest::test_journal());
-        world.init_resource::<ShopUnlocks>();
-        world.spawn(Player::default());
-        with_handover_context(&mut world, |context| {
-            // A bag that cannot accept the key refuses the handover
-            // without issuing it or recording anything.
-            context.inventory.next_key = u32::MAX;
-            assert!(!handover_cellar_key(context));
-            assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
-            assert!(!cellar_key_issued(&context.journal));
-            context.inventory.next_key = 1;
-
-            assert!(handover_cellar_key(context));
-            assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
-            assert!(cellar_key_issued(&context.journal));
-            assert_eq!(
-                context.journal.take_completion_xp(),
-                0,
-                "key ownership alone completes no quest"
-            );
-
-            assert!(!handover_cellar_key(context), "repeated requests refuse");
-            assert_eq!(
-                context.inventory.count(ItemKind::CellarKey),
-                1,
-                "a repeated request retains the issued key"
-            );
-        });
-    }
-
-    #[test]
-    fn unsuccessful_handover_cannot_cost_a_carried_cellar_key() {
-        let mut world = World::new();
-        world.insert_resource(crate::content::test_items().clone());
-        world.insert_resource(crate::quest::test_journal());
-        world.init_resource::<ShopUnlocks>();
-        world.spawn(Player::default());
-        with_handover_context(&mut world, |context| {
-            assert!(
-                context
-                    .inventory
-                    .add(ItemKind::CellarKey, 1, crate::content::test_items())
-            );
-            assert!(!handover_cellar_key(context));
-            assert_eq!(
-                context.inventory.count(ItemKind::CellarKey),
-                1,
-                "the refused handover leaves the carried key in the bag"
-            );
         });
     }
 
@@ -1775,95 +1386,117 @@ mod tests {
         assert!(faded, "an empty corpse starts the looted fade");
     }
 
-    fn inn_context_ref<'a>(context: &'a DialogueContextMut<'a>) -> DialogueContextRef<'a> {
-        DialogueContextRef {
-            journal: &context.journal,
-            inventory: &context.inventory,
-            skills: context.skills,
-            can_trade: false,
-            guards_hostile: context.guards_hostile,
-        }
-    }
-
-    #[test]
-    fn keeper_briefing_can_be_refused_then_acceptance_hands_over_the_key_once() {
+    fn keeper_world() -> World {
         let mut world = World::new();
         world.insert_resource(crate::content::test_items().clone());
         world.insert_resource(crate::quest::test_journal());
         world.init_resource::<ShopUnlocks>();
         world.spawn(Player::default());
-        with_handover_context(&mut world, |context| {
-            assert!(can_ask_infestation(&inn_context_ref(context)));
-            assert!(!can_accept_infestation(&inn_context_ref(context)));
-            assert!(!can_report_infestation(&inn_context_ref(context)));
+        world
+    }
+
+    fn choose_keeper_topic(context: &mut DialogueContextMut<'_>, topic: &str) -> Option<String> {
+        choose_shipped_topic(context, NpcId::Innkeeper, topic)
+    }
+
+    #[test]
+    fn keeper_briefing_can_be_refused_then_acceptance_hands_over_the_key_once() {
+        with_keeper_context(&mut keeper_world(), |context| {
+            assert_eq!(choose_keeper_topic(context, "accept_infestation"), None);
+            assert_eq!(choose_keeper_topic(context, "report_infestation"), None);
 
             // Hearing the briefing starts nothing: leaving here is the
             // refusal, and the offer stays open for a later visit.
-            assert_eq!(ask_about_infestation(context), INFESTATION_BRIEFED);
+            assert_eq!(
+                choose_keeper_topic(context, "ask_infestation").as_deref(),
+                Some("infestation_briefed")
+            );
             assert_eq!(context.journal.status(INN_INFESTATION), None);
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
-            assert!(!can_ask_infestation(&inn_context_ref(context)));
-            assert!(can_accept_infestation(&inn_context_ref(context)));
-            assert_eq!(context.journal.take_completion_xp(), 0);
+            assert_eq!(choose_keeper_topic(context, "ask_infestation"), None);
 
             // A full pack cannot take the key, so acceptance waits
             // rather than starting a job with no way below.
             context.inventory.next_key = u32::MAX;
-            assert_eq!(accept_infestation(context), INFESTATION_KEY_BAG_FULL);
+            assert_eq!(
+                choose_keeper_topic(context, "accept_infestation").as_deref(),
+                Some("infestation_key_bag_full")
+            );
             assert_eq!(context.journal.status(INN_INFESTATION), None);
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
-            assert!(can_accept_infestation(&inn_context_ref(context)));
+            assert!(!cellar_key_issued(&context.journal));
             context.inventory.next_key = 1;
 
-            assert_eq!(accept_infestation(context), INFESTATION_ACCEPTED);
+            assert_eq!(
+                choose_keeper_topic(context, "accept_infestation").as_deref(),
+                Some("infestation_accepted")
+            );
             assert_eq!(
                 context.journal.status(INN_INFESTATION),
                 Some(QuestStatus::Active)
             );
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
             assert!(cellar_key_issued(&context.journal));
-            assert!(!can_accept_infestation(&inn_context_ref(context)));
-            assert!(can_report_infestation(&inn_context_ref(context)));
-            assert_eq!(context.journal.take_completion_xp(), 0);
 
             // Repeated dialogue issues no second key and pays nothing.
-            assert_eq!(accept_infestation(context), INFESTATION_ACCEPTED);
+            assert_eq!(choose_keeper_topic(context, "accept_infestation"), None);
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
             assert_eq!(context.journal.take_completion_xp(), 0);
-            assert!(!handover_cellar_key(context));
+        });
+    }
+
+    #[test]
+    fn accepting_with_a_carried_cellar_key_keeps_it_the_only_one() {
+        with_keeper_context(&mut keeper_world(), |context| {
+            assert!(
+                context
+                    .inventory
+                    .add(ItemKind::CellarKey, 1, crate::content::test_items())
+            );
+            choose_keeper_topic(context, "ask_infestation");
+            assert_eq!(
+                choose_keeper_topic(context, "accept_infestation").as_deref(),
+                Some("infestation_accepted")
+            );
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
+            assert!(
+                cellar_key_issued(&context.journal),
+                "the keeper's own copy must be withdrawn"
+            );
         });
     }
 
     #[test]
     fn keeper_report_stays_directions_until_the_clear_then_completes_once() {
-        let mut world = World::new();
-        world.insert_resource(crate::content::test_items().clone());
-        world.insert_resource(crate::quest::test_journal());
-        world.init_resource::<ShopUnlocks>();
-        world.spawn(Player::default());
         let roster = crate::content::test_placements()
             .inn_infestation_roster()
             .expect("shipped inn infestation roster");
-        with_handover_context(&mut world, |context| {
+        with_keeper_context(&mut keeper_world(), |context| {
             context.journal.record(QuestAction::AcceptedInnInfestation);
-            assert!(can_report_infestation(&inn_context_ref(context)));
 
             // An incomplete report only redirects the player; the
             // storeroom comes first, then the rest of the cellar.
-            assert_eq!(report_infestation(context), INFESTATION_STILL_STOREROOM);
-            assert!(!context.journal.is_complete(INN_INFESTATION));
+            assert_eq!(
+                choose_keeper_topic(context, "report_infestation").as_deref(),
+                Some("infestation_still_storeroom")
+            );
             context
                 .journal
                 .credit_inn_defeat(roster.storeroom(), &roster);
-            assert_eq!(report_infestation(context), INFESTATION_STILL_CELLAR);
+            assert_eq!(
+                choose_keeper_topic(context, "report_infestation").as_deref(),
+                Some("infestation_still_cellar")
+            );
             assert!(!context.journal.is_complete(INN_INFESTATION));
             assert_eq!(context.journal.take_completion_xp(), 0);
 
             for id in roster.cellar().iter().copied() {
                 context.journal.credit_inn_defeat(id, &roster);
             }
-            assert_eq!(report_infestation(context), INFESTATION_REPORTED);
+            assert_eq!(
+                choose_keeper_topic(context, "report_infestation").as_deref(),
+                Some("infestation_reported")
+            );
             assert!(context.journal.is_complete(INN_INFESTATION));
             let reward = context
                 .journal
@@ -1873,8 +1506,7 @@ mod tests {
 
             // The report choice closes with the quest; a repeated
             // conversation grants no second reward.
-            assert!(!can_report_infestation(&inn_context_ref(context)));
-            assert_ne!(report_infestation(context), INFESTATION_REPORTED);
+            assert_eq!(choose_keeper_topic(context, "report_infestation"), None);
             assert_eq!(context.journal.take_completion_xp(), 0);
         });
     }
