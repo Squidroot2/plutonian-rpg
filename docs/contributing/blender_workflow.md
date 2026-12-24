@@ -45,6 +45,12 @@ Keep the names and mesh origins of the waystone lamps, overlook markers and door
 The game places their light at the imported node origin,
 including Blender’s numbered copies.
 
+Use `-- --build-ice` to rebake the scoured ice into the existing outpost and Listening Flats.
+This preserves the authored terrain, objects and collision scenes.
+Run it after moving a building, cliff, waystone or wagon track,
+because the bake traces them to place sheltered frost and worn routes.
+See [Scoured ice](#scoured-ice) for the maps it writes.
+
 The title screen uses a render of the outpost.
 To refresh it after editing the scenery, run `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py`.
 
@@ -307,6 +313,35 @@ See the [heavy and medium armor sets](../design/images/background-armor-heavy-me
 and [light and very light sets](../design/images/background-armor-light-sets.jpg),
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
+
+## Scoured ice
+
+The `Scoured ice` material covers the outpost shelf, the Trail rise,
+the Listening Flats floor, its wagon tracks and the overlook.
+One set of procedural fields in [firmament.py](../../scripts/blender/firmament.py)
+drives its color, relief and gloss, so a fracture or frost patch lines up in all three.
+
+| Map | glTF channel | UV layer | Size |
+| --- | --- | --- | --- |
+| `Scoured ice` | Base color, sRGB | `UVMap`, repeating every 17 m | 1024 × 1024 |
+| `Scoured ice normal` | Normal, linear | `UVMap`, repeating every 17 m | 1024 × 1024 |
+| `Scoured ice gloss` | Roughness in green and metalness in blue, linear | `Region`, covering the whole region once | 1024 × 1024 for the outpost, 1024 × 2048 for the Flats |
+
+The gloss map adds broad weathering, frost beside foundations and wear along the routes.
+The `Ice tint` vertex colors carry the same broad changes into the base color.
+The bake cuts each floor into 2 m cells to hold that tint.
+The cuts stay in the plane of the floor, so the collision scenes do not change.
+Tracks take a colder tint so their edges stay visible.
+
+Tune the constants at the top of `firmament.py`, then rebake.
+Outpost routes come from the waystone pairs and the `COURTYARD_ROUTES` points,
+while Flats routes follow the wagon track meshes.
+
+GLB images carry only their full-size level.
+The game builds the smaller levels when it first spawns a material with a normal map,
+in [relief.rs](../../src/world/relief.rs).
+Without them, the relief would shimmer on distant ground.
+At runtime the ice textures take about 16 MiB in the outpost and 21 MiB in the Flats.
 
 ## Polar environment maps
 

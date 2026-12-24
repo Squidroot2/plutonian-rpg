@@ -12,7 +12,10 @@ use plutonian_rpg::runtime::{
     add_desktop_rendering,
     camera::world_camera,
     loading::PendingScene,
-    world::{WorldLayout, configure_scene_lighting, spawn_lights, spawn_outpost_lights},
+    world::{
+        WorldLayout, configure_scene_lighting, filter_relief_maps, spawn_lights,
+        spawn_outpost_lights,
+    },
 };
 use scene::{LoadQueue, spawn_loaded_scenes};
 use std::{ffi::OsString, fmt::Display, path::PathBuf};
@@ -101,7 +104,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             Update,
             (spawn_loaded_scenes, capture_when_ready, capture_timeout).chain(),
         )
-        .add_systems(Update, configure_scene_lighting);
+        .add_systems(Update, (configure_scene_lighting, filter_relief_maps));
     Ok(app.run())
 }
 

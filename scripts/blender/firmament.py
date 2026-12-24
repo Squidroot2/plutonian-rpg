@@ -1,10 +1,58 @@
 """Bake the Surface sky, Charon and wind-scoured ice into the outpost GLB."""
 
 import math
+from itertools import pairwise
 
+import bmesh
 import bpy
 import numpy as np
 from asset_helpers import material
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+ICE = 'Scoured ice'
+ICE_TINT = 'Ice tint'
+# Color and relief repeat over the tile map. Gloss covers the region once.
+TILE_UV = 'UVMap'
+REGION_UV = 'Region'
+ICE_TILE_M = 17
+ICE_TEXELS = 1024
+TINT_CELL_M = 2
+
+RIDGE_HEIGHT_M = 0.02
+FROST_HEIGHT_M = 0.008
+FRACTURE_DEPTH_M = 0.01
+MAX_ICE_SLOPE = 0.2
+RELIEF_SOFTENING = 6
+
+# Open ice turns to frost across this range of the shared rime field.
+FROST_EDGE = (-0.1, 0.95)
+EXPOSED_ROUGHNESS = 0.4
+FRACTURE_ROUGHNESS = 0.62
+FROST_ROUGHNESS = 0.88
+ICE_METAL = 0.19
+
+# Linear tints. Frost beside foundations keeps the full color.
+OPEN_TINT = 0.74
+WORN_TINT = 0.6
+TRACK_TINT = (0.56, 0.95, 1)
+
+# Boots and wheels clear the frost nearest the middle of a route.
+WORN_M = 1.2
+FADED_M = 3.8
+# Frost collects this far from a wall, post or cliff.
+SHELTER_M = 2.4
+OUTLINE_HEIGHT_M = 0.2
+WEATHER_M = 28
+
+WAGON_TRACKS = ('Polished wagon track', 'Track to the overlook', 'Track to the crossing inn')
+OVERLOOK_CLIMB = [(-115, -100), (-118, -72)]
+COURTYARD = (0, 2)
+CAVERN_MOUTH = (0, 104)
+COURTYARD_ROUTES = [
+    [(-30, -24), (-20, -16), (-4, -10), (4, -6), COURTYARD],
+    [(6, 3), COURTYARD, (-5, 14), (-8, 16.5), (-24, 16.5)],
+]
 
 
 def noise(rng, u, v, columns, rows):
@@ -28,9 +76,10 @@ def clouds(rng, u, v, columns, rows, octaves=6):
     return sum(noise(rng, u, v, columns << i, rows << i) * 0.57**i for i in range(octaves))
 
 
-def packed_image(name, rgb):
+def packed_image(name, rgb, *, data=False):
+    """Pack 0-255 texels. Data maps skip the sRGB transfer that color uses."""
     height, width, _ = rgb.shape
-    image = bpy.data.images.new(name, width, height, alpha=False)
+    image = bpy.data.images.new(name, width, height, alpha=False, is_data=data)
     rgba = np.ones((height, width, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(rgb / 255, 0, 1)
     image.pixels.foreach_set(rgba.ravel())
@@ -155,28 +204,301 @@ def charon():
         face.use_smooth = True
 
 
-def ice_sheet(*names):
+def ice_relief(u, v):
+    """Evaluate the wind-scoured ice at tile coordinates, 0 to 1 along each axis.
+
+    Colour, relief and gloss all come from these fields. The seed is local, so
+    sampling a whole region returns the same ice as sampling one tile.
+    """
     rng = np.random.default_rng(193)
-    u, v = coordinates(1024, 1024)
     warp = clouds(rng, u, v, 4, 6)
     drift = clouds(rng, u, v + warp * 0.06, 5, 28)
     grain = clouds(rng, u, v, 32, 32)
     veins = abs(clouds(rng, u + 0.012 * grain, v + 0.01 * warp, 6, 6, 4))
+    return warp, drift, grain, veins, drift + 0.5 * warp + 0.22 * grain
+
+
+def smoothstep(low, high, value):
+    t = np.clip((value - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def ice_color():
+    warp, _, grain, veins, rime = ice_relief(*coordinates(ICE_TEXELS, ICE_TEXELS))
     seams = np.exp(-veins * 65) - 0.5 * np.exp(-veins * 11)
-    frost = np.maximum(0, drift + 0.5 * warp + 0.22 * grain)
-    value = 9 * warp + 7 * grain + 17 * frost + 45 * seams
-    mat = material('Scoured ice', (1, 1, 1), metal=0.19, roughness=0.38)
-    texture(mat, (94, 106, 112) + value[:, :, None] * (1, 1, 1))
-    for name in names:
-        mesh = bpy.data.objects[name].data
+    value = 9 * warp + 7 * grain + 17 * np.maximum(0, rime) + 45 * seams
+    srgb = ((94, 106, 112) + value[:, :, None] * (1, 1, 1)) / 255
+    # Vertex tints only darken, so lift the shared color until open ice keeps its value.
+    linear = ((srgb + 0.055) / 1.055) ** 2.4 / OPEN_TINT
+    return 255 * (1.055 * linear ** (1 / 2.4) - 0.055)
+
+
+def ice_normals():
+    """Tangent-space relief for one tile, with slopes measured in metres."""
+    u, v = coordinates(ICE_TEXELS, ICE_TEXELS)
+    _, drift, grain, veins, rime = ice_relief(u, v)
+    height = (
+        RIDGE_HEIGHT_M * drift
+        + FROST_HEIGHT_M * smoothstep(*FROST_EDGE, rime) * (1 + 0.35 * grain)
+        - FRACTURE_DEPTH_M * np.exp(-veins * 38)
+    )
+    # Wind polish rounds the ripples, which would otherwise read as moving water.
+    for _ in range(RELIEF_SOFTENING):
+        for axis in (0, 1):
+            height = (np.roll(height, -1, axis) + 2 * height + np.roll(height, 1, axis)) / 4
+    texel = ICE_TILE_M / ICE_TEXELS
+    slope_x = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / (2 * texel)
+    slope_y = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) / (2 * texel)
+    # Compress the steepest texels so the frost grain cannot sparkle.
+    steepness = np.sqrt(1 + (slope_x**2 + slope_y**2) / MAX_ICE_SLOPE**2)
+    normal = np.stack([-slope_x / steepness, -slope_y / steepness, np.ones_like(height)], axis=-1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    return 255 * (0.5 + 0.5 * normal)
+
+
+class IceRegion:
+    """A plan-view raster over one ice sheet, shared by its gloss map and vertex tint."""
+
+    def __init__(self, floor, texels):
+        corners = [(floor.matrix_world @ vertex.co).xy for vertex in floor.data.vertices]
+        self.low = np.min(corners, axis=0)
+        self.size = np.max(corners, axis=0) - self.low
+        u, v = coordinates(*texels)
+        self.x = self.low[0] + self.size[0] * u
+        self.y = self.low[1] + self.size[1] * v
+
+    def uv(self, point):
+        return (point.x - self.low[0]) / self.size[0], (point.y - self.low[1]) / self.size[1]
+
+    def distance(self, segments, reach):
+        """Distance in metres to the nearest plan-view segment, capped at reach."""
+        field = np.full((self.y.size, self.x.size), reach, dtype=np.float32)
+        for (ax, ay), (bx, by) in segments:
+            columns = slice(*np.searchsorted(self.x, (min(ax, bx) - reach, max(ax, bx) + reach)))
+            rows = slice(*np.searchsorted(self.y[:, 0], (min(ay, by) - reach, max(ay, by) + reach)))
+            x, y = self.x[columns] - ax, self.y[rows] - ay
+            dx, dy = bx - ax, by - ay
+            t = np.clip((x * dx + y * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+            near = field[rows, columns]
+            np.minimum(near, np.hypot(x - t * dx, y - t * dy), out=near)
+        return field
+
+    def sample(self, field, point):
+        u, v = self.uv(point)
+        row = min(max(int(v * self.y.size), 0), self.y.size - 1)
+        column = min(max(int(u * self.x.size), 0), self.x.size - 1)
+        return float(field[row, column])
+
+
+def walking_height(sheets, floor):
+    """Return a height lookup over every sheet, extending the floor past its edges."""
+    points, faces = [], []
+    for sheet in sheets:
+        start = len(points)
+        points.extend(sheet.matrix_world @ vertex.co for vertex in sheet.data.vertices)
+        faces.extend([start + i for i in face.vertices] for face in sheet.data.polygons)
+    tree = BVHTree.FromPolygons(points, faces)
+    # The floors are planes that only tilt along Y.
+    origin = floor.matrix_world.translation
+    top = origin.z + max(vertex.co.z for vertex in floor.data.vertices)
+    slope = math.tan(floor.rotation_euler.x)
+
+    def height(point):
+        plane = top + slope * (point.y - origin.y)
+        hit = tree.ray_cast(Vector((point.x, point.y, 1000)), Vector((0, 0, -1)))[0]
+        return max(plane, hit.z) if hit else plane
+
+    return height
+
+
+def foundation_outlines(sheets, height):
+    """Trace walls, posts and cliffs where they pass just above the walking surface."""
+    outlines = []
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'MESH' or obj in sheets:
+            continue
+        points = [obj.matrix_world @ vertex.co for vertex in obj.data.vertices]
+        clearances = [point.z - height(point) - OUTLINE_HEIGHT_M for point in points]
+        if not clearances or min(clearances) > 0 or max(clearances) < 0:
+            continue
+        obj.data.calc_loop_triangles()
+        for triangle in obj.data.loop_triangles:
+            crossings = []
+            for i, j in pairwise((*triangle.vertices, triangle.vertices[0])):
+                if (clearances[i] > 0) != (clearances[j] > 0):
+                    t = clearances[i] / (clearances[i] - clearances[j])
+                    crossings.append(tuple(points[i].lerp(points[j], t).xy))
+            if crossings:
+                outlines.append(crossings)
+    return outlines
+
+
+def ice_gloss(region, origin, rime_shift, wear):
+    """Roughness and metalness for a whole region, aligned with the tiled relief."""
+    texel = region.size / (region.x.size, region.y.size)
+    roughness = np.zeros_like(rime_shift)
+    metal = np.zeros_like(rime_shift)
+    # Each texel spans several relief texels, so average a few samples of the finish.
+    offsets = [(x, y) for x in (-0.25, 0.25) for y in (-0.25, 0.25)]
+    for dx, dy in offsets:
+        _, drift, _, veins, rime = ice_relief(
+            (region.x + dx * texel[0] - origin.x) / ICE_TILE_M,
+            (region.y + dy * texel[1] - origin.y) / ICE_TILE_M,
+        )
+        frost = smoothstep(*FROST_EDGE, rime + rime_shift)
+        exposed = EXPOSED_ROUGHNESS + 0.07 * smoothstep(-0.2, 0.7, drift) - 0.05 * wear
+        ice = exposed + (FRACTURE_ROUGHNESS - exposed) * np.exp(-veins * 38)
+        roughness += (ice + (FROST_ROUGHNESS - ice) * frost) / len(offsets)
+        metal += ICE_METAL * (1 - 0.85 * frost) / len(offsets)
+    return 255 * np.stack([np.ones_like(roughness), roughness, metal], axis=-1)
+
+
+def ice_material(gloss):
+    """Replace the shared ice finish, with gloss laid once across the whole region."""
+    for collection in (bpy.data.materials, bpy.data.images):
+        for old in [item for item in collection if item.name.startswith(ICE)]:
+            collection.remove(old)
+    mat = material(ICE, (1, 1, 1))
+    tree = mat.node_tree
+    surface = tree.nodes['Principled BSDF']
+
+    def image(name, rgb, uv_map, *, data=True):
+        coordinate = tree.nodes.new('ShaderNodeUVMap')
+        coordinate.uv_map = uv_map
+        node = tree.nodes.new('ShaderNodeTexImage')
+        node.image = packed_image(name, rgb, data=data)
+        tree.links.new(coordinate.outputs['UV'], node.inputs['Vector'])
+        return node.outputs['Color']
+
+    tint = tree.nodes.new('ShaderNodeVertexColor')
+    tint.layer_name = ICE_TINT
+    mix = tree.nodes.new('ShaderNodeMix')
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MULTIPLY'
+    sockets = {socket.identifier: socket for socket in (*mix.inputs, *mix.outputs)}
+    sockets['Factor_Float'].default_value = 1
+    tree.links.new(image(ICE, ice_color(), TILE_UV, data=False), sockets['A_Color'])
+    tree.links.new(tint.outputs['Color'], sockets['B_Color'])
+    tree.links.new(sockets['Result_Color'], surface.inputs['Base Color'])
+
+    normal = tree.nodes.new('ShaderNodeNormalMap')
+    normal.uv_map = TILE_UV
+    tree.links.new(image(f'{ICE} normal', ice_normals(), TILE_UV), normal.inputs['Color'])
+    tree.links.new(normal.outputs['Normal'], surface.inputs['Normal'])
+
+    channels = tree.nodes.new('ShaderNodeSeparateColor')
+    tree.links.new(image(f'{ICE} gloss', gloss, REGION_UV), channels.inputs['Color'])
+    tree.links.new(channels.outputs['Green'], surface.inputs['Roughness'])
+    tree.links.new(channels.outputs['Blue'], surface.inputs['Metallic'])
+    return mat
+
+
+def divide_floor(mesh):
+    """Cut the walking surface into cells for its tint without moving it."""
+    cells = bmesh.new()
+    cells.from_mesh(mesh)
+    for axis in range(2):
+        normal = Vector((axis == 0, axis == 1, 0))
+        ends = [vertex.co[axis] for vertex in cells.verts]
+        first, last = min(ends) // TINT_CELL_M + 1, max(ends) // TINT_CELL_M
+        for step in range(int(first), int(last) + 1):
+            faces = [face for face in cells.faces if face.normal.z > 0.5]
+            edges = {edge for face in faces for edge in face.edges}
+            verts = {vertex for face in faces for vertex in face.verts}
+            bmesh.ops.bisect_plane(
+                cells,
+                geom=[*verts, *edges, *faces],
+                dist=0.001,
+                plane_co=normal * step * TINT_CELL_M,
+                plane_no=normal,
+            )
+    cells.to_mesh(mesh)
+    cells.free()
+
+
+def ice_sheet(floor_name, landform_names, track_names, *, routes, texels):
+    """Finish a floor, its walkable landforms and its tracks as one stretch of ice.
+
+    Only the floor gains vertices. Landforms and tracks keep their authored topology,
+    and tracks keep a colder color so travellers can still pick them out.
+    """
+    bpy.context.view_layer.update()
+    floor = bpy.data.objects[floor_name]
+    landforms = [bpy.data.objects[name] for name in landform_names]
+    tracks = [bpy.data.objects[name] for name in track_names]
+    region = IceRegion(floor, texels)
+    outlines = foundation_outlines(
+        [floor, *landforms, *tracks], walking_height([floor, *landforms], floor)
+    )
+    shelter = 1 - smoothstep(0, SHELTER_M, region.distance(outlines, SHELTER_M))
+    segments = [segment for route in routes for segment in pairwise(route)]
+    wear = 1 - smoothstep(WORN_M, FADED_M, region.distance(segments, FADED_M))
+    wear *= 1 - shelter
+    # Broad drifts outlast the tile, so its pattern never reads as a grid.
+    columns, rows = np.maximum(2, region.size / WEATHER_M).astype(int)
+    weather = clouds(np.random.default_rng(876), *coordinates(*texels), columns, rows, 3)
+    rime_shift = 0.6 * weather + 1.1 * shelter - 0.9 * wear
+    origin = floor.matrix_world.translation
+    mat = ice_material(ice_gloss(region, origin, rime_shift, wear))
+    tint = OPEN_TINT * (1 + 0.12 * np.clip(weather, -1, 1))
+    tint += (1 - tint) * shelter - (tint - WORN_TINT) * wear
+    divide_floor(floor.data)
+    for obj in (floor, *landforms, *tracks):
+        mesh = obj.data
         mesh.materials[0] = mat
-        uv = mesh.uv_layers.active or mesh.uv_layers.new()
+        for name in (TILE_UV, REGION_UV):
+            if name not in mesh.uv_layers:
+                mesh.uv_layers.new(name=name)
+        if ICE_TINT not in mesh.color_attributes:
+            mesh.color_attributes.new(name=ICE_TINT, type='BYTE_COLOR', domain='POINT')
+        # Adding a layer can move the others, so look each up only once all exist.
+        tile, cover = mesh.uv_layers[TILE_UV], mesh.uv_layers[REGION_UV]
+        points = [obj.matrix_world @ vertex.co for vertex in mesh.vertices]
         for loop in mesh.loops:
-            uv.data[loop.index].uv = mesh.vertices[loop.vertex_index].co.xy / 17
+            at = points[loop.vertex_index]
+            tile.data[loop.index].uv = (at - origin).xy / ICE_TILE_M
+            cover.data[loop.index].uv = region.uv(at)
+        for at, color in zip(points, mesh.color_attributes[ICE_TINT].data):
+            value = region.sample(tint, at)
+            color.color = (*TRACK_TINT, 1) if obj in tracks else (value, value, value, 1)
+
+
+def outpost_ice():
+    # The waystones flank the trail in pairs, so follow the middle of each pair.
+    rows = {}
+    for obj in bpy.context.scene.objects:
+        if obj.name.split('.')[0] == 'Waystone':
+            x, y, _ = obj.matrix_world.translation
+            rows.setdefault(round(y), []).append(x)
+    trail = [(sum(xs) / len(xs), y) for y, xs in sorted(rows.items())]
+    ice_sheet(
+        'Ice shelf',
+        [],
+        ['Trail rise'],
+        routes=[[COURTYARD, *trail, CAVERN_MOUTH], *COURTYARD_ROUTES],
+        texels=(1024, 1024),
+    )
+
+
+def flats_ice():
+    routes = [OVERLOOK_CLIMB]
+    for name in WAGON_TRACKS:
+        # Track vertices run along the road in left and right pairs.
+        edge = [tuple(vertex.co.xy) for vertex in bpy.data.objects[name].data.vertices]
+        routes.append(
+            [((ax + bx) / 2, (ay + by) / 2) for (ax, ay), (bx, by) in zip(edge[::2], edge[1::2])]
+        )
+    ice_sheet(
+        'Flats solid Floor',
+        ['Flats solid Charon overlook'],
+        WAGON_TRACKS,
+        routes=routes,
+        texels=(1024, 2048),
+    )
 
 
 def listening_flats():
-    ice_sheet('Flats solid Floor', 'Flats solid Charon overlook')
+    flats_ice()
     # Wrap the beds of dark mineral around the rim at a consistent elevation.
     rng = np.random.default_rng(276)
     u, v = coordinates(512, 512)

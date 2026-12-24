@@ -69,6 +69,13 @@ but frost breaks up the reflection so the trail stays readable.
 The [Nivalis and trail views](images/surface-roughness.jpg) and [shortsword views](images/shortsword-roughness.jpg)
 compare the original finish on the left with material-specific roughness on the right.
 
+Give scoured ice depth through low, wind-rounded relief rather than a mirror finish.
+Leave smooth ice exposed where boots and wagons pass,
+and let rough, paler frost gather against walls, waystones and cliffs.
+Shallow fractures break up the highlights between them.
+The [scoured ice views](images/scoured-ice.jpg) compare the flat finish on the left with the relief on the right
+at the courtyard, the waystones, the wagon road and the overlook.
+
 Suggest wear through construction and selective color variation rather than covering every surface with scratches or texture.
 Darkness should create atmosphere while preserving enough separation to read paths, obstacles, characters and gameplay cues.
 Judge colors under the actual in-game lighting, not only in a neutral modeling viewport.

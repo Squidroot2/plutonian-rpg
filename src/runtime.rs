@@ -67,7 +67,7 @@ pub mod weapon {
 pub mod world {
     pub use crate::world::{
         AreaMember, AreaMembers, FixtureLightBound, WorldLayout, configure_scene_lighting,
-        spawn_lights, spawn_outpost_lights,
+        filter_relief_maps, spawn_lights, spawn_outpost_lights,
     };
 }
 pub mod save {

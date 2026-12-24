@@ -1500,6 +1500,19 @@ def rebuild_sky():
     save_export('outpost')
 
 
+def rebuild_ice():
+    """Rebake the scoured ice over the authored shelf, Flats floor and overlook."""
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    for name, finish_ice in [
+        ('outpost', firmament.outpost_ice),
+        ('listening_flats', firmament.flats_ice),
+    ]:
+        bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
+        finish_ice()
+        save_export(name)
+
+
 def rebuild_perimeter():
     """Replace the perimeter in the authored scenes and preserve the rest of the map."""
     bpy.context.preferences.filepaths.save_version = 0
@@ -1554,6 +1567,8 @@ def rebuild_training_ground():
     bpy.ops.wm.open_mainfile(filepath=outpost)
     training_ground.reposition_escarpments()
     training_ground.build()
+    # Carving replaces the shelf mesh, so lay the ice over the new one.
+    firmament.outpost_ice()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
@@ -3316,7 +3331,7 @@ def build_outpost():
     facets.outpost()
     firmament.sky()
     firmament.charon()
-    firmament.ice_sheet('Ice shelf')
+    firmament.outpost_ice()
     save_export('outpost')
 
 
@@ -3590,6 +3605,7 @@ ASSET_REGISTRY = (
         '--build-village', ('outpost', 'outpost_collision'), rebuild_village, export_all=False
     ),
     AssetEntry('--build-sky', ('outpost',), rebuild_sky, export_selector=True, export_all=False),
+    AssetEntry('--build-ice', ('outpost', 'listening_flats'), rebuild_ice, export_all=False),
     AssetEntry(
         '--build-perimeter', ('outpost', 'outpost_collision'), rebuild_perimeter, export_all=False
     ),
