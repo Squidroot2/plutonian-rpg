@@ -220,7 +220,11 @@ impl Plugin for WorldPlugin {
             .init_resource::<DirectionalShadowPreference>()
             .add_systems(
                 Update,
-                (configure_scene_lighting, apply_directional_shadows),
+                (
+                    configure_scene_lighting,
+                    super::filter_relief_maps,
+                    apply_directional_shadows,
+                ),
             )
             .add_systems(super::GroundArea, ground_spawned_models);
     }
