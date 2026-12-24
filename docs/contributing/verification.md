@@ -18,7 +18,7 @@ cargo clippy --locked --workspace --all-targets # runs lint checks with default 
 ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
 ruff format --check scripts/ # checks Python formatting with the same pinned Ruff (see below).
 pyright # type-checks the non-Blender Python scripts with Pyright 1.1.414 (see below).
-pwsh -NoProfile -Command "git ls-files -- 'scripts/*.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path \$_ -Settings ./PSScriptAnalyzerSettings.psd1 }" # lints the PowerShell scripts with PSScriptAnalyzer 1.25.0 (see below).
+pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }' # lints the PowerShell scripts with PSScriptAnalyzer 1.25.0 (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7
 cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7 --travel-stamina-base 90 --travel-stamina-per-rank 1 --travel-sprint-drain-per-second 16 --travel-sprint-drain-endurance-fraction 1 --travel-sprint-drain-exponent 3
@@ -47,7 +47,7 @@ Item grants follow the normal save rules.
 
 For changes beyond Markdown, CI builds and tests the workspace in parallel
 on Ubuntu and Windows with MSVC.
-Ubuntu also runs formatting, Clippy, asset validation, and Python checks.
+Ubuntu also runs formatting, Clippy, asset validation, Python checks, and PowerShell linting.
 Windows GPU smoke scenarios run manually.
 
 Clippy enforces a 150-line function limit, including smoke drivers.
