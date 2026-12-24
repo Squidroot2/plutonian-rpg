@@ -2116,7 +2116,7 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
     world
         .get_mut::<FleeState>(nemi)
         .expect("Nemi flee state")
-        .set_residence(Vec3::new(8.0, 0.0, 3.0), None);
+        .set_residence(Vec3::new(8.0, 0.0, 3.0));
     let expected = serde_json::to_value(
         world
             .get::<FleeState>(nemi)
@@ -5421,7 +5421,7 @@ fn stage_live_people(
         .set_current(33.0);
     let nemi_pose = Vec3::new(4.0, 0.9, -3.0);
     let mut nemi_flee = FleeState::civilian();
-    nemi_flee.set_residence(Vec3::new(9.0, 0.0, 9.0), None);
+    nemi_flee.set_residence(Vec3::new(9.0, 0.0, 9.0));
     let nemi = world
         .spawn((
             Nemi,
@@ -5444,7 +5444,7 @@ fn stage_live_people(
         .snapshot();
     let isera_pose = Vec3::new(-6.0, 0.9, 12.0);
     let mut isera_flee = FleeState::civilian();
-    isera_flee.set_residence(Vec3::new(-6.0, 0.9, 14.0), None);
+    isera_flee.set_residence(Vec3::new(-6.0, 0.9, 14.0));
     let isera = world
         .spawn((
             NpcId::Isera,
@@ -5484,10 +5484,7 @@ fn stage_live_people(
         .id();
     let player = world.spawn((Player::default(), Experience(17))).id();
     let vey_pose = Vec3::new(-20.0, 0.9, 20.0);
-    let vey_homebound = crate::crossing::village::SavedHomebound {
-        next: 2,
-        delay_seconds: 0.7,
-    };
+    let vey_homebound = crate::crossing::village::SavedHomebound { delay_seconds: 0.7 };
     let vey = world
         .spawn((
             NpcId::Vey,
@@ -5495,7 +5492,7 @@ fn stage_live_people(
             Health::new(55.0),
             HealthRecovery::character(2.0),
             FleeState::civilian(),
-            crate::crossing::village::Homebound::for_npc(NpcId::Vey, &vey_homebound),
+            crate::crossing::village::Homebound::restore(NpcId::Vey, &vey_homebound),
             Collider::sphere(0.5),
         ))
         .id();

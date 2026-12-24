@@ -726,6 +726,7 @@ pub(crate) fn pause(
     confirm: Option<Res<PauseConfirm>>,
     log: Option<ResMut<PlayerMenu>>,
     drop_prompt: Option<ResMut<crate::ui::inventory_ui::InventoryUiState>>,
+    skill_tree: Option<ResMut<crate::attributes::SkillTreeOpen>>,
 ) {
     if !matches!(*next, NextState::Unchanged)
         || settings.is_some_and(|menu| menu.is_open())
@@ -750,6 +751,13 @@ pub(crate) fn pause(
             && menu.is_on(crate::ui::menu_ui::MenuTab::Inventory)
             && drop_prompt.is_some_and(|mut ui| ui.cancel_modal())
         {
+            return;
+        }
+        if escape
+            && let Some(mut tree) = skill_tree
+            && tree.0
+        {
+            tree.0 = false;
             return;
         }
         // Avoid marking the menu changed on frames without a shortcut.

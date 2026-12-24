@@ -20,7 +20,7 @@ use avian3d::prelude::{
 };
 use bevy::{
     asset::{LoadState, RecursiveDependencyLoadState},
-    gltf::Gltf,
+    gltf::{Gltf, GltfMesh},
     prelude::*,
     world_serialization::WorldInstanceReady,
 };
@@ -383,7 +383,11 @@ fn check(
     mut commands: Commands,
     server: Res<AssetServer>,
     assets: Res<GameAssets>,
-    gltfs: Res<Assets<Gltf>>,
+    (gltfs, gltf_meshes, mut meshes): (
+        Res<Assets<Gltf>>,
+        Res<Assets<GltfMesh>>,
+        ResMut<Assets<Mesh>>,
+    ),
     (catalogs, dialogue_catalogs): (Res<Assets<QuestCatalog>>, Res<Assets<DialogueCatalog>>),
     (items, recipes, skills, npcs): (Res<Items>, Res<Recipes>, Res<Skills>, Res<Npcs>),
     layout: Res<WorldLayout>,
@@ -495,8 +499,13 @@ fn check(
             return;
         }
     };
+    let character = gltfs
+        .get(&assets.character)
+        .expect("the character passed loading validation");
     let (player_animations, enemy_visuals) =
-        match prepare_animations(&assets, &gltfs, &clips, &mut graphs) {
+        match crate::body_build::prepare(character, &gltf_meshes, &mut meshes)
+            .and_then(|()| prepare_animations(&assets, &gltfs, &clips, &mut graphs))
+        {
             Ok(result) => result,
             Err(error) => {
                 status.error = Some(error);

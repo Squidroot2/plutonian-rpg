@@ -48,6 +48,14 @@ Level changes apply to sounds already playing without restarting them.
 Spatial sounds keep their emitter placement and spatial settings;
 only their sink volume is scaled,
 so distance attenuation is preserved.
+The Sound page offers one slider per level,
+all driven by the shared widget in [`src/ui/settings/slider.rs`](../../src/ui/settings/slider.rs),
+in steps of `0.05` from the keyboard.
+A Music edit is inaudible when nothing is playing,
+so the page then notes that the level is saved for future playback.
+It decides this from whether any Music-categorized sound exists,
+not from the game state,
+so it stays correct as the soundtrack changes.
 The top-level `mouse_sensitivity` number is a multiplier on mouse look,
 defaulting to `1.0` when absent,
 which leaves the tuned turn rate unchanged.

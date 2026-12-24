@@ -3,6 +3,7 @@
 
 use super::settings::{MasterVolume, Section, SelectionTarget, SettingsMenu, SettingsSelection};
 use crate::{
+    audio_mix::{EffectsVolume, MusicVolume},
     camera::MouseSensitivity,
     config::{self, ConfigFile},
     ui::{self, menu_ui},
@@ -10,12 +11,14 @@ use crate::{
 use az::CheckedAs;
 use bevy::{ecs::system::SystemParam, prelude::*};
 
-const MASTER_VOLUME_STEP: f32 = 0.05;
+const VOLUME_STEP: f32 = 0.05;
 const STEP_ALIGNMENT_EPSILON: f32 = 0.0001;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Slider {
     MasterVolume,
+    MusicVolume,
+    EffectsVolume,
     MouseSensitivity,
 }
 
@@ -23,6 +26,8 @@ impl Slider {
     fn label(self) -> &'static str {
         match self {
             Self::MasterVolume => "Master volume",
+            Self::MusicVolume => "Music volume",
+            Self::EffectsVolume => "Effects volume",
             Self::MouseSensitivity => "Mouse sensitivity",
         }
     }
@@ -30,14 +35,14 @@ impl Slider {
     /// The only page on which this slider accepts input.
     pub(super) fn section(self) -> Section {
         match self {
-            Self::MasterVolume => Section::Sound,
+            Self::MasterVolume | Self::MusicVolume | Self::EffectsVolume => Section::Sound,
             Self::MouseSensitivity => Section::Controls,
         }
     }
 
     fn range(self) -> (f32, f32) {
         match self {
-            Self::MasterVolume => (0.0, 1.0),
+            Self::MasterVolume | Self::MusicVolume | Self::EffectsVolume => (0.0, 1.0),
             Self::MouseSensitivity => {
                 (config::MIN_MOUSE_SENSITIVITY, config::MAX_MOUSE_SENSITIVITY)
             }
@@ -46,7 +51,7 @@ impl Slider {
 
     fn step(self) -> f32 {
         match self {
-            Self::MasterVolume => MASTER_VOLUME_STEP,
+            Self::MasterVolume | Self::MusicVolume | Self::EffectsVolume => VOLUME_STEP,
             Self::MouseSensitivity => config::MOUSE_SENSITIVITY_STEP,
         }
     }
@@ -79,7 +84,7 @@ impl Slider {
         let (min, max) = self.range();
         let value = min + fraction * (max - min);
         match self {
-            Self::MasterVolume => value,
+            Self::MasterVolume | Self::MusicVolume | Self::EffectsVolume => value,
             Self::MouseSensitivity => ((value / self.step()).round() * self.step()).clamp(min, max),
         }
     }
@@ -95,6 +100,8 @@ impl Slider {
 #[derive(SystemParam)]
 pub(super) struct SliderValues<'w> {
     master_volume: ResMut<'w, MasterVolume>,
+    music_volume: ResMut<'w, MusicVolume>,
+    effects_volume: ResMut<'w, EffectsVolume>,
     mouse_sensitivity: ResMut<'w, MouseSensitivity>,
 }
 
@@ -102,6 +109,8 @@ impl SliderValues<'_> {
     fn get(&self, slider: Slider) -> f32 {
         match slider {
             Slider::MasterVolume => self.master_volume.0,
+            Slider::MusicVolume => self.music_volume.0,
+            Slider::EffectsVolume => self.effects_volume.0,
             Slider::MouseSensitivity => self.mouse_sensitivity.0,
         }
     }
@@ -110,6 +119,12 @@ impl SliderValues<'_> {
         match slider {
             Slider::MasterVolume => {
                 self.master_volume.set_if_neq(MasterVolume(value));
+            }
+            Slider::MusicVolume => {
+                self.music_volume.set_if_neq(MusicVolume(value));
+            }
+            Slider::EffectsVolume => {
+                self.effects_volume.set_if_neq(EffectsVolume(value));
             }
             Slider::MouseSensitivity => {
                 self.mouse_sensitivity.set_if_neq(MouseSensitivity(value));
@@ -121,6 +136,8 @@ impl SliderValues<'_> {
         let value = self.get(slider);
         match slider {
             Slider::MasterVolume => config.save_master_volume(value),
+            Slider::MusicVolume => config.save_music_volume(value),
+            Slider::EffectsVolume => config.save_effects_volume(value),
             Slider::MouseSensitivity => config.save_mouse_sensitivity(value),
         }
     }
@@ -132,7 +149,10 @@ impl SliderValues<'_> {
     }
 
     fn is_changed(&self) -> bool {
-        self.master_volume.is_changed() || self.mouse_sensitivity.is_changed()
+        self.master_volume.is_changed()
+            || self.music_volume.is_changed()
+            || self.effects_volume.is_changed()
+            || self.mouse_sensitivity.is_changed()
     }
 }
 
@@ -332,7 +352,12 @@ mod tests {
         assert_eq!(volume.stepped(0.37, 1), 0.4);
         assert_eq!(volume.stepped(0.37, -1), 0.35);
 
-        for slider in [Slider::MasterVolume, Slider::MouseSensitivity] {
+        for slider in [
+            Slider::MasterVolume,
+            Slider::MusicVolume,
+            Slider::EffectsVolume,
+            Slider::MouseSensitivity,
+        ] {
             let (min, max) = slider.range();
             assert_eq!(slider.stepped(min, -1), min, "{slider:?}");
             assert_eq!(slider.stepped(max, 1), max, "{slider:?}");

@@ -65,6 +65,18 @@ you can keep navigating with the keyboard while the pointer rests over a control
 Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
 Move the pointer over a control or click it to select it with the mouse.
 
+**Settings → Sound** has **Master volume**, **Music volume**, and **Effects volume** sliders,
+each from **0%** to **100%**.
+  All three start at **100%**.
+  Master scales both of the others:
+  music plays at Music × Master, and sound effects at Effects × Master,
+  so Master at **0%** silences everything without changing the other two levels.
+  Use Menu Left and Menu Right to step by 5%,
+  or click or drag a slider.
+  Changes apply immediately, including to sounds already playing,
+  and are remembered between sessions.
+  While no music plays, a note explains that the Music level is saved for future playback.
+
 **Mouse sensitivity** under **Controls** sets how far the camera turns for the same mouse movement,
 both horizontally and vertically,
 from **10%** to **300%**.
@@ -76,6 +88,12 @@ from **10%** to **300%**.
 
 Under **Controls → Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
+  When the whole list does not fit on screen,
+  a scrollbar appears beside it:
+  drag its thumb to scroll,
+  or click the track above or below the thumb to move one page.
+  The scrollbar hides itself on tall enough windows,
+  where every row fits without scrolling.
   Select either binding button and press its new key.
   All gameplay actions also accept mouse buttons in either slot;
   menu controls and menu shortcuts remain keyboard-only.
@@ -97,7 +115,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 
 | Control | Action |
 | --- | --- |
-| W / S | Move forward / backward in play. Move selection up / down in Inventory, Character, Powers, and sleep allocation. |
+| W / S | Move forward / backward in play. Move selection up / down in Inventory, Powers, and sleep allocation, or scroll the Character tab. |
 | A / D | Strafe left / right in play. Add / undo a draft attribute increase (Menu Right / Menu Left) on the sleep allocation screen, or move between its footer buttons. |
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
@@ -180,11 +198,15 @@ untracking *Find Your Footing* changes nothing about crediting.
 ## Character and sleep allocation
 
 The **Character** tab (H by default) is read-only:
-use Menu Up / Menu Down, hover, or click an attribute to inspect its confirmed effects and next-rank preview.
-Press Menu Right to focus the Orbit graph below the attributes
-(Menu Left returns focus to the attributes),
+it opens on the **Attributes** subtab,
+where every attribute shows what it governs, its current effects, and its next rank
+(Menu Up / Menu Down or the mouse wheel scrolls).
+Press Menu Left or Menu Right, or click a subtab, to switch between **Attributes** and **Skills**.
+**Skills** lists the skills you have learned.
+Press Menu Action or click **Open Skill Tree** for the full-size tree,
 then use the menu directions or click a perk node to inspect confirmed ranks,
 next-rank effects, attribute requirements, and missing connections.
+Menu Action, Escape, or **Close** returns to the list.
 No input there spends points.
 
 When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points in either balance

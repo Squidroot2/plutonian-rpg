@@ -6,7 +6,9 @@ use super::{
 };
 use crate::{
     GameState,
-    attributes::{AttributeAllocationDraft, AttributeRanks, ValidatedAllocation},
+    attributes::{
+        AllocationOutcome, AttributeAllocationDraft, AttributeRanks, ValidatedAllocation,
+    },
     combat::CombatSystems,
     content::{ContentId, Locations, RegionCache, Skills},
     controls::{Control, Keybinds},
@@ -22,11 +24,14 @@ use crate::{
     world::{AreaInstance, AreaMember},
 };
 use bevy::prelude::*;
+use std::time::Duration;
 
 const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
 const FADE_IN_SECONDS: f32 = 1.8;
 const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECONDS;
+/// How long the world takes to fade out before the allocation screen opens.
+const ALLOCATION_FADE_SECONDS: f32 = 0.5;
 const NIVALIS_REGION: ContentId = ContentId::new("nivalis");
 
 /// Identity of the contextual rest tip for *Rest Before the Relay*.
@@ -53,6 +58,9 @@ pub(crate) struct SleepFadeSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum SleepMenuStage {
     AllocationInput,
+    /// After allocation input, so a Cancel drops the black backdrop on the
+    /// frame the bed choices return.
+    Blackout,
     ChoiceInput,
     SyncUi,
 }
@@ -101,7 +109,17 @@ pub(super) struct SleepChoiceModal;
 struct SleepButton(SleepAction);
 
 #[derive(Component)]
-struct Fade(Timer, bool);
+pub(crate) struct Fade(Timer, bool);
+
+/// The sleep allocation waiting for the screen to reach black.
+/// Bed choices take no input while one is pending.
+#[derive(Resource, Default)]
+struct PendingAllocation(Option<(SleepChoice, AttributeAllocationDraft, Timer)>);
+
+/// Black backdrop that fades in before the allocation screen and stays
+/// behind it until the screen closes.
+#[derive(Component)]
+struct Blackout;
 
 #[derive(Resource, Default)]
 pub(super) struct ChosenAction(SleepAction);
@@ -130,10 +148,12 @@ impl Plugin for SleepPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Selection>()
             .init_resource::<ChosenAction>()
+            .init_resource::<PendingAllocation>()
             .configure_sets(
                 Update,
                 (
                     SleepMenuStage::AllocationInput,
+                    SleepMenuStage::Blackout,
                     SleepMenuStage::ChoiceInput,
                     SleepMenuStage::SyncUi,
                 )
@@ -158,6 +178,8 @@ impl Plugin for SleepPlugin {
                     .in_set(SleepMenuStage::SyncUi)
                     .run_if(in_state(GameState::SleepMenu)),
             )
+            .add_systems(Update, advance_blackout.in_set(SleepMenuStage::Blackout))
+            .add_systems(OnExit(GameState::SleepMenu), clear_pending_allocation)
             .add_systems(OnEnter(GameState::Playing), clear_bed)
             .add_systems(OnEnter(GameState::Sleeping), begin_fade)
             .add_observer(announce_morning)
@@ -239,7 +261,63 @@ fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With
         });
 }
 
+fn advance_blackout(
+    mut commands: Commands,
+    time: Res<Time>,
+    next: Res<NextState<GameState>>,
+    mut pending: ResMut<PendingAllocation>,
+    mut allocation: ResMut<SleepAllocation>,
+    mut blackouts: Query<(Entity, &mut BackgroundColor), With<Blackout>>,
+) {
+    let alpha = match pending.0.as_mut() {
+        Some((_, _, timer)) => timer.tick(time.delta()).fraction(),
+        None if allocation.is_open() => 1.0,
+        None => {
+            // Confirm and Spend Later hand the black screen to the sleep
+            // fade; only a return to the bed choices reveals the world.
+            if !matches!(*next, NextState::Pending(GameState::Sleeping)) {
+                for (entity, _) in &blackouts {
+                    commands.entity(entity).despawn();
+                }
+            }
+            return;
+        }
+    };
+    let color = BackgroundColor(Color::BLACK.with_alpha(alpha));
+    if blackouts.is_empty() {
+        commands.spawn((
+            Blackout,
+            DespawnOnExit(GameState::SleepMenu),
+            // Just under the sleep modals.
+            GlobalZIndex(49),
+            color,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+        ));
+    }
+    for (_, mut background) in &mut blackouts {
+        background.set_if_neq(color);
+    }
+    if pending
+        .0
+        .as_ref()
+        .is_some_and(|(_, _, timer)| timer.is_finished())
+        && let Some((choice, draft, _)) = pending.0.take()
+    {
+        allocation.open_with_skills(choice, draft);
+    }
+}
+
+fn clear_pending_allocation(mut pending: ResMut<PendingAllocation>) {
+    pending.0 = None;
+}
+
 fn sync_choice_modal_visibility(
+    pending: Res<PendingAllocation>,
     allocation: Res<SleepAllocation>,
     next: Res<NextState<GameState>>,
     mut modals: Query<&mut Node, With<SleepChoiceModal>>,
@@ -247,8 +325,9 @@ fn sync_choice_modal_visibility(
     // Keep the bed choices hidden once Confirm or Spend Later has queued
     // `Sleeping` so the choice modal does not flash for one frame before
     // `StateTransition` exits `SleepMenu`.
-    let show_choices =
-        !allocation.is_open() && !matches!(*next, NextState::Pending(GameState::Sleeping));
+    let show_choices = pending.0.is_none()
+        && !allocation.is_open()
+        && !matches!(*next, NextState::Pending(GameState::Sleeping));
     for mut node in &mut modals {
         menu_ui::set_display(&mut node, show_choices);
     }
@@ -275,13 +354,15 @@ fn navigate(
     >,
     journal: Res<QuestJournal>,
     skills: Option<Res<Skills>>,
-    mut allocation: ResMut<SleepAllocation>,
+    allocation: Res<SleepAllocation>,
+    mut pending: ResMut<PendingAllocation>,
     mut selection: ResMut<Selection>,
     mut chosen: ResMut<ChosenAction>,
 ) {
     if *state.get() != GameState::SleepMenu
         || !matches!(*next, NextState::Unchanged)
         || allocation.blocks_bed_menu()
+        || pending.0.is_some()
     {
         return;
     }
@@ -305,7 +386,7 @@ fn navigate(
             &instances,
             skills.as_deref(),
         );
-        activate(selection.0, &mut chosen, &mut next, &mut allocation, draft);
+        activate(selection.0, &mut chosen, &mut next, &mut pending, draft);
     }
 }
 
@@ -339,7 +420,8 @@ fn click(
     >,
     journal: Res<QuestJournal>,
     skills: Option<Res<Skills>>,
-    mut allocation: ResMut<SleepAllocation>,
+    allocation: Res<SleepAllocation>,
+    mut pending: ResMut<PendingAllocation>,
     mut chosen: ResMut<ChosenAction>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -347,6 +429,7 @@ fn click(
         || event.button != PointerButton::Primary
         || !matches!(*next, NextState::Unchanged)
         || allocation.blocks_bed_menu()
+        || pending.0.is_some()
     {
         return;
     }
@@ -360,7 +443,7 @@ fn click(
             &instances,
             skills.as_deref(),
         );
-        activate(button.0, &mut chosen, &mut next, &mut allocation, draft);
+        activate(button.0, &mut chosen, &mut next, &mut pending, draft);
     }
 }
 
@@ -427,7 +510,7 @@ fn activate(
     action: SleepAction,
     chosen: &mut ChosenAction,
     next: &mut NextState<GameState>,
-    allocation: &mut SleepAllocation,
+    pending: &mut PendingAllocation,
     draft: Option<AttributeAllocationDraft>,
 ) {
     if action == SleepAction::Cancel {
@@ -442,7 +525,8 @@ fn activate(
             let choice = action
                 .to_choice()
                 .expect("a non-cancel sleep action maps to a sleep choice");
-            allocation.open_with_skills(choice, draft);
+            let fade = Timer::from_seconds(ALLOCATION_FADE_SECONDS, TimerMode::Once);
+            pending.0 = Some((choice, draft, fade));
         }
         None => next.set(GameState::Sleeping),
     }
@@ -510,15 +594,21 @@ fn announce_morning(
     ));
 }
 
-fn begin_fade(mut commands: Commands) {
+fn begin_fade(mut commands: Commands, allocation: Res<SleepAllocation>) {
+    let mut timer = Timer::from_seconds(FADE_TOTAL_SECONDS, TimerMode::Once);
+    // The allocation screen already faded to black; start there rather than
+    // flashing the bed again.
+    let from_black = allocation
+        .last_decision()
+        .is_some_and(|decision| decision.outcome != AllocationOutcome::Cancel);
+    if from_black {
+        timer.set_elapsed(Duration::from_secs_f32(FADE_OUT_SECONDS));
+    }
     commands.spawn((
-        Fade(
-            Timer::from_seconds(FADE_TOTAL_SECONDS, TimerMode::Once),
-            false,
-        ),
+        Fade(timer, false),
         DespawnOnExit(GameState::Sleeping),
         GlobalZIndex(110),
-        BackgroundColor(Color::BLACK.with_alpha(0.0)),
+        BackgroundColor(Color::BLACK.with_alpha(if from_black { 1.0 } else { 0.0 })),
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -647,6 +737,7 @@ mod tests {
         world.init_resource::<Selection>();
         world.init_resource::<ChosenAction>();
         world.init_resource::<SleepAllocation>();
+        world.init_resource::<PendingAllocation>();
         world.init_resource::<QuestJournal>();
         world
     }

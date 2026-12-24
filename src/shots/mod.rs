@@ -7,6 +7,7 @@ mod orbit;
 mod power_cavern;
 mod quest_hud;
 mod relay;
+mod settings;
 mod shots;
 mod sleep_allocation;
 mod worm_nest;

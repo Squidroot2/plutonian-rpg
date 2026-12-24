@@ -3,11 +3,12 @@ use crate::{
     attributes::CarryLimits,
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
     content::{Items, NpcId, Statuses},
-    crossing::village::{Doorway, Homebound},
+    crossing::village::Homebound,
     dialogue::{Availability, Dialogue, Speaker},
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
+    navigation::{AgentSize, Navigation, PathFollower},
     player::{NpcGait, Pace, Player},
     quest::{QuestAction, QuestJournal},
     statuses::ActorStatuses,
@@ -49,7 +50,8 @@ pub(crate) struct FleeState {
     behavior: Behavior,
     ground_offset: f32,
     refuses_on_return: bool,
-    entrance: Option<Doorway>,
+    /// The way home while returning. Transient, so never saved.
+    path: PathFollower,
 }
 
 impl FleeState {
@@ -59,7 +61,7 @@ impl FleeState {
             behavior: Behavior::Peaceful,
             ground_offset: 0.0,
             refuses_on_return: false,
-            entrance: None,
+            path: PathFollower::new(AgentSize::Humanoid),
         }
     }
 
@@ -135,11 +137,17 @@ impl FleeState {
     pub(crate) fn restore(&mut self, state: &SavedFleeState) {
         self.home = state.home.map(Vec3::from_array);
         self.behavior = state.behavior;
+        self.path.clear();
     }
 
-    pub(crate) fn set_residence(&mut self, home: Vec3, entrance: Option<Doorway>) {
+    pub(crate) fn set_residence(&mut self, home: Vec3) {
         self.home = Some(home);
-        self.entrance = entrance;
+    }
+
+    /// Start running away, dropping any path so the next return plans afresh.
+    fn flee(&mut self) {
+        self.behavior = Behavior::Fleeing { safe_for: 0.0 };
+        self.path.clear();
     }
 
     pub(crate) fn can_talk(&self) -> bool {
@@ -151,11 +159,17 @@ impl FleeState {
     }
 
     /// Advance flee and return behavior, then choose the desired ground motion.
-    fn plan_motion(&mut self, position: Vec3, away: Vec3, delta: f32) -> Option<(Vec3, f32)> {
+    fn plan_motion(
+        &mut self,
+        navigation: &Navigation,
+        position: Vec3,
+        away: Vec3,
+        delta: f32,
+    ) -> Option<(Vec3, f32)> {
         let home = self.home?;
         let distance = away.length();
         if matches!(self.behavior, Behavior::Returning) && distance < PURSUED_DISTANCE {
-            self.behavior = Behavior::Fleeing { safe_for: 0.0 };
+            self.flee();
         }
         match self.behavior {
             Behavior::Fleeing { safe_for } if distance >= SAFE_DISTANCE => {
@@ -181,10 +195,8 @@ impl FleeState {
                     };
                     return None;
                 }
-                let toward_waypoint = self.entrance.map_or(toward_home, |door| {
-                    let point = door.approach(position.xz(), home.xz());
-                    Vec3::new(point.x - position.x, 0.0, point.y - position.z)
-                });
+                let toward_waypoint =
+                    (self.next_corner(navigation, position, home, delta) - position).with_y(0.0);
                 Some((
                     toward_waypoint.normalize_or_zero(),
                     RETURN_SPEED.min(toward_waypoint.length() / delta),
@@ -192,6 +204,29 @@ impl FleeState {
             }
             Behavior::Peaceful | Behavior::Refuses => None,
         }
+    }
+
+    /// The point to head for on the way home:
+    /// the next corner of the path, or home itself at its end or with no route.
+    fn next_corner(
+        &mut self,
+        navigation: &Navigation,
+        position: Vec3,
+        home: Vec3,
+        delta: f32,
+    ) -> Vec3 {
+        let origin_height = Vec3::Y * self.ground_offset;
+        self.path
+            .follow(
+                navigation,
+                Area::Surface,
+                position - origin_height,
+                home - origin_height,
+                delta,
+            )
+            .ok()
+            .flatten()
+            .unwrap_or(home)
     }
 }
 
@@ -253,7 +288,7 @@ pub(crate) fn react_to_player_hit(
         dialogue.interrupt(hit.target);
         if !dead {
             flee.home.get_or_insert(transform.translation);
-            flee.behavior = Behavior::Fleeing { safe_for: 0.0 };
+            flee.flee();
         }
     }
 }
@@ -280,6 +315,7 @@ pub(crate) fn move_fleeing_actors(
     >,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
+    navigation: Navigation,
 ) {
     let Ok((player, player_transform)) = players.single() else {
         return;
@@ -304,9 +340,9 @@ pub(crate) fn move_fleeing_actors(
         let mut next_gait = NpcGait::Idle;
         let position = transform.translation;
         let away = (position - player_transform.translation).with_y(0.0);
-        let Some((direction, speed)) = flee
-            .bypass_change_detection()
-            .plan_motion(position, away, delta)
+        let Some((direction, speed)) =
+            flee.bypass_change_detection()
+                .plan_motion(&navigation, position, away, delta)
         else {
             gait.set_if_neq(next_gait);
             continue;
@@ -378,10 +414,12 @@ mod tests {
     use crate::{
         combat::{CombatPlugin, Health, Hit},
         content::{ActorCapability, ActorKind, ContentId, ItemKind, test_items, test_statuses},
+        navigation::NavigationMeshes,
         quest::{LAST_LIGHT, QuestStatus, test_journal},
         statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_static_floor},
         weapon::{Hand, WeaponAttack},
+        world::WorldLayout,
     };
     use bevy::state::app::StatesPlugin;
 
@@ -459,7 +497,10 @@ mod tests {
             .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
             .insert_resource(test_statuses().clone())
             .insert_resource(test_journal())
-            .init_resource::<Dialogue>();
+            .init_resource::<Dialogue>()
+            // No meshes, so a return heads straight home.
+            .insert_resource(WorldLayout::SmokeArena)
+            .init_resource::<NavigationMeshes>();
         finish_app(&mut app, 0);
         spawn_static_floor(&mut app);
         let mut equipment = Equipment::default();

@@ -97,8 +97,9 @@ that list is empty until a pair has been checked in motion.
 
 ## Build choice and proof
 
-Start with modest glTF morph targets from shape keys on
+Builds are modest glTF morph targets from shape keys on
 [the shared body](../../art/plutonian.blend).
+The proof below passed, so the shared-build fallback stays unused.
 Expose tested presets rather than arbitrary mixtures.
 Vary torso and shoulder volume within the fixed joint layout.
 Keep soles, neck contact, grips, holsters and other socket landmarks stationary.
@@ -118,7 +119,32 @@ Compare loaded mesh and target memory with the whole lineup resident,
 including garments and repeated instances of one build.
 Share materials, textures and clips in either path.
 
-Prove contrasting extremes through Blender export, offline decoding and actual Bevy playback.
+The registry beside the profile maps each build key to weighted target names,
+and [the build binder](../../src/body_build.rs) gives each instance its own weights.
+Loading rejects a key whose target is missing from the export.
+Clips never carry weight tracks, because a sampled track would replace a person's build while it plays.
+
+Bevy derives skinned bounds from the undeformed vertices,
+which would cull a broader body while part of it is still on screen.
+Loading therefore widens each joint's bounds to enclose every registered build.
+That covers every pose of every clip without disabling culling.
+
+The body's own layers stretch together: the woven mantle and the torso beneath it share one preset.
+Worn body armour stays rigid and unmasked.
+Its shells sit close to the neutral mantle, most tightly at the hem,
+so a broad build gains its width in the chest, upper arms and thighs.
+A slim build has no such limit and narrows the mantle too.
+Rigid armour consequently hides most of the torso contrast:
+an armoured pair still needs a second cue beyond build.
+
+With two targets resident, morph data costs less than two more copies of the body would,
+because a target stores only position, normal and tangent deltas
+while a copy repeats every vertex, skin weight and index.
+Each further actor adds only its weights.
+Every target spans the whole joined body, including the unshaped head,
+so prefer combining existing targets in a recipe to exporting many near-duplicates.
+
+For any new build, prove contrasting extremes through Blender export, offline decoding and actual Bevy playback.
 Check target names, counts, neutral defaults and independent weights on simultaneous actors.
 Existing clip validation alone cannot prove deformation.
 Inspect idle, walk, run, attack and death with and without gear.

@@ -1,5 +1,6 @@
 use super::slider::{self, Slider, SliderTrack, SliderValues};
 use crate::{
+    audio_mix::{AudioCategory, CategorizedPlayback, EffectsVolume, MusicVolume},
     camera::{
         AntiAliasingPreference, BloomPreference, FollowCamera, MouseSensitivity, SsaoPreference,
         SsaoSupport, resolve_anti_aliasing,
@@ -158,7 +159,7 @@ pub(crate) struct SettingsPanel;
 struct SettingsTitle;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Section {
+pub(crate) enum Section {
     #[default]
     Categories,
     Display,
@@ -196,6 +197,11 @@ impl Section {
 #[derive(Component)]
 struct KeybindsPane;
 
+/// Vertical margin above the title and below the page body.
+const SETTINGS_VERTICAL_MARGIN_PX: f32 = 12.0;
+/// Gap between the keybind rows and their scrollbar.
+const KEYBINDS_SCROLLBAR_GAP_PX: f32 = 8.0;
+
 #[derive(Component)]
 pub(crate) struct ActionLabel(pub(crate) Action);
 
@@ -216,6 +222,10 @@ struct BloomNotice;
 
 #[derive(Component)]
 struct DirectionalShadowsNotice;
+
+/// Explains a Music edit that cannot be heard yet.
+#[derive(Component)]
+struct SilentMusicNotice;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -283,6 +293,8 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
         ],
         Section::Sound => vec![
             SelectionTarget::Slider(Slider::MasterVolume),
+            SelectionTarget::Slider(Slider::MusicVolume),
+            SelectionTarget::Slider(Slider::EffectsVolume),
             SelectionTarget::Action(Action::Back),
         ],
         Section::Controls => vec![
@@ -341,10 +353,8 @@ impl Plugin for SettingsPlugin {
         let path = config::select_config_file(self.smoke, self.directory.clone());
         let bindings = config::load_keybinds(path.as_deref());
         let master_volume = MasterVolume(config::load_master_volume(path.as_deref()));
-        let music_volume =
-            crate::audio_mix::MusicVolume(config::load_music_volume(path.as_deref()));
-        let effects_volume =
-            crate::audio_mix::EffectsVolume(config::load_effects_volume(path.as_deref()));
+        let music_volume = MusicVolume(config::load_music_volume(path.as_deref()));
+        let effects_volume = EffectsVolume(config::load_effects_volume(path.as_deref()));
         let mouse_sensitivity = MouseSensitivity(config::load_mouse_sensitivity(path.as_deref()));
         let vsync_enabled = VsyncEnabled(
             self.vsync_override
@@ -358,6 +368,16 @@ impl Plugin for SettingsPlugin {
         let bloom_preference = BloomPreference(config::load_bloom(path.as_deref()));
         let directional_shadow_preference =
             DirectionalShadowPreference(config::load_directional_shadows(path.as_deref()));
+        // The desktop app gets the scrollbar observers from `DefaultPlugins`;
+        // headless apps using only this plugin register them here instead.
+        // Those observers read `UiScale`, which only the UI plugin inserts,
+        // so supply its default when this app has no UI plugin.
+        if app.world().get_resource::<bevy::ui::UiScale>().is_none() {
+            app.insert_resource(bevy::ui::UiScale::default());
+        }
+        if !app.is_plugin_added::<bevy::ui_widgets::ScrollbarPlugin>() {
+            app.add_plugins(bevy::ui_widgets::ScrollbarPlugin);
+        }
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -395,6 +415,7 @@ impl Plugin for SettingsPlugin {
                     refresh_button_colors,
                     refresh_fps,
                     apply_master_volume,
+                    refresh_music_notice,
                     apply_vsync,
                     apply_auto_track,
                     apply_tutorials.before(TutorialSystems),
@@ -407,7 +428,12 @@ impl Plugin for SettingsPlugin {
                     .chain()
                     .after(crate::interaction::InteractionSystems),
             )
-            .add_systems(PostUpdate, scroll_keybinds.after(UiSystems::Layout));
+            .add_systems(
+                PostUpdate,
+                (menu_ui::sync_scrollbars, scroll_keybinds)
+                    .chain()
+                    .after(UiSystems::Layout),
+            );
         if let Some(mut tips) = app.world_mut().get_resource_mut::<TutorialTips>() {
             tips.set_enabled(tutorials_enabled.0);
         }
@@ -432,6 +458,24 @@ pub(crate) fn hide_fps_for_capture(app: &mut App) {
 fn apply_master_volume(volume: Res<MasterVolume>, mut global: ResMut<GlobalVolume>) {
     if volume.is_changed() {
         global.volume = Volume::Linear(volume.0);
+    }
+}
+
+/// Show the saved-for-later explanation only while no Music sound exists.
+/// Idle while Settings is closed, so play pays nothing for it.
+fn refresh_music_notice(
+    settings: Res<SettingsMenu>,
+    sounds: Query<&CategorizedPlayback>,
+    mut notices: Query<&mut Node, With<SilentMusicNotice>>,
+) {
+    if !settings.is_open() {
+        return;
+    }
+    let silent = !sounds
+        .iter()
+        .any(|sound| sound.category == AudioCategory::Music);
+    for mut node in &mut notices {
+        set_display(&mut node, silent);
     }
 }
 
@@ -505,6 +549,7 @@ fn setup(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 width: percent(100),
                 height: percent(100),
+                padding: UiRect::vertical(px(SETTINGS_VERTICAL_MARGIN_PX)),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
@@ -568,77 +613,38 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             ] {
                 spawn_button(menu, action, percent(100));
             }
-            menu.spawn((
-                AntiAliasingNotice,
-                Text::default(),
-                TextFont {
-                    font_size: 13.0.into(),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.82, 0.45)),
-                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-                Node {
-                    display: Display::None,
-                    width: percent(100),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ));
+            spawn_notice(menu, AntiAliasingNotice, "");
             spawn_button(menu, Action::CycleBloom, percent(100));
-            menu.spawn((
-                BloomNotice,
-                Text::default(),
-                TextFont {
-                    font_size: 13.0.into(),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.82, 0.45)),
-                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-                Node {
-                    display: Display::None,
-                    width: percent(100),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ));
+            spawn_notice(menu, BloomNotice, "");
             spawn_button(menu, Action::CycleDirectionalShadows, percent(100));
-            menu.spawn((
-                DirectionalShadowsNotice,
-                Text::default(),
-                TextFont {
-                    font_size: 13.0.into(),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.82, 0.45)),
-                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-                Node {
-                    display: Display::None,
-                    width: percent(100),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ));
+            spawn_notice(menu, DirectionalShadowsNotice, "");
             spawn_button(menu, Action::ToggleSsao, percent(100));
-            menu.spawn((
-                SsaoNotice,
-                Text::default(),
-                TextFont {
-                    font_size: 13.0.into(),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.82, 0.45)),
-                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-                Node {
-                    display: Display::None,
-                    width: percent(100),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ));
+            spawn_notice(menu, SsaoNotice, "");
             for action in [Action::CycleFps, Action::Back] {
                 spawn_button(menu, action, percent(100));
             }
         });
+}
+
+/// A wrapped explanation under a row, hidden until its owner shows it.
+/// Owners whose wording varies pass empty `text` and fill it in later.
+fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component, text: &str) {
+    parent.spawn((
+        marker,
+        Text::new(text),
+        TextFont {
+            font_size: 13.0.into(),
+            ..default()
+        },
+        TextColor(Color::srgb(0.95, 0.82, 0.45)),
+        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+        Node {
+            display: Display::None,
+            width: percent(100),
+            ..default()
+        },
+        Pickable::IGNORE,
+    ));
 }
 
 fn spawn_sound_section(panel: &mut ChildSpawnerCommands) {
@@ -646,6 +652,13 @@ fn spawn_sound_section(panel: &mut ChildSpawnerCommands) {
         .spawn((Section::Sound, section_layout()))
         .with_children(|menu| {
             slider::spawn_row(menu, Slider::MasterVolume);
+            slider::spawn_row(menu, Slider::MusicVolume);
+            spawn_notice(
+                menu,
+                SilentMusicNotice,
+                "No music is playing. Your Music level is saved for future playback.",
+            );
+            slider::spawn_row(menu, Slider::EffectsVolume);
             spawn_button(menu, Action::Back, percent(100));
         });
 }
@@ -662,43 +675,70 @@ fn spawn_controls_section(panel: &mut ChildSpawnerCommands) {
 }
 
 fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
+    // The wrapper grows to fill the panel below the title, so the whole
+    // list fits on tall windows and scrolls beside its scrollbar on short
+    // ones. The scrollbar sits in the row instead of over the bindings.
     panel
         .spawn((
             Section::Keybinds,
-            KeybindsPane,
-            ScrollPosition::default(),
+            // The row spans pane, gap and scrollbar, so wheel-over-row
+            // scrolling can key off this cursor too.
             RelativeCursorPosition::default(),
             Node {
-                max_height: percent(80),
-                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Stretch,
+                column_gap: px(KEYBINDS_SCROLLBAR_GAP_PX),
+                flex_grow: 1.0,
+                flex_shrink: 1.0,
+                min_height: px(0),
                 ..section_layout()
             },
         ))
-        .with_children(|menu| {
-            for (category, header) in [
-                (KeybindCategory::Gameplay, "Gameplay"),
-                (KeybindCategory::Menu, "Menu"),
-                (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
-            ] {
-                menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
-                menu.spawn(Node {
-                    width: percent(100),
+        .with_children(|row| {
+            let mut pane = row.spawn((
+                KeybindsPane,
+                ScrollPosition::default(),
+                RelativeCursorPosition::default(),
+                Node {
                     flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.0,
-                    row_gap: px(4),
+                    align_items: AlignItems::Center,
+                    row_gap: px(8),
+                    flex_grow: 1.0,
+                    flex_shrink: 1.0,
+                    min_width: px(0),
+                    min_height: px(0),
+                    overflow: Overflow::scroll_y(),
                     ..default()
-                })
-                .with_children(|table| {
-                    for control in Control::VARIANTS
-                        .iter()
-                        .filter(|control| control.keybind_category() == category)
-                    {
-                        spawn_keybind_row(table, *control);
-                    }
-                });
-            }
-            spawn_button(menu, Action::ResetBindings, percent(100));
-            spawn_button(menu, Action::Back, percent(100));
+                },
+            ));
+            let pane_entity = pane.id();
+            pane.with_children(|menu| {
+                for (category, header) in [
+                    (KeybindCategory::Gameplay, "Gameplay"),
+                    (KeybindCategory::Menu, "Menu"),
+                    (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
+                ] {
+                    menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
+                    menu.spawn(Node {
+                        width: percent(100),
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.0,
+                        row_gap: px(4),
+                        ..default()
+                    })
+                    .with_children(|table| {
+                        for control in Control::VARIANTS
+                            .iter()
+                            .filter(|control| control.keybind_category() == category)
+                        {
+                            spawn_keybind_row(table, *control);
+                        }
+                    });
+                }
+                spawn_button(menu, Action::ResetBindings, percent(100));
+                spawn_button(menu, Action::Back, percent(100));
+            });
+            menu_ui::spawn_vertical_scrollbar(row, pane_entity);
         });
 }
 
@@ -750,6 +790,7 @@ fn select_hovered_target(
     tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
     sections: Query<&Section>,
     parents: Query<&ChildOf>,
+    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     let target = pointer.target(|entity| {
         if !settings.open || settings.capture.is_some() {
@@ -768,7 +809,12 @@ fn select_hovered_target(
         let target = SelectionTarget::Slider(slider);
         (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target)
     });
-    if let Some(target) = target {
+    // Moves are consumed above either way. While the scrollbar thumb is
+    // being dragged, a move drifting over the rows must not select them:
+    // `scroll_keybinds` would then pull the list to the new selection and
+    // fight the drag.
+    let dragging = drags.iter().any(|drag| drag.dragging);
+    if !dragging && let Some(target) = target {
         selection.0 = target;
     }
 }
@@ -824,16 +870,29 @@ fn scroll_keybinds(
         With<KeybindsPane>,
     >,
     buttons: Query<(&Action, &ComputedNode, &UiGlobalTransform)>,
+    sections: Query<(&Section, &RelativeCursorPosition)>,
+    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     if !settings.is_open() || settings.active_section() != Section::Keybinds {
         return;
     }
+    // The scrollbar drag owns the scroll position until it ends; bringing
+    // the selected row into view meanwhile would make the list jump.
+    if drags.iter().any(|drag| drag.dragging) {
+        return;
+    }
     let (list, list_transform, cursor, position) = &mut *pane;
-    if let Some(wheel) = wheel
-        && wheel.delta.y != 0.0
-        && cursor.cursor_over()
+    let wheel_delta = wheel.as_ref().map_or(0.0, |wheel| wheel.delta.y);
+    if wheel_delta != 0.0 && cursor.cursor_over() {
+        menu_ui::scroll_hovered(wheel_delta, cursor, list, position);
+    } else if wheel_delta != 0.0
+        && let Some((_, row_cursor)) = sections.iter().find(|(section, row_cursor)| {
+            **section == Section::Keybinds && row_cursor.cursor_over()
+        })
     {
-        menu_ui::scroll_hovered(wheel.delta.y, cursor, position);
+        // Over the scrollbar strip beside the pane (track or gap) the
+        // wheel scrolls the same list instead of doing nothing.
+        menu_ui::scroll_hovered(wheel_delta, row_cursor, list, position);
     } else if (settings.is_changed() || selection.is_changed())
         && let SelectionTarget::Action(selected) = selection.0
         && let Some((_, row, row_transform)) = buttons
@@ -1711,88 +1770,172 @@ mod tests {
         }
     }
 
+    /// The canonical Sound page scenario: every level edits on its own
+    /// from Title and Pause, by rebound keys, clicks and drags.
     #[test]
-    fn pointer_volume_click_and_drag_respect_active_page_and_persist_on_release() {
-        let dir = IsolatedConfigDir::new("volume_pointer");
-        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
-        open_paused_settings(&mut app);
+    fn volume_sliders_edit_independently_from_title_and_pause_and_survive_relaunch() {
+        const SLIDERS: [Slider; 3] = [
+            Slider::MasterVolume,
+            Slider::MusicVolume,
+            Slider::EffectsVolume,
+        ];
+        let dir = IsolatedConfigDir::new("volume_sliders");
+        let levels = |app: &App| {
+            [
+                app.world().resource::<MasterVolume>().0,
+                app.world().resource::<MusicVolume>().0,
+                app.world().resource::<EffectsVolume>().0,
+            ]
+        };
+        let saved = || {
+            [
+                config::load_master_volume(Some(&dir.file())),
+                config::load_music_volume(Some(&dir.file())),
+                config::load_effects_volume(Some(&dir.file())),
+            ]
+        };
+        let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
 
-        let track = slider_track(&mut app, Slider::MasterVolume);
-        {
+        // Title: rebound keys move between rows and step only the focused one.
+        let mut title_app = title_settings_app(&dir);
+        for (control, key) in [
+            (Control::MenuDown, KeyCode::Numpad2),
+            (Control::MenuLeft, KeyCode::Numpad4),
+            (Control::MenuRight, KeyCode::Numpad6),
+        ] {
+            title_app
+                .world_mut()
+                .resource_mut::<Keybinds>()
+                .assign(control, KeybindSlot::Primary, Binding::Key(key))
+                .expect("an unused key");
+        }
+        click_settings_action(&mut title_app, Action::OpenSound, PointerButton::Primary);
+        let full = levels(&title_app);
+        press_key(&mut title_app, KeyCode::Numpad6);
+        assert_eq!(levels(&title_app), full, "full volume is the upper bound");
+        for (index, slider) in SLIDERS.into_iter().enumerate() {
+            if index > 0 {
+                press_key(&mut title_app, KeyCode::Numpad2);
+            }
+            assert_eq!(selected(&title_app), SelectionTarget::Slider(slider));
+            let mut expected = levels(&title_app);
+            // A different step count per row, so a crossed wire shows.
+            for _ in 0..=index {
+                press_key(&mut title_app, KeyCode::Numpad4);
+            }
+            expected[index] = levels(&title_app)[index];
+            assert!(expected[index] < full[index], "{slider:?}");
+            assert_eq!(levels(&title_app), expected, "{slider:?}");
+            assert_eq!(saved(), expected, "{slider:?}");
+            assert_eq!(selected(&title_app), SelectionTarget::Slider(slider));
+        }
+
+        // The Music explanation shows only while no Music sound exists.
+        let notice_shown = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<&Node, With<SilentMusicNotice>>()
+                .single(app.world())
+                .expect("music notice")
+                .display
+                != Display::None
+        };
+        assert!(notice_shown(&mut title_app));
+        title_app.world_mut().spawn(crate::audio_mix::categorized(
+            AudioCategory::Music,
+            PlaybackSettings::LOOP,
+            1.0,
+        ));
+        title_app.update();
+        assert!(!notice_shown(&mut title_app));
+
+        // Pause: the title choices load, and pointers edit one level each.
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        assert_eq!(levels(&app), levels(&title_app), "the title choices load");
+        open_paused_settings(&mut app);
+        let tracks = SLIDERS.map(|slider| {
+            let track = slider_track(&mut app, slider);
             let mut entity = app.world_mut().entity_mut(track);
             entity.get_mut::<ComputedNode>().expect("track layout").size = Vec2::new(100.0, 12.0);
             *entity
                 .get_mut::<UiGlobalTransform>()
                 .expect("track transform") = UiGlobalTransform::from_xy(100.0, 0.0);
-        }
-        let pointer_at = |x: f32, button: PointerButton| {
+            track
+        });
+        let click_at = |track: Entity, x: f32| {
             let mut click = crate::interaction::pointer_click(track);
-            click.button = button;
             click.pointer.position = Vec2::new(x, 0.0);
             click
         };
-        let drag_at = |x: f32| {
-            let click = pointer_at(x, PointerButton::Primary);
-            PointerDrag {
-                entity: track,
-                pointer: click.pointer,
-                button: PointerButton::Primary,
-                distance: Vec2::ZERO,
-                delta: Vec2::ZERO,
-            }
+        let drag_at = |track: Entity, x: f32| PointerDrag {
+            entity: track,
+            pointer: click_at(track, x).pointer,
+            button: PointerButton::Primary,
+            distance: Vec2::ZERO,
+            delta: Vec2::ZERO,
         };
-        let drag_end = || {
-            let click = pointer_at(0.0, PointerButton::Primary);
-            PointerDragEnd {
-                entity: track,
-                pointer: click.pointer,
-                button: PointerButton::Primary,
-                distance: Vec2::ZERO,
-            }
+        let drag_end = |track: Entity| PointerDragEnd {
+            entity: track,
+            pointer: click_at(track, 0.0).pointer,
+            button: PointerButton::Primary,
+            distance: Vec2::ZERO,
         };
 
-        let initial_volume = app.world().resource::<MasterVolume>().0;
-        // Pointer clicks and drags on the hidden SliderTrack do nothing off the Sound page.
-        app.world_mut()
-            .trigger(pointer_at(70.0, PointerButton::Primary));
-        app.world_mut().trigger(drag_at(60.0));
+        let loaded = levels(&app);
+        for track in tracks {
+            app.world_mut().trigger(click_at(track, 70.0));
+            app.world_mut().trigger(drag_at(track, 60.0));
+        }
         app.update();
-        assert_eq!(app.world().resource::<MasterVolume>().0, initial_volume);
-        assert_eq!(
-            config::load_master_volume(Some(&dir.file())),
-            initial_volume
-        );
+        assert_eq!(levels(&app), loaded, "hidden pages ignore the pointer");
+        assert_eq!(saved(), loaded);
 
-        // On Sound, secondary click is ignored while primary click updates and persists.
         click_settings_action(&mut app, Action::OpenSound, PointerButton::Primary);
-        app.world_mut()
-            .trigger(pointer_at(70.0, PointerButton::Secondary));
-        app.update();
-        assert_eq!(app.world().resource::<MasterVolume>().0, initial_volume);
+        for (index, (slider, track)) in SLIDERS.into_iter().zip(tracks).enumerate() {
+            let mut expected = levels(&app);
+            let mut secondary = click_at(track, 70.0);
+            secondary.button = PointerButton::Secondary;
+            app.world_mut().trigger(secondary);
+            app.update();
+            assert_eq!(levels(&app), expected, "{slider:?}");
 
-        app.world_mut()
-            .trigger(pointer_at(70.0, PointerButton::Primary));
-        app.update();
-        assert_eq!(app.world().resource::<MasterVolume>().0, 0.2);
-        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.2);
-        assert_eq!(
-            app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Slider(Slider::MasterVolume)
-        );
+            app.world_mut().trigger(click_at(track, 70.0));
+            app.update();
+            expected[index] = 0.2;
+            assert_eq!(levels(&app), expected, "{slider:?}");
+            assert_eq!(saved(), expected, "{slider:?}");
+            assert_eq!(selected(&app), SelectionTarget::Slider(slider));
 
-        // Drag updates live; leaving Sound and closing Settings before release must still persist.
-        app.world_mut().trigger(drag_at(110.0));
-        app.update();
-        assert_eq!(app.world().resource::<MasterVolume>().0, 0.6);
-        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.2);
+            // A drag applies live and saves on release.
+            let before_release = saved();
+            app.world_mut().trigger(drag_at(track, 110.0));
+            app.update();
+            expected[index] = 0.6;
+            assert_eq!(levels(&app), expected, "{slider:?}");
+            assert_eq!(saved(), before_release, "{slider:?}");
+            app.world_mut().trigger(drag_end(track));
+            app.update();
+            assert_eq!(saved(), expected, "{slider:?}");
+        }
 
+        // Past either end clamps, and a release after Settings closed
+        // still saves.
+        let track = tracks[1];
+        app.world_mut().trigger(drag_at(track, 500.0));
+        app.update();
+        assert_eq!(levels(&app)[1], 1.0);
+        app.world_mut().trigger(drag_at(track, -500.0));
+        app.update();
+        assert_eq!(levels(&app)[1], 0.0);
         press_key(&mut app, KeyCode::Escape);
+        assert_eq!(selected(&app), SelectionTarget::Action(Action::OpenSound));
         press_key(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<SettingsMenu>().is_open());
-
-        app.world_mut().trigger(drag_end());
+        app.world_mut().trigger(drag_end(track));
         app.update();
-        assert_eq!(config::load_master_volume(Some(&dir.file())), 0.6);
+        assert_eq!(saved(), levels(&app));
+
+        let relaunched = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        assert_eq!(levels(&relaunched), levels(&app));
     }
 
     #[test]
@@ -1803,24 +1946,7 @@ mod tests {
 
         // Title: a rebound Menu Right steps the slider, and Keybinds returns
         // to its own row.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .insert_state(GameState::Title)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<crate::save::SaveSlot>()
-            .init_resource::<crate::save::RunSave>()
-            .add_plugins((
-                TitlePlugin,
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
+        let mut title_app = title_settings_app(&dir);
         title_app
             .world_mut()
             .resource_mut::<Keybinds>()
@@ -1830,9 +1956,6 @@ mod tests {
                 Binding::Key(KeyCode::KeyT),
             )
             .expect("an unused key");
-        title_app.update();
-        title_app.world_mut().resource_mut::<SettingsMenu>().open();
-        title_app.update();
         click_settings_action(&mut title_app, Action::OpenControls, PointerButton::Primary);
         let unity = sensitivity(&title_app);
         assert_eq!(unity, config::DEFAULT_MOUSE_SENSITIVITY);
@@ -1904,6 +2027,31 @@ mod tests {
         });
         app.update();
         assert_eq!(saved(), config::MIN_MOUSE_SENSITIVITY);
+    }
+
+    /// A title-screen app with Settings already open on its category list.
+    fn title_settings_app(dir: &IsolatedConfigDir) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        app.update();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        app
     }
 
     fn slider_track(app: &mut App, slider: Slider) -> Entity {
@@ -2030,7 +2178,12 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<AccumulatedMouseScroll>();
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<bevy::ui::UiScale>()
+            .insert_resource(KeybindsLayout {
+                pane_size: Vec2::new(100.0, 100.0),
+                content_size: Vec2::new(100.0, 260.0),
+            });
         {
             let mut settings = app.world_mut().resource_mut::<SettingsMenu>();
             settings.open();
@@ -2039,10 +2192,7 @@ mod tests {
         app.update();
 
         // Supply layout on the navigation frame, with Back buttons on other pages still hidden.
-        app.add_systems(
-            PostUpdate,
-            layout_keybinds_back_button.in_set(UiSystems::Layout),
-        );
+        app.add_systems(PostUpdate, layout_keybinds_pane.in_set(UiSystems::Layout));
         press_key(&mut app, KeyCode::KeyW);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2077,17 +2227,262 @@ mod tests {
             .cursor_over = true;
         app.update();
         assert!(scroll_y(&app) < focused_scroll);
+
+        verify_keybinds_wheel_stops_at_the_end(&mut app, pane);
+        verify_keybinds_scrollbar_hides_when_the_list_fits(&mut app, pane);
+        verify_keybinds_scrollbar_drag(&mut app, pane);
     }
 
-    fn layout_keybinds_back_button(
-        mut pane: Single<(Entity, &mut ComputedNode), With<KeybindsPane>>,
+    #[derive(Resource, Clone, Copy)]
+    struct KeybindsLayout {
+        pane_size: Vec2,
+        content_size: Vec2,
+    }
+
+    fn keybinds_scroll_y(app: &App, pane: Entity) -> f32 {
+        app.world()
+            .get::<ScrollPosition>(pane)
+            .expect("the keybinds pane scrolls")
+            .0
+            .y
+    }
+
+    fn set_keybinds_wheel(app: &mut App, delta_y: f32) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, delta_y);
+    }
+
+    fn set_keybinds_row_cursor(app: &mut App, cursor_over: bool) {
+        let world = app.world_mut();
+        let mut sections = world.query::<(&Section, &mut RelativeCursorPosition)>();
+        for (section, mut cursor) in sections.iter_mut(world) {
+            if *section == Section::Keybinds {
+                cursor.cursor_over = cursor_over;
+            }
+        }
+    }
+
+    fn keybinds_scrollbar_track(app: &mut App) -> Entity {
+        app.world_mut()
+            .query_filtered::<Entity, With<bevy::ui_widgets::Scrollbar>>()
+            .single(app.world())
+            .expect("the keybinds scrollbar track")
+    }
+
+    /// Regression for wheel overshoot past the end: the stored position
+    /// must stop at the real range, so one notch back up moves at once
+    /// instead of paying back dead travel.
+    fn verify_keybinds_wheel_stops_at_the_end(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, -100.0);
+        app.update();
+        let at_end = keybinds_scroll_y(app, pane);
+        let node = app
+            .world()
+            .get::<ComputedNode>(pane)
+            .expect("the keybinds pane layout");
+        let range = node.content_size().y - node.size().y;
+        assert!(
+            at_end > 0.0 && at_end <= range,
+            "wheel past the end stops at the real range, got {at_end} of {range}"
+        );
+        set_keybinds_wheel(app, 1.0);
+        app.update();
+        assert!(
+            keybinds_scroll_y(app, pane) < at_end,
+            "one notch back from the end moves the list straight away"
+        );
+
+        // The wheel over the scrollbar strip beside the pane (track or
+        // gap, i.e. the row but not the pane itself) scrolls it too.
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = false;
+        set_keybinds_row_cursor(app, true);
+        let before_row_wheel = keybinds_scroll_y(app, pane);
+        set_keybinds_wheel(app, -1.0);
+        app.update();
+        let after_row_wheel = keybinds_scroll_y(app, pane);
+        assert!(
+            after_row_wheel > before_row_wheel,
+            "wheel over the scrollbar strip scrolls the list down"
+        );
+        set_keybinds_wheel(app, 1.0);
+        app.update();
+        assert!(
+            keybinds_scroll_y(app, pane) < after_row_wheel,
+            "wheel over the scrollbar strip scrolls the list back up"
+        );
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = true;
+        set_keybinds_row_cursor(app, false);
+    }
+
+    /// The scrollbar shows only while the content overflows the pane,
+    /// including when a resize changes which side of that line it is on.
+    fn verify_keybinds_scrollbar_hides_when_the_list_fits(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, 0.0);
+        let track = keybinds_scrollbar_track(app);
+        let display = |app: &App| {
+            app.world()
+                .get::<Node>(track)
+                .expect("the scrollbar track node")
+                .display
+        };
+        assert_eq!(display(app), Display::Flex, "overflowing list shows it");
+        app.world_mut().resource_mut::<KeybindsLayout>().pane_size = Vec2::new(100.0, 300.0);
+        app.update();
+        assert_eq!(
+            display(app),
+            Display::None,
+            "a taller pane that fits the list hides it"
+        );
+        assert_eq!(
+            keybinds_scroll_y(app, pane),
+            0.0,
+            "fitting content leaves no stored scroll travel"
+        );
+        app.world_mut().resource_mut::<KeybindsLayout>().pane_size = Vec2::new(100.0, 100.0);
+        app.update();
+        assert_eq!(
+            display(app),
+            Display::Flex,
+            "shrinking back to overflow shows it again"
+        );
+    }
+
+    /// Track paging and thumb dragging scroll the list without changing
+    /// the keyboard selection, even when the drag drifts over the rows;
+    /// keyboard navigation scrolls its row into view again after a drag.
+    fn verify_keybinds_scrollbar_drag(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, 0.0);
+        let track = keybinds_scrollbar_track(app);
+        let thumb = app
+            .world_mut()
+            .query_filtered::<Entity, With<bevy::ui_widgets::ScrollbarThumb>>()
+            .single(app.world())
+            .expect("the keybinds scrollbar thumb");
+        let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
+        let before = selected(app);
+
+        *app.world_mut()
+            .entity_mut(track)
+            .get_mut::<UiGlobalTransform>()
+            .expect("track transform") = UiGlobalTransform::from_xy(0.0, 50.0);
+        let mut press = crate::interaction::pointer_click(track);
+        press.pointer.position = Vec2::new(0.0, 95.0);
+        app.world_mut().trigger(PointerPress {
+            entity: track,
+            pointer: press.pointer.clone(),
+            button: PointerButton::Primary,
+            hit: press.hit.clone(),
+            count: 1,
+        });
+        app.update();
+        assert_eq!(selected(app), before, "paging the track keeps selection");
+        let paged = keybinds_scroll_y(app, pane);
+        assert!(paged > 0.0, "clicking below the thumb pages down");
+
+        let click = crate::interaction::pointer_click(thumb);
+        app.world_mut().trigger(PointerDragStart {
+            entity: thumb,
+            pointer: click.pointer.clone(),
+            button: PointerButton::Primary,
+            hit: click.hit.clone(),
+        });
+        let first_row =
+            action_button_entity(app, Action::Rebind(Control::Forward, KeybindSlot::Primary));
+        app.world_mut()
+            .entity_mut(first_row)
+            .get_mut::<ComputedNode>()
+            .expect("first row layout")
+            .size = Vec2::splat(20.0);
+        menu_ui::move_pointer(app, first_row);
+        app.world_mut().trigger(PointerDrag {
+            entity: thumb,
+            pointer: click.pointer.clone(),
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, 10.0),
+            delta: Vec2::new(0.0, 10.0),
+        });
+        app.update();
+        assert_eq!(
+            selected(app),
+            before,
+            "a thumb drag over the rows must not select them"
+        );
+        let dragged = keybinds_scroll_y(app, pane);
+        assert!(
+            dragged > paged,
+            "dragging the thumb scrolls from where paging left it"
+        );
+        app.world_mut().trigger(PointerDragEnd {
+            entity: thumb,
+            pointer: click.pointer,
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, 10.0),
+        });
+        app.update();
+        assert!(
+            !app.world()
+                .get::<bevy::ui_widgets::ScrollbarDragState>(thumb)
+                .expect("thumb drag state")
+                .dragging,
+            "releasing the thumb ends the drag"
+        );
+
+        let reset = action_button_entity(app, Action::ResetBindings);
+        {
+            let mut entity = app.world_mut().entity_mut(reset);
+            entity
+                .get_mut::<ComputedNode>()
+                .expect("reset row layout")
+                .size = Vec2::splat(20.0);
+            // In a laid-out pane a row's global position already reflects
+            // the scroll offset, so a row above the dragged viewport sits
+            // above the pane's top edge (pane centre is at y 0 here).
+            *entity
+                .get_mut::<UiGlobalTransform>()
+                .expect("reset row transform") = UiGlobalTransform::from_xy(0.0, -60.0);
+        }
+        press_key(app, KeyCode::KeyW);
+        assert_eq!(
+            selected(app),
+            SelectionTarget::Action(Action::ResetBindings),
+            "keyboard navigation resumes after the drag"
+        );
+        let after_key = keybinds_scroll_y(app, pane);
+        assert!(
+            after_key > 0.0 && after_key < dragged,
+            "the newly selected row scrolls into view after a drag"
+        );
+    }
+
+    fn layout_keybinds_pane(
+        layout: Res<KeybindsLayout>,
+        mut pane: Single<(Entity, &mut ComputedNode, &ScrollPosition), With<KeybindsPane>>,
+        mut tracks: Query<
+            &mut ComputedNode,
+            (With<bevy::ui_widgets::Scrollbar>, Without<KeybindsPane>),
+        >,
         mut buttons: Query<
             (&Action, &ChildOf, &mut ComputedNode, &mut UiGlobalTransform),
-            Without<KeybindsPane>,
+            (Without<KeybindsPane>, Without<bevy::ui_widgets::Scrollbar>),
         >,
     ) {
-        pane.1.size = Vec2::splat(100.0);
+        pane.1.size = layout.pane_size;
+        pane.1.content_size = layout.content_size;
         pane.1.inverse_scale_factor = 1.0;
+        // Real layout mirrors the stored scroll position into the computed
+        // node; `scroll_row_into_view` reads it from there.
+        pane.1.scroll_position = pane.2.0;
+        if let Ok(mut track) = tracks.single_mut() {
+            track.size = Vec2::new(menu_ui::SCROLLBAR_WIDTH_PX, layout.pane_size.y);
+            track.inverse_scale_factor = 1.0;
+        }
         for (action, parent, mut node, mut transform) in &mut buttons {
             if *action == Action::Back && parent.parent() == pane.0 {
                 node.size = Vec2::splat(20.0);

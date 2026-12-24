@@ -14,18 +14,13 @@ mod size;
 #[cfg(test)]
 mod tests;
 
-#[allow(
-    unused_imports,
-    reason = "actors adopt path following and size classes in #973 and #975"
-)]
-pub(crate) use follow::{PathFollower, REPLAN_INTERVAL_SECONDS};
+pub(crate) use follow::PathFollower;
+#[allow(unused_imports, reason = "#975 times pursuit against the replan rate")]
+pub(crate) use follow::REPLAN_INTERVAL_SECONDS;
 #[cfg(test)]
 pub(crate) use mesh::NavigationMeshes;
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
-#[allow(unused_imports, reason = "actors adopt paths in #973 and #975")]
-pub(crate) use query::{Navigation, PathError};
-#[allow(
-    unused_imports,
-    reason = "#975 adds classes and assigns them to species"
-)]
+pub(crate) use query::Navigation;
+#[allow(unused_imports, reason = "#975 handles failed pursuit paths")]
+pub(crate) use query::PathError;
 pub(crate) use size::AgentSize;

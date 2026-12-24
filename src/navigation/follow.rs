@@ -86,20 +86,12 @@ struct Plan {
 ///
 /// Path state is transient and never saved.
 #[derive(Component, Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "actors adopt path following in #973 and #975")
-)]
 pub(crate) struct PathFollower {
     size: AgentSize,
     plan: Option<Plan>,
     wait_s: f32,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "actors adopt path following in #973 and #975")
-)]
 impl PathFollower {
     pub(crate) fn new(size: AgentSize) -> Self {
         Self {

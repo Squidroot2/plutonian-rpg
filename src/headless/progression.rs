@@ -7,7 +7,7 @@
 use super::{game, load_session, playing_game, step_until, tap_key};
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks, CharacterInspection, CharacterListPane},
+    attributes::{AttributeId, AttributeRanks, CharacterPane, CharacterSubtab, SkillTreeOpen},
     combat::{Health, Hit, Uumma},
     content::{ContentId, test_items, test_placements, test_powers, test_recipes, test_skills},
     experience::{DiscoveredLocations, Experience, ExperienceNotice, test_support::earned},
@@ -29,7 +29,7 @@ use crate::{
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
         menu_ui::{MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED},
-        sleep::WakeDate,
+        sleep::{Fade, WakeDate},
         sleep_allocation::{
             AllocationAction, AllocationControl, AllocationTab, SleepAllocation, SleepChoice,
         },
@@ -233,9 +233,11 @@ fn banner_texts(app: &mut App) -> Vec<String> {
 fn character_pane_texts(app: &mut App) -> Vec<String> {
     let world = app.world_mut();
     let pane = world
-        .query_filtered::<Entity, With<CharacterListPane>>()
-        .single(world)
-        .expect("one Character tab pane");
+        .query::<(Entity, &CharacterPane)>()
+        .iter(world)
+        .find(|(_, pane)| pane.0 == CharacterSubtab::Attributes)
+        .map(|(entity, _)| entity)
+        .expect("the Character tab has an Attributes pane");
     let mut children_query = world.query::<&Children>();
     let descendants: Vec<Entity> = children_query.query(world).iter_descendants(pane).collect();
     descendants
@@ -263,8 +265,8 @@ fn inspect_character_tab_read_only(
             .is_on(MenuTab::Character)
     );
     assert_eq!(
-        app.world().resource::<CharacterInspection>().selected,
-        AttributeId::Vitality
+        *app.world().resource::<CharacterSubtab>(),
+        CharacterSubtab::Attributes
     );
     let vitality_next = baseline_ranks
         .clone()
@@ -289,34 +291,24 @@ fn inspect_character_tab_read_only(
         "Character tab must show Vitality next-rank preview: {initial_texts:?}"
     );
 
-    tap_key(app, KeyCode::ArrowDown, "");
-    assert_eq!(
-        app.world().resource::<CharacterInspection>().selected,
-        AttributeId::Endurance
-    );
-    let endurance_next = baseline_ranks
-        .clone()
-        .with_rank(
-            AttributeId::Endurance,
-            baseline_ranks.rank(AttributeId::Endurance) + 1,
+    // Keyboard route through the subtabs and the tree, with no spend control
+    // anywhere on it. Escape closes the tree before it would close the menu.
+    let view = |app: &App| {
+        (
+            *app.world().resource::<CharacterSubtab>(),
+            app.world().resource::<SkillTreeOpen>().0,
         )
-        .effects()
-        .describe(AttributeId::Endurance);
-    let after_down_texts = character_pane_texts(app);
-    assert!(
-        after_down_texts
-            .iter()
-            .any(|text| text.contains(&endurance_next)),
-        "Character tab must update preview for Endurance: {after_down_texts:?}"
-    );
-
-    for (key, ch) in [
-        (KeyCode::Enter, ""),
-        (KeyCode::ArrowRight, ""),
-        (KeyCode::Space, " "),
-    ] {
-        tap_key(app, key, ch);
-    }
+    };
+    tap_key(app, KeyCode::ArrowRight, "");
+    assert_eq!(view(app), (CharacterSubtab::Skills, false));
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(view(app), (CharacterSubtab::Skills, true));
+    tap_key(app, KeyCode::Space, " ");
+    tap_key(app, KeyCode::Escape, "");
+    assert_eq!(view(app), (CharacterSubtab::Skills, false));
+    assert!(app.world().resource::<PlayerMenu>().is_open());
+    tap_key(app, KeyCode::ArrowLeft, "");
+    assert_eq!(view(app), (CharacterSubtab::Attributes, false));
     assert_eq!(app.world().actor_data::<AttributeRanks>(), baseline_ranks);
     assert_eq!(
         app.world().actor_data::<CharacterProgress>(),
@@ -325,6 +317,29 @@ fn inspect_character_tab_read_only(
 
     tap_key(app, KeyCode::Escape, "");
     assert!(!app.world().resource::<PlayerMenu>().is_open());
+}
+
+/// Choose the tent's preselected Sleep and Save and wait out the fade to the
+/// allocation screen, during which the bed choices take no input. Returns the
+/// respawn day before sleeping.
+fn open_allocation_behind_blackout(app: &mut App) -> u32 {
+    let day_before = open_sleep_menu(app, TENT_BED_APPROACH, "tent cot");
+    tap_key(app, KeyCode::Enter, "");
+    assert!(
+        !app.world().resource::<SleepAllocation>().is_open(),
+        "the screen fades to black before the allocation screen opens"
+    );
+    tap_key(app, KeyCode::Escape, "");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu,
+        "bed choices must ignore input during the fade"
+    );
+    step_until(app, 50, |world| {
+        world.resource::<SleepAllocation>().is_open()
+    });
+    app.update();
+    day_before
 }
 
 fn confirm_tent_allocation_and_compare_paths(
@@ -339,12 +354,7 @@ fn confirm_tent_allocation_and_compare_paths(
     u32,
 ) {
     let baseline_skills = app.world().actor_data::<SkillRanks>().clone();
-    let day_before = open_allocation_at_bed(
-        app,
-        TENT_BED_APPROACH,
-        "tent cot",
-        SleepMenuChoice::SleepAndSave,
-    );
+    let day_before = open_allocation_behind_blackout(app);
     assert_eq!(
         app.world().resource::<SleepAllocation>().action(),
         Some(SleepChoice::SleepAndSave)
@@ -423,6 +433,16 @@ fn confirm_tent_allocation_and_compare_paths(
     );
     let tent_skills = baseline_skills;
     click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    let world = app.world_mut();
+    let fade = world
+        .query_filtered::<&BackgroundColor, With<Fade>>()
+        .single(world)
+        .expect("confirming starts the sleep fade");
+    assert_eq!(
+        fade.0.alpha(),
+        1.0,
+        "the sleep fade must continue from black, not reveal the bed"
+    );
     wait_for_playing(app);
 
     let tent_ranks = baseline_ranks

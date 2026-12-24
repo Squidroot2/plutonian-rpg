@@ -36,10 +36,6 @@ impl Navigation<'_, '_> {
     ///
     /// `start` and `goal` are ground positions: an actor's origin less its ground offset.
     /// An Area without a mesh yet has no ground to be on, so it answers [`PathError::OffMesh`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "actors adopt paths in #973 and #975")
-    )]
     pub(crate) fn find_path(
         &self,
         area: Area,

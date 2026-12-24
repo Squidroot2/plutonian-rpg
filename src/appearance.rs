@@ -2,7 +2,8 @@
 //!
 //! Every character visual child (the player's, Nemi's, the guards', the
 //! stationed speakers', and the caravan villagers') carries a resolved
-//! [`NpcAppearance`]. When its scene becomes ready, this binder clones the
+//! [`NpcAppearance`]. When its scene becomes ready, this binder sets the
+//! instance's own weights for the profile's body build, then clones the
 //! source material for each requested surface role, changes only the base
 //! colour, and assigns the clone to the matching instance meshes. Cloning
 //! from the source — never mutating a shared asset — is what keeps one
@@ -12,6 +13,7 @@
 //! the animated head bone, hidden while a helmet is worn. It is anatomy,
 //! so it has no equipment slot, stats, loot, or saved state.
 use crate::{
+    body_build,
     combat::CombatSystems,
     content::{GrowthStyle, NpcAppearance, SurfaceRole},
     equipment::{Equipment, EquipmentSlot, HEAD_BONE, equipment_bones, sync_worn},
@@ -19,8 +21,8 @@ use crate::{
     loading::{GameAssets, PendingScene, scene_ready},
 };
 use bevy::{
-    ecs::system::SystemParam, gltf::Gltf, gltf::GltfMaterialName, prelude::*,
-    world_serialization::WorldInstanceReady,
+    ecs::system::SystemParam, gltf::Gltf, gltf::GltfMaterialName, mesh::morph::MorphWeights,
+    prelude::*, world_serialization::WorldInstanceReady,
 };
 
 /// Helmet and growth pairs checked together in motion and cleared to show
@@ -70,18 +72,27 @@ struct AppearanceVariant {
     variant: Handle<StandardMaterial>,
 }
 
-/// Bind the tints of the visual child's [`NpcAppearance`] onto its ready
+/// Bind the visual child's [`NpcAppearance`] build and tints onto its ready
 /// scene instance, alongside sole contact, animation, and equipment.
-/// Visuals without the component (and neutral profiles with no tints) keep
-/// their original materials untouched.
+/// Visuals without the component keep the neutral body, and profiles with
+/// no tints keep their original materials untouched.
 pub(crate) fn bind_actor_appearance(
     ready: On<WorldInstanceReady>,
     appearances: Query<&NpcAppearance>,
     mut tints: SceneTints,
+    mut morphs: Query<&mut MorphWeights>,
+    meshes: Res<Assets<Mesh>>,
 ) {
-    if let Ok(appearance) = appearances.get(ready.entity) {
-        tints.apply(ready.entity, appearance);
-    }
+    let Ok(appearance) = appearances.get(ready.entity) else {
+        return;
+    };
+    body_build::apply(
+        appearance.build(),
+        tints.hierarchy.iter_descendants(ready.entity),
+        &mut morphs,
+        &meshes,
+    );
+    tints.apply(ready.entity, appearance);
 }
 
 /// The same tint rule for a growth, whose scene is ready on its own.

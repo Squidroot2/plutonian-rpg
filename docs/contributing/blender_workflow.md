@@ -332,6 +332,29 @@ See the [cluster, swept fan, and tall crest views](../design/images/crystalline-
 and the [split crown, asymmetric ridge, and narrow fan views](../design/images/crystalline-growths-2.jpg),
 reproduced by the [crystalline growths preview recipe](previews/crystalline-growths.ron).
 
+## Body builds
+
+Pass `-- --body-shapes` to regenerate the `Broad` and `Slim` shape keys on the existing character,
+or `-- --export --body-shapes` to re-export hand-edited keys from `art/plutonian.blend`.
+The presets live in `scripts/blender/builds.py`.
+Each key exports as a glTF morph target,
+and the stable `BodyBuild` registry in `src/content/npcs.rs` maps a catalog `build` to those target names.
+Leave every key at zero in the source, keep the names intact, and do not animate them.
+Keep feet, hands, cuffs, and the head unshaped so grips, holsters, helmets, and ground contact hold.
+
+After changing a build or a body armor, check the landmarks and armor fit.
+The command only reads the sources:
+
+```sh
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/build_check.py
+```
+
+It fails when a build moves a hand, a foot, or the lowest point of a sampled pose,
+or pushes the torso or mantle through armor that covers the neutral body.
+Review the arms and legs by eye with the [body builds preview recipe](previews/body-builds.ron),
+which stages slim, neutral, and broad actors side by side with and without gear.
+See the [bare](../design/images/body-builds-bare.jpg) and [geared](../design/images/body-builds-geared.jpg) lineups.
+
 ## Scoured ice
 
 The `Scoured ice` material covers the outpost shelf, the Trail rise,
@@ -754,6 +777,8 @@ write a small RON recipe such as:
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
   Supply `direction` to turn an effect's local `+Z` in socket space,
   or `scale` to adjust its uniform size.
+- `build: broad` (or `slim`) gives the staged character that body build;
+  a companion takes its own `build`, and its own `effects` for worn gear.
 - An `Actor` shot can also stage world-rooted `companions` beside the rig,
   for multi-actor poses under the same outpost lighting:
 

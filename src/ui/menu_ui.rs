@@ -10,6 +10,7 @@ use bevy::{
     input::mouse::AccumulatedMouseScroll,
     prelude::*,
     ui::{FocusPolicy, RelativeCursorPosition, UiGlobalTransform},
+    ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb},
 };
 use strum::VariantArray;
 
@@ -195,10 +196,23 @@ pub(crate) const DISABLED: Color = Color::srgb(0.065, 0.075, 0.08);
 pub(crate) const MENU_SELECTED_BORDER: Color = Color::srgb(0.86, 0.94, 1.0);
 pub(crate) const MENU_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 
+/// Track width and shortest thumb length for [`spawn_vertical_scrollbar`].
+/// Starting values to tune against the binding rows they sit beside.
+pub(crate) const SCROLLBAR_WIDTH_PX: f32 = 12.0;
+pub(crate) const SCROLLBAR_MIN_THUMB_LENGTH_PX: f32 = 32.0;
+
+/// How far one mouse-wheel notch scrolls a pane, in logical pixels.
+const SCROLL_STEP_PX: f32 = 32.0;
+
+/// Tall enough to show every attribute on the Character tab without
+/// scrolling, window height permitting.
+const PLAYER_MENU_MAX_HEIGHT_PX: f32 = 820.0;
+
 impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
-            .init_resource::<crate::attributes::CharacterInspection>()
+            .init_resource::<crate::attributes::CharacterSubtab>()
+            .init_resource::<crate::attributes::SkillTreeOpen>()
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
@@ -206,9 +220,9 @@ impl Plugin for PlayerMenuPlugin {
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
             )
             .add_systems(
-                PreUpdate,
+                Update,
                 crate::attributes::navigate_character
-                    .after(crate::ui::pause)
+                    .after(crate::ui::orbit_ui::navigate_orbit_views)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(
@@ -338,12 +352,16 @@ fn centered_overlay() -> Node {
 }
 
 pub(crate) fn wide_panel() -> impl Bundle {
+    panel_sized(percent(76), px(650))
+}
+
+fn panel_sized(height: Val, max_height: Val) -> impl Bundle {
     (
         Node {
             width: percent(94),
             max_width: px(940),
-            height: percent(76),
-            max_height: px(650),
+            height,
+            max_height,
             padding: UiRect::all(px(16)),
             ..column()
         },
@@ -363,7 +381,8 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
             BackgroundColor(Color::srgba(0.005, 0.012, 0.025, 0.32)),
         ))
         .with_children(|screen| {
-            screen.spawn(wide_panel()).with_children(|panel| {
+            let player_menu = panel_sized(percent(96), px(PLAYER_MENU_MAX_HEIGHT_PX));
+            screen.spawn(player_menu).with_children(|panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
@@ -496,27 +515,119 @@ fn scroll(
     menu: Res<PlayerMenu>,
     wheel: Res<AccumulatedMouseScroll>,
     inventory: Option<Res<inventory_ui::InventoryUiState>>,
-    mut panes: Query<(&ScrollPane, &RelativeCursorPosition, &mut ScrollPosition)>,
+    skill_tree: Option<Res<crate::attributes::SkillTreeOpen>>,
+    mut panes: Query<(
+        &ScrollPane,
+        &ComputedNode,
+        &RelativeCursorPosition,
+        &mut ScrollPosition,
+    )>,
 ) {
     if wheel.delta.y != 0.0 {
-        for (pane, cursor, mut position) in &mut panes {
+        for (pane, node, cursor, mut position) in &mut panes {
             if menu.accepts(pane.0)
                 && !(pane.0 == MenuTab::Inventory
                     && inventory.as_ref().is_some_and(|ui| ui.popup_is_open()))
+                // The full-screen skill tree covers the pane it opened from.
+                && !(pane.0 == MenuTab::Character
+                    && skill_tree.as_ref().is_some_and(|tree| tree.0))
             {
-                scroll_hovered(wheel.delta.y, cursor, &mut position);
+                scroll_hovered(wheel.delta.y, cursor, node, &mut position);
             }
         }
     }
 }
 
+/// Furthest the stored scroll position may move in y for this layout:
+/// content beyond the visible height, in logical pixels. Zero when the
+/// content fits. A node with no size yet has no known range.
+pub(crate) fn scroll_range_y(node: &ComputedNode) -> f32 {
+    let inverse = node.inverse_scale_factor();
+    let visible_y = (node.size().y - node.scrollbar_size.y) * inverse;
+    (node.content_size().y * inverse - visible_y).max(0.0)
+}
+
 pub(crate) fn scroll_hovered(
     delta: f32,
     cursor: &RelativeCursorPosition,
+    node: &ComputedNode,
     position: &mut ScrollPosition,
 ) {
     if cursor.cursor_over() {
-        position.0.y = (position.0.y - delta * 32.0).max(0.0);
+        let next = position.0.y - delta * SCROLL_STEP_PX;
+        // Bevy clamps only the drawn position, not the stored one, so an
+        // unclamped wheel would leave dead travel past the end that must be
+        // scrolled back up before anything moves. A zero-sized node has no
+        // layout yet, so its range is unknown and only the top is clamped.
+        position.0.y = if node.size() == Vec2::ZERO {
+            next.max(0.0)
+        } else {
+            next.clamp(0.0, scroll_range_y(node))
+        };
+    }
+}
+
+/// Spawn a vertical scrollbar beside its scrolling target: a track the
+/// caller lays out at the target's height (full parent height here), with
+/// Bevy's thumb child. The caller must run [`sync_scrollbars`] after UI
+/// layout; it shows the track only while the target overflows and keeps
+/// the target's stored scroll position inside the real range.
+pub(crate) fn spawn_vertical_scrollbar(parent: &mut ChildSpawnerCommands, target: Entity) {
+    parent
+        .spawn((
+            Scrollbar::new(
+                target,
+                ControlOrientation::Vertical,
+                SCROLLBAR_MIN_THUMB_LENGTH_PX,
+            ),
+            BackgroundColor(PANE),
+            BorderColor::all(MENU_IDLE_BORDER),
+            Node {
+                display: Display::None,
+                width: px(SCROLLBAR_WIDTH_PX),
+                height: percent(100),
+                flex_shrink: 0.0,
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(SCROLLBAR_WIDTH_PX / 2.0)),
+                ..default()
+            },
+        ))
+        .with_children(|track| {
+            track.spawn((
+                ScrollbarThumb {
+                    border_radius: BorderRadius::all(px(SCROLLBAR_WIDTH_PX / 2.0)),
+                    border: UiRect::all(px(1)),
+                },
+                BackgroundColor(SELECTED),
+                BorderColor::all(MENU_IDLE_BORDER),
+            ));
+        });
+}
+
+/// Show each vertical scrollbar while its target overflows vertically,
+/// hide it when everything fits, and clamp the target's stored scroll
+/// position to the range the current layout allows (for example after a
+/// window resize). Targets without layout yet are left untouched.
+pub(crate) fn sync_scrollbars(
+    mut scrollbars: Query<(&Scrollbar, &mut Node)>,
+    mut targets: Query<(&ComputedNode, &mut ScrollPosition), Without<Scrollbar>>,
+) {
+    for (scrollbar, mut node) in &mut scrollbars {
+        if scrollbar.orientation != ControlOrientation::Vertical {
+            continue;
+        }
+        let Ok((pane, mut position)) = targets.get_mut(scrollbar.target) else {
+            continue;
+        };
+        if pane.size() == Vec2::ZERO || pane.content_size() == Vec2::ZERO {
+            continue;
+        }
+        let range = scroll_range_y(pane);
+        let clamped = position.0.y.clamp(0.0, range);
+        if clamped != position.0.y {
+            position.0.y = clamped;
+        }
+        set_display(&mut node, range > 0.0);
     }
 }
 
