@@ -1,6 +1,10 @@
 use crate::{
-    GameState, config::AntiAliasing, dialogue::Dialogue, interaction::InteractionSystems,
-    player::Player, ui::menu_ui::PlayerMenu,
+    GameState,
+    config::{AntiAliasing, BloomQuality},
+    dialogue::Dialogue,
+    interaction::InteractionSystems,
+    player::Player,
+    ui::menu_ui::PlayerMenu,
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -45,13 +49,37 @@ pub(crate) const GAMEPLAY_SSAO: ScreenSpaceAmbientOcclusion = ScreenSpaceAmbient
     constant_object_thickness: 0.2,
 };
 
-/// Tuned gameplay bloom for [`FollowCamera`].
-/// This is the existing world appearance; a saved quality choice (#521)
-/// folds into [`resolve_bloom`] without changing the state suppression.
+/// Tuned gameplay bloom for [`FollowCamera`] at High quality.
+/// This is the existing world appearance.
 pub(crate) const GAMEPLAY_BLOOM: Bloom = Bloom {
     intensity: 0.085,
     ..Bloom::NATURAL
 };
+
+/// Maximum mip dimension for the Low bloom quality: half the High
+/// (default) resolution, trading glow resolution for cost.
+pub(crate) const LOW_BLOOM_MAX_MIP_DIMENSION: u32 = 256;
+
+/// Gameplay bloom for the Low quality: the tuned appearance at a
+/// reduced maximum mip dimension, with intensity preserved.
+pub(crate) const LOW_GAMEPLAY_BLOOM: Bloom = Bloom {
+    max_mip_dimension: LOW_BLOOM_MAX_MIP_DIMENSION,
+    ..GAMEPLAY_BLOOM
+};
+
+/// Saved player bloom quality.
+/// `SettingsPlugin` loads this from `config.toml` and updates it when changed.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BloomPreference(pub(crate) BloomQuality);
+
+/// The gameplay bloom a saved quality selects, before state suppression.
+pub(crate) const fn bloom_for_quality(quality: BloomQuality) -> Option<Bloom> {
+    match quality {
+        BloomQuality::Off => None,
+        BloomQuality::Low => Some(LOW_GAMEPLAY_BLOOM),
+        BloomQuality::High => Some(GAMEPLAY_BLOOM),
+    }
+}
 
 /// States outside gameplay where the bloom pass is skipped entirely,
 /// so menu, loading, and failure frames never pay for or show it.
@@ -76,15 +104,20 @@ impl Default for LocationBloomScale {
 /// Resolve the effective bloom for [`FollowCamera`] in one place.
 /// Suppressed states get no bloom component (the pass is skipped);
 /// every other state, including `Paused` and `Transferring`, gets the
-/// selected gameplay quality scaled by `location_scale`. Until #521
-/// supplies a saved choice that base quality is always [`GAMEPLAY_BLOOM`].
-pub(crate) fn resolve_bloom(state: GameState, location_scale: f32) -> Option<Bloom> {
+/// saved quality scaled by `location_scale`, so a state transition
+/// alone never re-enables an Off choice, suppression never overrides
+/// what the player picked, and neither rule overrides the other.
+pub(crate) fn resolve_bloom(
+    state: GameState,
+    quality: BloomQuality,
+    location_scale: f32,
+) -> Option<Bloom> {
     if bloom_suppressed(state) {
         None
     } else {
-        Some(Bloom {
-            intensity: (GAMEPLAY_BLOOM.intensity * location_scale).max(0.0),
-            ..GAMEPLAY_BLOOM
+        bloom_for_quality(quality).map(|bloom| Bloom {
+            intensity: (bloom.intensity * location_scale).max(0.0),
+            ..bloom
         })
     }
 }
@@ -213,6 +246,7 @@ impl Plugin for FollowCameraPlugin {
         let cursor = cursor.run_if(not(resource_exists::<crate::smoke::IgnoreDesktopInput>));
 
         app.init_resource::<Orbit>()
+            .init_resource::<BloomPreference>()
             .init_resource::<AntiAliasingPreference>()
             .init_resource::<SsaoPreference>()
             .init_resource::<SsaoSupport>()
@@ -500,18 +534,20 @@ pub(crate) fn apply_anti_aliasing(
 
 /// Applies or removes [`Bloom`] on [`FollowCamera`] only, from [`resolve_bloom`].
 ///
-/// Removing the component skips the bloom pass in suppressed states;
-/// the saved-choice rule (#521) will resolve through the same function,
-/// so a transition alone never re-enables an Off choice. Preview and
-/// auxiliary cameras are never touched.
+/// Removing the component skips the bloom pass in suppressed states and
+/// when the saved quality is Off; a state transition alone never
+/// re-enables an Off choice. Preview and auxiliary cameras are
+/// never touched.
 pub(crate) fn apply_bloom(
     mut commands: Commands,
     state: Res<State<GameState>>,
+    preference: Option<Res<BloomPreference>>,
     bloom_scale: Option<Res<LocationBloomScale>>,
     cameras: Query<(Entity, Option<&Bloom>), With<FollowCamera>>,
 ) {
+    let quality = preference.map_or(BloomQuality::default(), |preference| preference.0);
     let scale = bloom_scale.map_or(1.0, |scale| scale.0);
-    let desired = resolve_bloom(*state.get(), scale);
+    let desired = resolve_bloom(*state.get(), quality, scale);
     for (entity, current) in &cameras {
         let mut camera = commands.entity(entity);
         match &desired {
@@ -998,8 +1034,10 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(initial)
+            .init_resource::<BloomPreference>()
+            .init_resource::<AntiAliasingPreference>()
             .add_systems(Startup, (setup, ApplyDeferred, apply_bloom).chain())
-            .add_systems(PostUpdate, apply_bloom);
+            .add_systems(PostUpdate, (apply_bloom, apply_anti_aliasing).chain());
         let preview = app
             .world_mut()
             .spawn((Camera3d::default(), GAMEPLAY_BLOOM))
@@ -1014,11 +1052,20 @@ mod tests {
     }
 
     fn assert_effective_bloom(app: &App, follow: Entity, preview: Entity, present: bool) {
-        if present {
+        assert_effective_bloom_quality(app, follow, preview, present.then_some(&GAMEPLAY_BLOOM));
+    }
+
+    fn assert_effective_bloom_quality(
+        app: &App,
+        follow: Entity,
+        preview: Entity,
+        expected: Option<&Bloom>,
+    ) {
+        if let Some(expected) = expected {
             assert!(
                 app.world()
                     .get::<Bloom>(follow)
-                    .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM)),
+                    .is_some_and(|bloom| bloom_eq(bloom, expected)),
                 "gameplay states keep the selected bloom quality"
             );
         } else {
@@ -1119,5 +1166,105 @@ mod tests {
                 .get::<Bloom>(preview)
                 .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM))
         );
+    }
+
+    #[test]
+    fn resolve_bloom_combines_the_saved_quality_with_state_suppression() {
+        for quality in [BloomQuality::Off, BloomQuality::Low, BloomQuality::High] {
+            for state in [
+                GameState::Boot,
+                GameState::Title,
+                GameState::Loading,
+                GameState::Failed,
+            ] {
+                assert!(
+                    resolve_bloom(state, quality, 1.18).is_none(),
+                    "suppressed states skip bloom for every quality: {state:?} {quality:?}"
+                );
+            }
+        }
+        assert!(resolve_bloom(GameState::Playing, BloomQuality::Off, 1.18).is_none());
+        for state in [GameState::Playing, GameState::Paused] {
+            let low = resolve_bloom(state, BloomQuality::Low, 1.0)
+                .expect("Low renders bloom during gameplay");
+            assert!(bloom_eq(&low, &LOW_GAMEPLAY_BLOOM), "{state:?} keeps Low");
+            assert_eq!(low.intensity, GAMEPLAY_BLOOM.intensity);
+            assert!(low.max_mip_dimension < GAMEPLAY_BLOOM.max_mip_dimension);
+            let high = resolve_bloom(state, BloomQuality::High, 1.0)
+                .expect("High renders bloom during gameplay");
+            assert!(bloom_eq(&high, &GAMEPLAY_BLOOM), "{state:?} keeps High");
+
+            // Location scaling multiplies the chosen quality's intensity
+            // without changing its mip limit or resurrecting Off.
+            let scaled_low = resolve_bloom(state, BloomQuality::Low, 1.18)
+                .expect("scaled Low renders bloom during gameplay");
+            assert_eq!(scaled_low.intensity, LOW_GAMEPLAY_BLOOM.intensity * 1.18);
+            assert_eq!(scaled_low.max_mip_dimension, LOW_BLOOM_MAX_MIP_DIMENSION);
+            let scaled_high = resolve_bloom(state, BloomQuality::High, 1.18)
+                .expect("scaled High renders bloom during gameplay");
+            assert_eq!(scaled_high.intensity, GAMEPLAY_BLOOM.intensity * 1.18);
+            assert_eq!(
+                scaled_high.max_mip_dimension,
+                GAMEPLAY_BLOOM.max_mip_dimension
+            );
+        }
+    }
+
+    #[test]
+    fn bloom_quality_applies_live_and_survives_transitions_and_anti_aliasing_changes() {
+        let (mut app, follow, preview) = bloom_app(GameState::Title);
+        assert_effective_bloom_quality(&app, follow, preview, None);
+
+        // Choosing Low at Title is shown by the preference while rendering
+        // stays suppressed; entering play renders Low live.
+        app.world_mut().resource_mut::<BloomPreference>().0 = BloomQuality::Low;
+        app.update();
+        assert_eq!(
+            app.world().resource::<BloomPreference>().0,
+            BloomQuality::Low,
+            "the chosen quality is retained while suppressed"
+        );
+        assert_effective_bloom_quality(&app, follow, preview, None);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert_effective_bloom_quality(&app, follow, preview, Some(&LOW_GAMEPLAY_BLOOM));
+
+        // Off removes the pass during play and a Title round trip,
+        // an Area-transfer-shaped transition, or an anti-aliasing
+        // change never re-enables it.
+        app.world_mut().resource_mut::<BloomPreference>().0 = BloomQuality::Off;
+        app.update();
+        assert_effective_bloom_quality(&app, follow, preview, None);
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Smaa;
+        app.update();
+        assert!(app.world().get::<Smaa>(follow).is_some());
+        assert_effective_bloom_quality(&app, follow, preview, None);
+        for next in [
+            GameState::Paused,
+            GameState::Playing,
+            GameState::Transferring,
+            GameState::Playing,
+            GameState::Title,
+            GameState::Loading,
+            GameState::Playing,
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(next);
+            app.update();
+            assert_effective_bloom_quality(&app, follow, preview, None);
+            assert_eq!(
+                app.world().resource::<BloomPreference>().0,
+                BloomQuality::Off,
+                "transitions never rewrite the saved choice"
+            );
+        }
+
+        // High restores the original gameplay appearance live.
+        app.world_mut().resource_mut::<BloomPreference>().0 = BloomQuality::High;
+        app.update();
+        assert_effective_bloom_quality(&app, follow, preview, Some(&GAMEPLAY_BLOOM));
     }
 }
