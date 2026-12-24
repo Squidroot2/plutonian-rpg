@@ -1,6 +1,7 @@
 mod arbitrary;
 mod cast;
 mod crafting;
+mod dialogue;
 mod inn_cellar;
 mod map;
 mod orbit;

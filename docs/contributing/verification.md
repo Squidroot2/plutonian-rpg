@@ -716,6 +716,23 @@ This writes `orbit-readonly-desktop.png`, `orbit-draft-desktop.png`,
 `orbit-scaled-125.png`, `orbit-scaled-150.png`,
 and `orbit-compact.png`.
 
+For conversation framing and dialogue panel work,
+capture the shipped conversations:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --dialogue --out /tmp/plutonian-dialogue-shots
+```
+
+This writes `dialogue-nemi-topics.png`, `dialogue-nemi-reply.png`,
+`dialogue-after-leaving.png` (the player's own view again),
+`dialogue-scaled-top.png` and `dialogue-scaled-last-row.png` (Nemi's topics at UI scale `1.75`,
+before and after keyboard movement to **Goodbye**),
+and `dialogue-innkeeper.png` (a speaker behind the inn counter).
+The run opens, navigates and leaves conversations with key presses,
+and waits for the camera to finish easing before each capture.
+It fails naming the step when a conversation does not open
+or a capture would not show what its name says.
+
 For Settings layout work,
 capture every page at the normal `1280×800` size
 and with the panel at the compact `640×704` size:

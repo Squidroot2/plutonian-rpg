@@ -5,3 +5,5 @@
 mod camera;
 mod conversation;
 pub use camera::*;
+#[cfg(feature = "smoke")]
+pub(crate) use conversation::ConversationFraming;
