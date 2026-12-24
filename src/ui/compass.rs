@@ -5,6 +5,7 @@ use crate::{
     content::{LocationId, Locations},
     experience::DiscoveredLocations,
     player::Player,
+    world::WorldLayout,
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -165,9 +166,11 @@ pub(super) fn refresh(
 ///
 /// Only discovered locations in the player's Area reach layout,
 /// so an undiscovered location leaves no trace on the HUD.
+/// The smoke arena has no campaign locations, so it gets no pins.
 /// Pins join the strip as its last children, drawing over the marks and pointers.
 pub(super) fn refresh_pins(
     orbit: Res<Orbit>,
+    layout: Res<WorldLayout>,
     locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform, &DiscoveredLocations)>,
     compass: Query<Entity, With<Compass>>,
@@ -178,7 +181,9 @@ pub(super) fn refresh_pins(
         return;
     };
     let mut wanted = BTreeMap::new();
-    if let (Some(locations), Ok((player, pose, discovered))) = (locations, player.single()) {
+    if *layout != WorldLayout::SmokeArena
+        && let (Some(locations), Ok((player, pose, discovered))) = (locations, player.single())
+    {
         wanted.extend(
             locations
                 .locations
@@ -328,6 +333,7 @@ mod tests {
         let target = Vec3::from_array(surface.position);
         let mut app = App::new();
         app.insert_resource(locations)
+            .insert_resource(WorldLayout::Campaign)
             .insert_resource(Orbit {
                 yaw: 0.0,
                 ..default()
@@ -373,5 +379,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             [interior.id]
         );
+
+        app.insert_resource(WorldLayout::SmokeArena);
+        app.update();
+        assert_eq!(pins(&mut app), []);
     }
 }
