@@ -124,23 +124,6 @@ Repeat presses during playback are ignored.
 Caravan speakers use the shared Plutonian attributes and equipment.
 When the wagons park, the villagers become damageable and can flee.
 A villager who flees before reaching home returns to the walk when it is safe.
-
-## Homeward walks
-
-The villagers and the auditor walk in with only a destination, a facing and a departure delay.
-The [navigation mesh](navigation.md) routes them from wherever they stand,
-so a new destination needs no authored route
-and a walker displaced by a flee or a restore still finds the way.
-The auditor's destination is the courtyard post.
-
-A captured walk keeps only the remaining delay.
-The route is planned again from the restored position.
-
-The mesh leaves out the gate, doors and other actors,
-so collision stops a walker at any of them until the way is clear.
-A walker with no route stands idle and retries at the mesh's replan rate,
-logging one warning for that walk.
-It never teleports or walks through geometry.
 Settled residents return to their standing positions through their entrances.
 Sella and Orren take up new posts outside their shared barracks.
 Nemi tends the beacon from the courtyard.
@@ -162,3 +145,20 @@ as is the inn bed once the stores hand-in has earned the guest room.
 The bed checkpoint preserves defeated state, defeated poses, and active flee state.
 Living caravan residents load at full health.
 A peaceful survivor restores at home if the wagons had parked, including a villager still on the walk at save time.
+
+## Homeward walks
+
+The villagers and the auditor walk in with only a destination, a facing and a departure delay.
+The [navigation mesh](navigation.md) routes them from wherever they stand,
+so a new destination needs no authored route
+and a walker displaced by a flee or a restore still finds the way.
+The auditor's destination is the courtyard post.
+
+A captured walk keeps only the remaining delay.
+The route is planned again from the restored position.
+
+The mesh leaves out the gate, doors and other actors,
+so collision stops a walker at any of them until the way is clear.
+A walker with no route stands idle and retries at the mesh's replan rate,
+logging one warning for that walk.
+It never teleports or walks through geometry.
