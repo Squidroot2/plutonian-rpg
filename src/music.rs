@@ -17,58 +17,66 @@ enum Track {
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, select_music.after(CombatSystems::Engagement))
-            .add_systems(
-                PostUpdate,
-                sync_volume.run_if(resource_changed::<GlobalVolume>),
-            );
+            .add_systems(PostUpdate, sync_volume);
     }
 }
 
 // Brief losses of sight between attacks should not restart either track.
-const DISENGAGE_DELAY: Duration = Duration::from_secs(3);
+const COMBAT_HOLD: Duration = Duration::from_secs(1);
+const COMBAT_FADE: Duration = Duration::from_secs(2);
+const DISENGAGE_DELAY: Duration = COMBAT_HOLD.saturating_add(COMBAT_FADE);
+const COMBAT_GAIN: f32 = 0.35;
 
 fn select_music(
     combat: Res<CombatState>,
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     mut remaining: Local<Duration>,
     mut commands: Commands,
     assets: Res<AssetServer>,
     state: Res<State<GameState>>,
-    music: Query<(Entity, &Track)>,
+    mut music: Query<(Entity, &Track, &mut PlaybackSettings)>,
 ) {
     if state.is_changed()
         && matches!(
             state.get(),
-            GameState::Title
-                | GameState::Loading
-                | GameState::GameOver
-                | GameState::Transferring
-                | GameState::Sleeping
-                | GameState::Failed
+            GameState::Title | GameState::Loading | GameState::GameOver | GameState::Failed
         )
     {
         *remaining = Duration::ZERO;
     }
     let next = match state.get() {
         GameState::Title => Some(Track::Title),
-        GameState::Playing => {
-            *remaining = if *combat == CombatState::Engaged {
-                DISENGAGE_DELAY
-            } else {
-                remaining.saturating_sub(time.delta())
-            };
+        GameState::Boot | GameState::Loading | GameState::Failed | GameState::GameOver => None,
+        GameState::Playing if *combat == CombatState::Engaged => {
+            *remaining = DISENGAGE_DELAY;
+            Some(Track::Combat)
+        }
+        // Audio keeps playing while gameplay is paused. Finish an active fade
+        // without starting a new track in menus that have no music.
+        state
+            if !remaining.is_zero()
+                && (*combat == CombatState::Clear
+                    || matches!(state, GameState::Sleeping | GameState::Transferring)) =>
+        {
+            *remaining = remaining.saturating_sub(time.delta());
             Some(if remaining.is_zero() {
                 Track::Exploration
             } else {
                 Track::Combat
             })
         }
-        GameState::Boot | GameState::Loading | GameState::Failed | GameState::GameOver => None,
-        // Temporary menus and area transfers keep the current playback position.
+        GameState::Playing => Some(Track::Exploration),
         _ => return,
     };
-    for (entity, track) in &music {
+    for (entity, track, mut settings) in &mut music {
         if Some(*track) == next {
+            if *track == Track::Combat {
+                let fraction = remaining.div_duration_f32(COMBAT_FADE).min(1.);
+                let volume = Volume::Linear(COMBAT_GAIN * fraction);
+                if settings.volume != volume {
+                    settings.volume = volume;
+                }
+            }
             return;
         }
         commands.entity(entity).despawn();
@@ -76,7 +84,7 @@ fn select_music(
     if let Some(track) = next {
         let (path, gain) = match track {
             Track::Title => ("music/ashes-of-the-old-world.ogg", 0.5),
-            Track::Combat => ("music/the-iron-vow.ogg", 0.35),
+            Track::Combat => ("music/the-iron-vow.ogg", COMBAT_GAIN),
             Track::Exploration => ("music/the-long-road.ogg", 0.35),
         };
         commands.spawn((
@@ -90,10 +98,12 @@ fn select_music(
 // Bevy applies GlobalVolume only when creating a sink.
 fn sync_volume(
     global: Res<GlobalVolume>,
-    mut music: Query<(&PlaybackSettings, &mut AudioSink), With<Track>>,
+    mut music: Query<(Ref<PlaybackSettings>, &mut AudioSink), With<Track>>,
 ) {
     for (settings, mut sink) in &mut music {
-        sink.set_volume(settings.volume * global.volume);
+        if settings.is_changed() || global.is_changed() {
+            sink.set_volume(settings.volume * global.volume);
+        }
     }
 }
 
@@ -147,7 +157,48 @@ mod tests {
         app.update();
         assert_eq!(track(&mut app), Track::Combat);
         assert_eq!(*app.world().resource::<CombatState>(), CombatState::Clear);
+        let gain = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&PlaybackSettings, With<Track>>()
+                .single(world)
+                .expect("one music player")
+                .volume
+                .to_linear()
+        };
+        let full = gain(&mut app);
         let mut elapsed = step;
+        while elapsed < DISENGAGE_DELAY - COMBAT_FADE / 2 {
+            app.update();
+            elapsed += step;
+        }
+        let fading = gain(&mut app);
+        assert!(fading > 0. && fading < full);
+        app.update();
+        assert!(gain(&mut app) < fading);
+
+        app.world_mut().entity_mut(id).remove::<Dead>();
+        app.update();
+        assert_eq!(gain(&mut app), full);
+        app.world_mut().entity_mut(id).insert(Dead);
+        elapsed = Duration::ZERO;
+        while elapsed < COMBAT_HOLD + step {
+            app.update();
+            elapsed += step;
+        }
+        for state in [
+            GameState::SleepMenu,
+            GameState::Sleeping,
+            GameState::Transferring,
+        ] {
+            let previous = gain(&mut app);
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+            elapsed += step;
+            assert!(gain(&mut app) < previous);
+        }
         while elapsed < DISENGAGE_DELAY {
             app.update();
             elapsed += step;
