@@ -229,13 +229,13 @@
                 (id: "crossing", label: "How did you find Nivalis?", reply: Text("We kept the beacon to our left. Halfway across, a second light kept pace on our right. Nobody looked at it twice.")),
                 (
                     id: "second_light",
-                    label: "Tell me about the road west of the gate.",
+                    label: "Tell me about the southwest road from the gate.",
                     when: [Occurred(CaravanArrived), CanStart(quest: "second_light", action: AcceptedIseraWalk)],
                     reply: Outcomes([
                         (
                             id: "second_light_offered",
                             effects: [Record(AcceptedIseraWalk)],
-                            text: "The road west of the gate runs past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
+                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track — south-southwest, then west — not the main road as it loops back east, and not the track south to the inn, before the grade climbs north to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
                         ),
                     ]),
                 ),
@@ -247,7 +247,7 @@
                         (
                             id: "second_light_reported",
                             effects: [Record(ReportedIseraWalk)],
-                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT",
+                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the southwest road and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT",
                         ),
                     ]),
                 ),

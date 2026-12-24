@@ -294,7 +294,9 @@ Once the caravan has parked, Isera can also send you on **The Second Light**.
 You can also walk up in front of either parked caravan Vellik's head and press **E** (your Interact control) to pet it.
 Weapons holster briefly while you reach out and stroke its head, then return to how you held them before.
 Move, jump, or dodge at any time to step away and cancel.
-Follow the road west of the gate past the cairn of wagon bells and climb the track to the cliff.
+Follow the southwest road from the gate past the cairn of wagon bells to the far bend,
+take the track by the tall cyan waystone (south-southwest, then west),
+and climb north up the grade to the cliff.
 Look out between the two markers for a light across the valley.
 Try walking back and forth along the ridge while you watch it.
 A traveler will approach and speak to you.
