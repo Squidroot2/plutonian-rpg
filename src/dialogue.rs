@@ -38,7 +38,7 @@ impl Plugin for DialoguePlugin {
 pub(crate) struct DialogueCatalog {
     profiles: Vec<Profile>,
     #[serde(default)]
-    notices: Vec<AuthoredLine>,
+    notices: Vec<NoticeLine>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -48,11 +48,67 @@ struct AuthoredLine {
     text: String,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoticeLine {
+    id: NoticeId,
+    text: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ReplyId(pub(crate) &'static str);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct NoticeId(pub(crate) &'static str);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NoticeId {
+    AreaFallRecoveryUnavailable,
+    BeaconCoreRecoveredSolo,
+    BeaconCoreRecoveredBeforeMeeting,
+    BeaconCoreRecoveredAfterMeeting,
+    BeaconRestored,
+    BeaconSocketEmpty,
+    OldRelaySurveyLog,
+    OldRelayHatchMarkings,
+    OldRelaySealedHatch,
+    OldRelayArchiveGateOpen,
+    OldRelayHatchObstructed,
+    WormNestBurrowObstructed,
+    InnCellarLockedHatch,
+    InnBedTalkToKeeper,
+    InnBedStoreroomRemains,
+    InnBedCellarRemains,
+    InnBedReturnToKeeper,
+    InnBedKeeperGone,
+    InnCellarHatchObstructed,
+    QuestMainThreadBroken,
+}
+
+impl NoticeId {
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::AreaFallRecoveryUnavailable => "area_fall_recovery_unavailable",
+            Self::BeaconCoreRecoveredSolo => "beacon_core_recovered_solo",
+            Self::BeaconCoreRecoveredBeforeMeeting => "beacon_core_recovered_before_meeting",
+            Self::BeaconCoreRecoveredAfterMeeting => "beacon_core_recovered_after_meeting",
+            Self::BeaconRestored => "beacon_restored",
+            Self::BeaconSocketEmpty => "beacon_socket_empty",
+            Self::OldRelaySurveyLog => "old_relay_survey_log",
+            Self::OldRelayHatchMarkings => "old_relay_hatch_markings",
+            Self::OldRelaySealedHatch => "old_relay_sealed_hatch",
+            Self::OldRelayArchiveGateOpen => "old_relay_archive_gate_open",
+            Self::OldRelayHatchObstructed => "old_relay_hatch_obstructed",
+            Self::WormNestBurrowObstructed => "worm_nest_burrow_obstructed",
+            Self::InnCellarLockedHatch => "inn_cellar_locked_hatch",
+            Self::InnBedTalkToKeeper => "inn_bed_talk_to_keeper",
+            Self::InnBedStoreroomRemains => "inn_bed_storeroom_remains",
+            Self::InnBedCellarRemains => "inn_bed_cellar_remains",
+            Self::InnBedReturnToKeeper => "inn_bed_return_to_keeper",
+            Self::InnBedKeeperGone => "inn_bed_keeper_gone",
+            Self::InnCellarHatchObstructed => "inn_cellar_hatch_obstructed",
+            Self::QuestMainThreadBroken => "quest_main_thread_broken",
+        }
+    }
+}
 
 fn line_text<'a>(lines: &'a [AuthoredLine], id: &str) -> Option<&'a str> {
     lines
@@ -69,6 +125,24 @@ fn validate_lines(lines: &[AuthoredLine], context: &str) -> Result<(), String> {
         }
         if line.text.trim().is_empty() {
             return Err(format!("Blank text for {context}/{}", line.id));
+        }
+    }
+    Ok(())
+}
+
+fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for line in lines {
+        if !ids.insert(line.id) {
+            return Err(format!("Duplicate notice ID {}", line.id.key()));
+        }
+        if line.text.trim().is_empty() {
+            return Err(format!("Blank text for notices/{}", line.id.key()));
+        }
+    }
+    for id in NoticeId::VARIANTS {
+        if !ids.contains(id) {
+            return Err(format!("Missing notice {}", id.key()));
         }
     }
     Ok(())
@@ -115,12 +189,15 @@ impl DialogueCatalog {
     }
 
     pub(crate) fn notice_text(&self, id: NoticeId) -> &str {
-        line_text(&self.notices, id.0)
-            .expect("dialogue loading must validate every required notice ID")
+        self.notices
+            .iter()
+            .find(|line| line.id == id)
+            .map(|line| line.text.as_str())
+            .expect("dialogue loading must validate every notice ID")
     }
 
     pub(crate) fn validate_content(&self) -> Result<(), String> {
-        validate_lines(&self.notices, "notices")?;
+        validate_notices(&self.notices)?;
         let mut profiles = BTreeSet::new();
         for profile in &self.profiles {
             if !profiles.insert(profile.id) {
@@ -212,11 +289,6 @@ impl DialogueCatalog {
                         ));
                     }
                 }
-            }
-        }
-        for &id in &registry.notices {
-            if line_text(&self.notices, id).is_none() {
-                return Err(format!("Missing notice {id}"));
             }
         }
         Ok(())
@@ -315,13 +387,11 @@ type TopicReply = fn(&mut DialogueContextMut<'_>) -> ReplyId;
 
 /// Registers the Rust IDs that must match `data/dialogue/catalog.dialogue.ron` exactly.
 /// Each registered profile and quest topic needs a matching entry.
-/// Each `ReplyId` matches an entry in that profile's `replies` list,
-/// and each required `NoticeId` matches an entry in the catalogue's `notices` list.
+/// Each `ReplyId` matches an entry in that profile's `replies` list.
 /// Loading rejects missing IDs.
 #[derive(Resource, Default)]
 pub(crate) struct DialogueRegistry {
     topics: BTreeMap<NpcId, BTreeMap<&'static str, QuestTopic>>,
-    notices: BTreeSet<&'static str>,
 }
 
 struct QuestTopic {
@@ -331,10 +401,6 @@ struct QuestTopic {
 }
 
 impl DialogueRegistry {
-    pub(crate) fn require_notices(&mut self, ids: &[NoticeId]) {
-        self.notices.extend(ids.iter().map(|id| id.0));
-    }
-
     pub(crate) fn register(
         &mut self,
         profile: NpcId,
@@ -909,10 +975,6 @@ mod tests {
         crate::nemi::dialogue::register_topics(&mut registry);
         crate::crossing::register_topics(&mut registry);
         crate::footing_drill::register_topics(&mut registry);
-        registry.require_notices(crate::interaction::BEACON_NOTICES);
-        registry.require_notices(crate::dungeon::RELAY_NOTICES);
-        registry.require_notices(crate::worm_nest::WORM_NEST_NOTICES);
-        registry.require_notices(crate::quest::QUEST_NOTICES);
         registry
     }
 
@@ -922,10 +984,10 @@ mod tests {
         let registry = shipped_registry();
         catalog
             .notices
-            .retain(|line| line.id != "old_relay.survey_log");
+            .retain(|line| line.id != NoticeId::OldRelaySurveyLog);
         assert_eq!(
-            catalog.validate_registry(&registry),
-            Err("Missing notice old_relay.survey_log".into())
+            catalog.validate_content(),
+            Err("Missing notice old_relay_survey_log".into())
         );
 
         let nemi = profile_mut(&mut catalog, NpcId::Nemi);
@@ -944,8 +1006,23 @@ mod tests {
         let error = catalog
             .validate_content()
             .expect_err("duplicate notice IDs must fail loading");
-        assert!(error.contains(&first.id));
+        assert!(error.contains(first.id.key()));
         catalog.notices.pop();
+
+        catalog.notices[0].text.clear();
+        let blank_id = catalog.notices[0].id;
+        let error = catalog
+            .validate_content()
+            .expect_err("blank notice text must fail loading");
+        assert!(error.contains(blank_id.key()));
+        catalog.notices[0].text = first.text.clone();
+
+        let unknown: Result<DialogueCatalog, _> =
+            ron::from_str("(profiles: [], notices: [(id: not_a_notice, text: \"x\")])");
+        assert!(
+            unknown.is_err(),
+            "unknown notice IDs must fail deserialization"
+        );
 
         let reply = &mut profile_mut(&mut catalog, NpcId::Nemi).replies[0];
         reply.text.clear();
@@ -977,8 +1054,8 @@ mod tests {
 
         let catalog = test_catalog();
         let mut dialogue = Dialogue::default();
-        dialogue.show_notice(&catalog, crate::interaction::CORE_RECOVERED_SOLO);
-        dialogue.show_notice(&catalog, crate::interaction::BEACON_RESTORED);
+        dialogue.show_notice(&catalog, NoticeId::BeaconCoreRecoveredSolo);
+        dialogue.show_notice(&catalog, NoticeId::BeaconRestored);
         assert!(
             dialogue
                 .text()
