@@ -715,6 +715,27 @@ This writes `orbit-readonly-desktop.png`, `orbit-draft-desktop.png`,
 `orbit-scaled-125.png`, `orbit-scaled-150.png`,
 and `orbit-compact.png`.
 
+For Settings layout work,
+capture every page at the normal `1280×800` size
+and with the panel at the compact `640×704` size:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --settings --out /tmp/plutonian-settings-shots
+```
+
+This writes `settings-categories.png`, `settings-display.png`, `settings-gameplay.png`,
+`settings-sound.png`, `settings-controls.png`, `settings-keybinds.png`,
+and `settings-keybinds-last-row.png` (the list scrolled to its focused last row),
+each with a `-compact.png` counterpart.
+The run opens Settings from the title screen, so it loads no game world,
+and it reaches each page through the menu's own buttons.
+It fails naming the page when a page does not open
+or the panel does not lay out at the compact size.
+It uses an isolated config,
+so the pages show default preferences and the player's `config.toml` is untouched.
+The Display page reads **FPS counter** as off
+because the run hides the counter to keep it out of the captures.
+
 For Worm Nest interior and entrance art review,
 capture the surface descent burrow, staged underground rooms, active quest entry, and escape route:
 
