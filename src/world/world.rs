@@ -733,18 +733,25 @@ pub(crate) fn cascade_eq(left: &CascadeShadowConfig, right: &CascadeShadowConfig
 /// cascades. Runs every frame but writes only when the light differs from
 /// the saved quality, so a light spawned at the High defaults is corrected
 /// on its first frame, a preference changed indoors takes effect when the
-/// surface light next spawns, and idle frames write nothing. The aurora
-/// fill and every unmarked light are never touched.
+/// surface light next spawns, and idle frames write nothing. The desired
+/// cascades allocate, so they are cached and rebuilt only when the quality
+/// changes. The aurora fill and every unmarked light are never touched.
 pub(crate) fn apply_directional_shadows(
     mut commands: Commands,
     preference: Option<Res<DirectionalShadowPreference>>,
     lights: Query<(Entity, &DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>,
+    mut cached_cascade: Local<Option<(DirectionalShadowQuality, CascadeShadowConfig)>>,
 ) {
     let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
         preference.0
     });
     let (shadow_maps_enabled, contact_shadows_enabled) = directional_shadow_flags(quality);
-    let desired_cascade = cascade_for_quality(quality);
+    let (cached_quality, desired_cascade) =
+        cached_cascade.get_or_insert_with(|| (quality, cascade_for_quality(quality)));
+    if *cached_quality != quality {
+        *cached_quality = quality;
+        *desired_cascade = cascade_for_quality(quality);
+    }
     for (entity, light, cascade) in &lights {
         let mut key_light = commands.entity(entity);
         if light.shadow_maps_enabled != shadow_maps_enabled
@@ -756,7 +763,7 @@ pub(crate) fn apply_directional_shadows(
                 ..*light
             });
         }
-        if !cascade_eq(cascade, &desired_cascade) {
+        if !cascade_eq(cascade, desired_cascade) {
             key_light.insert(desired_cascade.clone());
         }
     }

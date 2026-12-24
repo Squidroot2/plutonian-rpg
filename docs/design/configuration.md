@@ -78,8 +78,10 @@ The top-level `directional_shadows` string selects the surface key light's shado
 It defaults to `"high"` when absent,
 which is the default cascade configuration with contact shadows enabled.
 `"low"` keeps contact shadows
-but shortens the shadow-casting distance to three cascades over `90 m`,
-reducing the resolution of distant sunlight shadows at lower cost.
+but shortens the distance at which sunlight casts shadows and uses fewer cascades,
+giving up distant shadows to lower the rendering cost while keeping those near the player.
+The exact values are named constants beside `cascade_for_quality` in
+[`src/world/world.rs`](../../src/world/world.rs).
 `"off"` disables both shadow maps and contact shadows on the key light
 while keeping its illumination unchanged.
 Changing it in Settings applies immediately to the active surface key light

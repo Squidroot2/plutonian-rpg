@@ -173,19 +173,10 @@ pub(super) fn drive(
         info!(
             "BENCH: VSync off (PresentMode::AutoNoVsync); frame stats are uncapped, not player-facing frame pacing"
         );
-        // Smoke runs load an isolated config, so a saved shadow quality
-        // never reaches the benchmark. The environment variable selects the
-        // preset for this run instead; unset keeps the High default.
-        if let Some(quality) = directional_shadows_env_override() {
-            if let Some(preference) = shadows.as_deref_mut() {
-                preference.0 = quality;
-            }
-            info!(
-                "BENCH: directional shadows = {} (PLUTONIAN_DIRECTIONAL_SHADOWS)",
-                quality.config_value()
-            );
-        }
-    } else {
+        select_bench_shadow_preset(shadows.as_deref_mut());
+    } else if state.phase.placement().is_some() {
+        // Only the placed phases measure the surface. Warmup is left out so
+        // the preset has applied before the first check.
         assert_bench_shadow_preset(shadows.as_deref(), &key_lights);
     }
     let now = Instant::now();
@@ -338,17 +329,34 @@ fn apply_phase_controls(
     }
 }
 
-/// Fails when a surface key light is live but does not carry the selected
-/// preset, so a benchmark run can never silently measure the wrong quality
-/// because smoke config isolation discarded the saved choice. Interior
-/// phases have no key light and skip the check.
+/// Smoke runs load an isolated config, so a saved shadow quality never
+/// reaches the benchmark. The environment variable selects the preset for
+/// this run instead; unset keeps the High default. Logs the preset in effect.
+fn select_bench_shadow_preset(mut preference: Option<&mut DirectionalShadowPreference>) {
+    if let Some(quality) = directional_shadows_env_override()
+        && let Some(preference) = preference.as_deref_mut()
+    {
+        preference.0 = quality;
+    }
+    let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
+        preference.0
+    });
+    info!(
+        "BENCH: directional shadows = {} (override with PLUTONIAN_DIRECTIONAL_SHADOWS)",
+        quality.config_value()
+    );
+}
+
+/// Fails unless exactly one surface key light is live and carries the selected
+/// preset, so a benchmark run can never silently measure the wrong quality.
+/// Call only during surface phases; interiors have no key light.
 fn assert_bench_shadow_preset(
     preference: Option<&DirectionalShadowPreference>,
     key_lights: &Query<(&DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>,
 ) {
-    let Ok((light, cascade)) = key_lights.single() else {
-        return;
-    };
+    let (light, cascade) = key_lights
+        .single()
+        .expect("a surface phase has exactly one surface key light");
     let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
         preference.0
     });
