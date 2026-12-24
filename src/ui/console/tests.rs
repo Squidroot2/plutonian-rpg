@@ -5,19 +5,24 @@ use super::{
 };
 use crate::{GameState, player::MovementTuning, ui::menu_ui::PlayerMenu};
 use crate::{
-    attributes::{AttributeId, AttributeRanks, MAX_RANK},
+    attributes::{AttributeId, AttributeRanks, MAX_RANK, MIN_RANK},
     combat::{Dead, Health, Hit},
-    content::{ContentId, ItemKind, Skills},
+    content::{
+        ContentId, ItemKind, Skills, test_items, test_placements, test_powers, test_recipes,
+        test_skills,
+    },
     headless::playing_game,
-    headless_harness::tap_key,
+    headless_harness::{load_session, save_at_checkpoint_bed, tap_key},
     inventory::Inventory,
     player::{CharacterProgress, Player, PlayerWorldExt, SavedProgress, Stamina},
+    save::{RunSave, SaveSlot},
     skills::{SkillModifiers, SkillRanks},
     travel::TravelCandidate,
 };
 use bevy::prelude::*;
 use bevy_console::PrintConsoleLine;
 use bevy_console::{ConsoleCommandEntered, ConsoleOpen};
+use strum::VariantArray;
 
 fn paused() -> App {
     let mut app = playing_game();
@@ -32,6 +37,17 @@ fn paused() -> App {
         GameState::Console
     );
     app
+}
+
+/// Put every attribute at one bound, so requirement outcomes do not depend
+/// on the catalog's tuned minimums.
+fn set_attributes(app: &mut App, rank: u8) {
+    for id in AttributeId::VARIANTS {
+        submit(
+            app,
+            &format!("attribute {} {rank}", id.name().to_ascii_lowercase()),
+        );
+    }
 }
 
 fn submit(app: &mut App, line: &str) {
@@ -239,12 +255,10 @@ fn skill_grants_and_edits_move_the_shared_pool_and_reject_bad_input_whole() {
     assert_eq!(granted.skill_unspent, start.skill_unspent + 3);
     assert_eq!(granted.granted_skill_points, 3);
 
-    submit(&mut app, "skill.set footwork 3");
-    assert_eq!(
-        ranks_of(&app).rank(footwork),
-        0,
-        "rank 3 needs more Strength"
-    );
+    set_attributes(&mut app, MIN_RANK);
+    submit(&mut app, "skill.set footwork 2");
+    assert_eq!(ranks_of(&app).rank(footwork), 0, "requirements are unmet");
+    set_attributes(&mut app, MAX_RANK);
     submit(&mut app, "skill.set footwork 2");
     assert_eq!(ranks_of(&app).rank(footwork), 2);
     assert_eq!(progress_of(&app).skill_unspent, granted.skill_unspent - 2);
@@ -252,9 +266,11 @@ fn skill_grants_and_edits_move_the_shared_pool_and_reject_bad_input_whole() {
 
     let build = ranks_of(&app).clone();
     let progress = progress_of(&app);
+    let catalog = app.world().resource::<Skills>();
+    let over_cap = catalog.get(footwork).expect("catalog perk").max_rank() + 1;
+    submit(&mut app, &format!("skill.set footwork {over_cap}"));
     for line in [
         "skill.set missing 1",
-        "skill.set footwork 4",
         "skill.set footwork -1",
         "skill.set footwork",
         "skill.clear now",
@@ -275,6 +291,7 @@ fn each_skill_bypass_lifts_only_its_own_rule_and_stranding_is_refused() {
     let footwork = ContentId::new("footwork");
     let long_reach = ContentId::new("long_reach");
     let mut app = paused();
+    set_attributes(&mut app, MIN_RANK);
 
     for switches in [["on", "off"], ["off", "on"]] {
         submit(
@@ -295,11 +312,11 @@ fn each_skill_bypass_lifts_only_its_own_rule_and_stranding_is_refused() {
     submit(&mut app, "skill.ignore_paths off");
     submit(&mut app, "skill.set long_reach 2");
     assert_eq!(ranks_of(&app).rank(long_reach), 1);
+    set_attributes(&mut app, MAX_RANK);
     submit(&mut app, "skill.set footwork 1");
     assert_eq!(ranks_of(&app).rank(footwork), 1);
 
     submit(&mut app, "skill.clear");
-    submit(&mut app, "attribute strength 20");
     submit(&mut app, "skill.set footwork 1");
     submit(&mut app, "skill.set wide_sweep 1");
     submit(&mut app, "skill.set long_reach 1");
@@ -372,4 +389,63 @@ fn skill_bypasses_reset_when_leaving_the_session() {
         *app.world().resource::<SkillOverrides>(),
         SkillOverrides::default()
     );
+}
+
+#[test]
+fn bypassed_builds_and_grants_reload_from_a_checkpoint_with_bypasses_off() {
+    let mut app = paused();
+    set_attributes(&mut app, MIN_RANK);
+    for line in [
+        "skill.grant 2",
+        "skill.ignore_attributes on",
+        "skill.ignore_paths on",
+        "skill.set long_reach 1",
+    ] {
+        submit(&mut app, line);
+    }
+    let saved_ranks = ranks_of(&app).clone();
+    let saved_progress = progress_of(&app);
+    assert_eq!(saved_ranks.rank(ContentId::new("long_reach")), 1);
+    tap_key(&mut app, KeyCode::Escape, "");
+    save_at_checkpoint_bed(&mut app);
+
+    tap_key(&mut app, KeyCode::Backquote, "`");
+    submit(&mut app, "skill.clear");
+    submit(&mut app, "skill.grant 4");
+    tap_key(&mut app, KeyCode::Escape, "");
+    reload_checkpoint_from_disk(&mut app);
+
+    assert_eq!(ranks_of(&app), &saved_ranks);
+    assert_eq!(progress_of(&app), saved_progress);
+    assert_eq!(
+        *app.world().resource::<SkillOverrides>(),
+        SkillOverrides::default()
+    );
+}
+
+/// Read the checkpoint back from disk and load it as **Load Game** does.
+fn reload_checkpoint_from_disk(app: &mut App) {
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(directory));
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(
+        slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            test_placements(),
+            test_powers(),
+            test_recipes(),
+            test_skills(),
+        ),
+        "the bypassed checkpoint must load: {:?}",
+        slot.error()
+    );
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    load_session(app);
 }

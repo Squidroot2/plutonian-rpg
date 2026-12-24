@@ -337,7 +337,7 @@ The workflow runs nightly at 07:00 UTC and on release as well.
 Other workflows can call `.github/workflows/smoke.yml` through `workflow_call`
 with a required `ref` input to test an exact commit;
 it exposes `tested_sha` and `result` outputs.
-It builds once and runs Arena, World, Nemi, Quest Tracking, Drill, Statuses, and Audio sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, Quest Tracking, Drill, Statuses, Console, and Audio sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for the tested revision and each scenario's result.
 
@@ -358,7 +358,8 @@ World 50 minutes,
 Nemi 20 minutes,
 Quest Tracking 25 minutes,
 Drill 120 minutes,
-Statuses 35 minutes, and Audio 15 minutes for software rendering.
+Statuses 35 minutes,
+Console 25 minutes, and Audio 15 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.

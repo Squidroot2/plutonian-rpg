@@ -24,8 +24,9 @@ use std::collections::VecDeque;
 const SETTLE_FRAMES: u32 = 4;
 /// Frames of held input before sampling speed: long past acceleration.
 const WALK_FRAMES: u32 = 40;
-/// Walking speed must differ by at least this factor between Footwork ranks.
-const SPEED_STEP: f32 = 1.02;
+/// Metres per second by which sampled walking speeds may differ and still
+/// count as equal: only sampling noise, whatever the perk's tuned bonus.
+const SPEED_TOLERANCE_MPS: f32 = 0.001;
 
 #[derive(Clone, Copy, Debug)]
 enum Step {
@@ -55,6 +56,9 @@ const SCRIPT: &[Step] = &[
     Step::Capture("console-skill-help"),
     Step::Command("skill.grant 3"),
     Step::Check(Expect::Granted),
+    // Meet Footwork's requirements whatever their tuned minimums are.
+    Step::Command("attribute strength 100"),
+    Step::Command("attribute agility 100"),
     Step::Close,
     Step::Walk,
     Step::Open,
@@ -75,6 +79,7 @@ const SCRIPT: &[Step] = &[
     Step::Walk,
     Step::Check(Expect::BaselineSpeed),
     Step::Open,
+    Step::Command("attribute strength 1"),
     Step::Command("skill.ignore_attributes on"),
     Step::Command("skill.set long_reach 1"),
     Step::Check(Expect::Rank("long_reach", 0)),
@@ -271,7 +276,7 @@ fn assert_expected(
             let previous = check.speeds.iter().rev().nth(1).expect("two walks");
             let latest = latest.expect("two walks");
             assert!(
-                *latest > previous * SPEED_STEP,
+                *latest > previous + SPEED_TOLERANCE_MPS,
                 "Footwork must raise walking speed: {:?}",
                 check.speeds
             );
@@ -279,7 +284,7 @@ fn assert_expected(
         Expect::BaselineSpeed => {
             let (baseline, latest) = (baseline.expect("walked"), latest.expect("walked"));
             assert!(
-                (latest - baseline).abs() < baseline * (SPEED_STEP - 1.0),
+                (latest - baseline).abs() <= SPEED_TOLERANCE_MPS,
                 "removing Footwork must restore the baseline speed: {:?}",
                 check.speeds
             );

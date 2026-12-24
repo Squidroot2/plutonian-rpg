@@ -219,7 +219,10 @@ The game checks inventory and chest entry keys and quantities, corpse loot stack
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
 It validates saved item, Power, recipe, and skill IDs against their current catalogs when loading an entry.
-Saved perk ranks use the same build checks as purchases — known IDs, positive ranks within caps, and the level's earned plus granted skill budget — and invalid checkpoints are rejected without modifying the file or live run.
+Saved perk ranks are checked for known IDs, positive ranks within caps,
+and a skill-point account that balances against the level's earned plus granted points.
+Attribute minimums and connectivity are purchase rules and are not rechecked.
+Invalid checkpoints are rejected without modifying the file or live run.
 It rejects a checkpoint if its equipped consumable kind is missing from the item catalog
 or is no longer defined as a consumable.
 It also checks inventory and chest entry shapes against the item types
