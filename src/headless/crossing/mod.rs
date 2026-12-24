@@ -3,4 +3,5 @@ mod crossing;
 mod geometry;
 mod inn;
 mod petting;
+mod walk_home;
 use crossing::*;

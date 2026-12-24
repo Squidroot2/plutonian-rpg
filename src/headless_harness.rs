@@ -373,6 +373,13 @@ pub(crate) fn confirm_sleep_choice(
         _ => {}
     }
     tap_key(app, KeyCode::Enter, "");
+    // The allocation screen opens only once the screen has faded to black.
+    step_until(app, 50, |world| {
+        world
+            .resource::<crate::ui::sleep_allocation::SleepAllocation>()
+            .is_open()
+            || *world.resource::<State<crate::GameState>>().get() != crate::GameState::SleepMenu
+    });
     // A positive balance in either projected budget offers the allocation screen once for
     // the chosen action instead of entering Sleeping directly. Spend
     // Later is its initial focus, so one more Enter continues the chosen
@@ -382,6 +389,7 @@ pub(crate) fn confirm_sleep_choice(
         .resource::<crate::ui::sleep_allocation::SleepAllocation>()
         .is_open()
     {
+        app.update();
         tap_key(app, KeyCode::Enter, "");
     }
     assert_eq!(

@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 pub(crate) const ORBIT_COMPACT_WIDTH_PX: f32 = 720.0;
 const MIN_NODE_DIAMETER_PX: f32 = 22.0;
 const MAX_NODE_DIAMETER_PX: f32 = 38.0;
+/// Node cap on a canvas at least [`LARGE_CANVAS_PX`] on both sides, such as
+/// the full-screen skill tree.
+const LARGE_NODE_DIAMETER_PX: f32 = 56.0;
+const LARGE_CANVAS_PX: f32 = 600.0;
 const NODE_GAP_FACTOR: f32 = 0.64;
 const HARD_OVERLAP_FACTOR: f32 = 0.88;
 const MAX_RANK_PIP_CLEARANCE_PX: f32 = 12.0;
@@ -50,15 +54,22 @@ impl OrbitProjection {
             min_pos = min_pos.min(p);
             max_pos = max_pos.max(p);
         }
+        let max_diameter = if canvas_size.min_element() >= LARGE_CANVAS_PX {
+            LARGE_NODE_DIAMETER_PX
+        } else {
+            MAX_NODE_DIAMETER_PX
+        };
+        // Keep the larger nodes clear of the branch labels.
+        let growth = (max_diameter - MAX_NODE_DIAMETER_PX) * 0.5;
         let span = (max_pos - min_pos).max(Vec2::ONE);
         let bounds_center = (min_pos + max_pos) * 0.5;
 
-        let inset_x =
-            (BRANCH_LABEL_MARGIN_PX + SIDE_LABEL_WIDTH_PX + 28.0).min(canvas_size.x * 0.24);
-        let inset_top =
-            (BRANCH_LABEL_MARGIN_PX + BRANCH_LABEL_HEIGHT_PX + 26.0).min(canvas_size.y * 0.22);
-        let inset_bottom =
-            (BRANCH_LABEL_MARGIN_PX + BRANCH_LABEL_HEIGHT_PX + 34.0).min(canvas_size.y * 0.26);
+        let inset_x = (BRANCH_LABEL_MARGIN_PX + SIDE_LABEL_WIDTH_PX + 28.0 + growth)
+            .min(canvas_size.x * 0.24);
+        let inset_top = (BRANCH_LABEL_MARGIN_PX + BRANCH_LABEL_HEIGHT_PX + 26.0 + growth)
+            .min(canvas_size.y * 0.22);
+        let inset_bottom = (BRANCH_LABEL_MARGIN_PX + BRANCH_LABEL_HEIGHT_PX + 34.0 + growth)
+            .min(canvas_size.y * 0.26);
         let available = Vec2::new(
             (canvas_size.x - inset_x * 2.0).max(1.0),
             (canvas_size.y - inset_top - inset_bottom).max(1.0),
@@ -83,9 +94,8 @@ impl OrbitProjection {
             all_points.push(projected);
         }
 
-        let min_pair = min_pairwise_distance(&all_points).unwrap_or(MAX_NODE_DIAMETER_PX * 2.0);
-        let desired =
-            (min_pair * NODE_GAP_FACTOR).clamp(MIN_NODE_DIAMETER_PX, MAX_NODE_DIAMETER_PX);
+        let min_pair = min_pairwise_distance(&all_points).unwrap_or(max_diameter * 2.0);
+        let desired = (min_pair * NODE_GAP_FACTOR).clamp(MIN_NODE_DIAMETER_PX, max_diameter);
         let node_diameter_px = desired.min(min_pair * HARD_OVERLAP_FACTOR).max(6.0);
 
         let entry_ring_radius_px = mean_radius(

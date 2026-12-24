@@ -370,14 +370,12 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   Map and Quest tabs follow `ExperienceUpdates`,
   Powers tab follows `AttributeUpdates` ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)),
   and Character tab follows both `AttributeUpdates` and `ExperienceUpdates` ([`src/attributes.rs`](../../src/attributes.rs)).
-  Character inspection navigation runs in `PreUpdate` gated on the Character tab,
-  mirroring Powers navigation,
-  and its detail text syncs after the character refresh in `Update`.
-  The embedded read-only Orbit syncs from confirmed level, attributes, and ranks
-  after that refresh in `Update`,
-  ordered before `OrbitUiPlugin`'s keyboard navigation in the same schedule,
-  so a Menu Right/Left focus toggle applies its input flags first
-  and the transition key never also navigates the graph.
+  Character tab navigation runs in `Update` after `OrbitUiPlugin`'s keyboard navigation,
+  so the press that opens or closes the skill tree never also moves the graph.
+  Subtab and tree visibility, the learned skill list,
+  and the read-only skill tree, which takes input only while open,
+  sync after that navigation.
+  `pause` closes an open skill tree on Escape before it would close the menu.
 - `InventoryUiPlugin` and the item popup follow `AttributeUpdates` when `Items` is available,
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
@@ -474,6 +472,9 @@ In `Playing`:
 
 In `SleepMenu`:
 
+- Choosing a sleep with points to spend starts a fade to black in `SleepMenuStage::Blackout`, which follows allocation input,
+  and the allocation screen opens when it completes;
+  bed choices take no input meanwhile ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 - `SleepMenuStage::SyncUi` runs before `OrbitUiSystems`
   so the sleep allocation screen flushes spawns/despawns and pushes draft and input flags
   before Orbit handles graph input or rebuilds its canvas

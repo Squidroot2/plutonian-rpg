@@ -282,7 +282,7 @@ pub(super) fn place_auditor(
                 }
                 commands
                     .entity(entity)
-                    .insert(village::auditor_homebound(transform.translation));
+                    .insert(village::Homebound::new(NpcId::Auditor));
                 placement.applied = Some(desired);
                 continue;
             }
@@ -1041,7 +1041,7 @@ pub(super) fn settle_villagers(
             }
             entity.insert(village::speaker(id));
         } else {
-            entity.insert((village::Homebound::new(residence), village::travel()));
+            entity.insert((village::Homebound::new(id), village::travel()));
         }
         if id == NpcId::Tovan {
             let mut merchant = tovan_merchant();

@@ -204,10 +204,15 @@ pub(crate) const SCROLLBAR_MIN_THUMB_LENGTH_PX: f32 = 32.0;
 /// How far one mouse-wheel notch scrolls a pane, in logical pixels.
 const SCROLL_STEP_PX: f32 = 32.0;
 
+/// Tall enough to show every attribute on the Character tab without
+/// scrolling, window height permitting.
+const PLAYER_MENU_MAX_HEIGHT_PX: f32 = 820.0;
+
 impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
-            .init_resource::<crate::attributes::CharacterInspection>()
+            .init_resource::<crate::attributes::CharacterSubtab>()
+            .init_resource::<crate::attributes::SkillTreeOpen>()
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
@@ -215,9 +220,9 @@ impl Plugin for PlayerMenuPlugin {
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
             )
             .add_systems(
-                PreUpdate,
+                Update,
                 crate::attributes::navigate_character
-                    .after(crate::ui::pause)
+                    .after(crate::ui::orbit_ui::navigate_orbit_views)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(
@@ -347,12 +352,16 @@ fn centered_overlay() -> Node {
 }
 
 pub(crate) fn wide_panel() -> impl Bundle {
+    panel_sized(percent(76), px(650))
+}
+
+fn panel_sized(height: Val, max_height: Val) -> impl Bundle {
     (
         Node {
             width: percent(94),
             max_width: px(940),
-            height: percent(76),
-            max_height: px(650),
+            height,
+            max_height,
             padding: UiRect::all(px(16)),
             ..column()
         },
@@ -372,7 +381,8 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
             BackgroundColor(Color::srgba(0.005, 0.012, 0.025, 0.32)),
         ))
         .with_children(|screen| {
-            screen.spawn(wide_panel()).with_children(|panel| {
+            let player_menu = panel_sized(percent(96), px(PLAYER_MENU_MAX_HEIGHT_PX));
+            screen.spawn(player_menu).with_children(|panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
@@ -505,6 +515,7 @@ fn scroll(
     menu: Res<PlayerMenu>,
     wheel: Res<AccumulatedMouseScroll>,
     inventory: Option<Res<inventory_ui::InventoryUiState>>,
+    skill_tree: Option<Res<crate::attributes::SkillTreeOpen>>,
     mut panes: Query<(
         &ScrollPane,
         &ComputedNode,
@@ -517,6 +528,9 @@ fn scroll(
             if menu.accepts(pane.0)
                 && !(pane.0 == MenuTab::Inventory
                     && inventory.as_ref().is_some_and(|ui| ui.popup_is_open()))
+                // The full-screen skill tree covers the pane it opened from.
+                && !(pane.0 == MenuTab::Character
+                    && skill_tree.as_ref().is_some_and(|tree| tree.0))
             {
                 scroll_hovered(wheel.delta.y, cursor, node, &mut position);
             }

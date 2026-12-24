@@ -5484,10 +5484,7 @@ fn stage_live_people(
         .id();
     let player = world.spawn((Player::default(), Experience(17))).id();
     let vey_pose = Vec3::new(-20.0, 0.9, 20.0);
-    let vey_homebound = crate::crossing::village::SavedHomebound {
-        next: 2,
-        delay_seconds: 0.7,
-    };
+    let vey_homebound = crate::crossing::village::SavedHomebound { delay_seconds: 0.7 };
     let vey = world
         .spawn((
             NpcId::Vey,
@@ -5495,7 +5492,7 @@ fn stage_live_people(
             Health::new(55.0),
             HealthRecovery::character(2.0),
             FleeState::civilian(),
-            crate::crossing::village::Homebound::for_npc(NpcId::Vey, &vey_homebound),
+            crate::crossing::village::Homebound::restore(NpcId::Vey, &vey_homebound),
             Collider::sphere(0.5),
         ))
         .id();

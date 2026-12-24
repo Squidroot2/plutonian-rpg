@@ -1432,9 +1432,7 @@ fn check_journal(
         ArenaStep::CloseCharacter(batteries) => {
             assert!(menu.is_on(MenuTab::Character));
             assert!(
-                texts
-                    .iter()
-                    .any(|text| text.0 == "Level 1 | 35 / 70 XP | 0 unspent points"),
+                texts.iter().any(|text| text.0 == "Level 1 | 35 / 70 XP"),
                 "the Character tab must show XP from the arena worm"
             );
             assert_eq!(
