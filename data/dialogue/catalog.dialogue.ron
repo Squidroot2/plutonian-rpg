@@ -284,7 +284,7 @@
         ),
         (
             id: "old_relay.survey_log",
-            text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here, and someone is waiting.\n\nMARGIN NOTE / Keep the crossing beacon burning through the long dark. Families beyond the ice depend on its light to find the safe route home.",
+            text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here.",
         ),
         (
             id: "old_relay.hatch_markings",
