@@ -195,9 +195,12 @@ enough to rank two pins at a glance without becoming a rangefinder.
 Only the focused place is named, below the strip,
 while its bearing sits close to the pointer.
 Naming every pin would crowd the strip and compete with the region label.
-The focus goes to the bearing closest to the pointer,
-then to the nearer place, then to a stable location ID,
-so closely aligned places always resolve the same way;
+The focus goes to the bearing closest to the pointer.
+Near-equal bearings count as tied,
+so that the nearer place wins rather than a difference too small to see;
+a stable location ID settles what is left,
+so closely aligned places always resolve the same way.
+The tie width and focus tolerance are named constants in `src/ui/compass.rs`;
 overlapping pins stack in that same order.
 The pins have their own row under the direction marks to keep the heading readable.
 

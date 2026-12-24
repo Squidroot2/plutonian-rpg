@@ -2,13 +2,13 @@ use super::{HUD_TEXT_BACKING, compass_plane, map_ui::PIN, styled_text};
 use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
-    content::{LocationId, LocationKind, Locations},
+    content::{LocationDefinition, LocationId, LocationKind, Locations},
     experience::DiscoveredLocations,
     player::Player,
     world::WorldLayout,
 };
 use bevy::prelude::*;
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::cmp::Ordering;
 
 const DIRECTIONS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const STEP_DEG: i16 = 15;
@@ -25,7 +25,9 @@ const PIN_NEAR_SCALE: f32 = 1.2;
 const PIN_FAR_SCALE: f32 = 0.85;
 /// A pin is named while its bearing is this close to the pointer.
 const FOCUS_TOLERANCE_DEG: f32 = 5.0;
-/// Bearings closer than this to each other count as level, so distance decides between them.
+/// Width of the angular bins focus ranks bearings by;
+/// bearings in the same bin count as level, so distance decides between them.
+/// Fixed bins, unlike a pairwise tolerance, keep the order total.
 const BEARING_TIE_DEG: f32 = 0.5;
 const FOCUS_NAME_SIZE_PX: f32 = 14.0;
 /// Top offset for HUD panels beside the compass:
@@ -219,11 +221,13 @@ pub(super) fn refresh(
 }
 
 /// A discovered location on the visible arc, as seen from the player.
-struct Sighting<'a> {
+pub(super) struct Sighting {
     id: LocationId,
-    name: &'a str,
-    kind: LocationKind,
+    /// Position in [`Locations::locations`], valid for the frame that built it.
+    index: usize,
     bearing: Bearing,
+    /// Whether a pin entity for it already exists.
+    pinned: bool,
 }
 
 /// Where a target lies relative to the camera.
@@ -264,39 +268,44 @@ pub(super) fn refresh_pins(
     )>,
     mut name: Query<(&mut Text, &mut Visibility), With<CompassFocusName>>,
     mut commands: Commands,
+    // Reused between frames to keep the frame path free of allocations.
+    mut sightings: Local<Vec<Sighting>>,
 ) {
     let Ok(compass) = compass.single() else {
         return;
     };
-    let mut sightings = Vec::new();
+    sightings.clear();
+    let locations = locations
+        .as_deref()
+        .map_or(&[][..], |catalog| catalog.locations.as_slice());
     if *layout != WorldLayout::SmokeArena
-        && let (Some(locations), Ok((player, pose, discovered))) =
-            (locations.as_deref(), player.single())
+        && let Ok((player, pose, discovered)) = player.single()
     {
         sightings.extend(
             locations
-                .locations
                 .iter()
-                .filter(|location| {
+                .enumerate()
+                .filter(|(_, location)| {
                     location.area == player.area && discovered.0.contains(&location.id)
                 })
-                .filter_map(|location| {
+                .filter_map(|(index, location)| {
                     let offset = Vec3::from_array(location.position) - pose.translation;
                     Some(Sighting {
                         id: location.id,
-                        name: &location.name,
-                        kind: location.kind,
+                        index,
                         bearing: bearing_to(orbit.yaw, offset)?,
+                        pinned: false,
                     })
                 }),
         );
     }
-    sightings.sort_by(focus_order);
+    // IDs are unique, so an unstable sort is deterministic and needs no scratch space.
+    sightings.sort_unstable_by(focus_order);
     if let Ok((mut text, mut visibility)) = name.single_mut() {
         let focused = sightings
             .first()
             .filter(|sighting| sighting.bearing.turn_deg.abs() <= FOCUS_TOLERANCE_DEG);
-        let wanted = focused.map_or("", |sighting| sighting.name);
+        let wanted = focused.map_or("", |sighting| locations[sighting.index].name.as_str());
         if text.0 != wanted {
             wanted.clone_into(&mut text.0);
         }
@@ -306,36 +315,39 @@ pub(super) fn refresh_pins(
             Visibility::Hidden
         });
     }
-    // Lowest priority first, so the focus winner stacks on top.
-    let mut wanted: BTreeMap<_, _> = (0_i32..)
-        .zip(sightings.iter().rev())
-        .map(|(order, sighting)| {
-            let pin = PinLayout {
-                kind: sighting.kind,
-                left: percent(strip_left(sighting.bearing.turn_deg)),
-                transform: UiTransform::from_scale(Vec2::splat(pin_scale(
-                    sighting.bearing.distance_m,
-                ))),
-                order: ZIndex(order),
-            };
-            (sighting.id, pin)
-        })
-        .collect();
     for (entity, pin, mut node, mut transform, mut order) in &mut pins {
-        if let Some(layout) = wanted.remove(&pin.0) {
-            if node.left != layout.left {
-                node.left = layout.left;
-            }
-            transform.set_if_neq(layout.transform);
-            order.set_if_neq(layout.order);
-        } else {
+        let Some(rank) = sightings.iter().position(|sighting| sighting.id == pin.0) else {
             commands.entity(entity).despawn();
+            continue;
+        };
+        let layout = pin_layout(&sightings, rank, locations);
+        sightings[rank].pinned = true;
+        if node.left != layout.left {
+            node.left = layout.left;
         }
+        transform.set_if_neq(layout.transform);
+        order.set_if_neq(layout.order);
     }
-    for (id, layout) in wanted {
+    for (rank, sighting) in sightings.iter().enumerate() {
+        if sighting.pinned {
+            continue;
+        }
+        let layout = pin_layout(&sightings, rank, locations);
         commands
             .entity(compass)
-            .with_children(|strip| spawn_pin(strip, id, &layout));
+            .with_children(|strip| spawn_pin(strip, sighting.id, &layout));
+    }
+}
+
+/// Layout of the sighting at `rank` in focus order; the winner stacks on top.
+fn pin_layout(sightings: &[Sighting], rank: usize, locations: &[LocationDefinition]) -> PinLayout {
+    let sighting = &sightings[rank];
+    let order = i32::try_from(sightings.len() - rank).expect("pins fit in the location catalog");
+    PinLayout {
+        kind: locations[sighting.index].kind,
+        left: percent(strip_left(sighting.bearing.turn_deg)),
+        transform: UiTransform::from_scale(Vec2::splat(pin_scale(sighting.bearing.distance_m))),
+        order: ZIndex(order),
     }
 }
 

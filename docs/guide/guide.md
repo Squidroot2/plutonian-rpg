@@ -91,7 +91,7 @@ a house for a settlement,
 a mast for a station such as the Relay,
 an arch for a cave,
 a ring for a nest,
-and a peak for a lookout.
+and a peak for an overlook.
 Icons grow a little as you get closer.
 Turn so that a pin sits near the gold pointer to read the place's name below the strip;
 where pins crowd together, the one nearest the pointer wins,
