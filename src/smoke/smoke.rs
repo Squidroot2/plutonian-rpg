@@ -1,7 +1,7 @@
 use super::{
     SmokeInputPlugin, audio, bench,
     compact_capture::{CompactCapture, CompactSize},
-    drill, equipment,
+    console, drill, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
     input::{ScriptText, ScriptedTextInput, ui_pointer_location},
     inventory,
@@ -132,6 +132,7 @@ pub struct SmokePlugin {
     pub drill: bool,
     pub statuses: bool,
     pub audio: bool,
+    pub console: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
@@ -305,6 +306,8 @@ impl Plugin for SmokePlugin {
             statuses::register(app);
         } else if self.audio {
             audio::register(app);
+        } else if self.console {
+            console::register(app);
         } else if self.quest_tracking {
             app.init_resource::<quest_tracking::QuestTrackingCheck>()
                 .add_systems(
@@ -720,7 +723,10 @@ fn watchdog(
     quest_tracking: Option<Res<quest_tracking::QuestTrackingCheck>>,
     drill_check: Option<Res<drill::DrillCheck>>,
     statuses_check: Option<Res<statuses::StatusesCheck>>,
-    audio_check: Option<Res<audio::AudioCheck>>,
+    (audio_check, console_check): (
+        Option<Res<audio::AudioCheck>>,
+        Option<Res<console::ConsoleCheck>>,
+    ),
 ) {
     assert_ne!(
         *state.get(),
@@ -743,7 +749,7 @@ fn watchdog(
     };
     if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0, limit) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}, statuses {:?}, audio {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}, statuses {:?}, audio {:?}, console {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -756,6 +762,7 @@ fn watchdog(
             drill_check.as_deref(),
             statuses_check.as_deref(),
             audio_check.as_deref(),
+            console_check.as_deref(),
         );
     }
 }

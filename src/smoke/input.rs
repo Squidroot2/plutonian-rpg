@@ -127,7 +127,10 @@ impl Plugin for SmokeInputPlugin {
                 forward_scripted_text
                     .after(InputSystems)
                     .after(ScriptText)
-                    .before(TitleInput),
+                    .before(TitleInput)
+                    // Scripted keys must reach the developer console too.
+                    .before(crate::ui::console::ConsoleToggle)
+                    .before(bevy_egui::EguiPreUpdateSet::ProcessInput),
             )
             .world_mut()
             .resource_mut::<PointerInputSettings>()

@@ -152,7 +152,10 @@ and buying a rank spends one point from it.
 Use the projected pool and draft ranks for previews,
 and the saved pool and confirmed ranks for restoration.
 Save the level, confirmed perk ranks and pool alongside attribute progression.
-Check the skill-point account, requirements, rank limits and connectivity again at commit and load.
+Requirements and connectivity gate each newly bought rank, at draft edits and again at commit.
+Confirmed ranks are not rechecked against them,
+so builds made with the [developer console](developer-console.md#editing-perks) bypasses load.
+Check the skill-point account and rank limits again at commit and load.
 The account balances when spent ranks plus the banked pool equal
 the points earned by the level plus any recorded granted points,
 so a tampered pool is rejected like an overspent build.

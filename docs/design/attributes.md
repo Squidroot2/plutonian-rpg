@@ -422,7 +422,8 @@ it produces a draft outcome — confirm, spend later, or cancel —
 against the projected balances for that night.
   At commit time, verify that the target is still the current living player,
 that the selected bed and sleep action are still valid,
-and that the draft respects both budgets, rank caps, perk requirements and connectivity.
+and that the draft respects both budgets and rank caps,
+with perk requirements and connectivity met by each newly bought rank.
   Then apply the confirmed ranks, the remaining balances,
 and the projected XP and journal outcome together
 at the sleep commit point described in [saves](saves.md):

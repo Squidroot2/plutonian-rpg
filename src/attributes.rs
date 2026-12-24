@@ -10,7 +10,7 @@ use crate::{
     level::Level,
     player::{CharacterProgress, MovementTuning, Player, Stamina},
     skills::{
-        SkillRanks, SkillViolation, dependent_skills, next_rank_gate,
+        SkillRanks, SkillViolation, dependent_skills, next_rank_gate, purchase_violations,
         stranded_skills_after_removal, validate_learned_build,
     },
     ui::{
@@ -818,7 +818,6 @@ impl ValidatedAllocation {
         validate_learned_build(
             catalog,
             starting_skills,
-            starting,
             projected_level,
             skill_pool,
             granted_skill_points,
@@ -847,12 +846,15 @@ impl ValidatedAllocation {
         validate_learned_build(
             catalog,
             &self.skills,
-            &self.ranks,
             projected_level,
             self.remaining_skill_points,
             granted_skill_points,
         )
         .map_err(AllocationError::InvalidSkillBuild)?;
+        let illegal = purchase_violations(catalog, starting_skills, &self.skills, &self.ranks);
+        if !illegal.is_empty() {
+            return Err(AllocationError::InvalidSkillBuild(illegal));
+        }
         Ok(())
     }
 }
@@ -1013,7 +1015,6 @@ impl AttributeAllocationDraft {
         validate_learned_build(
             catalog,
             &starting_skills,
-            &starting,
             projected_level,
             skill_pool,
             granted_skill_points,
@@ -1145,7 +1146,13 @@ impl AttributeAllocationDraft {
     ) -> Result<(), AllocationError> {
         self.can_decrease(id)?;
         let lowered_rank = self.proposed_rank(id) - 1;
-        let dependent = dependent_skills(catalog, &self.proposed_skills(), id, lowered_rank);
+        let dependent = dependent_skills(
+            catalog,
+            &self.proposed_skills(),
+            id,
+            self.proposed_rank(id),
+            lowered_rank,
+        );
         if !dependent.is_empty() {
             return Err(AllocationError::AttributeRequiredBySkills {
                 attribute: id,
@@ -1195,7 +1202,6 @@ impl AttributeAllocationDraft {
         validate_learned_build(
             catalog,
             &prospective,
-            &self.proposed_ranks(),
             self.projected_level,
             // Undoing the draft rank refunds its point to the pool.
             self.remaining_skill_points().saturating_add(1),
@@ -4006,6 +4012,49 @@ mod tests {
             .expect("unspendable balance can still confirm");
         assert_eq!(banked.remaining_skill_points(), 2);
         assert_eq!(banked.spent_skill_points(), 0);
+    }
+
+    #[test]
+    fn shared_draft_keeps_a_bypassed_build_and_still_gates_new_purchases() {
+        use crate::content::test_skills;
+
+        let catalog = test_skills();
+        // Long Reach alone is both disconnected and short of Strength.
+        let bypassed = SkillRanks::default().with_rank(skill_id("long_reach"), 1);
+        let footwork = skill_id("footwork");
+        let level_6 = Level::new(6).expect("valid level");
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            AttributeRanks::default(),
+            1,
+            bypassed.clone(),
+            level_6,
+            2,
+            0,
+            catalog,
+        )
+        .expect("a bypassed build still opens the sleep screen");
+
+        assert!(matches!(
+            draft.buy_skill(catalog, skill_id("long_reach")),
+            Err(AllocationError::SkillPurchaseBlocked { .. })
+        ));
+        draft
+            .increase(AttributeId::Strength)
+            .expect("raise Strength");
+        draft
+            .decrease_with_skills(catalog, AttributeId::Strength)
+            .expect("an already unmet minimum does not block the undo");
+        draft.buy_skill(catalog, footwork).expect("buy footwork");
+        draft
+            .undo_skill(catalog, footwork)
+            .expect("an already stranded perk does not block the undo");
+        draft.buy_skill(catalog, footwork).expect("buy footwork");
+
+        let confirmed = draft
+            .confirm_with_skills(catalog)
+            .expect("legal purchases confirm beside bypassed ranks");
+        assert_eq!(confirmed.skills(), &bypassed.with_rank(footwork, 1));
+        assert_eq!(confirmed.remaining_skill_points(), 1);
     }
 
     #[test]

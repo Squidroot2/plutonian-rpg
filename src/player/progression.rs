@@ -173,10 +173,10 @@ impl SavedProgress {
             && self.skills.values().all(|&rank| rank > 0)
     }
 
-    /// Validate confirmed perk ranks against `catalog` using the same build
-    /// rules as purchases: known IDs, positive ranks within caps, permanent
-    /// attribute minimums, centre reachability, and the stored skill-point
-    /// account (spent ranks plus banked pool against earned plus granted).
+    /// Validate confirmed perk ranks against `catalog`: known IDs, positive
+    /// ranks within caps, and the stored skill-point account (spent ranks
+    /// plus banked pool against earned plus granted). Purchase prerequisites
+    /// are not rechecked, so console-bypassed builds load.
     pub(crate) fn validate_skills(&self, catalog: &Skills) -> Result<(), String> {
         if let Some((&skill, _)) = self.skills.iter().find(|&(_, &rank)| rank == 0) {
             return Err(format!("skill {skill} has impossible rank 0"));
@@ -185,7 +185,6 @@ impl SavedProgress {
         validate_learned_build(
             catalog,
             &skill_ranks,
-            &self.ranks(),
             self.progress.level,
             self.progress.skill_unspent,
             self.progress.granted_skill_points,

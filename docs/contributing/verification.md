@@ -28,6 +28,7 @@ pwsh scripts/smoke.ps1 quest-tracking
 pwsh scripts/smoke.ps1 drill
 pwsh scripts/smoke.ps1 statuses
 pwsh scripts/smoke.ps1 audio
+pwsh scripts/smoke.ps1 console
 cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/musket.ron drawn
 cargo run --locked -p plutonian-validate
 cargo run --locked -p plutonian-save -- schema
@@ -522,6 +523,13 @@ before clicking Guard to enter the game.
   and prints `AUDIO SMOKE PASS` on success.
   CI points ALSA's default PCM at a null output (`~/.asoundrc`, `type null`) because the hosted runner has no sound device and Bevy inserts no sinks without one;
   with no working output device the driver fails fast with that diagnosis instead of idling to the virtual budget.
+- `--smoke-console` types into the developer console on the shipped outpost:
+  `help`, a skill-point grant, **Tab** completion of a perk ID,
+  rank changes checked by walking speed after resuming,
+  each bypass alone and both together,
+  then mastering and clearing the catalog.
+  With screenshots enabled, it captures `plutonian-console-skill-help.png`
+  and `plutonian-console-skills-mastered.png`.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;

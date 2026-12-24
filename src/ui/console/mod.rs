@@ -2,7 +2,10 @@
 mod commands;
 mod hud;
 mod plugin;
+mod skills;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "smoke")]
+pub(crate) use plugin::ConsoleToggle;
 pub(crate) use plugin::DeveloperConsole;

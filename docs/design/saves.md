@@ -219,7 +219,7 @@ The game checks inventory and chest entry keys and quantities, corpse loot stack
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
 It validates saved item, Power, recipe, and skill IDs against their current catalogs when loading an entry.
-Saved perk ranks use the same build checks as purchases — known IDs, positive ranks within caps, permanent attribute minimums, reachability from the centre, and the level's earned skill budget — and invalid checkpoints are rejected without modifying the file or live run.
+Saved perk ranks use the same build checks as purchases — known IDs, positive ranks within caps, and the level's earned plus granted skill budget — and invalid checkpoints are rejected without modifying the file or live run.
 It rejects a checkpoint if its equipped consumable kind is missing from the item catalog
 or is no longer defined as a consumable.
 It also checks inventory and chest entry shapes against the item types
@@ -545,8 +545,9 @@ and `skills` (confirmed perk ranks keyed by stable skill ID, with positive ranks
 The skill balance is the stored pool, never recomputed from `level` and `skills`,
 and drafts and active statuses are never serialized.
 Loading validates those ranks against the catalog,
-the skill-point account (spent ranks plus banked pool against earned plus granted),
-attributes and connected paths.
+and the skill-point account (spent ranks plus banked pool against earned plus granted).
+Attribute minimums and connected paths gate purchases only,
+so console-bypassed builds load.
 The `experience` object includes the player's XP and contribution credits.
 The required `meal` field is `null` when the day's meal is still available.
 An active meal means the day's meal is spent

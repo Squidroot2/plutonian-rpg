@@ -223,6 +223,14 @@ Press **Enter** again to add one scrap.
 | `attribute` | List all base ranks. Use `attribute strength` to check one or `attribute strength 20` to set it without changing your points. |
 | `items` | Browse item IDs and names. Try `items armor` to filter the list. |
 | `give <item_id>` | Add one item. Unique items still have a limit of one. |
+| `skill.list [filter]` | List perk IDs, names and ranks with your point balances and bypass settings. |
+| `skill.status` | Show your point balances and bypass settings. |
+| `skill.grant <amount>` | Add unspent skill points without changing your level or attribute points. |
+| `skill.set <id> <rank>` | Set a perk's rank, or `0` to remove it. Press **Tab** to complete the ID. Missing points are granted. |
+| `skill.max_all` | Master every perk, even at low level. |
+| `skill.clear` | Remove every perk and refund its points. |
+| `skill.ignore_attributes` | Toggle whether `skill.set` skips attribute requirements. |
+| `skill.ignore_paths` | Toggle whether `skill.set` skips the connected-path rule. |
 | `position` | Print your area and X, Y, Z coordinates. |
 | `hud.position` | Toggle live coordinates during play. |
 | `hud.movement` | Toggle live speed, gait, stamina, drain, recovery and trial settings during play. |
@@ -233,7 +241,12 @@ Press **Enter** again to add one scrap.
 | `movement.gait <gait>` | Start moving at a `walk` or `run`. |
 | `movement.reset` | Restore shipped settings and start at a walk. |
 
-Append `on` or `off` to `god`, `hud.position`, `hud.movement` or `ssao` to set an explicit state.
+Append `on` or `off` to `god`, `hud.position`, `hud.movement`, `ssao`
+or either `skill.ignore_` command to set an explicit state.
+
+Perk edits apply when you resume and are saved with your next **Sleep and Save**,
+including granted points and perks bought with a bypass.
+Both bypass switches turn off when you load or return to the title.
 
 ### Movement fields
 
