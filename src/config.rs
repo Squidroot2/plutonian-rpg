@@ -202,12 +202,6 @@ impl ConfigFile {
         );
     }
 
-    // Saved by the Music and Effects sliders when they land (#926);
-    // exercised by the config tests until then.
-    #[allow(
-        dead_code,
-        reason = "the #926 Sound sliders save these levels; config tests exercise them meanwhile"
-    )]
     pub(crate) fn save_music_volume(&self, volume: f32) {
         save_value(
             self.0.as_deref(),
@@ -216,10 +210,6 @@ impl ConfigFile {
         );
     }
 
-    #[allow(
-        dead_code,
-        reason = "the #926 Sound sliders save these levels; config tests exercise them meanwhile"
-    )]
     pub(crate) fn save_effects_volume(&self, volume: f32) {
         save_value(
             self.0.as_deref(),

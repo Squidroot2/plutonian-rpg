@@ -65,6 +65,18 @@ you can keep navigating with the keyboard while the pointer rests over a control
 Resizing the window or scrolling a different row under the pointer keeps your keyboard selection.
 Move the pointer over a control or click it to select it with the mouse.
 
+**Settings → Sound** has **Master volume**, **Music volume**, and **Effects volume** sliders,
+each from **0%** to **100%**.
+  All three start at **100%**.
+  Master scales both of the others:
+  music plays at Music × Master, and sound effects at Effects × Master,
+  so Master at **0%** silences everything without changing the other two levels.
+  Use Menu Left and Menu Right to step by 5%,
+  or click or drag a slider.
+  Changes apply immediately, including to sounds already playing,
+  and are remembered between sessions.
+  While no music plays, a note explains that the Music level is saved for future playback.
+
 **Mouse sensitivity** under **Controls** sets how far the camera turns for the same mouse movement,
 both horizontally and vertically,
 from **10%** to **300%**.
