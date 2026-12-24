@@ -178,6 +178,25 @@ alongside all six weekday names in order with the current day highlighted.
 That display is derived from the same shared conversion used for the active clock and saved snapshots,
 without changing the underlying zero-based day counter or save format.
 
+## Compass pins
+
+The compass strip pins each discovered location in the player's current area
+at its horizontal bearing from the player.
+A location off the visible arc is dropped, not clamped to an edge,
+so the strip only ever shows what is ahead.
+A location at zero horizontal distance has no bearing and gets no pin.
+
+The pins extend the map's rule to the HUD:
+an undiscovered location leaves no trace,
+so hidden places are filtered out before layout
+rather than hidden after it.
+Quest markers are excluded by design,
+and tracking a quest changes nothing on the strip;
+finding the way to an objective stays a matter of reading directions and landmarks.
+
+The pins follow the live discovery set rather than holding their own copy,
+so restoring a checkpoint removes a later discovery's pin with no extra bookkeeping.
+
 ## Discovery, presentation, and saves
 
 - **Trigger:** discovery fires when the player enters the radius around a catalog point

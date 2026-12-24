@@ -3,6 +3,7 @@
 //! and that bed-save rollback restores the shipped world's gameplay state.
 mod area_instances;
 mod cave;
+mod compass;
 mod crossing;
 mod headless;
 mod inn_cellar;

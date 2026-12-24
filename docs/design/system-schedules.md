@@ -373,6 +373,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`;
+  the compass pins follow `ExperienceUpdates` too, so a new discovery pins in the same frame;
   the Power and status HUD refreshes also follow `StatusSystems::Apply`,
   since both read `ActorStatuses` for their quoted price and displayed rows),
   so HUDs reflect same-frame combat, interaction, status-application, and sleep/save outcomes
