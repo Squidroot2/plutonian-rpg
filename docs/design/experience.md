@@ -118,8 +118,10 @@ which does direct the player to a bed.
 ## ECS and checkpoint lifecycle
 
 - The player root owns `Experience` for XP toward the next level and
-  `CharacterProgress` for level and unspent attribute points.
-  The skill balance follows from that level and the player's purchased ranks.
+  `CharacterProgress` for level, both stored unspent pools,
+  and the recorded granted skill-point total.
+  The skill balance is the stored pool,
+  granted once per newly reached even level alongside the attribute points.
   The XP system
   advances both together during play.
   The Character tab is read-only and submits no spending;

@@ -1655,7 +1655,7 @@ pub(crate) fn unspent_points_label(unspent: u32) -> String {
 }
 
 /// The banked skill-point balance as a label, with singular grammar. The
-/// balance is derived from the confirmed level and ranks, never stored.
+/// balance is the stored pool in `CharacterProgress`.
 pub(crate) fn unspent_skill_points_label(unspent: u32) -> String {
     if unspent == 1 {
         "1 unspent skill point".to_string()
