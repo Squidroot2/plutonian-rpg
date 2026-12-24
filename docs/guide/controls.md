@@ -180,11 +180,15 @@ untracking *Find Your Footing* changes nothing about crediting.
 ## Character and sleep allocation
 
 The **Character** tab (H by default) is read-only:
-use Menu Up / Menu Down, hover, or click an attribute to inspect its confirmed effects and next-rank preview.
-Press Menu Right to focus the Orbit graph below the attributes
-(Menu Left returns focus to the attributes),
+it opens on the **Attributes** subtab,
+where every attribute shows what it governs, its current effects, and its next rank
+(Menu Up / Menu Down or the mouse wheel scrolls).
+Press Menu Left or Menu Right, or click a subtab, to switch between **Attributes** and **Skills**.
+**Skills** lists the skills you have learned.
+Press Menu Action or click **Open Skill Tree** for the full-size tree,
 then use the menu directions or click a perk node to inspect confirmed ranks,
 next-rank effects, attribute requirements, and missing connections.
+Menu Action, Escape, or **Close** returns to the list.
 No input there spends points.
 
 When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points in either balance

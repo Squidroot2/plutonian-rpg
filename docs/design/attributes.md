@@ -33,10 +33,28 @@ tab is read-only between rests:
 it shows their level, banked unspent points, and each attribute's
 confirmed rank and effects for inspection,
 and no input there spends points.
-Selecting an attribute there — by hovering or clicking with the
-mouse, or with Menu Up and Menu Down — shows what it governs,
+The tab has two subtabs, **Attributes** and **Skills**,
+and always opens on **Attributes**.
+Every attribute there permanently shows what it governs,
 its confirmed effects, and a read-only preview of its next rank;
 a capped attribute explains that it cannot increase further.
+Nothing is selected or hovered,
+because with nothing to spend a selection would have no purpose.
+Each subtab shows its own banked balance,
+and the reminder to rest at a bed for it.
+**Skills** lists only the learned skills,
+so it reads as a summary of the current build.
+The whole [skill graph](skill-trees.md) opens from there as a full-screen view,
+because the menu panel is too small to read it comfortably.
+The player menu is tall enough to show every attribute without scrolling
+when the window allows.
+Menu Left and Menu Right switch subtabs, as on the quest log,
+and Menu Action opens and closes the tree.
+
+The sleep allocation screen fills most of the window for the same reason,
+and the world fades to black before it appears,
+so spending points reads as part of going to sleep.
+The sleep fade that follows starts from that black.
 Reading a preview never changes live ranks or balances.
   A confirmed allocation takes effect when the chosen sleep commits,
 not when a preview is edited.

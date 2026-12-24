@@ -357,17 +357,19 @@ so stamina food never runs out for good.
 ## Character and experience
 
 The Character tab shows your name, profession, every attribute rank,
-your level, progress toward the next level, and your banked skill points.
+your level, progress toward the next level, and your banked attribute points.
+Your banked skill points are on the **Skills** subtab.
 It is read-only: nothing there spends points.
-Hovering or clicking an attribute, or using Menu Up and Menu Down,
-shows what it governs, its current effects, and what its next rank would do;
+The **Attributes** subtab shows what each attribute governs, its current effects,
+and what its next rank would do;
 at rank 100 it says the attribute cannot increase further instead.
-Below the attributes, the Orbit graph shows every perk,
-your confirmed ranks, and what the next rank of the selected perk would do.
-Press Menu Right to move keyboard inspection into the graph,
-then use the menu directions to inspect perks
-(Menu Left returns to the attributes),
-or click a perk node directly.
+Menu Up and Menu Down, or the mouse wheel, scroll the list.
+The **Skills** subtab lists the skills you have learned and their ranks.
+Press Menu Left or Menu Right, or click **Skills**, to open it.
+Press Menu Action or click **Open Skill Tree** to see every perk in a full-size view,
+with your confirmed ranks and what the next rank of the selected perk would do.
+Use the menu directions or click a perk node to inspect perks,
+and close the tree with Menu Action, Escape, or **Close**.
 Selecting a perk shows its permanent attribute requirements,
 any missing skill points, and the neighbours that could connect it.
 New characters start at rank 10; attribute ranks cap at 100.
@@ -377,8 +379,9 @@ Ticks on the stamina bar mark the jump and dodge costs;
 a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
 Unspent points stay banked indefinitely and never expire,
 and spending them is never required to sleep, save, load, or continue after death.
-While any are banked, the Character tab reminds you to rest at a bed to spend them
-(unless every attribute is already at maximum rank and no skill points remain banked, when it explains that instead);
+Each subtab always shows its balance.
+While any points are banked, it also reminds you to rest at a bed to spend them
+(if every attribute is already at maximum rank, the **Attributes** subtab explains that instead);
 that reminder shows even with tutorials turned off.
 Each level gained awards three points immediately as you earn XP.
 Each even level reached also awards one skill point

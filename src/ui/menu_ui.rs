@@ -195,10 +195,15 @@ pub(crate) const DISABLED: Color = Color::srgb(0.065, 0.075, 0.08);
 pub(crate) const MENU_SELECTED_BORDER: Color = Color::srgb(0.86, 0.94, 1.0);
 pub(crate) const MENU_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 
+/// Tall enough to show every attribute on the Character tab without
+/// scrolling, window height permitting.
+const PLAYER_MENU_MAX_HEIGHT_PX: f32 = 820.0;
+
 impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
-            .init_resource::<crate::attributes::CharacterInspection>()
+            .init_resource::<crate::attributes::CharacterSubtab>()
+            .init_resource::<crate::attributes::SkillTreeOpen>()
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
@@ -206,9 +211,9 @@ impl Plugin for PlayerMenuPlugin {
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
             )
             .add_systems(
-                PreUpdate,
+                Update,
                 crate::attributes::navigate_character
-                    .after(crate::ui::pause)
+                    .after(crate::ui::orbit_ui::navigate_orbit_views)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(
@@ -338,12 +343,16 @@ fn centered_overlay() -> Node {
 }
 
 pub(crate) fn wide_panel() -> impl Bundle {
+    panel_sized(percent(76), px(650))
+}
+
+fn panel_sized(height: Val, max_height: Val) -> impl Bundle {
     (
         Node {
             width: percent(94),
             max_width: px(940),
-            height: percent(76),
-            max_height: px(650),
+            height,
+            max_height,
             padding: UiRect::all(px(16)),
             ..column()
         },
@@ -363,7 +372,8 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
             BackgroundColor(Color::srgba(0.005, 0.012, 0.025, 0.32)),
         ))
         .with_children(|screen| {
-            screen.spawn(wide_panel()).with_children(|panel| {
+            let player_menu = panel_sized(percent(96), px(PLAYER_MENU_MAX_HEIGHT_PX));
+            screen.spawn(player_menu).with_children(|panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

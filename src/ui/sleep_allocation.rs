@@ -43,11 +43,11 @@ use strum::VariantArray;
 /// Minimum space for the two panes after the wide panel's padding and border.
 /// Use the same wide-layout budget in both directions to avoid oscillating.
 const MIN_TWO_PANE_WIDTH_PX: f32 = 820.0;
-const PANEL_WIDTH_PERCENT: f32 = 94.0;
+const PANEL_WIDTH_PERCENT: f32 = 96.0;
 const WIDE_PADDING_PX: f32 = 14.0;
 const PANEL_BORDER_PX: f32 = 1.0;
-const MODAL_MAX_WIDTH_PX: f32 = 960.0;
-const MODAL_MAX_HEIGHT_PX: f32 = 724.0;
+const MODAL_MAX_WIDTH_PX: f32 = 1920.0;
+const MODAL_MAX_HEIGHT_PX: f32 = 1200.0;
 const STEP_BUTTON_SIZE_PX: f32 = 34.0;
 const RANK_READOUT_MIN_WIDTH_PX: f32 = 128.0;
 
@@ -1580,7 +1580,7 @@ fn spawn_screen(commands: &mut Commands, bindings: &Keybinds, has_skills_catalog
                     Node {
                         width: percent(PANEL_WIDTH_PERCENT),
                         max_width: px(MODAL_MAX_WIDTH_PX),
-                        height: percent(90),
+                        height: percent(94),
                         max_height: px(MODAL_MAX_HEIGHT_PX),
                         padding: UiRect::all(px(WIDE_PADDING_PX)),
                         row_gap: px(8),
@@ -2389,7 +2389,7 @@ fn update_layout(
     };
 
     if let Ok(mut panel_node) = panel.single_mut() {
-        let target_height = if compact { percent(98) } else { percent(90) };
+        let target_height = if compact { percent(98) } else { percent(94) };
         if panel_node.height != target_height {
             panel_node.height = target_height;
             panel_node.padding = if compact {
