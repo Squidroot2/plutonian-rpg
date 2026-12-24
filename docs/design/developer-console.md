@@ -46,6 +46,49 @@ so newly authored items are available without a UI change.
 Grants use the normal inventory rules for stacks and unique items.
 Both ranks and items persist through normal saves.
 
+## Editing perks
+
+Testers need to compare builds at a fixed level,
+try one perk and play with the whole catalog mastered.
+The `skill.*` commands edit the player's confirmed ranks and the shared skill-point pool,
+never level or attribute points,
+so an edited build behaves exactly like an earned one
+and its effects apply when play resumes.
+
+Points stay accounted for.
+`skill.grant` adds to the pool and to the recorded granted total.
+`skill.set` and `skill.max_all` spend from the pool
+and grant whatever it lacks,
+so a low-level character can reach any build.
+Lowering a rank or running `skill.clear` refunds into the pool.
+Granted points are ordinary pool points:
+the sleep screen spends them and checkpoints keep them.
+
+Two independent switches let `skill.set` skip attribute minimums or path connectivity.
+They are developer overrides only:
+purchase checks in the sleep screen never read them,
+and they reset on load and title.
+`skill.max_all` ignores both rules without them,
+because a low-level character meets few attribute minimums.
+Turning a switch off keeps the existing ranks and their effects
+and only gates later increases.
+With `ignore_paths` off,
+a removal that would disconnect other learned perks is refused as a whole,
+matching the sleep screen's undo rule.
+
+Exceptional builds persist.
+Attribute minimums and connectivity gate buying a rank,
+so checkpoints, loading and the sleep screen do not recheck confirmed ranks against them;
+they still reject unknown perks, ranks above the cap and an unbalanced point account.
+Keeping the strict checks for unedited saves would have needed a marker in the save format.
+The cost is that a build made illegal by a bug or a hand-edited save loads too.
+
+The commands live in [`skills.rs`](../../src/ui/console/skills.rs)
+beside the other console commands
+and reuse the purchase rules in [`src/skills.rs`](../../src/skills.rs).
+Each command edits a copy of the build,
+so a rejected command changes nothing.
+
 ## Movement tuning trials
 
 The console lets a tester compare the shipped gait speeds,

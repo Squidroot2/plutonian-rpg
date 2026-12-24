@@ -36,6 +36,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.drill = true;
         } else if arg == "--smoke-statuses" {
             options.statuses = true;
+        } else if arg == "--smoke-console" {
+            options.console = true;
         } else if arg == "--smoke-audio" {
             options.audio = true;
         } else if arg == "--smoke-bench" {
@@ -58,6 +60,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         options.drill,
         options.statuses,
         options.audio,
+        options.console,
         options.bench,
     ]
     .into_iter()

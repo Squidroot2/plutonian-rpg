@@ -1,8 +1,11 @@
-use super::{commands, hud};
+use super::{
+    commands, hud,
+    skills::{self, SkillOverrides},
+};
 use crate::ui::menu_ui::PlayerMenu;
 use crate::{
     GameState,
-    content::{Items, catalog_relative_path, read_ron},
+    content::{Items, Skills, catalog_relative_path, read_ron},
     dialogue::Dialogue,
     player::MovementTuning,
 };
@@ -14,6 +17,11 @@ use bevy_console::{
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 pub(crate) struct DeveloperConsole;
+
+/// The `PreUpdate` step that reads the raw keys opening and closing the
+/// console, so smoke drivers can deliver theirs first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
+pub(crate) struct ConsoleToggle;
 
 impl Plugin for DeveloperConsole {
     fn build(&self, app: &mut App) {
@@ -51,7 +59,9 @@ fn retain_focus(
 
 pub(super) fn register_systems(app: &mut App) {
     app.init_resource::<hud::Watches>()
+        .init_resource::<SkillOverrides>()
         .add_observer(commands::execute)
+        .add_observer(skills::execute)
         .add_systems(OnEnter(GameState::Title), reset)
         .add_systems(OnEnter(GameState::Loading), reset)
         .add_systems(OnEnter(GameState::Playing), hud::spawn)
@@ -62,6 +72,7 @@ pub(super) fn register_systems(app: &mut App) {
         .add_systems(
             PreUpdate,
             toggle
+                .in_set(ConsoleToggle)
                 .after(bevy::input::InputSystems)
                 .before(crate::ui::pause),
         )
@@ -80,16 +91,24 @@ pub(super) fn configuration() -> ConsoleConfiguration {
     // bevy_console indexes suggestions once at Startup, before Boot finishes.
     // This snapshot is only for suggestions. Execution uses the validated resource.
     let (_, data) = crate::paths::desktop_roots();
-    let path = FileAssetReader::get_base_path()
-        .join(data)
-        .join(catalog_relative_path::<Items>());
-    match read_ron::<Items>(path) {
+    let root = FileAssetReader::get_base_path().join(data);
+    match read_ron::<Items>(root.join(catalog_relative_path::<Items>())) {
         Ok(items) => {
             config
                 .arg_completions
                 .extend(items.ids().map(|id| vec!["give".into(), id.to_string()]));
         }
         Err(error) => warn!("Console item suggestions unavailable: {error}"),
+    }
+    match read_ron::<Skills>(root.join(catalog_relative_path::<Skills>())) {
+        Ok(catalog) => {
+            config.arg_completions.extend(
+                catalog
+                    .ids()
+                    .map(|id| vec!["skill.set".into(), id.to_string()]),
+            );
+        }
+        Err(error) => warn!("Console perk suggestions unavailable: {error}"),
     }
     config
 }
@@ -142,8 +161,13 @@ fn toggle(
     mouse.reset_all();
 }
 
-fn reset(mut tuning: ResMut<MovementTuning>, mut watches: ResMut<hud::Watches>) {
+fn reset(
+    mut tuning: ResMut<MovementTuning>,
+    mut watches: ResMut<hud::Watches>,
+    mut overrides: ResMut<SkillOverrides>,
+) {
     tuning.reset();
+    *overrides = default();
     *watches = default();
 }
 
