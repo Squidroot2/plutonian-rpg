@@ -5,7 +5,10 @@
 //! as the camera moves.
 
 use az::CheckedAs;
-use bevy::{image::ImageSampler, prelude::*, render::render_resource::TextureFormat};
+use bevy::{
+    image::ImageSampler, platform::collections::HashSet, prelude::*,
+    render::render_resource::TextureFormat,
+};
 
 const ANISOTROPY_SAMPLES: u16 = 8;
 const RGBA_BYTES: usize = 4;
@@ -21,6 +24,7 @@ pub fn filter_relief_maps(
     let Some(mut images) = images else {
         return;
     };
+    let mut filtered = HashSet::new();
     for handle in &spawned {
         let Some(material) = materials.get(handle) else {
             continue;
@@ -33,23 +37,43 @@ pub fn filter_relief_maps(
             &material.normal_map_texture,
             &material.metallic_roughness_texture,
         ];
-        let unfiltered: Vec<_> = maps
-            .into_iter()
-            .flatten()
-            .filter(|map| images.get(*map).is_some_and(can_add_levels))
-            .cloned()
-            .collect();
-        if unfiltered.is_empty() {
-            continue;
-        }
-        for map in &unfiltered {
-            if let Some(image) = images.get_mut(map) {
+        // Checked per slot, because one image can fill several.
+        for map in maps.into_iter().flatten() {
+            if images.get(map).is_some_and(can_add_levels)
+                && let Some(image) = images.get_mut(map)
+            {
                 add_levels(image.into_inner());
+                filtered.insert(map.id());
             }
         }
-        // The bind group keeps the single-level textures until the material
-        // itself is marked as modified.
-        if let Some(material) = materials.get_mut(handle) {
+    }
+    if !filtered.is_empty() {
+        refresh_materials(&mut materials, &filtered);
+    }
+}
+
+/// Mark every material that shows one of `images` as modified.
+/// Until then its bind group keeps the single-level texture,
+/// even if another material caused the image to change.
+fn refresh_materials(materials: &mut Assets<StandardMaterial>, images: &HashSet<AssetId<Image>>) {
+    let stale: Vec<_> = materials
+        .iter()
+        .filter(|(_, material)| {
+            [
+                &material.base_color_texture,
+                &material.normal_map_texture,
+                &material.metallic_roughness_texture,
+                &material.occlusion_texture,
+                &material.emissive_texture,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|map| images.contains(&map.id()))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in stale {
+        if let Some(material) = materials.get_mut(id) {
             material.into_inner();
         }
     }
@@ -211,5 +235,60 @@ mod tests {
             "color averages in linear light, so its stored mean is brighter"
         );
         assert_eq!(level_one(&plain).0, 1, "plain materials keep one level");
+    }
+
+    #[test]
+    fn a_shared_image_is_filtered_once_and_refreshes_every_material_using_it() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, filter_relief_maps);
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        let shared = images.add(checkerboard(TextureFormat::Rgba8Unorm));
+        let other = images.add(checkerboard(TextureFormat::Rgba8Unorm));
+        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        let relief = |normal: &Handle<Image>| StandardMaterial {
+            normal_map_texture: Some(normal.clone()),
+            metallic_roughness_texture: Some(normal.clone()),
+            ..default()
+        };
+        let spawned = materials.add(relief(&shared));
+        let waiting = materials.add(relief(&shared));
+        let _unrelated = materials.add(relief(&other));
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<StandardMaterial>>>()
+            .clear();
+
+        app.world_mut().spawn(MeshMaterial3d(spawned.clone()));
+        app.update();
+
+        let image = app
+            .world()
+            .resource::<Assets<Image>>()
+            .get(&shared)
+            .expect("the image stays loaded");
+        assert_eq!(image.texture_descriptor.mip_level_count, 2);
+        assert_eq!(
+            image.data.as_ref().map(Vec::len),
+            Some(5 * RGBA_BYTES),
+            "filling two slots must not append the levels twice"
+        );
+        let mut events = app
+            .world_mut()
+            .resource_mut::<Messages<AssetEvent<StandardMaterial>>>();
+        let refreshed: HashSet<_> = events
+            .drain()
+            .filter_map(|event| match event {
+                AssetEvent::Modified { id } => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            refreshed,
+            HashSet::from_iter([spawned.id(), waiting.id()]),
+            "materials showing other images keep their bind groups"
+        );
     }
 }

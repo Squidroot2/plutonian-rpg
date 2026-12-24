@@ -1479,6 +1479,8 @@ def rebuild_village():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
     village.remove_homes()
     village.build()
+    # Frost and wear follow what stands on the ice, so lay it again.
+    firmament.outpost_ice()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
@@ -1521,6 +1523,8 @@ def rebuild_perimeter():
     outpost = str(ROOT / 'art/outpost.blend')
     bpy.ops.wm.open_mainfile(filepath=outpost)
     perimeter.build()
+    # Frost and wear follow what stands on the ice, so lay it again.
+    firmament.outpost_ice()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
@@ -1543,6 +1547,8 @@ def rebuild_worm_nest():
     bpy.ops.wm.open_mainfile(filepath=outpost)
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    # Frost and wear follow what stands on the ice, so lay it again.
+    firmament.outpost_ice()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
@@ -3348,6 +3354,8 @@ def build_grounded_sources():
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
     changes = ground_outpost()
+    # Frost and wear follow what stands on the ice, so lay it again.
+    firmament.outpost_ice()
     save_export('outpost')
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     for obj in bpy.context.scene.objects:

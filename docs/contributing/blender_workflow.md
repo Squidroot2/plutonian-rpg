@@ -49,8 +49,9 @@ including Blender’s numbered copies.
 
 Use `-- --build-ice` to rebake the scoured ice into the existing outpost and Listening Flats.
 This preserves the authored terrain, objects and collision scenes.
-Run it after moving a building, cliff, waystone or wagon track,
+Run it after moving a building, cliff, waystone or wagon track by hand,
 because the bake traces them to place sheltered frost and worn routes.
+The commands that regenerate parts of the outpost, including `--ground`, rebake its ice themselves.
 See [Scoured ice](#scoured-ice) for the maps it writes.
 
 The title screen uses a render of the outpost.
@@ -615,7 +616,8 @@ Add collision meshes to `outpost_collision.blend` for solid additions.
 The loader waits for scene instantiation and collider construction, and reports missing assets, animation names, or load timeout on screen.
 
 Foundations follow the inclined ice shelf, with a 4 cm overlap to avoid gaps along sloping ground.
-To repair placements in existing outpost sources while preserving meshes and materials, run the asset command above with `-- --ground` instead of `-- --export`.
+To repair placements in existing outpost sources, run the asset command above with `-- --ground` instead of `-- --export`.
+This preserves meshes and materials, apart from rebaking the [scoured ice](#scoured-ice) around the moved objects.
 This moves attached details and matching collision objects together.
 Full procedural generation applies the same grounding automatically.
 

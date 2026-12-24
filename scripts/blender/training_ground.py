@@ -332,7 +332,8 @@ def carve_shelf_opening():
     for mat in materials:
         shelf.data.materials.append(mat)
 
-    # Preserve firmament.ice_sheet UV projection (local XY / 17) so Scoured ice stays seamless.
+    # The new faces need UVs for the collision scene.
+    # In the visual scene, firmament.outpost_ice lays its own over these.
     uv = shelf.data.uv_layers.active or shelf.data.uv_layers.new()
     for loop in shelf.data.loops:
         uv.data[loop.index].uv = shelf.data.vertices[loop.vertex_index].co.xy / 17
