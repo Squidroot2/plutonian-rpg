@@ -1,3 +1,4 @@
+mod backdrop;
 pub(crate) mod picker;
 pub(crate) mod profession;
 mod title;
