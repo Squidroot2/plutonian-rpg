@@ -130,6 +130,25 @@ jobs:
           ruff check scripts/
           ruff format --check scripts/
 
+      - name: Lint PowerShell scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force -Repository PSGallery
+          $files = @(git ls-files -- 'scripts/*.ps1')
+          if ($files.Count -eq 0) {
+            throw 'No tracked PowerShell scripts found under scripts/.'
+          }
+          $findings = @(
+            foreach ($file in $files) {
+              Invoke-ScriptAnalyzer -Path $file -Settings ./PSScriptAnalyzerSettings.psd1
+            }
+          )
+          if ($findings.Count -gt 0) {
+            Write-Output ($findings | Format-Table -AutoSize -Wrap ScriptName, Line, RuleName, Severity, Message | Out-String)
+            exit 1
+          }
+
       - name: Check assets
         run: cargo run --locked -p plutonian-assets
 
