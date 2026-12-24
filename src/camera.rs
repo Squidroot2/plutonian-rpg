@@ -24,6 +24,7 @@ use bevy::{
         RenderApp,
         camera::{MipBias, TemporalJitter},
         renderer::RenderDevice,
+        view::ColorGrading,
     },
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -89,16 +90,35 @@ pub(crate) const fn bloom_suppressed(state: GameState) -> bool {
     )
 }
 
+/// Location-driven multiplier applied to [`GAMEPLAY_BLOOM`]'s intensity.
+/// Updated by `world::lighting` before [`apply_bloom`] runs.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LocationBloomScale(pub(crate) f32);
+
+impl Default for LocationBloomScale {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// Resolve the effective bloom for [`FollowCamera`] in one place.
 /// Suppressed states get no bloom component (the pass is skipped);
 /// every other state, including `Paused` and `Transferring`, gets the
-/// saved quality, so a state transition alone never re-enables an Off
-/// choice and suppression never overrides what the player picked.
-pub(crate) const fn resolve_bloom(state: GameState, quality: BloomQuality) -> Option<Bloom> {
+/// saved quality scaled by `location_scale`, so a state transition
+/// alone never re-enables an Off choice, suppression never overrides
+/// what the player picked, and neither rule overrides the other.
+pub(crate) fn resolve_bloom(
+    state: GameState,
+    quality: BloomQuality,
+    location_scale: f32,
+) -> Option<Bloom> {
     if bloom_suppressed(state) {
         None
     } else {
-        bloom_for_quality(quality)
+        bloom_for_quality(quality).map(|bloom| Bloom {
+            intensity: (bloom.intensity * location_scale).max(0.0),
+            ..bloom
+        })
     }
 }
 
@@ -294,6 +314,7 @@ fn setup(mut commands: Commands) {
         FollowCamera,
         bevy::audio::SpatialListener::default(),
         world_camera(),
+        ColorGrading::default(),
         Transform::from_xyz(0.0, 2.5, 10.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }
@@ -520,10 +541,13 @@ pub(crate) fn apply_anti_aliasing(
 pub(crate) fn apply_bloom(
     mut commands: Commands,
     state: Res<State<GameState>>,
-    preference: Res<BloomPreference>,
+    preference: Option<Res<BloomPreference>>,
+    bloom_scale: Option<Res<LocationBloomScale>>,
     cameras: Query<(Entity, Option<&Bloom>), With<FollowCamera>>,
 ) {
-    let desired = resolve_bloom(*state.get(), preference.0);
+    let quality = preference.map_or(BloomQuality::default(), |preference| preference.0);
+    let scale = bloom_scale.map_or(1.0, |scale| scale.0);
+    let desired = resolve_bloom(*state.get(), quality, scale);
     for (entity, current) in &cameras {
         let mut camera = commands.entity(entity);
         match &desired {
@@ -1114,6 +1138,34 @@ mod tests {
             app.update();
             assert_effective_bloom(&app, follow, preview, present);
         }
+
+        // Location bloom scaling adjusts gameplay bloom intensity while leaving
+        // suppressed states bloom-free and preview cameras unchanged.
+        app.world_mut().insert_resource(LocationBloomScale(1.18));
+        app.update();
+        let scaled = Bloom {
+            intensity: GAMEPLAY_BLOOM.intensity * 1.18,
+            ..GAMEPLAY_BLOOM
+        };
+        assert!(
+            app.world()
+                .get::<Bloom>(follow)
+                .is_some_and(|bloom| bloom_eq(bloom, &scaled)),
+            "gameplay states apply the active LocationBloomScale"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Title);
+        app.update();
+        assert!(
+            app.world().get::<Bloom>(follow).is_none(),
+            "suppressed states skip bloom regardless of LocationBloomScale"
+        );
+        assert!(
+            app.world()
+                .get::<Bloom>(preview)
+                .is_some_and(|bloom| bloom_eq(bloom, &GAMEPLAY_BLOOM))
+        );
     }
 
     #[test]
@@ -1126,21 +1178,35 @@ mod tests {
                 GameState::Failed,
             ] {
                 assert!(
-                    resolve_bloom(state, quality).is_none(),
+                    resolve_bloom(state, quality, 1.18).is_none(),
                     "suppressed states skip bloom for every quality: {state:?} {quality:?}"
                 );
             }
         }
-        assert!(resolve_bloom(GameState::Playing, BloomQuality::Off).is_none());
+        assert!(resolve_bloom(GameState::Playing, BloomQuality::Off, 1.18).is_none());
         for state in [GameState::Playing, GameState::Paused] {
-            let low =
-                resolve_bloom(state, BloomQuality::Low).expect("Low renders bloom during gameplay");
+            let low = resolve_bloom(state, BloomQuality::Low, 1.0)
+                .expect("Low renders bloom during gameplay");
             assert!(bloom_eq(&low, &LOW_GAMEPLAY_BLOOM), "{state:?} keeps Low");
             assert_eq!(low.intensity, GAMEPLAY_BLOOM.intensity);
             assert!(low.max_mip_dimension < GAMEPLAY_BLOOM.max_mip_dimension);
-            let high = resolve_bloom(state, BloomQuality::High)
+            let high = resolve_bloom(state, BloomQuality::High, 1.0)
                 .expect("High renders bloom during gameplay");
             assert!(bloom_eq(&high, &GAMEPLAY_BLOOM), "{state:?} keeps High");
+
+            // Location scaling multiplies the chosen quality's intensity
+            // without changing its mip limit or resurrecting Off.
+            let scaled_low = resolve_bloom(state, BloomQuality::Low, 1.18)
+                .expect("scaled Low renders bloom during gameplay");
+            assert_eq!(scaled_low.intensity, LOW_GAMEPLAY_BLOOM.intensity * 1.18);
+            assert_eq!(scaled_low.max_mip_dimension, LOW_BLOOM_MAX_MIP_DIMENSION);
+            let scaled_high = resolve_bloom(state, BloomQuality::High, 1.18)
+                .expect("scaled High renders bloom during gameplay");
+            assert_eq!(scaled_high.intensity, GAMEPLAY_BLOOM.intensity * 1.18);
+            assert_eq!(
+                scaled_high.max_mip_dimension,
+                GAMEPLAY_BLOOM.max_mip_dimension
+            );
         }
     }
 
