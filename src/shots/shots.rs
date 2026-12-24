@@ -12,15 +12,13 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
+    player_menu::{MenuTab, PlayerMenu},
     save::{SavePlugin, SaveSlot},
     smoke::{SmokeInputPlugin, inventory::click},
     terrain::walkable_height,
-    ui::{
-        menu_ui::{MenuTab, PlayerMenu},
-        title::{
-            TitleBackdrop, TitleInput,
-            profession::{ProfessionIllustration, ProfessionPicker},
-        },
+    ui::title::{
+        TitleBackdrop, TitleInput,
+        profession::{ProfessionIllustration, ProfessionPicker},
     },
     world::{Area, SmokeRun, WorldLayout},
 };
@@ -234,7 +232,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     if suite == ShotSuite::Crafting {
         app.add_systems(
             PreUpdate,
-            crafting::drive.after(InputSystems).before(crate::ui::pause),
+            crafting::drive
+                .after(InputSystems)
+                .before(crate::pause::PauseInputSystems),
         );
     }
     if suite == ShotSuite::SleepAllocation {
@@ -242,13 +242,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             PreUpdate,
             sleep_allocation::drive
                 .after(InputSystems)
-                .before(crate::ui::pause),
+                .before(crate::pause::PauseInputSystems),
         );
     }
     if suite == ShotSuite::Orbit {
         app.add_systems(
             PreUpdate,
-            orbit::drive.after(InputSystems).before(crate::ui::pause),
+            orbit::drive
+                .after(InputSystems)
+                .before(crate::pause::PauseInputSystems),
         );
     }
     let _checkpoint = if suite == ShotSuite::Map {
@@ -294,7 +296,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             )
                 .after(InputSystems)
                 .before(crate::player::input)
-                .before(crate::ui::pause)
+                .before(crate::pause::PauseInputSystems)
                 .run_if(in_state(GameState::Playing)),
         )
         .add_systems(

@@ -9,11 +9,12 @@ use crate::{
         EquippedConsumable, Inventory, InventoryNotice, ItemKind, ReadManual, SelectConsumable,
     },
     player::{Player, PlayerRead},
+    player_menu::{MenuTab, PlayerMenu},
     powers::KnownPowers,
     ranged::{ChamberAction, ChamberTarget, HandleChamber, RangedCycle},
     ui::{
         format_weight_kg,
-        menu_ui::{self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, set_display},
+        menu_ui::{self, BUTTON, DISABLED, SELECTED, column, set_display},
         text_style as font,
     },
 };

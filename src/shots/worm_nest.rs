@@ -4,12 +4,10 @@ use crate::{
     dungeon::{DungeonTarget, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
+    player_menu::{MenuTab, PlayerMenu},
     quest::WORM_NEST,
     smoke::inventory::click,
-    ui::{
-        menu_ui::{MenuTab, PlayerMenu},
-        quest_ui::{QuestRow, QuestSelection},
-    },
+    ui::quest_ui::{QuestRow, QuestSelection},
     world::Area,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,

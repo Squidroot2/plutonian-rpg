@@ -11,10 +11,10 @@ use crate::{
     crossing::{Caravan, TameVellik, VELLIK_COLLIDER_SIZE},
     dialogue::Dialogue,
     interaction::{INTERACT_HEIGHT, unobstructed},
+    player_menu::PlayerMenu,
     powers::CastCycle,
     ranged::{Aiming, RangedCycle},
     terrain::{ground_heading, walkable_height},
-    ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
     world::{Area, AreaInstance, AreaMember},
 };

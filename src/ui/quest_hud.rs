@@ -1,4 +1,5 @@
-use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, menu_ui::PlayerMenu, text_style};
+use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, text_style};
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -321,9 +322,9 @@ mod tests {
         combat::Dead,
         dialogue::Dialogue,
         player::Player,
+        player_menu::{MenuTab, PlayerMenu},
         quest::{QuestAction, QuestCatalog},
         test_app::{base_app, finish_app},
-        ui::menu_ui::{MenuTab, PlayerMenu},
         world::WorldLayout,
     };
     use std::time::Duration;

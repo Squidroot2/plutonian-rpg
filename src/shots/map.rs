@@ -4,9 +4,10 @@ use crate::{
     content::{Items, LocationId, Locations, Placements, Powers},
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
+    player_menu::{MenuTab, PlayerMenu},
     save::{PlutonianDate, RespawnClock, RunSave, SaveSlot},
     smoke::compact_capture::{CompactCapture, CompactSize},
-    ui::menu_ui::{MenuTab, PlayerMenu, PlayerMenuScreen},
+    ui::menu_ui::PlayerMenuScreen,
 };
 use bevy::{
     app::AppExit, asset::io::file::FileAssetReader, prelude::*,

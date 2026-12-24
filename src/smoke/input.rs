@@ -1,4 +1,4 @@
-use crate::ui::title::TitleInput;
+use crate::{camera::CursorGrabAllowed, ui::title::TitleInput};
 use bevy::{
     camera::NormalizedRenderTarget,
     input::{
@@ -105,14 +105,11 @@ pub(crate) fn send_ui_click<'a, T>(
     send_click_at(window, pointer, &layout, &transform, phase)
 }
 
-#[derive(Default, Resource)]
-pub(crate) struct IgnoreDesktopInput;
-
 pub(crate) struct SmokeInputPlugin;
 
 impl Plugin for SmokeInputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<IgnoreDesktopInput>()
+        app.insert_resource(CursorGrabAllowed(false))
             .init_resource::<PointerInputSettings>()
             .add_message::<ScriptedTextInput>()
             .add_systems(First, discard_desktop_input)

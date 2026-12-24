@@ -23,10 +23,10 @@ use crate::{
     dialogue::Dialogue,
     enemy::no_dialogue,
     player::{Dodge, MovementInput, Player, Stamina},
+    player_menu::PlayerMenu,
     ranged::{Aiming, RangedCycle, spawn_power_projectile},
     skills::{SkillContext, SkillModifiers},
     statuses::{ActorStatuses, StatusInstanceId, StatusQuantityEvaluation},
-    ui::menu_ui::PlayerMenu,
     weapon::WeaponAttack,
 };
 
@@ -257,7 +257,7 @@ impl Plugin for PowersPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             PreUpdate,
-            cast.after(crate::ui::pause)
+            cast.after(crate::pause::PauseInputSystems)
                 .run_if(crate::world::transfer::input_unlocked)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),

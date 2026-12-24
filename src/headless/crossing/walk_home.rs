@@ -85,7 +85,7 @@ fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
     panic!("{name}: still walking at {last} after {WALK_BUDGET} steps");
 }
 
-fn open_gate(app: &mut App) {
+pub(super) fn open_gate(app: &mut App) {
     app.world_mut()
         .resource_mut::<QuestJournal>()
         .record(QuestAction::DefeatedFiveCavernHushcaps);

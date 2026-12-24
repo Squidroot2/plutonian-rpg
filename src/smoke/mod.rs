@@ -14,5 +14,5 @@ mod spear;
 mod statuses;
 mod world;
 mod worm;
-pub(crate) use input::{ClickPhase, IgnoreDesktopInput, SmokeInputPlugin, ui_pointer_location};
+pub(crate) use input::{ClickPhase, SmokeInputPlugin, ui_pointer_location};
 pub(crate) use smoke::*;

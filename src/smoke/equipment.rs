@@ -14,10 +14,10 @@ use crate::{
     loading::PendingScene,
     player::PlayerRead,
     player::{Pace, Player},
+    player_menu::{MenuTab, PlayerMenu},
     practice_dummy::PracticeDummy,
     ui::inventory_ui::{InventoryAction, InventoryRow, StrengthWarning, StrengthWarningClose},
     ui::menu_ui::PlayerMenuScreen,
-    ui::menu_ui::{MenuTab, PlayerMenu},
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
 use bevy::{
@@ -158,7 +158,7 @@ impl Plugin for EquipmentSmokePlugin {
                 .after(super::inventory::drive)
                 .after(super::spear::drive)
                 .before(crate::player::input)
-                .before(crate::ui::pause)
+                .before(crate::pause::PauseInputSystems)
                 .run_if(resource_exists::<Items>),
         );
     }

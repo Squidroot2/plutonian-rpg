@@ -9,7 +9,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::{ContentId, Items, Recipe, Recipes},
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     crafting::{
         CraftAmount, CraftRequest, Crafted, KnownRecipes, StationAccess, craftable_count,
         effective_ingredient_quantity,
@@ -20,8 +20,8 @@ use crate::{
     ui::{
         menu_ui::{
             BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PANEL, SELECTED,
-            binding_label, binding_labels, button, column, interaction_modal, menu_direction,
-            scroll_hovered, scroll_row_into_view, scrollable_pane,
+            binding_label, button, column, interaction_modal, menu_direction, scroll_hovered,
+            scroll_row_into_view, scrollable_pane,
         },
         text_style,
     },

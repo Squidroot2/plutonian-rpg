@@ -18,6 +18,7 @@ use crate::{
         Dodge, MovementInput, PET_VELLIK, Petting, Player, PlayerRead, PlayerWrite, Stamina,
         caravan_parked_and_ready, pet_approach_allowed, resolve_pet_stance,
     },
+    player_menu::PlayerMenu,
     powers::CastCycle,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     ranged::{Aiming, RangedCycle},
@@ -25,7 +26,6 @@ use crate::{
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
-    ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
     world::{Area, AreaInstance, AreaMember},
 };

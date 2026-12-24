@@ -2,7 +2,7 @@ use super::{
     commands, hud,
     skills::{self, SkillOverrides},
 };
-use crate::ui::menu_ui::PlayerMenu;
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     content::{Items, Skills, catalog_relative_path, read_ron},
@@ -74,7 +74,7 @@ pub(super) fn register_systems(app: &mut App) {
             toggle
                 .in_set(ConsoleToggle)
                 .after(bevy::input::InputSystems)
-                .before(crate::ui::pause),
+                .before(crate::pause::PauseInputSystems),
         )
         .add_systems(Update, dispatch.run_if(in_state(GameState::Console)));
 }

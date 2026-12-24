@@ -296,7 +296,7 @@ pub(super) fn place_auditor(
         transform.translation = Vec3::new(post.x, y, post.z);
         transform.rotation = ground_heading(facing);
         visible.set_if_neq(Visibility::Inherited);
-        flee.set_residence(transform.translation, None);
+        flee.set_residence(transform.translation);
         if let Some(mut walk) = movement {
             walk.destination = None;
         }
@@ -1037,7 +1037,7 @@ pub(super) fn settle_villagers(
                 if flee.can_talk() {
                     pose = home;
                 }
-                flee.set_residence(home.translation, residence.entrance);
+                flee.set_residence(home.translation);
             }
             entity.insert(village::speaker(id));
         } else {

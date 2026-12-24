@@ -11,7 +11,7 @@ use crate::{
         AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts, PowerStrengthMultiplier,
         RangedDamageMultiplier,
     },
-    combat::{CombatSystems, Defense, Health, HealthRecovery, Uumma},
+    combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     content::Items,
     equipment::Equipment,
     interaction::InteractionSystems,
@@ -77,7 +77,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 PreUpdate,
                 input
-                    .after(crate::ui::pause)
+                    .after(crate::pause::PauseInputSystems)
                     .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -258,6 +258,16 @@ pub(crate) fn sync_defense(
             let blocking = block.as_ref().is_some_and(|b| b.is_blocking());
             armor.set_if_neq(Defense(equipment.total_defense(&items, blocking)));
         }
+    }
+}
+
+/// A newly dead player ends the run.
+pub(crate) fn request_game_over(
+    players: Query<(), (With<Player>, Added<Dead>)>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    if !players.is_empty() {
+        next.set(GameState::GameOver);
     }
 }
 

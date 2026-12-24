@@ -11,10 +11,8 @@
 //! Rendering the visible tip with the player's current bindings is the
 //! presentation work that consumes [`TutorialTips::visible_tip`].
 
-use super::{
-    menu_ui::PlayerMenu,
-    settings::{SettingsMenu, TutorialsEnabled},
-};
+use super::settings::{SettingsMenu, TutorialsEnabled};
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -610,9 +608,9 @@ mod tests {
         controls::Control,
         dialogue::Dialogue,
         player::Player,
+        player_menu::{MenuTab, PlayerMenu},
         quest::{QuestAction, test_journal},
         test_app::{base_app, finish_app},
-        ui::menu_ui::{MenuTab, PlayerMenu},
     };
     use std::time::Duration;
 

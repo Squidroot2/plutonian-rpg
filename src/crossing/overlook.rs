@@ -11,9 +11,9 @@ use crate::{
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     nemi::FleeState,
     player::{NpcGait, Player},
+    player_menu::PlayerMenu,
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal, QuestStatus},
     terrain::{ground_heading, walkable_height},
-    ui::menu_ui::PlayerMenu,
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;

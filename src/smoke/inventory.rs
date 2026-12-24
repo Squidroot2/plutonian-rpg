@@ -11,8 +11,8 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     player::Player,
     player::PlayerRead,
+    player_menu::{MenuTab, PlayerMenu},
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
-    ui::menu_ui::{MenuTab, PlayerMenu},
 };
 use bevy::{
     camera::{RenderTarget, visibility::VisibleEntities},
@@ -61,7 +61,7 @@ impl Plugin for InventorySmokePlugin {
             PreUpdate,
             drive
                 .after(InputSystems)
-                .before(crate::ui::pause)
+                .before(crate::pause::PauseInputSystems)
                 .in_set(ScriptText),
         );
     }

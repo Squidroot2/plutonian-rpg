@@ -3,7 +3,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
     content::Items,
-    controls::{Control, Keybinds},
+    controls::{Control, Keybinds, binding_labels},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
     },
@@ -17,9 +17,9 @@ use crate::{
     trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{
-            BUTTON, DISABLED, MENU_SELECTED_BORDER, SCROLL_STEP_PX, SELECTED, binding_labels,
-            button, menu_direction, modal_overlay, scroll_hovered, scroll_row_into_view,
-            scrollable_pane, spawn_vertical_scrollbar, sync_scrollbars,
+            BUTTON, DISABLED, MENU_SELECTED_BORDER, SCROLL_STEP_PX, SELECTED, button,
+            menu_direction, modal_overlay, scroll_hovered, scroll_row_into_view, scrollable_pane,
+            spawn_vertical_scrollbar, sync_scrollbars,
         },
         styled_text, text_style,
     },

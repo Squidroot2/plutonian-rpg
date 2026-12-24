@@ -601,10 +601,7 @@ fn sync_overlay(world: &mut World, phase: &Phase) {
             1.0,
             format!(
                 "Area unavailable. {}: Retry · Esc: Restore checkpoint",
-                crate::ui::menu_ui::binding_labels(
-                    world.resource::<Keybinds>(),
-                    Control::MenuAction
-                )
+                crate::controls::binding_labels(world.resource::<Keybinds>(), Control::MenuAction)
             ),
         ),
         Phase::FadeIn(elapsed) => (1.0 - elapsed / FADE_SECONDS, String::new()),

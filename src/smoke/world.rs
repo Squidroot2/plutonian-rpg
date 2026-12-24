@@ -31,6 +31,7 @@ use crate::{
     level_up::LevelBanner,
     nemi::Nemi,
     player::{CharacterProgress, Player, PlayerRead},
+    player_menu::{MenuTab, PlayerMenu},
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
     quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
@@ -38,7 +39,6 @@ use crate::{
     statuses::ActorStatuses,
     ui::{
         death_screen::ContinueAfterDeath,
-        menu_ui::{MenuTab, PlayerMenu},
         orbit_ui::{OrbitNodeButton, OrbitTarget, OrbitView},
         sleep_allocation::{
             AllocationAction, AllocationControl, AllocationFocus, AllocationTab, SleepAllocation,

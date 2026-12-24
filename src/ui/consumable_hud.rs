@@ -2,8 +2,9 @@ use super::{
     BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, HUD_SLOT_UNAVAILABLE_BG_ALPHA,
     HUD_SLOT_UNAVAILABLE_BORDER, HUD_SLOT_UNAVAILABLE_GLYPH_TINT, HUD_TEXT_BACKING,
     STATUS_BAR_STACK_HEIGHT_PX, bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph,
-    hud_slot_node, menu_ui::PlayerMenu, spawn_bottom_hud_row, text_style,
+    hud_slot_node, spawn_bottom_hud_row, text_style,
 };
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -300,8 +301,8 @@ mod tests {
     use crate::{
         content::test_items,
         inventory::Inventory as Bag,
+        player_menu::MenuTab,
         test_app::{base_app, finish_app},
-        ui::menu_ui::MenuTab,
     };
     use std::{collections::BTreeSet, time::Duration};
 

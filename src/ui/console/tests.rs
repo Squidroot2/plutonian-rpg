@@ -3,7 +3,7 @@ use super::{
     plugin::{configuration, register_systems},
     skills::SkillOverrides,
 };
-use crate::{GameState, player::MovementTuning, ui::menu_ui::PlayerMenu};
+use crate::{GameState, player::MovementTuning, player_menu::PlayerMenu};
 use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK, MIN_RANK},
     combat::{Dead, Health, Hit},

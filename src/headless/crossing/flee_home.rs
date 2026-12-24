@@ -1,0 +1,229 @@
+//! Fled NPCs finding their way back over the navigation mesh.
+
+use super::{
+    super::{
+        navigation::{ground, instance_of},
+        playing_game,
+    },
+    walk_home::open_gate,
+};
+use crate::{
+    combat::Hit,
+    content::NpcId,
+    crossing::{GATE_CENTER, village::Homebound},
+    guard::OutpostSecurity,
+    headless_harness::{place_player, save_at_checkpoint_bed, step_until},
+    nemi::{self, FleeState},
+    save::RunSave,
+    world::{Area, WorldLayout},
+};
+use bevy::prelude::*;
+
+const SETTLE_BUDGET: usize = 10_000;
+const RETURN_BUDGET: usize = 4_000;
+const ARRIVAL_TOLERANCE_M: f32 = 0.25;
+/// No single update may carry a walker further than this.
+const MAX_STRIDE_M: f32 = 0.5;
+/// How near the middle of a doorway a walker passes when it uses it.
+const DOORWAY_REACH_M: f32 = 1.0;
+/// Near enough to set a returning NPC running again.
+const INTERRUPT_DISTANCE_M: f32 = 2.0;
+
+/// A resident's doorway and the ground beyond their walls.
+struct House {
+    id: NpcId,
+    doorway: Vec2,
+    left: Vec2,
+    right: Vec2,
+    rear: Vec2,
+}
+
+const FAMILY_HOUSE: House = House {
+    id: NpcId::Isera,
+    doorway: Vec2::new(-6.4, -1.0),
+    left: Vec2::new(-10.0, -6.2),
+    right: Vec2::new(-10.0, 4.2),
+    rear: Vec2::new(-15.2, -1.0),
+};
+
+const WORKSHOP: House = House {
+    id: NpcId::Tovan,
+    doorway: Vec2::new(-9.4, 8.0),
+    left: Vec2::new(-13.0, 3.6),
+    right: Vec2::new(-13.0, 12.8),
+    rear: Vec2::new(-18.2, 8.0),
+};
+
+fn npc(world: &mut World, wanted: NpcId) -> Entity {
+    world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == wanted).then_some(entity))
+        .expect("the NPC is spawned")
+}
+
+fn position(world: &World, actor: Entity) -> Vec3 {
+    world
+        .get::<Transform>(actor)
+        .expect("the NPC has a pose")
+        .translation
+}
+
+fn flee_state(world: &World, actor: Entity) -> &FleeState {
+    world.get::<FleeState>(actor).expect("the NPC can flee")
+}
+
+/// Open the gate and wait for the caravan's residents to reach their homes.
+fn settled_village() -> App {
+    let mut app = playing_game();
+    open_gate(&mut app);
+    // The convoy sets off once the player is near the open gate.
+    place_player(&mut app, GATE_CENTER.with_y(1.0) - Vec3::Z * 3.0);
+    let residents = [FAMILY_HOUSE.id, WORKSHOP.id].map(|id| npc(app.world_mut(), id));
+    step_until(&mut app, SETTLE_BUDGET, |world| {
+        residents.iter().all(|&resident| {
+            world.get::<FleeState>(resident).is_some() && world.get::<Homebound>(resident).is_none()
+        })
+    });
+    app
+}
+
+fn stand_player_clear(app: &mut App) {
+    place_player(app, WorldLayout::Campaign.initial_spawn());
+}
+
+/// Strike `actor` into flight and set it down where its flight ended.
+fn chase_to(app: &mut App, actor: Entity, spot: Vec2, ground_offset: f32) {
+    stand_player_clear(app);
+    let source = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::player::Player>>()
+        .single(app.world())
+        .expect("one player");
+    app.world_mut().write_message(Hit {
+        source,
+        target: actor,
+        damage: 1,
+        contact: None,
+    });
+    step_until(app, 10, |world| !flee_state(world, actor).can_talk());
+    // Attacking a villager turns the guards on the player, which is not under test here.
+    app.world_mut().resource_mut::<OutpostSecurity>().hostile = false;
+    let world = app.world_mut();
+    let surface = instance_of(world, Area::Surface);
+    let floor = ground(world, surface, Vec3::new(spot.x, 1.0, spot.y));
+    world
+        .get_mut::<Transform>(actor)
+        .expect("the NPC has a pose")
+        .translation = floor + Vec3::Y * ground_offset;
+}
+
+/// Walk until `actor` is at peace again, and report how near it passed `via`.
+fn finish_return(app: &mut App, actor: Entity, home: Vec2, via: Vec2, name: &str) -> f32 {
+    let mut last = position(app.world(), actor);
+    let mut nearest = f32::INFINITY;
+    for _ in 0..RETURN_BUDGET {
+        app.update();
+        let world = app.world();
+        let at = position(world, actor);
+        assert!(
+            at.distance(last) < MAX_STRIDE_M,
+            "{name}: jumped from {last} to {at}"
+        );
+        last = at;
+        nearest = nearest.min(at.xz().distance(via));
+        if flee_state(world, actor).can_talk() {
+            assert!(
+                at.xz().distance(home) < ARRIVAL_TOLERANCE_M,
+                "{name}: stopped at {at}"
+            );
+            return nearest;
+        }
+    }
+    panic!("{name}: still returning at {last} after {RETURN_BUDGET} steps");
+}
+
+fn walk_until_away_from(app: &mut App, actor: Entity, start: Vec3, distance: f32) {
+    step_until(app, RETURN_BUDGET, |world| {
+        position(world, actor).distance(start) > distance
+    });
+}
+
+#[test]
+fn residents_chased_round_their_houses_return_through_the_doorway() {
+    let mut app = settled_village();
+    for house in [FAMILY_HOUSE, WORKSHOP] {
+        let actor = npc(app.world_mut(), house.id);
+        let home = position(app.world(), actor).xz();
+        for (side, spot) in [
+            ("left", house.left),
+            ("right", house.right),
+            ("rear", house.rear),
+        ] {
+            let name = format!("{:?} from the {side}", house.id);
+            chase_to(&mut app, actor, spot, 0.0);
+            let nearest = finish_return(&mut app, actor, home, house.doorway, &name);
+            assert!(
+                nearest < DOORWAY_REACH_M,
+                "{name}: passed {nearest} m from the doorway"
+            );
+        }
+    }
+}
+
+#[test]
+fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
+    let mut app = playing_game();
+    let keeper = npc(app.world_mut(), NpcId::Nemi);
+    let post = position(app.world(), keeper).xz();
+    chase_to(&mut app, keeper, FAMILY_HOUSE.rear, nemi::GROUND_OFFSET);
+    finish_return(&mut app, keeper, post, post, "Nemi");
+    assert!(flee_state(app.world(), keeper).refuses());
+}
+
+#[test]
+fn an_interrupted_return_and_a_restored_one_both_finish() {
+    let mut app = settled_village();
+    let house = FAMILY_HOUSE;
+    let actor = npc(app.world_mut(), house.id);
+    let home = position(app.world(), actor).xz();
+
+    chase_to(&mut app, actor, house.rear, 0.0);
+    let start = position(app.world(), actor);
+    walk_until_away_from(&mut app, actor, start, 1.0);
+    let caught = position(app.world(), actor);
+    // Toward the house, so the NPC is driven back out into the open.
+    place_player(&mut app, caught + Vec3::new(INTERRUPT_DISTANCE_M, 0.9, 0.0));
+    let player = app.world().resource::<WorldLayout>().initial_spawn();
+    walk_until_away_from(&mut app, actor, caught, 0.5);
+    assert!(!flee_state(app.world(), actor).can_talk());
+    place_player(&mut app, player);
+    finish_return(&mut app, actor, home, house.doorway, "interrupted");
+
+    chase_to(&mut app, actor, house.rear, 0.0);
+    let start = position(app.world(), actor);
+    walk_until_away_from(&mut app, actor, start, 1.0);
+    save_at_checkpoint_bed(&mut app);
+    assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    let saved = position(app.world(), actor);
+    app.world_mut()
+        .resource_mut::<NextState<crate::GameState>>()
+        .set(crate::GameState::Loading);
+    // The world is rebuilt over the following frames.
+    app.update();
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
+            && world
+                .query::<(&NpcId, &FleeState)>()
+                .iter(world)
+                .any(|(id, _)| *id == house.id)
+    });
+    let actor = npc(app.world_mut(), house.id);
+    assert!(!flee_state(app.world(), actor).can_talk());
+    let restored = position(app.world(), actor);
+    assert!(
+        restored.distance(saved) < MAX_STRIDE_M,
+        "restored at {restored}, saved at {saved}"
+    );
+    finish_return(&mut app, actor, home, house.doorway, "restored");
+}

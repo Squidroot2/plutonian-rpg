@@ -2,8 +2,9 @@ use super::{
     BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, HUD_SLOT_UNAVAILABLE_BG_ALPHA,
     HUD_SLOT_UNAVAILABLE_BORDER, HUD_SLOT_UNAVAILABLE_GLYPH_TINT, STATUS_BAR_STACK_HEIGHT_PX,
     bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node,
-    menu_ui::PlayerMenu, spawn_bottom_hud_row, text_style,
+    spawn_bottom_hud_row, text_style,
 };
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -567,10 +568,10 @@ mod tests {
             ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
             test_conditional_modifier, test_powers, test_requirement, test_statuses,
         },
+        player_menu::MenuTab,
         skills::SkillRanks,
         statuses::{ActorStatuses, StatusSourceKey},
         test_app::{base_app, finish_app},
-        ui::menu_ui::MenuTab,
     };
     use std::{collections::BTreeSet, time::Duration};
 

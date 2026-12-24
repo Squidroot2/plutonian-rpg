@@ -3,15 +3,17 @@ use crate::{
     experience::ExperienceUpdates,
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
+    player_menu::{MenuTab, PlayerMenu},
     quest::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
         QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
-    ui::menu_ui::{
-        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED, button,
-        column, scroll_pane,
+    ui::{
+        menu_ui::{
+            BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, scroll_pane,
+        },
+        text_style,
     },
-    ui::text_style,
 };
 use bevy::prelude::*;
 use strum::VariantArray;

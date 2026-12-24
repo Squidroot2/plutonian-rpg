@@ -18,8 +18,8 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player::{Dodge, MovementInput, Player, Stamina},
+    player_menu::PlayerMenu,
     skills::{SkillContext, SkillModifiers},
-    ui::menu_ui::PlayerMenu,
 };
 
 const GRIP_HEIGHT: f32 = -0.05;
@@ -983,7 +983,7 @@ mod tests {
         app.update();
         assert!(player_attack(&app, player).active());
         let mut menu = PlayerMenu::default();
-        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        menu.show(crate::player_menu::MenuTab::Inventory);
         app.insert_resource(menu);
         app.update();
         assert!(player_attack(&app, player).active());
@@ -1145,7 +1145,7 @@ mod tests {
         assert!(player_attack(&app, player).current(Hand::Main).is_some());
 
         let mut menu = PlayerMenu::default();
-        menu.show(crate::ui::menu_ui::MenuTab::Equipment);
+        menu.show(crate::player_menu::MenuTab::Equipment);
         app.insert_resource(menu);
         app.world_mut().trigger(UnequipRequest(MainHand));
         assert!(!player_attack(&app, player).active());
@@ -1442,7 +1442,7 @@ mod tests {
             Ok(true)
         );
         let mut menu = PlayerMenu::default();
-        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        menu.show(crate::player_menu::MenuTab::Inventory);
         app.insert_resource(menu);
         frame(&mut app, Some(KeyX), &[]);
         assert_eq!(stance(&app), Drawn, "the inventory takes precedence");
@@ -1628,7 +1628,7 @@ mod tests {
         frame(&mut app, Some(KeyX), &[]);
         assert_eq!(stance(&app), Drawn);
         let mut menu = PlayerMenu::default();
-        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        menu.show(crate::player_menu::MenuTab::Inventory);
         app.insert_resource(menu);
         click(&mut app, &[Left]);
         assert!(

@@ -12,14 +12,15 @@
 use super::{
     menu_ui::{
         BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PANEL, SELECTED, binding_label,
-        binding_labels, button, column, interaction_modal, menu_direction, scroll_hovered,
-        scroll_row_into_view, scrollable_pane, set_display,
+        button, column, interaction_modal, menu_direction, scroll_hovered, scroll_row_into_view,
+        scrollable_pane, set_display,
     },
     mono_text_style,
     orbit_ui::{OrbitTarget, OrbitUiSystems, OrbitView, OrbitViewData, spawn_orbit_view},
     sleep::{ChosenAction, SleepMenuStage},
     styled_text, text_style,
 };
+use crate::controls::binding_labels;
 use crate::{
     GameState,
     attributes::{
