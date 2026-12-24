@@ -1,12 +1,10 @@
-use super::dialogue;
-
 use crate::{
     GameState,
     attributes::CarryLimits,
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
     content::{Items, NpcId, Statuses},
     crossing::village::{Doorway, Homebound},
-    dialogue::{Availability, Dialogue, DialogueRegistry, Speaker},
+    dialogue::{Availability, Dialogue, Speaker},
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
@@ -199,12 +197,6 @@ impl FleeState {
 
 impl Plugin for NemiPlugin {
     fn build(&self, app: &mut App) {
-        dialogue::register_topics(
-            &mut app
-                .init_resource::<DialogueRegistry>()
-                .world_mut()
-                .resource_mut(),
-        );
         app.add_systems(
             Update,
             sync_speaker

@@ -15,15 +15,9 @@ pub(crate) use caravan::{
 };
 pub(crate) use caravan::{OVERLOOK_LOCATION_ID, TameVellik, sync_crossing_discoveries};
 pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
-#[cfg(test)]
-pub(crate) use caravan::{
-    accept_infestation, ask_about_infestation, handover_cellar_key, register_topics,
-    report_infestation,
-};
 
 use crate::{
     GameState,
-    dialogue::DialogueRegistry,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::{QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, CheckpointBed},
@@ -137,8 +131,6 @@ pub(crate) struct CrossingPlugin;
 
 impl Plugin for CrossingPlugin {
     fn build(&self, app: &mut App) {
-        caravan::register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
-
         app.add_systems(
             Update,
             (

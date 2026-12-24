@@ -1,8 +1,8 @@
 use crate::{
     GameState,
-    content::{Items, Skills},
+    content::{Items, Recipes, Skills},
     crossing::CrossingAssets,
-    dialogue::{DialogueCatalog, DialogueRegistry},
+    dialogue::{DialogueCatalog, DialogueReferences},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
     experience::DiscoveredLocations,
     inventory::ItemKind,
@@ -371,12 +371,8 @@ fn check(
     server: Res<AssetServer>,
     assets: Res<GameAssets>,
     gltfs: Res<Assets<Gltf>>,
-    (catalogs, dialogue_catalogs, dialogue_handlers): (
-        Res<Assets<QuestCatalog>>,
-        Res<Assets<DialogueCatalog>>,
-        Res<DialogueRegistry>,
-    ),
-    skills: Option<Res<Skills>>,
+    (catalogs, dialogue_catalogs): (Res<Assets<QuestCatalog>>, Res<Assets<DialogueCatalog>>),
+    (items, recipes, skills): (Res<Items>, Res<Recipes>, Res<Skills>),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     clips: Res<Assets<AnimationClip>>,
@@ -450,13 +446,12 @@ fn check(
     let Some(dialogue_catalog) = dialogue_catalogs.get(&assets.dialogue) else {
         return;
     };
-    let dialogue_validation = dialogue_catalog
-        .validate_registry(&dialogue_handlers)
-        .and_then(|()| match &skills {
-            Some(skill_catalog) => dialogue_catalog.validate_skill_requirements(skill_catalog),
-            None => Ok(()),
-        });
-    if let Err(error) = dialogue_validation {
+    if let Err(error) = dialogue_catalog.validate_references(DialogueReferences {
+        items: &items,
+        recipes: &recipes,
+        skills: &skills,
+        quests: catalog,
+    }) {
         status.error = Some(format!("Invalid dialogue catalogue: {error}"));
         next.set(GameState::Failed);
         return;

@@ -12,7 +12,6 @@ use crate::{
     dungeon::DungeonTarget,
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
-    nemi::dialogue::REPORT_CAVERN_HUSHCAPS,
     player::{ActorVisual, NpcGait, Player, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestJournal,
@@ -187,7 +186,7 @@ fn report_cavern_hushcaps_to_nemi(app: &mut App) {
     tap_key(app, KeyCode::ArrowDown, "");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
-        Some(REPORT_CAVERN_HUSHCAPS)
+        Some("report_cavern_hushcaps")
     );
     tap_key(app, KeyCode::Enter, "");
     {

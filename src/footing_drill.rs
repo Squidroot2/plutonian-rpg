@@ -1,6 +1,6 @@
-//! Orren's *Find Your Footing* drill: crediting actual movement (#732),
-//! Orren's offer and final report dialogue, and the contextual tutorial
-//! tips for the current exercise (#733).
+//! Orren's *Find Your Footing* drill: crediting actual movement (#732)
+//! and the contextual tutorial tips for the current exercise (#733).
+//! Orren's offer and final report are authored in the dialogue catalog.
 //!
 //! The journal actions already exist (#731) and the fissure crossings are
 //! authored and verified (#730); this module records an action only when
@@ -28,9 +28,9 @@ use crate::{
     GameState,
     attributes::MovementCosts,
     combat::{CombatSystems, Dead},
-    content::{ContentId, NpcId},
+    content::ContentId,
     controls::Control,
-    dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
+    dialogue::Dialogue,
     experience::ExperienceUpdates,
     guard::OutpostSecurity,
     interaction::InteractionSystems,
@@ -71,67 +71,6 @@ const FOOTING_MOVEMENT_ACTIONS: [QuestAction; 6] = [
     QuestAction::JumpedNarrowFissure,
     QuestAction::SprintJumpedWideFissure,
 ];
-
-/// Explicit acceptance of the drill. Reading lore or leaving the
-/// conversation never selects this topic, so neither starts the quest.
-pub(crate) const ACCEPT_TOPIC: &str = "accept_footing_drill";
-/// The final report, offered only once the journal expects it.
-pub(crate) const REPORT_TOPIC: &str = "report_footing_drill";
-
-pub(crate) const DRILL_ACCEPTED: ReplyId = ReplyId("footing_drill_accepted");
-pub(crate) const DRILL_REPORTED: ReplyId = ReplyId("footing_drill_reported");
-
-/// Register Orren's offer and report topics. Availability reads the
-/// journal's own gates — `can_start` already refuses a dead Orren and a
-/// hostile watch — alongside the directly sampled guard alarm, so a
-/// hostile watch suppresses both topics on the alarm itself. The reply
-/// handlers rely on that availability recheck in `handle_topics`, like
-/// the other quest accept/report handlers: an unavailable topic is
-/// hidden, and a stale choice naming it is rejected before invoking.
-pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
-    handlers.register(
-        NpcId::Orren,
-        ACCEPT_TOPIC,
-        can_accept_drill,
-        &[DRILL_ACCEPTED],
-        accept_drill,
-    );
-    handlers.register(
-        NpcId::Orren,
-        REPORT_TOPIC,
-        can_report_drill,
-        &[DRILL_REPORTED],
-        report_drill,
-    );
-}
-
-/// The one acceptance gate for the drill, shared by Orren's own offer
-/// and Nemi's out-of-practice choice so the two paths cannot diverge:
-/// the watch must not be hostile and the journal must still be able to
-/// start the quest (which also refuses a dead Orren).
-pub(crate) fn can_accept_drill(context: &DialogueContextRef<'_>) -> bool {
-    !context.guards_hostile
-        && context
-            .journal
-            .can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
-}
-
-fn can_report_drill(context: &DialogueContextRef<'_>) -> bool {
-    !context.guards_hostile
-        && context
-            .journal
-            .expects(QuestAction::ReportedFindYourFooting)
-}
-
-fn accept_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    context.journal.record(QuestAction::AcceptedFindYourFooting);
-    DRILL_ACCEPTED
-}
-
-fn report_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    context.journal.record(QuestAction::ReportedFindYourFooting);
-    DRILL_REPORTED
-}
 
 /// Objective IDs in `data/quests/catalog.quest.ron` for the steps that
 /// teach a movement action. Reaching the training ground and reporting
@@ -448,12 +387,6 @@ pub(crate) struct FootingDrillPlugin;
 
 impl Plugin for FootingDrillPlugin {
     fn build(&self, app: &mut App) {
-        register_topics(
-            &mut app
-                .init_resource::<DialogueRegistry>()
-                .world_mut()
-                .resource_mut(),
-        );
         app.init_resource::<FootingDrillTracker>()
             .add_systems(
                 FixedUpdate,

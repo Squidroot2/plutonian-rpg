@@ -2,11 +2,10 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::NpcId,
+    content::{Items, NpcId},
     controls::{Control, Keybinds},
     dialogue::{
-        Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
-        Page, Screen,
+        Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
     },
     guard::OutpostSecurity,
     interaction::InteractionSystems,
@@ -71,7 +70,11 @@ impl Plugin for DialogueUiPlugin {
             )
             .add_systems(
                 Update,
-                render.after(InteractionSystems).after(react_to_player_hit),
+                render
+                    .after(InteractionSystems)
+                    .after(react_to_player_hit)
+                    // Topic conditions read the item catalog, which boot loads.
+                    .run_if(resource_exists::<Items>),
             )
             .add_systems(Update, style_buttons.after(render))
             .add_systems(Update, scroll);
@@ -160,7 +163,7 @@ impl Desired {
 fn desired_panel(
     dialogue: &Dialogue,
     catalog: &DialogueCatalog,
-    handlers: &DialogueRegistry,
+    items: &Items,
     journal: &QuestJournal,
     inventory: &Inventory,
     ranks: &AttributeRanks,
@@ -193,6 +196,7 @@ fn desired_panel(
         let context = DialogueContextRef {
             journal,
             inventory,
+            items,
             skills,
             can_trade,
             guards_hostile,
@@ -200,7 +204,7 @@ fn desired_panel(
         let charm = ranks.rank(AttributeId::Charm);
         let mut buttons = Vec::new();
         let mut topics = Vec::new();
-        for topic in profile.available_topics(handlers, &context) {
+        for topic in profile.available_topics(&context) {
             let eligible = topic.charm_requirement_met(charm);
             topics.push((topic.id.clone(), eligible));
             buttons.push(TopicButtonData {
@@ -264,7 +268,7 @@ fn render(
     state: Res<State<GameState>>,
     dialogue: Res<Dialogue>,
     catalog: Res<DialogueCatalog>,
-    handlers: Res<DialogueRegistry>,
+    items: Res<Items>,
     journal: Res<QuestJournal>,
     (inventory, ranks, skills): (
         PlayerRead<Inventory>,
@@ -312,7 +316,7 @@ fn render(
     let desired = desired_panel(
         &dialogue,
         &catalog,
-        &handlers,
+        &items,
         &journal,
         &inventory,
         &ranks,
@@ -759,7 +763,7 @@ mod tests {
         .init_asset::<Font>()
         .init_asset::<bevy::image::Image>()
         .init_asset::<bevy::image::TextureAtlasLayout>()
-        .init_resource::<DialogueRegistry>()
+        .insert_resource(crate::content::test_items().clone())
         .init_resource::<DialogueClick>()
         .init_resource::<Keybinds>()
         .insert_resource(QuestJournal::default())
@@ -890,10 +894,6 @@ mod tests {
             .add_plugins(ExperiencePlugin)
             .insert_resource(crate::quest::test_journal())
             .insert_resource(locations);
-        {
-            let mut registry = app.world_mut().resource_mut::<DialogueRegistry>();
-            crate::nemi::dialogue::register_topics(&mut registry);
-        }
         let world = app.world_mut();
         let player = {
             let mut players = world.query_filtered::<Entity, With<Player>>();
@@ -986,16 +986,16 @@ mod tests {
         let journal = QuestJournal::default();
         let inventory = Inventory::<crate::inventory::ItemKind>::default();
         let skills = crate::skills::SkillRanks::default();
-        let registry = DialogueRegistry::default();
         let context = crate::dialogue::DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
+            items: crate::content::test_items(),
             skills: &skills,
             can_trade: false,
             guards_hostile: false,
         };
         let topics: Vec<String> = profile
-            .available_topics(&registry, &context)
+            .available_topics(&context)
             .map(|topic| topic.id.clone())
             .collect();
         assert!(

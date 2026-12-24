@@ -14,7 +14,6 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect, pointer_click},
     inventory::{Inventory, ItemKind},
     level::Level,
-    nemi::dialogue::REPORT_ARCHIVE_HUSHCAP,
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
@@ -461,7 +460,7 @@ fn leave_and_revisit_relay(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
-        Some(REPORT_ARCHIVE_HUSHCAP)
+        Some("report_archive_hushcap")
     );
     tap_key(app, KeyCode::Enter, "");
     assert_eq!(
@@ -547,7 +546,7 @@ fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
             tap_key(app, KeyCode::KeyE, "e");
             assert_eq!(
                 app.world().resource::<Dialogue>().selected_topic(),
-                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+                Some("return_beacon_core")
             );
             tap_key(app, KeyCode::Enter, "");
         }
@@ -557,7 +556,7 @@ fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
             tap_key(app, KeyCode::KeyE, "e");
             assert_eq!(
                 app.world().resource::<Dialogue>().selected_topic(),
-                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+                Some("return_beacon_core")
             );
             tap_key(app, KeyCode::Enter, "");
         }

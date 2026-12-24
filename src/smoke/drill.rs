@@ -33,13 +33,11 @@ use crate::{
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
     experience::Experience,
-    footing_drill::{
-        ACCEPT_TOPIC, DRILL_ACCEPTED, DRILL_REPORTED, REPORT_TOPIC, SPRINT_JUMP_TIP_ID,
-    },
+    footing_drill::SPRINT_JUMP_TIP_ID,
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
     level::Level,
-    nemi::{Nemi, dialogue::BEACON_BRIEFING},
+    nemi::Nemi,
     player::{CharacterProgress, DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
     quest::{FIND_YOUR_FOOTING, QuestAction, QuestJournal},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
@@ -827,14 +825,14 @@ fn observe_talk_opened(ctx: &mut DrillContext, who: TalkWho) {
         TalkWho::OrrenAccept => {
             assert_eq!(
                 ctx.dialogue.selected_topic(),
-                Some(ACCEPT_TOPIC),
+                Some("accept_footing_drill"),
                 "Orren's offer must be the highlighted topic on open"
             );
         }
         TalkWho::OrrenReport => {
             assert_eq!(
                 ctx.dialogue.selected_topic(),
-                Some(REPORT_TOPIC),
+                Some("report_footing_drill"),
                 "Orren's report must be the highlighted topic on open"
             );
             ctx.baseline.report_before_xp = ctx.lifetime_xp();
@@ -858,7 +856,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
                 ctx.catalog
                     .profile(NpcId::Nemi)
                     .expect("Nemi profile")
-                    .reply_text(BEACON_BRIEFING),
+                    .outcome_text("last_light", "beacon_briefing"),
                 "Nemi's first briefing must be the plain beacon briefing"
             );
         }
@@ -869,7 +867,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
                 ctx.catalog
                     .profile(NpcId::Orren)
                     .expect("Orren profile")
-                    .reply_text(DRILL_ACCEPTED)
+                    .outcome_text("accept_footing_drill", "footing_drill_accepted")
             );
             assert!(ctx.journal.is_tracked(FIND_YOUR_FOOTING));
             assert_journal_has_no_control_text(ctx);
@@ -884,7 +882,7 @@ fn observe_talk_reply(ctx: &mut DrillContext, who: TalkWho) {
                 ctx.catalog
                     .profile(NpcId::Orren)
                     .expect("Orren profile")
-                    .reply_text(DRILL_REPORTED)
+                    .outcome_text("report_footing_drill", "footing_drill_reported")
             );
             *ctx.phase = DrillCheck::ReportXpWait { frames: 0 };
             return;

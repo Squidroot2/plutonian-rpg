@@ -622,7 +622,7 @@ would tune the lesson, not redesign it.
 - `src/quest.rs` and `data/quests/catalog.quest.ron`:
   journal progress, tracking, and the drill's eventual definition —
   see [quests.md](quests.md).
-- `src/nemi/dialogue.rs` and `data/dialogue/catalog.dialogue.ron`:
+- `data/dialogue/catalog.dialogue.ron`:
   the initial beacon briefing and out-of-practice wording —
   see [dialogue.md](dialogue.md).
 - `src/player/movement.rs` and `src/attributes.rs`:

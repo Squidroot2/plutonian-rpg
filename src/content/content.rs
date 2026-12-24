@@ -360,11 +360,6 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
-    if let (Some(dialogue_catalog), Some(skill_catalog)) = (&dialogue, &skills) {
-        dialogue_catalog
-            .validate_skill_requirements(skill_catalog)
-            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
-    }
     if let Some(skill_catalog) = &skills {
         crate::dungeon::validate_skill_inspects(skill_catalog)?;
     }
@@ -379,6 +374,16 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
+    if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
+        dialogue
+            .validate_references(crate::dialogue::DialogueReferences {
+                items: &items,
+                recipes: &recipes,
+                skills,
+                quests,
+            })
+            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
+    }
 
     Ok(LoadedCatalogs {
         items,
