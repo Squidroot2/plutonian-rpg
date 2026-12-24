@@ -321,6 +321,11 @@ impl NpcAppearance {
         self.growth
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_tint(&mut self, role: SurfaceRole, color: [f32; 3]) {
+        self.tints.insert(role, color);
+    }
+
     pub(crate) fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {
         self.tints.get(&role).copied()
     }

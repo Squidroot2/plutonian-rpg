@@ -163,15 +163,16 @@ fn bind_growth_mount(
     commands.run_system_cached(sync_growths);
 }
 
-/// Reconcile each mounted growth with its profile and its actor's helmet.
-/// Idempotent, and reads current state rather than change ticks, so late
+/// Reconcile each mounted growth with its profile and its actor's helmet,
+/// when the mount is new or either of those changes.
+/// A change only triggers it: the result comes from current state, so late
 /// readiness and restored kit land on the same single child.
 fn sync_growths(
     mut commands: Commands,
     assets: Option<Res<GameAssets>>,
     gltfs: Res<Assets<Gltf>>,
-    visuals: Query<(&NpcAppearance, &ChildOf)>,
-    actors: Query<&Equipment>,
+    visuals: Query<(Ref<NpcAppearance>, &ChildOf)>,
+    actors: Query<Ref<Equipment>>,
     mut mounts: Query<(Entity, &mut GrowthMount)>,
     growths: Query<(&HeadGrowth, &Visibility)>,
 ) {
@@ -182,15 +183,17 @@ fn sync_growths(
         let Ok((appearance, actor)) = visuals.get(mount.visual) else {
             continue;
         };
+        let equipment = actors.get(actor.parent()).ok();
+        let kit_changed = equipment.as_ref().is_some_and(|kit| kit.is_changed());
+        if !mount.is_added() && !appearance.is_changed() && !kit_changed {
+            continue;
+        }
         let desired = appearance.growth().map(|style| HeadGrowth {
             visual: mount.visual,
             style,
             tint: appearance.tint(SurfaceRole::Growth),
         });
-        let helmet = actors
-            .get(actor.parent())
-            .ok()
-            .and_then(|equipment| equipment.get(EquipmentSlot::Helmet));
+        let helmet = equipment.and_then(|kit| kit.get(EquipmentSlot::Helmet));
         let visibility = desired.map_or(Visibility::Inherited, |growth| {
             growth_visibility(growth.style, helmet)
         });

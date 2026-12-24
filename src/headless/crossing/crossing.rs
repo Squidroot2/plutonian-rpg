@@ -7,7 +7,7 @@ use crate::{
     GameState,
     appearance::HeadGrowth,
     combat::{Dead, Health, Hit},
-    content::{ContentId, NpcId, Placements, SurfaceRole, test_npcs},
+    content::{ContentId, NpcAppearance, NpcId, Placements, SurfaceRole, test_npcs},
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     dungeon::DungeonTarget,
@@ -89,6 +89,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     watch_residents_walk_home(&mut app);
     assert_villager_appearances(app.world_mut());
     exercise_helmet_over_growth(&mut app);
+    exercise_growth_tint(&mut app);
     petting::exercise_parked_velliks(&mut app);
     app.world_mut()
         .run_system_once(geometry::check_village_rooms)
@@ -223,6 +224,41 @@ fn exercise_helmet_over_growth(app: &mut App) {
     app.update();
     assert_eq!(shown(app.world()), [(growth, Visibility::Inherited)]);
     assert_eq!(helmets(app.world()), 0);
+}
+
+/// No catalog profile tints its growth yet, so give one a tint: the changed
+/// profile replaces the mounted growth, and its own scene readiness colours it.
+fn exercise_growth_tint(app: &mut App) {
+    const TINT: [f32; 3] = [0.8, 0.4, 0.2];
+    const READY_BUDGET: usize = 500;
+    let [_, vey, ..] = residents(app.world_mut());
+    let visual = descendants(app.world(), vey)
+        .into_iter()
+        .find(|&entity| app.world().get::<ActorVisual>(entity).is_some())
+        .expect("Vey's visual child");
+    app.world_mut()
+        .get_mut::<NpcAppearance>(visual)
+        .expect("Vey's profile")
+        .set_tint(SurfaceRole::Growth, TINT);
+
+    step_until(app, READY_BUDGET, |world| {
+        descendants(world, vey).into_iter().any(|part| {
+            world
+                .get::<GltfMaterialName>(part)
+                .is_some_and(|name| name.0 == SurfaceRole::Growth.material_name())
+                && world
+                    .get::<MeshMaterial3d<StandardMaterial>>(part)
+                    .and_then(|material| {
+                        world
+                            .resource::<Assets<StandardMaterial>>()
+                            .get(&material.0)
+                    })
+                    .is_some_and(|material| {
+                        material.base_color == Color::srgb(TINT[0], TINT[1], TINT[2])
+                    })
+        })
+    });
+    assert_eq!(growths_under(app.world(), vey).len(), 1);
 }
 
 fn round_trip_during_convoy_movement(app: &mut App) {
