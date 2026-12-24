@@ -124,7 +124,14 @@ Repeat presses during playback are ignored.
 Caravan speakers use the shared Plutonian attributes and equipment.
 When the wagons park, the villagers become damageable and can flee.
 A villager who flees before reaching home returns to the walk when it is safe.
-Settled residents return to their standing positions through their entrances.
+Settled residents return to their standing positions over the [navigation mesh](navigation.md),
+  which takes them through their entrances.
+The same path brings Nemi back to where the player first hit them.
+Running away ignores the mesh and heads directly from the player,
+  so each new return plans its own path from wherever the flight ended.
+A return with no route heads straight for home instead,
+  steering around whatever blocks the direct heading.
+Paths are not saved: a restored return plans again.
 Sella and Orren take up new posts outside their shared barracks.
 Nemi tends the beacon from the courtyard.
 His hut sits south of the player’s shelter with its hatch facing back toward the village,
