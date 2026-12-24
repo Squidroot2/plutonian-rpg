@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, VSync, anti-aliasing, SSAO, bloom, auto-tracking new quests, and tutorials share the same document.
+Keybinds, master volume, VSync, anti-aliasing, SSAO, bloom, directional shadows, auto-tracking new quests, and tutorials share the same document.
 
 ## Location
 
@@ -73,6 +73,20 @@ The bloom pass is also skipped in the Boot, Title, Loading, and Failed states re
 but the saved choice is retained and still shown in Settings,
 so leaving a suppressed state renders the chosen quality
 and never re-enables an `"off"` choice.
+The top-level `directional_shadows` string selects the surface key light's shadow quality:
+`"off"`, `"low"`, or `"high"`.
+It defaults to `"high"` when absent,
+which is the default cascade configuration with contact shadows enabled.
+`"low"` keeps contact shadows
+but shortens the shadow-casting distance to three cascades over `90 m`,
+reducing the resolution of distant sunlight shadows at lower cost.
+`"off"` disables both shadow maps and contact shadows on the key light
+while keeping its illumination unchanged.
+Changing it in Settings applies immediately to the active surface key light
+and to each key light as it spawns,
+so a choice made indoors takes effect on returning to the surface,
+and rewrites the file at once,
+without disturbing the aurora fill, local lights, interior lighting, or the art preview.
 The top-level `auto_track_new_quests` boolean checks a quest automatically when it starts
 when `true`,
 and leaves newly started quests unchecked when `false`,
@@ -146,6 +160,7 @@ A `vsync` entry that is not a boolean is a broken config too.
 An `anti_aliasing` entry that is not a string or does not name `"off"`, `"msaa_4x"`, `"smaa"`, or `"taa"` is a broken config too.
 An `ssao` entry that is not a boolean is a broken config too.
 A `bloom` entry that is not a string or does not name `"off"`, `"low"`, or `"high"` is a broken config too.
+A `directional_shadows` entry that is not a string or does not name `"off"`, `"low"`, or `"high"` is a broken config too.
 An `auto_track_new_quests` entry that is not a boolean is a broken config too.
 A `tutorials` entry that is not a boolean is a broken config too.
 Unknown top-level tables are ignored:

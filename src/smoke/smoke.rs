@@ -106,6 +106,24 @@ impl WallBackstop {
     }
 }
 
+/// The directional shadow preset selected for this smoke or shots run, if any.
+/// Smoke and shots runs load an isolated config, so a saved quality never
+/// reaches them; this environment variable selects the preset instead.
+pub(crate) fn directional_shadows_env_override() -> Option<crate::config::DirectionalShadowQuality>
+{
+    const VARIABLE: &str = "PLUTONIAN_DIRECTIONAL_SHADOWS";
+    match env::var(VARIABLE) {
+        Ok(value) => Some(
+            crate::config::DirectionalShadowQuality::from_config_value(&value)
+                .expect("PLUTONIAN_DIRECTIONAL_SHADOWS must be 'off', 'low', or 'high'"),
+        ),
+        Err(VarError::NotPresent) => None,
+        Err(VarError::NotUnicode(_)) => {
+            panic!("{VARIABLE} must be 'off', 'low', or 'high'")
+        }
+    }
+}
+
 pub struct SmokePlugin {
     pub arena: bool,
     pub world: bool,

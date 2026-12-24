@@ -2,6 +2,7 @@ use crate::{
     appearance::bind_actor_appearance,
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
+    config::DirectionalShadowQuality,
     content::{
         ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcAppearance, NpcId, Npcs,
         Powers, Recipes, Skills,
@@ -22,7 +23,11 @@ use crate::{
     statuses::{ActorStatuses, StatusProfile},
 };
 use avian3d::prelude::*;
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::{
+    gltf::Gltf,
+    light::{CascadeShadowConfig, CascadeShadowConfigBuilder},
+    prelude::*,
+};
 #[cfg(feature = "smoke")]
 use std::time::Instant;
 use strum::VariantArray;
@@ -211,7 +216,11 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
             .add_plugins((super::AreaInstancesPlugin, super::transfer::TransferPlugin))
-            .add_systems(Update, configure_scene_lighting)
+            .init_resource::<DirectionalShadowPreference>()
+            .add_systems(
+                Update,
+                (configure_scene_lighting, apply_directional_shadows),
+            )
             .add_systems(super::GroundArea, ground_spawned_models);
     }
 }
@@ -666,9 +675,100 @@ fn spawn_beacon(
         ));
 }
 
+/// Marks the surface key light whose shadow configuration follows
+/// [`DirectionalShadowPreference`]. The aurora fill, local lights, and
+/// interior lights carry no marker and are never retuned by the preference.
+#[derive(Component)]
+pub(crate) struct SurfaceKeyLight;
+
+/// Saved player directional shadow quality.
+/// `SettingsPlugin` loads this from `config.toml` and updates it when changed;
+/// [`apply_directional_shadows`] mirrors it onto the [`SurfaceKeyLight`].
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DirectionalShadowPreference(pub(crate) DirectionalShadowQuality);
+
+/// Cascade count for the Low directional shadow quality: one fewer cascade
+/// than the default configuration, over a shorter maximum distance.
+pub(crate) const LOW_SHADOW_CASCADES: usize = 3;
+
+/// Maximum shadow distance in metres for the Low directional shadow quality.
+pub(crate) const LOW_SHADOW_MAX_DISTANCE_M: f32 = 90.0;
+
+/// Whether the quality runs shadow maps and contact shadows on the key light.
+/// Off disables both while keeping the light's illumination;
+/// Low and High keep both.
+pub(crate) const fn directional_shadow_flags(quality: DirectionalShadowQuality) -> (bool, bool) {
+    match quality {
+        DirectionalShadowQuality::Off => (false, false),
+        DirectionalShadowQuality::Low | DirectionalShadowQuality::High => (true, true),
+    }
+}
+
+/// The cascade configuration a quality selects: the renderer's default
+/// cascades for Off (unused while maps are off) and High, and three
+/// cascades over [`LOW_SHADOW_MAX_DISTANCE_M`] for Low.
+pub(crate) fn cascade_for_quality(quality: DirectionalShadowQuality) -> CascadeShadowConfig {
+    match quality {
+        DirectionalShadowQuality::Low => CascadeShadowConfigBuilder {
+            num_cascades: LOW_SHADOW_CASCADES,
+            maximum_distance: LOW_SHADOW_MAX_DISTANCE_M,
+            ..default()
+        }
+        .into(),
+        DirectionalShadowQuality::Off | DirectionalShadowQuality::High => {
+            CascadeShadowConfig::default()
+        }
+    }
+}
+
+/// Field-wise equality for [`CascadeShadowConfig`], which derives no `PartialEq`.
+pub(crate) fn cascade_eq(left: &CascadeShadowConfig, right: &CascadeShadowConfig) -> bool {
+    left.bounds == right.bounds
+        && left.overlap_proportion == right.overlap_proportion
+        && left.minimum_distance == right.minimum_distance
+}
+
+/// Applies or removes shadow maps and contact shadows on the surface key
+/// light only, from [`DirectionalShadowPreference`], and retunes its
+/// cascades. Runs every frame but writes only when the light differs from
+/// the saved quality, so a light spawned at the High defaults is corrected
+/// on its first frame, a preference changed indoors takes effect when the
+/// surface light next spawns, and idle frames write nothing. The aurora
+/// fill and every unmarked light are never touched.
+pub(crate) fn apply_directional_shadows(
+    mut commands: Commands,
+    preference: Option<Res<DirectionalShadowPreference>>,
+    lights: Query<(Entity, &DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>,
+) {
+    let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
+        preference.0
+    });
+    let (shadow_maps_enabled, contact_shadows_enabled) = directional_shadow_flags(quality);
+    let desired_cascade = cascade_for_quality(quality);
+    for (entity, light, cascade) in &lights {
+        let mut key_light = commands.entity(entity);
+        if light.shadow_maps_enabled != shadow_maps_enabled
+            || light.contact_shadows_enabled != contact_shadows_enabled
+        {
+            key_light.insert(DirectionalLight {
+                shadow_maps_enabled,
+                contact_shadows_enabled,
+                ..*light
+            });
+        }
+        if !cascade_eq(cascade, &desired_cascade) {
+            key_light.insert(desired_cascade.clone());
+        }
+    }
+}
+
 pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
+    // The key light spawns at the High defaults; the directional-shadows
+    // preference is applied on the next frame by `apply_directional_shadows`,
+    // which keeps this spawn helper shared with the art preview unchanged.
     commands.spawn((
         SessionEntity,
+        SurfaceKeyLight,
         DirectionalLight {
             illuminance: 560.0,
             color: Color::srgb(0.82, 0.89, 0.95),
@@ -676,6 +776,7 @@ pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             contact_shadows_enabled: true,
             ..default()
         },
+        CascadeShadowConfig::default(),
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.64, 0.74, 0.0)),
     ));
     // Grazing light from the aurora separates profiles inside the key light's
@@ -1036,6 +1137,56 @@ mod tests {
         }
         app.update();
         parent
+    }
+
+    #[test]
+    fn spawn_lights_marks_only_the_key_light_at_the_high_defaults() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Startup, |mut commands: Commands| {
+                spawn_lights(&mut commands, WorldLayout::Campaign)
+            });
+        app.update();
+
+        let mut marked = app
+            .world_mut()
+            .query_filtered::<(Entity, &DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>();
+        let mut marked_iter = marked.iter(app.world());
+        let (key_entity, key_light, key_cascade) = marked_iter
+            .next()
+            .expect("spawn_lights marks exactly the surface key light");
+        assert!(marked_iter.next().is_none(), "only one key light spawns");
+        assert!(
+            key_light.shadow_maps_enabled && key_light.contact_shadows_enabled,
+            "the key light spawns at the High shadow defaults"
+        );
+        assert!(
+            cascade_eq(key_cascade, &CascadeShadowConfig::default()),
+            "the key light spawns with the default cascades"
+        );
+
+        // The aurora fill is a separate, unmarked light without shadow maps.
+        let mut fills = app
+            .world_mut()
+            .query::<(Entity, &Name, &DirectionalLight)>();
+        let (fill_entity, _, fill_light) = fills
+            .iter(app.world())
+            .find(|(_, name, _)| name.as_str() == "Aurora fill")
+            .expect("spawn_lights spawns the aurora fill");
+        assert!(
+            !app.world()
+                .entity(fill_entity)
+                .contains::<SurfaceKeyLight>(),
+            "the fill carries no key-light marker"
+        );
+        assert!(
+            !fill_light.shadow_maps_enabled,
+            "the fill casts no shadow maps"
+        );
+        assert_ne!(
+            fill_entity, key_entity,
+            "the fill is not the marked key light"
+        );
     }
 
     #[test]
