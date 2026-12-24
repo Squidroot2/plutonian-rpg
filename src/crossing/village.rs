@@ -67,17 +67,14 @@ pub(super) struct Residence {
 }
 
 impl Residence {
-    /// The standing position on the floor, keeping `fallback_y` if none is found.
-    fn standing_point(
-        &self,
-        spatial: &SpatialQuery,
-        filter: &SpatialQueryFilter,
-        fallback_y: f32,
-    ) -> Vec3 {
-        let probe = Vec3::new(self.home.x, ACTOR_PROBE_Y, self.home.y);
-        let y =
-            walkable_height(spatial, filter, probe, ACTOR_PROBE_RANGE_M, 0.0).unwrap_or(fallback_y);
-        probe.with_y(y)
+    fn at_height(&self, y: f32) -> Vec3 {
+        Vec3::new(self.home.x, y, self.home.y)
+    }
+
+    /// The standing position on the floor, if there is one.
+    fn standing_point(&self, spatial: &SpatialQuery, filter: &SpatialQueryFilter) -> Option<Vec3> {
+        let probe = self.at_height(ACTOR_PROBE_Y);
+        walkable_height(spatial, filter, probe, ACTOR_PROBE_RANGE_M, 0.0).map(|y| probe.with_y(y))
     }
 
     pub(super) fn pose(
@@ -87,7 +84,10 @@ impl Residence {
         player: Option<Entity>,
     ) -> Transform {
         let filter = SpatialQueryFilter::from_excluded_entities(player);
-        pose.with_translation(self.standing_point(spatial, &filter, pose.translation.y))
+        let point = self
+            .standing_point(spatial, &filter)
+            .unwrap_or_else(|| self.at_height(pose.translation.y));
+        pose.with_translation(point)
             .with_rotation(ground_heading(self.facing))
     }
 }
@@ -161,6 +161,8 @@ pub(super) fn residence(id: NpcId) -> &'static Residence {
 pub(crate) struct Homebound {
     residence: &'static Residence,
     delay_seconds: f32,
+    /// The destination on the floor, probed once when the walk first needs it.
+    goal: Option<Vec3>,
     path: PathFollower,
     /// Whether this walk has already logged that it has no route.
     warned: bool,
@@ -172,6 +174,7 @@ impl Homebound {
         Self {
             residence,
             delay_seconds: residence.delay_seconds,
+            goal: None,
             path: PathFollower::new(AgentSize::Humanoid),
             warned: false,
         }
@@ -230,7 +233,6 @@ fn walk_home(
     mut commands: Commands,
 ) {
     let delta = time.delta_secs();
-    let support = SpatialQueryFilter::from_excluded_entities(actors.iter());
     for (entity, id, pose, mut walk, mut movement, mut flee) in &mut residents {
         movement.destination = None;
         if !flee.can_talk() {
@@ -245,9 +247,14 @@ fn walk_home(
 
         let home = walk.residence.home;
         if pose.translation.xz().distance(home) > ARRIVAL_RADIUS_M {
+            if walk.goal.is_none() {
+                let support = SpatialQueryFilter::from_excluded_entities(actors.iter());
+                walk.goal = walk.residence.standing_point(&spatial, &support);
+            }
+            // Without a floor the query reports the walk as off the mesh.
             let goal = walk
-                .residence
-                .standing_point(&spatial, &support, pose.translation.y);
+                .goal
+                .unwrap_or_else(|| walk.residence.at_height(pose.translation.y));
             movement.destination = next_corner(&navigation, *id, &mut walk, pose, goal, delta);
             continue;
         }
