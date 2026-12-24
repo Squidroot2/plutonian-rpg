@@ -586,7 +586,7 @@ fn check_sword(model: &Model, worn: Option<(&str, &Model)>, failures: &mut Failu
     }
 }
 
-pub(super) fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
+pub(crate) fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
     let mut parents = vec![None; model.nodes.len()];
     for (parent, node) in model.nodes.iter().enumerate() {
         for &child in &node.children {

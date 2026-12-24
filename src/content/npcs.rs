@@ -147,6 +147,51 @@ struct Gear {
 const MIN_APPEARANCE_SCALE: f32 = 0.5;
 const MAX_APPEARANCE_SCALE: f32 = 2.0;
 
+/// Canonical exported material name for the primary tintable facets on
+/// every crystalline head growth. Catalog entries and saves never name a
+/// material directly.
+pub const GROWTH_FACET_MATERIAL: &str = "Crystalline growth";
+
+/// Stable semantic key for a reusable crystalline head growth mounted on
+/// the shared Plutonian `head` bone. Paths and mesh details stay private
+/// to this registry.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray)]
+#[serde(rename_all = "snake_case")]
+pub enum GrowthStyle {
+    LowCluster,
+    SweptFan,
+    TallCrest,
+    SplitCrown,
+    AsymmetricRidge,
+    NarrowFan,
+}
+
+impl GrowthStyle {
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::LowCluster => "low_cluster",
+            Self::SweptFan => "swept_fan",
+            Self::TallCrest => "tall_crest",
+            Self::SplitCrown => "split_crown",
+            Self::AsymmetricRidge => "asymmetric_ridge",
+            Self::NarrowFan => "narrow_fan",
+        }
+    }
+
+    pub const fn model_path(self) -> &'static str {
+        match self {
+            Self::LowCluster => "models/growth_low_cluster.glb",
+            Self::SweptFan => "models/growth_swept_fan.glb",
+            Self::TallCrest => "models/growth_tall_crest.glb",
+            Self::SplitCrown => "models/growth_split_crown.glb",
+            Self::AsymmetricRidge => "models/growth_asymmetric_ridge.glb",
+            Self::NarrowFan => "models/growth_narrow_fan.glb",
+        }
+    }
+}
+
 /// A stable semantic surface role a profile may tint. The registry mapping
 /// from role to exported material name is private to this module; catalog
 /// entries and saves never name a material directly.

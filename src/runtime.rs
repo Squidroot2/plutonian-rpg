@@ -10,8 +10,8 @@ pub mod spitter_roach {
 }
 pub mod content {
     pub use crate::content::{
-        Catalog, CatalogSelection, ItemKind, Items, LoadedCatalogs, SurfaceRole, is_model_path,
-        load_catalogs_with_report, positive,
+        Catalog, CatalogSelection, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
+        LoadedCatalogs, SurfaceRole, is_model_path, load_catalogs_with_report, positive,
     };
 }
 pub mod crossing {

@@ -10,9 +10,9 @@ pub use items::{ItemKind, Items};
 pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations, RegionCache};
 #[cfg(test)]
 pub(crate) use locations::{RegionBounds, RegionDefinition};
-pub use npcs::SurfaceRole;
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
+pub use npcs::{GROWTH_FACET_MATERIAL, GrowthStyle, SurfaceRole};
 pub(crate) use npcs::{NpcAppearance, NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 #[allow(
