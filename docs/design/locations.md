@@ -186,6 +186,21 @@ A location off the visible arc is dropped, not clamped to an edge,
 so the strip only ever shows what is ahead.
 A location at zero horizontal distance has no bearing and gets no pin.
 
+Each kind of place has its own silhouette,
+so the strip says what lies ahead before the name is read.
+The kind is authored with the location in the catalog.
+Icons shrink a little with distance, within bounds that keep every silhouette legible:
+enough to rank two pins at a glance without becoming a rangefinder.
+
+Only the focused place is named, below the strip,
+while its bearing sits close to the pointer.
+Naming every pin would crowd the strip and compete with the region label.
+The focus goes to the bearing closest to the pointer,
+then to the nearer place, then to a stable location ID,
+so closely aligned places always resolve the same way;
+overlapping pins stack in that same order.
+The pins have their own row under the direction marks to keep the heading readable.
+
 The pins extend the map's rule to the HUD:
 an undiscovered location leaves no trace,
 so hidden places are filtered out before layout

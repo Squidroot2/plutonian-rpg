@@ -84,8 +84,18 @@ The Map tab shows landmarks from the start and names places as you discover them
 North is up, matching the HUD compass.
 As you turn the camera,
 compass directions slide beneath the fixed gold pointer.
-A small pale dot near the bottom of the strip marks each place you have discovered
+A small pale icon along the bottom of the strip marks each place you have discovered
 in your current area, in the direction it lies.
+Its shape tells you what kind of place it is:
+a house for a settlement,
+a mast for a station such as the Relay,
+an arch for a cave,
+a ring for a nest,
+and a peak for a lookout.
+Icons grow a little as you get closer.
+Turn so that a pin sits near the gold pointer to read the place's name below the strip;
+where pins crowd together, the one nearest the pointer wins,
+then the one nearest you.
 Places behind you drop off the strip until you turn toward them.
 Undiscovered places never appear,
 and neither do quest objectives, whether or not you track the quest.

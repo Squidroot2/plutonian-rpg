@@ -7,7 +7,9 @@ pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
 pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
-pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations, RegionCache};
+pub(crate) use locations::{
+    LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionCache,
+};
 #[cfg(test)]
 pub(crate) use locations::{RegionBounds, RegionDefinition};
 pub use npcs::SurfaceRole;

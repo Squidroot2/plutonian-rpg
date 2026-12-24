@@ -1,4 +1,4 @@
-use super::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style};
+use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, menu_ui::PlayerMenu, text_style};
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -15,10 +15,6 @@ use bevy::prelude::*;
 /// Right inset matching the experience notice above the tracked quest HUD,
 /// so both right-aligned readouts share one edge.
 const QUEST_HUD_RIGHT_PX: f32 = 30.0;
-/// Top offset below the experience notice (which starts at 24 px with one
-/// 18 px line plus padding) and the single-line FPS counter, so the tracked
-/// pairs never cover either readout.
-const QUEST_HUD_TOP_PX: f32 = 60.0;
 /// Fixed panel width: long titles wrap inside it instead of running under
 /// the compass at the top center or off the right edge.
 const QUEST_HUD_WIDTH_PX: f32 = 340.0;
@@ -187,7 +183,7 @@ fn setup(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 display: Display::None,
-                top: px(QUEST_HUD_TOP_PX),
+                top: px(BELOW_COMPASS_TOP_PX),
                 right: px(QUEST_HUD_RIGHT_PX),
                 width: px(QUEST_HUD_WIDTH_PX),
                 flex_direction: FlexDirection::Column,
