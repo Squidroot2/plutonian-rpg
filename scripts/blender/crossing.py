@@ -399,7 +399,31 @@ def inn(basalt, frost, bronze):
         cone('Tea urn', (x - 109, -500 - z, FLOOR + base + 0.24), 0.24, 0.48, bronze, 0.16)
         cone('Urn lid', (x - 109, -500 - z, FLOOR + base + 0.52), 0.18, 0.08, amber, 0.1)
 
+    travel_setting(jade, linen, fabric, bronze)
     inn_storeroom(part, solid, basalt, frost, bronze, amber)
+
+
+def travel_setting(jade, linen, fabric, bronze):
+    # A strapped travel roll left across the near bench under the hall lamp.
+    def roll(name, x, radius, length, mat):
+        obj = cone(name, (x - 109, -502.6, FLOOR + 0.79), radius, length, mat, radius)
+        obj.rotation_euler.y = math.pi / 2
+
+    roll('Travel quilt', -6.86, 0.24, 1.29, jade)
+    for x in (-7.27, -6.45):
+        roll('Quilt binding', x, 0.25, 0.10, fabric)
+        box('Binding buckle', (x - 109, -502.42, FLOOR + 0.96), (0.14, 0.07, 0.10), bronze)
+    for x in (-7.51, -6.21):
+        roll('Quilt lining', x, 0.17, 0.02, linen)
+        roll('Rolled fold', x, 0.095, 0.03, jade)
+
+    # A half-finished drink and a stack of cleared dishes on the runner.
+    for i in range(3):
+        cone(
+            'Stacked dish', (-113.58, -504, FLOOR + 1.04 + i * 0.055), 0.15, 0.10, linen, 0.24
+        )
+    cone('Tea beaker', (-114.24, -504, FLOOR + 1.15), 0.11, 0.32, jade, 0.15)
+    cone('Tea surface', (-114.24, -504, FLOOR + 1.31), 0.12, 0.006, bronze, 0.12)
 
 
 def inn_storeroom(part, solid, basalt, frost, bronze, amber):

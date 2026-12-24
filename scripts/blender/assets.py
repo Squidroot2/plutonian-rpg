@@ -2615,6 +2615,21 @@ def tuber_plant():
     save_export('tuber_plant')
 
 
+def damaged_conduit(rib, etched, floor):
+    # The torn end hangs from the last clamp, clear of the switch below.
+    for y, length in ((9.45, 1.50), (12.05, 1.50)):
+        box('Broken conduit', (11.02, y, 1.55), (0.16, length, 0.14), rib)
+    for y in (10.16, 11.34):
+        box('Conduit ferrule', (11.0, y, 1.55), (0.21, 0.10, 0.24), floor)
+    for level, drop in ((1.51, 0.34), (1.60, 0.19)):
+        end = Vector((10.93, 10.57, level - drop))
+        start = Vector((11.0, 10.20, level))
+        delta = end - start
+        wire = box('Torn feed', (start + end) / 2, (0.05, 0.05, delta.length), etched)
+        wire.rotation_mode = 'QUATERNION'
+        wire.rotation_quaternion = delta.to_track_quat('Z', 'Y')
+
+
 def old_relay():
     reset()
     rock = material('Relay basalt', (0.092, 0.148, 0.19))
@@ -2670,8 +2685,8 @@ def old_relay():
     end_wall('Maintenance far wall', 14, 5.25, 11.25)
     solid('Switch plinth', (10.45, 10.75, 0.48), (0.64, 0.82, 0.96), rib)
     box('Switch housing inlay', (10.10, 10.75, 0.70), (0.055, 0.43, 0.19), amber)
-    for level in (0.42, 1.55):
-        box('Maintenance service conduit', (11.02, 10.75, level), (0.16, 4.1, 0.14), rib)
+    box('Maintenance service conduit', (11.02, 10.75, 0.42), (0.16, 4.1, 0.14), rib)
+    damaged_conduit(rib, etched, floor)
     for y in (9.3, 10.0, 11.5, 12.2):
         box('Maintenance conduit clamp', (10.93, y, 1.55), (0.09, 0.12, 0.27), etched)
     for x in (3.1, 4.4, 5.7, 7.0, 8.3, 9.6):
