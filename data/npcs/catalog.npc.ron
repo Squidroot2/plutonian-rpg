@@ -20,12 +20,13 @@
     (
         id: nemi,
         attributes: (vitality: 1),
-        appearance: (scale: 1.12),
+        appearance: (scale: 1.12, growth: Some(low_cluster)),
     ),
     (
         id: isera,
         appearance: (
             scale: 1.09,
+            growth: Some(swept_fan),
             tints: [(role: cloak, color: (0.42, 0.27, 0.18))],
         ),
     ),
@@ -33,6 +34,7 @@
         id: vey,
         appearance: (
             scale: 0.97,
+            growth: Some(split_crown),
             tints: [(role: cloak, color: (0.22, 0.37, 0.37))],
         ),
     ),
@@ -40,6 +42,7 @@
         id: tovan,
         appearance: (
             scale: 1.03,
+            growth: Some(asymmetric_ridge),
             tints: [(role: cloak, color: (0.37, 0.30, 0.23))],
         ),
     ),
@@ -47,9 +50,10 @@
         id: orla,
         appearance: (
             scale: 0.90,
+            growth: Some(tall_crest),
             tints: [(role: cloak, color: (0.35, 0.24, 0.37))],
         ),
     ),
-    (id: auditor),
+    (id: auditor, appearance: (growth: Some(narrow_fan))),
     (id: innkeeper, inventory: [(item: "cellar_key", quantity: 1)]),
 ]

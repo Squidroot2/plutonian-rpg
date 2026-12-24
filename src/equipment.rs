@@ -474,7 +474,7 @@ fn unequip(
     };
 }
 #[derive(Component)]
-struct EquipmentAttachment {
+pub(crate) struct EquipmentAttachment {
     owner: Entity,
     slot: EquipmentSlot,
     handedness: Option<Handedness>,
@@ -503,6 +503,8 @@ pub struct SocketDef {
 }
 
 pub const SPINE_BONE: &str = "spine";
+/// Mounts helmets and head growths.
+pub(crate) const HEAD_BONE: &str = "head";
 pub const MUSKET_GRIP: &str = "musket_grip";
 pub const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub const LEFT_SWORD_GRIP: &str = "sword_grip_left";
@@ -528,7 +530,7 @@ pub const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile_holsters: &[],
     },
     SocketDef {
-        bone: "head",
+        bone: HEAD_BONE,
         slot: EquipmentSlot::Helmet,
         hands: None,
         profile: None,
@@ -579,6 +581,7 @@ pub(crate) fn bind_equipment_attachments(
     parents: Query<&ChildOf>,
     children: Query<&Children>,
     names: Query<&Name>,
+    bound: Query<&EquipmentAttachment>,
     mut commands: Commands,
 ) {
     let Ok(owner) = parents.get(event.entity).map(ChildOf::parent) else {
@@ -608,12 +611,13 @@ pub(crate) fn bind_equipment_attachments(
             holster,
             gear_holster,
             profile_holsters,
-            worn: None,
+            // A repeated readiness keeps the piece already mounted here.
+            worn: bound.get(bone).ok().and_then(|bound| bound.worn),
         });
     }
 }
 
-fn equipment_bones<'a>(
+pub(crate) fn equipment_bones<'a>(
     scene: Entity,
     children: &Query<&Children>,
     names: &'a Query<&Name>,
@@ -624,7 +628,7 @@ fn equipment_bones<'a>(
         .collect()
 }
 
-fn sync_worn(
+pub(crate) fn sync_worn(
     items: Res<Items>,
     mut commands: Commands,
     actors: Query<(Ref<Equipment>, Ref<WeaponStance>)>,

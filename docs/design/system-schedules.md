@@ -382,6 +382,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
+  `AppearancePlugin` reconciles head growths between the two, so a helmet's growth is hidden before the helmet appears ([`src/appearance.rs`](../../src/appearance.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`;
   the compass pins follow `ExperienceUpdates` too, so a new discovery pins in the same frame;
