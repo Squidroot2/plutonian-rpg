@@ -520,6 +520,8 @@ before clicking Guard to enter the game.
   It verifies each sink volume is its source gain times its category level times Master,
   applied exactly once with relative gains unchanged and no playback restart,
   and prints `AUDIO SMOKE PASS` on success.
+  CI points ALSA's default PCM at a null output (`~/.asoundrc`, `type null`) because the hosted runner has no sound device and Bevy inserts no sinks without one;
+  with no working output device the driver fails fast with that diagnosis instead of idling to the virtual budget.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;

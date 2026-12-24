@@ -98,12 +98,15 @@ fn effects_level(effects: &Option<Res<EffectsVolume>>) -> f32 {
     effects.as_deref().map_or(1.0, |volume| volume.0)
 }
 
+/// Authored gain shared by every combat effect sound.
+const COMBAT_EFFECT_GAIN: f32 = 0.2;
+
 fn spawn_sound(commands: &mut Commands, sound: &Handle<Effect>, effects_level: f32) {
     commands.spawn((
         AudioPlayer(sound.clone()),
         categorized(
             AudioCategory::Effects,
-            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.2)),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(COMBAT_EFFECT_GAIN)),
             effects_level,
         ),
     ));
@@ -303,12 +306,12 @@ mod tests {
             .single(world)
             .expect("the combat sound is categorized");
         assert_eq!(categorized.category, AudioCategory::Effects);
-        assert_eq!(categorized.source_gain, 0.2);
+        assert_eq!(categorized.source_gain, COMBAT_EFFECT_GAIN);
         let settings = world
             .query::<&PlaybackSettings>()
             .single(world)
             .expect("the combat sound keeps playback settings");
-        assert_eq!(settings.volume.to_linear(), 0.2 * 0.5);
+        assert_eq!(settings.volume.to_linear(), COMBAT_EFFECT_GAIN * 0.5);
         assert!(matches!(settings.mode, bevy::audio::PlaybackMode::Despawn));
     }
 }

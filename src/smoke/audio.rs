@@ -5,6 +5,8 @@
 //! playing, then starts additional sounds. Assertions read the live sink
 //! volumes: each must equal source gain × category level × Master exactly
 //! once, with the same entities still playing (no restart).
+//! In CI the workflow points ALSA's default PCM at a null output, since the
+//! hosted runner has no sound device for Bevy to create sinks on.
 
 use crate::{
     GameState,
@@ -30,6 +32,12 @@ const CHANGED_EFFECTS: f32 = 0.5;
 const CHANGED_MUSIC: f32 = 0.4;
 /// Frames to let a level change reach the sinks (the mix syncs in PostUpdate).
 const SETTLE_FRAMES: u8 = 2;
+/// Frames to wait for sinks after spawning before blaming the output device.
+///
+/// Sinks appear within a few frames of spawning when Bevy has a working
+/// output; the generous bound only trips where there is none, failing with
+/// that diagnosis instead of idling to the virtual budget.
+const SINK_WAIT_FRAMES: u32 = 600;
 
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub(super) enum AudioCheck {
@@ -138,6 +146,7 @@ struct AudioDriver<'w, 's> {
     spatial_sinks: Query<'w, 's, &'static SpatialAudioSink>,
     settings: Query<'w, 's, &'static PlaybackSettings>,
     settled: Local<'s, u8>,
+    sink_wait: Local<'s, u32>,
     commands: Commands<'w, 's>,
     exit: MessageWriter<'w, AppExit>,
 }
@@ -255,6 +264,15 @@ impl AudioDriver<'_, '_> {
                         music,
                         spatial,
                     };
+                } else {
+                    *self.sink_wait = self.sink_wait.saturating_add(1);
+                    assert!(
+                        *self.sink_wait < SINK_WAIT_FRAMES,
+                        "audio smoke found no sinks after spawning: Bevy inserted no \
+                         AudioSink/SpatialAudioSink, so there is no working audio \
+                         output device (in CI the workflow provides an ALSA null \
+                         default output)"
+                    );
                 }
             }
             AudioCheck::ChangeEffects {

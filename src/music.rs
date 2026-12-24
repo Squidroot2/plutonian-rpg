@@ -35,12 +35,7 @@ fn select_music(
     mut commands: Commands,
     assets: Res<AssetServer>,
     state: Res<State<GameState>>,
-    mut music: Query<(
-        Entity,
-        &Track,
-        &mut PlaybackSettings,
-        &mut CategorizedPlayback,
-    )>,
+    mut music: Query<(Entity, &Track, &mut CategorizedPlayback)>,
 ) {
     if state.is_changed()
         && matches!(
@@ -74,14 +69,13 @@ fn select_music(
         GameState::Playing => Some(Track::Exploration),
         _ => return,
     };
-    for (entity, track, mut settings, mut categorized) in &mut music {
+    for (entity, track, mut categorized) in &mut music {
         if Some(*track) == next {
             if *track == Track::Combat {
                 let fraction = remaining.div_duration_f32(COMBAT_FADE).min(1.);
                 let source_gain = COMBAT_GAIN * fraction;
                 if categorized.source_gain != source_gain {
                     categorized.source_gain = source_gain;
-                    settings.volume = Volume::Linear(source_gain);
                 }
             }
             return;
@@ -134,6 +128,7 @@ mod tests {
             enemy::{Bite, MeleePhase, MeleePursuit},
         };
         let mut app = music_app();
+        app.insert_resource(MusicVolume(0.5));
         let step = Duration::from_millis(200);
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
         app.world_mut()
@@ -189,6 +184,17 @@ mod tests {
         }
         let fading = gain(&mut app);
         assert!(fading > 0. && fading < full);
+        // The fade writes only the retained source gain; the mix sync owns
+        // the baked settings volume, so it stays at source × Music level.
+        let fading_source = {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&CategorizedPlayback, With<Track>>()
+                .single(world)
+                .expect("the combat track is categorized")
+                .source_gain
+        };
+        assert_eq!(fading, fading_source * 0.5);
         app.update();
         assert!(gain(&mut app) < fading);
 

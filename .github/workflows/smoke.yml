@@ -127,6 +127,16 @@ jobs:
         env:
           PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 2100
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-statuses --windowed --no-screenshots
+      - name: Provide a null ALSA output for the audio smoke
+        run: |
+          cat > "$HOME/.asoundrc" <<'EOF'
+          pcm.!default {
+              type null
+          }
+          ctl.!default {
+              type null
+          }
+          EOF
       - name: Audio smoke
         id: audio
         continue-on-error: true
