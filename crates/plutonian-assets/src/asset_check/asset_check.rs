@@ -146,11 +146,14 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     failures.0
 }
 
-/// Every registered surface role must resolve against the character
-/// export. Without this gate a renamed or dropped material would turn
+/// Every registered character surface role must resolve against the
+/// character export. Without this gate a renamed or dropped material would turn
 /// every tint of that role into a silent no-op at runtime.
 fn check_surface_roles(path: &str, model: &Model, failures: &mut Failures) {
-    for role in SurfaceRole::ALL {
+    for role in SurfaceRole::ALL
+        .into_iter()
+        .filter(|role| role.on_character())
+    {
         let material = role.material_name();
         failures.require(
             model.materials.iter().any(|name| name == material),
@@ -646,10 +649,15 @@ mod tests {
             &model_with(vec!["Some other material".into()]),
             &mut failures,
         );
-        assert_eq!(failures.0.len(), SurfaceRole::ALL.len());
-        for role in SurfaceRole::ALL {
+        // Growth surfaces belong to their own models, checked by `check_growths`.
+        let roles: Vec<_> = SurfaceRole::ALL
+            .into_iter()
+            .filter(|role| role.on_character())
+            .collect();
+        assert_eq!(failures.0.len(), roles.len());
+        for (role, failure) in roles.iter().zip(&failures.0) {
             assert!(
-                failures.0[0].contains(role.material_name()),
+                failure.contains(role.material_name()),
                 "a missing surface names the registered material: {:?}",
                 failures.0
             );

@@ -89,6 +89,12 @@ including when equipment changes during loading.
 Keep at most one growth child and none for the absent style.
 Never hide the whole head or remove a helmet to make a profile legible.
 
+A profile names its growth in the catalog, as in `growth: Some(swept_fan)`.
+[The appearance binder](../../src/appearance.rs) mounts it and lists the cleared helmet pairs;
+that list is empty until a pair has been checked in motion.
+
+![Nemi's low cluster from the front and rear](images/head-growth-mounted.jpg)
+
 ## Build choice and proof
 
 Builds are modest glTF morph targets from shape keys on
