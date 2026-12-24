@@ -338,7 +338,7 @@ fn spawn_inn_fixtures(
         Transform::from_xyz(-109.0, 1.8, 504.0),
         PointLight {
             color: Color::srgb(1.0, 0.57, 0.28),
-            range: 12.0,
+            range: 9.5,
             intensity: 28_000.0,
             ..default()
         },

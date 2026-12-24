@@ -1,4 +1,5 @@
 mod instances;
+pub(crate) mod lighting;
 mod sky;
 mod sole_contact;
 pub(crate) use instances::*;

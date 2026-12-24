@@ -63,38 +63,346 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
 
 #[test]
 fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
+    use crate::world::lighting::LightingProfileId;
     let mut app = playing_game();
 
-    assert_sky_light(app.world_mut(), false); // Starting tent
+    assert_sky_light(app.world_mut(), false, LightingProfileId::NivalisShelter); // Starting tent
     assert_surface_pin_and_rejections(&mut app);
-    assert_sky_light(app.world_mut(), true);
+    assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
     assert_descend_cycle_and_reset(&mut app);
-    assert_sky_light(app.world_mut(), false);
+    assert_sky_light(app.world_mut(), false, LightingProfileId::WormNest);
     assert_interior_rejections_and_return(&mut app);
-    assert_sky_light(app.world_mut(), true);
+    assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
     assert_reentry_failed_probe_and_fall_recovery(&mut app);
     load_session(&mut app);
-    assert_sky_light(app.world_mut(), false);
+    assert_sky_light(app.world_mut(), false, LightingProfileId::NivalisShelter);
 }
 
-fn assert_sky_light(world: &mut World, outdoors: bool) {
-    let (sky, fill) = world
-        .query_filtered::<
-            (Option<&EnvironmentMapLight>, Option<&AmbientLight>),
-            With<crate::camera::FollowCamera>,
-        >()
+fn assert_sky_light(
+    world: &mut World,
+    outdoors: bool,
+    expected_profile: crate::world::lighting::LightingProfileId,
+) {
+    use crate::world::lighting::{effective_ambient_brightness, lighting_preset};
+    let (sky, fill, fog, grading) = world
+        .query_filtered::<(
+            Option<&EnvironmentMapLight>,
+            Option<&AmbientLight>,
+            Option<&DistanceFog>,
+            Option<&bevy::render::view::ColorGrading>,
+        ), With<crate::camera::FollowCamera>>()
         .single(world)
         .expect("one gameplay camera");
+    let preset = lighting_preset(expected_profile);
     assert_eq!(
         sky.is_some(),
         world.actor_data::<Player>().area == Area::Surface
     );
     assert_eq!(sky.is_some_and(|light| light.intensity > 0.0), outdoors);
-    assert_eq!(fill.is_some(), outdoors);
     if let Some(sky) = sky {
         let images = world.resource::<Assets<Image>>();
         assert!(images.contains(&sky.diffuse_map) && images.contains(&sky.specular_map));
     }
+    let fill = fill.expect("camera owns location AmbientLight");
+    let expected_brightness =
+        effective_ambient_brightness(preset.ambient_brightness, if outdoors { 1.0 } else { 0.0 });
+    assert_eq!(fill.color, Color::LinearRgba(preset.ambient_color));
+    assert!(
+        (fill.brightness - expected_brightness).abs() < 0.05,
+        "expected ambient brightness {expected_brightness} for {expected_profile:?}, got {}",
+        fill.brightness
+    );
+    let fog = fog.expect("camera owns location DistanceFog");
+    assert_eq!(fog.color, Color::LinearRgba(preset.fog_color));
+    assert!(matches!(
+        fog.falloff,
+        FogFalloff::Linear { start, end }
+            if (start - preset.fog_start_m).abs() < 0.05 && (end - preset.fog_end_m).abs() < 0.05
+    ));
+    assert_eq!(grading, Some(&preset.color_grading.to_bevy()));
+}
+
+#[test]
+fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_cleanly() {
+    use crate::world::lighting::LightingProfileId;
+    let mut app = playing_game();
+
+    // Nivalis tent <-> courtyard.
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(9.7, 0.08, -2.72),
+        LightingProfileId::NivalisShelter,
+        Vec3::new(4.0, 0.08, -2.72),
+        LightingProfileId::NivalisCourtyard,
+        "tent <-> courtyard",
+    );
+    // Nivalis courtyard <-> north trail (nivalis polygon boundary at z = -14.0).
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(0.0, 0.5, -13.2),
+        LightingProfileId::NivalisCourtyard,
+        Vec3::new(0.0, 0.5, -14.8),
+        LightingProfileId::SurfaceTrail,
+        "courtyard <-> trail",
+    );
+    // South Basin cave mouth <-> Hushcap Caverns (region boundary at z = 84.0).
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(14.5, -1.5, 83.2),
+        LightingProfileId::SurfaceTrail,
+        Vec3::new(14.5, -1.5, 85.0),
+        LightingProfileId::HushcapCaverns,
+        "basin <-> hushcap",
+    );
+    // Listening Flats <-> Bat Cave threshold (vault starts at x = -35.0).
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(-37.0, -1.46, 200.0),
+        LightingProfileId::SurfaceTrail,
+        Vec3::new(-33.0, -1.46, 200.0),
+        LightingProfileId::SurfaceCavern,
+        "flats <-> bat cave",
+    );
+    // Listening Flats <-> Crossing Inn threshold <-> Inn interior.
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(-109.0, -1.46, 484.2),
+        LightingProfileId::SurfaceTrail,
+        Vec3::new(-109.0, -1.46, 485.8),
+        LightingProfileId::InnThreshold,
+        "flats <-> inn threshold",
+    );
+    assert_boundary_blend(
+        &mut app,
+        Vec3::new(-109.0, -1.46, 494.0),
+        LightingProfileId::InnThreshold,
+        Vec3::new(-109.0, -1.46, 502.0),
+        LightingProfileId::InnInterior,
+        "inn threshold <-> inn interior",
+    );
+
+    // Underground round trips: destination lighting must snap while `transfer.revealing()`.
+    let surface_counts = count_area_lights(app.world_mut());
+    assert!(
+        surface_counts.1 > 0,
+        "Surface Crossing Inn must own RectLight emitters"
+    );
+    super::outpost::place_player(
+        &mut app,
+        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    app.update();
+    assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
+    assert_transfer_snaps_before_reveal(
+        &mut app,
+        DungeonTarget::WormNestEntrance,
+        Area::WormNest,
+        LightingProfileId::WormNest,
+        false,
+    );
+    assert_transfer_snaps_before_reveal(
+        &mut app,
+        DungeonTarget::WormNestExit,
+        Area::Surface,
+        LightingProfileId::SurfaceTrail,
+        true,
+    );
+    assert_eq!(count_area_lights(app.world_mut()), surface_counts);
+
+    // Power the Old Relay hatch, check Relay round trip and both failed-transfer paths.
+    super::transfer::power_relay(app.world_mut());
+    assert_failed_transfer_preserves_lighting_and_lights(&mut app, surface_counts);
+    assert_transfer_snaps_before_reveal(
+        &mut app,
+        DungeonTarget::Hatch,
+        Area::OldRelay,
+        LightingProfileId::OldRelay,
+        false,
+    );
+    assert_transfer_snaps_before_reveal(
+        &mut app,
+        DungeonTarget::Exit,
+        Area::Surface,
+        LightingProfileId::NivalisCourtyard,
+        true,
+    );
+    assert_eq!(count_area_lights(app.world_mut()), surface_counts);
+}
+
+fn assert_boundary_blend(
+    app: &mut App,
+    a_pos: Vec3,
+    a_profile: crate::world::lighting::LightingProfileId,
+    b_pos: Vec3,
+    b_profile: crate::world::lighting::LightingProfileId,
+    label: &str,
+) {
+    assert_one_way_blend(app, a_pos, a_profile, b_pos, b_profile, label);
+    assert_one_way_blend(app, b_pos, b_profile, a_pos, a_profile, label);
+}
+
+fn assert_one_way_blend(
+    app: &mut App,
+    start: Vec3,
+    start_profile: crate::world::lighting::LightingProfileId,
+    end: Vec3,
+    end_profile: crate::world::lighting::LightingProfileId,
+    label: &str,
+) {
+    use crate::world::lighting::{LightingState, lighting_preset};
+    super::outpost::place_player(app, start + Vec3::Y * PLAYER_GROUND_OFFSET);
+    app.update();
+    let initial = app.world().resource::<LightingState>().target_profile;
+    assert_eq!(initial, start_profile, "{label}: start profile");
+
+    let start_preset = lighting_preset(start_profile);
+    let end_preset = lighting_preset(end_profile);
+    let distance = start.distance(end);
+    let mut step_count: usize = 1;
+    while f32::from(u16::try_from(step_count).expect("small test step")) * 0.4 < distance {
+        step_count += 1;
+    }
+    let mut saw_mid_blend = false;
+    for i in 1..=step_count {
+        let t = f32::from(u16::try_from(i).expect("small step"))
+            / f32::from(u16::try_from(step_count).expect("small step count"));
+        let pos = start.lerp(end, t) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        app.world_mut().actor_data_mut::<Transform>().translation = pos;
+        app.update();
+        let state = app.world().resource::<LightingState>();
+        if state.target_profile == end_profile && !saw_mid_blend {
+            assert!(
+                !state.current.approx_eq(start_preset, 1e-4)
+                    && !state.current.approx_eq(end_preset, 1e-4),
+                "{label}: crossing into {end_profile:?} must blend smoothly instead of popping"
+            );
+            saw_mid_blend = true;
+            break;
+        }
+    }
+    assert!(saw_mid_blend, "{label}: walk crossed into {end_profile:?}");
+    step_until(app, 250, |world| {
+        world
+            .resource::<LightingState>()
+            .current
+            .approx_eq(end_preset, 1e-3)
+    });
+}
+
+fn assert_transfer_snaps_before_reveal(
+    app: &mut App,
+    target: DungeonTarget,
+    destination: Area,
+    profile: crate::world::lighting::LightingProfileId,
+    outdoors: bool,
+) {
+    let entity = dungeon_entity(app.world_mut(), target);
+    app.world_mut().trigger(UseDungeonTarget(entity));
+    let mut saw_reveal = false;
+    step_until(app, 5_000, |world| {
+        let revealing = world
+            .resource::<crate::world::transfer::Transfer>()
+            .revealing();
+        if revealing && *world.resource::<State<GameState>>().get() == GameState::Transferring {
+            saw_reveal = true;
+            true
+        } else {
+            false
+        }
+    });
+    assert!(saw_reveal, "transfer must expose revealing() phase");
+    // `transfer::drive` flips `Phase::FadeIn(0.0)` in `Last` while leaving the black
+    // curtain opaque (alpha 1.0); step one frame so `PostUpdate::sync_lighting` snaps
+    // the camera on the first reveal frame before the fade returns to Playing.
+    app.update();
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Transferring,
+        "destination lighting must snap before leaving Transferring"
+    );
+    assert_sky_light(app.world_mut(), outdoors, profile);
+    wait_for_transfer(app, destination);
+    assert_sky_light(app.world_mut(), outdoors, profile);
+}
+
+fn count_area_lights(world: &mut World) -> (usize, usize) {
+    let instance = world
+        .query_filtered::<Entity, With<AreaInstance>>()
+        .single(world)
+        .expect("one resident AreaInstance");
+    let points = world
+        .query_filtered::<&crate::world::AreaMember, With<PointLight>>()
+        .iter(world)
+        .inspect(|owner| assert_eq!(owner.0, instance))
+        .count();
+    let rects = world
+        .query_filtered::<&crate::world::AreaMember, With<bevy::light::RectLight>>()
+        .iter(world)
+        .inspect(|owner| assert_eq!(owner.0, instance))
+        .count();
+    let total_rects = world
+        .query_filtered::<(), With<bevy::light::RectLight>>()
+        .iter(world)
+        .count();
+    assert_eq!(
+        total_rects, rects,
+        "no unowned RectLights may leak across transfers"
+    );
+    (points, rects)
+}
+
+fn assert_failed_transfer_preserves_lighting_and_lights(
+    app: &mut App,
+    surface_counts: (usize, usize),
+) {
+    use crate::world::lighting::LightingProfileId;
+    super::outpost::place_player(
+        app,
+        crate::dungeon::HATCH + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0),
+    );
+    app.update();
+    assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
+    let hatch = dungeon_entity(app.world_mut(), DungeonTarget::Hatch);
+
+    // Failed preparation before teardown.
+    let relay = app
+        .world_mut()
+        .resource_mut::<crate::loading::GameAssets>()
+        .relay
+        .take();
+    app.world_mut().trigger(UseDungeonTarget(hatch));
+    wait_for_transfer(app, Area::Surface);
+    assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
+    assert_eq!(count_area_lights(app.world_mut()), surface_counts);
+    app.world_mut()
+        .resource_mut::<crate::loading::GameAssets>()
+        .relay = relay;
+    tap_key(app, KeyCode::KeyE, "e");
+
+    // Failed landing after teardown + Surface rebuild.
+    app.world_mut().trigger(UseDungeonTarget(hatch));
+    let mut destination = None;
+    step_until(app, 100, |world| {
+        destination = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == Area::OldRelay).then_some(entity));
+        destination.is_some()
+    });
+    let blocker = app
+        .world_mut()
+        .spawn((
+            crate::world::AreaMember(destination.expect("OldRelay build started")),
+            RigidBody::Static,
+            Collider::cuboid(1.0, 3.0, 1.0),
+            Transform::from_translation(crate::dungeon::ORIGIN + Vec3::new(0.0, 1.5, -2.65)),
+        ))
+        .id();
+    wait_for_transfer(app, Area::Surface);
+    assert!(app.world().get_entity(blocker).is_err());
+    assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
+    assert_eq!(count_area_lights(app.world_mut()), surface_counts);
+    tap_key(app, KeyCode::KeyE, "e");
 }
 
 #[test]
@@ -574,7 +882,11 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         ))
         .id();
     wait_for_transfer(app, Area::Surface);
-    assert_sky_light(app.world_mut(), true);
+    assert_sky_light(
+        app.world_mut(),
+        true,
+        crate::world::lighting::LightingProfileId::SurfaceTrail,
+    );
     assert!(app.world().get_entity(blocker).is_err());
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);

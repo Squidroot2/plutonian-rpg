@@ -440,12 +440,17 @@ in the same chain as SSAO and anti-aliasing and before `TransformSystems::Propag
 `Boot`, `Title`, `Loading`, and `Failed` remove `Bloom` from `FollowCamera`,
 so the first rendered frame skips the bloom pass;
 every other state resolves the selected gameplay quality through `resolve_bloom`
+scaled by the active location's bloom multiplier
 ([`src/camera.rs`](../../src/camera.rs)).
 
 In `Playing`:
 
-- [Surface lighting](../../src/world/sky.rs) updates the gameplay camera after follow,
-  using the current player and resident terrain even during transfer recovery.
+- [Location and Surface lighting](../../src/world/lighting.rs) updates `FollowCamera`'s environment map,
+  ambient fill, distance fog, color grading, and bloom multiplier after follow and before `apply_bloom`,
+  using the active Area, Surface region, shelter raycast from [`src/world/sky.rs`](../../src/world/sky.rs),
+  and Crossing Inn fixture proximity.
+  It blends smoothly across walkable boundaries, freezes during transfer fade-out and construction,
+  and snaps once destination readiness starts revealing.
 - `FollowCameraPlugin` updates camera follow before `TransformSystems::Propagate`,
   and `CombatFeedbackPlugin` faces feedback toward the camera after follow and before propagation
   ([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).

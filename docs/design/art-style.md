@@ -38,7 +38,21 @@ These accents provide landmarks and contrast against the dark environment; keep 
 At ground level, let waystones cast small pools of teal on the ice
 and let amber light reach the thresholds of occupied homes.
 Attach these lights to the imported fixtures so the glow follows the glass when a model moves.
+For broad window panes and ceiling strips such as the Crossing Inn's,
+use one-sided rectangular area emitters matched to the fixture face
+so light pools cleanly on the emitting side without leaking backward through solid walls,
+and retain point lights where omnidirectional wash or route markers work better.
 Keep their ranges short and reserve shadow maps for the main directional light.
+Vary ambient fill, distance fog, colour grading, and bloom subtly by Area, Surface region,
+shelter exposure, and settlement fixtures so each space keeps its own mood:
+amber shelter in Nivalis and the inn,
+silver-blue ice along open trails,
+teal fungi against violet shadow in Hushcap,
+crisp cyan lines in the Old Relay,
+and deep blue darkness with concentrated brood amber in the Worm Nest.
+Blend atmosphere smoothly across walkable boundaries
+and snap immediately before an Area transfer reveals its destination
+so no flashes or stale fog leak across loads.
 Use short screen-space contact shadows to ground boots and props under the key light.
 Where sky fill washes out the player's footing,
 use the camera depth buffer to darken visible surfaces close to each animated sole.

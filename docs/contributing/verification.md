@@ -679,6 +679,15 @@ cargo run --locked --bin plutonian-shots --features smoke -- --inn-cellar --out 
 This writes `inn-storeroom-roach.png`, `inn-cellar-entry.png`, `inn-cellar-charger-lane.png`,
 `inn-cellar-fin-spitters.png`, and `inn-cellar-vault-mixed.png`.
 
+For Old Relay interior lighting review,
+capture the vestibule, maintenance wing, and archive:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --relay --out /tmp/plutonian-relay-shots
+```
+
+This writes `relay-vestibule.png`, `relay-maintenance.png`, and `relay-archive.png`.
+
 For power-core cavern art review,
 capture the south entrance approach and the plinth framing under game lighting:
 
