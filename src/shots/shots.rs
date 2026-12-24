@@ -1,5 +1,5 @@
 use super::{
-    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, relay,
+    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, relay, settings,
     sleep_allocation, worm_nest,
 };
 
@@ -49,7 +49,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --settings | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -60,6 +60,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
+    --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
@@ -95,6 +96,7 @@ enum ShotSuite {
     QuestHud,
     SleepAllocation,
     Orbit,
+    Settings,
     Arbitrary,
 }
 
@@ -157,6 +159,7 @@ pub(super) enum ShotStep {
     QuestHud(quest_hud::Step),
     SleepAllocation(sleep_allocation::Step),
     Orbit(orbit::Step),
+    Settings(settings::Step),
     Arbitrary(arbitrary::Step),
 }
 
@@ -268,6 +271,14 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         )
         .add_systems(
             PreUpdate,
+            settings::drive
+                .after(InputSystems)
+                .before(TitleInput)
+                .run_if(resource_equals(ShotSuite::Settings))
+                .run_if(in_state(GameState::Title)),
+        )
+        .add_systems(
+            PreUpdate,
             (
                 drive_world.run_if(resource_equals(ShotSuite::Documentation)),
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
@@ -312,6 +323,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--quest-hud"
             || arg == "--sleep-allocation"
             || arg == "--orbit"
+            || arg == "--settings"
         {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
@@ -323,6 +335,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
                 Some("--orbit") => ShotSuite::Orbit,
+                Some("--settings") => ShotSuite::Settings,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -449,6 +462,7 @@ fn drive_title(
                             let entity = capture_to(&mut commands, &out_dir.0, "title.png");
                             ShotStep::WaitTitleCapture(entity)
                         }
+                        ShotSuite::Settings => ShotStep::Settings(settings::Step::Open(0)),
                         ShotSuite::Map
                         | ShotSuite::Cast
                         | ShotSuite::Crafting
@@ -1032,6 +1046,38 @@ mod tests {
     use super::*;
     use crate::test_app::{base_app, finish_app, spawn_static_floor};
     use bevy::ecs::system::RunSystemOnce;
+
+    /// A flag missing from either list in `parse_args` is rejected
+    /// or silently runs the crafting suite.
+    #[test]
+    fn each_suite_flag_selects_its_own_suite_and_refuses_the_others() {
+        let flags = [
+            ("--map", ShotSuite::Map),
+            ("--cast", ShotSuite::Cast),
+            ("--crafting", ShotSuite::Crafting),
+            ("--worm-nest", ShotSuite::WormNest),
+            ("--inn-cellar", ShotSuite::InnCellar),
+            ("--relay", ShotSuite::Relay),
+            ("--power-cavern", ShotSuite::PowerCavern),
+            ("--quest-hud", ShotSuite::QuestHud),
+            ("--sleep-allocation", ShotSuite::SleepAllocation),
+            ("--orbit", ShotSuite::Orbit),
+            ("--settings", ShotSuite::Settings),
+        ];
+        let parse = |args: &[&str]| parse_args(args.iter().map(OsString::from));
+        for (flag, suite) in flags {
+            let options = parse(&[flag, "--out", "shots"])
+                .expect("one suite parses")
+                .expect("a suite flag is not a help request");
+            assert_eq!(options.suite, suite, "{flag}");
+            for (other, _) in flags.iter().filter(|(other, _)| *other != flag) {
+                assert!(
+                    parse(&[flag, other, "--out", "shots"]).is_err(),
+                    "{flag} with {other}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn place_player_sets_the_requested_area() {
