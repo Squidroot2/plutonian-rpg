@@ -94,7 +94,7 @@ and the UI or driver imports them:
 `PauseInputSystems` in
 [`src/pause.rs`](../../src/pause.rs),
 `CursorGrabAllowed` in
-[`src/camera.rs`](../../src/camera.rs).**
+[`src/camera/camera.rs`](../../src/camera/camera.rs).**
 
 The layers are meant to become separate crates,
 where an import in the wrong direction is a dependency cycle
