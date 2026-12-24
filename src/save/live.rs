@@ -736,7 +736,7 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             && let Some(homebound) = &record.homebound
         {
             world.entity_mut(entity).insert((
-                Homebound::for_npc_at(id, Vec3::from_array(actor.position), homebound),
+                Homebound::restore(id, homebound),
                 crate::crossing::village::travel(),
             ));
         }
@@ -768,7 +768,7 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
     let mut commands = world.entity_mut(entity);
     if let Some(homebound) = &record.homebound {
         commands.insert((
-            Homebound::for_npc(id, homebound),
+            Homebound::restore(id, homebound),
             crate::crossing::village::travel(),
         ));
     } else {
