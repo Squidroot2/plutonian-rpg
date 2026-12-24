@@ -1,0 +1,120 @@
+#![enable(implicit_some)]
+
+(
+    shots: {
+        "low-cluster-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_low_cluster", socket: "head")],
+        ),
+        "low-cluster-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.74, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_low_cluster", socket: "head")],
+        ),
+        "low-cluster-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_low_cluster", socket: "head")],
+        ),
+        "swept-fan-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_swept_fan", socket: "head")],
+        ),
+        "swept-fan-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.74, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_swept_fan", socket: "head")],
+        ),
+        "swept-fan-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_swept_fan", socket: "head")],
+        ),
+        "swept-fan-walk": (
+            mount: Actor,
+            camera: (eye: (1.65, 1.75, 1.35), look_at: (0.0, 1.65, 0.0), fov_degrees: 32.0),
+            pose: (clip: "Walk", frame: 8),
+            effects: [(model: "growth_swept_fan", socket: "head")],
+        ),
+        "tall-crest-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.78, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_tall_crest", socket: "head")],
+        ),
+        "tall-crest-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.78, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_tall_crest", socket: "head")],
+        ),
+        "tall-crest-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.78, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_tall_crest", socket: "head")],
+        ),
+        "split-crown-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.76, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_split_crown", socket: "head")],
+        ),
+        "split-crown-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.76, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_split_crown", socket: "head")],
+        ),
+        "split-crown-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.76, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_split_crown", socket: "head")],
+        ),
+        "asymmetric-ridge-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_asymmetric_ridge", socket: "head")],
+        ),
+        "asymmetric-ridge-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.74, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_asymmetric_ridge", socket: "head")],
+        ),
+        "asymmetric-ridge-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.74, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_asymmetric_ridge", socket: "head")],
+        ),
+        "narrow-fan-front": (
+            mount: Actor,
+            camera: (eye: (0.35, 1.80, 1.85), look_at: (0.0, 1.78, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_narrow_fan", socket: "head")],
+        ),
+        "narrow-fan-side": (
+            mount: Actor,
+            camera: (eye: (1.90, 1.78, 0.15), look_at: (0.0, 1.78, -0.05), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_narrow_fan", socket: "head")],
+        ),
+        "narrow-fan-back": (
+            mount: Actor,
+            camera: (eye: (-0.35, 1.82, -1.90), look_at: (0.0, 1.78, 0.0), fov_degrees: 30.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [(model: "growth_narrow_fan", socket: "head")],
+        ),
+    },
+)

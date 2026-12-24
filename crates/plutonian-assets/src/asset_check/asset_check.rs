@@ -1,7 +1,8 @@
-use super::{areas, expectations, gear, inventory, rig};
+use super::{areas, expectations, gear, geometry, inventory, rig};
 
+use bevy::math::Vec3;
 use plutonian_rpg::runtime::{
-    content::SurfaceRole,
+    content::{GROWTH_FACET_MATERIAL, GrowthStyle, SurfaceRole},
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
 };
@@ -114,6 +115,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
         check_surface_roles(CHARACTER_MODEL, character, &mut failures);
+        check_growths(character, &models, &mut failures);
         rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
             rig::check_weapons(character, items, &models, &mut failures);
@@ -138,6 +140,92 @@ fn check_surface_roles(path: &str, model: &Model, failures: &mut Failures) {
             model.materials.iter().any(|name| name == material),
             path,
             format!("expected surface material {material:?} for {role:?}"),
+        );
+    }
+}
+
+/// Shared Plutonian cranium apex in Bevy rest space (`Y` up, `+Z` forward).
+const CRANIUM_APEX_Y_M: f32 = 1.95;
+/// Lowest seated root height on the cranium so a growth never drops into the neck.
+const GROWTH_MIN_Y_M: f32 = 1.50;
+/// Maximum crown height above the floor in rest pose.
+const GROWTH_MAX_Y_M: f32 = 2.45;
+/// Forward limit in Bevy `+Z` keeping growths clear of the eyes (`Z = 0.239 m`).
+const GROWTH_MAX_FORWARD_Z_M: f32 = 0.16;
+/// Rearward extent limit in Bevy `-Z`.
+const GROWTH_MIN_REAR_Z_M: f32 = -0.60;
+/// Lateral half-width limit in Bevy `±X`.
+const GROWTH_MAX_LATERAL_X_M: f32 = 0.50;
+
+/// Every registered crystalline head growth must export as a rigid head-bone
+/// attachment with the tintable primary facet material and rest-space bounds
+/// seated on the shared Plutonian skull under an identity local transform.
+fn check_growths(character: &Model, models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let Some(head) = require_node(character, CHARACTER_MODEL, "head", failures) else {
+        return;
+    };
+    let parents = rig::parents(character, failures);
+    let Some(head_world) = rig::node_world_matrix(character, &parents, head, failures) else {
+        return;
+    };
+    for &style in GrowthStyle::ALL {
+        let path = style.model_path();
+        let Some(model) = models.get(path) else {
+            // Inventory loading already reports missing or unreadable GLBs.
+            continue;
+        };
+        failures.require(!model.has_skin, path, "head growth must be rigid (no skin)");
+        failures.require(
+            model.animations.is_empty(),
+            path,
+            "head growth must not carry animation clips",
+        );
+        failures.require(
+            model
+                .materials
+                .iter()
+                .any(|name| name == GROWTH_FACET_MATERIAL),
+            path,
+            format!(
+                "expected tintable facet material {GROWTH_FACET_MATERIAL:?} for growth {:?}",
+                style.key()
+            ),
+        );
+        let Ok(primitives) =
+            geometry::primitive_bounds(model).inspect_err(|error| failures.add(path, error))
+        else {
+            continue;
+        };
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for (local, bounds) in primitives {
+            let world = head_world * local;
+            for x in [bounds.min[0], bounds.max[0]] {
+                for y in [bounds.min[1], bounds.max[1]] {
+                    for z in [bounds.min[2], bounds.max[2]] {
+                        let point = world.transform_point3(Vec3::new(x, y, z));
+                        min = min.min(point);
+                        max = max.max(point);
+                    }
+                }
+            }
+        }
+        failures.require(
+            min.y < CRANIUM_APEX_Y_M && min.y >= GROWTH_MIN_Y_M && max.y > CRANIUM_APEX_Y_M,
+            path,
+            format!(
+                "identity mount on head must seat in the cranium ({GROWTH_MIN_Y_M}..{CRANIUM_APEX_Y_M}) and rise above it (found Y {:.3}..{:.3})",
+                min.y, max.y
+            ),
+        );
+        failures.require(
+            max.y <= GROWTH_MAX_Y_M
+                && max.z <= GROWTH_MAX_FORWARD_Z_M
+                && min.z >= GROWTH_MIN_REAR_Z_M
+                && min.x.abs() <= GROWTH_MAX_LATERAL_X_M
+                && max.x.abs() <= GROWTH_MAX_LATERAL_X_M,
+            path,
+            format!("identity mount on head exceeds skull envelope (bounds {min:?} to {max:?})"),
         );
     }
 }
@@ -559,6 +647,91 @@ mod tests {
         assert!(
             failures.0.is_empty(),
             "registered surfaces resolve: {:?}",
+            failures.0
+        );
+    }
+
+    #[test]
+    fn head_growths_require_tintable_material_and_head_frame_placement() {
+        let character = Model {
+            scenes: vec![vec![0]],
+            meshes: vec![],
+            materials: vec![],
+            nodes: vec![Node {
+                name: Some("head".into()),
+                transform: Transform::Trs {
+                    translation: [0.0, 1.3, 0.0],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0; 3],
+                },
+                mesh: None,
+                children: vec![],
+            }],
+            has_skin: true,
+            has_external_images: false,
+            has_external_buffers: false,
+            animations: vec![],
+            decode_failures: vec![],
+        };
+        let growth_with = |materials: Vec<String>, min: [f32; 3], max: [f32; 3]| Model {
+            scenes: vec![vec![0]],
+            meshes: vec![vec![Bounds { min, max }]],
+            materials,
+            nodes: vec![Node {
+                name: Some("Prism".into()),
+                transform: Transform::Trs {
+                    translation: [0.0; 3],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0; 3],
+                },
+                mesh: Some(0),
+                children: vec![],
+            }],
+            has_skin: false,
+            has_external_images: false,
+            has_external_buffers: false,
+            animations: vec![],
+            decode_failures: vec![],
+        };
+
+        let sample = GrowthStyle::SweptFan;
+        let mut models = BTreeMap::from([(
+            sample.model_path().to_owned(),
+            growth_with(
+                vec!["Some other material".into()],
+                [-0.1, 1.85, -0.3],
+                [0.1, 2.15, 0.05],
+            ),
+        )]);
+        let mut failures = Failures::default();
+        check_growths(&character, &models, &mut failures);
+        assert!(
+            failures.0.iter().any(|f| f.contains(GROWTH_FACET_MATERIAL)),
+            "missing tintable facet material must fail: {:?}",
+            failures.0
+        );
+        assert!(
+            failures
+                .0
+                .iter()
+                .any(|f| f.contains("identity mount on head")),
+            "unconverted character-space bounds must fail: {:?}",
+            failures.0
+        );
+
+        models.insert(
+            sample.model_path().to_owned(),
+            growth_with(
+                vec![GROWTH_FACET_MATERIAL.to_owned()],
+                [-0.15, 0.45, -0.35],
+                [0.15, 0.85, 0.05],
+            ),
+        );
+        let mut failures = Failures::default();
+        check_growths(&character, &models, &mut failures);
+        assert!(
+            failures.0.is_empty(),
+            "properly framed head growth must pass: {:?}",
             failures.0
         );
     }

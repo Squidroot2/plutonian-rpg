@@ -25,6 +25,7 @@ import centiworm
 import facets
 import firmament
 import fists
+import growths
 import gullet_moth
 import inn_cellar
 import musket
@@ -3249,6 +3250,14 @@ def build_background_armor():
         background_armor_model(name, frames)
 
 
+def build_growths():
+    frames = attachment_frames(('head',))
+    for name in growths.NAMES:
+        reset()
+        growths.build(name, frames['head'])
+        save_export(name)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3653,6 +3662,14 @@ ASSET_REGISTRY = (
         build_background_armor,
         export_selector=True,
         export_all=False,
+    ),
+    AssetEntry(
+        '--growths',
+        growths.NAMES,
+        build_growths,
+        export_selector=True,
+        export_order=34,
+        rebuild_order=28,
     ),
     AssetEntry(
         '--powers',
