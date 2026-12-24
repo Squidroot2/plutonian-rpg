@@ -168,7 +168,7 @@ impl Plugin for InventoryPlugin {
     }
 }
 /// Small gap above support for base-origin pickup models.
-pub(crate) const PICKUP_GROUND_CLEARANCE_M: f32 = 0.012;
+pub const PICKUP_GROUND_CLEARANCE_M: f32 = 0.012;
 /// How far a pickup's grounding probe reaches below its provisional height.
 pub(crate) const PICKUP_GROUND_PROBE_RANGE_M: f32 = 15.0;
 

@@ -3,23 +3,23 @@
 //! Pickup bounds, the pickup/worn pair, clip durations, and node presence
 //! for the musket come from the gear expectations data; this module keeps
 //! the checks that are genuinely specific to the musket.
+use crate::asset_check::{
+    expectations::{HAND_WRAP_TOLERANCE_M, POSITION_TOLERANCE_M},
+    gear::GearExpectations,
+};
 
 use super::super::require_node;
 use super::super::{Failures, Model, check_duration};
 use super::{PoseTracks, parents};
 
-use crate::{
-    asset_check::{
-        expectations::{HAND_WRAP_TOLERANCE_M, POSITION_TOLERANCE_M},
-        gear::GearExpectations,
-    },
+use bevy::math::{Mat4, Vec3};
+use plutonian_rpg::runtime::{
     content::ItemKind,
     equipment::{BACK_SLING_DIRECTION, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
     weapon::ATTACK_CLIP_FPS,
 };
-use bevy::math::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
 const SLUG: &str = "models/methane_slug.glb";

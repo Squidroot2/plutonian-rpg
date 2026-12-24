@@ -1308,7 +1308,7 @@ fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSa
         .join(name)
         .join(format!("{name}.json"));
     let save_path = temp_dir.0.join(format!("{name}.save"));
-    crate::save_inspector::create(&fixture, &save_path)
+    crate::save::create_from_json(&fixture, &save_path)
         .unwrap_or_else(|error| panic!("could not stage {name}: {error}"));
     let mut slot = SaveSlot::open(Some(temp_dir.0.clone()));
     let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());

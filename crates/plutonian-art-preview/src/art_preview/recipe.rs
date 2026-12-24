@@ -168,7 +168,7 @@ impl Default for CreatureFraming {
         Self {
             origin_height_m: 0.0,
             target_height_m: 0.5,
-            distance_m: crate::camera::Orbit::default().distance,
+            distance_m: plutonian_rpg::runtime::camera::Orbit::default().distance,
         }
     }
 }
@@ -653,6 +653,7 @@ mod tests {
         let mut count = 0;
         let preview_dir = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
+            "/../..",
             "/docs/contributing/previews"
         ));
         for entry in fs::read_dir(preview_dir).expect("read preview directory") {

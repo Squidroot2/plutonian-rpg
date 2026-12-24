@@ -14,7 +14,7 @@ use crate::{
 use bevy::{gltf::Gltf, prelude::*};
 
 /// Visual scene for the Crossing Inn cellar interior.
-pub(crate) const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
+pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
 /// Simplified static collision companion paired with [`INN_CELLAR_MODEL`].
 pub(crate) const INN_CELLAR_COLLISION_MODEL: &str = "models/inn_cellar_collision.glb";
 

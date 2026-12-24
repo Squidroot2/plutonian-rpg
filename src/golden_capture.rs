@@ -63,7 +63,9 @@ pub fn capture(scenario_name: &str, output: Option<&Path>) -> Result<PathBuf, St
         })?;
     let temp_dir = TempDirGuard::new("plutonian-golden-capture")?;
     (scenario.run)(temp_dir.path())?;
-    let data = crate::save_inspector::inspect(Some(temp_dir.path()))
+    let slot = SaveSlot::open(Some(temp_dir.path().to_owned()));
+    let latest = slot.entries.first().ok_or("No captured save found")?;
+    let data = crate::save::read_document(&latest.path)
         .map_err(|error| format!("Could not inspect captured save: {error}"))?;
     let mut json = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
     json.push('\n');

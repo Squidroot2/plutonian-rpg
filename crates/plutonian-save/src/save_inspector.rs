@@ -4,26 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Current binary save format version, exposed so save-inspector tests stay in sync.
-pub const FORMAT_VERSION: u16 = crate::save::SAVE_FORMAT_VERSION;
+use plutonian_rpg::runtime::save;
 
-/// Decode a save file, or the newest `.save` in a directory or the default save directory.
-/// This reads the saved state without applying catalog-dependent adjustments.
+/// Decode a file or the newest save in a directory without applying catalog adjustments.
 pub fn inspect(path: Option<&Path>) -> io::Result<serde_json::Value> {
-    let path = resolve_path(path, crate::save::data_path())?;
-    let snapshot = crate::save::read_save(&path)?;
-    crate::save::inspection_data(&snapshot)
+    let path = resolve_path(path, save::data_path())?;
+    save::read_document(&path)
 }
 
-/// Validate an inspection JSON document against current game data and atomically
-/// write a save to the explicit output path.
-pub fn create(input: &Path, output: &Path) -> io::Result<()> {
-    crate::save::create_from_json(input, output)
-}
-
-/// Generate the JSON Schema for the inspection document accepted by `create`.
 pub fn schema() -> Result<String, serde_json::Error> {
-    crate::save::inspection_schema()
+    serde_json::to_string_pretty(&schemars::schema_for!(save::InspectorDocument))
 }
 
 fn resolve_path(path: Option<&Path>, default: Option<PathBuf>) -> io::Result<PathBuf> {

@@ -26,13 +26,13 @@ const CHECKOUT_ROOTS: [(&str, &str); 4] = [
     ("../../../../assets", "../../../../data"),
 ];
 
-/// Cargo sets the asset root for `cargo run`.
+/// Cargo starts each workspace tool with its own package as the asset root.
+/// Search above that package when it has no local content.
 /// A directly launched binary can use the checkout above its build
 /// directory without copying assets beside the executable.
 pub(crate) fn desktop_roots() -> (&'static str, &'static str) {
     let base = FileAssetReader::get_base_path();
     if std::env::var_os("BEVY_ASSET_ROOT").is_none()
-        && std::env::var_os("CARGO_MANIFEST_DIR").is_none()
         && !base.join("assets").exists()
         && !base.join("data").exists()
         && let Some(roots) = checkout_roots(&base)
@@ -99,6 +99,10 @@ mod tests {
         let dir = TestDirectory::new();
         let checkout = dir.checkout();
         for (base, expected) in [
+            (
+                checkout.join("crates/plutonian-art-preview"),
+                ("../../assets", "../../data"),
+            ),
             (
                 checkout.join("target/debug"),
                 ("../../assets", "../../data"),

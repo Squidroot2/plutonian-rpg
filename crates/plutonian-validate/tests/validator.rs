@@ -1,6 +1,54 @@
 use std::{fs, path::Path, process::Command};
 
 #[test]
+fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
+    let root =
+        std::env::temp_dir().join(format!("plutonian-validate-report-{}", std::process::id()));
+    copy_data(&root);
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+            .arg("--data-root")
+            .arg(&root)
+            .output()
+            .expect("run validator")
+    };
+    let catalogs = [
+        "items/catalog.item.ron",
+        "enemies/catalog.enemy.ron",
+        "world/catalog.placement.ron",
+        "npcs/catalog.npc.ron",
+        "powers/catalog.power.ron",
+        "recipes/catalog.recipe.ron",
+        "locations/catalog.location.ron",
+        "backgrounds/catalog.background.ron",
+        "skills/catalog.skill.ron",
+        "statuses/catalog.status.ron",
+        "dialogue/catalog.dialogue.ron",
+        "quests/catalog.quest.ron",
+    ];
+    let output = run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reported = String::from_utf8(output.stdout).expect("UTF-8 report");
+    assert!(
+        reported
+            .lines()
+            .eq(catalogs.iter().map(|path| format!("Validated {path}")))
+    );
+
+    fs::write(root.join("world/catalog.placement.ron"), "(").expect("write malformed catalog");
+    let output = run();
+    assert!(!output.status.success());
+    let partial = String::from_utf8(output.stdout).expect("UTF-8 partial report");
+    assert!(partial.lines().eq(reported.lines().take(2)));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("world/catalog.placement.ron: "));
+    fs::remove_dir_all(root).expect("remove validator fixture");
+}
+
+#[test]
 fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
     let root = std::env::temp_dir().join(format!(
         "plutonian-validate-{}-{}",

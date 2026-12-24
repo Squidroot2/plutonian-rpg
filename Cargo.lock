@@ -4912,12 +4912,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutonian-art-preview"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "plutonian-rpg",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "plutonian-assets"
 version = "0.1.0"
 dependencies = [
+ "az",
+ "bevy",
  "gltf",
  "plutonian-rpg",
  "proc-macro2",
+ "ron",
+ "serde",
  "serde_json",
  "syn 2.0.119",
 ]
@@ -4946,6 +4961,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "plutonian-rpg",
+ "schemars",
  "serde_json",
 ]
 

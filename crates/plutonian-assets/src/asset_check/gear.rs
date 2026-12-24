@@ -17,12 +17,12 @@ use super::{
     inventory::{check_equipment_pair, check_pickup_bounds},
     require_node,
 };
-use crate::{
+use bevy::math::Vec3;
+use plutonian_rpg::runtime::{
     content::{ItemKind, Items, is_model_path, positive},
     loading::CHARACTER_MODEL,
     weapon::ATTACK_CLIP_FPS,
 };
-use bevy::math::Vec3;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -241,9 +241,10 @@ mod tests {
 
     #[test]
     fn shipped_expectations_parse_and_validate() {
-        let ordered =
-            ron::from_str::<Vec<GearExpectation>>(include_str!("../../data/gear/catalog.gear.ron"))
-                .expect("shipped gear expectations must parse");
+        let ordered = ron::from_str::<Vec<GearExpectation>>(include_str!(
+            "../../../../data/gear/catalog.gear.ron"
+        ))
+        .expect("shipped gear expectations must parse");
         let expectations = GearExpectations { ordered };
         expectations
             .validate()
@@ -261,7 +262,7 @@ mod tests {
 
     #[test]
     fn consistency_catches_model_path_drift() {
-        let items = crate::content::test_items();
+        let items = test_items();
         let matching = GearExpectations {
             ordered: vec![musket_entry()],
         };
@@ -332,8 +333,21 @@ mod tests {
         assert!(bad_path.validate().is_err());
     }
 
+    fn test_items() -> &'static Items {
+        static ITEMS: std::sync::OnceLock<Items> = std::sync::OnceLock::new();
+        ITEMS.get_or_init(|| {
+            super::super::inventory::load_items(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../..")
+                    .as_path(),
+                &mut Failures::default(),
+            )
+            .expect("shipped items")
+        })
+    }
+
     fn musket_entry() -> GearExpectation {
-        let items = crate::content::test_items();
+        let items = test_items();
         let definition = &items[ItemKind::MethaneMusket];
         GearExpectation {
             id: ItemKind::MethaneMusket,

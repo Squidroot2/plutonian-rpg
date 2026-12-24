@@ -274,7 +274,7 @@ The shell-side-up pickup uses `carapace_shield`
 and fits a `0.74 × 0.44 × 0.86 m` (X, Y, Z) clearance.
 The validator's gear expectations — model paths, character clips, required nodes, and that clearance —
 live in `data/gear/catalog.gear.ron`, alongside the musket and scatter pistol entries.
-Edit the data to change them; the per-item constants are gone from `src/asset_check/`.
+Edit the data to change them; the per-item constants are gone from `crates/plutonian-assets/src/asset_check/`.
 
 See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
 and the [ground and layered previews](../design/images/art-preview-ground-layered.jpg).
@@ -523,7 +523,7 @@ Pass `-- --pet-vellik` to regenerate the full-body petting action on the existin
 Use `-- --export --pet-vellik` (or `-- --export --character`) to re-export `art/plutonian.blend`.
 Frame numbers below are zero-based at 24 fps,
 and positions use Bevy coordinates in metres (`Y` up, Vellik facing `+Z`, right `-X`).
-Validation (`src/asset_check/rig/pet_vellik.rs`) reads this contract from
+Validation (`crates/plutonian-assets/src/asset_check/rig/pet_vellik.rs`) reads this contract from
 [`PET_VELLIK`](../../src/player/animation/animation.rs) and [`VELLIK_COLLIDER_SIZE`](../../src/crossing/caravan.rs),
 so runtime playback and Vellik reaction in #771 can share the same named data.
 
@@ -625,7 +625,7 @@ so the art can be reviewed before the catalog entry or gameplay integration exis
 Run from the repository root on a desktop:
 
 ```sh
-cargo run --locked --features smoke --bin plutonian-art-preview -- \
+cargo run --locked -p plutonian-art-preview -- \
   docs/contributing/previews/musket.ron drawn
 ```
 
@@ -643,7 +643,7 @@ To capture the comparisons and detail shots:
 ```sh
 for shot in before-drawn drawn before-aim aim before-holstered holstered \
   before-rack rack before-shot shot smoke reload; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/musket.ron "$shot" || break
 done
 ```
@@ -746,7 +746,7 @@ write a small RON recipe such as:
   beside a `vellik` at the `PET_VELLIK` stance offset and facing,
   with the crown leaned forward on the contact shot.
   Run it with
-  `cargo run --locked --features smoke --bin plutonian-art-preview -- docs/contributing/previews/pet-vellik.ron contact`.
+  `cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/pet-vellik.ron contact`.
   See the [contact shot](../design/images/pet-vellik-contact.jpg),
   with the player's hand on the lowered shield head and the crown leaned forward.
 
@@ -758,7 +758,7 @@ Run both ice worm shots from the repository root on a desktop:
 
 ```sh
 for shot in idle bite; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/ice-worm.ron "$shot" || break
 done
 ```
@@ -773,7 +773,7 @@ The [Charger Roach recipe](previews/charger-roach.ron) reproduces the
 
 ```sh
 for shot in idle crawl brace rush recovery death distance-brace; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/charger-roach.ron "$shot" || break
 done
 ```
@@ -784,7 +784,7 @@ The [Spitter Roach recipe](previews/spitter-roach.ron) reproduces the
 
 ```sh
 for shot in idle crawl windup spit recovery death distance-spit; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/spitter-roach.ron "$shot" || break
 done
 ```
@@ -793,7 +793,7 @@ The [gullet moth recipe](previews/gullet-moth.ron) samples its hover, flight, sw
 
 ```sh
 for shot in idle flight windup swoop recovery death; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/gullet-moth.ron "$shot" || break
 done
 ```
@@ -802,7 +802,7 @@ The [centiworm recipe](previews/centiworm.ron) samples its idle, skitter, windup
 
 ```sh
 for shot in idle skitter windup strike recovery death; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/centiworm.ron "$shot" || break
 done
 ```
@@ -811,7 +811,7 @@ The [broodmother recipe](previews/broodmother.ron) samples her idle, chamber shi
 
 ```sh
 for shot in idle shift windup slam recovery death; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/broodmother.ron "$shot" || break
 done
 ```
@@ -820,7 +820,7 @@ The [sawjaw recipe](previews/sawjaw.ron) samples its hanging roost, release unfo
 
 ```sh
 for shot in roost release flight windup bite recovery death; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/sawjaw.ron "$shot" || break
 done
 ```
@@ -906,7 +906,7 @@ Run both shots from the repository root on a desktop:
 
 ```sh
 for shot in gallery-north gallery-south; do
-  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+  cargo run --locked -p plutonian-art-preview -- \
     docs/contributing/previews/worm-nest-interior.ron "$shot" || break
 done
 ```

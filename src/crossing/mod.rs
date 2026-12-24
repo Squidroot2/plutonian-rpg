@@ -3,4 +3,4 @@ mod caravan;
 mod crossing;
 mod overlook;
 pub(crate) mod village;
-pub(crate) use crossing::*;
+pub use crossing::*;

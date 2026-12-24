@@ -1,3 +1,4 @@
 mod animation;
 mod ranged_pose;
-pub(crate) use animation::*;
+pub use animation::*;
+pub use ranged_pose::overlay_mask;

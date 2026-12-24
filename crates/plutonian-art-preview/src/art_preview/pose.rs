@@ -1,9 +1,9 @@
 use super::recipe::Pose;
-use crate::{
-    player::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask},
-    weapon::ATTACK_CLIP_FPS,
-};
 use bevy::{gltf::Gltf, prelude::*};
+use plutonian_rpg::runtime::{
+    player::{WEAPON_MASK_REFERENCE, WeaponPoseMask, add_weapon_mask_groups, overlay_mask},
+    weapon::{ATTACK_CLIP_FPS, Hand},
+};
 
 pub(super) struct SampledPose {
     pub graph: AnimationGraph,
@@ -76,4 +76,64 @@ fn sample(
         ));
     }
     Ok((handle.clone(), time))
+}
+
+fn preview_overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
+    // The shield art contract uses the off-hand mask; stance playback is integrated separately.
+    if matches!(
+        clip,
+        "ShieldRaise" | "ShieldLower" | "ShieldBlockIdle" | "ShieldBlockedHit"
+    ) {
+        return Some(WeaponPoseMask::Arm(Hand::Off));
+    }
+    if clip == "PowerCast" {
+        return Some(WeaponPoseMask::BothArms);
+    }
+    if clip == "FistMainPunch" {
+        return Some(WeaponPoseMask::Arm(Hand::Main));
+    }
+    if clip == "FistOffPunch" {
+        return Some(WeaponPoseMask::Arm(Hand::Off));
+    }
+    overlay_mask(clip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pistol_preview_masks_aim_as_both_arms_and_fire_or_reload_per_hand() {
+        assert!(matches!(
+            preview_overlay_mask("PistolMainAim"),
+            Some(WeaponPoseMask::BothArms)
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffAim"),
+            Some(WeaponPoseMask::BothArms)
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolMainFire"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolMainReload"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffFire"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffReload"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("FistMainPunch"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("FistOffPunch"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
+    }
 }

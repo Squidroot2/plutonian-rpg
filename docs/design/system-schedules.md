@@ -490,7 +490,7 @@ Bevy's `DefaultPlugins`, Avian's `PhysicsPlugins`, the material plugins and fram
 only the game-owned ordering against those services is covered here.
 The optional smoke plugins add synthetic inputs and assertions only to smoke runs ([`src/smoke/`](../../src/smoke/)).
 The screenshot and art-preview tools add their own ordering in their tool apps
-([`src/shots/shots.rs`](../../src/shots/shots.rs), [`src/art_preview/art_preview.rs`](../../src/art_preview/art_preview.rs));
+([`src/shots/shots.rs`](../../src/shots/shots.rs), [`crates/plutonian-art-preview/src/art_preview/art_preview.rs`](../../crates/plutonian-art-preview/src/art_preview/art_preview.rs));
 they add no edge to the normal game.
 
 ## Maintaining this document

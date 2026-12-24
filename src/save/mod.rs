@@ -12,7 +12,7 @@ mod systems;
 #[cfg(test)]
 mod tests;
 mod types;
-pub(crate) use save::*;
+pub use save::*;
 
 use capture::{
     capture_corpse_loot, capture_encounters, capture_experience, capture_npcs,

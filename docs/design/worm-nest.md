@@ -290,7 +290,7 @@ and without ever leaving the journal stuck after a valid kill.
   worm throat-fade convention in `src/worm.rs`;
   area identity and two-way transfer in `src/dungeon.rs`;
   quest state and action tracking in `src/quest.rs`;
-  collision expectations in `src/asset_check/expectations.rs`.
+  collision expectations in `crates/plutonian-assets/src/asset_check/expectations.rs`.
 - **Downstream work enabled by this design:**
   underground environment and collision geometry,
   interior area transfer and renewal clock,

@@ -24,7 +24,7 @@ use crate::{
 
 const GRIP_HEIGHT: f32 = -0.05;
 pub(crate) const GRIP_SIDE: f32 = -0.40;
-pub(crate) const ATTACK_CLIP_FPS: f32 = 24.0;
+pub const ATTACK_CLIP_FPS: f32 = 24.0;
 const SPEAR_IMPACT_FRAME: f32 = 6.0;
 const SPEAR_RECOVERY_FRAME: f32 = 16.0;
 const STAFF_IMPACT_FRAME: f32 = 8.0;
@@ -34,7 +34,7 @@ const SWORD_RECOVERY_FRAME: f32 = 12.0;
 const SWORD_GRIP_OFFSET: f32 = 0.36;
 const SWORD_INWARD_SWEEP: f32 = 0.40;
 /// Punch timing follows the fist clip contract in
-/// `src/asset_check/rig/fists.rs`: impact frame 5, recovery frame 12.
+/// `crates/plutonian-assets/src/asset_check/rig/fists.rs`: impact frame 5, recovery frame 12.
 const FIST_IMPACT_FRAME: f32 = 5.0;
 const FIST_RECOVERY_FRAME: f32 = 12.0;
 /// Base damage of one punch before Strength scaling.
@@ -58,7 +58,7 @@ const MAX_REACH_MULTIPLIER: f64 = 2.0;
 const MAX_MELEE_DAMAGE_MULTIPLIER: f64 = 2.0;
 
 impl WeaponKind {
-    pub(crate) const fn timing(self) -> (f32, f32) {
+    pub const fn timing(self) -> (f32, f32) {
         let (impact, recovery) = match self {
             // Ranged weapons never swing: `WeaponAttack::begin` only starts
             // melee forms, so these arms are unreachable in game.
@@ -71,7 +71,7 @@ impl WeaponKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
-pub(crate) enum Hand {
+pub enum Hand {
     Main,
     Off,
 }
@@ -108,13 +108,13 @@ impl Hand {
 /// The form one swing takes: an equipped weapon, or a bare fist.
 /// Fists carry no item, so they never appear as a [`WeaponKind`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SwingKind {
+pub enum SwingKind {
     Weapon(WeaponKind),
     Fist,
 }
 
 impl SwingKind {
-    pub(crate) fn timing(self) -> (f32, f32) {
+    pub fn timing(self) -> (f32, f32) {
         match self {
             Self::Weapon(weapon) => weapon.timing(),
             Self::Fist => (

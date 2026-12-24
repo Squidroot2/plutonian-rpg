@@ -152,14 +152,14 @@ const MAX_APPEARANCE_SCALE: f32 = 2.0;
 /// entries and saves never name a material directly.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum SurfaceRole {
+pub enum SurfaceRole {
     Cloak,
 }
 
 impl SurfaceRole {
-    pub(crate) const ALL: [Self; 1] = [Self::Cloak];
+    pub const ALL: [Self; 1] = [Self::Cloak];
 
-    pub(crate) const fn material_name(self) -> &'static str {
+    pub const fn material_name(self) -> &'static str {
         match self {
             Self::Cloak => "Woven basalt cloak",
         }

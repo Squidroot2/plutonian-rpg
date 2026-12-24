@@ -141,7 +141,7 @@ impl Index<ItemKind> for Items {
 }
 
 impl Items {
-    pub(crate) fn ids(&self) -> impl Iterator<Item = ItemKind> + '_ {
+    pub fn ids(&self) -> impl Iterator<Item = ItemKind> + '_ {
         self.ordered.iter().copied()
     }
 
@@ -149,7 +149,7 @@ impl Items {
         self.ids().filter(|&id| self[id].gear().is_some())
     }
 
-    pub(crate) fn require(&self, id: ItemKind) -> Result<(), String> {
+    pub fn require(&self, id: ItemKind) -> Result<(), String> {
         self.definitions
             .contains_key(&id)
             .then_some(())
@@ -164,7 +164,7 @@ impl Items {
         Ok(())
     }
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         for id in ItemKind::REQUIRED {
             self.require(id)
                 .map_err(|error| format!("{}: {error}", Self::PATH))?;
@@ -199,7 +199,7 @@ pub struct ItemDefinition {
     name: String,
     description: String,
     weight_hg: u64,
-    pub(crate) pickup_model: String,
+    pub pickup_model: String,
     pickup_size_m: [f32; 3],
     #[serde(default)]
     base_value: Option<u32>,
@@ -332,11 +332,11 @@ impl ItemDefinition {
     pub(crate) fn base_value(&self) -> Option<u32> {
         self.base_value
     }
-    pub(crate) fn pickup_size(&self) -> Vec3 {
+    pub fn pickup_size(&self) -> Vec3 {
         self.pickup_size_m.into()
     }
 
-    pub(crate) fn worn_model(&self) -> Option<&str> {
+    pub fn worn_model(&self) -> Option<&str> {
         match &self.kind {
             ItemType::Armor { worn_model, .. } | ItemType::Weapon { worn_model, .. } => {
                 Some(worn_model)
@@ -345,7 +345,7 @@ impl ItemDefinition {
         }
     }
 
-    pub(crate) fn weapon(&self) -> Option<WeaponKind> {
+    pub fn weapon(&self) -> Option<WeaponKind> {
         match self.kind {
             ItemType::Weapon { profile, .. } => Some(profile),
             _ => None,
@@ -551,7 +551,7 @@ impl ItemDefinition {
     }
 }
 
-pub(crate) fn is_model_path(path: &str) -> bool {
+pub fn is_model_path(path: &str) -> bool {
     path.starts_with("models/")
         && path.ends_with(".glb")
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))

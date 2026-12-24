@@ -22,27 +22,32 @@ use crate::{
 };
 use bevy::prelude::*;
 
+pub use super::movement::PLAYER_COLLIDER_RADIUS;
 use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
-    DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH,
-    PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina,
-    TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input,
-    movement,
+    DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
+    Pace, SPRINT_STAMINA_PER_SECOND, Stamina, TuningEdit, TuningField, TuningTrial,
+    WALK_STAMINA_RECOVERY_FACTOR, face_camera, input, movement,
 };
 use super::movement::{FootstepCadence, footsteps};
 #[cfg(test)]
 pub(crate) use super::movement::{WALK_SPEED, in_recovery_bounds};
+pub use animation::{
+    ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PROFILE_CLIPS, SWORD_SLASH_CLIPS,
+    WEAPON_ARM_BONES, directional_walk_clips, profile_clips,
+};
 pub(crate) use animation::{
-    ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PET_VELLIK, PET_VELLIK_CLIP,
-    PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,
-    bind_actor_animation, directional_walk_clips, grip_profile, profile_clips,
+    ActorVisual, AnimationLibrary, NpcGait, add_weapon_animation_masks, bind_actor_animation,
+    grip_profile,
 };
 #[cfg(test)]
 pub(crate) use animation::{Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP};
-#[cfg(feature = "smoke")]
-pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};
+pub use animation::{
+    PetVellikContract, ProfileClips, WEAPON_MASK_REFERENCE, WeaponPoseMask, add_weapon_mask_groups,
+    overlay_mask,
+};
 use animation::{animate, freeze, resume};
 
 pub struct PlayerPlugin;

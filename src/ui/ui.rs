@@ -1440,7 +1440,7 @@ mod tests {
             let output = self.0.join(name);
             std::fs::write(&input, include_str!("../../tests/fixtures/inspector.json"))
                 .expect("write inspector JSON fixture");
-            crate::save_inspector::create(&input, &output)
+            crate::save::create_from_json(&input, &output)
                 .expect("create inspector save from JSON");
             std::fs::remove_file(&input).expect("remove staging inspector JSON");
         }

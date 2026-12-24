@@ -36,7 +36,7 @@ Their clothing and weapons still come from gameplay equipment.
 1. Extend [NPC validation](../../src/content/npcs.rs) to reject unknown keys,
    duplicate definitions, non-finite or unsupported scales and invalid colour channels.
    Distinguish an omitted choice from a broken reference.
-   Extend [offline asset checks](../../src/asset_check/asset_check.rs) to resolve the registry against the exports,
+   Extend [offline asset checks](../../crates/plutonian-assets/src/asset_check/asset_check.rs) to resolve the registry against the exports,
    including required surfaces, growth scenes, attachment frames and build data.
    Retain the character clip, rig and gear checks.
 2. [Loading](../../src/loading.rs) already waits for model dependencies and checks scenes,

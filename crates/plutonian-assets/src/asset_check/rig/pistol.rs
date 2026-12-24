@@ -3,6 +3,7 @@
 //! Pickup bounds, the pickup/worn pair, clip durations, and node presence
 //! for the pistol come from the gear expectations data; this module keeps
 //! the checks that are genuinely specific to the pistol.
+use crate::asset_check::{expectations::POSITION_TOLERANCE_M, gear::GearExpectations};
 
 use super::super::require_node;
 use super::super::{Failures, Model};
@@ -10,14 +11,13 @@ use super::{
     HOLSTER_FLOOR_CLEARANCE_M, HolsterEnvelope, PoseTracks, check_holster_clearance,
     check_holster_envelope, node_world_matrix, parents,
 };
-use crate::{
-    asset_check::{expectations::POSITION_TOLERANCE_M, gear::GearExpectations},
+use bevy::math::{Mat4, Vec3};
+use plutonian_rpg::runtime::{
     content::ItemKind,
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
 };
-use bevy::math::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
 const SHARD: &str = "models/scatter_shard.glb";

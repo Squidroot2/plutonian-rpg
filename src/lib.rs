@@ -1,9 +1,4 @@
 mod appearance;
-/// Desktop screenshots of character poses, equipment, and standalone animated GLBs.
-#[cfg(feature = "smoke")]
-pub mod art_preview;
-/// Headless validation rules for checked-in models.
-pub mod asset_check;
 mod attributes;
 mod blocking;
 mod broodmother;
@@ -17,7 +12,6 @@ mod combat_feedback;
 mod config;
 mod consumables;
 mod content;
-pub use content::validate_data_root;
 mod controls;
 mod crafting;
 mod crossing;
@@ -55,9 +49,9 @@ mod ranged;
 mod roach;
 #[cfg(test)]
 mod route_probe;
+/// Runtime declarations shared with workspace tools.
+pub mod runtime;
 mod save;
-/// Inspect and create current-version saves.
-pub mod save_inspector;
 mod sawjaw;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
@@ -234,7 +228,7 @@ fn initial_present_mode(
     }
 }
 
-fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
+pub fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
     let (assets, data) = paths::desktop_roots();
     app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
     app.insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.027)))

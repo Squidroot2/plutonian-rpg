@@ -2,9 +2,9 @@ use super::{
     fail,
     recipe::{ACTOR_ORIGIN, Mount},
 };
-use crate::{inventory::PICKUP_GROUND_CLEARANCE_M, terrain::walkable_height};
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use plutonian_rpg::runtime::{inventory::PICKUP_GROUND_CLEARANCE_M, terrain::walkable_height};
 
 // Open ice in the Nivalis courtyard, below this probe and above the lower terrain.
 const FLOOR_PROBE: Vec3 = Vec3::new(ACTOR_ORIGIN.x, 1.0, ACTOR_ORIGIN.z);

@@ -8,7 +8,8 @@ use super::super::{
     require_node,
 };
 use super::{fists, musket, pet_vellik, pistol, powers, spear};
-use crate::{
+use bevy::math::{Mat4, Vec3, Vec4};
+use plutonian_rpg::runtime::{
     content::{ItemKind, Items},
     equipment::{
         BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, HOLSTER_ROOT_BONE, Handedness,
@@ -22,7 +23,6 @@ use crate::{
     },
     weapon::ATTACK_CLIP_FPS,
 };
-use bevy::math::{Mat4, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn check_character(

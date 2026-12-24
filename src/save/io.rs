@@ -11,7 +11,7 @@ pub(super) fn next_save_path(directory: &Path, name: &str, seconds: u64) -> Path
     path
 }
 
-pub(crate) fn data_path() -> Option<PathBuf> {
+pub fn data_path() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_DATA_HOME", ".local/share")
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
-struct InspectorDocument {
+pub struct InspectorDocument {
     format_version: u16,
     #[serde(flatten)]
     snapshot: content_ids::WireSnapshot,
@@ -67,7 +67,7 @@ struct InspectorDocument {
     npcs: BTreeMap<String, SavedNpc<String>>,
 }
 
-pub(crate) fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
+fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
     let document = InspectorDocument {
         format_version: SAVE_FORMAT_VERSION,
         snapshot: content_ids::wire_snapshot(snapshot),
@@ -87,11 +87,13 @@ pub(crate) fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Val
     serde_json::to_value(document).map_err(io::Error::other)
 }
 
-pub(crate) fn inspection_schema() -> Result<String, serde_json::Error> {
-    serde_json::to_string_pretty(&schemars::schema_for!(InspectorDocument))
+/// Decode exactly the stored state without applying catalog adjustments.
+pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
+    inspection_data(&read_save(path)?)
 }
 
-pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
+/// Validate a current-version fixture against the shipped catalogs before writing it atomically.
+pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     use crate::{content, quest::QuestCatalog, world::WorldLayout};
 
     let source = fs::read(input)?;
@@ -116,7 +118,8 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         return Err(invalid_save("Invalid save contents"));
     }
 
-    let data = bevy::asset::io::file::FileAssetReader::get_base_path().join("data");
+    let data = bevy::asset::io::file::FileAssetReader::get_base_path()
+        .join(crate::paths::desktop_roots().1);
     let (items, placements, powers, recipes, skills) = content::read_save_catalogs(&data)?;
     validate_fixture_placements(&snapshot, &placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the

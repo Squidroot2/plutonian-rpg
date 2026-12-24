@@ -1,9 +1,9 @@
 use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::world_bounds};
-use crate::{
+use bevy::math::Vec3;
+use plutonian_rpg::runtime::{
     content::{Catalog, Items},
     enemy::ENEMY_MODELS,
 };
-use bevy::math::Vec3;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
@@ -36,17 +36,21 @@ pub(super) fn model_paths(
     root: &Path,
     items: Option<&Items>,
     gear: Option<&GearExpectations>,
-    rust_model_paths: impl Fn(&str) -> Result<Paths, String>,
     failures: &mut Failures,
 ) -> Paths {
     let mut paths = Paths::new();
-    for source in files_with_extension(&root.join("src"), "rs", failures) {
-        let found = fs::read_to_string(&source)
-            .map_err(|error| error.to_string())
-            .and_then(|code| rust_model_paths(&code));
-        match found {
-            Ok(found) => paths.extend(found),
-            Err(error) => failures.add(source.display(), error),
+    // Some effects are checked before gameplay starts loading them.
+    // Include those contracts without counting parser fixtures as shipped assets.
+    let sources = ["src", "crates/plutonian-assets/src/asset_check"];
+    for dir in sources {
+        for source in files_with_extension(&root.join(dir), "rs", failures) {
+            let found = fs::read_to_string(&source)
+                .map_err(|error| error.to_string())
+                .and_then(|code| crate::references::rust_model_paths(&code));
+            match found {
+                Ok(found) => paths.extend(found),
+                Err(error) => failures.add(source.display(), error),
+            }
         }
     }
     if let Some(items) = items {
@@ -105,7 +109,6 @@ fn files_with_extension(dir: &Path, extension: &str, failures: &mut Failures) ->
 pub(super) fn load_models(
     root: &Path,
     paths: &Paths,
-    decode_glb: impl Fn(&[u8]) -> Result<Model, String>,
     failures: &mut Failures,
 ) -> BTreeMap<String, Model> {
     let mut models = BTreeMap::new();
@@ -119,7 +122,7 @@ pub(super) fn load_models(
         }
         let result = fs::read(root.join("assets").join(path))
             .map_err(|error| format!("could not read referenced GLB ({error})"))
-            .and_then(|bytes| decode_glb(&bytes));
+            .and_then(|bytes| crate::decode::parse(&bytes));
         match result {
             Ok(model) => {
                 models.insert(path.clone(), model);

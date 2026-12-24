@@ -18,5 +18,4 @@ mod skills;
 mod statuses;
 #[cfg(test)]
 pub(crate) mod tests;
-pub use content::validate_data_root;
-pub(crate) use content::*;
+pub use content::*;

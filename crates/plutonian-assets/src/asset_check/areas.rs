@@ -1,12 +1,12 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
-use crate::{
+use bevy::math::Vec3;
+use plutonian_rpg::runtime::{
     crossing::{
         GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
         WAGON_WHEEL_PREFIX,
     },
     loading::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL},
 };
-use bevy::math::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Models = BTreeMap<String, Model>;

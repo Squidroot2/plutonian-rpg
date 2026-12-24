@@ -1,6 +1,10 @@
 use super::items::ConsumableEffect;
 use super::*;
 
+fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
+    load_catalogs(root, CatalogSelection::ALL).map(drop)
+}
+
 const RELAY_PIKE: &str = r#"
     (
         id: "relay_pike",
@@ -382,60 +386,13 @@ impl Drop for TempDataRoot {
 }
 
 #[test]
-fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
-    let mut reported = Vec::new();
-    let catalogs = load_catalogs_with_report(
-        std::path::Path::new("data"),
-        CatalogSelection::ALL,
-        |path| reported.push(path.to_owned()),
-    )
-    .expect("shipped data root validates");
+fn full_catalog_selection_includes_optional_catalogs() {
+    let catalogs = load_catalogs(std::path::Path::new("data"), CatalogSelection::ALL)
+        .expect("shipped data root validates");
     assert!(catalogs.locations.is_some());
     assert!(catalogs.statuses.is_some());
     assert!(catalogs.dialogue.is_some());
     assert!(catalogs.quests.is_some());
-    assert_eq!(
-        reported,
-        vec![
-            "items/catalog.item.ron",
-            "enemies/catalog.enemy.ron",
-            "world/catalog.placement.ron",
-            "npcs/catalog.npc.ron",
-            "powers/catalog.power.ron",
-            "recipes/catalog.recipe.ron",
-            "locations/catalog.location.ron",
-            "backgrounds/catalog.background.ron",
-            "skills/catalog.skill.ron",
-            "statuses/catalog.status.ron",
-            "dialogue/catalog.dialogue.ron",
-            "quests/catalog.quest.ron",
-        ]
-    );
-    validate_data_root(std::path::Path::new("data")).expect("validate_data_root succeeds");
-
-    let temp = TempDataRoot::copy_shipped("error-prefix");
-    std::fs::write(temp.path().join("world/catalog.placement.ron"), "(")
-        .expect("corrupt placement catalog writes");
-    let mut reported_before_failure = Vec::new();
-    let error = load_catalogs_with_report(temp.path(), CatalogSelection::ALL, |path| {
-        reported_before_failure.push(path.to_owned());
-    })
-    .err()
-    .expect("corrupt placement catalog must fail");
-    assert_eq!(
-        reported_before_failure,
-        vec!["items/catalog.item.ron", "enemies/catalog.enemy.ron"]
-    );
-    assert!(
-        error.starts_with("world/catalog.placement.ron: "),
-        "unexpected error: {error}"
-    );
-    let validator_error =
-        validate_data_root(temp.path()).expect_err("validate_data_root must fail");
-    assert!(
-        validator_error.starts_with("world/catalog.placement.ron: "),
-        "unexpected validator error: {validator_error}"
-    );
 }
 
 #[test]

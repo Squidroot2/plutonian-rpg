@@ -4,14 +4,16 @@ use super::{
 
 pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
-pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats, is_model_path};
+pub use items::is_model_path;
+pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
 pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations, RegionCache};
 #[cfg(test)]
 pub(crate) use locations::{RegionBounds, RegionDefinition};
+pub use npcs::SurfaceRole;
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
-pub(crate) use npcs::{NpcAppearance, NpcId, Npcs, SurfaceRole};
+pub(crate) use npcs::{NpcAppearance, NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 #[allow(
     unused_imports,
@@ -120,7 +122,7 @@ impl<'de> Deserialize<'de> for ContentId {
     }
 }
 
-pub(crate) trait Catalog: Asset + for<'de> Deserialize<'de> {
+pub trait Catalog: Asset + for<'de> Deserialize<'de> {
     const PATH: &'static str;
     const EXTENSION: &'static str;
 }
@@ -190,7 +192,7 @@ fn register<T: Catalog>(app: &mut App) {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CatalogSelection {
+pub struct CatalogSelection {
     pub(crate) locations: bool,
     pub(crate) dialogue: bool,
     pub(crate) quests: bool,
@@ -199,7 +201,7 @@ pub(crate) struct CatalogSelection {
 }
 
 impl CatalogSelection {
-    pub(crate) const ALL: Self = Self {
+    pub const ALL: Self = Self {
         locations: true,
         dialogue: true,
         quests: true,
@@ -224,7 +226,7 @@ impl CatalogSelection {
     };
 }
 
-pub(crate) struct LoadedCatalogs {
+pub struct LoadedCatalogs {
     pub(crate) items: Items,
     pub(crate) enemies: Enemies,
     pub(crate) placements: Placements,
@@ -289,7 +291,7 @@ fn load_asset_catalog<T: Catalog>(
 
 /// Read and validate the selected authored catalogs beneath `root`, invoking `on_validated`
 /// with each catalog's relative path as it passes validation.
-pub(crate) fn load_catalogs_with_report(
+pub fn load_catalogs_with_report(
     root: &std::path::Path,
     selection: CatalogSelection,
     mut on_validated: impl FnMut(&str),
@@ -417,14 +419,6 @@ pub(crate) fn read_save_catalogs(
             .skills
             .expect("the SAVE selection always loads the skill graph"),
     ))
-}
-
-/// Read and validate every authored gameplay catalog beneath `root` without booting Bevy.
-pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
-    load_catalogs_with_report(root, CatalogSelection::ALL, |path| {
-        println!("Validated {path}");
-    })?;
-    Ok(())
 }
 
 pub(crate) fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io::Result<T> {
@@ -576,7 +570,7 @@ fn prepare_catalogs(
     next.set(GameState::Title);
 }
 
-pub(crate) fn positive(value: f32) -> bool {
+pub fn positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
 }
 

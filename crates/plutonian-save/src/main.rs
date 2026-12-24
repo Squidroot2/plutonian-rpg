@@ -1,3 +1,4 @@
+mod save_inspector;
 use clap::{Parser, Subcommand};
 use std::{path::PathBuf, process::ExitCode};
 
@@ -37,7 +38,7 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         SaveCommand::Inspect { json, path } => inspect(json, path),
         SaveCommand::Create { input, output } => create(input, output),
-        SaveCommand::Schema => plutonian_rpg::save_inspector::schema()
+        SaveCommand::Schema => save_inspector::schema()
             .map(|schema| println!("{schema}"))
             .map_err(|error| error.to_string()),
     };
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
 }
 
 fn inspect(json: bool, path: Option<PathBuf>) -> Result<(), String> {
-    let data = plutonian_rpg::save_inspector::inspect(path.as_deref())
+    let data = save_inspector::inspect(path.as_deref())
         .map_err(|error| format!("Could not inspect save: {error}"))?;
     if json {
         println!(
@@ -59,13 +60,13 @@ fn inspect(json: bool, path: Option<PathBuf>) -> Result<(), String> {
             serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?
         );
     } else {
-        print!("{}", plutonian_rpg::save_inspector::text_report(&data));
+        print!("{}", save_inspector::text_report(&data));
     }
     Ok(())
 }
 
 fn create(input: PathBuf, output: PathBuf) -> Result<(), String> {
-    plutonian_rpg::save_inspector::create(&input, &output).map_err(|error| {
+    plutonian_rpg::runtime::save::create_from_json(&input, &output).map_err(|error| {
         format!(
             "Could not create {} from {}: {error}",
             output.display(),

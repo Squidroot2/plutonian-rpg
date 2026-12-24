@@ -1662,7 +1662,7 @@ fn inspector_rejects_decodable_but_invalid_saved_contents() {
     let mut bytes = HEADER.to_vec();
     bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
     fs::write(&file, bytes).expect("write invalid snapshot");
-    let error = crate::save_inspector::inspect(Some(&file)).expect_err("invalid snapshot rejected");
+    let error = crate::save::read_document(&file).expect_err("invalid snapshot rejected");
     assert!(error.to_string().contains("Invalid save contents"));
 }
 
@@ -1764,7 +1764,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
         fs::read(&save).expect("save after settings change"),
         snapshot
     );
-    crate::save_inspector::inspect(Some(&dir.0)).expect("inspect save beside settings");
+    crate::save::read_document(&save).expect("inspect save beside settings");
 
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
     assert_eq!(slot.entries.len(), 1);
@@ -2270,7 +2270,7 @@ fn checkpoint_round_trips_caravan_casualties_and_poses() {
         .set_current(1.0);
     interact_with(&mut world, bed);
     let checkpoint = read_save(&dir.path()).expect("read checkpoint");
-    let inspection = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect caravan");
+    let inspection = crate::save::read_document(&dir.path()).expect("inspect caravan");
     assert_eq!(
         inspection["npcs"][NpcId::Tovan.key()]["actor"]["dead"],
         true
@@ -2308,7 +2308,7 @@ fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
     ));
     interact_with(&mut world, bed);
     let checkpoint = read_save(&dir.path()).expect("read checkpoint");
-    let inspection = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect auditor");
+    let inspection = crate::save::read_document(&dir.path()).expect("inspect auditor");
     assert_eq!(
         inspection["npcs"][NpcId::Auditor.key()]["actor"]["dead"],
         true
@@ -3011,7 +3011,7 @@ fn inspector_create_rejects_unknown_recipe_ids() {
         serde_json::from_str(INSPECTOR_JSON).expect("inspector fixture JSON parses");
     fixture["recipes"] = serde_json::json!(["removed_recipe"]);
     fs::write(&input, fixture.to_string()).expect("write modified fixture");
-    let error = crate::save_inspector::create(&input, &output)
+    let error = crate::save::create_from_json(&input, &output)
         .expect_err("unknown recipe must not be written");
     assert!(error.to_string().contains("removed_recipe"), "{error}");
     assert!(!output.exists());
@@ -3144,7 +3144,7 @@ fn bed_save_preserves_the_chosen_background() {
     interact_with(&mut world, bed);
     let saved = read_save(&dir.path()).expect("read the background save");
     assert_eq!(saved.background, Some(BackgroundId::Guard));
-    let data = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect background save");
+    let data = crate::save::read_document(&dir.path()).expect("inspect background save");
     assert_eq!(data["background"], "guard");
 }
 
@@ -3793,8 +3793,7 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     interact_with(&mut world, bed);
 
     let checkpoint = read_save(&dir.path()).expect("read the cave quest checkpoint");
-    let inspection =
-        crate::save_inspector::inspect(Some(&dir.path())).expect("inspect cavern credits");
+    let inspection = crate::save::read_document(&dir.path()).expect("inspect cavern credits");
     let first_id =
         EncounterId::Added(crate::content::ContentId::new("cave_first_west_hushcap")).key();
     assert!(
@@ -4767,7 +4766,7 @@ fn attribute_ranks_meeting(catalog: &Skills, skills: &SkillRanks) -> AttributeRa
 }
 
 fn assert_progression_json_shape(path: &Path, expected_skills: serde_json::Value) {
-    let json = crate::save_inspector::inspect(Some(path)).expect("inspect skill save");
+    let json = crate::save::read_document(path).expect("inspect skill save");
     let progression_keys: BTreeSet<&str> = json["progression"]
         .as_object()
         .expect("progression object")

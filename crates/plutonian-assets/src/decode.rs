@@ -1,10 +1,10 @@
+use crate::asset_check::{Animation, Bounds, Model, Node, Property, Track, Transform};
 use gltf::{
     Accessor, Gltf, Semantic,
     accessor::{DataType, Dimensions, Iter},
     animation::{Property as TargetProperty, util::ReadOutputs},
     buffer, image, scene,
 };
-use plutonian_rpg::asset_check::{Animation, Bounds, Model, Node, Property, Track, Transform};
 
 const HEADER_LEN: usize = 12;
 

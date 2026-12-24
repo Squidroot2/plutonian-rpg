@@ -4,7 +4,6 @@ use crate::powers::CastCycle;
 use crate::ranged::{RangedCycle, RangedPhase};
 use crate::weapon::Hand;
 use bevy::prelude::*;
-#[cfg(feature = "smoke")]
 use strum::VariantArray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +56,7 @@ const PISTOL_ACTIONS: [[usize; 3]; 2] = [
     ],
 ];
 
-#[cfg(feature = "smoke")]
-pub(super) fn overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
+pub fn overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
     if CLIPS[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP].contains(&clip) {
         return Some(WeaponPoseMask::Musket);
     }

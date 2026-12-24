@@ -7,7 +7,7 @@ pub(crate) const MAX_GROUND_STEP: f32 = 0.25;
 const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
 
 /// Find walkable support and return the actor origin height above it.
-pub(crate) fn walkable_height(
+pub fn walkable_height(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     origin: Vec3,
