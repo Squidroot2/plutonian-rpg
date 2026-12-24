@@ -100,6 +100,7 @@ Under **Controls → Keybinds**, each gameplay action, menu control, or menu sho
   While capturing a secondary binding, press Delete to clear it back to "None".
   The primary binding cannot be cleared.
   Press Esc to cancel, or choose **Restore defaults** to reset all bindings.
+  **Restore defaults** and **Back** stay visible below the list at any scroll position.
   Changes apply immediately for the current session.
   **Menu Action** and gameplay **Interact** can be rebound independently;
   **Interact** defaults to E,
