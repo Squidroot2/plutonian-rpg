@@ -36,10 +36,6 @@ Use rustfmt, four-space indentation, `snake_case` functions and modules, and `Pa
   Write to the denies from the start — meeting them at the clippy run means rewriting finished code.
   Split long functions at a responsibility boundary.
   Give smoke assertions and state transitions a named helper for the phase they exercise.
-- Preserve gameplay behavior and tuning values during refactors, and preserve
-  save-format behavior for the current save version only.
-  Do not add save migrations or legacy save decoders without an explicit request.
-  Preserve frame and schedule ordering when extracting systems or helpers.
 - How code is written here — shared-state writes, ECS design, testable mechanics, tuning values, reuse, and comments — lives in `docs/contributing/coding-standards.md`.
   Read it before writing code.
 
