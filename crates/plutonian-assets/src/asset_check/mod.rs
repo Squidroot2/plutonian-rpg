@@ -1,5 +1,6 @@
 mod areas;
 mod asset_check;
+mod builds;
 mod expectations;
 mod gear;
 mod geometry;

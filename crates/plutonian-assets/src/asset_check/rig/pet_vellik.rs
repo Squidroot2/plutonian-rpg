@@ -550,6 +550,7 @@ mod tests {
         let idle = Animation {
             name: IDLE_CLIP.into(),
             duration_s: Some(2.0),
+            drives_morph_weights: false,
             tracks: vec![trs_track(0, Property::Rotation, [(1, id)])],
         };
         let mut animations = vec![idle];
@@ -559,6 +560,7 @@ mod tests {
         Model {
             scenes: vec![vec![0]],
             meshes: vec![],
+            morph_targets: vec![],
             materials: vec![],
             nodes,
             has_skin: true,
@@ -651,6 +653,7 @@ mod tests {
         Animation {
             name: CLIPS[PET_VELLIK_CLIP].into(),
             duration_s: Some(PET_VELLIK.recovery_end_s),
+            drives_morph_weights: false,
             tracks: vec![
                 trs_track(
                     0,

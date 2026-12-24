@@ -368,6 +368,7 @@ mod tests {
         Model {
             scenes: vec![vec![]],
             meshes: vec![],
+            morph_targets: vec![],
             nodes: vec![Node {
                 name: Some("root".into()),
                 transform: Transform::Trs {
@@ -385,6 +386,7 @@ mod tests {
             animations: vec![Animation {
                 name: name.into(),
                 duration_s: Some(duration_s),
+                drives_morph_weights: false,
                 tracks: vec![],
             }],
             decode_failures: vec![],

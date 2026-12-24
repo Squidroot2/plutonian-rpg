@@ -1,4 +1,4 @@
-use super::{areas, expectations, gear, geometry, inventory, rig};
+use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::Vec3;
 use plutonian_rpg::runtime::{
@@ -16,6 +16,18 @@ use std::{
 pub struct Bounds {
     pub min: [f32; 3],
     pub max: [f32; 3],
+}
+
+/// One morph target of a mesh, with the bounds it gives each primitive at
+/// full weight.
+#[derive(Clone, Debug)]
+pub struct MorphTarget {
+    pub name: String,
+    pub default_weight: f32,
+    /// Morphed bounds by primitive; `None` where the target is absent.
+    pub bounds: Vec<Option<Bounds>>,
+    /// Largest vertex displacement, in metres.
+    pub max_displacement_m: f32,
 }
 
 pub enum Transform {
@@ -53,12 +65,15 @@ pub struct Animation {
     pub name: String,
     pub duration_s: Option<f32>,
     pub tracks: Vec<Track>,
+    pub drives_morph_weights: bool,
 }
 
 /// Decoded GLB data used by the model checks.
 pub struct Model {
     pub scenes: Vec<Vec<usize>>,
     pub meshes: Vec<Vec<Bounds>>,
+    /// Morph targets by mesh index; empty for a mesh without any.
+    pub morph_targets: Vec<Vec<MorphTarget>>,
     /// Exported material names, in glTF order (empty for unnamed).
     pub materials: Vec<String>,
     pub nodes: Vec<Node>,
@@ -115,6 +130,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
         check_surface_roles(CHARACTER_MODEL, character, &mut failures);
+        builds::check(character, &mut failures);
         check_growths(character, &models, &mut failures);
         rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
@@ -498,6 +514,7 @@ mod tests {
         let model = Model {
             scenes: vec![vec![]],
             meshes: vec![],
+            morph_targets: vec![],
             materials: vec![],
             nodes: vec![],
             has_skin: true,
@@ -512,6 +529,7 @@ mod tests {
             .map(|(name, seconds)| Animation {
                 name: name.into(),
                 duration_s: Some(seconds),
+                drives_morph_weights: false,
                 tracks: vec![],
             })
             .into(),
@@ -548,6 +566,7 @@ mod tests {
         let model = Model {
             scenes: vec![vec![0]],
             meshes: vec![],
+            morph_targets: vec![],
             materials: vec![],
             nodes: vec![Node {
                 name: Some("Body".into()),
@@ -566,6 +585,7 @@ mod tests {
                 Animation {
                     name: "Attack".into(),
                     duration_s: Some(1.0),
+                    drives_morph_weights: false,
                     tracks: vec![Track {
                         node: 0,
                         property: Property::Rotation,
@@ -576,6 +596,7 @@ mod tests {
                 Animation {
                     name: "Recovery".into(),
                     duration_s: Some(1.0),
+                    drives_morph_weights: false,
                     tracks: vec![Track {
                         node: 0,
                         property: Property::Rotation,
@@ -608,6 +629,7 @@ mod tests {
             Model {
                 scenes: vec![vec![]],
                 meshes: vec![],
+                morph_targets: vec![],
                 materials,
                 nodes: vec![],
                 has_skin: true,
@@ -656,6 +678,7 @@ mod tests {
         let character = Model {
             scenes: vec![vec![0]],
             meshes: vec![],
+            morph_targets: vec![],
             materials: vec![],
             nodes: vec![Node {
                 name: Some("head".into()),
@@ -676,6 +699,7 @@ mod tests {
         let growth_with = |materials: Vec<String>, min: [f32; 3], max: [f32; 3]| Model {
             scenes: vec![vec![0]],
             meshes: vec![vec![Bounds { min, max }]],
+            morph_targets: vec![],
             materials,
             nodes: vec![Node {
                 name: Some("Prism".into()),

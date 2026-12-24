@@ -1,4 +1,7 @@
 pub use crate::add_desktop_rendering;
+pub mod body_build {
+    pub use crate::body_build::apply;
+}
 pub mod camera {
     pub use crate::camera::{Orbit, world_camera};
 }
@@ -10,7 +13,7 @@ pub mod spitter_roach {
 }
 pub mod content {
     pub use crate::content::{
-        Catalog, CatalogSelection, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
+        BodyBuild, Catalog, CatalogSelection, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
         LoadedCatalogs, SurfaceRole, is_model_path, load_catalogs_with_report, positive,
     };
 }
