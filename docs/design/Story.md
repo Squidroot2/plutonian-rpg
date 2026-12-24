@@ -66,7 +66,7 @@ and mentions how different the ice sounds now that the wagons have stopped.
 
 ## The traveler on the overlook
 
-Walking the road west of the gate,
+Walking the southwest road from the gate,
 the player reaches a cliff above a long valley.
 Out on the ice the second light Isera described keeps its distance.
 It is already there when the player arrives.
@@ -89,7 +89,7 @@ On the day of the meeting the auditor stands in front of Nemi in Nivalis,
 conferring with him,
 and from the next day on the auditor keeps his post at the inn down the crossing road.
 There the player debriefs him properly:
-the player reports what kept pace out on the road west,
+the player reports what kept pace out on the southwest road,
 and the auditor enters the account beside the caravan's own,
 interpreting the two against each other without explaining either away.
 That is where the auditor settles into his standing role:

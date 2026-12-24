@@ -316,7 +316,7 @@
         id: "second_light",
         title: "The Second Light",
         completion_xp: 40,
-        summary: "Isera crossed behind a second light that kept pace on the right. He asks you to walk the road west of the gate and stand the overlook above the route.",
+        summary: "Isera crossed behind a second light that kept pace on the right. He asks you to walk the southwest road from the gate — past the bell cairn, by the tall cyan waystone at the far bend, and up the north-climbing grade — and stand the overlook above the route.",
         outpost_only: true,
         depends_on: ["isera"],
         starts_when: [Action(AcceptedIseraWalk)],
@@ -324,18 +324,18 @@
         objectives: [
             (
                 id: "walk_crossing",
-                title: "Walk the road west of the gate",
-                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells. Take the track west from the road's far bend up the grade and stand the overlook above the valley.",
+                title: "Walk the southwest road to the overlook",
+                directions: "Go southwest through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells to the road's far bend. There, turn south-southwest, then west, onto the track marked by the tall cyan waystone. The grade then climbs north above the valley to the overlook.",
                 transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
             ),
             (
                 id: "report_isera",
                 title: "Report back to Isera",
-                directions: "Return to Isera in Nivalis and tell him what kept pace on the road west.",
+                directions: "Return to Isera in Nivalis and tell him what kept pace on the southwest road.",
                 transitions: [(when: Action(ReportedIseraWalk), to: Complete)],
             ),
         ],
-        completion: "You walked the road west of the gate and stood the overlook, and told Isera what kept pace out there. A second light had paced his crossing too.",
+        completion: "You walked the southwest road from the gate, past the bell cairn and the tall cyan waystone, up the north-climbing grade, and stood the overlook, and told Isera what kept pace out there. A second light had paced his crossing too.",
     ),
     (
         id: "auditor_meeting",
@@ -385,7 +385,7 @@
                 transitions: [(when: Action(DebriefedAuditor), to: Complete)],
             ),
         ],
-        completion: "You debriefed the auditor at the inn. He entered your account beside the caravan's, and what kept pace with you out on the road west now stands in the Gelida Survey's record too.",
+        completion: "You debriefed the auditor at the inn. He entered your account beside the caravan's, and what kept pace with you out on the southwest road now stands in the Gelida Survey's record too.",
     ),
     (
         id: "inn_infestation",
