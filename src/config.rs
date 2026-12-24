@@ -30,6 +30,52 @@ pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
 const TUTORIALS: &str = "tutorials";
 pub(crate) const DEFAULT_TUTORIALS: bool = true;
 const SSAO: &str = "ssao";
+const BLOOM: &str = "bloom";
+
+/// Player-selected bloom quality persisted in `config.toml`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum BloomQuality {
+    Off,
+    Low,
+    #[default]
+    High,
+}
+
+impl BloomQuality {
+    pub(crate) const fn config_value(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::High => "high",
+        }
+    }
+
+    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(Self::Off),
+            "low" => Some(Self::Low),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Low => "Low",
+            Self::High => "High",
+        }
+    }
+
+    /// Next selectable quality in the Settings cycle.
+    pub(crate) const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Low,
+            Self::Low => Self::High,
+            Self::High => Self::Off,
+        }
+    }
+}
 
 /// Player-selected anti-aliasing preference persisted in `config.toml`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -128,6 +174,14 @@ impl ConfigFile {
     pub(crate) fn save_ssao(&self, enabled: bool) {
         save_value(self.0.as_deref(), SSAO, toml::Value::Boolean(enabled));
     }
+
+    pub(crate) fn save_bloom(&self, quality: BloomQuality) {
+        save_value(
+            self.0.as_deref(),
+            BLOOM,
+            toml::Value::String(quality.config_value().to_owned()),
+        );
+    }
 }
 
 pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
@@ -198,6 +252,28 @@ pub(crate) fn load_tutorials(path: Option<&Path>) -> bool {
 /// when the key is absent.
 pub(crate) fn load_ssao(path: Option<&Path>) -> bool {
     load_boolean(path, SSAO, crate::camera::DEFAULT_SSAO_ENABLED)
+}
+
+pub(crate) fn load_bloom(path: Option<&Path>) -> BloomQuality {
+    let Some(path) = path.filter(|path| path.exists()) else {
+        return BloomQuality::default();
+    };
+    let result: Result<BloomQuality, String> = (|| {
+        let text = fs::read_to_string(path)
+            .map_err(|error| format!("could not read the file: {error}"))?;
+        let document: toml::Table = text
+            .parse()
+            .map_err(|error| format!("TOML parse error: {error}"))?;
+        let Some(value) = document.get(BLOOM) else {
+            return Ok(BloomQuality::default());
+        };
+        let raw = value
+            .as_str()
+            .ok_or_else(|| format!("{BLOOM} must be a string ('off', 'low', or 'high')"))?;
+        BloomQuality::from_config_value(raw)
+            .ok_or_else(|| format!("unknown {BLOOM} '{raw}': expected 'off', 'low', or 'high'"))
+    })();
+    result.unwrap_or_else(|problem| broken_config(path, problem))
 }
 
 fn load_boolean(path: Option<&Path>, key: &str, default: bool) -> bool {
@@ -785,6 +861,53 @@ mod tests {
     }
 
     #[test]
+    fn bloom_setting_loads_defaults_round_trips_and_rejects_bad_values() {
+        let dir = TestDirectory::new();
+        assert_eq!(load_bloom(Some(&dir.file())), BloomQuality::High);
+        assert_eq!(load_bloom(None), BloomQuality::High);
+
+        fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
+            .expect("write config without bloom");
+        assert_eq!(
+            load_bloom(Some(&dir.file())),
+            BloomQuality::High,
+            "an existing config missing bloom keeps the High default"
+        );
+
+        let config = ConfigFile(Some(dir.file()));
+        for quality in [BloomQuality::Off, BloomQuality::Low, BloomQuality::High] {
+            config.save_bloom(quality);
+            assert_eq!(load_bloom(Some(&dir.file())), quality);
+            let text = fs::read_to_string(dir.file()).expect("read saved config");
+            assert!(
+                text.contains(&format!("bloom = \"{}\"", quality.config_value())),
+                "{text}"
+            );
+            assert!(text.contains("vsync = false"), "{text}");
+            assert!(text.contains("[other]"), "other sections survive: {text}");
+            assert!(text.contains("future = true"), "{text}");
+        }
+
+        for (written, expected_problem) in [
+            ("bloom = \"medium\"\n", "unknown bloom 'medium'"),
+            ("bloom = \"\"\n", "unknown bloom ''"),
+            ("bloom = 256\n", "bloom must be a string"),
+            ("bloom = true\n", "bloom must be a string"),
+        ] {
+            fs::write(dir.file(), written).expect("write broken bloom value");
+            let message = panic_message(&dir.file(), || {
+                load_bloom(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains(expected_problem), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
     fn saving_tutorials_preserves_unknown_sections() {
         let dir = TestDirectory::new();
         fs::write(dir.file(), "tutorials = false\n[other]\nfuture = true\n")
@@ -887,11 +1010,23 @@ mod tests {
         assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
         config.save_vsync(false);
         assert!(load_ssao(config.0.as_deref()));
+        config.save_bloom(BloomQuality::Low);
+        assert_eq!(load_bloom(config.0.as_deref()), BloomQuality::Low);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
+        config.save_vsync(true);
+        assert!(load_vsync(config.0.as_deref()));
+        assert_eq!(
+            load_bloom(config.0.as_deref()),
+            BloomQuality::Low,
+            "changing another setting preserves the bloom choice"
+        );
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = false"), "{text}");
         assert!(text.contains("tutorials = true"), "{text}");
         assert!(text.contains("anti_aliasing = \"taa\""), "{text}");
         assert!(text.contains("ssao = true"), "{text}");
+        assert!(text.contains("bloom = \"low\""), "{text}");
     }
 
     #[test]

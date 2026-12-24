@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, VSync, anti-aliasing, SSAO, auto-tracking new quests, and tutorials share the same document.
+Keybinds, master volume, VSync, anti-aliasing, SSAO, bloom, auto-tracking new quests, and tutorials share the same document.
 
 ## Location
 
@@ -58,6 +58,21 @@ never as active,
 and toggling it leaves the saved preference unchanged;
 the developer console command remains a session-only runtime toggle
 and does not rewrite the file.
+The top-level `bloom` string selects the gameplay camera's bloom quality:
+`"off"`, `"low"`, or `"high"`.
+It defaults to `"high"` when absent,
+which is the tuned world appearance.
+`"low"` keeps the same intensity
+but caps the largest bloom mip dimension at `256`,
+reducing the resolution of the glow around bright objects.
+`"off"` skips the bloom pass entirely.
+Changing it in Settings applies immediately to `FollowCamera` without restarting
+and rewrites the file at once,
+without disturbing anti-aliasing or the other effects.
+The bloom pass is also skipped in the Boot, Title, Loading, and Failed states regardless of this choice,
+but the saved choice is retained and still shown in Settings,
+so leaving a suppressed state renders the chosen quality
+and never re-enables an `"off"` choice.
 The top-level `auto_track_new_quests` boolean checks a quest automatically when it starts
 when `true`,
 and leaves newly started quests unchecked when `false`,
@@ -130,6 +145,7 @@ An entry that is not a number is a broken config.
 A `vsync` entry that is not a boolean is a broken config too.
 An `anti_aliasing` entry that is not a string or does not name `"off"`, `"msaa_4x"`, `"smaa"`, or `"taa"` is a broken config too.
 An `ssao` entry that is not a boolean is a broken config too.
+A `bloom` entry that is not a string or does not name `"off"`, `"low"`, or `"high"` is a broken config too.
 An `auto_track_new_quests` entry that is not a boolean is a broken config too.
 A `tutorials` entry that is not a boolean is a broken config too.
 Unknown top-level tables are ignored:

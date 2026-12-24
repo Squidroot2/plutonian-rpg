@@ -1,6 +1,7 @@
 use crate::{
     camera::{
-        AntiAliasingPreference, FollowCamera, SsaoPreference, SsaoSupport, resolve_anti_aliasing,
+        AntiAliasingPreference, BloomPreference, FollowCamera, SsaoPreference, SsaoSupport,
+        resolve_anti_aliasing,
     },
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
@@ -208,6 +209,9 @@ struct AntiAliasingNotice;
 #[derive(Component)]
 struct SsaoNotice;
 
+#[derive(Component)]
+struct BloomNotice;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     OpenDisplay,
@@ -217,6 +221,7 @@ pub(crate) enum Action {
     ToggleDisplay,
     ToggleVsync,
     CycleAntiAliasing,
+    CycleBloom,
     ToggleSsao,
     CycleFps,
     ToggleAutoTrack,
@@ -259,6 +264,7 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
             SelectionTarget::Action(Action::ToggleDisplay),
             SelectionTarget::Action(Action::ToggleVsync),
             SelectionTarget::Action(Action::CycleAntiAliasing),
+            SelectionTarget::Action(Action::CycleBloom),
             SelectionTarget::Action(Action::ToggleSsao),
             SelectionTarget::Action(Action::CycleFps),
             SelectionTarget::Action(Action::Back),
@@ -359,6 +365,7 @@ impl Plugin for SettingsPlugin {
             AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
         let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
         let ssao_preference = SsaoPreference(config::load_ssao(path.as_deref()));
+        let bloom_preference = BloomPreference(config::load_bloom(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -372,6 +379,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(auto_track_new_quests)
             .insert_resource(tutorials_enabled)
             .insert_resource(ssao_preference)
+            .insert_resource(bloom_preference)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -566,6 +574,23 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             }
             menu.spawn((
                 AntiAliasingNotice,
+                Text::default(),
+                TextFont {
+                    font_size: 13.0.into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.82, 0.45)),
+                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                Node {
+                    display: Display::None,
+                    width: percent(100),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            spawn_button(menu, Action::CycleBloom, percent(100));
+            menu.spawn((
+                BloomNotice,
                 Text::default(),
                 TextFont {
                     font_size: 13.0.into(),
@@ -1006,6 +1031,7 @@ fn spawn_button(parent: &mut ChildSpawnerCommands, action: Action, width: Val) {
 struct RenderingPreferences<'w> {
     vsync: ResMut<'w, VsyncEnabled>,
     anti_aliasing: ResMut<'w, AntiAliasingPreference>,
+    bloom: ResMut<'w, BloomPreference>,
     ssao: ResMut<'w, SsaoPreference>,
     ssao_support: Option<Res<'w, SsaoSupport>>,
 }
@@ -1014,6 +1040,16 @@ impl RenderingPreferences<'_> {
     fn ssao_is_supported(&self) -> bool {
         ssao_supported(self.ssao_support.as_deref())
     }
+}
+
+/// The rendering preferences `refresh_labels` reads, grouped so the
+/// label system stays within Bevy's parameter limit.
+#[derive(bevy::ecs::system::SystemParam)]
+struct LabelRenderingPreferences<'w> {
+    anti_aliasing: Res<'w, AntiAliasingPreference>,
+    bloom: Res<'w, BloomPreference>,
+    ssao: Res<'w, SsaoPreference>,
+    ssao_support: Option<Res<'w, SsaoSupport>>,
 }
 
 fn navigate(
@@ -1105,6 +1141,7 @@ fn navigate(
             &config,
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
+            &mut rendering.bloom,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1154,6 +1191,7 @@ fn navigate(
             &config,
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
+            &mut rendering.bloom,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1202,6 +1240,7 @@ fn click(
             &config,
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
+            &mut rendering.bloom,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1232,6 +1271,7 @@ fn activate(
     // and unrelated activations cannot wake `apply_auto_track` or
     // `apply_tutorials`.
     anti_aliasing: &mut ResMut<AntiAliasingPreference>,
+    bloom: &mut ResMut<BloomPreference>,
     ssao_active: bool,
     ssao: &mut ResMut<SsaoPreference>,
     ssao_is_supported: bool,
@@ -1270,6 +1310,11 @@ fn activate(
             let next = resolved.effective.next(!ssao_active);
             anti_aliasing.0 = next;
             config.save_anti_aliasing(next);
+        }
+        Action::CycleBloom => {
+            let next = bloom.0.next();
+            bloom.0 = next;
+            config.save_bloom(next);
         }
         // Unsupported hardware cannot run SSAO, so the toggle leaves the
         // persisted preference untouched, mirroring the console command;
@@ -1371,26 +1416,51 @@ fn refresh_labels(
     bindings: Res<Keybinds>,
     fps: Res<FpsPosition>,
     vsync: Res<VsyncEnabled>,
-    anti_aliasing: Res<AntiAliasingPreference>,
+    rendering: LabelRenderingPreferences,
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
-    ssao: Res<SsaoPreference>,
-    ssao_support: Option<Res<SsaoSupport>>,
     auto_track: Res<AutoTrackNewQuests>,
     tutorials: Res<TutorialsEnabled>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
     mut labels: Query<
         (&ActionLabel, &mut Text),
-        (Without<AntiAliasingNotice>, Without<SsaoNotice>),
+        (
+            Without<AntiAliasingNotice>,
+            Without<SsaoNotice>,
+            Without<BloomNotice>,
+        ),
     >,
-    mut aa_notice: Query<(&mut Node, &mut Text), (With<AntiAliasingNotice>, Without<SsaoNotice>)>,
-    mut ssao_notice: Query<(&mut Node, &mut Text), (With<SsaoNotice>, Without<AntiAliasingNotice>)>,
+    mut aa_notice: Query<
+        (&mut Node, &mut Text),
+        (
+            With<AntiAliasingNotice>,
+            Without<SsaoNotice>,
+            Without<BloomNotice>,
+        ),
+    >,
+    mut ssao_notice: Query<
+        (&mut Node, &mut Text),
+        (
+            With<SsaoNotice>,
+            Without<AntiAliasingNotice>,
+            Without<BloomNotice>,
+        ),
+    >,
+    mut bloom_notice: Query<
+        (&mut Node, &mut Text),
+        (
+            With<BloomNotice>,
+            Without<AntiAliasingNotice>,
+            Without<SsaoNotice>,
+        ),
+    >,
     mut last_ssao_active: Local<Option<bool>>,
 ) {
     let window = windows.single().ok();
     let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
     let ssao_changed = *last_ssao_active != Some(ssao_active);
-    let supported = ssao_supported(ssao_support.as_deref());
-    let support_changed = ssao_support
+    let supported = ssao_supported(rendering.ssao_support.as_deref());
+    let support_changed = rendering
+        .ssao_support
         .as_ref()
         .is_some_and(|support| support.is_changed());
     if settings.is_open()
@@ -1398,16 +1468,17 @@ fn refresh_labels(
             || bindings.is_changed()
             || fps.is_changed()
             || vsync.is_changed()
-            || anti_aliasing.is_changed()
+            || rendering.anti_aliasing.is_changed()
+            || rendering.bloom.is_changed()
             || ssao_changed
-            || ssao.is_changed()
+            || rendering.ssao.is_changed()
             || support_changed
             || auto_track.is_changed()
             || tutorials.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
     {
         *last_ssao_active = Some(ssao_active);
-        let resolved = resolve_anti_aliasing(anti_aliasing.0, ssao_active);
+        let resolved = resolve_anti_aliasing(rendering.anti_aliasing.0, ssao_active);
         for (label, mut text) in &mut labels {
             let title = match label.0 {
                 Action::OpenDisplay => "Display".into(),
@@ -1434,10 +1505,11 @@ fn refresh_labels(
                 Action::CycleAntiAliasing => {
                     format!("Anti-aliasing: {}", resolved.effective.label())
                 }
+                Action::CycleBloom => format!("Bloom: {}", rendering.bloom.0.label()),
                 Action::ToggleSsao => {
                     let state = if !supported {
                         "Unavailable"
-                    } else if ssao.0 {
+                    } else if rendering.ssao.0 {
                         "On"
                     } else {
                         "Off"
@@ -1481,6 +1553,12 @@ fn refresh_labels(
                     "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide.",
                 ));
             }
+        }
+        for (mut node, mut text) in &mut bloom_notice {
+            set_display(&mut node, true);
+            text.set_if_neq(Text::new(
+                "Low reduces the resolution of the glow around bright objects.",
+            ));
         }
     }
 }
@@ -3514,6 +3592,243 @@ mod tests {
         node.display != Display::None
     }
 
+    fn bloom_notice_visible(app: &mut App) -> bool {
+        let mut query = app.world_mut().query_filtered::<&Node, With<BloomNotice>>();
+        let node = query
+            .single(app.world())
+            .expect("BloomNotice is spawned in Display settings");
+        node.display != Display::None
+    }
+
+    #[test]
+    fn bloom_settings_work_from_title_and_pause_and_reload() {
+        use crate::camera::BloomPreference;
+        use crate::config::BloomQuality;
+
+        let dir = IsolatedConfigDir::new("bloom_quality");
+        // Title -> Settings -> Display: the default is High, keyboard
+        // cycling persists, and the Low trade-off is explained.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow));
+        title_app.update();
+        {
+            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(KeyCode::KeyS);
+            input.press(KeyCode::Enter);
+        }
+        title_app.update();
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app.world().resource::<SettingsMenu>().page,
+            Section::Display
+        );
+        assert_eq!(
+            title_app.world().resource::<BloomPreference>().0,
+            BloomQuality::High,
+            "a missing bloom key keeps the current world appearance"
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::CycleBloom)
+                .contains(BloomQuality::High.label())
+        );
+        assert!(
+            bloom_notice_visible(&mut title_app),
+            "Display explains the Low trade-off"
+        );
+        for _ in 0..3 {
+            press_key(&mut title_app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CycleBloom)
+        );
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app.world().resource::<BloomPreference>().0,
+            BloomQuality::Off
+        );
+        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Off);
+        assert!(
+            action_label_text(&mut title_app, Action::CycleBloom)
+                .contains(BloomQuality::Off.label())
+        );
+
+        // Pointer activation shares the cycle; a secondary click is ignored.
+        click_settings_action(&mut title_app, Action::CycleBloom, PointerButton::Secondary);
+        assert_eq!(
+            title_app.world().resource::<BloomPreference>().0,
+            BloomQuality::Off
+        );
+        click_settings_action(&mut title_app, Action::CycleBloom, PointerButton::Primary);
+        assert_eq!(
+            title_app.world().resource::<BloomPreference>().0,
+            BloomQuality::Low
+        );
+        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Low);
+
+        verify_bloom_in_pause_settings(&dir);
+    }
+
+    fn verify_bloom_in_pause_settings(dir: &IsolatedConfigDir) {
+        use bevy::anti_alias::smaa::Smaa;
+        use bevy::post_process::bloom::Bloom;
+
+        use crate::camera::{BloomPreference, GAMEPLAY_BLOOM, LOW_BLOOM_MAX_MIP_DIMENSION};
+        use crate::config::BloomQuality;
+
+        let bloom_fields = |app: &App, cam: Entity| {
+            app.world()
+                .get::<Bloom>(cam)
+                .map(|bloom| (bloom.intensity, bloom.max_mip_dimension))
+        };
+
+        // Pause -> Settings with FollowCamera: the choice saved from
+        // Title loads as Low and applies live to the camera.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(
+                PostUpdate,
+                (
+                    crate::camera::apply_bloom,
+                    crate::camera::apply_anti_aliasing,
+                )
+                    .chain(),
+            );
+        let cam = app
+            .world_mut()
+            .spawn((FollowCamera, crate::camera::world_camera()))
+            .id();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        assert_eq!(
+            app.world().resource::<BloomPreference>().0,
+            BloomQuality::Low
+        );
+        assert_eq!(
+            bloom_fields(&app, cam),
+            Some((GAMEPLAY_BLOOM.intensity, LOW_BLOOM_MAX_MIP_DIMENSION)),
+            "Low keeps the tuned intensity at the reduced mip limit"
+        );
+        assert!(
+            action_label_text(&mut app, Action::CycleBloom).contains(BloomQuality::Low.label()),
+            "the label shows the chosen quality in Paused"
+        );
+
+        // Keyboard cycling resumes on Display and reaches High live.
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
+        for _ in 0..3 {
+            press_key(&mut app, KeyCode::KeyS);
+        }
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world().resource::<BloomPreference>().0,
+            BloomQuality::High
+        );
+        assert_eq!(
+            bloom_fields(&app, cam),
+            Some((GAMEPLAY_BLOOM.intensity, GAMEPLAY_BLOOM.max_mip_dimension)),
+            "High restores the original appearance"
+        );
+
+        // Pointer cycling to Off removes bloom; changing anti-aliasing
+        // with bloom disabled leaves bloom off and persists both choices.
+        click_settings_action(&mut app, Action::CycleBloom, PointerButton::Primary);
+        assert_eq!(
+            app.world().resource::<BloomPreference>().0,
+            BloomQuality::Off
+        );
+        assert!(app.world().get::<Bloom>(cam).is_none());
+        click_settings_action(&mut app, Action::CycleAntiAliasing, PointerButton::Primary);
+        assert!(app.world().get::<Smaa>(cam).is_some());
+        assert!(
+            app.world().get::<Bloom>(cam).is_none(),
+            "changing anti-aliasing must not re-enable Off bloom"
+        );
+        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Off);
+
+        // Relaunch: Off loads, the label reports it, rendering stays
+        // bloom-free, and pointer cycling returns to High.
+        let mut relaunched = App::new();
+        relaunched
+            .add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(
+                PostUpdate,
+                (
+                    crate::camera::apply_bloom,
+                    crate::camera::apply_anti_aliasing,
+                )
+                    .chain(),
+            );
+        let cam = relaunched
+            .world_mut()
+            .spawn((FollowCamera, crate::camera::world_camera()))
+            .id();
+        relaunched.world_mut().resource_mut::<SettingsMenu>().open();
+        relaunched.update();
+        assert_eq!(
+            relaunched.world().resource::<BloomPreference>().0,
+            BloomQuality::Off,
+            "Off survives a relaunch"
+        );
+        assert!(relaunched.world().get::<Bloom>(cam).is_none());
+        press_key(&mut relaunched, KeyCode::Enter);
+        press_key(&mut relaunched, KeyCode::Enter);
+        assert!(
+            action_label_text(&mut relaunched, Action::CycleBloom)
+                .contains(BloomQuality::Off.label())
+        );
+        click_settings_action(&mut relaunched, Action::CycleBloom, PointerButton::Primary);
+        click_settings_action(&mut relaunched, Action::CycleBloom, PointerButton::Primary);
+        assert_eq!(
+            relaunched.world().resource::<BloomPreference>().0,
+            BloomQuality::High
+        );
+        assert_eq!(
+            bloom_fields(&relaunched, cam),
+            Some((GAMEPLAY_BLOOM.intensity, GAMEPLAY_BLOOM.max_mip_dimension))
+        );
+        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::High);
+    }
+
     #[test]
     fn anti_aliasing_settings_work_from_title_and_pause_and_handle_ssao_fallback() {
         use crate::config::AntiAliasing;
@@ -3767,7 +4082,7 @@ mod tests {
             !ssao_notice_visible(&mut title_app),
             "supported hardware shows no SSAO notice"
         );
-        for _ in 0..3 {
+        for _ in 0..4 {
             press_key(&mut title_app, KeyCode::KeyS);
         }
         assert_eq!(

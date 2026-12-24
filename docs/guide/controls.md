@@ -20,6 +20,13 @@ The game opens in borderless fullscreen.
   Settings explains the fallback,
   turning **SSAO** off restores **MSAA 4×** unless you explicitly choose another mode,
   and explicit **Off**, **SMAA**, or **TAA** selections stay unchanged.
+  The **Bloom** setting cycles between **Off**, **Low**, and **High**.
+  It defaults to **High**, the tuned world appearance,
+  applies immediately without restarting,
+  and is remembered between sessions.
+  **Low** keeps the same glow strength
+  but reduces the resolution of the glow around bright objects,
+  and **Off** turns the glow off entirely.
   The **Screen-space ambient occlusion (SSAO)** setting under **Display** turns that shading on or off.
   On adds contact shading and depth around objects at higher GPU cost;
   Off saves that cost.
