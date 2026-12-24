@@ -286,6 +286,7 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
 fn clear_transients(world: &mut World, entity: Entity) {
     world.resource_mut::<Dialogue>().clear();
     world.insert_resource(DialogueClick::default());
+    world.insert_resource(crate::camera::ConversationFraming::default());
     world.insert_resource(Nearby::default());
     world.insert_resource(LootTarget::default());
     world.insert_resource(ActiveChest::default());

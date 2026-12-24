@@ -236,10 +236,6 @@ chests, corpses, weapon racks, crafting stations, cooking pots, beds, and parked
 Quest effects follow `InteractionSystems` and rerun only when the `QuestJournal` revision changes,
 and cursor visibility follows quest effects to observe the resulting UI state
 ([`src/quest.rs`](../../src/quest.rs), [`src/camera/camera.rs`](../../src/camera/camera.rs)).
-In `PostUpdate`, conversation framing runs immediately before camera follow
-([`src/camera/conversation.rs`](../../src/camera/conversation.rs)),
-and the dialogue panel scrolls to a keyboard selection after UI layout
-([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
 There is no general ordering from every journal writer to quest effects in `Update`;
 some writes may be observed on the next frame.
 
@@ -471,6 +467,9 @@ In `Playing`:
 - `FollowCameraPlugin` updates camera follow before `TransformSystems::Propagate`,
   and `CombatFeedbackPlugin` faces feedback toward the camera after follow and before propagation
   ([`src/camera/camera.rs`](../../src/camera/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
+  Conversation framing runs immediately before follow ([`src/camera/conversation.rs`](../../src/camera/conversation.rs)).
+- `DialogueUiPlugin` brings a keyboard-selected topic into view and then syncs the panel's scrollbar after `UiSystems::PostLayout`,
+  using current pane and button bounds ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
 - `WormPlugin` fades worm mouths after `AnimationSystems` and before `AssetEventSystems`,
   using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
 - `SettingsPlugin` syncs the Keybinds scrollbar and scrolls the pane after `UiSystems::Layout`

@@ -168,6 +168,11 @@ The dialogue input system runs at the start of the interaction chain.
   Only the topic rows rebuild,
   when the dialogue revision or the available-topic signature changes.
 
+Topic effects apply before the journal's world effects, quest XP awards, and bed saving.
+  The panel is hidden while paused and can resume with the same conversation after rechecking eligibility.
+  Loading clears the dialogue and pending click.
+  Quest effects use the existing journal and inventory save format, so no dialogue fields are required in a bed save.
+
 ## Presentation
 
 A conversation takes a panel low on the screen with no dimming,
@@ -191,11 +196,6 @@ A speaker who is missing, or obstructed from every angle, leaves the player's ow
 because a poor shot is worse than none.
 The overlook arrival keeps the shot its script composes.
 No speaker has a talking gesture, so their idle motion carries the conversation.
-
-Topic effects apply before the journal's world effects, quest XP awards, and bed saving.
-  The panel is hidden while paused and can resume with the same conversation after rechecking eligibility.
-  Loading clears the dialogue and pending click.
-  Quest effects use the existing journal and inventory save format, so no dialogue fields are required in a bed save.
 
 ## Verification
 

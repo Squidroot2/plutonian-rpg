@@ -1097,6 +1097,16 @@ mod tests {
                 window,
             });
         app.update();
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code,
+                logical_key: bevy::input::keyboard::Key::ArrowDown,
+                state: bevy::input::ButtonState::Released,
+                text: None,
+                repeat: false,
+                window,
+            });
+        app.update();
     }
 
     fn send_pointer(app: &mut App, action: PointerAction, position: Vec2) {
@@ -1469,6 +1479,51 @@ mod tests {
             scroll_offset(&app, pane).y > 0.0,
             "the selected topic must scroll into view"
         );
+
+        // Menu Down reads through text too long for the panel, and stops at its end.
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("a long reply");
+        app.update();
+        // This app loads no font, so stand in for the height of long text.
+        let body = app
+            .world_mut()
+            .query::<(Entity, &TextKind)>()
+            .iter(app.world())
+            .find_map(|(entity, kind)| (*kind == TextKind::Body).then_some(entity))
+            .expect("the reply text");
+        app.world_mut()
+            .get_mut::<Node>(body)
+            .expect("the reply text is laid out")
+            .height = px(1500);
+        app.update();
+        let pane = app
+            .world_mut()
+            .query_filtered::<Entity, With<ScrollPane>>()
+            .single(app.world())
+            .expect("one scroll pane");
+        tap_key(&mut app, KeyCode::ArrowDown);
+        app.update();
+        assert!(scroll_offset(&app, pane).y > 0.0, "a long reply scrolls");
+        for _ in 0..100 {
+            tap_key(&mut app, KeyCode::ArrowDown);
+        }
+        let end = scroll_offset(&app, pane);
+        tap_key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(scroll_offset(&app, pane), end, "scrolling stops at the end");
+
+        app.world_mut().resource_mut::<Dialogue>().start(
+            Entity::PLACEHOLDER,
+            &speaker,
+            &profile,
+            None,
+        );
+        app.update();
+        let panel = app
+            .world_mut()
+            .query_filtered::<Entity, With<Panel>>()
+            .single(app.world())
+            .expect("one conversation panel");
 
         // A notice replacing the conversation takes its own centred panel.
         app.world_mut()

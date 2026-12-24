@@ -5,3 +5,4 @@
 mod camera;
 mod conversation;
 pub use camera::*;
+pub(crate) use conversation::ConversationFraming;

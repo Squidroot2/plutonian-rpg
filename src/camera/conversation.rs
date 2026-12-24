@@ -140,7 +140,8 @@ pub(super) fn frame_conversation(
         return;
     };
     let position = transform.translation;
-    // A transfer, respawn or load leaves nothing to ease out of.
+    // A teleport within the Area, such as fall recovery, leaves nothing to ease out of.
+    // Loads and transfers reset this resource themselves.
     if framing
         .player_at
         .is_some_and(|last| last.distance(position) > CAMERA_CUT_DISTANCE_M)
@@ -328,6 +329,26 @@ mod tests {
         );
         let returned = settle(&mut app);
         assert!(returned.translation.abs_diff_eq(own.translation, 1e-4));
+    }
+
+    #[test]
+    fn overlook_arrival_keeps_its_scripted_shot() {
+        let (mut app, speaker) = framing_app();
+        let mut journal = crate::quest::test_journal();
+        journal.record(QuestAction::DiscoveredOverlook);
+        app.insert_resource(journal);
+        let own = settle(&mut app);
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile(NpcId::Auditor)
+            .expect("shipped Auditor profile");
+        app.world_mut().resource_mut::<Dialogue>().start(
+            speaker,
+            &Speaker::new(NpcId::Auditor, Area::Surface, 0.35),
+            profile,
+            None,
+        );
+        assert_eq!(settle(&mut app), own);
     }
 
     #[test]
