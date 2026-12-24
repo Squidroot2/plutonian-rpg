@@ -6,14 +6,28 @@
     Severity = @('Error', 'Warning')
 
     Rules = @{
-        # Target PowerShell 7.6 (note: PSScriptAnalyzer 1.25.0 matches major
-        # version only, so '7.6' maps to 7.0 internally).
-        # PSUseCompatibleCmdlets / PSUseCompatibleCommands / PSUseCompatibleTypes
-        # remain disabled because PSScriptAnalyzer 1.25.0 ships no built-in 7.6
-        # profiles (newest are core-6.1.0 and 7.0.0).
+        # Target PowerShell 7.0 across Linux and Windows.
+        # PSUseCompatibleCmdlets stays disabled because its newest built-in
+        # profile is core-6.1.0; PSUseCompatibleCommands covers PowerShell 7.0.
         PSUseCompatibleSyntax = @{
             Enable         = $true
-            TargetVersions = @('7.6')
+            TargetVersions = @('7.0')
+        }
+
+        PSUseCompatibleCommands = @{
+            Enable         = $true
+            TargetProfiles = @(
+                'ubuntu_x64_18.04_7.0.0_x64_3.1.2_core'
+                'win-8_x64_10.0.17763.0_7.0.0_x64_3.1.2_core'
+            )
+        }
+
+        PSUseCompatibleTypes = @{
+            Enable         = $true
+            TargetProfiles = @(
+                'ubuntu_x64_18.04_7.0.0_x64_3.1.2_core'
+                'win-8_x64_10.0.17763.0_7.0.0_x64_3.1.2_core'
+            )
         }
     }
 }
