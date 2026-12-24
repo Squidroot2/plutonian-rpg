@@ -303,6 +303,7 @@ impl Plugin for GameUiPlugin {
             (
                 (refresh_hud, refresh_status_bars).after(crate::save::BedSaveSet),
                 super::compass::refresh,
+                super::compass::refresh_pins.after(ExperienceUpdates),
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
                 refresh_pause,

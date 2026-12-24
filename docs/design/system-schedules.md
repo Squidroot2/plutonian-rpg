@@ -38,7 +38,7 @@ Each owning file defines its internal system chain.
 | `CombatSystems::Engagement` | `Update` after damage resolution and guard alarms. [Combat engagement](../../src/combat/engagement.rs) derives `CombatState` from living threats. | [Music](../../src/music.rs) reads the same-frame result and owns its own delay after disengagement; bed interaction ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)) and both sleep commit systems (`save_at_bed`, `sleep_without_saving` in [`src/save/systems.rs`](../../src/save/systems.rs)/[`src/save/plugin.rs`](../../src/save/plugin.rs)) order after the set so a same-frame alarm or final death decides whether a bed request opens the menu or is refused with a notice. |
 | `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Runs before shared ground movement and fleeing-actor movement so expired deadlines release before new movement decisions; advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
 | `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others; the Power and status HUD refreshes and the Powers menu refresh follow the set so same-frame grants and clearings show immediately. |
-| `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
+| `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, compass pins, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: sleep fade progression in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
 | `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest/status HUDs. |
 | `SleepEffectsSet` | `Update`: non-saving sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal. |
@@ -258,7 +258,7 @@ After `CombatSystems::Resolve`, animation, reactions and presentation use confir
 Quest death reactions, cavern defeat recording, inn infestation defeat recording, and worm-nest broodmother tracking run between `CombatSystems::Resolve` and `ExperienceUpdates`
 so their journal credit is available for the reward pass
 ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/crossing/caravan.rs`](../../src/crossing/caravan.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
-`ExperienceUpdates` also records location discoveries for the Map tab and campaign/quest discoveries,
+`ExperienceUpdates` also records location discoveries for the Map tab, compass pins, and campaign/quest discoveries,
 while loading checks restore checkpoint discoveries without repaying discovery XP
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
 After `ExperienceUpdates`,
@@ -373,6 +373,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`;
+  the compass pins follow `ExperienceUpdates` too, so a new discovery pins in the same frame;
   the Power and status HUD refreshes also follow `StatusSystems::Apply`,
   since both read `ActorStatuses` for their quoted price and displayed rows),
   so HUDs reflect same-frame combat, interaction, status-application, and sleep/save outcomes
