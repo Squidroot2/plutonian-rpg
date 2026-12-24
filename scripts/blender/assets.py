@@ -25,6 +25,7 @@ import centiworm
 import facets
 import firmament
 import fists
+import growths
 import gullet_moth
 import inn_cellar
 import musket
@@ -1540,13 +1541,11 @@ def rebuild_worm_nest():
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
     outpost = str(ROOT / 'art/outpost.blend')
     bpy.ops.wm.open_mainfile(filepath=outpost)
-    worm_nest.widen_shelf()
     worm_nest.reposition_escarpments()
     worm_nest.build()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
-    worm_nest.widen_shelf()
     worm_nest.reposition_escarpments()
     worm_nest.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
@@ -3266,6 +3265,14 @@ def build_background_armor():
         background_armor_model(name, frames)
 
 
+def build_growths():
+    frames = attachment_frames(('head',))
+    for name in growths.NAMES:
+        reset()
+        growths.build(name, frames['head'])
+        save_export(name)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3671,6 +3678,14 @@ ASSET_REGISTRY = (
         build_background_armor,
         export_selector=True,
         export_all=False,
+    ),
+    AssetEntry(
+        '--growths',
+        growths.NAMES,
+        build_growths,
+        export_selector=True,
+        export_order=34,
+        rebuild_order=28,
     ),
     AssetEntry(
         '--powers',

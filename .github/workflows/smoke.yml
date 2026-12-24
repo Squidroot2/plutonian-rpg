@@ -127,6 +127,13 @@ jobs:
         env:
           PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 2100
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-statuses --windowed --no-screenshots
+      - name: Console smoke
+        id: console
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1500
+        run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-console --windowed --no-screenshots
       - name: Provide a null ALSA output for the audio smoke
         run: |
           cat > "$HOME/.asoundrc" <<'EOF'
@@ -158,6 +165,7 @@ jobs:
           DRILL: ${{ steps.drill.outcome }}
           STATUSES: ${{ steps.statuses.outcome }}
           AUDIO: ${{ steps.audio.outcome }}
+          CONSOLE: ${{ steps.console.outcome }}
         run: |
           display_sha="${TESTED_SHA:-unknown}"
           display_value() {
@@ -185,6 +193,7 @@ jobs:
             echo "| Drill | $(display_value "$DRILL") |"
             echo "| Statuses | $(display_value "$STATUSES") |"
             echo "| Audio | $(display_value "$AUDIO") |"
+            echo "| Console | $(display_value "$CONSOLE") |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           failed=0
@@ -195,7 +204,8 @@ jobs:
             "Quest tracking:${QUEST_TRACKING}" \
             "Drill:${DRILL}" \
             "Statuses:${STATUSES}" \
-            "Audio:${AUDIO}"; do
+            "Audio:${AUDIO}" \
+            "Console:${CONSOLE}"; do
             name="${entry%%:*}"
             outcome="${entry#*:}"
             if [[ "$outcome" != 'success' ]]; then

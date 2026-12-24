@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Run one desktop smoke scenario: scripts/smoke.ps1 <test|world|nemi|quest-tracking|drill|statuses|audio> [game arguments...]
+# Run one desktop smoke scenario: scripts/smoke.ps1 <test|world|nemi|quest-tracking|drill|statuses|audio|console> [game arguments...]
 #
 # The scenarios render the real game and need the GPU. Agent sandboxes
 # (Codex's bubblewrap sandbox, for one) present a synthetic /dev without
@@ -21,8 +21,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($Scenario -cnotin @('test', 'world', 'nemi', 'quest-tracking', 'drill', 'statuses', 'audio')) {
-    [Console]::Error.WriteLine("usage: scripts/smoke.ps1 <test|world|nemi|quest-tracking|drill|statuses|audio> [game arguments...]")
+if ($Scenario -cnotin @('test', 'world', 'nemi', 'quest-tracking', 'drill', 'statuses', 'audio', 'console')) {
+    [Console]::Error.WriteLine("usage: scripts/smoke.ps1 <test|world|nemi|quest-tracking|drill|statuses|audio|console> [game arguments...]")
     exit 2
 }
 

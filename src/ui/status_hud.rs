@@ -6,7 +6,7 @@
 //! during unobstructed gameplay, and hides cleanly whenever cleared or
 //! when a gameplay gate closes.
 
-use super::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style};
+use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, menu_ui::PlayerMenu, text_style};
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -23,10 +23,6 @@ use bevy::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 const STATUS_HUD_LEFT_PX: f32 = 24.0;
-/// Aligns vertically with the right-hand tracked quest HUD so the chips sit
-/// below the top-left FPS counter and top-center region/compass labels even
-/// on narrow tiled windows.
-const STATUS_HUD_TOP_PX: f32 = 60.0;
 const STATUS_HUD_MAX_WIDTH_PX: f32 = 210.0;
 const STATUS_HUD_GAP_PX: f32 = 6.0;
 const STATUS_CHIP_PAD_X_PX: f32 = 10.0;
@@ -344,7 +340,7 @@ fn setup(mut commands: Commands) {
             position_type: PositionType::Absolute,
             display: Display::None,
             left: px(STATUS_HUD_LEFT_PX),
-            top: px(STATUS_HUD_TOP_PX),
+            top: px(BELOW_COMPASS_TOP_PX),
             max_width: px(STATUS_HUD_MAX_WIDTH_PX),
             flex_direction: FlexDirection::Column,
             row_gap: px(STATUS_HUD_GAP_PX),

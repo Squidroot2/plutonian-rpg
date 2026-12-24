@@ -1,0 +1,377 @@
+//! The vocabulary `data/dialogue/catalog.dialogue.ron` authors gameplay topics with:
+//! conditions that decide what is offered, and outcomes that apply effects and reply.
+//!
+//! A new quest conversation should need only RON.
+//! Add a condition or an effect here when a conversation needs a rule
+//! that other conversations could reuse.
+
+use super::{DialogueContextMut, DialogueContextRef};
+use crate::{
+    content::{ContentId, Items, Recipes, Skills},
+    inventory::{Inventory, ItemKind},
+    quest::{QuestAction, QuestCatalog, QuestStatus},
+    trading::{ShopId, item_prices},
+};
+use serde::Deserialize;
+use std::collections::BTreeSet;
+
+/// A fact about the live game. Authored lists of conditions hold when every entry does.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Condition {
+    QuestActive(String),
+    QuestComplete(String),
+    /// The quest has not started, and recording `action` would start it now.
+    CanStart {
+        quest: String,
+        action: QuestAction,
+    },
+    /// An active quest's current objective advances on this action.
+    Expects(QuestAction),
+    Occurred(QuestAction),
+    BeaconPowered,
+    HasItem {
+        item: ItemKind,
+        count: u32,
+    },
+    /// The backpack can accept this many more of the item.
+    CanCarry {
+        item: ItemKind,
+        count: u32,
+    },
+    /// The speaker is a merchant whose shop is unlocked.
+    CanTrade,
+    GuardsHostile,
+    Not(Box<Condition>),
+    Any(Vec<Condition>),
+    All(Vec<Condition>),
+}
+
+/// A change an outcome makes. Effects apply in authored order.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Effect {
+    Record(QuestAction),
+    LearnRecipe(ContentId),
+    TakeItem {
+        item: ItemKind,
+        count: u32,
+    },
+    /// Hand over whatever the player lacks to carry `count` of the item.
+    EnsureItem {
+        item: ItemKind,
+        count: u32,
+    },
+    /// Take the items and pay the player's Charm-adjusted sell price for them.
+    SellItem {
+        item: ItemKind,
+        count: u32,
+    },
+    UnlockShop(ShopId),
+}
+
+/// One way a chosen topic can resolve.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Outcome {
+    /// Names this outcome in validation errors and tests; unique within its topic.
+    pub(super) id: String,
+    #[serde(default)]
+    when: Vec<Condition>,
+    #[serde(default)]
+    effects: Vec<Effect>,
+    pub(super) text: String,
+}
+
+/// The catalogs that dialogue rules refer to by ID.
+#[derive(Clone, Copy)]
+pub(crate) struct DialogueReferences<'a> {
+    pub(crate) items: &'a Items,
+    pub(crate) recipes: &'a Recipes,
+    pub(crate) skills: &'a Skills,
+    pub(crate) quests: &'a QuestCatalog,
+}
+
+pub(super) fn all_hold(conditions: &[Condition], context: &DialogueContextRef<'_>) -> bool {
+    conditions.iter().all(|condition| condition.holds(context))
+}
+
+/// Pick the first outcome whose conditions hold, then apply its effects.
+/// Every condition is read before any effect, so an effect never changes the choice.
+pub(super) fn resolve<'a>(
+    outcomes: &'a [Outcome],
+    context: &mut DialogueContextMut<'_>,
+) -> &'a Outcome {
+    let outcome = {
+        let context = context.as_read_only();
+        outcomes
+            .iter()
+            .find(|outcome| all_hold(&outcome.when, &context))
+            .expect("dialogue loading requires a final unconditional outcome")
+    };
+    for effect in &outcome.effects {
+        effect.apply(context);
+    }
+    outcome
+}
+
+impl Condition {
+    fn holds(&self, context: &DialogueContextRef<'_>) -> bool {
+        let journal = context.journal;
+        match self {
+            Self::QuestActive(quest) => journal.status(quest) == Some(QuestStatus::Active),
+            Self::QuestComplete(quest) => journal.is_complete(quest),
+            Self::CanStart { quest, action } => journal.can_start(quest, *action),
+            Self::Expects(action) => journal.expects(*action),
+            Self::Occurred(action) => journal.has_occurred(*action),
+            Self::BeaconPowered => journal.beacon_powered(),
+            Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
+            Self::CanCarry { item, count } => {
+                context.inventory.can_add(*item, *count, context.items)
+            }
+            Self::CanTrade => context.can_trade,
+            Self::GuardsHostile => context.guards_hostile,
+            Self::Not(condition) => !condition.holds(context),
+            Self::Any(conditions) => conditions.iter().any(|condition| condition.holds(context)),
+            Self::All(conditions) => all_hold(conditions, context),
+        }
+    }
+
+    /// Whether this condition holding proves a fact that `proof` recognizes in a leaf.
+    /// `Not` proves nothing, which only ever rejects a catalog that could have been safe.
+    fn proves(&self, proof: &impl Fn(&Self) -> bool) -> bool {
+        match self {
+            Self::Any(conditions) => conditions.iter().all(|condition| condition.proves(proof)),
+            Self::All(conditions) => conditions.iter().any(|condition| condition.proves(proof)),
+            Self::Not(_) => false,
+            leaf => proof(leaf),
+        }
+    }
+
+    fn validate_shape(&self) -> Result<(), String> {
+        match self {
+            Self::Not(condition) => condition.validate_shape(),
+            Self::Any(conditions) | Self::All(conditions) => {
+                if conditions.is_empty() {
+                    return Err("has an empty Any or All".into());
+                }
+                conditions.iter().try_for_each(Self::validate_shape)
+            }
+            Self::HasItem { item, count } | Self::CanCarry { item, count } => {
+                validate_count(*item, *count)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+        let quests = references.quests;
+        match self {
+            Self::QuestActive(quest) | Self::QuestComplete(quest) => {
+                if !quests.contains(quest) {
+                    return Err(format!("names unknown quest {quest}"));
+                }
+            }
+            Self::CanStart { quest, action } => {
+                if !quests.contains(quest) {
+                    return Err(format!("names unknown quest {quest}"));
+                }
+                if !quests.starts_on(quest, *action) {
+                    return Err(format!("can never hold: {action:?} does not start {quest}"));
+                }
+            }
+            Self::Expects(action) => {
+                if !quests.awaits(*action) {
+                    return Err(format!("can never hold: no objective awaits {action:?}"));
+                }
+            }
+            Self::HasItem { item, .. } | Self::CanCarry { item, .. } => {
+                references.items.require(*item)?;
+            }
+            Self::Not(condition) => condition.validate_references(references)?,
+            Self::Any(conditions) | Self::All(conditions) => {
+                for condition in conditions {
+                    condition.validate_references(references)?;
+                }
+            }
+            Self::Occurred(_) | Self::BeaconPowered | Self::CanTrade | Self::GuardsHostile => {}
+        }
+        Ok(())
+    }
+}
+
+impl Effect {
+    fn apply(&self, context: &mut DialogueContextMut<'_>) {
+        match *self {
+            Self::Record(action) => context.journal.record(action),
+            Self::LearnRecipe(recipe) => context.known_recipes.learn(recipe),
+            Self::TakeItem { item, count } => take_items(context, item, count),
+            Self::EnsureItem { item, count } => {
+                let missing = count.saturating_sub(context.inventory.count(item));
+                assert!(
+                    missing == 0 || context.inventory.add(item, missing, context.items),
+                    "dialogue loading requires proof that {item} fits before handing it over"
+                );
+            }
+            Self::SellItem { item, count } => {
+                let payout = item_prices(context.items, item, context.charm)
+                    .expect("dialogue loading rejects selling an untradable item")
+                    .sell
+                    .saturating_mul(u64::from(count));
+                take_items(context, item, count);
+                context.scrip.0 = context.scrip.0.saturating_add(payout);
+            }
+            Self::UnlockShop(shop) => context.shop_unlocks.unlock(shop),
+        }
+    }
+
+    /// The item stack this effect moves, if any.
+    fn stack(&self) -> Option<(ItemKind, u32)> {
+        match *self {
+            Self::TakeItem { item, count }
+            | Self::EnsureItem { item, count }
+            | Self::SellItem { item, count } => Some((item, count)),
+            Self::Record(_) | Self::LearnRecipe(_) | Self::UnlockShop(_) => None,
+        }
+    }
+
+    /// Whether `condition` holding guarantees that this effect's stack can move.
+    fn is_guarded_by(&self, condition: &Condition) -> bool {
+        let Some((moved, needed)) = self.stack() else {
+            return true;
+        };
+        condition.proves(&|leaf| match *leaf {
+            Condition::HasItem { item, count } => item == moved && count >= needed,
+            Condition::CanCarry { item, count } => {
+                matches!(self, Self::EnsureItem { .. }) && item == moved && count >= needed
+            }
+            _ => false,
+        })
+    }
+
+    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+        if let Some((item, _)) = self.stack() {
+            references.items.require(item)?;
+        }
+        match self {
+            Self::LearnRecipe(recipe) if references.recipes.get(*recipe).is_none() => {
+                Err(format!("teaches unknown recipe {recipe}"))
+            }
+            Self::SellItem { item, .. } if references.items[*item].base_value().is_none() => {
+                Err(format!("sells {item}, which has no trade value"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn take_items(context: &mut DialogueContextMut<'_>, item: ItemKind, count: u32) {
+    assert!(
+        context.inventory.remove(item, count),
+        "dialogue loading requires proof that the player carries {item} before taking it"
+    );
+}
+
+fn validate_count(item: ItemKind, count: u32) -> Result<(), String> {
+    let limit = Inventory::<ItemKind>::kind_limit(item);
+    if !(1..=limit).contains(&count) {
+        return Err(format!("needs a count of {item} in 1..={limit}"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_conditions(conditions: &[Condition]) -> Result<(), String> {
+    conditions.iter().try_for_each(Condition::validate_shape)
+}
+
+pub(super) fn validate_condition_references(
+    conditions: &[Condition],
+    references: DialogueReferences<'_>,
+) -> Result<(), String> {
+    conditions
+        .iter()
+        .try_for_each(|condition| condition.validate_references(references))
+}
+
+/// Check everything about a topic's outcomes that needs no other catalog.
+/// `offered_when` is the topic's own conditions, which still hold when it is chosen.
+pub(super) fn validate_outcomes(
+    outcomes: &[Outcome],
+    offered_when: &[Condition],
+) -> Result<(), String> {
+    let Some((last, earlier)) = outcomes.split_last() else {
+        return Err("needs at least one outcome".into());
+    };
+    if !last.when.is_empty() {
+        return Err(format!(
+            "needs an unconditional final outcome, but {} has conditions",
+            last.id
+        ));
+    }
+    if let Some(blocking) = earlier.iter().find(|outcome| outcome.when.is_empty()) {
+        return Err(format!(
+            "has unreachable outcomes after unconditional {}",
+            blocking.id
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    for outcome in outcomes {
+        if outcome.id.trim().is_empty() || !ids.insert(outcome.id.as_str()) {
+            return Err(format!(
+                "has a blank or duplicate outcome ID {:?}",
+                outcome.id
+            ));
+        }
+        outcome
+            .validate(offered_when)
+            .map_err(|error| format!("outcome {} {error}", outcome.id))?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_outcome_references(
+    outcomes: &[Outcome],
+    references: DialogueReferences<'_>,
+) -> Result<(), String> {
+    for outcome in outcomes {
+        validate_condition_references(&outcome.when, references)
+            .and_then(|()| {
+                outcome
+                    .effects
+                    .iter()
+                    .try_for_each(|effect| effect.validate_references(references))
+            })
+            .map_err(|error| format!("outcome {} {error}", outcome.id))?;
+    }
+    Ok(())
+}
+
+impl Outcome {
+    fn validate(&self, offered_when: &[Condition]) -> Result<(), String> {
+        if self.text.trim().is_empty() {
+            return Err("has blank text".into());
+        }
+        validate_conditions(&self.when)?;
+        let mut moved = BTreeSet::new();
+        for effect in &self.effects {
+            let Some((item, count)) = effect.stack() else {
+                continue;
+            };
+            validate_count(item, count)?;
+            // One guard cannot prove two moves of the same item.
+            if !moved.insert(item) {
+                return Err(format!("moves {item} more than once"));
+            }
+            if !offered_when
+                .iter()
+                .chain(&self.when)
+                .any(|condition| effect.is_guarded_by(condition))
+            {
+                return Err(format!(
+                    "moves {count} {item} without a HasItem or CanCarry condition that allows it"
+                ));
+            }
+        }
+        Ok(())
+    }
+}

@@ -25,6 +25,10 @@ Install Git LFS (`git-lfs`) and run `git lfs install` before cloning so the chec
 Before making a commit, make sure you are on the correct branch (`git branch --show-current`).
 Do not make commits to the master branch.
 
+The build takes a significant amount of time.
+When making a new worktree, it will require a full build of everything,
+so avoid making new worktrees unless it is specifically needed.
+
 ## Coding Style & Naming Conventions
 
 Use rustfmt, four-space indentation, `snake_case` functions and modules, and `PascalCase` types.
@@ -57,17 +61,6 @@ Make sure all documentation is kept up to date as changes are made.
 For schedule dependencies and state transitions, see the [system schedules reference](docs/design/system-schedules.md).
 
 Use semantic line breaks (one clause per line) when writing Markdown files
-
-## Testing Guidelines
-
-Use `#[test]` with descriptive behavior names.
-  Cover quest progression, premature actions, and duplicates.
-  Test gameplay systems without a renderer.
-
-Run the relevant desktop smoke scenarios for movement, combat, UI, loading, and changes to the smoke drivers themselves.
-  They require a desktop and save `plutonian-*.png` screenshots in the system temporary directory.
-  For frame-driven checks, separate input, state assertions, and screenshot capture when they depend on different frames.
-  Report which scenarios passed, which needed retries, and any that could not run.
 
 ## Blender Asset Workflow
 

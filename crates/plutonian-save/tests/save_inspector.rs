@@ -362,15 +362,6 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     over_cap_skill["progression"]["progress"]["level"] = json!(4);
     over_cap_skill["progression"]["ranks"]["strength"] = json!(10);
     over_cap_skill["progression"]["skills"] = json!({"footwork": 255});
-    let mut unmet_skill_attr = fixture.clone();
-    unmet_skill_attr["progression"]["ranks"]["strength"] = json!(1);
-    unmet_skill_attr["progression"]["skills"] = json!({"footwork": 1});
-    let mut disconnected_skill = fixture.clone();
-    disconnected_skill["experience"]["player"] = json!(0);
-    disconnected_skill["progression"]["progress"]["level"] = json!(4);
-    disconnected_skill["progression"]["ranks"]["strength"] = json!(10);
-    disconnected_skill["progression"]["ranks"]["focus"] = json!(10);
-    disconnected_skill["progression"]["skills"] = json!({"battlemage": 1});
     let mut overspent_skill = fixture.clone();
     overspent_skill["experience"]["player"] = json!(0);
     overspent_skill["progression"]["progress"]["level"] = json!(2);
@@ -416,8 +407,6 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (unknown_skill, "unknown skill unknown_perk"),
             (zero_skill_rank, "Invalid save contents"),
             (over_cap_skill, "exceeds its cap"),
-            (unmet_skill_attr, "requires Strength"),
-            (disconnected_skill, "not connected to the centre"),
             (overspent_skill, "spent 2 skill points with 1 banked"),
             (missing_skills, "skills"),
             (extra_skill_balance, "skill_points"),

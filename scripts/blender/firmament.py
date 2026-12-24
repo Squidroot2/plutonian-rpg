@@ -124,6 +124,7 @@ def sky_map():
     rgb += plume[:, :, None] * (28, 19, 34)
     rgb += (np.maximum(0, warp) * plume)[:, :, None] * (15, 8, 3)
     # Folded curtains with an ice-green lower edge and a fading violet crown.
+    # assets/shaders/aurora_shimmer.wesl repeats this shape; change both together.
     fold = az + 0.08 * np.sin(7 * az) + 0.03 * np.sin(17 * az + v * 2) + v * 0.16
     edge = 13 + 6 * np.sin(3 * fold) + 3 * np.sin(6 * fold + 0.8) + 1.2 * np.sin(14 * fold)
     rays = clouds(rng, fold / math.tau, v, 160, 2, 5)

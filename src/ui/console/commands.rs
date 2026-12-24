@@ -25,6 +25,29 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("items", "[filter]  Browse item names and IDs"),
     ("give", "<item_id>  Add one item"),
+    (
+        "skill.list",
+        "[filter]  Browse perks, ranks and point balances",
+    ),
+    ("skill.status", "Show skill points and bypass settings"),
+    ("skill.grant", "<amount>  Add unspent skill points"),
+    (
+        "skill.set",
+        "<id> <rank>  Set a perk rank; 0 removes it. Grants any missing points.",
+    ),
+    (
+        "skill.max_all",
+        "Master every perk, ignoring requirements and granting missing points",
+    ),
+    ("skill.clear", "Remove all perks and refund their points"),
+    (
+        "skill.ignore_attributes",
+        "[on|off]  Let skill.set skip attribute requirements",
+    ),
+    (
+        "skill.ignore_paths",
+        "[on|off]  Let skill.set skip path connectivity",
+    ),
     ("position", "Show area and coordinates"),
     ("movement", "Show trial settings"),
     ("movement.preset", "<shipped|speeds|flat|efficiency>"),
@@ -83,21 +106,28 @@ pub(super) fn register(config: &mut ConsoleConfiguration) {
     for gait in ["walk", "run"] {
         suggest("movement.gait", gait);
     }
-    for name in ["god", "hud.position", "hud.movement", "ssao"] {
+    for name in [
+        "god",
+        "hud.position",
+        "hud.movement",
+        "ssao",
+        "skill.ignore_attributes",
+        "skill.ignore_paths",
+    ] {
         for value in ["on", "off"] {
             suggest(name, value);
         }
     }
 }
 
-fn usage(name: &str) -> String {
+pub(super) fn usage(name: &str) -> String {
     COMMANDS.iter().find(|(cmd, _)| *cmd == name).map_or_else(
         || format!("Unknown command: {name}"),
         |(_, hint)| format!("{name} {hint}"),
     )
 }
 
-fn switch(name: &str, flag: &mut bool, args: &[&str]) -> String {
+pub(super) fn switch(name: &str, flag: &mut bool, args: &[&str]) -> String {
     *flag = match args {
         [] => !*flag,
         ["on"] => true,
@@ -129,6 +159,10 @@ pub(super) fn execute(
     mut ssao: ResMut<SsaoPreference>,
     ssao_support: Res<SsaoSupport>,
 ) {
+    // `skills::execute` owns that command family.
+    if event.command_name.starts_with("skill.") {
+        return;
+    }
     let Ok((mut player, pose, mut health, mut ranks, mut stamina, meal, mut bag)) =
         players.single_mut()
     else {

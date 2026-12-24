@@ -8,18 +8,16 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::{ContentId, Items, Locations, NpcId},
     crafting::KnownRecipes,
-    dialogue::{Dialogue, DialogueCatalog, DialogueContextMut, NoticeId, Page, ReplyId, Screen},
+    dialogue::{
+        Dialogue, DialogueCatalog, DialogueContextMut, NoticeId, Page, Screen, choose_shipped_topic,
+    },
     experience::{DiscoveredLocations, Experience},
     food::{EatFood, Meal},
     headless_harness::{
         SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
         sleep_through_menu, step_until, tap_key, wait_for_playable_area,
     },
-    interaction::{
-        CorpseLoot, INN_BED_CELLAR_REMAINS, INN_BED_KEEPER_GONE, INN_BED_RETURN_TO_KEEPER,
-        INN_BED_STOREROOM_REMAINS, INN_BED_TALK_TO_KEEPER, InteractionTarget, Nearby,
-        pointer_click,
-    },
+    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind, Pickup},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
@@ -563,7 +561,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
             area: Area::Surface,
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
-            notice: crate::world::transfer::FALL_RECOVERY_UNAVAILABLE,
+            notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     step_until(&mut app, 2000, |world| {
@@ -787,7 +785,7 @@ fn transfer_to_area(app: &mut App, area: Area, probe: Vec3) {
             area,
             probe,
             yaw: None,
-            notice: crate::world::transfer::FALL_RECOVERY_UNAVAILABLE,
+            notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     wait_for_playable_area(app, area);
@@ -1010,9 +1008,9 @@ fn reload_checkpoint(app: &mut App) {
     });
 }
 
-/// Run a keeper dialogue handler against the live player and journal,
-/// exactly as the dialogue selection path will.
-fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextMut<'_>) -> R) -> R {
+/// Choose a keeper topic against the live player and journal, and return
+/// the outcome it reached, or `None` when the keeper does not offer it.
+fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
     let mut result = None;
     app.world_mut()
         .resource_scope(|world, journal: Mut<QuestJournal>| {
@@ -1037,17 +1035,21 @@ fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextM
                         can_trade: false,
                         guards_hostile: false,
                     };
-                    result = Some(run(&mut context));
+                    result = choose_shipped_topic(&mut context, NpcId::Innkeeper, topic);
                 });
             });
         });
-    result.expect("the keeper dialogue handler ran")
+    result
 }
 
-/// Run the acceptance-dialogue handover operation against the live
-/// player and journal, exactly as the dialogue handler will.
-fn handover_cellar_key(app: &mut App) -> bool {
-    with_keeper_dialogue(app, crate::crossing::handover_cellar_key)
+/// Hear the keeper's briefing and take the job, which hands over the key.
+fn accept_infestation(app: &mut App) {
+    for (topic, outcome) in [
+        ("ask_infestation", "infestation_briefed"),
+        ("accept_infestation", "infestation_accepted"),
+    ] {
+        assert_eq!(choose_keeper_topic(app, topic).as_deref(), Some(outcome));
+    }
 }
 
 fn assert_keeper_bag_keyless(world: &World, keeper: Entity) {
@@ -1106,7 +1108,7 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
         "the keeper starts with the guaranteed cellar key"
     );
 
-    assert!(handover_cellar_key(&mut app));
+    accept_infestation(&mut app);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -1125,8 +1127,9 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
             .count(ItemKind::CellarKey)
             == 0
     });
-    assert!(
-        !handover_cellar_key(&mut app),
+    assert_eq!(
+        choose_keeper_topic(&mut app, "accept_infestation"),
+        None,
         "a repeated handover request is refused"
     );
     assert_eq!(
@@ -1346,11 +1349,6 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
         0
     );
     fs::remove_dir_all(directory).expect("remove test saves");
-}
-
-/// Run one keeper topic handler against the live player and journal.
-fn keeper_dialogue(app: &mut App, handler: fn(&mut DialogueContextMut<'_>) -> ReplyId) -> ReplyId {
-    with_keeper_dialogue(app, handler)
 }
 
 fn journal(app: &App) -> &QuestJournal {
@@ -1592,30 +1590,23 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
         .arrival;
 
     // Before acceptance the keeper has not been asked yet.
-    assert_inn_bed_refused(&mut app, INN_BED_TALK_TO_KEEPER);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedTalkToKeeper);
 
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
-        ReplyId("infestation_briefed")
-    );
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::accept_infestation),
-        ReplyId("infestation_accepted")
-    );
+    accept_infestation(&mut app);
     // During the hunt the storeroom roach still stands.
-    assert_inn_bed_refused(&mut app, INN_BED_STOREROOM_REMAINS);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedStoreroomRemains);
 
     clear_inn_storeroom_roach(&mut app);
     // With the storeroom clear the cellar still stands.
-    assert_inn_bed_refused(&mut app, INN_BED_CELLAR_REMAINS);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedCellarRemains);
 
     clear_inn_cellar_roaches(&mut app);
     // After the final kill only the return conversation is missing.
-    assert_inn_bed_refused(&mut app, INN_BED_RETURN_TO_KEEPER);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedReturnToKeeper);
 
     assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::report_infestation),
-        ReplyId("infestation_reported")
+        choose_keeper_topic(&mut app, "report_infestation").as_deref(),
+        Some("infestation_reported")
     );
     assert!(journal(&app).is_complete(INN_INFESTATION));
 
@@ -1698,7 +1689,7 @@ fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
             .is_npc_dead(NpcId::Innkeeper)
     });
     assert_eq!(journal(&app).status(INN_INFESTATION), None);
-    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
     // The tent bed stays open on its own terms.
     sleep_through_menu(
         &mut app,
@@ -1711,20 +1702,13 @@ fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
 #[test]
 fn inn_bed_refuses_when_keeper_death_fails_the_hunt() {
     let mut app = playing_game();
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
-        ReplyId("infestation_briefed")
-    );
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::accept_infestation),
-        ReplyId("infestation_accepted")
-    );
+    accept_infestation(&mut app);
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     step_until(&mut app, 50, |world| {
         world.resource::<QuestJournal>().status(INN_INFESTATION) == Some(QuestStatus::Failed)
     });
-    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),

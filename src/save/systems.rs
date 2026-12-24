@@ -126,7 +126,6 @@ fn confirmed_outcome(
             validate_learned_build(
                 catalog,
                 starting_skills,
-                starting_ranks,
                 projected.progress.level,
                 projected.progress.skill_unspent,
                 projected.progress.granted_skill_points,

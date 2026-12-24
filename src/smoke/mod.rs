@@ -2,6 +2,7 @@
 mod audio;
 mod bench;
 pub(crate) mod compact_capture;
+mod console;
 mod drill;
 mod equipment;
 mod input;

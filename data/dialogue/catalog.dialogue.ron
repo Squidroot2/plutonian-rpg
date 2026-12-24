@@ -1,3 +1,5 @@
+// Topics, their conditions, and their outcomes are authored entirely here.
+// See docs/design/dialogue.md for the conditions and effects a topic can use.
 (
     profiles: [
         (
@@ -7,29 +9,38 @@
             topics: [
                 (id: "the_long_dark", label: "How is the watch?", reply: Text("Quiet, mostly. I count the lanterns coming in off the Flats. Some nights I count again when they reach the gate.")),
             ],
-            replies: [],
         ),
         (
             id: orren,
             name: "Orren",
             refusal: Some("I'm on watch. Keep moving."),
             topics: [
-                // Quest topic IDs must match the registrations in register_topics in
-                // src/footing_drill.rs.
-                (id: "accept_footing_drill", label: "Can you teach me to cross the ice safely?", reply: Quest),
-                (id: "report_footing_drill", label: "I finished the watch drill.", reply: Quest),
+                (
+                    id: "accept_footing_drill",
+                    label: "Can you teach me to cross the ice safely?",
+                    when: [Not(GuardsHostile), CanStart(quest: "find_your_footing", action: AcceptedFindYourFooting)],
+                    reply: Outcomes([
+                        (
+                            id: "footing_drill_accepted",
+                            effects: [Record(AcceptedFindYourFooting)],
+                            text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.\n\nQUEST STARTED / FIND YOUR FOOTING",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_footing_drill",
+                    label: "I finished the watch drill.",
+                    when: [Not(GuardsHostile), Expects(ReportedFindYourFooting)],
+                    reply: Outcomes([
+                        (
+                            id: "footing_drill_reported",
+                            effects: [Record(ReportedFindYourFooting)],
+                            text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
+                        ),
+                    ]),
+                ),
                 (id: "the_trail", label: "What lies along the trail?", reply: Text("The blue waystones mark the safe route north. Stay between them. The shelf beyond is full of old cracks hidden under fresh snow.")),
                 (id: "the_beacon", label: "Why guard Nivalis?", reply: Text("The beacon is how people find the outpost through the dark. While it is out, we keep the trail watched and the doors ready.")),
-            ],
-            replies: [
-                (
-                    id: "footing_drill_accepted",
-                    text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.\n\nQUEST STARTED / FIND YOUR FOOTING",
-                ),
-                (
-                    id: "footing_drill_reported",
-                    text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
-                ),
             ],
         ),
         (
@@ -37,15 +48,138 @@
             name: "Nemi",
             refusal: Some("Stay away from me."),
             topics: [
-                // Quest topic IDs must match the registrations in register_topics in
-                // src/nemi/dialogue.rs. Inline Text topics need a unique ID within this profile.
-                (id: "last_light", label: "I'm here to help", reply: Quest),
-                (id: "return_beacon_core", label: "I found the beacon core", reply: Quest),
-                (id: "old_relay", label: "Tell me about the Old Relay", reply: Quest),
-                (id: "report_archive_hushcap", label: "I saw a mushroom creature in the archive", reply: Quest),
-                (id: "contain_the_hushcaps", label: "What should I do about the Hushcaps?", reply: Quest),
-                (id: "report_cavern_hushcaps", label: "I defeated five Hushcaps in the caverns.", reply: Quest),
-                (id: "footsteps_ahead", label: "What keeps pace with people on the Flats?", reply: Quest),
+                (
+                    id: "last_light",
+                    label: "I'm here to help",
+                    when: [QuestActive("last_light"), Not(All([Occurred(RecoveredCore), HasItem(item: "beacon_core", count: 1)]))],
+                    reply: Outcomes([
+                        (
+                            id: "early_core_stored",
+                            when: [Expects(TalkedToNemi), Occurred(RecoveredCore)],
+                            effects: [Record(TalkedToNemi)],
+                            text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. Bring the core to me when you have it with you.",
+                        ),
+                        (
+                            id: "beacon_briefing",
+                            when: [Expects(TalkedToNemi)],
+                            effects: [Record(TalkedToNemi)],
+                            text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
+                        ),
+                        (
+                            id: "core_missing",
+                            when: [Expects(ReturnedCore)],
+                            text: "Bring the beacon power core back to me first.",
+                        ),
+                        (
+                            id: "core_directions",
+                            text: "Follow the blue waystones north from the outpost. The core is inside the cavern at the end of the trail.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "return_beacon_core",
+                    label: "I found the beacon core",
+                    when: [QuestActive("last_light"), Occurred(RecoveredCore), HasItem(item: "beacon_core", count: 1)],
+                    reply: Outcomes([
+                        (
+                            id: "early_core_returned",
+                            when: [Expects(TalkedToNemi)],
+                            effects: [Record(TalkedToNemi), TakeItem(item: "beacon_core", count: 1), Record(ReturnedCore)],
+                            text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                        ),
+                        (
+                            id: "core_returned",
+                            effects: [TakeItem(item: "beacon_core", count: 1), Record(ReturnedCore)],
+                            text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "old_relay",
+                    label: "Tell me about the Old Relay",
+                    when: [QuestActive("old_relay")],
+                    reply: Outcomes([
+                        (
+                            id: "relay_sealed",
+                            when: [Not(BeaconPowered)],
+                            text: "The round hatch northwest of the beacon tower leads to the Old Relay. The first survey crews sheltered down there. Once the beacon has power again, the hatch will open.",
+                        ),
+                        (
+                            id: "relay_hatch",
+                            when: [Expects(EnteredRelay)],
+                            text: "Look northwest of the beacon tower for a round hatch with a blue ring. The beacon has lit it again. Down there, the old lamps still remember the way the first survey crews took.",
+                        ),
+                        (
+                            id: "relay_switch",
+                            when: [Expects(OpenedArchiveGate)],
+                            text: "Go north from the entry vestibule to the junction and follow the amber lamps east. The maintenance switch on the plinth opens the archive gate.",
+                        ),
+                        (
+                            id: "relay_survey_log",
+                            text: "Follow the blue lamps north from the junction and go through the raised gate. The first survey log is on a pedestal in front of the wall map.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_archive_hushcap",
+                    label: "I saw a mushroom creature in the archive",
+                    when: [Expects(ReportedArchiveHushcap)],
+                    reply: Outcomes([
+                        (
+                            id: "caravan_directions",
+                            when: [Occurred(DefeatedFiveCavernHushcaps)],
+                            effects: [Record(ReportedArchiveHushcap)],
+                            text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
+                        ),
+                        (
+                            id: "cavern_briefing",
+                            effects: [Record(ReportedArchiveHushcap)],
+                            text: "A Hushcap. Spores from South Basin have reached the gate approaches. The families can see our light, but the velliks won’t pull through a spore drift. Go south into the basin and follow the bend behind the ridge. Defeat five Hushcaps in the caverns. The gate will open when the drift thins.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "contain_the_hushcaps",
+                    label: "What should I do about the Hushcaps?",
+                    when: [QuestActive("contain_the_hushcaps"), Not(Expects(ReportedArchiveHushcap))],
+                    reply: Outcomes([
+                        (
+                            id: "caravan_directions",
+                            when: [Occurred(DefeatedFiveCavernHushcaps)],
+                            text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
+                        ),
+                        (
+                            id: "cavern_directions",
+                            text: "The caverns lie south, behind the ridge in South Basin. Defeat five Hushcaps inside. The southwest gate will open for the families.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_cavern_hushcaps",
+                    label: "I defeated five Hushcaps in the caverns.",
+                    when: [Expects(ReportedCavernHushcaps)],
+                    reply: Outcomes([
+                        // A caravan member who died before this report keeps Greet the Caravan
+                        // from ever starting, so its start is announced only when it can happen.
+                        (
+                            id: "cavern_reported",
+                            when: [CanStart(quest: "greet_the_caravan", action: AcceptedGreetCaravan)],
+                            effects: [Record(ReportedCavernHushcaps), Record(AcceptedGreetCaravan)],
+                            text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
+                        ),
+                        (
+                            id: "cavern_reported_no_greeting",
+                            effects: [Record(ReportedCavernHushcaps)],
+                            text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "footsteps_ahead",
+                    label: "What keeps pace with people on the Flats?",
+                    when: [Occurred(DiscoveredOverlook)],
+                    reply: Text("A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home."),
+                ),
                 (
                     id: "about_nemi",
                     label: "Tell me about yourself",
@@ -62,78 +196,17 @@
                     requires_skill: Some((id: "surveyor", minimum_rank: 1)),
                     reply: Text("Then you already read more in that iron rim than most travelers do. The first crews mapped the safe ice. Beside each crossing they marked how many lamps they took out and how many lights the watch saw from the Relay. Those numbers ought to match."),
                 ),
-                (id: "out_of_practice", label: "I'm a little out of practice", reply: Quest),
-            ],
-            replies: [
-                // Each ID must exactly match the string in a ReplyId constant in
-                // src/nemi/dialogue.rs. Update both places if you rename one.
                 (
-                    id: "relay_sealed",
-                    text: "The round hatch northwest of the beacon tower leads to the Old Relay. The first survey crews sheltered down there. Once the beacon has power again, the hatch will open.",
-                ),
-                (
-                    id: "relay_hatch",
-                    text: "Look northwest of the beacon tower for a round hatch with a blue ring. The beacon has lit it again. Down there, the old lamps still remember the way the first survey crews took.",
-                ),
-                (
-                    id: "relay_switch",
-                    text: "Go north from the entry vestibule to the junction and follow the amber lamps east. The maintenance switch on the plinth opens the archive gate.",
-                ),
-                (
-                    id: "relay_survey_log",
-                    text: "Follow the blue lamps north from the junction and go through the raised gate. The first survey log is on a pedestal in front of the wall map.",
-                ),
-                (
-                    id: "early_core_returned",
-                    text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
-                ),
-                (
-                    id: "core_returned",
-                    text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
-                ),
-                (
-                    id: "early_core_stored",
-                    text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. Bring the core to me when you have it with you.",
-                ),
-                (
-                    id: "core_missing",
-                    text: "Bring the beacon power core back to me first.",
-                ),
-                (
-                    id: "beacon_briefing",
-                    text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
-                ),
-                (
-                    id: "out_of_practice_orren",
-                    text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
-                ),
-                (
-                    id: "core_directions",
-                    text: "Follow the blue waystones north from the outpost. The core is inside the cavern at the end of the trail.",
-                ),
-                (
-                    id: "cavern_briefing",
-                    text: "A Hushcap. Spores from South Basin have reached the gate approaches. The families can see our light, but the velliks won’t pull through a spore drift. Go south into the basin and follow the bend behind the ridge. Defeat five Hushcaps in the caverns. The gate will open when the drift thins.",
-                ),
-                (
-                    id: "caravan_directions",
-                    text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
-                ),
-                (
-                    id: "cavern_reported",
-                    text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
-                ),
-                (
-                    id: "cavern_reported_no_greeting",
-                    text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS",
-                ),
-                (
-                    id: "cavern_directions",
-                    text: "The caverns lie south, behind the ridge in South Basin. Defeat five Hushcaps inside. The southwest gate will open for the families.",
-                ),
-                (
-                    id: "ice_returns",
-                    text: "A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home.",
+                    id: "out_of_practice",
+                    label: "I'm a little out of practice",
+                    when: [Not(GuardsHostile), CanStart(quest: "find_your_footing", action: AcceptedFindYourFooting)],
+                    reply: Outcomes([
+                        (
+                            id: "out_of_practice_orren",
+                            effects: [Record(TalkedToNemi), Record(AcceptedFindYourFooting)],
+                            text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
+                        ),
+                    ]),
                 ),
             ],
         ),
@@ -141,26 +214,112 @@
             id: isera,
             name: "Isera",
             topics: [
-                (id: "greetings", label: "Greetings", reply: Quest),
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedIsera))],
+                    reply: Outcomes([
+                        (
+                            id: "isera_greeted",
+                            effects: [Record(GreetedIsera)],
+                            text: "You kept the beacon lit. We walked behind that light the whole way home.",
+                        ),
+                    ]),
+                ),
                 (id: "crossing", label: "How did you find Nivalis?", reply: Text("We kept the beacon to our left. Halfway across, a second light kept pace on our right. Nobody looked at it twice.")),
-                (id: "second_light", label: "Tell me about the road west of the gate.", reply: Quest),
-                (id: "report_second_light", label: "I stood the overlook. Something kept pace.", reply: Quest),
-            ],
-            replies: [
-                (id: "isera_greeted", text: "You kept the beacon lit. We walked behind that light the whole way home."),
-                (id: "second_light_offered", text: "The road west of the gate runs past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT"),
-                (id: "second_light_reported", text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT"),
+                (
+                    id: "second_light",
+                    label: "Tell me about the road west of the gate.",
+                    when: [Occurred(CaravanArrived), CanStart(quest: "second_light", action: AcceptedIseraWalk)],
+                    reply: Outcomes([
+                        (
+                            id: "second_light_offered",
+                            effects: [Record(AcceptedIseraWalk)],
+                            text: "The road west of the gate runs past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_second_light",
+                    label: "I stood the overlook. Something kept pace.",
+                    when: [Expects(ReportedIseraWalk)],
+                    reply: Outcomes([
+                        (
+                            id: "second_light_reported",
+                            effects: [Record(ReportedIseraWalk)],
+                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT",
+                        ),
+                    ]),
+                ),
             ],
         ),
         (
             id: tovan,
             name: "Tovan",
             topics: [
-                (id: "greetings", label: "Greetings", reply: Quest),
-                (id: "show_mycelium", label: "I brought five Mycelium samples.", reply: Quest),
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [Any([
+                        All([Occurred(CaravanArrived), CanStart(quest: "tovans_mycelium", action: AcceptedTovanMycelium)]),
+                        All([QuestActive("greet_the_caravan"), Not(Occurred(GreetedTovan))]),
+                    ])],
+                    reply: Outcomes([
+                        (
+                            id: "mycelium_offered",
+                            when: [Occurred(CaravanArrived), CanStart(quest: "tovans_mycelium", action: AcceptedTovanMycelium)],
+                            effects: [Record(GreetedTovan), Record(AcceptedTovanMycelium)],
+                            text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade.",
+                        ),
+                        (
+                            id: "tovan_greeted",
+                            effects: [Record(GreetedTovan), Record(AcceptedTovanMycelium)],
+                            text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "show_mycelium",
+                    label: "I brought five Mycelium samples.",
+                    when: [Expects(ShowedTovanMycelium)],
+                    reply: Outcomes([
+                        (
+                            id: "samples_examined",
+                            when: [HasItem(item: "mycelium", count: 5)],
+                            effects: [SellItem(item: "mycelium", count: 5), UnlockShop(tovan), Record(ShowedTovanMycelium)],
+                            text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP",
+                        ),
+                        (
+                            id: "samples_needed",
+                            text: "I need five together in your pack before I can buy the lot and inspect them.",
+                        ),
+                    ]),
+                ),
                 (id: "trade", label: "Trade", reply: Trade),
-                (id: "learn_crafting", label: "Can you teach me to make healing potions?", reply: Quest),
-                (id: "report_crafting", label: "I made the healing potions.", reply: Quest),
+                (
+                    id: "learn_crafting",
+                    label: "Can you teach me to make healing potions?",
+                    when: [CanTrade, QuestComplete("tovans_mycelium"), CanStart(quest: "tovans_crafting", action: AcceptedTovanCrafting)],
+                    reply: Outcomes([
+                        (
+                            id: "crafting_taught",
+                            effects: [Record(AcceptedTovanCrafting), LearnRecipe("healing_potion")],
+                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crafting",
+                    label: "I made the healing potions.",
+                    when: [Expects(ReportedTovanCrafting)],
+                    reply: Outcomes([
+                        (
+                            id: "crafting_reported",
+                            effects: [Record(ReportedTovanCrafting)],
+                            text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.\n\nQUEST COMPLETE / LEARN TO CRAFT",
+                        ),
+                    ]),
+                ),
                 (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
                 (
                     id: "batch_conservation",
@@ -169,52 +328,99 @@
                     reply: Text("Ha — someone who actually weighs what goes into the pot instead of guessing. Most folks burn through twice the pale thread and blame the cavern air. Keep a cold tray and measure in batches; out here, the supplies you save are the ones that see you through the next crossing."),
                 ),
             ],
-            replies: [
-                (id: "tovan_greeted", text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through."),
-                (id: "mycelium_offered", text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade."),
-                (id: "samples_needed", text: "I need five together in your pack before I can buy the lot and inspect them."),
-                (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP"),
-                (id: "crafting_taught", text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION"),
-                (id: "crafting_reported", text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.\n\nQUEST COMPLETE / LEARN TO CRAFT"),
-            ],
         ),
         (
             id: vey,
             name: "Vey",
             topics: [
-                (id: "greetings", label: "Greetings", reply: Quest),
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedVey))],
+                    reply: Outcomes([
+                        (
+                            id: "vey_greeted",
+                            effects: [Record(GreetedVey)],
+                            text: "The velliks came through the gate by sound alone. Thank you for clearing the way.",
+                        ),
+                    ]),
+                ),
                 (id: "velliks", label: "How do velliks find their footing?", reply: Text("Watch the forks above their heads. They lean toward sound ice. If they lean back toward you, hold still.")),
-            ],
-            replies: [
-                (id: "vey_greeted", text: "The velliks came through the gate by sound alone. Thank you for clearing the way."),
             ],
         ),
         (
             id: orla,
             name: "Orla",
             topics: [
-                (id: "greetings", label: "Greetings", reply: Quest),
-                (id: "learn_cooking", label: "Can you teach me to cook?", reply: Quest),
-                (id: "report_cooking", label: "I cooked and ate the braised worm.", reply: Quest),
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedOrla))],
+                    reply: Outcomes([
+                        (
+                            id: "orla_greeted",
+                            effects: [Record(GreetedOrla)],
+                            text: "Home, at last. The kettle is already missed less than the quiet is.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "learn_cooking",
+                    label: "Can you teach me to cook?",
+                    when: [QuestComplete("tovans_crafting"), CanStart(quest: "learn_to_cook", action: AcceptedOrlaCooking)],
+                    reply: Outcomes([
+                        (
+                            id: "cooking_taught",
+                            effects: [Record(AcceptedOrlaCooking), LearnRecipe("braised_worm")],
+                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_cooking",
+                    label: "I cooked and ate the braised worm.",
+                    when: [Expects(ReportedOrlaCooking)],
+                    reply: Outcomes([
+                        (
+                            id: "cooking_reported",
+                            effects: [Record(ReportedOrlaCooking)],
+                            text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK",
+                        ),
+                    ]),
+                ),
                 (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Little things like that. You miss them after days of staring at the ice.")),
-            ],
-            replies: [
-                (id: "orla_greeted", text: "Home, at last. The kettle is already missed less than the quiet is."),
-                (id: "cooking_taught", text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM"),
-                (id: "cooking_reported", text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK"),
             ],
         ),
         (
             id: auditor,
             name: "Auditor",
             topics: [
-                (id: "auditor_meeting", label: "Who are you?", opening: "That light out there. Which of you moved first?", reply: Quest),
-                (id: "inn_debrief", label: "Here is my account from the overlook.", reply: Quest),
+                (
+                    id: "auditor_meeting",
+                    label: "Who are you?",
+                    opening: "That light out there. Which of you moved first?",
+                    when: [Expects(SpokeToAuditor)],
+                    reply: Outcomes([
+                        (
+                            id: "auditor_met",
+                            effects: [Record(SpokeToAuditor)],
+                            text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "inn_debrief",
+                    label: "Here is my account from the overlook.",
+                    when: [Expects(DebriefedAuditor)],
+                    reply: Outcomes([
+                        (
+                            id: "auditor_debriefed",
+                            effects: [Record(DebriefedAuditor)],
+                            text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.\n\nQUEST COMPLETE / DEBRIEF AT THE INN",
+                        ),
+                    ]),
+                ),
                 (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people see out here. I don't explain it away.")),
-            ],
-            replies: [
-                (id: "auditor_met", text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
-                (id: "auditor_debriefed", text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.\n\nQUEST COMPLETE / DEBRIEF AT THE INN"),
             ],
         ),
         (
@@ -222,120 +428,145 @@
             name: "Innkeeper",
             topics: [
                 (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching his pace. He stopped to mend a strap and it waited for him. I wrote that down in his own words. If you saw something on the way here, tell me while it’s fresh.")),
-                // Quest topic IDs must match the registrations in register_topics in
-                // src/crossing/caravan.rs.
-                (id: "ask_infestation", label: "What has been moving in the stores and cellar?", reply: Quest),
-                (id: "accept_infestation", label: "I'll clear the stores and the cellar.", reply: Quest),
-                (id: "report_infestation", label: "The stores and the cellar are clear.", reply: Quest),
-            ],
-            replies: [
                 (
-                    id: "infestation_briefed",
-                    text: "Then I'll say it plainly, because nobody should stay the night here not knowing. One ordinary roach holds my east storeroom, among the breached pods. Below it, behind a locked hatch in the storeroom floor, the cellar is worse — a pair at the entry, a Charger alone in the charge lane, Spitters behind the cooling fins, and a mixed vault at the far end. I know the whole of it because the sounds come up through the floorboards every night.\n\nI will not pretend one dead roach ends it. If you take the job, take the cellar key too, and clear the storeroom and every roach below. Come back and tell me when it's done, and the open guest room is yours, free of charge, for as long as you need it.",
+                    id: "ask_infestation",
+                    label: "What has been moving in the stores and cellar?",
+                    when: [CanStart(quest: "inn_infestation", action: AcceptedInnInfestation), Not(Occurred(AskedAboutInfestation))],
+                    reply: Outcomes([
+                        // Hearing the briefing starts nothing, so the player can decline by leaving.
+                        (
+                            id: "infestation_briefed",
+                            effects: [Record(AskedAboutInfestation)],
+                            text: "Then I'll say it plainly, because nobody should stay the night here not knowing. One ordinary roach holds my east storeroom, among the breached pods. Below it, behind a locked hatch in the storeroom floor, the cellar is worse — a pair at the entry, a Charger alone in the charge lane, Spitters behind the cooling fins, and a mixed vault at the far end. I know the whole of it because the sounds come up through the floorboards every night.\n\nI will not pretend one dead roach ends it. If you take the job, take the cellar key too, and clear the storeroom and every roach below. Come back and tell me when it's done, and the open guest room is yours, free of charge, for as long as you need it.",
+                        ),
+                    ]),
                 ),
                 (
-                    id: "infestation_accepted",
-                    text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                    id: "accept_infestation",
+                    label: "I'll clear the stores and the cellar.",
+                    when: [Occurred(AskedAboutInfestation), CanStart(quest: "inn_infestation", action: AcceptedInnInfestation)],
+                    reply: Outcomes([
+                        // ReceivedCellarKey withdraws the keeper's own copy, so exactly one key exists.
+                        (
+                            id: "infestation_accepted",
+                            when: [Any([
+                                HasItem(item: "cellar_key", count: 1),
+                                All([Not(Occurred(ReceivedCellarKey)), CanCarry(item: "cellar_key", count: 1)]),
+                            ])],
+                            effects: [EnsureItem(item: "cellar_key", count: 1), Record(ReceivedCellarKey), Record(AcceptedInnInfestation)],
+                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                        ),
+                        (
+                            id: "infestation_key_bag_full",
+                            text: "I won't start you on a job you can't get below for. Your pack is full — make room, and I'll put the cellar key in your hand.",
+                        ),
+                    ]),
                 ),
                 (
-                    id: "infestation_key_bag_full",
-                    text: "I won't start you on a job you can't get below for. Your pack is full — make room, and I'll put the cellar key in your hand.",
-                ),
-                (
-                    id: "infestation_still_storeroom",
-                    text: "Not yet, by the sound of it. The storeroom is mine to worry about first — one ordinary roach on that clear floor, east of my counter. Deal with it, then take the hatch down.",
-                ),
-                (
-                    id: "infestation_still_cellar",
-                    text: "The storeroom, then. But below the hatch there are still roaches moving — the entry pair, the Charger, the Spitters, the vault. Every one of them, in whatever order you meet them. Only then is my inn clear.",
-                ),
-                (
-                    id: "infestation_reported",
-                    text: "Every last one? The storeroom quiet and the cellar silent... I have listened to that floor every night since they moved in. Thank you. The open guest room is yours now, free of charge, whenever you need a bed — no more talk of paying me while roaches keep house under my floor. Rest easy in it.\n\nQUEST COMPLETE / SOMETHING IN THE STORES",
+                    id: "report_infestation",
+                    label: "The stores and the cellar are clear.",
+                    when: [QuestActive("inn_infestation")],
+                    reply: Outcomes([
+                        (
+                            id: "infestation_reported",
+                            when: [Expects(ReportedInnInfestation)],
+                            effects: [Record(ReportedInnInfestation)],
+                            text: "Every last one? The storeroom quiet and the cellar silent... I have listened to that floor every night since they moved in. Thank you. The open guest room is yours now, free of charge, whenever you need a bed — no more talk of paying me while roaches keep house under my floor. Rest easy in it.\n\nQUEST COMPLETE / SOMETHING IN THE STORES",
+                        ),
+                        (
+                            id: "infestation_still_storeroom",
+                            when: [Not(Occurred(DefeatedInnStoreroomRoach))],
+                            text: "Not yet, by the sound of it. The storeroom is mine to worry about first — one ordinary roach on that clear floor, east of my counter. Deal with it, then take the hatch down.",
+                        ),
+                        (
+                            id: "infestation_still_cellar",
+                            text: "The storeroom, then. But below the hatch there are still roaches moving — the entry pair, the Charger, the Spitters, the vault. Every one of them, in whatever order you meet them. Only then is my inn clear.",
+                        ),
+                    ]),
                 ),
             ],
         ),
     ],
     notices: [
-        // Notice IDs must match the registered NoticeId constants in the game.
+        // Notice IDs are NoticeId variants authored as their snake_case keys.
         (
-            id: "area.fall_recovery_unavailable",
+            id: area_fall_recovery_unavailable,
             text: "SURFACE UNAVAILABLE\n\nYou’re back on solid ground underground.",
         ),
         (
-            id: "beacon.core_recovered_solo",
+            id: beacon_core_recovered_solo,
             text: "POWER CORE RECOVERED\n\nInstall it in the socket at the south side of the beacon tower.",
         ),
         (
-            id: "beacon.core_recovered_before_meeting",
+            id: beacon_core_recovered_before_meeting,
             text: "POWER CORE RECOVERED\n\nIts light pulses against your hands. There is still warmth inside.\n\nSpeak to Nemi at the outpost about restoring the beacon.",
         ),
         (
-            id: "beacon.core_recovered_after_meeting",
+            id: beacon_core_recovered_after_meeting,
             text: "POWER CORE RECOVERED\n\nIts light pulses against your hands. There is still warmth inside.\n\nReturn to Nemi at the outpost to restore the beacon.",
         ),
         (
-            id: "beacon.restored",
+            id: beacon_restored,
             text: "BEACON RESTORED\n\nThe core locks into the socket and the tower lights up. The Old Relay hatch northwest of the tower now has power. Its archive may still hold the first survey log.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend into the Relay.",
         ),
         (
-            id: "beacon.socket_empty",
+            id: beacon_socket_empty,
             text: "BEACON SOCKET\n\nThe socket needs a charged beacon core.",
         ),
         (
-            id: "old_relay.survey_log",
-            text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here, and someone is waiting.\n\nMARGIN NOTE / Keep the crossing beacon burning through the long dark. Families beyond the ice depend on its light to find the safe route home.",
+            id: old_relay_survey_log,
+            text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here.",
         ),
         (
-            id: "old_relay.hatch_markings",
+            id: old_relay_hatch_markings,
             text: "HATCH MARKINGS\n\nSurvey ticks are cut into the rim, brightest where the beacon light strikes them. The seal was keyed to the crossing light, not to any lock in the iron.",
         ),
         (
-            id: "old_relay.sealed_hatch",
+            id: old_relay_sealed_hatch,
             text: "OLD RELAY\n\nThe hatch responds to the beacon. Restore the light to release the seal.",
         ),
         (
-            id: "old_relay.archive_gate_open",
+            id: old_relay_archive_gate_open,
             text: "The archive gate is open.",
         ),
         (
-            id: "old_relay.hatch_obstructed",
+            id: old_relay_hatch_obstructed,
             text: "The hatch landing is obstructed.",
         ),
         (
-            id: "worm_nest.burrow_obstructed",
+            id: worm_nest_burrow_obstructed,
             text: "The burrow landing is obstructed.",
         ),
         (
-            id: "inn_cellar.locked_hatch",
+            id: inn_cellar_locked_hatch,
             text: "INN CELLAR\n\nThe hatch is locked. Its key stays with the keeper.",
         ),
         (
-            id: "inn_bed.talk_to_keeper",
+            id: inn_bed_talk_to_keeper,
             text: "INN GUEST ROOM\n\nThe keeper keeps this room shut while roaches hold the stores below. Nobody should stay the night here not knowing.\n\nSpeak to the innkeeper at the counter about what has been moving in the stores and the cellar.",
         ),
         (
-            id: "inn_bed.storeroom_remains",
+            id: inn_bed_storeroom_remains,
             text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nOne ordinary roach still holds the east storeroom, on the clear floor among the breached pods. Clear it, then take the hatch down.",
         ),
         (
-            id: "inn_bed.cellar_remains",
+            id: inn_bed_cellar_remains,
             text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nRoaches still move below the storeroom hatch — the entry, the charge lane, the fins, and the vault. Every last one of them, in whatever order you meet them.",
         ),
         (
-            id: "inn_bed.return_to_keeper",
+            id: inn_bed_return_to_keeper,
             text: "INN GUEST ROOM\n\nThe stores and the cellar are quiet now, but the room is the keeper's to give.\n\nTell the innkeeper at the counter that the stores and the cellar are clear, and the guest room opens to you.",
         ),
         (
-            id: "inn_bed.keeper_gone",
+            id: inn_bed_keeper_gone,
             text: "INN GUEST ROOM\n\nThe innkeeper who could open this room is gone, and the guest room stays shut.\n\nNo hand-in can be made here now. Your own tent bed to the south still stands open, if you need a night's rest.",
         ),
         (
-            id: "inn_cellar.hatch_obstructed",
+            id: inn_cellar_hatch_obstructed,
             text: "The cellar hatch landing is obstructed.",
         ),
         (
-            id: "quest.main_thread_broken",
+            id: quest_main_thread_broken,
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),
     ],

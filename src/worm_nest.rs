@@ -3,7 +3,6 @@ use crate::{
     broodmother::{self, Broodmother},
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::LocationId,
-    dialogue::{DialogueRegistry, NoticeId},
     dungeon::DungeonTarget,
     experience::{DiscoveredLocations, ExperienceUpdates},
     interaction::unobstructed,
@@ -27,10 +26,6 @@ const INTERIOR_LANDING_PROBE_HEIGHT: f32 = 2.6;
 const SURFACE_RETURN_PROBE_HEIGHT: f32 = 3.0;
 const PLAYER_EYE_OFFSET_Y: f32 = PLAYER_EYE_HEIGHT_M - PLAYER_GROUND_OFFSET;
 const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
-
-// Match the Worm Nest notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const BURROW_OBSTRUCTED: NoticeId = NoticeId("worm_nest.burrow_obstructed");
-pub(crate) const WORM_NEST_NOTICES: &[NoticeId] = &[BURROW_OBSTRUCTED];
 
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `outpost_collision.glb`.
 #[cfg(test)]
@@ -114,10 +109,6 @@ pub(crate) struct WormNestPlugin;
 
 impl Plugin for WormNestPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>()
-            .world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(WORM_NEST_NOTICES);
         app.add_observer(spawn_interior).add_systems(
             Update,
             (

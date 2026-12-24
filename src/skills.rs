@@ -5,7 +5,7 @@
 //! [`CharacterProgress`](crate::player::CharacterProgress). Reaching a new
 //! even level grants one point into that pool exactly once, and buying a
 //! rank spends one point from it, so the pool is the single source of truth
-//! for the balance and a future grant can add points to it (#780). Draft
+//! for the balance and a console grant can add points to it. Draft
 //! proposals (#787), saved checkpoints (#788), perk effects (#789), authored
 //! content gates (#793, #795) and the Orbit view (#796) all read these same
 //! checks over confirmed — or, for a draft, proposed — ranks and pool.
@@ -261,8 +261,9 @@ pub(crate) fn reachable_learned(catalog: &Skills, ranks: &SkillRanks) -> BTreeSe
     reached
 }
 
-/// Learned perks in `ranks` whose attribute requirements would fail if
-/// `attribute` were lowered to `new_rank`, in stable-ID order.
+/// Learned perks in `ranks` that lowering `attribute` from `current` to
+/// `new_rank` would newly leave short of a requirement, in stable-ID order.
+/// A requirement already unmet at `current` does not block the change.
 #[allow(
     dead_code,
     reason = "used by the shared rest draft in #787 to block attribute undos required by perks"
@@ -271,6 +272,7 @@ pub(crate) fn dependent_skills(
     catalog: &Skills,
     ranks: &SkillRanks,
     attribute: AttributeId,
+    current: u8,
     new_rank: u8,
 ) -> Vec<ContentId> {
     let mut dependent = Vec::new();
@@ -280,10 +282,9 @@ pub(crate) fn dependent_skills(
         };
         let checked_ranks = usize::from(rank).min(definition.max_rank());
         let fails = definition.ranks[..checked_ranks].iter().any(|rank_def| {
-            rank_def
-                .requirements
-                .iter()
-                .any(|req| req.attribute == attribute && req.minimum > new_rank)
+            rank_def.requirements.iter().any(|req| {
+                req.attribute == attribute && req.minimum > new_rank && req.minimum <= current
+            })
         });
         if fails {
             dependent.push(skill);
@@ -294,7 +295,8 @@ pub(crate) fn dependent_skills(
 
 /// Learned perks that would lose their last route to the centre if one rank
 /// of `removed` were undone, in stable-ID order. Removing a rank above 1
-/// leaves the perk learned, so it never strands neighbours.
+/// leaves the perk learned, so it never strands neighbours, and perks that
+/// are already disconnected are not reported.
 #[allow(
     dead_code,
     reason = "used by the shared rest draft in #787 to block skill undos that strand perks"
@@ -309,11 +311,22 @@ pub(crate) fn stranded_skills_after_removal(
         return Vec::new();
     }
     let prospective = ranks.clone().with_rank(removed, 0);
-    let reached = reachable_learned(catalog, &prospective);
-    prospective
+    newly_stranded(catalog, ranks, &prospective)
+}
+
+/// Learned perks connected in `before` that are still learned but cut off
+/// from the centre in `after`, in stable-ID order.
+pub(crate) fn newly_stranded(
+    catalog: &Skills,
+    before: &SkillRanks,
+    after: &SkillRanks,
+) -> Vec<ContentId> {
+    let was_reached = reachable_learned(catalog, before);
+    let reached = reachable_learned(catalog, after);
+    after
         .iter()
-        .filter(|(skill, _)| catalog.get(*skill).is_some() && !reached.contains(skill))
         .map(|(skill, _)| skill)
+        .filter(|skill| was_reached.contains(skill) && !reached.contains(skill))
         .collect()
 }
 
@@ -389,25 +402,26 @@ pub(crate) fn next_rank_gate(
     }
 }
 
-/// Check a complete learned build the way commit and restoration must:
-/// every rank known and within its cap, every minimum of every learned
-/// rank met by permanent attributes, the skill-point account balanced, and
-/// every learned perk reachable from the centre through learned perks. All
-/// violations found are reported together.
+/// Check a learned build the way commit, capture and restoration must:
+/// every rank known and within its cap, and the skill-point account
+/// balanced. All violations found are reported together.
+///
+/// Attribute minimums and centre connectivity deliberately are not checked
+/// here: they gate buying a rank ([`next_rank_gate`] and
+/// [`purchase_violations`]), while a confirmed build stays loadable so the
+/// developer console's bypasses survive sleeping and saving.
 ///
 /// The account balances when spent ranks plus the stored pool
 /// (`skill_points`) equal the points earned by `level` plus the recorded
 /// granted total (`granted_skill_points`). Ordinary play only earns points
-/// by levelling, so the granted total stays zero and the check is as strict
-/// as the former earned-minus-spent budget: an overspent build, a pool
+/// by levelling, so the granted total stays zero: an overspent build, a pool
 /// inflated without a recorded grant, and points destroyed without a
-/// refund all fail. A grant that raises the pool records itself in the
-/// granted total, so a checkpoint written after one still validates and
-/// loads back (#780).
+/// refund all fail. A console grant that raises the pool records itself in
+/// the granted total, so a checkpoint written after one still validates and
+/// loads back.
 pub(crate) fn validate_learned_build(
     catalog: &Skills,
     ranks: &SkillRanks,
-    attributes: &AttributeRanks,
     level: Level,
     skill_points: u32,
     granted_skill_points: u32,
@@ -438,9 +452,40 @@ pub(crate) fn validate_learned_build(
                 max_rank,
             });
         }
-        let checked_ranks = usize::from(rank).min(max_rank);
-        for (index, definition_rank) in definition.ranks[..checked_ranks].iter().enumerate() {
-            let rank_number = u8::try_from(index + 1).unwrap_or(u8::MAX);
+    }
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(violations)
+    }
+}
+
+/// Attribute and connectivity violations among the ranks `proposed` adds to
+/// `starting`. Ranks already confirmed are not re-judged, so a build made
+/// with a console bypass can still be extended by legal purchases.
+pub(crate) fn purchase_violations(
+    catalog: &Skills,
+    starting: &SkillRanks,
+    proposed: &SkillRanks,
+    attributes: &AttributeRanks,
+) -> Vec<SkillViolation> {
+    let reached = reachable_learned(catalog, proposed);
+    let mut violations = Vec::new();
+    for (skill, rank) in proposed.iter() {
+        let start = starting.rank(skill);
+        if rank <= start {
+            continue;
+        }
+        let Some(definition) = catalog.get(skill) else {
+            violations.push(SkillViolation::UnknownSkill(skill));
+            continue;
+        };
+        let bought = definition
+            .ranks
+            .iter()
+            .zip(1u8..=rank)
+            .skip(usize::from(start));
+        for (definition_rank, rank_number) in bought {
             for requirement in &definition_rank.requirements {
                 let current = attributes.rank(requirement.attribute);
                 if current < requirement.minimum {
@@ -454,18 +499,11 @@ pub(crate) fn validate_learned_build(
                 }
             }
         }
-    }
-    let reached = reachable_learned(catalog, ranks);
-    for (skill, rank) in ranks.iter() {
-        if rank > 0 && catalog.get(skill).is_some() && !reached.contains(&skill) {
+        if !reached.contains(&skill) {
             violations.push(SkillViolation::Disconnected { skill });
         }
     }
-    if violations.is_empty() {
-        Ok(())
-    } else {
-        Err(violations)
-    }
+    violations
 }
 
 /// Facts supplied by the action evaluating passive skill modifiers.
@@ -1315,21 +1353,10 @@ mod tests {
         let catalog = test_skills();
         let footwork = skill(catalog, "footwork");
         let close_quarters = skill(catalog, "close_quarters");
-        let skirmisher = skill(catalog, "skirmisher");
-        let meeting = attributes_meeting(footwork, 1);
-        let cases: Vec<(
-            &str,
-            SkillRanks,
-            AttributeRanks,
-            Level,
-            u32,
-            u32,
-            Vec<SkillViolation>,
-        )> = vec![
+        let cases: Vec<(&str, SkillRanks, Level, u32, u32, Vec<SkillViolation>)> = vec![
             (
                 "an empty build at level 1",
                 SkillRanks::default(),
-                AttributeRanks::default(),
                 Level::FIRST,
                 0,
                 0,
@@ -1340,7 +1367,6 @@ mod tests {
                 SkillRanks::default()
                     .with_rank(footwork.id, 1)
                     .with_rank(close_quarters.id, 1),
-                attributes_meeting(close_quarters, 1),
                 level_for_points(2),
                 0,
                 0,
@@ -1349,7 +1375,6 @@ mod tests {
             (
                 "a connected build with a banked pool",
                 SkillRanks::default().with_rank(footwork.id, 1),
-                meeting.clone(),
                 level(4),
                 1,
                 0,
@@ -1358,7 +1383,6 @@ mod tests {
             (
                 "a granted pool balances earned plus granted",
                 SkillRanks::default().with_rank(footwork.id, 1),
-                meeting.clone(),
                 level(2),
                 2,
                 2,
@@ -1367,7 +1391,6 @@ mod tests {
             (
                 "an unknown skill ID",
                 SkillRanks::default().with_rank(ContentId::new("missing_perk"), 1),
-                AttributeRanks::default(),
                 level(2),
                 0,
                 0,
@@ -1376,7 +1399,6 @@ mod tests {
             (
                 "overspending at level 1",
                 SkillRanks::default().with_rank(footwork.id, 1),
-                meeting.clone(),
                 Level::FIRST,
                 0,
                 0,
@@ -1390,7 +1412,6 @@ mod tests {
             (
                 "an inflated pool without a recorded grant",
                 SkillRanks::default().with_rank(footwork.id, 1),
-                meeting.clone(),
                 level(2),
                 1,
                 0,
@@ -1404,7 +1425,6 @@ mod tests {
             (
                 "points destroyed without a refund",
                 SkillRanks::default().with_rank(footwork.id, 1),
-                meeting.clone(),
                 level(4),
                 0,
                 0,
@@ -1415,21 +1435,9 @@ mod tests {
                     granted: 0,
                 }],
             ),
-            (
-                "a learned perk cut off from the centre",
-                SkillRanks::default().with_rank(skirmisher.id, 1),
-                attributes_meeting(skirmisher, 1),
-                level(2),
-                0,
-                0,
-                vec![SkillViolation::Disconnected {
-                    skill: skirmisher.id,
-                }],
-            ),
         ];
-        for (case, ranks, attributes, level, pool, granted, expected) in &cases {
-            let result =
-                validate_learned_build(catalog, ranks, attributes, *level, *pool, *granted);
+        for (case, ranks, level, pool, granted, expected) in &cases {
+            let result = validate_learned_build(catalog, ranks, *level, *pool, *granted);
             if expected.is_empty() {
                 assert_eq!(result, Ok(()), "{case}");
             } else {
@@ -1437,21 +1445,16 @@ mod tests {
             }
         }
 
-        rejected_beyond_the_table(catalog, footwork, &meeting);
+        over_cap_rank_is_rejected(catalog, footwork);
     }
 
-    fn rejected_beyond_the_table(
-        catalog: &Skills,
-        footwork: &SkillDefinition,
-        meeting: &AttributeRanks,
-    ) {
+    fn over_cap_rank_is_rejected(catalog: &Skills, footwork: &SkillDefinition) {
         let max_rank = u8::try_from(footwork.max_rank()).expect("shipped rank counts fit in u8");
         let over_cap = SkillRanks::default().with_rank(footwork.id, max_rank.saturating_add(1));
         assert_eq!(
             validate_learned_build(
                 catalog,
                 &over_cap,
-                &attributes_meeting(footwork, max_rank),
                 Level::MAX,
                 earned_skill_points(Level::MAX).saturating_sub(over_cap.spent_points()),
                 0,
@@ -1463,25 +1466,37 @@ mod tests {
             }]),
             "a rank above the cap"
         );
+    }
 
+    #[test]
+    fn purchases_are_judged_on_attributes_and_paths_only_for_new_ranks() {
+        let catalog = test_skills();
+        let footwork = skill(catalog, "footwork");
         let required = footwork.ranks[0].requirements[0];
-        if required.minimum >= 2 {
-            let short = meeting
-                .clone()
-                .with_rank(required.attribute, required.minimum - 1);
-            let ranks = SkillRanks::default().with_rank(footwork.id, 1);
-            assert_eq!(
-                validate_learned_build(catalog, &ranks, &short, level(2), 0, 0),
-                Err(vec![SkillViolation::MissingAttribute {
-                    skill: footwork.id,
-                    rank: 1,
-                    attribute: required.attribute,
-                    required: required.minimum,
-                    current: required.minimum - 1,
-                }]),
-                "an unmet permanent minimum"
-            );
-        }
+        let short =
+            attributes_meeting(footwork, 1).with_rank(required.attribute, required.minimum - 1);
+        let learned = SkillRanks::default().with_rank(footwork.id, 1);
+        assert_eq!(
+            purchase_violations(catalog, &SkillRanks::default(), &learned, &short),
+            vec![SkillViolation::MissingAttribute {
+                skill: footwork.id,
+                rank: 1,
+                attribute: required.attribute,
+                required: required.minimum,
+                current: required.minimum - 1,
+            }],
+            "an unmet permanent minimum blocks the purchase"
+        );
+        assert_eq!(
+            purchase_violations(catalog, &learned, &learned, &short),
+            Vec::new(),
+            "a confirmed rank is not judged again"
+        );
+        assert_eq!(
+            validate_learned_build(catalog, &learned, level(2), 0, 0),
+            Ok(()),
+            "a confirmed bypassed build stays loadable"
+        );
 
         // Mutually connected ranks forming a cycle whose only route to the
         // centre runs through an unlearned perk are still disconnected.
@@ -1490,28 +1505,14 @@ mod tests {
             .with_rank(ContentId::new("beta"), 1)
             .with_rank(ContentId::new("gamma"), 1)
             .with_rank(ContentId::new("delta"), 1);
-        let violations = validate_learned_build(
-            &synthetic,
-            &cycle,
-            &AttributeRanks::default(),
-            level_for_points(3),
-            0,
-            0,
-        )
-        .expect_err("an isolated learned cycle must be rejected");
-        for id in ["beta", "gamma", "delta"] {
-            assert!(
-                violations.contains(&SkillViolation::Disconnected {
-                    skill: ContentId::new(id)
-                }),
-                "cycle member {id} is reported disconnected: {violations:?}"
-            );
-        }
-        assert!(
-            violations
-                .iter()
-                .all(|violation| matches!(violation, SkillViolation::Disconnected { .. })),
-            "only connectivity is broken in the cycle: {violations:?}"
+        let attributes = AttributeRanks::default().with_rank(AttributeId::Strength, 5);
+        let violations =
+            purchase_violations(&synthetic, &SkillRanks::default(), &cycle, &attributes);
+        assert_eq!(
+            violations,
+            ["beta", "delta", "gamma"].map(|id| SkillViolation::Disconnected {
+                skill: ContentId::new(id)
+            }),
         );
     }
 
@@ -2447,8 +2448,15 @@ mod tests {
         }
         // The pool a build at `level` banks after buying `ranks`.
         let pool = earned_skill_points(level).saturating_sub(ranks.spent_points());
-        validate_learned_build(catalog, ranks, &raised, level, pool, 0)
-            .map_err(|violations| format!("{violations:?}"))
+        let mut violations = purchase_violations(catalog, &SkillRanks::default(), ranks, &raised);
+        if let Err(account) = validate_learned_build(catalog, ranks, level, pool, 0) {
+            violations.extend(account);
+        }
+        if violations.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{violations:?}"))
+        }
     }
 
     fn sample_context(conditions: &[SkillCondition]) -> SkillContext {

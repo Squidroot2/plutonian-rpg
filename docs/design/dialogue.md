@@ -19,9 +19,9 @@ unless a chosen reply deliberately records an action or hands over an item.
 ## Authoring
 
 The game loads `data/dialogue/catalog.dialogue.ron` from the same data source as the quest catalogue.
-  Its `profiles` list holds speaker names, refusals, ordered topics, and replies.
+  Its `profiles` list holds speaker names, refusals, and ordered topics.
   Its `notices` list holds text displayed by world interactions, including readable objects such as the survey log.
-  Each notice has a namespaced ID, for example `old_relay.survey_log`.
+  Each notice ID is a `NoticeId` variant authored as its snake_case key, for example `old_relay_survey_log`.
   For example, add this entry to a speaker's `topics` list to offer another question.
 
 ```ron
@@ -43,19 +43,73 @@ plus a `name` and a `topics` list.
   Use the actor's behavior systems to set `Speaker::availability` when their willingness to talk changes.
   A refusing speaker can be approached when their profile supplies refusal text, for example `refusal: Some("Come back later.")`.
 
-For a gameplay topic, use `reply: Quest` and register its `NpcId` profile and topic ID with `DialogueRegistry` in the feature's plugin.
-  Availability functions take `&DialogueContextRef<'_>` and decide which choices appear.
-  Reply functions take `&mut DialogueContextMut<'_>`, apply gameplay effects, and return a `ReplyId` from the set declared at registration.
-  Both forms of `DialogueContext` borrow the live journal and player inventory.
-  To make more game state available to handlers, extend the context and supply the new field when opening, processing, and rendering dialogue.
-  If the field affects topic visibility, include it in the UI's refresh gate
+### Gameplay topics
+
+A topic's rules are authored beside its words, so a new quest conversation needs only the catalogue.
+  Rust owns the vocabulary those rules are written in, not the conversations themselves.
+  The alternative, a Rust handler per topic,
+  spread one conversation across two files that had to agree on every topic and reply ID.
+
+A topic's `when` list decides whether it is offered: every condition must hold.
+  It works on any topic, including one with a plain `Text` reply.
+  A topic with gameplay consequences replies with `Outcomes`, an ordered list.
+  Choosing the topic picks the first outcome whose own `when` list holds,
+  applies its `effects` in order, and shows its `text`.
+  Conditions are all read before any effect applies,
+  so an outcome that starts a quest can still be chosen because that quest had not started.
+
+```ron
+(
+    id: "offer_lamp_oil",
+    label: "I brought scrap for the lamps",
+    when: [QuestComplete("last_light"), Not(GuardsHostile)],
+    reply: Outcomes([
+        (
+            id: "scrap_sold",
+            when: [HasItem(item: "scrap", count: 2)],
+            effects: [SellItem(item: "scrap", count: 2)],
+            text: "That will keep two of them burning.",
+        ),
+        (id: "scrap_needed", text: "Two pieces would do it."),
+    ]),
+),
+```
+
+The conditions and effects, with their exact meanings, are defined in
+[`src/dialogue/rules.rs`](../../src/dialogue/rules.rs).
+  Conditions cover quest progress, recorded actions, the backpack, trade access, and the guard alarm,
+  and combine with `Not`, `Any`, and `All`.
+  Effects record quest actions, teach recipes, move or sell items, and unlock shops.
+  Quest actions use the same `QuestAction` names as the quest catalogue.
+  Add a condition or effect when a conversation needs a rule that others could reuse,
+  rather than one that names a particular speaker or quest.
+  A new condition that reads more game state extends `DialogueContextRef`,
+  and that state joins the UI's refresh gate
   (the journal gates on its revision counter, not on a change tick).
-  Choices that share an outcome can reuse the same reply ID and wording from the profile's `replies` list.
+
+An outcome's `id` names it in validation errors and tests, and nothing in the game reads it.
+  Topic IDs only need to be unique within their speaker.
+  When two topics share a line, each carries its own copy,
+  so rewording one conversation cannot silently change another.
+
+Validation keeps a conversation from failing in play:
+
+- The last outcome is unconditional and no earlier one is,
+  so every choice gets a reply and no outcome is unreachable.
+- An outcome that takes, sells, or hands over an item must be guarded, by its own or its topic's conditions,
+  so that the item is certain to be carried or to fit.
+- Quests, recipes, items, and skills must exist in their catalogues.
+- `CanStart` and `Expects` must name an action that the quest catalogue actually starts or advances on,
+  because a mismatch would hide the topic forever without an error.
+
+`plutonian-validate` and the game's own loading run the same checks.
+  An unknown condition, effect, action, or shop fails deserialization instead.
+
+### Skill requirements
 
 An option can require a confirmed [skill rank](skill-trees.md#noncombat-and-content-access).
 Use the same deterministic `HasSkill` check as quests, recipes and world interactions.
-Supply confirmed ranks to both availability and reply handling,
-and refresh affected choices when those ranks change.
+Affected choices refresh when confirmed ranks change.
 An allocation preview cannot reveal a topic or authorise its reply.
 Author one as an optional topic field,
 for example `requires_skill: Some((id: "barter", minimum_rank: 2))`.
@@ -66,17 +120,25 @@ or a rank the perk cannot reach.
 A skill-gated choice must only ever offer an optional solution,
 never the sole route to a required objective.
 
+### Wording and IDs
+
 Edit the `text` field to revise wording for an existing outcome or notice.
   A profile's RON `id` is an `NpcId` variant, not a free-form string:
   its authored key is the variant name in snake_case (for example `nemi`).
   Renaming a variant renames neither the RON `id` nor `NpcId::key()`,
   so update both when renaming,
   and a missed RON update fails deserialization at load, not at compile time.
-  The RON `id` must exactly match the string value used in Rust for registered quest topics, replies, and notices.
-  Update both locations when renaming one of those IDs.
-  To add a quest outcome, add an `(id: "outcome_id", text: "Reply text")` entry to the speaker's `replies` list and register that ID with the handler that can return it.
-  To add a notice, put its ID and text in `notices` and register the ID with `require_notices` in the feature's plugin.
-  Loading rejects duplicate IDs, blank text, and missing registered replies or notices.
+  A notice's RON `id` is a `NoticeId` variant, not a free-form string:
+  its authored key is the variant name in snake_case (for example `old_relay_survey_log`).
+  To add a notice, add a `NoticeId` variant,
+  put its snake_case key and text in `notices`,
+  and use that variant directly at the call site; no plugin registration is needed.
+  Renaming a `NoticeId` variant requires updating its RON key and `NoticeId::key()` to match,
+  and a missed RON update fails deserialization at load, not at compile time.
+  An unknown or misspelled notice ID also fails deserialization while loading.
+  Content validation requires every `NoticeId` variant to have exactly one `notices` entry with non-blank text,
+  so `plutonian-validate` rejects a missing, duplicated, or blank notice offline, without booting plugins.
+  Loading rejects duplicate IDs and blank text.
   The quest catalogue continues to define journal text, objectives, and transitions.
 
 ## Session and input
@@ -106,11 +168,11 @@ The dialogue input system runs at the start of the interaction chain.
   Only the topic rows rebuild,
   when the dialogue revision or the available-topic signature changes.
 
-Topic handlers run before the journal's world effects, quest XP awards, and bed saving.
+Topic effects apply before the journal's world effects, quest XP awards, and bed saving.
   The panel is hidden while paused and can resume with the same conversation after rechecking eligibility.
   Loading clears the dialogue and pending click.
   Quest effects use the existing journal and inventory save format, so no dialogue fields are required in a bed save.
 
 ## Verification
 
-Renderer-free tests exercise definition validation, repeatable topics, entry and dismissal input, and stale choices.
+Renderer-free tests exercise definition and rule validation, repeatable topics, entry and dismissal input, and stale choices.

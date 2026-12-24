@@ -77,7 +77,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. Cleans up confirmation and picker screens on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
-| `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
+| `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue/dialogue.rs`](../../src/dialogue/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
 | `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
 | `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). Choosing a sleep action first validates the bed and projects the rest; a positive balance in either projected budget opens the allocation step inside `SleepMenu` instead of requesting `Sleeping`. | Cancel requests `Playing`; cancelling the allocation returns to the bed choices; Confirm and Spend Later request `Sleeping`. The modal despawns on exit. | Yes / No |
 | `Sleeping` | Either sleep choice from `SleepMenu`, directly or through the allocation step. `SleepPlugin` starts the fade; the fade sends the confirmed allocation (when any) with the sleep or save request, and the commit systems revalidate it against a fresh projection before anything applies ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
@@ -118,6 +118,9 @@ During a transfer, fixed gameplay systems stay gated
 while Avian registers destination colliders on its normal schedule.
 `WorldPlugin` configures scene lighting in `Update` as sky meshes and local light fixtures arrive
 ([`src/world/world.rs`](../../src/world/world.rs)).
+It binds [ambient motion](../../src/world/ambient.rs) to scene nodes as they arrive in every state,
+and advances the ambient clock before the systems that read it only in `Playing`,
+so modals, pauses and transfers hold the motion still.
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before ground-enemy encounter grounding,
 runs moth planning and movement after player movement in `FixedUpdate` when dialogue is closed,
 and starts corpse falls after `CombatSystems::Resolve`.
@@ -486,7 +489,7 @@ In `Last`:
 
 ## Registration scope
 
-`DialoguePlugin` registers assets and resources rather than schedule ordering ([`src/dialogue.rs`](../../src/dialogue.rs)).
+`DialoguePlugin` registers assets and resources rather than schedule ordering ([`src/dialogue/dialogue.rs`](../../src/dialogue/dialogue.rs)).
 Bevy's `DefaultPlugins`, Avian's `PhysicsPlugins`, the material plugins and frame diagnostics supply engine services;
 only the game-owned ordering against those services is covered here.
 The optional smoke plugins add synthetic inputs and assertions only to smoke runs ([`src/smoke/`](../../src/smoke/)).

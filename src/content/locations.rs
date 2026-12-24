@@ -21,11 +21,22 @@ impl Catalog for Locations {
     const EXTENSION: &'static str = "location.ron";
 }
 
+/// What sort of place a location is; the compass draws a distinct silhouette for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) enum LocationKind {
+    Settlement,
+    Facility,
+    Cave,
+    Nest,
+    Vista,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LocationDefinition {
     pub(crate) id: LocationId,
     pub(crate) name: String,
+    pub(crate) kind: LocationKind,
     #[serde(default)]
     pub(crate) area: Area,
     pub(crate) position: [f32; 3],
@@ -439,6 +450,7 @@ mod tests {
             locations: vec![LocationDefinition {
                 id: ContentId::new("nivalis"),
                 name: "Nivalis".to_owned(),
+                kind: LocationKind::Settlement,
                 area: Area::Surface,
                 position: [0.0, 0.0, 0.0],
                 radius_m: 10.0,

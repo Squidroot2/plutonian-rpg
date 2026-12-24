@@ -13,7 +13,7 @@ Use `--data-root <path>` to validate catalogs in another data directory.
 - `data/enemies/catalog.enemy.ron` contains each enemy's health, XP, loot stack, and archetype-specific movement and attack tuning.
 - `data/npcs/catalog.npc.ron` contains Plutonian NPC ranks, worn gear, and starting bags.
 - `data/world/catalog.placement.ron` contains starter chest stock, pickups, creature encounters, and Nivalis guard posts.
-- `data/locations/catalog.location.ron` contains discovery positions, radii, XP rewards, charted map landmarks, and HUD Regions.
+- `data/locations/catalog.location.ron` contains discovery positions, radii, XP rewards, location kinds (which pick the compass pin silhouette), charted map landmarks, and HUD Regions.
   Landmarks (`Beacon`, `Hatch`, `Escarpment`) are always shown on the map sheet;
   world-only waystone trails are not landmarks and do not belong in this catalog.
   Regions (`regions`) are evaluated in catalog order by `area`, optional vertical `min_y`/`max_y` bounds, and 2D `Box` or `Polygon` bounds;

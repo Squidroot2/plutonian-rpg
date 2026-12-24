@@ -5038,7 +5038,12 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     inflated_pool.progression =
         SavedProgress::capture(&baseline_ranks, inflated_progress, &baseline_skills);
 
-    let cases: [(&str, Option<(&str, u8)>, Snapshot, Option<&str>); 8] = [
+    assert_bypassed_builds_load(
+        &world,
+        &[("unmet-attr", unmet), ("disconnected", disconnected)],
+    );
+
+    let cases: [(&str, Option<(&str, u8)>, Snapshot, Option<&str>); 6] = [
         (
             "bad-id",
             Some(("Bad ID", 1)),
@@ -5053,13 +5058,6 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
             None,
         ),
         ("over-cap", None, over_cap, Some("exceeds its cap")),
-        ("unmet-attr", None, unmet, Some("requires")),
-        (
-            "disconnected",
-            None,
-            disconnected,
-            Some("not connected to the centre"),
-        ),
         ("overspent", None, overspent, Some("spent 2 skill points")),
         (
             "inflated-pool",
@@ -5106,7 +5104,37 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         assert_eq!(world.get::<SkillModifiers>(player), Some(&baseline_mods));
     }
 
-    assert_saving_invalid_live_build_is_refused(&mut world, bed, player, bm_skills);
+    assert_saving_invalid_live_build_is_refused(
+        &mut world,
+        bed,
+        player,
+        SkillRanks::default().with_rank(footwork, 2),
+    );
+}
+
+/// Console bypasses can leave attribute minimums unmet or perks cut off
+/// from the centre; those checkpoints still load.
+fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, Snapshot)]) {
+    for (label, snapshot) in checkpoints {
+        let directory = TestDirectory::new();
+        write_save(&directory.0.join(format!("{label}.save")), snapshot)
+            .expect("write bypassed skill checkpoint");
+        let mut slot = SaveSlot::open(Some(directory.0.clone()));
+        let mut run = RunSave(world.resource::<RunSave>().0.clone());
+        assert!(
+            slot.load_into(
+                0,
+                &mut run,
+                test_items(),
+                test_placements(),
+                test_powers(),
+                test_recipes(),
+                crate::content::test_skills(),
+            ),
+            "{label} must load: {:?}",
+            slot.error()
+        );
+    }
 }
 
 /// Saving an invalid live skill build is refused without touching disk
@@ -5115,11 +5143,11 @@ fn assert_saving_invalid_live_build_is_refused(
     world: &mut World,
     bed: Entity,
     player: Entity,
-    bm_skills: SkillRanks,
+    overspent: SkillRanks,
 ) {
     let save_dir = TestDirectory::new();
     world.insert_resource(SaveSlot::open(Some(save_dir.0.clone())));
-    world.entity_mut(player).insert(bm_skills);
+    world.entity_mut(player).insert(overspent);
     interact_with(world, bed);
     assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
     assert_eq!(world.resource::<RespawnClock>().day, 1);

@@ -30,6 +30,8 @@ Use `-- --export --wagon` to re-export its edited Blender source.
 
 The outpost and Listening Flats builders make their collision scenes before adding the visual finishes.
 The generators in [firmament.py](../../scripts/blender/firmament.py) use Blender’s bundled NumPy to bake the panorama, Charon, wind-scoured ice and layered cliff materials.
+The shader in [aurora_shimmer.wesl](../../assets/shaders/aurora_shimmer.wesl) repeats the curtain shape from `sky_map` to brighten it in place,
+so change the two together.
 These images are packed into the Blender source and embedded in the GLB.
 Keep the object names `Polar night` and `Charon` intact so the renderer can exempt them from terrain fog.
 
@@ -94,6 +96,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `halberd` | Guard polearm sharing the spear grip and clips, with a flat pickup and `_worn` GLB |
 | `heavy_shield`, `light_shield` | Background shields sharing the blocking clips and `shield_holster` back mount, each exporting pickup and `_worn` GLBs |
 | `heavy_armor`, `heavy_helmet`, `mining_gear`, `miner_helmet`, `guard_armor`, `guard_helmet`, `common_clothes`, `explorer_hat`, `robes`, `fine_clothes` | Background weight-class armor and headgear sources mounted on `spine` or `head`, each exporting pickup and `_worn` GLBs |
+| `growth_low_cluster`, `growth_swept_fan`, `growth_tall_crest`, `growth_split_crown`, `growth_asymmetric_ridge`, `growth_narrow_fan` | Reusable crystalline head growths authored in the `head` bone rest frame with tintable facets |
 | `heal_glow` | Animated bio-phosphor aura for Heal completion |
 | `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
@@ -313,6 +316,20 @@ See the [heavy and medium armor sets](../design/images/background-armor-heavy-me
 and [light and very light sets](../design/images/background-armor-light-sets.jpg),
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
+
+Pass `-- --growths` to regenerate the six reusable crystalline head growths
+(`growth_low_cluster`, `growth_swept_fan`, `growth_tall_crest`,
+`growth_split_crown`, `growth_asymmetric_ridge`, and `growth_narrow_fan`),
+or `-- --export --growths` to re-export their edited `.blend` sources.
+Each growth is authored against the shared cranium in character rest space
+and converted through the inverse exported `head` rest frame,
+so an identity local transform places it on the animated `head` bone
+while keeping the eyes and sensory horns clear.
+The primary outer facets use the tintable `Crystalline growth` material
+validated by `plutonian-assets` against the stable `GrowthStyle` registry.
+See the [cluster, swept fan, and tall crest views](../design/images/crystalline-growths-1.jpg)
+and the [split crown, asymmetric ridge, and narrow fan views](../design/images/crystalline-growths-2.jpg),
+reproduced by the [crystalline growths preview recipe](previews/crystalline-growths.ron).
 
 ## Scoured ice
 

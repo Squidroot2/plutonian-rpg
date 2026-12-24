@@ -2,7 +2,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::{ContentId, Skills},
-    dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
     loading::{GameAssets, spawn_static_scenes},
     player::Player,
@@ -30,20 +30,6 @@ const SURFACE_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 3.0, 2.1);
 pub(crate) const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
-// Match the Old Relay notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const HATCH_MARKINGS: NoticeId = NoticeId("old_relay.hatch_markings");
-pub(crate) const SEALED_HATCH: NoticeId = NoticeId("old_relay.sealed_hatch");
-pub(crate) const ARCHIVE_GATE_OPEN: NoticeId = NoticeId("old_relay.archive_gate_open");
-pub(crate) const HATCH_OBSTRUCTED: NoticeId = NoticeId("old_relay.hatch_obstructed");
-pub(crate) const ARCHIVE_LOG: NoticeId = NoticeId("old_relay.survey_log");
-pub(crate) const RELAY_NOTICES: &[NoticeId] = &[
-    HATCH_MARKINGS,
-    SEALED_HATCH,
-    ARCHIVE_GATE_OPEN,
-    HATCH_OBSTRUCTED,
-    ARCHIVE_LOG,
-];
-
 /// The optional inspection on the sealed hatch: a qualified explorer can
 /// read the survey markings cut into its rim before using the hatch
 /// itself. The clue names no reward and records no quest progress, and
@@ -56,7 +42,7 @@ pub(crate) const HATCH_INSPECT: SkillInspect = SkillInspect {
         id: ContentId::new("gatherer"),
         minimum_rank: 1,
     },
-    notice: HATCH_MARKINGS,
+    notice: NoticeId::OldRelayHatchMarkings,
 };
 
 /// Check every code-authored skill inspection against the Orbit catalog.
@@ -154,7 +140,7 @@ impl DungeonProgress {
     }
 
     fn read_log(&self) -> Option<NoticeId> {
-        self.gate_open().then_some(ARCHIVE_LOG)
+        self.gate_open().then_some(NoticeId::OldRelaySurveyLog)
     }
 }
 
@@ -164,10 +150,6 @@ pub(crate) struct ArchiveGate;
 pub(crate) struct DungeonPlugin;
 impl Plugin for DungeonPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>()
-            .world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(RELAY_NOTICES);
         app.init_resource::<DungeonProgress>()
             .add_observer(spawn_relay)
             .add_observer(use_target)
@@ -422,32 +404,32 @@ fn use_target(
     let (area, probe, yaw, notice) = match target {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
-            dialogue.show_notice(&catalog, SEALED_HATCH);
+            dialogue.show_notice(&catalog, NoticeId::OldRelaySealedHatch);
             return;
         }
         DungeonTarget::Hatch => (
             Area::OldRelay,
             ORIGIN + RELAY_LANDING_OFFSET,
             0.0,
-            HATCH_OBSTRUCTED,
+            NoticeId::OldRelayHatchObstructed,
         ),
         DungeonTarget::Exit => (
             Area::Surface,
             HATCH + SURFACE_LANDING_OFFSET,
             std::f32::consts::PI,
-            HATCH_OBSTRUCTED,
+            NoticeId::OldRelayHatchObstructed,
         ),
         DungeonTarget::WormNestEntrance => (
             Area::WormNest,
             crate::worm_nest::interior_landing_probe(),
             0.0,
-            crate::worm_nest::BURROW_OBSTRUCTED,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
         ),
         DungeonTarget::WormNestExit => (
             Area::Surface,
             crate::worm_nest::surface_return_probe(),
             -std::f32::consts::FRAC_PI_2,
-            crate::worm_nest::BURROW_OBSTRUCTED,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
         ),
         // The hatch gate is key possession alone: either issuance path
         // (keeper handover or corpse loot) leaves the single key in the
@@ -456,24 +438,24 @@ fn use_target(
         DungeonTarget::InnCellarEntrance
             if inventory.count(crate::content::ItemKind::CellarKey) == 0 =>
         {
-            dialogue.show_notice(&catalog, crate::inn_cellar::LOCKED_HATCH);
+            dialogue.show_notice(&catalog, crate::dialogue::NoticeId::InnCellarLockedHatch);
             return;
         }
         DungeonTarget::InnCellarEntrance => (
             Area::InnCellar,
             crate::inn_cellar::interior_landing_probe(),
             0.0,
-            crate::inn_cellar::HATCH_OBSTRUCTED,
+            crate::dialogue::NoticeId::InnCellarHatchObstructed,
         ),
         DungeonTarget::InnCellarExit => (
             Area::Surface,
             crate::inn_cellar::surface_return_probe(),
             0.0,
-            crate::inn_cellar::HATCH_OBSTRUCTED,
+            crate::dialogue::NoticeId::InnCellarHatchObstructed,
         ),
         DungeonTarget::Switch => {
             if progress.gate_open() {
-                dialogue.show_notice(&catalog, ARCHIVE_GATE_OPEN);
+                dialogue.show_notice(&catalog, NoticeId::OldRelayArchiveGateOpen);
             } else {
                 progress.activate_switch();
             }
@@ -554,7 +536,7 @@ mod tests {
         assert!((opened.y - closed.y - GATE_LIFT).abs() < 0.001);
         let progress = world.resource::<DungeonProgress>();
         assert!(progress.gate_open());
-        assert_eq!(progress.read_log(), Some(ARCHIVE_LOG));
-        assert_eq!(progress.read_log(), Some(ARCHIVE_LOG));
+        assert_eq!(progress.read_log(), Some(NoticeId::OldRelaySurveyLog));
+        assert_eq!(progress.read_log(), Some(NoticeId::OldRelaySurveyLog));
     }
 }

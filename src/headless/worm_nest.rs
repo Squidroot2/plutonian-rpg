@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     camera::Orbit,
     content::ContentId,
-    dialogue::{Dialogue, DialogueCatalog},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
     enemy::{MeleePhase, MeleePursuit},
     equipment::EquipmentSlot,
     experience::test_support::earned,
@@ -16,9 +16,9 @@ use crate::{
     worm::{Worm, WormMouth},
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
-        BROODMOTHER_SIGHT_TARGET_LOCAL, BURROW_OBSTRUCTED, DESCENT_BURROW_NAME,
-        EAST_SIDE_POCKET_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL,
-        ORIGIN, PLAYER_EYE_HEIGHT_M, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
+        BROODMOTHER_SIGHT_TARGET_LOCAL, DESCENT_BURROW_NAME, EAST_SIDE_POCKET_LOCAL,
+        GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, ORIGIN,
+        PLAYER_EYE_HEIGHT_M, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
         VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
         VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
@@ -485,7 +485,7 @@ fn assert_fall_failure_notice(world: &World) {
         Some(
             world
                 .resource::<DialogueCatalog>()
-                .notice_text(crate::world::transfer::FALL_RECOVERY_UNAVAILABLE)
+                .notice_text(crate::dialogue::NoticeId::AreaFallRecoveryUnavailable)
         ),
     );
 }
@@ -900,7 +900,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         Some(
             world
                 .resource::<DialogueCatalog>()
-                .notice_text(BURROW_OBSTRUCTED)
+                .notice_text(NoticeId::WormNestBurrowObstructed)
         )
     );
     tap_key(app, KeyCode::KeyE, "e");

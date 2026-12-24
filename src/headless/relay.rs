@@ -5,11 +5,8 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Health, Hit},
     content::ContentId,
-    dialogue::{Dialogue, DialogueCatalog},
-    dungeon::{
-        ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, HATCH_MARKINGS, ORIGIN,
-        SEALED_HATCH,
-    },
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
+    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN},
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -17,7 +14,6 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect, pointer_click},
     inventory::{Inventory, ItemKind},
     level::Level,
-    nemi::dialogue::REPORT_ARCHIVE_HUSHCAP,
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
@@ -46,7 +42,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     ));
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
-    assert_notice(app.world(), SEALED_HATCH);
+    assert_notice(app.world(), NoticeId::OldRelaySealedHatch);
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -104,7 +100,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         .expect("the relay has a completion reward");
     super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     app.update();
-    assert_notice(app.world(), ARCHIVE_LOG);
+    assert_notice(app.world(), NoticeId::OldRelaySurveyLog);
     assert_eq!(earned_xp(app.world()), before + reward);
     assert!(
         app.world()
@@ -168,7 +164,7 @@ fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_rou
         world.resource::<Nearby>().0 == Some((hatch, InteractionTarget::Inspect))
     });
     tap_key(&mut app, KeyCode::KeyE, "e");
-    assert_notice(app.world(), HATCH_MARKINGS);
+    assert_notice(app.world(), NoticeId::OldRelayHatchMarkings);
     assert!(
         !app.world()
             .resource::<QuestJournal>()
@@ -464,7 +460,7 @@ fn leave_and_revisit_relay(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
-        Some(REPORT_ARCHIVE_HUSHCAP)
+        Some("report_archive_hushcap")
     );
     tap_key(app, KeyCode::Enter, "");
     assert_eq!(
@@ -550,7 +546,7 @@ fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
             tap_key(app, KeyCode::KeyE, "e");
             assert_eq!(
                 app.world().resource::<Dialogue>().selected_topic(),
-                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+                Some("return_beacon_core")
             );
             tap_key(app, KeyCode::Enter, "");
         }
@@ -560,7 +556,7 @@ fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
             tap_key(app, KeyCode::KeyE, "e");
             assert_eq!(
                 app.world().resource::<Dialogue>().selected_topic(),
-                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+                Some("return_beacon_core")
             );
             tap_key(app, KeyCode::Enter, "");
         }

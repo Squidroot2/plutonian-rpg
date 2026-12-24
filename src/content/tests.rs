@@ -5,6 +5,17 @@ fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
     load_catalogs(root, CatalogSelection::ALL).map(drop)
 }
 
+/// Every `NoticeId` variant as a RON notice entry, so a minimal dialogue
+/// fixture passes notice validation and reaches the check under test.
+fn all_notice_entries() -> String {
+    use strum::VariantArray;
+    crate::dialogue::NoticeId::VARIANTS
+        .iter()
+        .map(|id| format!(r#"(id: {}, text: "Notice.")"#, id.key()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 const RELAY_PIKE: &str = r#"
     (
         id: "relay_pike",
@@ -679,7 +690,8 @@ fn dialogue_skill_requirements_fail_content_validation() {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        format!("(profiles: [{profiles}])")
+        let notices = all_notice_entries();
+        format!("(profiles: [{profiles}], notices: [{notices}])")
     };
     let cases: [(String, u8); 3] = [
         ("missing_perk".to_owned(), 1),
@@ -731,9 +743,10 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let notices = all_notice_entries();
     std::fs::write(
         temp.path().join("dialogue/catalog.dialogue.ron"),
-        format!("(profiles: [{profiles}])"),
+        format!("(profiles: [{profiles}], notices: [{notices}])"),
     )
     .expect("dialogue catalog writes");
     // Authored as RON text because the CLI path reads files, not parsed data.

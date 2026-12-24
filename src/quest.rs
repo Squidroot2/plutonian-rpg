@@ -3,7 +3,7 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, Dead, Health},
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Placements},
     crafting::Crafted,
-    dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
     experience::ExperienceUpdates,
     guard::OutpostSecurity,
     save::RunSave,
@@ -51,10 +51,6 @@ pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
 
 pub(crate) const CAVERN_HUSHCAP_GOAL: usize = 5;
 pub(crate) const MYCELIUM_GOAL: u32 = 5;
-// Match the notice ID in data/dialogue/catalog.dialogue.ron.
-pub(crate) const MAIN_THREAD_BROKEN: NoticeId = NoticeId("quest.main_thread_broken");
-pub(crate) const QUEST_NOTICES: &[NoticeId] = &[MAIN_THREAD_BROKEN];
-
 #[derive(
     Clone,
     Copy,
@@ -382,6 +378,26 @@ pub(crate) struct QuestCatalog(Vec<QuestDefinition>);
 
 impl QuestCatalog {
     pub(crate) const PATH: &str = "quests/catalog.quest.ron";
+
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.0.iter().any(|quest| quest.id == id)
+    }
+
+    /// Whether recording `action` can activate the quest.
+    pub(crate) fn starts_on(&self, id: &str, action: QuestAction) -> bool {
+        self.0
+            .iter()
+            .any(|quest| quest.id == id && quest.starts_when.contains(&Condition::Action(action)))
+    }
+
+    /// Whether any quest objective advances on `action`.
+    pub(crate) fn awaits(&self, action: QuestAction) -> bool {
+        self.0
+            .iter()
+            .flat_map(|quest| &quest.objectives)
+            .flat_map(|objective| &objective.transitions)
+            .any(|transition| transition.when == Condition::Action(action))
+    }
 
     pub(crate) fn completion_xp(&self, id: &str) -> Option<u32> {
         self.0
@@ -1398,10 +1414,6 @@ struct BeaconLens;
 pub struct SpawnBeaconLens(pub Vec3);
 impl Plugin for QuestPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>();
-        app.world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(QUEST_NOTICES);
         app.init_asset::<QuestCatalog>()
             .init_asset_loader::<QuestCatalogLoader>()
             .init_resource::<QuestJournal>()
@@ -1506,7 +1518,7 @@ fn react_to_npc_deaths(
         }
     }
     if doom && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut()) {
-        dialogue.show_notice(&catalog, MAIN_THREAD_BROKEN);
+        dialogue.show_notice(&catalog, NoticeId::QuestMainThreadBroken);
     }
 }
 
@@ -3344,7 +3356,7 @@ mod tests {
         let dialogue = app.world().resource::<Dialogue>();
         assert_eq!(
             dialogue.text(),
-            Some(dialogue_catalog.notice_text(MAIN_THREAD_BROKEN))
+            Some(dialogue_catalog.notice_text(NoticeId::QuestMainThreadBroken))
         );
     }
 

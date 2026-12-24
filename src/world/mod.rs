@@ -1,3 +1,4 @@
+pub(crate) mod ambient;
 mod instances;
 pub(crate) mod lighting;
 mod sky;

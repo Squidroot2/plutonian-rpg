@@ -7,12 +7,14 @@ pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
 pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
-pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations, RegionCache};
+pub(crate) use locations::{
+    LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionCache,
+};
 #[cfg(test)]
 pub(crate) use locations::{RegionBounds, RegionDefinition};
-pub use npcs::SurfaceRole;
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
+pub use npcs::{GROWTH_FACET_MATERIAL, GrowthStyle, SurfaceRole};
 pub(crate) use npcs::{NpcAppearance, NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 #[allow(
@@ -360,11 +362,6 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
-    if let (Some(dialogue_catalog), Some(skill_catalog)) = (&dialogue, &skills) {
-        dialogue_catalog
-            .validate_skill_requirements(skill_catalog)
-            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
-    }
     if let Some(skill_catalog) = &skills {
         crate::dungeon::validate_skill_inspects(skill_catalog)?;
     }
@@ -379,6 +376,16 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
+    if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
+        dialogue
+            .validate_references(crate::dialogue::DialogueReferences {
+                items: &items,
+                recipes: &recipes,
+                skills,
+                quests,
+            })
+            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
+    }
 
     Ok(LoadedCatalogs {
         items,
