@@ -1,4 +1,4 @@
-use super::{picker, profession};
+use super::{backdrop, picker, profession};
 
 use crate::{
     GameState,
@@ -33,8 +33,8 @@ pub(crate) struct TitleBackdrop;
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TitleInput;
 
-#[derive(Component, Clone, Copy, Default, PartialEq, Eq, VariantArray)]
-enum MenuAction {
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, VariantArray)]
+pub(super) enum MenuAction {
     #[default]
     Start,
     Load,
@@ -81,11 +81,12 @@ struct NameError;
 struct VersionLabel;
 
 #[derive(Resource, Default)]
-struct MenuSelection(MenuAction);
+pub(super) struct MenuSelection(pub(super) MenuAction);
 
 impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<KeyboardInput>()
+            .add_plugins(backdrop::TitleBackdropAmbiencePlugin)
             .add_plugins(picker::SavePickerPlugin)
             .add_plugins(profession::ProfessionPlugin)
             .init_resource::<MenuSelection>()
@@ -110,6 +111,7 @@ impl Plugin for TitlePlugin {
 fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    mut materials: ResMut<Assets<backdrop::TitleAmbienceMaterial>>,
     mut slot: ResMut<SaveSlot>,
     mut picker: ResMut<picker::SavePicker>,
     mut selection: ResMut<MenuSelection>,
@@ -134,7 +136,7 @@ fn setup(
             BackgroundColor(Color::srgb(0.03, 0.06, 0.11)),
         ))
         .with_children(|screen| {
-            spawn_backdrop(screen, &assets);
+            spawn_backdrop(screen, &assets, &mut materials);
             screen
                 .spawn(Node {
                     width: percent(100),
@@ -306,22 +308,18 @@ fn spawn_name_screen(commands: &mut Commands) {
         });
 }
 
-fn spawn_backdrop(screen: &mut ChildSpawnerCommands, assets: &AssetServer) {
+fn spawn_backdrop(
+    screen: &mut ChildSpawnerCommands,
+    assets: &AssetServer,
+    materials: &mut Assets<backdrop::TitleAmbienceMaterial>,
+) {
     screen.spawn((
         TitleBackdrop,
         ImageNode::new(assets.load("ui/title.png")).with_mode(NodeImageMode::Stretch),
-        Node {
-            position_type: PositionType::Absolute,
-            right: px(0),
-            top: px(0),
-            min_width: percent(100),
-            min_height: percent(100),
-            width: vh(1600.0 / 9.0),
-            height: vw(56.25),
-            ..default()
-        },
+        backdrop::backdrop_layout(),
         Pickable::IGNORE,
     ));
+    backdrop::spawn_ambience(screen, materials);
     screen.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -586,14 +584,36 @@ fn refresh_name_prompt(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) fn title_test_app(step: std::time::Duration) -> App {
     use crate::{
         controls::Keybinds,
         save::{RunSave, SaveSlot},
         ui::settings::SettingsMenu,
     };
-    use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
+    use bevy::{asset::AssetPlugin, state::app::StatesPlugin, time::TimeUpdateStrategy};
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::input::InputPlugin,
+        StatesPlugin,
+    ))
+    .init_asset::<Image>()
+    .insert_resource(TimeUpdateStrategy::ManualDuration(step))
+    .init_state::<GameState>()
+    .init_resource::<ButtonInput<KeyCode>>()
+    .init_resource::<Keybinds>()
+    .init_resource::<SettingsMenu>()
+    .init_resource::<RunSave>()
+    .insert_resource(SaveSlot::open(None))
+    .add_plugins(TitlePlugin);
+    app
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     fn version_labels(app: &mut App) -> Vec<String> {
         let world = app.world_mut();
@@ -620,16 +640,7 @@ mod tests {
 
     #[test]
     fn title_shows_current_versions_once_on_first_entry_and_on_reentry() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .init_state::<GameState>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<Keybinds>()
-            .init_resource::<SettingsMenu>()
-            .init_resource::<RunSave>()
-            .insert_resource(SaveSlot::open(None))
-            .add_plugins(TitlePlugin);
+        let mut app = title_test_app(std::time::Duration::from_millis(20));
         app.update();
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
