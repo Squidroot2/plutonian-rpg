@@ -118,6 +118,9 @@ During a transfer, fixed gameplay systems stay gated
 while Avian registers destination colliders on its normal schedule.
 `WorldPlugin` configures scene lighting in `Update` as sky meshes and local light fixtures arrive
 ([`src/world/world.rs`](../../src/world/world.rs)).
+It binds [ambient motion](../../src/world/ambient.rs) to scene nodes as they arrive in every state,
+and advances the ambient clock before the systems that read it only in `Playing`,
+so modals, pauses and transfers hold the motion still.
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before ground-enemy encounter grounding,
 runs moth planning and movement after player movement in `FixedUpdate` when dialogue is closed,
 and starts corpse falls after `CombatSystems::Resolve`.

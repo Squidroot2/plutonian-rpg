@@ -207,6 +207,7 @@ impl Plugin for WorldPlugin {
         super::sky::install(app);
         super::lighting::install(app);
         super::sole_contact::install(app);
+        super::ambient::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)

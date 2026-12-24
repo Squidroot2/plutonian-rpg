@@ -30,6 +30,8 @@ Use `-- --export --wagon` to re-export its edited Blender source.
 
 The outpost and Listening Flats builders make their collision scenes before adding the visual finishes.
 The generators in [firmament.py](../../scripts/blender/firmament.py) use Blender’s bundled NumPy to bake the panorama, Charon, wind-scoured ice and layered cliff materials.
+The shader in [aurora_shimmer.wesl](../../assets/shaders/aurora_shimmer.wesl) repeats the curtain shape from `sky_map` to brighten it in place,
+so change the two together.
 These images are packed into the Blender source and embedded in the GLB.
 Keep the object names `Polar night` and `Charon` intact so the renderer can exempt them from terrain fog.
 

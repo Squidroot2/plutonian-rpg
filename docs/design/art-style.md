@@ -92,6 +92,36 @@ Reduce ambient fill outdoors so dark ground stays dark and fixtures remain the b
 The gameplay camera loses this contribution under solid roofs and in caves,
 where the player should feel sheltered even within the Surface scene.
 
+## Ambient motion
+
+Let still places breathe.
+Ice blows low across open ground, spores rise from luminous fungi,
+exhaust leaves the vents of working equipment, dust hangs under underground and inn lamps,
+and the amber growths in the Worm Nest swell and dim.
+Each effect should say something about its setting: wind, machinery or local life.
+
+Keep every effect quieter than a gameplay cue.
+Motes are small, faint and slow, and they never travel toward the player as a group:
+the wind crosses the northern trail so that drifting ice cannot be mistaken for incoming fire.
+Growths pulse slowly and never flash like an attack windup.
+Ambience casts no light and makes no sound.
+
+Wind belongs outdoors.
+It is weaker behind a settlement's walls,
+and it dies away once the player is under a roof or in a cave.
+
+The aurora shimmers without moving the sky.
+Only the curtains brighten and fade, so the stars, dust lane and Charon stay where players learned them.
+The change is small enough that the filtered reflections and terrain lights can remain fixed.
+The [ambient motion views](images/ambient-motion.jpg) show the curtains ten seconds apart,
+exhaust over an occupied home and spores in Hushcap Caverns.
+
+Each effect is a fixed set of motes placed by a shader from a clock that runs only during play.
+Nothing spawns during play, pausing holds every mote in place, and long sessions cost no more than short ones.
+Sources attach to the imported scene nodes they decorate,
+so they follow placement edits and leave with [their Area](area-residency.md).
+The effects, their tuning and the node names that carry them live in [`src/world/ambient.rs`](../../src/world/ambient.rs).
+
 ## Characters and creatures
 
 Keep the Plutonians' compact, faceted proportions and prominent silhouettes legible from behind, where players see them most often.
