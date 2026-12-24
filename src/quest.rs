@@ -18,6 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct QuestPlugin;
 
+/// Whether newly started quests join the tracked list automatically.
+/// Loading reads it before a fresh journal is created; toggling it in
+/// play reaches the live journal through the settings UI.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AutoTrackNewQuests(pub(crate) bool);
+
 pub(crate) const LAST_LIGHT: &str = "last_light";
 pub(crate) const OLD_RELAY: &str = "old_relay";
 pub(crate) const RELIGHT_BEACON: &str = "relight_beacon";

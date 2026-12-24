@@ -80,6 +80,31 @@ and the `FinishChamber` observer in
 [`src/ranged/handling.rs`](../../src/ranged/handling.rs),
 mirroring the equipment observers.
 
+## Gameplay does not import presentation or drivers
+
+**Gameplay modules do not import from
+`ui`, `smoke` or the app layer
+(app construction, `shots`, `sim`
+and the headless harness).
+State and ordering that both sides need
+belong to gameplay,
+and the UI or driver imports them:
+`PlayerMenu` in
+[`src/player_menu.rs`](../../src/player_menu.rs),
+`PauseInputSystems` in
+[`src/pause.rs`](../../src/pause.rs),
+`CursorGrabAllowed` in
+[`src/camera.rs`](../../src/camera.rs).**
+
+The layers are meant to become separate crates,
+where an import in the wrong direction is a dependency cycle
+([#1009](https://github.com/Squidroot2/plutonian-rpg/issues/1009)).
+A dependency in one direction also lets gameplay
+run headless and be tested without screens.
+Some older imports of `ui` remain;
+#1012, #1013 and #1014 remove them,
+so do not add more.
+
 ## Testable mechanics are pure functions
 
 **Factor a mechanic tests

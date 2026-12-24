@@ -353,10 +353,10 @@ mod tests {
         content::ContentId,
         controls::Binding,
         dialogue::Dialogue,
+        player_menu::{MenuTab, PlayerMenu},
         test_app::{base_app, finish_app},
         ui::{
             STATUS_BAR_BOTTOM_PX, STATUS_BAR_STACK_HEIGHT_PX,
-            menu_ui::{MenuTab, PlayerMenu},
             settings::SettingsMenu,
             tutorial::{
                 TIP_FADE_OUT_SECONDS, TIP_MIN_VISIBLE_SECONDS, TIP_VISIBLE_SECONDS, TipId,

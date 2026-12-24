@@ -4,7 +4,7 @@ use crate::{
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
-    ui::menu_ui::PlayerMenu,
+    player_menu::PlayerMenu,
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -246,6 +246,17 @@ impl Default for Orbit {
 #[derive(Component)]
 pub struct FollowCamera;
 
+/// Whether play may grab and hide the OS cursor.
+/// A driver of scripted input turns it off to leave the desktop usable.
+#[derive(Resource)]
+pub(crate) struct CursorGrabAllowed(pub(crate) bool);
+
+impl Default for CursorGrabAllowed {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
 /// Horizontal direction the orbit camera faces at this yaw.
 pub(crate) fn orbit_forward(yaw: f32) -> Vec3 {
     let (sin, cos) = yaw.sin_cos();
@@ -254,10 +265,8 @@ pub(crate) fn orbit_forward(yaw: f32) -> Vec3 {
 
 impl Plugin for FollowCameraPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(feature = "smoke")]
-        let cursor = cursor.run_if(not(resource_exists::<crate::smoke::IgnoreDesktopInput>));
-
         app.init_resource::<Orbit>()
+            .init_resource::<CursorGrabAllowed>()
             .init_resource::<MouseSensitivity>()
             .init_resource::<BloomPreference>()
             .init_resource::<AntiAliasingPreference>()
@@ -276,11 +285,16 @@ impl Plugin for FollowCameraPlugin {
             )
             .add_systems(
                 PreUpdate,
-                look.after(crate::ui::pause)
+                look.after(crate::pause::PauseInputSystems)
                     .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing)),
             )
-            .add_systems(Update, cursor.after(InteractionSystems))
+            .add_systems(
+                Update,
+                cursor
+                    .after(InteractionSystems)
+                    .run_if(|grab: Res<CursorGrabAllowed>| grab.0),
+            )
             .add_systems(
                 PostUpdate,
                 (
@@ -766,7 +780,7 @@ mod tests {
 
         // `PlayerMenu` shares the dialogue guard.
         let mut menu = PlayerMenu::default();
-        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        menu.show(crate::player_menu::MenuTab::Inventory);
         let mut talking = Dialogue::default();
         talking.show_notice_text("Talking");
         for (dialogue, menu, keys) in [

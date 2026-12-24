@@ -10,9 +10,9 @@ use crate::{
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
     player::PlayerWrite,
+    player_menu::{MenuTab, PlayerMenu},
     powers::KnownPowers,
     save::{RunSave, SavedPickup},
-    ui::menu_ui::{MenuTab, PlayerMenu},
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 

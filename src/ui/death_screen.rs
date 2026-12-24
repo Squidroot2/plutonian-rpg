@@ -1,5 +1,5 @@
 use super::{menu_ui, text_style, title::TITLE_FONT};
-use crate::{GameState, combat::Dead, player::Player};
+use crate::GameState;
 use bevy::prelude::*;
 
 const FADE_SECONDS: f32 = 1.6;
@@ -21,15 +21,6 @@ impl Plugin for DeathScreenPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(GameState::GameOver), spawn)
             .add_systems(Update, fade.run_if(in_state(GameState::GameOver)));
-    }
-}
-
-pub(crate) fn request_game_over(
-    players: Query<(), (With<Player>, Added<Dead>)>,
-    mut next: ResMut<NextState<GameState>>,
-) {
-    if !players.is_empty() {
-        next.set(GameState::GameOver);
     }
 }
 

@@ -15,10 +15,10 @@ use crate::{
     loading::PendingScene,
     player::Player,
     player::PlayerRead,
+    player_menu::{MenuTab, PlayerMenu},
     practice_dummy::{DUMMY_DEPTH_M, PracticeDummy},
     skills::{SkillContext, SkillModifiers, SkillRanks},
     ui::inventory_ui::{InventoryAction, InventoryRow},
-    ui::menu_ui::{MenuTab, PlayerMenu},
     weapon::{GRIP_SIDE, WeaponAttack, WeaponStance},
 };
 
@@ -69,7 +69,7 @@ impl Plugin for SpearSmokePlugin {
                     .after(InputSystems)
                     .after(super::inventory::drive)
                     .before(super::equipment::drive)
-                    .before(crate::ui::pause)
+                    .before(crate::pause::PauseInputSystems)
                     .before(crate::player::input),
             )
             .add_systems(
@@ -77,7 +77,7 @@ impl Plugin for SpearSmokePlugin {
                 super::worm::fight
                     .after(drive)
                     .before(crate::player::input)
-                    .before(crate::ui::pause),
+                    .before(crate::pause::PauseInputSystems),
             );
     }
 }

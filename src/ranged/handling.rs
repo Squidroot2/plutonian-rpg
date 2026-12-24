@@ -8,7 +8,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     inventory::{Inventory, InventoryKey, InventoryNotice, ItemKind},
     player::{Dodge, Player},
-    ui::menu_ui::PlayerMenu,
+    player_menu::PlayerMenu,
     weapon::{Hand, WeaponStance},
 };
 use bevy::prelude::*;

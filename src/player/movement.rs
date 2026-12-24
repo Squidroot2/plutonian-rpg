@@ -9,10 +9,10 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     inventory::Inventory,
     loading::GameAssets,
+    player_menu::PlayerMenu,
     pool::Pool,
     skills::{SkillContext, SkillModifiers},
     travel::TravelCandidate,
-    ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
     world::WorldLayout,
 };

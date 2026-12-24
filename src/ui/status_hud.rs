@@ -6,7 +6,8 @@
 //! during unobstructed gameplay, and hides cleanly whenever cleared or
 //! when a gameplay gate closes.
 
-use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, menu_ui::PlayerMenu, text_style};
+use super::{HUD_TEXT_BACKING, compass::BELOW_COMPASS_TOP_PX, text_style};
+use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -496,9 +497,9 @@ mod tests {
             StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
             StatusRecipient, StatusTriggerEvent, test_statuses,
         },
+        player_menu::MenuTab,
         statuses::StatusSourceKey,
         test_app::{base_app, finish_app},
-        ui::menu_ui::MenuTab,
     };
     use std::time::Duration;
 

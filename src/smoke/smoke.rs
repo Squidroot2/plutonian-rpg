@@ -25,13 +25,13 @@ use crate::{
     loading::LoadStatus,
     player::PlayerRead,
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
+    player_menu::{MenuTab, PlayerMenu},
     powers::{KnownPowers, power_cast_context, quote_power_cost},
     quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
-    ui::menu_ui::{MenuTab, PlayerMenu},
     ui::power_hud::PowerHudSlot,
     ui::quest_ui::{QuestRow, QuestSelection, QuestTrackToggle},
     ui::title::TitleBackdrop,
@@ -242,7 +242,7 @@ impl Plugin for SmokePlugin {
                 bench::drive
                     .after(InputSystems)
                     .before(crate::player::input)
-                    .before(crate::ui::pause),
+                    .before(crate::pause::PauseInputSystems),
             );
         } else if self.arena {
             app.insert_resource(WorldLayout::SmokeArena)
@@ -257,7 +257,7 @@ impl Plugin for SmokePlugin {
                         .after(InputSystems)
                         .after(equipment::drive)
                         .before(crate::player::input)
-                        .before(crate::ui::pause),
+                        .before(crate::pause::PauseInputSystems),
                 )
                 .add_plugins((InventorySmokePlugin, EquipmentSmokePlugin, SpearSmokePlugin));
         } else if self.nemi {
@@ -272,7 +272,7 @@ impl Plugin for SmokePlugin {
                     nemi::drive
                         .after(InputSystems)
                         .before(PickingSystems::ProcessInput)
-                        .before(crate::ui::pause)
+                        .before(crate::pause::PauseInputSystems)
                         .run_if(in_state(GameState::Playing)),
                 );
         } else if self.drill {
@@ -285,13 +285,13 @@ impl Plugin for SmokePlugin {
                             .after(InputSystems)
                             .before(PickingSystems::ProcessInput)
                             .before(crate::player::input)
-                            .before(crate::ui::pause)
+                            .before(crate::pause::PauseInputSystems)
                             .run_if(in_state(GameState::Playing)),
                         drill::drive_paused
                             .after(InputSystems)
                             .before(PickingSystems::ProcessInput)
                             .before(crate::player::input)
-                            .before(crate::ui::pause)
+                            .before(crate::pause::PauseInputSystems)
                             .run_if(in_state(GameState::Paused)),
                         drill::drive_sleep_menu
                             .after(InputSystems)
@@ -317,12 +317,12 @@ impl Plugin for SmokePlugin {
                             .after(InputSystems)
                             .before(PickingSystems::ProcessInput)
                             .before(crate::player::input)
-                            .before(crate::ui::pause)
+                            .before(crate::pause::PauseInputSystems)
                             .run_if(in_state(GameState::Playing)),
                         quest_tracking::drive_paused
                             .after(InputSystems)
                             .before(PickingSystems::ProcessInput)
-                            .before(crate::ui::pause)
+                            .before(crate::pause::PauseInputSystems)
                             .run_if(in_state(GameState::Paused)),
                         quest_tracking::drive_sleep_menu
                             .after(InputSystems)
@@ -345,7 +345,7 @@ impl Plugin for SmokePlugin {
                         world::drive
                             .after(InputSystems)
                             .before(crate::player::input)
-                            .before(crate::ui::pause)
+                            .before(crate::pause::PauseInputSystems)
                             .run_if(in_state(GameState::Playing)),
                         world::drive_sleep_menu
                             .after(InputSystems)

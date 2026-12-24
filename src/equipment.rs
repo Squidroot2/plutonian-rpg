@@ -14,8 +14,8 @@ use crate::{
     inventory::{Inventory, InventoryKey, InventoryNotice, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
+    player_menu::{MenuTab, PlayerMenu},
     ranged::RangedCycle,
-    ui::menu_ui::{MenuTab, PlayerMenu},
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
 

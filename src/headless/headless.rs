@@ -521,7 +521,7 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
         attributes::{AttributeId, AttributeRanks},
         controls::Keybinds,
         equipment::{EquipRequest, EquipmentSlot},
-        ui::menu_ui::{MenuTab, PlayerMenu},
+        player_menu::{MenuTab, PlayerMenu},
         weapon::WeaponStance,
     };
     let mut app = playing_game();

@@ -1,11 +1,9 @@
 use super::{
-    menu_ui::{
-        BUTTON, MenuTab, PlayerMenu, SELECTED, button, menu_direction, scroll_pane,
-        scroll_row_into_view,
-    },
+    menu_ui::{BUTTON, SELECTED, button, menu_direction, scroll_pane, scroll_row_into_view},
     power_hud::{POWER_COST_DISPLAY_EPSILON, PowerAvailability, power_availability},
     text_style,
 };
+use crate::player_menu::{MenuTab, PlayerMenu};
 use crate::{
     attributes::{AttributeRanks, PowerStrengthMultiplier},
     combat::{Dead, Uumma},

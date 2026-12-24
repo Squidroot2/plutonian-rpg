@@ -1930,7 +1930,7 @@ mod tests {
         ))
         .insert_state(GameState::Playing)
         .insert_resource(catalog)
-        .init_resource::<crate::ui::menu_ui::PlayerMenu>()
+        .init_resource::<crate::player_menu::PlayerMenu>()
         .init_resource::<ObservedSpeed>()
         .add_systems(
             Update,

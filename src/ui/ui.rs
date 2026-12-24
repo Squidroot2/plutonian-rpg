@@ -17,10 +17,11 @@ use crate::{
     interaction::{InteractionSystems, InteractionTarget, Nearby, SkillInspect, Target},
     inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
+    pause::PauseInputSystems,
     player::{Player, Stamina},
+    player_menu::PlayerMenu,
     quest::QuestJournal,
     save::{SaveNotice, SaveSlot},
-    ui::menu_ui::PlayerMenu,
     ui::{settings::SettingsMenu, title::picker::SavePicker},
     world::{Area, WorldLayout},
 };
@@ -289,6 +290,7 @@ impl Plugin for GameUiPlugin {
         .add_systems(
             PreUpdate,
             pause
+                .in_set(PauseInputSystems)
                 .after(bevy::input::InputSystems)
                 .run_if(crate::world::transfer::input_unlocked),
         )
@@ -296,7 +298,7 @@ impl Plugin for GameUiPlugin {
             PreUpdate,
             pause_menu_input
                 .after(bevy::input::InputSystems)
-                .after(pause),
+                .after(PauseInputSystems),
         )
         .add_systems(
             Update,
@@ -748,7 +750,7 @@ pub(crate) fn pause(
         let powers = bindings.just_pressed(Control::Powers, &keys);
         let escape = keys.just_pressed(KeyCode::Escape);
         if escape
-            && menu.is_on(crate::ui::menu_ui::MenuTab::Inventory)
+            && menu.is_on(crate::player_menu::MenuTab::Inventory)
             && drop_prompt.is_some_and(|mut ui| ui.cancel_modal())
         {
             return;
@@ -1618,6 +1620,7 @@ mod tests {
         app.add_systems(
             PreUpdate,
             pause
+                .in_set(PauseInputSystems)
                 .after(bevy::input::InputSystems)
                 .before(pause_menu_input),
         );
@@ -1824,7 +1827,7 @@ mod tests {
 
     #[test]
     fn keyboard_cycles_to_and_from_map_and_reopens_it_after_escape() {
-        use menu_ui::MenuTab;
+        use crate::player_menu::MenuTab;
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
@@ -1833,7 +1836,7 @@ mod tests {
             .init_resource::<Keybinds>()
             .init_resource::<Dialogue>()
             .init_resource::<PlayerMenu>()
-            .add_systems(PreUpdate, pause)
+            .add_systems(PreUpdate, pause.in_set(PauseInputSystems))
             .add_systems(Last, menu_ui::close);
 
         press_pause_key(&mut app, KeyCode::Tab);
@@ -1868,7 +1871,7 @@ mod tests {
 
     #[test]
     fn menu_shortcuts_open_switch_and_close_their_tabs() {
-        use menu_ui::MenuTab;
+        use crate::player_menu::MenuTab;
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
@@ -1877,7 +1880,7 @@ mod tests {
             .init_resource::<Keybinds>()
             .init_resource::<Dialogue>()
             .init_resource::<PlayerMenu>()
-            .add_systems(PreUpdate, pause)
+            .add_systems(PreUpdate, pause.in_set(PauseInputSystems))
             .add_systems(Last, menu_ui::close);
 
         for (key, tab) in [

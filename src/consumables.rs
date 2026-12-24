@@ -17,9 +17,9 @@ use crate::{
     enemy::no_dialogue,
     inventory::{EquippedConsumable, Inventory, ItemKind},
     player::{Dodge, MovementInput, Player, Stamina},
+    player_menu::PlayerMenu,
     powers::CastCycle,
     ranged::{Aiming, RangedCycle},
-    ui::menu_ui::PlayerMenu,
     weapon::WeaponAttack,
 };
 
@@ -52,7 +52,7 @@ impl Plugin for ConsumablesPlugin {
         app.add_systems(
             PreUpdate,
             drink
-                .after(crate::ui::pause)
+                .after(crate::pause::PauseInputSystems)
                 .run_if(crate::world::transfer::input_unlocked)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),
@@ -259,13 +259,11 @@ mod tests {
         headless::step_until,
         inventory::{InventoryNotice, SelectConsumable},
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
+        player_menu::MenuTab,
         powers::{CastCycle, KnownPowers, PowersPlugin},
         ranged::{RangedPhase, RangedPlugin},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
-        ui::{
-            consumable_hud::{ConsumableHudPlugin, displayed_consumable},
-            menu_ui::MenuTab,
-        },
+        ui::consumable_hud::{ConsumableHudPlugin, displayed_consumable},
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
     use std::time::Duration;

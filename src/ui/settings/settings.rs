@@ -7,6 +7,8 @@ use crate::{
     },
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
+    pause::PauseInputSystems,
+    quest::AutoTrackNewQuests,
     quest::QuestJournal,
     ui,
     ui::menu_ui::{self, set_display},
@@ -35,12 +37,6 @@ pub(super) struct MasterVolume(pub(super) f32);
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 struct VsyncEnabled(bool);
-
-/// Whether newly started quests join the tracked list automatically.
-/// Loading reads it before a fresh journal is created; toggling it in
-/// play reaches the live journal through `apply_auto_track`.
-#[derive(Resource, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AutoTrackNewQuests(pub(crate) bool);
 
 /// Whether contextual tutorial popups are shown during play.
 /// Synced onto [`TutorialTips`] at startup and whenever toggled via
@@ -405,7 +401,7 @@ impl Plugin for SettingsPlugin {
                 navigate
                     .after(InputSystems)
                     .after(TitleInput)
-                    .after(ui::pause),
+                    .after(PauseInputSystems),
             )
             .add_systems(
                 Update,
@@ -3013,7 +3009,7 @@ mod tests {
             .init_resource::<crate::dialogue::Dialogue>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .add_systems(PreUpdate, ui::pause);
+            .add_systems(PreUpdate, ui::pause.in_set(PauseInputSystems));
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
         app.world_mut()
@@ -3514,7 +3510,7 @@ mod tests {
         .insert_state(state)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<crate::ui::menu_ui::PlayerMenu>()
+        .init_resource::<crate::player_menu::PlayerMenu>()
         .init_resource::<crate::dialogue::Dialogue>()
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(20),
@@ -3704,7 +3700,7 @@ mod tests {
 
         // Pause menu -> Settings: keyboard off, pointer on, Escape returns to Paused.
         let mut pause_app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
-        pause_app.add_systems(PreUpdate, ui::pause);
+        pause_app.add_systems(PreUpdate, ui::pause.in_set(PauseInputSystems));
         pause_app.world_mut().resource_mut::<SettingsMenu>().open();
         pause_app.update();
         assert_eq!(

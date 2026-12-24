@@ -695,6 +695,20 @@ impl Keybinds {
     }
 }
 
+/// Every binding of a control joined for display,
+/// for hints that name the key that activates a menu.
+pub(crate) fn binding_labels(bindings: &Keybinds, control: Control) -> String {
+    let labels: Vec<String> = bindings
+        .bindings(control)
+        .map(|binding| binding.label())
+        .collect();
+    if labels.is_empty() {
+        "None".into()
+    } else {
+        labels.join(" / ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

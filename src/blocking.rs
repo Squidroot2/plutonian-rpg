@@ -9,7 +9,7 @@ use crate::{
     equipment::Equipment,
     interaction::InteractionSystems,
     player::{Dodge, Player},
-    ui::menu_ui::PlayerMenu,
+    player_menu::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
 };
 use bevy::prelude::*;

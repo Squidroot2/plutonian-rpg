@@ -18,8 +18,9 @@ use crate::{
     interaction::InteractionSystems,
     inventory::{Inventory, ItemKind},
     player::{Dodge, Player},
+    player_menu::PlayerMenu,
     skills::{SkillContext, SkillModifiers},
-    ui::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style},
+    ui::{HUD_TEXT_BACKING, text_style},
     weapon::{Hand, WeaponStance},
     world::{Area, SessionEntity},
 };
@@ -293,7 +294,7 @@ impl Plugin for RangedPlugin {
                 PreUpdate,
                 (aim, cycle)
                     .chain()
-                    .after(crate::ui::pause)
+                    .after(crate::pause::PauseInputSystems)
                     .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing))
                     .run_if(no_dialogue),
@@ -934,12 +935,6 @@ fn clear_shots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{
-        menu_ui::MenuTab,
-        ranged_hud::{
-            RangedHudPlugin, RangedSlotKind, displayed_pouch_label, displayed_slot_label,
-        },
-    };
     use crate::{
         attributes::AttributeId,
         content::{ContentId, test_items, test_skills},
@@ -947,6 +942,12 @@ mod tests {
         inventory::InventoryNotice,
         skills::SkillRanks,
         test_app::{base_app, finish_app},
+    };
+    use crate::{
+        player_menu::MenuTab,
+        ui::ranged_hud::{
+            RangedHudPlugin, RangedSlotKind, displayed_pouch_label, displayed_slot_label,
+        },
     };
     use std::time::Duration;
 
