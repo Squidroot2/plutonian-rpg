@@ -3795,6 +3795,10 @@ mod tests {
                 .single_mut(world)
                 .expect("attribute list pane");
             pane_node.size = Vec2::new(560.0, 180.0);
+            // Content taller than the viewport, as the rows below lay out,
+            // so the wheel clamp's range is real and a wheel step is what
+            // moves the list rather than clamping to zero.
+            pane_node.content_size = Vec2::new(560.0, 460.0);
             pane_node.inverse_scale_factor = 1.0;
             *pane_transform =
                 UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, 90.0)));
@@ -3843,8 +3847,9 @@ mod tests {
             .0
             .y;
         assert!(
-            after_wheel_y < scrolled_y,
-            "mouse wheel up over the hovered list pane must scroll toward the top"
+            after_wheel_y > 0.0 && after_wheel_y < scrolled_y,
+            "mouse wheel up over the hovered list pane must scroll toward the top by a step, \
+             not clamp away: wheel {after_wheel_y} from {scrolled_y}"
         );
     }
 

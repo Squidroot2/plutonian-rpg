@@ -689,6 +689,9 @@ fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
     panel
         .spawn((
             Section::Keybinds,
+            // The row spans pane, gap and scrollbar, so wheel-over-row
+            // scrolling can key off this cursor too.
+            RelativeCursorPosition::default(),
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Stretch,
@@ -875,6 +878,7 @@ fn scroll_keybinds(
         With<KeybindsPane>,
     >,
     buttons: Query<(&Action, &ComputedNode, &UiGlobalTransform)>,
+    sections: Query<(&Section, &RelativeCursorPosition)>,
     drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     if !settings.is_open() || settings.active_section() != Section::Keybinds {
@@ -886,11 +890,17 @@ fn scroll_keybinds(
         return;
     }
     let (list, list_transform, cursor, position) = &mut *pane;
-    if let Some(wheel) = wheel
-        && wheel.delta.y != 0.0
-        && cursor.cursor_over()
+    let wheel_delta = wheel.as_ref().map_or(0.0, |wheel| wheel.delta.y);
+    if wheel_delta != 0.0 && cursor.cursor_over() {
+        menu_ui::scroll_hovered(wheel_delta, cursor, list, position);
+    } else if wheel_delta != 0.0
+        && let Some((_, row_cursor)) = sections.iter().find(|(section, row_cursor)| {
+            **section == Section::Keybinds && row_cursor.cursor_over()
+        })
     {
-        menu_ui::scroll_hovered(wheel.delta.y, cursor, list, position);
+        // Over the scrollbar strip beside the pane (track or gap) the
+        // wheel scrolls the same list instead of doing nothing.
+        menu_ui::scroll_hovered(wheel_delta, row_cursor, list, position);
     } else if (settings.is_changed() || selection.is_changed())
         && let SelectionTarget::Action(selected) = selection.0
         && let Some((_, row, row_transform)) = buttons
@@ -2162,6 +2172,16 @@ mod tests {
             .delta = Vec2::new(0.0, delta_y);
     }
 
+    fn set_keybinds_row_cursor(app: &mut App, cursor_over: bool) {
+        let world = app.world_mut();
+        let mut sections = world.query::<(&Section, &mut RelativeCursorPosition)>();
+        for (section, mut cursor) in sections.iter_mut(world) {
+            if *section == Section::Keybinds {
+                cursor.cursor_over = cursor_over;
+            }
+        }
+    }
+
     fn keybinds_scrollbar_track(app: &mut App) -> Entity {
         app.world_mut()
             .query_filtered::<Entity, With<bevy::ui_widgets::Scrollbar>>()
@@ -2191,6 +2211,33 @@ mod tests {
             keybinds_scroll_y(app, pane) < at_end,
             "one notch back from the end moves the list straight away"
         );
+
+        // The wheel over the scrollbar strip beside the pane (track or
+        // gap, i.e. the row but not the pane itself) scrolls it too.
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = false;
+        set_keybinds_row_cursor(app, true);
+        let before_row_wheel = keybinds_scroll_y(app, pane);
+        set_keybinds_wheel(app, -1.0);
+        app.update();
+        let after_row_wheel = keybinds_scroll_y(app, pane);
+        assert!(
+            after_row_wheel > before_row_wheel,
+            "wheel over the scrollbar strip scrolls the list down"
+        );
+        set_keybinds_wheel(app, 1.0);
+        app.update();
+        assert!(
+            keybinds_scroll_y(app, pane) < after_row_wheel,
+            "wheel over the scrollbar strip scrolls the list back up"
+        );
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = true;
+        set_keybinds_row_cursor(app, false);
     }
 
     /// The scrollbar shows only while the content overflows the pane,
@@ -2313,9 +2360,12 @@ mod tests {
                 .get_mut::<ComputedNode>()
                 .expect("reset row layout")
                 .size = Vec2::splat(20.0);
+            // In a laid-out pane a row's global position already reflects
+            // the scroll offset, so a row above the dragged viewport sits
+            // above the pane's top edge (pane centre is at y 0 here).
             *entity
                 .get_mut::<UiGlobalTransform>()
-                .expect("reset row transform") = UiGlobalTransform::from_xy(0.0, 120.0);
+                .expect("reset row transform") = UiGlobalTransform::from_xy(0.0, -60.0);
         }
         press_key(app, KeyCode::KeyW);
         assert_eq!(
@@ -2332,7 +2382,7 @@ mod tests {
 
     fn layout_keybinds_pane(
         layout: Res<KeybindsLayout>,
-        mut pane: Single<(Entity, &mut ComputedNode), With<KeybindsPane>>,
+        mut pane: Single<(Entity, &mut ComputedNode, &ScrollPosition), With<KeybindsPane>>,
         mut tracks: Query<
             &mut ComputedNode,
             (With<bevy::ui_widgets::Scrollbar>, Without<KeybindsPane>),
@@ -2345,6 +2395,9 @@ mod tests {
         pane.1.size = layout.pane_size;
         pane.1.content_size = layout.content_size;
         pane.1.inverse_scale_factor = 1.0;
+        // Real layout mirrors the stored scroll position into the computed
+        // node; `scroll_row_into_view` reads it from there.
+        pane.1.scroll_position = pane.2.0;
         if let Ok(mut track) = tracks.single_mut() {
             track.size = Vec2::new(menu_ui::SCROLLBAR_WIDTH_PX, layout.pane_size.y);
             track.inverse_scale_factor = 1.0;
