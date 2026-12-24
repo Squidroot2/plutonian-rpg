@@ -319,8 +319,13 @@ scenario for that new behavior.
 
 Actions are intentionally emitted by gameplay code,
 not by quest assets.
+Dialogue outcomes in `data/dialogue/catalog.dialogue.ron`
+are one such producer:
+their `Record(QuestAction)` effects record an action
+when the chosen conversation outcome succeeds.
 The authoritative inventory of quest actions lives in [`QuestAction`](../../src/quest.rs),
-each recorded where its gameplay interaction, zone transition, or combat outcome succeeds.
+each recorded where its gameplay interaction, zone transition, or combat outcome succeeds,
+or from the dialogue outcome representing that interaction.
 When creating a quest, follow the existing producer for the action you depend on
 so the action is recorded only after the underlying event succeeds.
 

@@ -623,7 +623,8 @@ would tune the lesson, not redesign it.
   journal progress, tracking, and the drill's eventual definition —
   see [quests.md](quests.md).
 - `data/dialogue/catalog.dialogue.ron`:
-  the initial beacon briefing and out-of-practice wording —
+  the initial beacon briefing and out-of-practice wording,
+  and Orren's offer and report topics —
   see [dialogue.md](dialogue.md).
 - `src/player/movement.rs` and `src/attributes.rs`:
   gait selection, takeoff momentum, and the stamina costs
@@ -642,7 +643,7 @@ would tune the lesson, not redesign it.
 - `src/footing_drill.rs`: requests, withdraws, and retires each *Find Your Footing*
   exercise tip while its objective is current anywhere on the campaign Surface,
   with recovery advice preempting while stamina cannot
-  fund the exercise, and registers Orren's offer and report topics.
+  fund the exercise.
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.
 - `src/ui/settings.rs` and `src/config.rs`:
