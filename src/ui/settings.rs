@@ -10,6 +10,7 @@ use crate::{
     ui::menu_ui::{self, set_display},
     ui::title::TitleInput,
     ui::tutorial::{TutorialSystems, TutorialTips},
+    world::DirectionalShadowPreference,
 };
 use az::CheckedAs;
 use bevy::{
@@ -212,6 +213,9 @@ struct SsaoNotice;
 #[derive(Component)]
 struct BloomNotice;
 
+#[derive(Component)]
+struct DirectionalShadowsNotice;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     OpenDisplay,
@@ -222,6 +226,7 @@ pub(crate) enum Action {
     ToggleVsync,
     CycleAntiAliasing,
     CycleBloom,
+    CycleDirectionalShadows,
     ToggleSsao,
     CycleFps,
     ToggleAutoTrack,
@@ -265,6 +270,7 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
             SelectionTarget::Action(Action::ToggleVsync),
             SelectionTarget::Action(Action::CycleAntiAliasing),
             SelectionTarget::Action(Action::CycleBloom),
+            SelectionTarget::Action(Action::CycleDirectionalShadows),
             SelectionTarget::Action(Action::ToggleSsao),
             SelectionTarget::Action(Action::CycleFps),
             SelectionTarget::Action(Action::Back),
@@ -370,6 +376,8 @@ impl Plugin for SettingsPlugin {
         let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
         let ssao_preference = SsaoPreference(config::load_ssao(path.as_deref()));
         let bloom_preference = BloomPreference(config::load_bloom(path.as_deref()));
+        let directional_shadow_preference =
+            DirectionalShadowPreference(config::load_directional_shadows(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -386,6 +394,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(tutorials_enabled)
             .insert_resource(ssao_preference)
             .insert_resource(bloom_preference)
+            .insert_resource(directional_shadow_preference)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -597,6 +606,23 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             spawn_button(menu, Action::CycleBloom, percent(100));
             menu.spawn((
                 BloomNotice,
+                Text::default(),
+                TextFont {
+                    font_size: 13.0.into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.82, 0.45)),
+                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                Node {
+                    display: Display::None,
+                    width: percent(100),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            spawn_button(menu, Action::CycleDirectionalShadows, percent(100));
+            menu.spawn((
+                DirectionalShadowsNotice,
                 Text::default(),
                 TextFont {
                     font_size: 13.0.into(),
@@ -1038,6 +1064,7 @@ struct RenderingPreferences<'w> {
     vsync: ResMut<'w, VsyncEnabled>,
     anti_aliasing: ResMut<'w, AntiAliasingPreference>,
     bloom: ResMut<'w, BloomPreference>,
+    directional_shadows: ResMut<'w, DirectionalShadowPreference>,
     ssao: ResMut<'w, SsaoPreference>,
     ssao_support: Option<Res<'w, SsaoSupport>>,
 }
@@ -1054,6 +1081,7 @@ impl RenderingPreferences<'_> {
 struct LabelRenderingPreferences<'w> {
     anti_aliasing: Res<'w, AntiAliasingPreference>,
     bloom: Res<'w, BloomPreference>,
+    directional_shadows: Res<'w, DirectionalShadowPreference>,
     ssao: Res<'w, SsaoPreference>,
     ssao_support: Option<Res<'w, SsaoSupport>>,
 }
@@ -1148,6 +1176,7 @@ fn navigate(
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
             &mut rendering.bloom,
+            &mut rendering.directional_shadows,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1198,6 +1227,7 @@ fn navigate(
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
             &mut rendering.bloom,
+            &mut rendering.directional_shadows,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1247,6 +1277,7 @@ fn click(
             &mut rendering.vsync,
             &mut rendering.anti_aliasing,
             &mut rendering.bloom,
+            &mut rendering.directional_shadows,
             ssao_active,
             &mut rendering.ssao,
             supported,
@@ -1278,6 +1309,7 @@ fn activate(
     // `apply_tutorials`.
     anti_aliasing: &mut ResMut<AntiAliasingPreference>,
     bloom: &mut ResMut<BloomPreference>,
+    directional_shadows: &mut ResMut<DirectionalShadowPreference>,
     ssao_active: bool,
     ssao: &mut ResMut<SsaoPreference>,
     ssao_is_supported: bool,
@@ -1321,6 +1353,11 @@ fn activate(
             let next = bloom.0.next();
             bloom.0 = next;
             config.save_bloom(next);
+        }
+        Action::CycleDirectionalShadows => {
+            let next = directional_shadows.0.next();
+            directional_shadows.0 = next;
+            config.save_directional_shadows(next);
         }
         // Unsupported hardware cannot run SSAO, so the toggle leaves the
         // persisted preference untouched, mirroring the console command;
@@ -1433,6 +1470,7 @@ fn refresh_labels(
             Without<AntiAliasingNotice>,
             Without<SsaoNotice>,
             Without<BloomNotice>,
+            Without<DirectionalShadowsNotice>,
         ),
     >,
     mut aa_notice: Query<
@@ -1441,6 +1479,7 @@ fn refresh_labels(
             With<AntiAliasingNotice>,
             Without<SsaoNotice>,
             Without<BloomNotice>,
+            Without<DirectionalShadowsNotice>,
         ),
     >,
     mut ssao_notice: Query<
@@ -1449,6 +1488,7 @@ fn refresh_labels(
             With<SsaoNotice>,
             Without<AntiAliasingNotice>,
             Without<BloomNotice>,
+            Without<DirectionalShadowsNotice>,
         ),
     >,
     mut bloom_notice: Query<
@@ -1457,6 +1497,16 @@ fn refresh_labels(
             With<BloomNotice>,
             Without<AntiAliasingNotice>,
             Without<SsaoNotice>,
+            Without<DirectionalShadowsNotice>,
+        ),
+    >,
+    mut directional_shadows_notice: Query<
+        (&mut Node, &mut Text),
+        (
+            With<DirectionalShadowsNotice>,
+            Without<AntiAliasingNotice>,
+            Without<SsaoNotice>,
+            Without<BloomNotice>,
         ),
     >,
     mut last_ssao_active: Local<Option<bool>>,
@@ -1476,6 +1526,7 @@ fn refresh_labels(
             || vsync.is_changed()
             || rendering.anti_aliasing.is_changed()
             || rendering.bloom.is_changed()
+            || rendering.directional_shadows.is_changed()
             || ssao_changed
             || rendering.ssao.is_changed()
             || support_changed
@@ -1512,6 +1563,10 @@ fn refresh_labels(
                     format!("Anti-aliasing: {}", resolved.effective.label())
                 }
                 Action::CycleBloom => format!("Bloom: {}", rendering.bloom.0.label()),
+                Action::CycleDirectionalShadows => format!(
+                    "Directional shadows: {}",
+                    rendering.directional_shadows.0.label()
+                ),
                 Action::ToggleSsao => {
                     let state = if !supported {
                         "Unavailable"
@@ -1564,6 +1619,12 @@ fn refresh_labels(
             set_display(&mut node, true);
             text.set_if_neq(Text::new(
                 "Low reduces the resolution of the glow around bright objects.",
+            ));
+        }
+        for (mut node, mut text) in &mut directional_shadows_notice {
+            set_display(&mut node, true);
+            text.set_if_neq(Text::new(
+                "Low shortens the distance at which sunlight casts shadows.",
             ));
         }
     }
@@ -3598,6 +3659,16 @@ mod tests {
         node.display != Display::None
     }
 
+    fn directional_shadows_notice_visible(app: &mut App) -> bool {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&Node, With<DirectionalShadowsNotice>>();
+        let node = query
+            .single(app.world())
+            .expect("DirectionalShadowsNotice is spawned in Display settings");
+        node.display != Display::None
+    }
+
     fn bloom_notice_visible(app: &mut App) -> bool {
         let mut query = app.world_mut().query_filtered::<&Node, With<BloomNotice>>();
         let node = query
@@ -3833,6 +3904,460 @@ mod tests {
             Some((GAMEPLAY_BLOOM.intensity, GAMEPLAY_BLOOM.max_mip_dimension))
         );
         assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::High);
+    }
+
+    #[test]
+    fn directional_shadows_work_from_title_and_pause_and_reload() {
+        use crate::config::DirectionalShadowQuality;
+        use crate::world::DirectionalShadowPreference;
+
+        let dir = IsolatedConfigDir::new("directional_shadows");
+        // Title -> Settings -> Display: the default is High, keyboard
+        // cycling persists, and the Low trade-off is explained.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow));
+        title_app.update();
+        {
+            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(KeyCode::KeyS);
+            input.press(KeyCode::Enter);
+        }
+        title_app.update();
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app.world().resource::<SettingsMenu>().page,
+            Section::Display
+        );
+        assert_eq!(
+            title_app
+                .world()
+                .resource::<DirectionalShadowPreference>()
+                .0,
+            DirectionalShadowQuality::High,
+            "a missing directional_shadows key keeps the current cascade configuration"
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::CycleDirectionalShadows)
+                .contains(DirectionalShadowQuality::High.label())
+        );
+        assert!(
+            directional_shadows_notice_visible(&mut title_app),
+            "Display explains the Low trade-off"
+        );
+        for _ in 0..4 {
+            press_key(&mut title_app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CycleDirectionalShadows)
+        );
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app
+                .world()
+                .resource::<DirectionalShadowPreference>()
+                .0,
+            DirectionalShadowQuality::Off
+        );
+        assert_eq!(
+            config::load_directional_shadows(Some(&dir.file())),
+            DirectionalShadowQuality::Off
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::CycleDirectionalShadows)
+                .contains(DirectionalShadowQuality::Off.label())
+        );
+
+        // Pointer activation shares the cycle; a secondary click is ignored.
+        click_settings_action(
+            &mut title_app,
+            Action::CycleDirectionalShadows,
+            PointerButton::Secondary,
+        );
+        assert_eq!(
+            title_app
+                .world()
+                .resource::<DirectionalShadowPreference>()
+                .0,
+            DirectionalShadowQuality::Off
+        );
+        click_settings_action(
+            &mut title_app,
+            Action::CycleDirectionalShadows,
+            PointerButton::Primary,
+        );
+        assert_eq!(
+            title_app
+                .world()
+                .resource::<DirectionalShadowPreference>()
+                .0,
+            DirectionalShadowQuality::Low
+        );
+        assert_eq!(
+            config::load_directional_shadows(Some(&dir.file())),
+            DirectionalShadowQuality::Low
+        );
+
+        verify_directional_shadows_in_pause_settings(&dir);
+    }
+
+    fn key_light_fields(
+        app: &App,
+        key: Entity,
+    ) -> (bool, bool, f32, bevy::light::CascadeShadowConfig) {
+        let light = app
+            .world()
+            .get::<DirectionalLight>(key)
+            .expect("key light carries a DirectionalLight");
+        let cascade = app
+            .world()
+            .get::<bevy::light::CascadeShadowConfig>(key)
+            .expect("key light carries a CascadeShadowConfig");
+        (
+            light.shadow_maps_enabled,
+            light.contact_shadows_enabled,
+            light.illuminance,
+            cascade.clone(),
+        )
+    }
+
+    fn directional_fields(app: &App, entity: Entity) -> (bool, bool, f32) {
+        let light = app
+            .world()
+            .get::<DirectionalLight>(entity)
+            .expect("entity carries a DirectionalLight");
+        (
+            light.shadow_maps_enabled,
+            light.contact_shadows_enabled,
+            light.illuminance,
+        )
+    }
+
+    fn point_light_fields(app: &App, entity: Entity) -> (f32, f32) {
+        let light = app
+            .world()
+            .get::<PointLight>(entity)
+            .expect("entity carries a PointLight");
+        (light.intensity, light.range)
+    }
+
+    fn assert_directional_quality(
+        app: &App,
+        key: Entity,
+        quality: crate::config::DirectionalShadowQuality,
+        illuminance: f32,
+    ) {
+        use crate::world::{cascade_eq, cascade_for_quality, directional_shadow_flags};
+
+        let (maps, contact, actual_illuminance, cascade) = key_light_fields(app, key);
+        assert_eq!(
+            (maps, contact),
+            directional_shadow_flags(quality),
+            "shadow flags follow the {quality:?} preset"
+        );
+        assert_eq!(
+            actual_illuminance, illuminance,
+            "changing shadow quality keeps the key light's illumination"
+        );
+        assert!(
+            cascade_eq(&cascade, &cascade_for_quality(quality)),
+            "cascades follow the {quality:?} preset"
+        );
+    }
+
+    /// A paused app with Settings open on the isolated config, a key light
+    /// as `spawn_lights` spawns it (the High defaults), the shadowless
+    /// aurora fill, and an interior point light, plus the fill and interior
+    /// fields captured before any preference change.
+    fn directional_pause_fixture(
+        dir: &IsolatedConfigDir,
+    ) -> (
+        App,
+        Entity,
+        Entity,
+        Entity,
+        f32,
+        (bool, bool, f32),
+        (f32, f32),
+    ) {
+        use bevy::light::CascadeShadowConfig;
+
+        use crate::world::SurfaceKeyLight;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(Update, crate::world::apply_directional_shadows);
+        let key = app
+            .world_mut()
+            .spawn((
+                SurfaceKeyLight,
+                DirectionalLight {
+                    illuminance: 560.0,
+                    shadow_maps_enabled: true,
+                    contact_shadows_enabled: true,
+                    ..default()
+                },
+                CascadeShadowConfig::default(),
+            ))
+            .id();
+        let fill = app
+            .world_mut()
+            .spawn((
+                Name::new("Aurora fill"),
+                DirectionalLight {
+                    illuminance: 145.0,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+            ))
+            .id();
+        let interior = app
+            .world_mut()
+            .spawn((
+                Name::new("Interior"),
+                PointLight {
+                    intensity: 40_000.0,
+                    range: 20.0,
+                    ..default()
+                },
+            ))
+            .id();
+        let key_illuminance = key_light_fields(&app, key).2;
+        let fill_fields = directional_fields(&app, fill);
+        let interior_fields = point_light_fields(&app, interior);
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        (
+            app,
+            key,
+            fill,
+            interior,
+            key_illuminance,
+            fill_fields,
+            interior_fields,
+        )
+    }
+
+    fn verify_directional_shadows_in_pause_settings(dir: &IsolatedConfigDir) {
+        use bevy::light::CascadeShadowConfig;
+
+        use crate::config::DirectionalShadowQuality;
+        use crate::world::{
+            DirectionalShadowPreference, LOW_SHADOW_CASCADES, LOW_SHADOW_MAX_DISTANCE_M, cascade_eq,
+        };
+
+        let (mut app, key, fill, interior, key_illuminance, fill_fields, interior_fields) =
+            directional_pause_fixture(dir);
+        // The choice saved from Title loads as Low and applies live to the
+        // key light only: three cascades over the Low distance, contact
+        // shadows retained, fill and interior lights untouched.
+        assert_eq!(
+            app.world().resource::<DirectionalShadowPreference>().0,
+            DirectionalShadowQuality::Low
+        );
+        assert_directional_quality(&app, key, DirectionalShadowQuality::Low, key_illuminance);
+        let low_cascade = key_light_fields(&app, key).3;
+        assert_eq!(low_cascade.bounds.len(), LOW_SHADOW_CASCADES);
+        assert!(
+            (low_cascade
+                .bounds
+                .last()
+                .copied()
+                .expect("Low has a far bound")
+                - LOW_SHADOW_MAX_DISTANCE_M)
+                .abs()
+                < 0.01,
+            "Low cascades reach the Low maximum distance"
+        );
+        assert!(
+            action_label_text(&mut app, Action::CycleDirectionalShadows)
+                .contains(DirectionalShadowQuality::Low.label()),
+            "the label shows the chosen quality in Paused"
+        );
+        assert_eq!(
+            directional_fields(&app, fill),
+            fill_fields,
+            "applying Low leaves the aurora fill unchanged"
+        );
+
+        // Keyboard cycling resumes on Display and reaches High live,
+        // restoring the default cascades.
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
+        for _ in 0..4 {
+            press_key(&mut app, KeyCode::KeyS);
+        }
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world().resource::<DirectionalShadowPreference>().0,
+            DirectionalShadowQuality::High
+        );
+        assert_directional_quality(&app, key, DirectionalShadowQuality::High, key_illuminance);
+        assert!(
+            cascade_eq(
+                &key_light_fields(&app, key).3,
+                &CascadeShadowConfig::default()
+            ),
+            "High restores the default cascades"
+        );
+
+        // Pointer cycling to Off disables both shadow maps and contact
+        // shadows while keeping the illumination.
+        click_settings_action(
+            &mut app,
+            Action::CycleDirectionalShadows,
+            PointerButton::Primary,
+        );
+        assert_eq!(
+            app.world().resource::<DirectionalShadowPreference>().0,
+            DirectionalShadowQuality::Off
+        );
+        assert_directional_quality(&app, key, DirectionalShadowQuality::Off, key_illuminance);
+
+        verify_directional_shadows_indoors(
+            &mut app,
+            dir,
+            key,
+            fill,
+            interior,
+            key_illuminance,
+            interior_fields,
+        );
+        verify_directional_shadows_relaunch(dir, key_illuminance);
+    }
+
+    fn verify_directional_shadows_indoors(
+        app: &mut App,
+        dir: &IsolatedConfigDir,
+        key: Entity,
+        fill: Entity,
+        interior: Entity,
+        key_illuminance: f32,
+        interior_fields: (f32, f32),
+    ) {
+        use crate::config::DirectionalShadowQuality;
+        use crate::world::{DirectionalShadowPreference, SurfaceKeyLight, cascade_for_quality};
+
+        // Indoors there is no key light: cycling to High persists, and the
+        // interior light is untouched throughout.
+        app.world_mut().despawn(key);
+        app.world_mut().despawn(fill);
+        click_settings_action(app, Action::CycleDirectionalShadows, PointerButton::Primary);
+        click_settings_action(app, Action::CycleDirectionalShadows, PointerButton::Primary);
+        assert_eq!(
+            app.world().resource::<DirectionalShadowPreference>().0,
+            DirectionalShadowQuality::High
+        );
+        assert_eq!(
+            config::load_directional_shadows(Some(&dir.file())),
+            DirectionalShadowQuality::High
+        );
+        assert_eq!(
+            point_light_fields(app, interior),
+            interior_fields,
+            "changing shadows indoors leaves interior lighting unchanged"
+        );
+
+        // Returning to the surface spawns a fresh key light; the saved High
+        // choice replaces its stale Low configuration on the next frame.
+        let key = app
+            .world_mut()
+            .spawn((
+                SurfaceKeyLight,
+                DirectionalLight {
+                    illuminance: key_illuminance,
+                    shadow_maps_enabled: true,
+                    contact_shadows_enabled: true,
+                    ..default()
+                },
+                cascade_for_quality(DirectionalShadowQuality::Low),
+            ))
+            .id();
+        app.update();
+        assert_directional_quality(app, key, DirectionalShadowQuality::High, key_illuminance);
+    }
+
+    fn verify_directional_shadows_relaunch(dir: &IsolatedConfigDir, key_illuminance: f32) {
+        use crate::config::DirectionalShadowQuality;
+        use crate::world::{DirectionalShadowPreference, SurfaceKeyLight, cascade_for_quality};
+
+        // Relaunch: High loads from the same isolated config and corrects a
+        // stale spawn, with the label reporting the restored choice.
+        let mut relaunched = App::new();
+        relaunched
+            .add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(Update, crate::world::apply_directional_shadows);
+        let key = relaunched
+            .world_mut()
+            .spawn((
+                SurfaceKeyLight,
+                DirectionalLight {
+                    illuminance: key_illuminance,
+                    shadow_maps_enabled: true,
+                    contact_shadows_enabled: true,
+                    ..default()
+                },
+                cascade_for_quality(DirectionalShadowQuality::Low),
+            ))
+            .id();
+        relaunched.world_mut().resource_mut::<SettingsMenu>().open();
+        relaunched.update();
+        assert_eq!(
+            relaunched
+                .world()
+                .resource::<DirectionalShadowPreference>()
+                .0,
+            DirectionalShadowQuality::High,
+            "High survives a relaunch with the same isolated config"
+        );
+        assert_directional_quality(
+            &relaunched,
+            key,
+            DirectionalShadowQuality::High,
+            key_illuminance,
+        );
+        assert!(
+            action_label_text(&mut relaunched, Action::CycleDirectionalShadows)
+                .contains(DirectionalShadowQuality::High.label())
+        );
     }
 
     #[test]
@@ -4088,7 +4613,7 @@ mod tests {
             !ssao_notice_visible(&mut title_app),
             "supported hardware shows no SSAO notice"
         );
-        for _ in 0..4 {
+        for _ in 0..5 {
             press_key(&mut title_app, KeyCode::KeyS);
         }
         assert_eq!(

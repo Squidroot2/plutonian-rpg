@@ -208,6 +208,16 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         false,
         None,
     );
+    // Shots runs load an isolated config like smoke runs, so a saved
+    // directional shadow quality never reaches them; the environment
+    // variable selects the preset instead (see profiling.md).
+    if let Some(quality) = crate::smoke::directional_shadows_env_override() {
+        info!(
+            "SHOTS: directional shadows = {} (PLUTONIAN_DIRECTIONAL_SHADOWS)",
+            quality.config_value()
+        );
+        app.insert_resource(crate::world::DirectionalShadowPreference(quality));
+    }
     // The quest HUD capture needs the FPS counter visible top-right,
     // so it is the one suite that does not hide it.
     if suite != ShotSuite::Documentation && suite != ShotSuite::QuestHud {

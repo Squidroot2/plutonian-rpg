@@ -111,6 +111,15 @@ Measure with tracing disabled, since spans add overhead of their own.
    BEVY_ASSET_ROOT=. target/release/plutonian-rpg --smoke-bench
    ```
 
+   Smoke isolation discards the saved directional shadow quality,
+   so set `PLUTONIAN_DIRECTIONAL_SHADOWS` to `off`, `low`, or `high`
+   to select the preset for one benchmark run (unset keeps `high`).
+   The benchmark logs the selected preset
+   and asserts it is active on the surface key light,
+   so a run never silently measures the wrong quality.
+   The `plutonian-shots` captures honor the same variable,
+   so per-quality screenshots can be taken of the same isolated view.
+
 5. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
    or the `BENCH PHASE` / `SMOKE FRAME STATS` / `SMOKE GPU PASS` summary from a `smoke` or `smoke,diagnostics` run.
 6. Report median, p95, and p99 frame times over a few repeat runs.

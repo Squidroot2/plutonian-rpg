@@ -1,18 +1,22 @@
 //! Real-time walk and transfer benchmark across Surface and the Worm Nest.
 
-use super::percentile;
+use super::{directional_shadows_env_override, percentile};
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
+    config::DirectionalShadowQuality,
     dungeon::{DungeonTarget, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
     ui::RegionText,
-    world::{Area, transfer::TransferOverlay},
+    world::{
+        Area, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
+        directional_shadow_flags, transfer::TransferOverlay,
+    },
     worm_nest::SURFACE_RETURN_LEDGE,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
-use bevy::{app::AppExit, prelude::*};
+use bevy::{app::AppExit, light::CascadeShadowConfig, prelude::*};
 use std::time::{Duration, Instant};
 
 const WARMUP_DURATION: Duration = Duration::from_secs(1);
@@ -128,6 +132,8 @@ pub(super) fn drive(
     overlay: Query<&BackgroundColor, With<TransferOverlay>>,
     hud: Query<&Text, With<RegionText>>,
     camera: Query<&Transform, With<FollowCamera>>,
+    mut shadows: Option<ResMut<DirectionalShadowPreference>>,
+    key_lights: Query<(&DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>,
     mut commands: Commands,
     #[cfg(feature = "diagnostics")] diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
     mut exit: MessageWriter<AppExit>,
@@ -167,6 +173,11 @@ pub(super) fn drive(
         info!(
             "BENCH: VSync off (PresentMode::AutoNoVsync); frame stats are uncapped, not player-facing frame pacing"
         );
+        select_bench_shadow_preset(shadows.as_deref_mut());
+    } else if state.phase.placement().is_some() {
+        // Only the placed phases measure the surface. Warmup is left out so
+        // the preset has applied before the first check.
+        assert_bench_shadow_preset(shadows.as_deref(), &key_lights);
     }
     let now = Instant::now();
     let started_at = *state.started_at.get_or_insert(now);
@@ -316,6 +327,49 @@ fn apply_phase_controls(
             keys.release(KeyCode::KeyW);
         }
     }
+}
+
+/// Smoke runs load an isolated config, so a saved shadow quality never
+/// reaches the benchmark. The environment variable selects the preset for
+/// this run instead; unset keeps the High default. Logs the preset in effect.
+fn select_bench_shadow_preset(mut preference: Option<&mut DirectionalShadowPreference>) {
+    if let Some(quality) = directional_shadows_env_override()
+        && let Some(preference) = preference.as_deref_mut()
+    {
+        preference.0 = quality;
+    }
+    let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
+        preference.0
+    });
+    info!(
+        "BENCH: directional shadows = {} (override with PLUTONIAN_DIRECTIONAL_SHADOWS)",
+        quality.config_value()
+    );
+}
+
+/// Fails unless exactly one surface key light is live and carries the selected
+/// preset, so a benchmark run can never silently measure the wrong quality.
+/// Call only during surface phases; interiors have no key light.
+fn assert_bench_shadow_preset(
+    preference: Option<&DirectionalShadowPreference>,
+    key_lights: &Query<(&DirectionalLight, &CascadeShadowConfig), With<SurfaceKeyLight>>,
+) {
+    let (light, cascade) = key_lights
+        .single()
+        .expect("a surface phase has exactly one surface key light");
+    let quality = preference.map_or(DirectionalShadowQuality::default(), |preference| {
+        preference.0
+    });
+    let (shadow_maps_enabled, contact_shadows_enabled) = directional_shadow_flags(quality);
+    assert_eq!(
+        (light.shadow_maps_enabled, light.contact_shadows_enabled),
+        (shadow_maps_enabled, contact_shadows_enabled),
+        "bench key light shadow flags must match the selected preset"
+    );
+    assert!(
+        cascade_eq(cascade, &cascade_for_quality(quality)),
+        "bench key light cascades must match the selected preset"
+    );
 }
 
 fn log_phase_stats(

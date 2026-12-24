@@ -27,6 +27,14 @@ The game opens in borderless fullscreen.
   **Low** keeps the same glow strength
   but reduces the resolution of the glow around bright objects,
   and **Off** turns the glow off entirely.
+  The **Directional shadows** setting cycles between **Off**, **Low**, and **High**.
+  It defaults to **High**, the current sunlight shadow configuration,
+  applies immediately without restarting,
+  and is remembered between sessions.
+  **Low** shortens the distance at which sunlight casts shadows,
+  keeping shadows near you at lower cost.
+  **Off** turns sunlight shadow maps and contact shadows off entirely,
+  while the sunlight itself stays just as bright.
   The **Screen-space ambient occlusion (SSAO)** setting under **Display** turns that shading on or off.
   On adds contact shading and depth around objects at higher GPU cost;
   Off saves that cost.
