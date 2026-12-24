@@ -25,6 +25,10 @@ Install Git LFS (`git-lfs`) and run `git lfs install` before cloning so the chec
 Before making a commit, make sure you are on the correct branch (`git branch --show-current`).
 Do not make commits to the master branch.
 
+The build takes a significant amount of time.
+When making a new worktree, it will require a full build of everything,
+so avoid making new worktrees unless it is specifically needed.
+
 ## Coding Style & Naming Conventions
 
 Use rustfmt, four-space indentation, `snake_case` functions and modules, and `PascalCase` types.
