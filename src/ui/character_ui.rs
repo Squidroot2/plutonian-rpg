@@ -1051,7 +1051,6 @@ mod tests {
         .insert_state(GameState::Playing)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Keybinds>()
-        .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<AccumulatedMouseScroll>()
         .insert_resource(test_skills().clone());
         let world = app.world_mut();
