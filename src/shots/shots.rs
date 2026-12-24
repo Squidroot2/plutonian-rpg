@@ -69,6 +69,8 @@ const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
 const TITLE_SETTLE_DELAY: Duration = Duration::from_millis(250);
 pub(super) const SETTLE_FRAMES: u8 = 4;
+/// Long enough for the camera to ease onto a speaker before the capture.
+const CONVERSATION_SETTLE_FRAMES: u8 = 30;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
@@ -931,7 +933,7 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
         ShotStep::WaitNemiDialogue => {
             drive.keys.release(KeyCode::KeyE);
             if drive.dialogue.is_open() {
-                *drive.step = ShotStep::SettleNemiDialogue(SETTLE_FRAMES);
+                *drive.step = ShotStep::SettleNemiDialogue(CONVERSATION_SETTLE_FRAMES);
             }
         }
         ShotStep::SettleNemiDialogue(remaining) => {

@@ -157,6 +157,8 @@ With the core in your backpack, speak to Nemi and choose **I found the beacon co
 If you cannot get help from Nemi, the quest log records your current direction.
 You can ask Nemi about Nemi or Nivalis by clicking a topic,
 or moving through topics with Menu Up and Menu Down and pressing Menu Action.
+The camera turns to whoever you are talking with where there is room,
+and returns to your view when you leave.
 
 **Find Your Footing** is an optional watch drill Orren keeps behind the Barracks.
 Nemi offers an *I'm a little out of practice* choice

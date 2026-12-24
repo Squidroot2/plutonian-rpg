@@ -202,7 +202,7 @@ pub(crate) const SCROLLBAR_WIDTH_PX: f32 = 12.0;
 pub(crate) const SCROLLBAR_MIN_THUMB_LENGTH_PX: f32 = 32.0;
 
 /// How far one mouse-wheel notch scrolls a pane, in logical pixels.
-const SCROLL_STEP_PX: f32 = 32.0;
+pub(crate) const SCROLL_STEP_PX: f32 = 32.0;
 
 /// Tall enough to show every attribute on the Character tab without
 /// scrolling, window height permitting.

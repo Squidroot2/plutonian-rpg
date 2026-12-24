@@ -130,7 +130,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | E (Interact) | Interact with a nearby target during gameplay: pick up items, loot corpses, open chests and crafting stations, use the bed |
 | E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; add a draft rank on a focused sleep allocation attribute; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
 | Enter | Confirm the name on the character creation screen. Name entry ignores keybinds, so E stays typable whatever Menu Action is bound to |
-| W / S | Move between dialogue topics (Menu Up / Menu Down) |
+| W / S | Move between dialogue topics, or scroll a long reply (Menu Up / Menu Down) |
 | Mouse hover / Left click | Highlight a dialogue topic, or select it; click to continue past a reply, refusal, or notice |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |

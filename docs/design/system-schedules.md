@@ -85,7 +85,7 @@ the normal UI sends that request only from `Sleeping`.
 
 ## Startup and world construction
 
-`Startup` initializes the camera ([`src/camera.rs`](../../src/camera.rs)),
+`Startup` initializes the camera ([`src/camera/camera.rs`](../../src/camera/camera.rs)),
 HUD, ranged HUD and settings ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)),
 combat audio and feedback ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
 level-up burst assets ([`src/level_up.rs`](../../src/level_up.rs)),
@@ -148,7 +148,7 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
 - The [console](../../src/ui/console/plugin.rs) handles its toggle after `InputSystems` and before pause input.
   It clears gameplay button state while typing and on both transition frames.
 - `InputSystems` makes current input available to pause handling and pause-menu input ([`src/ui/ui.rs`](../../src/ui/ui.rs)).
-  Player movement input and camera look follow pause handling in `Playing` ([`src/player/player.rs`](../../src/player/player.rs), [`src/camera.rs`](../../src/camera.rs)).
+  Player movement input and camera look follow pause handling in `Playing` ([`src/player/player.rs`](../../src/player/player.rs), [`src/camera/camera.rs`](../../src/camera/camera.rs)).
   Transfer input gating ([`src/world/transfer.rs`](../../src/world/transfer.rs)) suppresses pause, movement input, camera look, casting, drinking, and ranged input
   while `Transferring` is pending,
   because `PreUpdate` runs before Bevy applies the transition.
@@ -232,7 +232,11 @@ Interaction dispatches requests for speakers, pickups, quest and dungeon targets
 chests, corpses, weapon racks, crafting stations, cooking pots, beds, and parked caravan Vellik petting.
 Quest effects follow `InteractionSystems` and rerun only when the `QuestJournal` revision changes,
 and cursor visibility follows quest effects to observe the resulting UI state
-([`src/quest.rs`](../../src/quest.rs), [`src/camera.rs`](../../src/camera.rs)).
+([`src/quest.rs`](../../src/quest.rs), [`src/camera/camera.rs`](../../src/camera/camera.rs)).
+In `PostUpdate`, conversation framing runs immediately before camera follow
+([`src/camera/conversation.rs`](../../src/camera/conversation.rs)),
+and the dialogue panel scrolls to a keyboard selection after UI layout
+([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
 There is no general ordering from every journal writer to quest effects in `Update`;
 some writes may be observed on the next frame.
 
@@ -451,7 +455,7 @@ in the same chain as SSAO and anti-aliasing and before `TransformSystems::Propag
 so the first rendered frame skips the bloom pass;
 every other state resolves the selected gameplay quality through `resolve_bloom`
 scaled by the active location's bloom multiplier
-([`src/camera.rs`](../../src/camera.rs)).
+([`src/camera/camera.rs`](../../src/camera/camera.rs)).
 
 In `Playing`:
 
@@ -463,7 +467,7 @@ In `Playing`:
   and snaps once destination readiness starts revealing.
 - `FollowCameraPlugin` updates camera follow before `TransformSystems::Propagate`,
   and `CombatFeedbackPlugin` faces feedback toward the camera after follow and before propagation
-  ([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
+  ([`src/camera/camera.rs`](../../src/camera/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
 - `WormPlugin` fades worm mouths after `AnimationSystems` and before `AssetEventSystems`,
   using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
 - `SettingsPlugin` syncs the Keybinds scrollbar and scrolls the pane after `UiSystems::Layout`

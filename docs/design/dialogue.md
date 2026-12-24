@@ -168,6 +168,30 @@ The dialogue input system runs at the start of the interaction chain.
   Only the topic rows rebuild,
   when the dialogue revision or the available-topic signature changes.
 
+## Presentation
+
+A conversation takes a panel low on the screen with no dimming,
+so the speaker and the setting stay part of the exchange.
+World notices keep the centred, dimmed modal panel, since nobody is speaking.
+The two layouts share one panel system, which respawns the panel when the kind changes.
+
+Only the topic list or reply text gives up height in a short window or at a large UI scale,
+so the speaker name and controls are never clipped.
+A scrollbar appears when that area overflows.
+Keyboard movement keeps the selected topic in view and scrolls a long reply.
+Hover selects without scrolling, so the list never moves under the pointer.
+
+The camera eases to a shot of the speaker and back again
+([`src/camera/conversation.rs`](../../src/camera/conversation.rs)).
+The shot is a temporary blend that never writes the player's orbit,
+so dismissal cannot leave the view somewhere the player did not put it.
+Candidate angles stand beside the player, level first and then raised to look over furniture,
+and use the follow camera's collision probe.
+A speaker who is missing, or obstructed from every angle, leaves the player's own view in place,
+because a poor shot is worse than none.
+The overlook arrival keeps the shot its script composes.
+No speaker has a talking gesture, so their idle motion carries the conversation.
+
 Topic effects apply before the journal's world effects, quest XP awards, and bed saving.
   The panel is hidden while paused and can resume with the same conversation after rechecking eligibility.
   Loading clears the dialogue and pending click.
