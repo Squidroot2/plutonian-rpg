@@ -348,11 +348,14 @@ fn click(event: On<PointerClick>, actions: Query<&PickerAction>, mut picker: Res
 
 fn scroll(
     wheel: Option<Res<AccumulatedMouseScroll>>,
-    mut panes: Query<(&RelativeCursorPosition, &mut ScrollPosition), With<PickerPane>>,
+    mut panes: Query<
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        With<PickerPane>,
+    >,
 ) {
     if let Some(wheel) = wheel {
-        for (cursor, mut position) in &mut panes {
-            scroll_hovered(wheel.delta.y, cursor, &mut position);
+        for (node, cursor, mut position) in &mut panes {
+            scroll_hovered(wheel.delta.y, cursor, node, &mut position);
         }
     }
 }

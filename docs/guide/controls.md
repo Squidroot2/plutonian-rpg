@@ -88,6 +88,12 @@ from **10%** to **300%**.
 
 Under **Controls → Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
+  When the whole list does not fit on screen,
+  a scrollbar appears beside it:
+  drag its thumb to scroll,
+  or click the track above or below the thumb to move one page.
+  The scrollbar hides itself on tall enough windows,
+  where every row fits without scrolling.
   Select either binding button and press its new key.
   All gameplay actions also accept mouse buttons in either slot;
   menu controls and menu shortcuts remain keyboard-only.

@@ -84,6 +84,9 @@ const MAX_OBSERVE_FRAMES: u32 = 750;
 const COMPACT_TIP_SIZE: CompactSize = CompactSize::new(640.0, None);
 /// The rebound Jump key chosen in Settings during the first settings trip.
 const REBOUND_JUMP_KEY: KeyCode = KeyCode::KeyJ;
+/// Frames to let the Keybinds page lay out (and its scrollbar sync)
+/// before capturing it, so the shot shows the settled page.
+const KEYBINDS_CAPTURE_SETTLE_FRAMES: u32 = 10;
 
 const EXIT_TENT_ROUTE: &[Vec2] = &[Vec2::new(4.0, -2.72)];
 const NEMI_TO_ORREN_ROUTE: &[Vec2] = &[Vec2::new(0.5, -4.0), Vec2::new(-2.8, -11.5)];
@@ -255,6 +258,7 @@ const WIDE_SUCCESS_PLAN: JumpPlan = JumpPlan {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CaptureAfter {
+    Keybinds,
     QuestLog,
     NarrowCrossing,
     WideCrossing,
@@ -368,7 +372,9 @@ pub(super) enum DrillCheck {
     TripAOpenControls(ClickPhase),
     TripAWaitControls,
     TripAOpenKeybinds(ClickPhase),
-    TripAWaitKeybinds,
+    TripAWaitKeybinds {
+        frames: u32,
+    },
     TripARebindNav {
         remaining: u32,
     },
@@ -1465,6 +1471,7 @@ fn spawn_capture(ctx: &mut DrillContext, after: CaptureAfter) {
 
 fn capture_name(after: CaptureAfter) -> &'static str {
     match after {
+        CaptureAfter::Keybinds => "drill-keybinds",
         CaptureAfter::QuestLog => "drill-quest-log",
         CaptureAfter::NarrowCrossing => "drill-narrow-crossing",
         CaptureAfter::WideCrossing => "drill-wide-crossing",
@@ -1486,6 +1493,9 @@ fn drive_capture_wait(ctx: &mut DrillContext) {
 
 fn after_capture(ctx: &mut DrillContext, after: CaptureAfter) {
     *ctx.phase = match after {
+        CaptureAfter::Keybinds => DrillCheck::TripARebindNav {
+            remaining: steps_to_jump_primary(),
+        },
         CaptureAfter::QuestLog => DrillCheck::QuestLogToggleOff(ClickPhase::Move),
         CaptureAfter::NarrowCrossing => DrillCheck::ToggleRunPress(ToggleTarget::NarrowWalkFirst),
         CaptureAfter::WideCrossing => DrillCheck::ToggleRunPress(ToggleTarget::WideRun),
@@ -1591,6 +1601,8 @@ pub(super) fn drive_game_over(
 }
 
 pub(super) fn drive_paused(
+    commands: SmokeCommands,
+    captures: Query<(), With<Screenshot>>,
     phase: ResMut<DrillCheck>,
     settings_menu: Res<SettingsMenu>,
     tips: Res<TutorialTips>,
@@ -1630,6 +1642,8 @@ pub(super) fn drive_paused(
             pointer,
         ),
         _ => drive_trip_a_paused(
+            commands,
+            captures,
             phase,
             settings_menu,
             tips,
@@ -1646,7 +1660,65 @@ pub(super) fn drive_paused(
     }
 }
 
+/// Settle the Keybinds page, capture it, and resume the rebind
+/// navigation once the shot lands. The capture wait must resolve here:
+/// the playing-state driver that handles other captures never runs
+/// while paused.
+fn drive_keybinds_capture(
+    commands: &mut SmokeCommands,
+    captures: &Query<(), With<Screenshot>>,
+    phase: &mut DrillCheck,
+    keybinds_open: bool,
+) {
+    match *phase {
+        DrillCheck::TripAWaitKeybinds { frames } if keybinds_open => {
+            if frames < KEYBINDS_CAPTURE_SETTLE_FRAMES {
+                *phase = DrillCheck::TripAWaitKeybinds { frames: frames + 1 };
+            } else {
+                let shot = capture(commands, capture_name(CaptureAfter::Keybinds));
+                *phase = DrillCheck::CaptureWait {
+                    shot,
+                    after: CaptureAfter::Keybinds,
+                };
+            }
+        }
+        DrillCheck::CaptureWait {
+            shot,
+            after: CaptureAfter::Keybinds,
+        } if !captures.contains(shot) => {
+            *phase = DrillCheck::TripARebindNav {
+                remaining: steps_to_jump_primary(),
+            };
+        }
+        _ => {}
+    }
+}
+
+/// Check the rebound Jump key landed in memory and in the isolated
+/// config, then close Settings.
+fn verify_trip_a_rebind(
+    phase: &mut DrillCheck,
+    settings_menu: &SettingsMenu,
+    bindings: &Keybinds,
+    config: &ConfigFile,
+) {
+    assert_eq!(settings_menu.rebind_capture(), None);
+    assert_eq!(
+        bindings.get(Control::Jump),
+        Some(Binding::Key(REBOUND_JUMP_KEY)),
+        "Jump must be rebound to the chosen key"
+    );
+    assert_eq!(
+        load_keybinds(config.0.as_deref()).get(Control::Jump),
+        Some(Binding::Key(REBOUND_JUMP_KEY)),
+        "the rebound Jump key must persist to the isolated config"
+    );
+    *phase = DrillCheck::TripACloseSettings;
+}
+
 fn drive_trip_a_paused(
+    mut commands: SmokeCommands,
+    captures: Query<(), With<Screenshot>>,
     mut phase: ResMut<DrillCheck>,
     settings_menu: Res<SettingsMenu>,
     tips: Res<TutorialTips>,
@@ -1736,18 +1808,22 @@ fn drive_trip_a_paused(
             if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
                 **kind == SettingsAction::Keybinds
             }) {
-                *phase = click
-                    .next()
-                    .map_or(DrillCheck::TripAWaitKeybinds, DrillCheck::TripAOpenKeybinds);
+                *phase = click.next().map_or(
+                    DrillCheck::TripAWaitKeybinds { frames: 0 },
+                    DrillCheck::TripAOpenKeybinds,
+                );
             }
         }
-        DrillCheck::TripAWaitKeybinds => {
-            if settings_menu.is_keybinds_open() {
-                *phase = DrillCheck::TripARebindNav {
-                    remaining: steps_to_jump_primary(),
-                };
-            }
-        }
+        DrillCheck::TripAWaitKeybinds { .. }
+        | DrillCheck::CaptureWait {
+            after: CaptureAfter::Keybinds,
+            ..
+        } => drive_keybinds_capture(
+            &mut commands,
+            &captures,
+            &mut phase,
+            settings_menu.is_keybinds_open(),
+        ),
         DrillCheck::TripARebindNav { remaining } => {
             if remaining == 0 {
                 *phase = DrillCheck::TripAPressRebindEnter;
@@ -1775,18 +1851,7 @@ fn drive_trip_a_paused(
             *phase = DrillCheck::TripAVerifyRebind;
         }
         DrillCheck::TripAVerifyRebind => {
-            assert_eq!(settings_menu.rebind_capture(), None);
-            assert_eq!(
-                bindings.get(Control::Jump),
-                Some(Binding::Key(REBOUND_JUMP_KEY)),
-                "Jump must be rebound to the chosen key"
-            );
-            assert_eq!(
-                load_keybinds(config.0.as_deref()).get(Control::Jump),
-                Some(Binding::Key(REBOUND_JUMP_KEY)),
-                "the rebound Jump key must persist to the isolated config"
-            );
-            *phase = DrillCheck::TripACloseSettings;
+            verify_trip_a_rebind(&mut phase, &settings_menu, &bindings, &config);
         }
         // Escape is Settings' Back action: keybinds pane first, then
         // the general screen, until the menu closes to the pause menu.

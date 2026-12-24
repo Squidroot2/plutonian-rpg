@@ -466,8 +466,9 @@ In `Playing`:
   ([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
 - `WormPlugin` fades worm mouths after `AnimationSystems` and before `AssetEventSystems`,
   using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
-- `SettingsPlugin` scrolls Keybinds after `UiSystems::Layout`
-  so it can bring the selected binding into view using current pane and button bounds ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)).
+- `SettingsPlugin` syncs the Keybinds scrollbar and scrolls the pane after `UiSystems::Layout`
+  so it can show or hide the scrollbar, clamp the stored scroll position to the current range,
+  and bring the selected binding into view using current pane and button bounds ([`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)).
 
 In `SleepMenu`:
 

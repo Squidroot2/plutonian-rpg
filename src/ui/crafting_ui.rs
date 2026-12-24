@@ -419,12 +419,15 @@ fn style_controls(
 
 fn scroll(
     wheel: Res<AccumulatedMouseScroll>,
-    mut pane: Query<(&RelativeCursorPosition, &mut ScrollPosition), With<RecipePane>>,
+    mut pane: Query<
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        With<RecipePane>,
+    >,
 ) {
     if wheel.delta.y != 0.0
-        && let Ok((cursor, mut position)) = pane.single_mut()
+        && let Ok((node, cursor, mut position)) = pane.single_mut()
     {
-        scroll_hovered(wheel.delta.y, cursor, &mut position);
+        scroll_hovered(wheel.delta.y, cursor, node, &mut position);
     }
 }
 

@@ -505,7 +505,8 @@ before clicking Guard to enter the game.
   checks the in-world Quest Log (`plutonian-drill-quest-log.png`)
   and untracks the drill there without affecting crediting,
   then turns **Tutorials** off and rebounds **Jump** in Settings
-  (in the isolated config) before running to the beacon,
+  (in the isolated config, capturing the settled Keybinds page as `plutonian-drill-keybinds.png`)
+  before running to the beacon,
   sprinting to the dummy, and dodging beside it with hints disabled.
   A mid-drill tent-bed **Sleep and Save** checkpoint is restored through death and **Continue**,
   losing only the post-checkpoint narrow crossing before it is redone.

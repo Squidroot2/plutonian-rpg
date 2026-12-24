@@ -3077,7 +3077,7 @@ fn scroll_panes(
         ),
     >,
     mut preview_panes: Query<
-        (&RelativeCursorPosition, &mut ScrollPosition),
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
         (
             With<PreviewPane>,
             Without<AttributeListPane>,
@@ -3085,7 +3085,7 @@ fn scroll_panes(
         ),
     >,
     mut orbit_scrolls: Query<
-        (&RelativeCursorPosition, &mut ScrollPosition),
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
         (
             With<SkillsOrbitScroll>,
             Without<AttributeListPane>,
@@ -3100,15 +3100,15 @@ fn scroll_panes(
     let delta_y = wheel.map_or(0.0, |scroll| scroll.delta.y);
     if delta_y != 0.0 {
         if allocation.tab() == Some(AllocationTab::Skills) && allocation.skills_enabled() {
-            for (cursor, mut position) in &mut orbit_scrolls {
-                scroll_hovered(delta_y, cursor, &mut position);
+            for (node, cursor, mut position) in &mut orbit_scrolls {
+                scroll_hovered(delta_y, cursor, node, &mut position);
             }
         } else {
-            for (_, _, cursor, mut position) in &mut list_panes {
-                scroll_hovered(delta_y, cursor, &mut position);
+            for (node, _, cursor, mut position) in &mut list_panes {
+                scroll_hovered(delta_y, cursor, node, &mut position);
             }
-            for (cursor, mut position) in &mut preview_panes {
-                scroll_hovered(delta_y, cursor, &mut position);
+            for (node, cursor, mut position) in &mut preview_panes {
+                scroll_hovered(delta_y, cursor, node, &mut position);
             }
         }
     }
@@ -3122,7 +3122,7 @@ fn scroll_panes(
         None => return,
     };
     if wants_preview_reset {
-        for (_, mut position) in &mut preview_panes {
+        for (_, _, mut position) in &mut preview_panes {
             position.0.y = 0.0;
         }
         if let Some(session) = allocation.session.as_mut() {
@@ -3795,6 +3795,10 @@ mod tests {
                 .single_mut(world)
                 .expect("attribute list pane");
             pane_node.size = Vec2::new(560.0, 180.0);
+            // Content taller than the viewport, as the rows below lay out,
+            // so the wheel clamp's range is real and a wheel step is what
+            // moves the list rather than clamping to zero.
+            pane_node.content_size = Vec2::new(560.0, 460.0);
             pane_node.inverse_scale_factor = 1.0;
             *pane_transform =
                 UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, 90.0)));
@@ -3843,8 +3847,9 @@ mod tests {
             .0
             .y;
         assert!(
-            after_wheel_y < scrolled_y,
-            "mouse wheel up over the hovered list pane must scroll toward the top"
+            after_wheel_y > 0.0 && after_wheel_y < scrolled_y,
+            "mouse wheel up over the hovered list pane must scroll toward the top by a step, \
+             not clamp away: wheel {after_wheel_y} from {scrolled_y}"
         );
     }
 
