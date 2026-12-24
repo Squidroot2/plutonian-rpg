@@ -453,7 +453,8 @@ The loader waits for assets and scene instances, then constructs a quest
 journal from the checkpoint's stable IDs or creates a new journal.
 World and feature plugins construct the checkpoint bed's Area,
 spawn the player at its authored arrival pose, and rebuild the rest of the session.
-Loading waits for that Area's scenes, colliders and grounding before play resumes;
+Loading waits for that Area's scenes, colliders, grounding
+and [navigation meshes](navigation.md#readiness) before play resumes;
 actors, absent Area records and quest effects are restored from the same checkpoint.
 Restoration installs the checkpoint's confirmed ranks,
 rebuilds permanent capabilities and restores both balances without active statuses.

@@ -157,14 +157,18 @@ impl PathFollower {
         };
         if outdated && self.wait_s <= 0.0 {
             self.wait_s = REPLAN_INTERVAL_SECONDS;
-            let route = find_path().map(|corners| {
+            let route = find_path().map(|mut corners| {
+                // A route always has a leg to walk.
+                if corners.is_empty() {
+                    corners.push(goal);
+                }
                 let mut route = Route {
                     points: std::iter::once(position).chain(corners).collect(),
                     next: 0,
                     closest_m: f32::INFINITY,
                     stalled_s: 0.0,
                 };
-                route.turn_to(1.min(route.points.len() - 1));
+                route.turn_to(1);
                 route.advance(position);
                 route
             });
@@ -251,6 +255,16 @@ mod tests {
         walk.hold(start, goal, 0.0);
         walk.hold(start + Vec3::X * 0.1, goal + Vec3::X * 0.1, settle);
         assert_eq!(walk.plans, 1, "small drift keeps the path");
+    }
+
+    #[test]
+    fn follower_walks_to_the_goal_when_a_plan_has_no_corners() {
+        let mut follower = PathFollower::new(AgentSize::Humanoid);
+        let goal = Vec3::X * 0.1;
+        for (position, next) in [(Vec3::ZERO, None), (Vec3::Z * 3.0, Some(goal))] {
+            let steered = follower.steer(position, goal, TICK_S, || Ok(Vec::new()));
+            assert_eq!(steered, Ok(next), "from {position}");
+        }
     }
 
     #[test]

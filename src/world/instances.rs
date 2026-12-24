@@ -43,10 +43,13 @@ pub(crate) struct AreaInstance {
 
 impl AreaInstance {
     pub(crate) fn ready(&self) -> bool {
-        self.scenes_ready
-            && self.colliders_ready
-            && self.grounded
-            && self.navigation == NavigationReadiness::Ready
+        self.built() && self.navigation == NavigationReadiness::Ready
+    }
+
+    /// Whether the scenes, colliders and placement are done,
+    /// which leaves nothing for [`prepare_instances`] to look at.
+    fn built(&self) -> bool {
+        self.scenes_ready && self.colliders_ready && self.grounded
     }
 
     /// A build that waits only on its meshes, for tests that stage bare geometry.
@@ -275,7 +278,7 @@ fn prepare_instances(
     mut commands: Commands,
 ) {
     for (entity, mut instance) in &mut instances {
-        if instance.ready() || instance.restored_at == Some(fixed.elapsed()) {
+        if instance.built() || instance.restored_at == Some(fixed.elapsed()) {
             continue;
         }
         let mut scenes_ready = true;
