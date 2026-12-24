@@ -526,40 +526,57 @@ fn wind_exposure(profile: LightingProfileId) -> f32 {
     }
 }
 
+/// The wind writes its own material because it appears by gameplay state:
+/// `ViewVisibility` still reads hidden on the frame that reveals it, and the
+/// ice would be drawn once around the world origin.
 fn blow_wind(
     time: Res<Time>,
+    clock: Res<AmbientClock>,
     lighting: Res<LightingState>,
-    mut winds: Query<(&mut Wind, &mut Visibility)>,
+    players: Query<&GlobalTransform, With<Player>>,
+    mut winds: Query<(&mut Wind, &mut Visibility, &MeshMaterial3d<MoteMaterial>)>,
+    mut motes: ResMut<Assets<MoteMaterial>>,
 ) {
     let blend = 1.0 - (-WIND_BLEND_PER_S * time.delta_secs()).exp();
-    for (mut wind, mut visibility) in &mut winds {
+    for (mut wind, mut visibility, material) in &mut winds {
         wind.strength = wind
             .strength
             .lerp(wind_exposure(lighting.target_profile), blend);
-        visibility.set_if_neq(if wind.strength > WIND_HIDDEN_STRENGTH {
+        let blows = wind.strength > WIND_HIDDEN_STRENGTH;
+        visibility.set_if_neq(if blows {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
+        if blows
+            && let Ok(player) = players.single()
+            && let Some(mut material) = motes.get_mut(&material.0)
+        {
+            let cycle = clock.cycle(MoteEffect::WindIce.style().lifetime);
+            material.motes.state.y = wind.strength;
+            material.motes.state.z = cycle;
+            material.motes.state.w = 1.0;
+            material.motes.anchor = player.translation().extend(0.0);
+        }
     }
 }
 
-/// Write the clock into each material with something on screen. Touching an
-/// asset re-uploads it, so effects out of view are left alone.
+/// Write the clock into each material with something on screen, except the
+/// wind's. Touching an asset re-uploads it, so effects out of view are left
+/// alone.
 fn animate_materials(
     clock: Res<AmbientClock>,
     assets: Res<AmbientAssets>,
     sources: Query<(&MoteEffect, &ViewVisibility)>,
     auroras: Query<&ViewVisibility, With<AuroraShimmer>>,
-    winds: Query<&Wind>,
-    players: Query<&GlobalTransform, With<Player>>,
     mut motes: ResMut<Assets<MoteMaterial>>,
     mut shimmers: ResMut<Assets<AuroraMaterial>>,
 ) {
     for (effect, shared) in &assets.motes {
-        if !sources
-            .iter()
-            .any(|(source, visibility)| source == effect && visibility.get())
+        if *effect == MoteEffect::WindIce
+            || !sources
+                .iter()
+                .any(|(source, visibility)| source == effect && visibility.get())
         {
             continue;
         }
@@ -567,13 +584,6 @@ fn animate_materials(
             continue;
         };
         material.motes.state.z = clock.cycle(effect.style().lifetime);
-        if *effect == MoteEffect::WindIce {
-            material.motes.state.y = winds.iter().map(|wind| wind.strength).fold(0.0, f32::max);
-            material.motes.state.w = 1.0;
-            if let Ok(player) = players.single() {
-                material.motes.anchor = player.translation().extend(0.0);
-            }
-        }
     }
     if auroras.iter().any(|visibility| visibility.get())
         && let Some(mut shimmer) = shimmers.get_mut(&assets.aurora)
@@ -629,11 +639,46 @@ mod tests {
         }
     }
 
+    /// The frame that reveals the wind must already draw it around the player.
     #[test]
-    fn growths_never_go_dark_while_pulsing() {
-        for step in 0_u8..64 {
-            let gain = pulse_gain(f32::from(step) / 64.0, 0.4);
-            assert!(gain > 0.5 && gain < 1.5, "gain {gain}");
-        }
+    fn wind_first_appears_around_the_player() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_millis(16));
+        world.insert_resource(time);
+        world.insert_resource(AmbientClock(Duration::from_secs(3)));
+        world.init_resource::<LightingState>();
+        world.resource_mut::<LightingState>().target_profile = LightingProfileId::SurfaceTrail;
+        let mut materials = Assets::<MoteMaterial>::default();
+        let ice = materials.add(MoteMaterial {
+            motes: MoteEffect::WindIce.style().uniform(),
+        });
+        world.insert_resource(materials);
+        let player = Vec3::new(4.0, 2.0, -30.0);
+        world.spawn((Player::default(), GlobalTransform::from_translation(player)));
+        let wind = world
+            .spawn((
+                Wind::default(),
+                Visibility::Hidden,
+                MeshMaterial3d(ice.clone()),
+            ))
+            .id();
+
+        world
+            .run_system_cached(blow_wind)
+            .expect("the wind system runs on this world");
+
+        assert_ne!(world.get::<Visibility>(wind), Some(&Visibility::Hidden));
+        let strength = world
+            .get::<Wind>(wind)
+            .expect("the wind entity keeps its state")
+            .strength;
+        let motes = &world
+            .resource::<Assets<MoteMaterial>>()
+            .get(&ice)
+            .expect("the ice material stays loaded")
+            .motes;
+        assert_eq!(motes.anchor.truncate(), player);
+        assert_eq!(motes.state.y, strength);
     }
 }

@@ -116,11 +116,16 @@ The change is small enough that the filtered reflections and terrain lights can 
 The [ambient motion views](images/ambient-motion.jpg) show the curtains ten seconds apart,
 exhaust over an occupied home and spores in Hushcap Caverns.
 
-Each effect is a fixed set of motes placed by a shader from a clock that runs only during play.
-Nothing spawns during play, pausing holds every mote in place, and long sessions cost no more than short ones.
+Every effect follows one clock that runs only during play.
+Ice, spores, exhaust and dust are fixed sets of motes placed by a shader,
+the aurora is a sky shader that adds light over the baked panorama,
+and each growth pulses by changing the glow of its own material.
+Nothing spawns during play, pausing holds every effect in place, and long sessions cost no more than short ones.
 Sources attach to the imported scene nodes they decorate,
 so they follow placement edits and leave with [their Area](area-residency.md).
-The effects, their tuning and the node names that carry them live in [`src/world/ambient.rs`](../../src/world/ambient.rs).
+The node names, mote styles, wind and growth pulse live in [`src/world/ambient.rs`](../../src/world/ambient.rs).
+How motes move and fade is in [`ambient_motes.wesl`](../../assets/shaders/ambient_motes.wesl),
+and the curtains' shape and shimmer are in [`aurora_shimmer.wesl`](../../assets/shaders/aurora_shimmer.wesl).
 
 ## Characters and creatures
 
