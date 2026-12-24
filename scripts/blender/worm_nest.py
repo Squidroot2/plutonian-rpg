@@ -62,17 +62,6 @@ def clear():
                 bpy.data.meshes.remove(data)
 
 
-def widen_shelf():
-    shelf = bpy.data.objects['Ice shelf']
-    changed = False
-    for vertex in shelf.data.vertices:
-        if vertex.co.x < 0.0 and vertex.co.x > -71.9:
-            vertex.co.x = -72.0
-            changed = True
-    if changed:
-        shelf.data.update()
-
-
 def reposition_escarpments():
     for name, location in ESCARPMENT_MOVES.items():
         obj = bpy.data.objects.get(name)

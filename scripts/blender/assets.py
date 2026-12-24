@@ -1527,13 +1527,11 @@ def rebuild_worm_nest():
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
     outpost = str(ROOT / 'art/outpost.blend')
     bpy.ops.wm.open_mainfile(filepath=outpost)
-    worm_nest.widen_shelf()
     worm_nest.reposition_escarpments()
     worm_nest.build()
     save_export('outpost')
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
-    worm_nest.widen_shelf()
     worm_nest.reposition_escarpments()
     worm_nest.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
