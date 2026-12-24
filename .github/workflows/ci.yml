@@ -145,7 +145,7 @@ jobs:
             }
           )
           if ($findings.Count -gt 0) {
-            Write-Output ($findings | Format-Table -AutoSize -Wrap ScriptName, Line, RuleName, Severity, Message | Out-String)
+            Write-Output ($findings | Format-List ScriptName, Line, RuleName, Severity, Message | Out-String)
             exit 1
           }
 

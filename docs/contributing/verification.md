@@ -111,7 +111,7 @@ Then run the same check as CI from the repository root:
 ```powershell
 $files = @(git ls-files -- 'scripts/*.ps1')
 $findings = @(foreach ($file in $files) { Invoke-ScriptAnalyzer -Path $file -Settings ./PSScriptAnalyzerSettings.psd1 })
-if ($findings.Count -gt 0) { $findings | Format-Table -AutoSize -Wrap ScriptName, Line, RuleName, Severity, Message; exit 1 }
+if ($findings.Count -gt 0) { $findings | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }
 ```
 
 Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
