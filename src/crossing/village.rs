@@ -22,48 +22,10 @@ const ACTOR_PROBE_Y: f32 = 0.6;
 const ACTOR_PROBE_RANGE_M: f32 = 3.0;
 const SPEAKER_HEIGHT_M: f32 = 0.95;
 
-#[derive(Clone, Copy)]
-pub(crate) struct Doorway {
-    pub(crate) outside: Vec2,
-    pub(crate) threshold: Vec2,
-    width_m: f32,
-    depth_m: f32,
-}
-
-impl Doorway {
-    /// Route a returning resident around the walls and through the opening.
-    pub(crate) fn approach(self, from: Vec2, home: Vec2) -> Vec2 {
-        const WALL_CLEARANCE_M: f32 = 0.55;
-        const DOOR_ALIGNMENT_M: f32 = 0.45;
-        let inward = (self.threshold - self.outside).normalize();
-        let across = inward.perp();
-        let offset = from - self.threshold;
-        let depth = offset.dot(inward);
-        let side = offset.dot(across);
-        let wall = self.width_m * 0.5;
-        if depth >= 0.12 && depth < self.depth_m && side.abs() < wall {
-            return home;
-        }
-        let clear_wall = wall + WALL_CLEARANCE_M;
-        let around_wall = across * clear_wall.copysign(side);
-        if depth >= self.depth_m && side.abs() < clear_wall - 0.05 {
-            return self.threshold + inward * depth + around_wall;
-        }
-        if depth > -WALL_CLEARANCE_M && side.abs() >= wall {
-            return self.outside + around_wall;
-        }
-        if side.abs() > DOOR_ALIGNMENT_M || (from - self.outside).dot(inward) < -0.25 {
-            return self.outside;
-        }
-        home
-    }
-}
-
 pub(super) struct Residence {
     home: Vec2,
     delay_seconds: f32,
     pub(super) facing: Vec3,
-    pub(super) entrance: Option<Doorway>,
 }
 
 impl Residence {
@@ -92,46 +54,28 @@ impl Residence {
     }
 }
 
-const FAMILY_DOOR: Doorway = Doorway {
-    outside: Vec2::new(-5.1, -1.0),
-    threshold: Vec2::new(-6.4, -1.0),
-    width_m: 7.2,
-    depth_m: 7.2,
-};
-
-const WORKSHOP_DOOR: Doorway = Doorway {
-    outside: Vec2::new(-8.3, 8.0),
-    threshold: Vec2::new(-9.4, 8.0),
-    width_m: 6.6,
-    depth_m: 7.2,
-};
-
 const ISERA: Residence = Residence {
     home: Vec2::new(-8.15, -1.0),
     delay_seconds: 1.45,
     facing: Vec3::new(1.0, 0.0, 0.4),
-    entrance: Some(FAMILY_DOOR),
 };
 
 const VEY: Residence = Residence {
     home: Vec2::new(-5.8, -2.65),
     delay_seconds: 0.25,
     facing: Vec3::new(0.7, 0.0, 1.0),
-    entrance: None,
 };
 
 const TOVAN: Residence = Residence {
     home: Vec2::new(-11.70, 7.22),
     delay_seconds: 1.05,
     facing: Vec3::new(1.0, 0.0, 0.35),
-    entrance: Some(WORKSHOP_DOOR),
 };
 
 const ORLA: Residence = Residence {
     home: Vec2::new(8.55, 9.0),
     delay_seconds: 0.65,
     facing: Vec3::new(-1.0, 0.0, 0.25),
-    entrance: None,
 };
 
 /// The auditor's walk-in ends at the courtyard post rather than a home.
@@ -142,7 +86,6 @@ const AUDITOR: Residence = Residence {
     ),
     delay_seconds: 0.0,
     facing: super::caravan::COURTYARD_AUDITOR_FACING,
-    entrance: None,
 };
 
 pub(super) fn residence(id: NpcId) -> &'static Residence {
@@ -258,7 +201,7 @@ fn walk_home(
             movement.destination = next_corner(&navigation, *id, &mut walk, pose, goal, delta);
             continue;
         }
-        flee.set_residence(pose.translation, walk.residence.entrance);
+        flee.set_residence(pose.translation);
         commands
             .entity(entity)
             .remove::<(Homebound, GroundMovement)>()
