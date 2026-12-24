@@ -5,6 +5,7 @@ use crate::{
     controls::{Control, Keybinds},
     equipment::{Equipment, UnequipRequest},
     food::{EatFood, Meal},
+    inventory::format_weight_kg,
     inventory::{
         EquippedConsumable, Inventory, InventoryNotice, ItemKind, ReadManual, SelectConsumable,
     },
@@ -13,7 +14,6 @@ use crate::{
     powers::KnownPowers,
     ranged::{ChamberAction, ChamberTarget, HandleChamber, RangedCycle},
     ui::{
-        format_weight_kg,
         menu_ui::{self, BUTTON, DISABLED, SELECTED, column, set_display},
         text_style as font,
     },
