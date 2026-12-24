@@ -1,3 +1,4 @@
+mod compass;
 pub(crate) mod console;
 pub(crate) mod consumable_hud;
 pub(crate) mod crafting_ui;

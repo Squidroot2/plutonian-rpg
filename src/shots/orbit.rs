@@ -600,7 +600,7 @@ fn staged_readonly_data(catalog: &Skills) -> OrbitViewData {
         .with_rank(ContentId::new("footwork"), 1)
         .with_rank(ContentId::new("take_aim"), 1);
     let level = Level::new(6).expect("level 6 is valid");
-    OrbitViewData::read_only(confirmed, staged_attributes(catalog), level)
+    OrbitViewData::read_only(confirmed, staged_attributes(catalog), level, 1)
 }
 
 fn staged_draft_data(catalog: &Skills) -> OrbitViewData {
@@ -611,6 +611,8 @@ fn staged_draft_data(catalog: &Skills) -> OrbitViewData {
         3,
         confirmed,
         level,
+        2,
+        0,
         catalog,
     )
     .expect("staged draft is valid");

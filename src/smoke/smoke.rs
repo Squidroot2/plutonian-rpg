@@ -1,5 +1,5 @@
 use super::{
-    SmokeInputPlugin, bench,
+    SmokeInputPlugin, audio, bench,
     compact_capture::{CompactCapture, CompactSize},
     drill, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
@@ -131,6 +131,7 @@ pub struct SmokePlugin {
     pub quest_tracking: bool,
     pub drill: bool,
     pub statuses: bool,
+    pub audio: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
@@ -302,6 +303,8 @@ impl Plugin for SmokePlugin {
                 );
         } else if self.statuses {
             statuses::register(app);
+        } else if self.audio {
+            audio::register(app);
         } else if self.quest_tracking {
             app.init_resource::<quest_tracking::QuestTrackingCheck>()
                 .add_systems(
@@ -717,6 +720,7 @@ fn watchdog(
     quest_tracking: Option<Res<quest_tracking::QuestTrackingCheck>>,
     drill_check: Option<Res<drill::DrillCheck>>,
     statuses_check: Option<Res<statuses::StatusesCheck>>,
+    audio_check: Option<Res<audio::AudioCheck>>,
 ) {
     assert_ne!(
         *state.get(),
@@ -732,12 +736,14 @@ fn watchdog(
         DRILL_TIMEOUT
     } else if statuses_check.is_some() {
         statuses::STATUSES_TIMEOUT
+    } else if audio_check.is_some() {
+        audio::AUDIO_TIMEOUT
     } else {
         TIMEOUT
     };
     if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0, limit) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}, statuses {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}, drill {:?}, statuses {:?}, audio {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -749,6 +755,7 @@ fn watchdog(
             quest_tracking.as_deref(),
             drill_check.as_deref(),
             statuses_check.as_deref(),
+            audio_check.as_deref(),
         );
     }
 }

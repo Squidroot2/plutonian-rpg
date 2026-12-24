@@ -82,6 +82,8 @@ Select a quest to read its details and completion reward.
 
 The Map tab shows landmarks from the start and names places as you discover them.
 North is up, matching the HUD compass.
+As you turn the camera,
+compass directions slide beneath the fixed gold pointer.
 Use the compass and landmarks to orient yourself in the world.
 The map names your latest discovery until you sleep.
 Above the sheet, the Map tab shows the current date in the six-day Plutonian week

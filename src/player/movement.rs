@@ -1,6 +1,7 @@
 use super::{Petting, Player, PlayerRead, petting};
 use crate::{
     attributes::{AttributeId, AttributeRanks, CarryLimits, MovementCosts},
+    audio_mix::{AudioCategory, EffectsVolume, categorized},
     camera::Orbit,
     content::Items,
     controls::{Control, Keybinds},
@@ -612,6 +613,7 @@ pub(super) struct FootstepCadence(f32);
 pub(super) fn footsteps(
     time: Res<Time>,
     assets: Option<Res<GameAssets>>,
+    effects: Option<Res<EffectsVolume>>,
     tuning: Option<Res<MovementTuning>>,
     mut players: Query<(&Player, &mut FootstepCadence)>,
     mut commands: Commands,
@@ -624,10 +626,15 @@ pub(super) fn footsteps(
         elapsed.0 -= time.delta_secs();
         if elapsed.0 <= 0.0 {
             if let Some(assets) = assets.as_deref() {
+                let effects_level = effects.as_deref().map_or(1.0, |volume| volume.0);
                 commands.spawn((
                     AudioPlayer::new(assets.footstep_sound.clone()),
-                    PlaybackSettings::DESPAWN
-                        .with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
+                    categorized(
+                        AudioCategory::Effects,
+                        PlaybackSettings::DESPAWN
+                            .with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
+                        effects_level,
+                    ),
                 ));
             }
             let shipped_speed = player.pace.speed();

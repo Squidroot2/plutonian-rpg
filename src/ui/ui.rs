@@ -7,7 +7,7 @@ use strum::VariantArray;
 use crate::{
     GameState,
     attributes::MovementCosts,
-    camera::{Orbit, orbit_forward},
+    camera::orbit_forward,
     combat::{Health, Uumma},
     content::{Items, Locations, RegionCache},
     controls::{Control, Keybinds},
@@ -34,8 +34,6 @@ use bevy::{
 pub struct GameUiPlugin;
 #[derive(Component)]
 pub(crate) struct RegionText;
-#[derive(Component)]
-struct Compass;
 #[derive(Component)]
 pub(crate) struct HealthBar;
 #[derive(Component)]
@@ -304,7 +302,7 @@ impl Plugin for GameUiPlugin {
             Update,
             (
                 (refresh_hud, refresh_status_bars).after(crate::save::BedSaveSet),
-                refresh_compass,
+                super::compass::refresh,
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
                 refresh_pause,
@@ -367,7 +365,7 @@ pub(super) fn setup(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 left: px(0),
                 right: px(0),
-                top: px(24),
+                top: px(6),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 row_gap: px(4),
@@ -382,19 +380,7 @@ pub(super) fn setup(mut commands: Commands) {
                 text_style(18.0),
                 Pickable::IGNORE,
             ));
-            hud.spawn((
-                Compass,
-                Text::default(),
-                text_style(15.0),
-                Node {
-                    padding: UiRect::axes(px(10), px(2)),
-                    border_radius: BorderRadius::all(px(3)),
-                    ..default()
-                },
-                BackgroundColor(HUD_TEXT_BACKING),
-                Visibility::Hidden,
-                Pickable::IGNORE,
-            ));
+            super::compass::spawn(hud);
         });
     let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Health, HEALTH_BAR_BOTTOM_PX);
     commands.entity(bar).insert(HealthBar);
@@ -1011,62 +997,11 @@ fn refresh_hud(
     }
 }
 
-fn refresh_compass(
-    state: Res<State<GameState>>,
-    orbit: Res<Orbit>,
-    mut compass: Query<(&mut Text, &mut Visibility), With<Compass>>,
-    mut last_bearing: Local<Option<u16>>,
-) {
-    let Ok((mut text, mut visibility)) = compass.single_mut() else {
-        return;
-    };
-    let visible = matches!(
-        state.get(),
-        GameState::Playing
-            | GameState::Transferring
-            | GameState::Paused
-            | GameState::Looting
-            | GameState::Storage
-            | GameState::Trading
-            | GameState::Crafting
-    );
-    visibility.set_if_neq(if visible {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    });
-    if !visible {
-        return;
-    }
-    let (degrees, direction) = camera_bearing(orbit.yaw);
-    if *last_bearing != Some(degrees) {
-        **text = format!("{direction}  {degrees:03} deg");
-        *last_bearing = Some(degrees);
-    }
-}
-
 /// Express a horizontal vector in the same east/north axes as the HUD compass.
 pub(super) fn compass_plane(vector: Vec3) -> Vec2 {
     let north = orbit_forward(0.0);
     let east = north.cross(Vec3::Y);
     Vec2::new(vector.dot(east), vector.dot(north))
-}
-
-pub(super) fn camera_bearing(yaw: f32) -> (u16, &'static str) {
-    const DIRECTIONS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    let facing = compass_plane(orbit_forward(yaw));
-    let bearing = facing.x.atan2(facing.y).to_degrees().rem_euclid(360.0);
-    let degrees = bearing
-        .round()
-        .checked_as::<u16>()
-        .expect("normalized bearing rounds to 0..=360")
-        % 360;
-    let direction = (f32::from(degrees) / 45.0)
-        .round()
-        .checked_as::<usize>()
-        .expect("bearing divided by 45 rounds to 0..=8")
-        % DIRECTIONS.len();
-    (degrees, DIRECTIONS[direction])
 }
 
 fn stamina_threshold_percent(cost: f32, maximum: f64) -> Option<f32> {
@@ -1961,15 +1896,6 @@ mod tests {
             app.update();
             assert!(!app.world().resource::<PlayerMenu>().is_open());
         }
-    }
-
-    #[test]
-    fn compass_uses_camera_facing_and_wraps_at_north() {
-        assert_eq!(camera_bearing(0.0), (0, "N"));
-        assert_eq!(camera_bearing(90_f32.to_radians()), (270, "W"));
-        assert_eq!(camera_bearing((-45_f32).to_radians()), (45, "NE"));
-        assert_eq!(camera_bearing(180_f32.to_radians()), (180, "S"));
-        assert_eq!(camera_bearing(360.2_f32.to_radians()), (0, "N"));
     }
 
     #[test]

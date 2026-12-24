@@ -1,5 +1,6 @@
 mod appearance;
 mod attributes;
+mod audio_mix;
 mod blocking;
 mod broodmother;
 mod camera;
@@ -108,6 +109,8 @@ pub struct Options {
     pub drill: bool,
     /// Exercise the shared temporary status lifecycle and HUD on desktop.
     pub statuses: bool,
+    /// Exercise the Music and Effects mix on desktop.
+    pub audio: bool,
     /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
     pub bench: bool,
     /// Skip screenshot captures during the selected smoke scenario.
@@ -134,6 +137,7 @@ impl Default for Options {
             quest_tracking: false,
             drill: false,
             statuses: false,
+            audio: false,
             bench: false,
             no_screenshots: false,
             windowed: false,
@@ -153,6 +157,7 @@ pub fn run(options: Options) {
         quest_tracking,
         drill,
         statuses,
+        audio,
         bench,
         windowed,
         diagnostics,
@@ -160,7 +165,7 @@ pub fn run(options: Options) {
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi || quest_tracking || drill || statuses || bench;
+    let smoke = arena || world || nemi || quest_tracking || drill || statuses || audio || bench;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -204,6 +209,7 @@ pub fn run(options: Options) {
             quest_tracking,
             drill,
             statuses,
+            audio,
             bench,
             no_screenshots: options.no_screenshots || bench,
         });
@@ -287,6 +293,7 @@ fn add_game_plugins(
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,
             ui::title::TitlePlugin,
+            audio_mix::AudioMixPlugin,
             music::MusicPlugin,
             ui::GameUiPlugin,
             ui::quest_ui::QuestUiPlugin,

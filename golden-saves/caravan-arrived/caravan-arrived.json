@@ -761,7 +761,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 47,
+  "format_version": 48,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -991,7 +991,9 @@
   "progression": {
     "progress": {
       "level": 5,
-      "unspent": 12
+      "unspent": 12,
+      "skill_unspent": 2,
+      "granted_skill_points": 0
     },
     "ranks": {
       "agility": 10,

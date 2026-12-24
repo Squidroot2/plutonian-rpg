@@ -294,10 +294,11 @@ fn award_experience(
         }
         text.push_str(&format!("+{earned} XP"));
         let previous_level = progress.level;
+        let previous_skill_pool = progress.skill_unspent;
         let points = xp.gain(earned, &mut progress);
         if progress.level > previous_level {
-            let skill_points = crate::skills::earned_skill_points(progress.level)
-                .saturating_sub(crate::skills::earned_skill_points(previous_level));
+            // `advance_to` granted the new skill points into the pool.
+            let skill_points = progress.skill_unspent.saturating_sub(previous_skill_pool);
             commands.trigger(LevelGained {
                 player,
                 level: progress.level,
@@ -408,7 +409,9 @@ mod tests {
             world.get::<CharacterProgress>(player),
             Some(&CharacterProgress {
                 level: Level::new(2).expect("valid test level"),
-                unspent: 3
+                unspent: 3,
+                skill_unspent: 1,
+                granted_skill_points: 0,
             }),
         );
         assert_eq!(
@@ -448,7 +451,9 @@ mod tests {
             world.get::<CharacterProgress>(player),
             Some(&CharacterProgress {
                 level: Level::new(2).expect("valid test level"),
-                unspent: 3
+                unspent: 3,
+                skill_unspent: 1,
+                granted_skill_points: 0,
             }),
         );
         assert_eq!(
@@ -543,8 +548,7 @@ mod tests {
                 player,
                 level: reached,
                 points,
-                skill_points: crate::skills::earned_skill_points(reached)
-                    .saturating_sub(crate::skills::earned_skill_points(Level::FIRST)),
+                skill_points: expected.skill_unspent,
                 from_rest: false,
             }],
         );
@@ -579,8 +583,7 @@ mod tests {
                 player,
                 level: level6,
                 points: points6,
-                skill_points: crate::skills::earned_skill_points(level6)
-                    .saturating_sub(crate::skills::earned_skill_points(reached)),
+                skill_points: expected6.skill_unspent - expected.skill_unspent,
                 from_rest: false,
             }
         );

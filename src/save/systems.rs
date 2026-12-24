@@ -62,11 +62,12 @@ pub(crate) fn project_rest(
     let mut points_earned = 0;
     let mut skill_points_earned = 0;
     if Experience::required(progress.level).is_some() {
-        let previous_level = progress.level;
+        let previous_skill_pool = progress.skill_unspent;
         xp_earned = journal.pending_completion_xp();
         points_earned = experience.gain(xp_earned, &mut progress);
-        skill_points_earned = crate::skills::earned_skill_points(progress.level)
-            .saturating_sub(crate::skills::earned_skill_points(previous_level));
+        // `advance_to` granted this rest's skill points into the projected
+        // pool, so the pool delta is exactly what the rest earned.
+        skill_points_earned = progress.skill_unspent.saturating_sub(previous_skill_pool);
     }
     ProjectedRest {
         journal,
@@ -79,9 +80,9 @@ pub(crate) fn project_rest(
 }
 
 /// Morning outcome confirmed for one rest: both confirmed rank sets, the
-/// resulting progression (projected level with the banked attribute
-/// remainder; the skill remainder derives from the level and ranks), and
-/// the skill modifiers derived from the confirmed ranks.
+/// resulting progression (projected level with both banked remainders in
+/// the stored pools), and the skill modifiers derived from the confirmed
+/// ranks.
 struct ConfirmedRest {
     ranks: AttributeRanks,
     progress: CharacterProgress,
@@ -101,7 +102,7 @@ fn confirmed_outcome(
     projected: &ProjectedRest,
     catalog: &Skills,
 ) -> Option<ConfirmedRest> {
-    let (ranks, remaining_points, skills) = match allocation {
+    let (ranks, remaining_points, remaining_skill_points, skills) = match allocation {
         Some(validated) => {
             validated
                 .validate_against_with_skills(
@@ -110,11 +111,14 @@ fn confirmed_outcome(
                     projected.progress.unspent,
                     starting_skills,
                     projected.progress.level,
+                    projected.progress.skill_unspent,
+                    projected.progress.granted_skill_points,
                 )
                 .ok()?;
             (
                 validated.ranks().clone(),
                 validated.remaining_points(),
+                validated.remaining_skill_points(),
                 validated.skills().clone(),
             )
         }
@@ -124,11 +128,14 @@ fn confirmed_outcome(
                 starting_skills,
                 starting_ranks,
                 projected.progress.level,
+                projected.progress.skill_unspent,
+                projected.progress.granted_skill_points,
             )
             .ok()?;
             (
                 starting_ranks.clone(),
                 projected.progress.unspent,
+                projected.progress.skill_unspent,
                 starting_skills.clone(),
             )
         }
@@ -139,6 +146,8 @@ fn confirmed_outcome(
         progress: CharacterProgress {
             level: projected.progress.level,
             unspent: remaining_points,
+            skill_unspent: remaining_skill_points,
+            granted_skill_points: projected.progress.granted_skill_points,
         },
         skills,
         modifiers,

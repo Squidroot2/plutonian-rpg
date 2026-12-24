@@ -24,7 +24,7 @@ use crate::{
         CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot, Weekday,
         checkpoint_origin,
     },
-    skills::{SkillRanks, available_skill_points},
+    skills::{SkillRanks, earned_skill_points},
     ui::{
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
@@ -206,12 +206,13 @@ fn assert_live_progression(
     );
 }
 
-/// Assert the live skill ranks rest at an unspent balance of `expected`
-/// skill points for `level`, derived from the even levels reached.
+/// Assert the stored pool rests at `expected` unspent skill points for
+/// `level`: the pool itself, never a balance recomputed from ranks.
 fn assert_skill_balance(app: &App, level: Level, expected: u32) {
+    let progress = app.world().actor_data::<CharacterProgress>();
+    assert_eq!(progress.level, level, "skill balance level must match");
     assert_eq!(
-        available_skill_points(level, app.world().actor_data::<SkillRanks>()),
-        expected,
+        progress.skill_unspent, expected,
         "banked skill balance must survive the night"
     );
 }
@@ -434,9 +435,17 @@ fn confirm_tent_allocation_and_compare_paths(
             AttributeId::Focus,
             baseline_ranks.rank(AttributeId::Focus) + 1,
         );
+    let tent_level = app.world().actor_data::<CharacterProgress>().level;
     let tent_progress = CharacterProgress {
-        level: app.world().actor_data::<CharacterProgress>().level,
+        level: tent_level,
         unspent: available - 2,
+        // No skill ranks were bought that night, so the pool is the
+        // starting bank plus any points the rest itself earned.
+        skill_unspent: starting_progress.skill_unspent.saturating_add(
+            earned_skill_points(tent_level)
+                .saturating_sub(earned_skill_points(starting_progress.level)),
+        ),
+        granted_skill_points: starting_progress.granted_skill_points,
     };
     let tent_xp = *app.world().actor_data::<Experience>();
     let day_tent = day_before + 1;
@@ -446,11 +455,7 @@ fn confirm_tent_allocation_and_compare_paths(
         &tent_skills,
         "live skill ranks must be the confirmed ranks"
     );
-    assert_skill_balance(
-        app,
-        tent_progress.level,
-        available_skill_points(tent_progress.level, &tent_skills),
-    );
+    assert_skill_balance(app, tent_progress.level, tent_progress.skill_unspent);
     assert_checkpoint_bed(app, STARTING_TENT_BED);
     assert!(
         app.world()
@@ -466,11 +471,7 @@ fn confirm_tent_allocation_and_compare_paths(
         &tent_skills,
         "loaded skill ranks must match the checkpoint"
     );
-    assert_skill_balance(
-        app,
-        tent_progress.level,
-        available_skill_points(tent_progress.level, &tent_skills),
-    );
+    assert_skill_balance(app, tent_progress.level, tent_progress.skill_unspent);
     assert_at_checkpoint_bed(app, STARTING_TENT_BED);
     assert_eq!(
         app.world().resource::<LevelGains>().0.len(),
@@ -516,6 +517,9 @@ fn check_tent_plain_sleep_rolls_back(
     let plain_progress = CharacterProgress {
         level: tent_progress.level,
         unspent: tent_progress.unspent - 1,
+        // The plain night buys one skill rank and earns no level.
+        skill_unspent: tent_progress.skill_unspent - 1,
+        granted_skill_points: tent_progress.granted_skill_points,
     };
     for rollback in [
         Rollback::Reload,
@@ -571,11 +575,7 @@ fn check_tent_plain_sleep_rolls_back(
             &plain_skills,
             "plain sleep must install the confirmed skill ranks live"
         );
-        assert_skill_balance(
-            app,
-            plain_progress.level,
-            available_skill_points(plain_progress.level, &plain_skills),
-        );
+        assert_skill_balance(app, plain_progress.level, plain_progress.skill_unspent);
         assert_eq!(
             app.world()
                 .resource::<RunSave>()
@@ -633,11 +633,7 @@ fn check_tent_plain_sleep_rolls_back(
                     &plain_skills,
                     "fall recovery must preserve the live skill ranks"
                 );
-                assert_skill_balance(
-                    app,
-                    plain_progress.level,
-                    available_skill_points(plain_progress.level, &plain_skills),
-                );
+                assert_skill_balance(app, plain_progress.level, plain_progress.skill_unspent);
                 reload_latest_save_from_disk(app);
             }
         }
@@ -647,11 +643,7 @@ fn check_tent_plain_sleep_rolls_back(
             tent_skills,
             "rollback must restore the checkpoint skill ranks"
         );
-        assert_skill_balance(
-            app,
-            tent_progress.level,
-            available_skill_points(tent_progress.level, tent_skills),
-        );
+        assert_skill_balance(app, tent_progress.level, tent_progress.skill_unspent);
         assert_at_checkpoint_bed(app, STARTING_TENT_BED);
     }
 }
@@ -718,6 +710,8 @@ fn check_inn_bed_dismissal_plain_sleep_and_save(
     let inn_plain_progress = CharacterProgress {
         level: before_inn_progress.level,
         unspent: before_inn_progress.unspent - 1,
+        skill_unspent: before_inn_progress.skill_unspent,
+        granted_skill_points: before_inn_progress.granted_skill_points,
     };
     let inn_plain_xp = *app.world().actor_data::<Experience>();
     open_allocation_at_bed(app, inn_approach, "inn bed", SleepMenuChoice::Sleep);
@@ -774,6 +768,8 @@ fn check_inn_bed_dismissal_plain_sleep_and_save(
     let inn_progress = CharacterProgress {
         level: before_inn_save_progress.level,
         unspent: before_inn_save_progress.unspent - 2,
+        skill_unspent: before_inn_save_progress.skill_unspent,
+        granted_skill_points: before_inn_save_progress.granted_skill_points,
     };
     let day_inn = day_tent + 1;
     assert_live_progression(app, &inn_ranks, &inn_progress, before_inn_save_xp, day_inn);
@@ -823,6 +819,10 @@ pub(super) fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_
     assert_eq!(
         starting_progress.unspent, fresh_progress.unspent,
         "completing The Last Light and Old Relay must bank every granted point, got {starting_progress:?}"
+    );
+    assert_eq!(
+        starting_progress.skill_unspent, fresh_progress.skill_unspent,
+        "completing The Last Light and Old Relay must bank every earned skill point, got {starting_progress:?}"
     );
     assert!(
         starting_progress.unspent >= 3,
@@ -962,7 +962,7 @@ fn retry_rest_spending_all_points(
     baseline_ranks: &AttributeRanks,
     expected_xp: Experience,
     expected_progress: CharacterProgress,
-    prior_level: Level,
+    staged_progress: CharacterProgress,
     reward: u64,
     prior_day: u32,
 ) -> (AttributeRanks, CharacterProgress, u32) {
@@ -1005,8 +1005,8 @@ fn retry_rest_spending_all_points(
                 + u8::try_from(expected_progress.unspent - 1).expect("points fit in u8"),
         );
     let confirmed_progress = CharacterProgress {
-        level: expected_progress.level,
         unspent: 0,
+        ..expected_progress
     };
     let day_after_rest = prior_day + 1;
     assert_eq!(
@@ -1041,8 +1041,9 @@ fn retry_rest_spending_all_points(
     assert_eq!(gains[0].points, expected_progress.unspent);
     assert_eq!(
         gains[0].skill_points,
-        crate::skills::earned_skill_points(expected_progress.level)
-            .saturating_sub(crate::skills::earned_skill_points(prior_level)),
+        expected_progress
+            .skill_unspent
+            .saturating_sub(staged_progress.skill_unspent),
         "the rest celebration must report skill points newly earned that night"
     );
     assert!(gains[0].from_rest);
@@ -1069,10 +1070,7 @@ fn check_banked_skill_point_second_night(
     expected_xp: Experience,
     day_after_rest: u32,
 ) {
-    let banked_skill_balance = available_skill_points(
-        confirmed_progress.level,
-        app.world().actor_data::<SkillRanks>(),
-    );
+    let banked_skill_balance = confirmed_progress.skill_unspent;
     assert!(
         banked_skill_balance > 0,
         "the rest must bank a skill point for the skill-only second night"
@@ -1166,6 +1164,8 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
     let staged_progress = CharacterProgress {
         level: staged_level,
         unspent: 0,
+        skill_unspent: 1,
+        granted_skill_points: 0,
     };
     let staged_xp = Experience(required - reward / 2);
     app.world_mut()
@@ -1204,7 +1204,7 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
             .draft()
             .expect("rest allocation draft")
             .available_skill_points(),
-        available_skill_points(expected_progress.level, &SkillRanks::default()),
+        expected_progress.skill_unspent,
         "points earned by resting must be available the same night"
     );
     tap_key(&mut app, KeyCode::Escape, "");
@@ -1244,7 +1244,7 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
         &baseline_ranks,
         expected_xp,
         expected_progress,
-        staged_progress.level,
+        staged_progress,
         reward,
         prior_day,
     );
@@ -1290,6 +1290,19 @@ fn verify_golden_fixtures_keep_all_points_unspent() {
             unspent,
             u64::from(fresh_progress.unspent),
             "{name} must keep every level-up attribute point unspent"
+        );
+        let skill_unspent = progress["skill_unspent"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{name}: missing skill_unspent"));
+        assert_eq!(
+            skill_unspent,
+            u64::from(fresh_progress.skill_unspent),
+            "{name} must keep every earned skill point banked in the stored pool"
+        );
+        assert_eq!(
+            progress["granted_skill_points"].as_u64(),
+            Some(0),
+            "{name} must record no granted skill points"
         );
     }
 }
