@@ -903,14 +903,17 @@ fn style_hovered_nodes(
 
 fn scroll_orbit_details(
     wheel: Res<AccumulatedMouseScroll>,
-    mut panes: Query<(&RelativeCursorPosition, &mut ScrollPosition), With<OrbitDetailPane>>,
+    mut panes: Query<
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        With<OrbitDetailPane>,
+    >,
 ) {
     if wheel.delta.y == 0.0 {
         return;
     }
     let scaled_delta = wheel.delta.y * (DETAIL_SCROLL_STEP_PX / 32.0);
-    for (cursor, mut position) in &mut panes {
-        scroll_hovered(scaled_delta, cursor, &mut position);
+    for (node, cursor, mut position) in &mut panes {
+        scroll_hovered(scaled_delta, cursor, node, &mut position);
     }
 }
 

@@ -196,6 +196,11 @@ impl Section {
 #[derive(Component)]
 struct KeybindsPane;
 
+/// Vertical margin above the title and below the page body.
+const SETTINGS_VERTICAL_MARGIN_PX: f32 = 12.0;
+/// Gap between the keybind rows and their scrollbar.
+const KEYBINDS_SCROLLBAR_GAP_PX: f32 = 8.0;
+
 #[derive(Component)]
 pub(crate) struct ActionLabel(pub(crate) Action);
 
@@ -358,6 +363,16 @@ impl Plugin for SettingsPlugin {
         let bloom_preference = BloomPreference(config::load_bloom(path.as_deref()));
         let directional_shadow_preference =
             DirectionalShadowPreference(config::load_directional_shadows(path.as_deref()));
+        // The desktop app gets the scrollbar observers from `DefaultPlugins`;
+        // headless apps using only this plugin register them here instead.
+        // Those observers read `UiScale`, which only the UI plugin inserts,
+        // so supply its default when this app has no UI plugin.
+        if app.world().get_resource::<bevy::ui::UiScale>().is_none() {
+            app.insert_resource(bevy::ui::UiScale::default());
+        }
+        if !app.is_plugin_added::<bevy::ui_widgets::ScrollbarPlugin>() {
+            app.add_plugins(bevy::ui_widgets::ScrollbarPlugin);
+        }
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -407,7 +422,12 @@ impl Plugin for SettingsPlugin {
                     .chain()
                     .after(crate::interaction::InteractionSystems),
             )
-            .add_systems(PostUpdate, scroll_keybinds.after(UiSystems::Layout));
+            .add_systems(
+                PostUpdate,
+                (menu_ui::sync_scrollbars, scroll_keybinds)
+                    .chain()
+                    .after(UiSystems::Layout),
+            );
         if let Some(mut tips) = app.world_mut().get_resource_mut::<TutorialTips>() {
             tips.set_enabled(tutorials_enabled.0);
         }
@@ -505,6 +525,7 @@ fn setup(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 width: percent(100),
                 height: percent(100),
+                padding: UiRect::vertical(px(SETTINGS_VERTICAL_MARGIN_PX)),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
@@ -662,43 +683,67 @@ fn spawn_controls_section(panel: &mut ChildSpawnerCommands) {
 }
 
 fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
+    // The wrapper grows to fill the panel below the title, so the whole
+    // list fits on tall windows and scrolls beside its scrollbar on short
+    // ones. The scrollbar sits in the row instead of over the bindings.
     panel
         .spawn((
             Section::Keybinds,
-            KeybindsPane,
-            ScrollPosition::default(),
-            RelativeCursorPosition::default(),
             Node {
-                max_height: percent(80),
-                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Stretch,
+                column_gap: px(KEYBINDS_SCROLLBAR_GAP_PX),
+                flex_grow: 1.0,
+                flex_shrink: 1.0,
+                min_height: px(0),
                 ..section_layout()
             },
         ))
-        .with_children(|menu| {
-            for (category, header) in [
-                (KeybindCategory::Gameplay, "Gameplay"),
-                (KeybindCategory::Menu, "Menu"),
-                (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
-            ] {
-                menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
-                menu.spawn(Node {
-                    width: percent(100),
+        .with_children(|row| {
+            let mut pane = row.spawn((
+                KeybindsPane,
+                ScrollPosition::default(),
+                RelativeCursorPosition::default(),
+                Node {
                     flex_direction: FlexDirection::Column,
-                    flex_shrink: 0.0,
-                    row_gap: px(4),
+                    align_items: AlignItems::Center,
+                    row_gap: px(8),
+                    flex_grow: 1.0,
+                    flex_shrink: 1.0,
+                    min_width: px(0),
+                    min_height: px(0),
+                    overflow: Overflow::scroll_y(),
                     ..default()
-                })
-                .with_children(|table| {
-                    for control in Control::VARIANTS
-                        .iter()
-                        .filter(|control| control.keybind_category() == category)
-                    {
-                        spawn_keybind_row(table, *control);
-                    }
-                });
-            }
-            spawn_button(menu, Action::ResetBindings, percent(100));
-            spawn_button(menu, Action::Back, percent(100));
+                },
+            ));
+            let pane_entity = pane.id();
+            pane.with_children(|menu| {
+                for (category, header) in [
+                    (KeybindCategory::Gameplay, "Gameplay"),
+                    (KeybindCategory::Menu, "Menu"),
+                    (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
+                ] {
+                    menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
+                    menu.spawn(Node {
+                        width: percent(100),
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.0,
+                        row_gap: px(4),
+                        ..default()
+                    })
+                    .with_children(|table| {
+                        for control in Control::VARIANTS
+                            .iter()
+                            .filter(|control| control.keybind_category() == category)
+                        {
+                            spawn_keybind_row(table, *control);
+                        }
+                    });
+                }
+                spawn_button(menu, Action::ResetBindings, percent(100));
+                spawn_button(menu, Action::Back, percent(100));
+            });
+            menu_ui::spawn_vertical_scrollbar(row, pane_entity);
         });
 }
 
@@ -750,6 +795,7 @@ fn select_hovered_target(
     tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
     sections: Query<&Section>,
     parents: Query<&ChildOf>,
+    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     let target = pointer.target(|entity| {
         if !settings.open || settings.capture.is_some() {
@@ -768,7 +814,12 @@ fn select_hovered_target(
         let target = SelectionTarget::Slider(slider);
         (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target)
     });
-    if let Some(target) = target {
+    // Moves are consumed above either way. While the scrollbar thumb is
+    // being dragged, a move drifting over the rows must not select them:
+    // `scroll_keybinds` would then pull the list to the new selection and
+    // fight the drag.
+    let dragging = drags.iter().any(|drag| drag.dragging);
+    if !dragging && let Some(target) = target {
         selection.0 = target;
     }
 }
@@ -824,8 +875,14 @@ fn scroll_keybinds(
         With<KeybindsPane>,
     >,
     buttons: Query<(&Action, &ComputedNode, &UiGlobalTransform)>,
+    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     if !settings.is_open() || settings.active_section() != Section::Keybinds {
+        return;
+    }
+    // The scrollbar drag owns the scroll position until it ends; bringing
+    // the selected row into view meanwhile would make the list jump.
+    if drags.iter().any(|drag| drag.dragging) {
         return;
     }
     let (list, list_transform, cursor, position) = &mut *pane;
@@ -833,7 +890,7 @@ fn scroll_keybinds(
         && wheel.delta.y != 0.0
         && cursor.cursor_over()
     {
-        menu_ui::scroll_hovered(wheel.delta.y, cursor, position);
+        menu_ui::scroll_hovered(wheel.delta.y, cursor, list, position);
     } else if (settings.is_changed() || selection.is_changed())
         && let SelectionTarget::Action(selected) = selection.0
         && let Some((_, row, row_transform)) = buttons
@@ -2030,7 +2087,12 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<AccumulatedMouseScroll>();
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<bevy::ui::UiScale>()
+            .insert_resource(KeybindsLayout {
+                pane_size: Vec2::new(100.0, 100.0),
+                content_size: Vec2::new(100.0, 260.0),
+            });
         {
             let mut settings = app.world_mut().resource_mut::<SettingsMenu>();
             settings.open();
@@ -2039,10 +2101,7 @@ mod tests {
         app.update();
 
         // Supply layout on the navigation frame, with Back buttons on other pages still hidden.
-        app.add_systems(
-            PostUpdate,
-            layout_keybinds_back_button.in_set(UiSystems::Layout),
-        );
+        app.add_systems(PostUpdate, layout_keybinds_pane.in_set(UiSystems::Layout));
         press_key(&mut app, KeyCode::KeyW);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2077,17 +2136,219 @@ mod tests {
             .cursor_over = true;
         app.update();
         assert!(scroll_y(&app) < focused_scroll);
+
+        verify_keybinds_wheel_stops_at_the_end(&mut app, pane);
+        verify_keybinds_scrollbar_hides_when_the_list_fits(&mut app, pane);
+        verify_keybinds_scrollbar_drag(&mut app, pane);
     }
 
-    fn layout_keybinds_back_button(
+    #[derive(Resource, Clone, Copy)]
+    struct KeybindsLayout {
+        pane_size: Vec2,
+        content_size: Vec2,
+    }
+
+    fn keybinds_scroll_y(app: &App, pane: Entity) -> f32 {
+        app.world()
+            .get::<ScrollPosition>(pane)
+            .expect("the keybinds pane scrolls")
+            .0
+            .y
+    }
+
+    fn set_keybinds_wheel(app: &mut App, delta_y: f32) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, delta_y);
+    }
+
+    fn keybinds_scrollbar_track(app: &mut App) -> Entity {
+        app.world_mut()
+            .query_filtered::<Entity, With<bevy::ui_widgets::Scrollbar>>()
+            .single(app.world())
+            .expect("the keybinds scrollbar track")
+    }
+
+    /// Regression for wheel overshoot past the end: the stored position
+    /// must stop at the real range, so one notch back up moves at once
+    /// instead of paying back dead travel.
+    fn verify_keybinds_wheel_stops_at_the_end(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, -100.0);
+        app.update();
+        let at_end = keybinds_scroll_y(app, pane);
+        let node = app
+            .world()
+            .get::<ComputedNode>(pane)
+            .expect("the keybinds pane layout");
+        let range = node.content_size().y - node.size().y;
+        assert!(
+            at_end > 0.0 && at_end <= range,
+            "wheel past the end stops at the real range, got {at_end} of {range}"
+        );
+        set_keybinds_wheel(app, 1.0);
+        app.update();
+        assert!(
+            keybinds_scroll_y(app, pane) < at_end,
+            "one notch back from the end moves the list straight away"
+        );
+    }
+
+    /// The scrollbar shows only while the content overflows the pane,
+    /// including when a resize changes which side of that line it is on.
+    fn verify_keybinds_scrollbar_hides_when_the_list_fits(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, 0.0);
+        let track = keybinds_scrollbar_track(app);
+        let display = |app: &App| {
+            app.world()
+                .get::<Node>(track)
+                .expect("the scrollbar track node")
+                .display
+        };
+        assert_eq!(display(app), Display::Flex, "overflowing list shows it");
+        app.world_mut().resource_mut::<KeybindsLayout>().pane_size = Vec2::new(100.0, 300.0);
+        app.update();
+        assert_eq!(
+            display(app),
+            Display::None,
+            "a taller pane that fits the list hides it"
+        );
+        assert_eq!(
+            keybinds_scroll_y(app, pane),
+            0.0,
+            "fitting content leaves no stored scroll travel"
+        );
+        app.world_mut().resource_mut::<KeybindsLayout>().pane_size = Vec2::new(100.0, 100.0);
+        app.update();
+        assert_eq!(
+            display(app),
+            Display::Flex,
+            "shrinking back to overflow shows it again"
+        );
+    }
+
+    /// Track paging and thumb dragging scroll the list without changing
+    /// the keyboard selection, even when the drag drifts over the rows;
+    /// keyboard navigation scrolls its row into view again after a drag.
+    fn verify_keybinds_scrollbar_drag(app: &mut App, pane: Entity) {
+        set_keybinds_wheel(app, 0.0);
+        let track = keybinds_scrollbar_track(app);
+        let thumb = app
+            .world_mut()
+            .query_filtered::<Entity, With<bevy::ui_widgets::ScrollbarThumb>>()
+            .single(app.world())
+            .expect("the keybinds scrollbar thumb");
+        let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
+        let before = selected(app);
+
+        *app.world_mut()
+            .entity_mut(track)
+            .get_mut::<UiGlobalTransform>()
+            .expect("track transform") = UiGlobalTransform::from_xy(0.0, 50.0);
+        let mut press = crate::interaction::pointer_click(track);
+        press.pointer.position = Vec2::new(0.0, 95.0);
+        app.world_mut().trigger(PointerPress {
+            entity: track,
+            pointer: press.pointer.clone(),
+            button: PointerButton::Primary,
+            hit: press.hit.clone(),
+            count: 1,
+        });
+        app.update();
+        assert_eq!(selected(app), before, "paging the track keeps selection");
+        let paged = keybinds_scroll_y(app, pane);
+        assert!(paged > 0.0, "clicking below the thumb pages down");
+
+        let click = crate::interaction::pointer_click(thumb);
+        app.world_mut().trigger(PointerDragStart {
+            entity: thumb,
+            pointer: click.pointer.clone(),
+            button: PointerButton::Primary,
+            hit: click.hit.clone(),
+        });
+        let first_row =
+            action_button_entity(app, Action::Rebind(Control::Forward, KeybindSlot::Primary));
+        app.world_mut()
+            .entity_mut(first_row)
+            .get_mut::<ComputedNode>()
+            .expect("first row layout")
+            .size = Vec2::splat(20.0);
+        menu_ui::move_pointer(app, first_row);
+        app.world_mut().trigger(PointerDrag {
+            entity: thumb,
+            pointer: click.pointer.clone(),
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, 10.0),
+            delta: Vec2::new(0.0, 10.0),
+        });
+        app.update();
+        assert_eq!(
+            selected(app),
+            before,
+            "a thumb drag over the rows must not select them"
+        );
+        let dragged = keybinds_scroll_y(app, pane);
+        assert!(
+            dragged > paged,
+            "dragging the thumb scrolls from where paging left it"
+        );
+        app.world_mut().trigger(PointerDragEnd {
+            entity: thumb,
+            pointer: click.pointer,
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, 10.0),
+        });
+        app.update();
+        assert!(
+            !app.world()
+                .get::<bevy::ui_widgets::ScrollbarDragState>(thumb)
+                .expect("thumb drag state")
+                .dragging,
+            "releasing the thumb ends the drag"
+        );
+
+        let reset = action_button_entity(app, Action::ResetBindings);
+        {
+            let mut entity = app.world_mut().entity_mut(reset);
+            entity
+                .get_mut::<ComputedNode>()
+                .expect("reset row layout")
+                .size = Vec2::splat(20.0);
+            *entity
+                .get_mut::<UiGlobalTransform>()
+                .expect("reset row transform") = UiGlobalTransform::from_xy(0.0, 120.0);
+        }
+        press_key(app, KeyCode::KeyW);
+        assert_eq!(
+            selected(app),
+            SelectionTarget::Action(Action::ResetBindings),
+            "keyboard navigation resumes after the drag"
+        );
+        let after_key = keybinds_scroll_y(app, pane);
+        assert!(
+            after_key > 0.0 && after_key < dragged,
+            "the newly selected row scrolls into view after a drag"
+        );
+    }
+
+    fn layout_keybinds_pane(
+        layout: Res<KeybindsLayout>,
         mut pane: Single<(Entity, &mut ComputedNode), With<KeybindsPane>>,
+        mut tracks: Query<
+            &mut ComputedNode,
+            (With<bevy::ui_widgets::Scrollbar>, Without<KeybindsPane>),
+        >,
         mut buttons: Query<
             (&Action, &ChildOf, &mut ComputedNode, &mut UiGlobalTransform),
-            Without<KeybindsPane>,
+            (Without<KeybindsPane>, Without<bevy::ui_widgets::Scrollbar>),
         >,
     ) {
-        pane.1.size = Vec2::splat(100.0);
+        pane.1.size = layout.pane_size;
+        pane.1.content_size = layout.content_size;
         pane.1.inverse_scale_factor = 1.0;
+        if let Ok(mut track) = tracks.single_mut() {
+            track.size = Vec2::new(menu_ui::SCROLLBAR_WIDTH_PX, layout.pane_size.y);
+            track.inverse_scale_factor = 1.0;
+        }
         for (action, parent, mut node, mut transform) in &mut buttons {
             if *action == Action::Back && parent.parent() == pane.0 {
                 node.size = Vec2::splat(20.0);

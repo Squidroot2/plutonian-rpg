@@ -717,11 +717,14 @@ fn is_selected(choice: &Choice, selected: Option<&str>) -> bool {
 
 fn scroll(
     wheel: Res<AccumulatedMouseScroll>,
-    mut panes: Query<(&RelativeCursorPosition, &mut ScrollPosition), With<ScrollPane>>,
+    mut panes: Query<
+        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        With<ScrollPane>,
+    >,
 ) {
     if wheel.delta.y != 0.0 {
-        for (cursor, mut position) in &mut panes {
-            scroll_hovered(wheel.delta.y, cursor, &mut position);
+        for (node, cursor, mut position) in &mut panes {
+            scroll_hovered(wheel.delta.y, cursor, node, &mut position);
         }
     }
 }
