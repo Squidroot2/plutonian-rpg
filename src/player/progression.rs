@@ -9,15 +9,18 @@ use crate::{
     content::{ContentId, Skills},
     food::Meal,
     level::Level,
-    skills::{SkillModifiers, SkillRanks, available_skill_points, validate_learned_build},
+    skills::{SkillModifiers, SkillRanks, earned_skill_points, validate_learned_build},
 };
 
 const POINTS_PER_LEVEL: u32 = 3;
 
 /// Player progression state that is saved, restored, and advanced together.
 ///
-/// Level gains and their unspent attribute points share an owner and lifecycle,
-/// so keeping them together avoids coordinating separate components.
+/// Level gains and their unspent attribute and skill points share an owner
+/// and lifecycle, so keeping them together avoids coordinating separate
+/// components. The skill pool lives here rather than beside the saved
+/// `SkillRanks` because [`Self::advance_to`] grants into both pools in one
+/// place, and every reader of the balance already reads this component.
 #[derive(
     Component,
     Clone,
@@ -36,6 +39,15 @@ const POINTS_PER_LEVEL: u32 = 3;
 pub(crate) struct CharacterProgress {
     pub(crate) level: Level,
     pub(crate) unspent: u32,
+    /// Stored pool of unspent skill points: the single source of truth for
+    /// the skill balance. Levelling grants into it, buying a rank spends
+    /// from it, and views display it directly.
+    pub(crate) skill_unspent: u32,
+    /// Skill points granted from outside levelling and recorded in the
+    /// granted total, so checkpoint validation can account for a pool
+    /// raised above the level's earned budget. Ordinary levelling never
+    /// changes it; a console grant records itself here (#780).
+    pub(crate) granted_skill_points: u32,
 }
 
 impl Default for CharacterProgress {
@@ -43,20 +55,28 @@ impl Default for CharacterProgress {
         Self {
             level: Level::FIRST,
             unspent: 0,
+            skill_unspent: 0,
+            granted_skill_points: 0,
         }
     }
 }
 
 impl CharacterProgress {
-    /// Record an absolute level and grant points for each newly reached level.
+    /// Record an absolute level and grant points for each newly reached
+    /// level: attribute points per level and one skill point per newly
+    /// reached even level, each exactly once. Returns the attribute points
+    /// granted; repeating the same or an older level grants nothing.
     pub(crate) fn advance_to(&mut self, level: Level) -> u32 {
         if level <= self.level || !level.is_valid() {
             return 0;
         }
         let previous_points = self.unspent;
         let points = (level.get() - self.level.get()).saturating_mul(POINTS_PER_LEVEL);
+        let skill_points =
+            earned_skill_points(level).saturating_sub(earned_skill_points(self.level));
         self.level = level;
         self.unspent = self.unspent.saturating_add(points);
+        self.skill_unspent = self.skill_unspent.saturating_add(skill_points);
         self.unspent - previous_points
     }
 }
@@ -134,12 +154,14 @@ impl SavedProgress {
         ranks
     }
 
+    /// The saved pool of unspent skill points, exactly as stored beside the
+    /// saved ranks and level.
     #[allow(
         dead_code,
-        reason = "reconstructs the saved skill balance for #797 and #800 without storing a second balance"
+        reason = "reconstructs the saved skill balance for #797 and #800 from the stored pool"
     )]
     pub(crate) fn skill_balance(&self) -> u32 {
-        available_skill_points(self.progress.level, &self.skill_ranks())
+        self.progress.skill_unspent
     }
 
     pub(crate) fn is_valid(&self) -> bool {
@@ -153,22 +175,29 @@ impl SavedProgress {
 
     /// Validate confirmed perk ranks against `catalog` using the same build
     /// rules as purchases: known IDs, positive ranks within caps, permanent
-    /// attribute minimums, centre reachability, and the even-level budget.
+    /// attribute minimums, centre reachability, and the stored skill-point
+    /// account (spent ranks plus banked pool against earned plus granted).
     pub(crate) fn validate_skills(&self, catalog: &Skills) -> Result<(), String> {
         if let Some((&skill, _)) = self.skills.iter().find(|&(_, &rank)| rank == 0) {
             return Err(format!("skill {skill} has impossible rank 0"));
         }
         let skill_ranks = self.skill_ranks();
-        validate_learned_build(catalog, &skill_ranks, &self.ranks(), self.progress.level).map_err(
-            |violations| {
-                let details = violations
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                format!("Invalid saved skill build: {details}")
-            },
+        validate_learned_build(
+            catalog,
+            &skill_ranks,
+            &self.ranks(),
+            self.progress.level,
+            self.progress.skill_unspent,
+            self.progress.granted_skill_points,
         )
+        .map_err(|violations| {
+            let details = violations
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!("Invalid saved skill build: {details}")
+        })
     }
 
     pub(crate) fn to_wire(&self) -> SavedProgress<String> {
@@ -241,17 +270,17 @@ mod tests {
     fn skill_ranks_wire_round_trip_reject_bad_ids_and_reconstruct_balance() {
         let footwork = ContentId::new("footwork");
         let skills = SkillRanks::default().with_rank(footwork, 1);
+        // Level 6 earned three points; one spent leaves two banked.
         let progress = CharacterProgress {
             level: Level::new(6).expect("valid level"),
             unspent: 4,
+            skill_unspent: 2,
+            granted_skill_points: 0,
         };
         let saved = SavedProgress::capture(&AttributeRanks::default(), progress, &skills);
         assert!(saved.is_valid());
         assert_eq!(saved.skill_ranks(), skills);
-        assert_eq!(
-            saved.skill_balance(),
-            available_skill_points(progress.level, &skills)
-        );
+        assert_eq!(saved.skill_balance(), 2);
 
         let wire = saved.to_wire();
         assert_eq!(wire.skills.get("footwork"), Some(&1));

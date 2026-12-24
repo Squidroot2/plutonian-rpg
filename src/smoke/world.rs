@@ -34,7 +34,7 @@ use crate::{
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
     quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
-    skills::{SkillModifiers, SkillRanks, available_skill_points},
+    skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::{
         death_screen::ContinueAfterDeath,
@@ -503,8 +503,7 @@ fn drive_banner_and_character(ctx: &mut WorldDrive) {
                     settled: settled + 1,
                 };
             } else {
-                let skills = ctx.skill_ranks.single().expect("confirmed skills");
-                let skill_balance = available_skill_points(progress.level, skills);
+                let skill_balance = progress.skill_unspent;
                 assert!(
                     progress.level.get() >= 6 && skill_balance >= 3 && progress.unspent > 0,
                     "quest chain must bank a level-6 grant (level {}, {} skill points, {} attribute points)",
@@ -597,7 +596,7 @@ fn assert_character_banked(ctx: &WorldDrive, ranks: &AttributeRanks, progress: &
     let skills = ctx.skill_ranks.single().expect("confirmed skills");
     assert_eq!(skills, starting_skills);
     assert!(progress.unspent > 0);
-    let skill_balance = available_skill_points(progress.level, skills);
+    let skill_balance = progress.skill_unspent;
     let pane = ctx
         .character_panes
         .single()
@@ -767,8 +766,7 @@ fn drive_wake_check(ctx: &mut WorldDrive) {
         "live progress after {night:?}"
     );
     assert_eq!(
-        available_skill_points(progress.level, &skills),
-        expected_skill_balance,
+        progress.skill_unspent, expected_skill_balance,
         "banked skill balance after {night:?}"
     );
     if night == Night::Rehearsal {
@@ -1017,6 +1015,8 @@ fn build_plan(
             progress: CharacterProgress {
                 level: draft.projected_level(),
                 unspent: available_attr,
+                skill_unspent: available_skill,
+                granted_skill_points: draft.granted_skill_points(),
             },
             skill_balance: available_skill,
         },
@@ -1046,6 +1046,8 @@ fn build_plan(
                 progress: CharacterProgress {
                     level: draft.projected_level(),
                     unspent: available_attr.saturating_sub(u32::from(shortfall)),
+                    skill_unspent: available_skill.saturating_sub(3),
+                    granted_skill_points: draft.granted_skill_points(),
                 },
                 skill_balance: available_skill.saturating_sub(3),
             }

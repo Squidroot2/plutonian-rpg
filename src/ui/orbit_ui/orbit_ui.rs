@@ -1963,7 +1963,7 @@ mod tests {
             .with_rank(AttributeId::Focus, 5);
         let starting_ranks = SkillRanks::default();
         let initial_data =
-            OrbitViewData::read_only(starting_ranks.clone(), starting_attrs, level(4));
+            OrbitViewData::read_only(starting_ranks.clone(), starting_attrs, level(4), 2);
         let initial_points = initial_data.remaining_skill_points();
 
         let (mut app, view_entity) = build_test_app(initial_data, bindings);
@@ -2087,8 +2087,12 @@ mod tests {
         let footwork = ContentId::new("footwork");
         let battlemage = ContentId::new("battlemage");
         let close_quarters = ContentId::new("close_quarters");
-        let data =
-            OrbitViewData::read_only(SkillRanks::default(), AttributeRanks::default(), level(4));
+        let data = OrbitViewData::read_only(
+            SkillRanks::default(),
+            AttributeRanks::default(),
+            level(4),
+            2,
+        );
         let (mut app, view_entity) = build_test_app(data, Keybinds::default());
 
         // Keyboard routing off at runtime: MenuUp from the centre is ignored,
@@ -2145,8 +2149,12 @@ mod tests {
     fn idle_frames_preserve_node_entities_and_view_revision() {
         // Guards picking identity stability: rebuilding on idle frames would
         // despawn and respawn OrbitNodeButton entities beneath the pointer.
-        let data =
-            OrbitViewData::read_only(SkillRanks::default(), AttributeRanks::default(), level(4));
+        let data = OrbitViewData::read_only(
+            SkillRanks::default(),
+            AttributeRanks::default(),
+            level(4),
+            2,
+        );
         let (mut app, view_entity) = build_test_app(data, Keybinds::default());
 
         let revision_before = app

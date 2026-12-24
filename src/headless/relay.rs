@@ -528,7 +528,12 @@ fn stage_level_up_on_beacon_restore(app: &mut App) {
     let required = Experience::required(level).expect("level 1 has a threshold");
     app.world_mut().set_player_data((
         PlayerName("Test Player".into()),
-        CharacterProgress { level, unspent: 0 },
+        CharacterProgress {
+            level,
+            unspent: 0,
+            skill_unspent: 0,
+            granted_skill_points: 0,
+        },
         Experience(required - 1),
     ));
 }
@@ -996,7 +1001,7 @@ fn assert_restored_skills(
 ) {
     use crate::{
         food::Meal,
-        skills::{SkillModifiers, SkillRanks, available_skill_points},
+        skills::{SkillModifiers, SkillRanks},
     };
     assert_eq!(app.world().actor_data::<SkillRanks>(), expected_skills);
     assert_eq!(
@@ -1008,10 +1013,7 @@ fn assert_restored_skills(
         expected_progress
     );
     assert_eq!(
-        available_skill_points(
-            app.world().actor_data::<CharacterProgress>().level,
-            app.world().actor_data::<SkillRanks>()
-        ),
+        app.world().actor_data::<CharacterProgress>().skill_unspent,
         expected_balance
     );
     assert_eq!(app.world().actor_data::<Meal>(), &Meal::default());
@@ -1024,7 +1026,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         content::Skills,
         food::{Meal, MealEffects, PoolBonus},
         save::SaveSlot,
-        skills::{SkillModifiers, SkillRanks, available_skill_points},
+        skills::{SkillModifiers, SkillRanks},
     };
 
     let mut app = playing_game();
@@ -1036,10 +1038,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         &SkillRanks::default()
     );
     assert_eq!(
-        available_skill_points(
-            app.world().actor_data::<CharacterProgress>().level,
-            app.world().actor_data::<SkillRanks>()
-        ),
+        app.world().actor_data::<CharacterProgress>().skill_unspent,
         0
     );
     assert_eq!(
@@ -1057,13 +1056,16 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
     let staged_progress = CharacterProgress {
         level: Level::new(6).expect("valid test level"),
         unspent: 4,
+        // Level 6 earned three points; the two staged ranks spend two.
+        skill_unspent: 1,
+        granted_skill_points: 0,
     };
     let staged_skills = SkillRanks::default()
         .with_rank(footwork, 1)
         .with_rank(wide_sweep, 1);
     let expected_modifiers =
         SkillModifiers::derive(&skills, &staged_skills).expect("staged build derives modifiers");
-    let expected_balance = available_skill_points(staged_progress.level, &staged_skills);
+    let expected_balance = staged_progress.skill_unspent;
     let active_meal = Meal::eaten(MealEffects {
         health: Some(PoolBonus::Fortify(5)),
         stamina: None,

@@ -407,7 +407,13 @@ fn stage_banked_rest(world: &mut World, player: Entity) -> (Experience, Characte
     let required = Experience::required(level).expect("level three has a threshold");
     let staged = (
         Experience(required - reward / 2),
-        CharacterProgress { level, unspent: 6 },
+        CharacterProgress {
+            level,
+            unspent: 6,
+            // Level 3 earned one skill point and none is spent yet.
+            skill_unspent: 1,
+            granted_skill_points: 0,
+        },
     );
     world
         .get_mut::<Experience>(player)
@@ -458,6 +464,8 @@ fn joint_draft_for(
         projected.unspent,
         starting_skills,
         projected.level,
+        projected.skill_unspent,
+        projected.granted_skill_points,
         catalog,
     )
     .expect("staged joint draft is valid");
@@ -534,7 +542,7 @@ fn rest_save_at_bed_mode(world: &mut World, bed: Entity, player: Entity, expecte
     );
     assert_eq!(
         checkpoint.progression.skill_balance(),
-        crate::skills::available_skill_points(expected_progress.level, &SkillRanks::default())
+        expected_progress.skill_unspent
     );
     assert_eq!(
         world.get::<SkillRanks>(player),
@@ -660,6 +668,8 @@ fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity
         Some(&CharacterProgress {
             level: projected.level,
             unspent: remaining,
+            skill_unspent: allocation.remaining_skill_points(),
+            granted_skill_points: projected.granted_skill_points,
         })
     );
     let health = world.get::<Health>(player).expect("player health");
@@ -713,6 +723,8 @@ fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity
         Some(&CharacterProgress {
             level: projected.level,
             unspent: remaining,
+            skill_unspent: allocation.remaining_skill_points(),
+            granted_skill_points: projected.granted_skill_points,
         })
     );
     let checkpoint_after = world
@@ -790,6 +802,8 @@ fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entit
         Some(&CharacterProgress {
             level: projected.level,
             unspent: 0,
+            skill_unspent: allocation.remaining_skill_points(),
+            granted_skill_points: projected.granted_skill_points,
         }),
         "full attribute spending banks no attribute points"
     );
@@ -804,6 +818,7 @@ fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entit
 
     // Repeating the same confirmed allocation changes nothing.
     let confirmed_skills = allocation.skills().clone();
+    let remaining_skill_points = allocation.remaining_skill_points();
     world.write_message(SleepWithoutSaving {
         bed,
         allocation: Some(allocation),
@@ -818,6 +833,8 @@ fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entit
         Some(&CharacterProgress {
             level: projected.level,
             unspent: 0,
+            skill_unspent: remaining_skill_points,
+            granted_skill_points: projected.granted_skill_points,
         })
     );
     assert_eq!(world.get::<SkillRanks>(player), Some(&confirmed_skills));
@@ -888,6 +905,7 @@ fn rest_failed_allocation_mode(
 
     world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
     let confirmed_skills = allocation.skills().clone();
+    let remaining_skill_points = allocation.remaining_skill_points();
     world.write_message(SaveAtBed {
         bed,
         allocation: Some(allocation),
@@ -922,7 +940,10 @@ fn rest_failed_allocation_mode(
     assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
     assert_eq!(
         world.get::<CharacterProgress>(player),
-        Some(&projected),
+        Some(&CharacterProgress {
+            skill_unspent: remaining_skill_points,
+            ..projected
+        }),
         "deferred attribute spending banks the whole projected attribute balance"
     );
     let checkpoint = world
@@ -970,11 +991,16 @@ fn rest_plain_skill_only_mode(world: &mut World, bed: Entity, player: Entity) {
         player,
         &starting_ranks,
         allocation.skills(),
-        projected,
+        CharacterProgress {
+            skill_unspent: allocation.remaining_skill_points(),
+            ..projected
+        },
         expected_experience,
     );
     assert_eq!(
-        crate::skills::available_skill_points(projected.level, allocation.skills()),
+        projected
+            .skill_unspent
+            .saturating_sub(allocation.spent_skill_points()),
         allocation.remaining_skill_points(),
         "rest-earned skill points must be available that night"
     );
@@ -988,7 +1014,10 @@ fn rest_plain_skill_only_mode(world: &mut World, bed: Entity, player: Entity) {
         player,
         &starting_ranks,
         allocation.skills(),
-        projected,
+        CharacterProgress {
+            skill_unspent: allocation.remaining_skill_points(),
+            ..projected
+        },
         expected_experience,
     );
 }
@@ -3186,6 +3215,8 @@ fn bed_save_restores_ranks_points_and_full_derived_pools() {
     let progress = CharacterProgress {
         level: crate::level::Level::new(8).expect("valid test level"),
         unspent: 9,
+        skill_unspent: 4,
+        granted_skill_points: 0,
     };
     let xp = Experience(41);
     world
@@ -4783,7 +4814,10 @@ fn assert_progression_json_shape(path: &Path, expected_skills: serde_json::Value
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(progress_keys, BTreeSet::from(["level", "unspent"]));
+    assert_eq!(
+        progress_keys,
+        BTreeSet::from(["granted_skill_points", "level", "skill_unspent", "unspent"])
+    );
     assert_eq!(json["progression"]["skills"], expected_skills);
 }
 
@@ -4801,7 +4835,7 @@ fn reordered_skills(catalog: &Skills) -> Skills {
 
 #[test]
 fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
-    use crate::skills::{SkillModifiers, available_skill_points};
+    use crate::skills::SkillModifiers;
 
     let catalog = crate::content::test_skills();
     let reordered = reordered_skills(catalog);
@@ -4820,13 +4854,10 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
         Some(&SkillModifiers::default())
     );
     assert_eq!(
-        available_skill_points(
-            fresh
-                .get::<CharacterProgress>()
-                .expect("fresh progress")
-                .level,
-            fresh.get::<SkillRanks>().expect("fresh skills"),
-        ),
+        fresh
+            .get::<CharacterProgress>()
+            .expect("fresh progress")
+            .skill_unspent,
         0
     );
 
@@ -4847,6 +4878,8 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
         let progress = CharacterProgress {
             level: crate::level::Level::new(6).expect("valid test level"),
             unspent: 5,
+            skill_unspent: expected_balance,
+            granted_skill_points: 0,
         };
         let ranks = attribute_ranks_meeting(catalog, &skills);
         world
@@ -4882,13 +4915,10 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
             assert_eq!(restored.get::<SkillRanks>(), Some(&skills));
             assert_eq!(restored.get::<SkillModifiers>(), Some(&expected_modifiers));
             assert_eq!(
-                available_skill_points(
-                    restored
-                        .get::<CharacterProgress>()
-                        .expect("restored progress")
-                        .level,
-                    restored.get::<SkillRanks>().expect("restored skills"),
-                ),
+                restored
+                    .get::<CharacterProgress>()
+                    .expect("restored progress")
+                    .skill_unspent,
                 expected_balance
             );
         }
@@ -4936,6 +4966,9 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     let baseline_progress = CharacterProgress {
         level: crate::level::Level::new(4).expect("valid level"),
         unspent: 2,
+        // Two earned points, one spent on the baseline rank.
+        skill_unspent: 1,
+        granted_skill_points: 0,
     };
     let baseline_ranks = attribute_ranks_meeting(catalog, &baseline_skills);
     let baseline_mods =
@@ -4971,7 +5004,9 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     );
     let mut unmet = baseline_checkpoint.clone();
     unmet.progression = SavedProgress::capture(
-        &baseline_ranks.with_rank(footwork_req.attribute, footwork_req.minimum - 1),
+        &baseline_ranks
+            .clone()
+            .with_rank(footwork_req.attribute, footwork_req.minimum - 1),
         baseline_progress,
         &baseline_skills,
     );
@@ -4989,11 +5024,21 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         CharacterProgress {
             level: crate::level::Level::new(2).expect("valid level"),
             unspent: 0,
+            skill_unspent: 0,
+            granted_skill_points: 0,
         },
         &overspent_skills,
     );
+    // A pool inflated by one point without a recorded grant no longer
+    // accounts for the earned total, so the same validation that rejects
+    // overspent builds rejects the tampered pool.
+    let mut inflated_pool = baseline_checkpoint.clone();
+    let mut inflated_progress = baseline_progress;
+    inflated_progress.skill_unspent += 1;
+    inflated_pool.progression =
+        SavedProgress::capture(&baseline_ranks, inflated_progress, &baseline_skills);
 
-    let cases: [(&str, Option<(&str, u8)>, Snapshot, Option<&str>); 7] = [
+    let cases: [(&str, Option<(&str, u8)>, Snapshot, Option<&str>); 8] = [
         (
             "bad-id",
             Some(("Bad ID", 1)),
@@ -5016,6 +5061,12 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
             Some("not connected to the centre"),
         ),
         ("overspent", None, overspent, Some("spent 2 skill points")),
+        (
+            "inflated-pool",
+            None,
+            inflated_pool,
+            Some("does not account for"),
+        ),
     ];
     for (label, raw_wire, snapshot, expected_error) in cases {
         let bad_dir = TestDirectory::new();
@@ -5055,11 +5106,21 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         assert_eq!(world.get::<SkillModifiers>(player), Some(&baseline_mods));
     }
 
-    // Saving an invalid live skill build is refused without touching disk or live state.
+    assert_saving_invalid_live_build_is_refused(&mut world, bed, player, bm_skills);
+}
+
+/// Saving an invalid live skill build is refused without touching disk
+/// or live state.
+fn assert_saving_invalid_live_build_is_refused(
+    world: &mut World,
+    bed: Entity,
+    player: Entity,
+    bm_skills: SkillRanks,
+) {
     let save_dir = TestDirectory::new();
     world.insert_resource(SaveSlot::open(Some(save_dir.0.clone())));
     world.entity_mut(player).insert(bm_skills);
-    interact_with(&mut world, bed);
+    interact_with(world, bed);
     assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
     assert_eq!(world.resource::<RespawnClock>().day, 1);
     assert_eq!(

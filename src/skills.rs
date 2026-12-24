@@ -1,12 +1,14 @@
 //! Player-owned Orbit perk ranks and the pure rules that govern them.
 //!
-//! Confirmed ranks live on the player keyed by stable skill ID. The skill
-//! balance is never stored beside them: it is the number of even levels
-//! reached minus the sum of purchased ranks, so repeating a level update or
-//! an XP award cannot grant extra points. Draft proposals (#787), saved
-//! checkpoints (#788), perk effects (#789), authored content gates
-//! (#793, #795) and the Orbit view (#796) all read these same checks over
-//! confirmed — or, for a draft, proposed — ranks.
+//! Confirmed ranks live on the player keyed by stable skill ID, beside the
+//! stored pool of unspent skill points in
+//! [`CharacterProgress`](crate::player::CharacterProgress). Reaching a new
+//! even level grants one point into that pool exactly once, and buying a
+//! rank spends one point from it, so the pool is the single source of truth
+//! for the balance and a future grant can add points to it (#780). Draft
+//! proposals (#787), saved checkpoints (#788), perk effects (#789), authored
+//! content gates (#793, #795) and the Orbit view (#796) all read these same
+//! checks over confirmed — or, for a draft, proposed — ranks and pool.
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
@@ -69,21 +71,15 @@ impl SkillRanks {
 }
 
 /// Skill points earned by reaching `level`: one for each even level, so a
-/// jump from level 3 to level 6 earns the points for levels 4 and 6.
+/// jump from level 3 to level 6 earns the points for levels 4 and 6. This
+/// total is the allowance a complete skill-point account must explain:
+/// [`CharacterProgress::advance_to`](crate::player::CharacterProgress::advance_to)
+/// grants the difference between successive levels into the stored pool, and
+/// [`validate_learned_build`] checks spent ranks plus the banked pool
+/// against this total plus any recorded granted points.
 pub(crate) fn earned_skill_points(level: Level) -> u32 {
     // MAX_LEVEL caps a corrupt level at the level-cap budget.
     level.get().min(MAX_LEVEL) / 2
-}
-
-/// Points available to spend at `level` with `ranks` learned: earned minus
-/// purchased, banked remainder included. An overspent build saturates at
-/// zero; [`validate_learned_build`] reports the overspend itself.
-#[allow(
-    dead_code,
-    reason = "consumed by the shared rest draft in #787 and the Orbit balances in #796"
-)]
-pub(crate) fn available_skill_points(level: Level, ranks: &SkillRanks) -> u32 {
-    earned_skill_points(level).saturating_sub(ranks.spent_points())
 }
 
 /// A requirement for a confirmed rank, as authored by content consumers
@@ -141,8 +137,15 @@ pub(crate) enum SkillViolation {
         rank: u8,
         max_rank: usize,
     },
-    /// The build's purchased ranks exceed the points earned by its level.
-    Overspent { spent: u32, earned: u32 },
+    /// Purchased ranks plus the banked pool do not account for every point
+    /// earned by the level and recorded as granted: the build overspent, or
+    /// points were manufactured or destroyed without a recorded grant.
+    SkillPointMismatch {
+        spent: u32,
+        pool: u32,
+        earned: u32,
+        granted: u32,
+    },
     /// Buying the next rank needs a point the balance does not have.
     NoSkillPointsRemaining,
     /// A permanent attribute rank below one rank's minimum.
@@ -166,9 +169,16 @@ impl std::fmt::Display for SkillViolation {
                 rank,
                 max_rank,
             } => write!(f, "skill {skill} rank {rank} exceeds its cap of {max_rank}"),
-            Self::Overspent { spent, earned } => {
-                write!(f, "spent {spent} skill points with only {earned} earned")
-            }
+            Self::SkillPointMismatch {
+                spent,
+                pool,
+                earned,
+                granted,
+            } => write!(
+                f,
+                "spent {spent} skill points with {pool} banked does not account for {} earned and granted skill points",
+                earned.saturating_add(*granted)
+            ),
             Self::NoSkillPointsRemaining => f.write_str("no skill points remaining"),
             Self::MissingAttribute {
                 skill,
@@ -308,7 +318,8 @@ pub(crate) fn stranded_skills_after_removal(
 }
 
 /// Check the next rank of `skill` against `ranks`, the permanent
-/// `attributes`, and the points earned by `level`. This is the one check
+/// `attributes`, and the stored pool of unspent skill points available to
+/// spend (`skill_points`, after any draft spending). This is the one check
 /// previews, draft edits and purchases share. Only permanent attribute
 /// ranks count: temporary bonuses such as meals adjust pools in
 /// `AttributeEffects`, never the ranks read here, so they cannot meet a
@@ -321,7 +332,7 @@ pub(crate) fn next_rank_gate(
     catalog: &Skills,
     ranks: &SkillRanks,
     attributes: &AttributeRanks,
-    level: Level,
+    skill_points: u32,
     skill: ContentId,
 ) -> NextRankGate {
     let current_rank = ranks.rank(skill);
@@ -343,7 +354,7 @@ pub(crate) fn next_rank_gate(
             max_rank,
         });
     }
-    if available_skill_points(level, ranks) == 0 {
+    if skill_points == 0 {
         blockers.push(SkillViolation::NoSkillPointsRemaining);
     }
     if !at_cap {
@@ -380,20 +391,39 @@ pub(crate) fn next_rank_gate(
 
 /// Check a complete learned build the way commit and restoration must:
 /// every rank known and within its cap, every minimum of every learned
-/// rank met by permanent attributes, the budget unoverspent, and every
-/// learned perk reachable from the centre through learned perks. All
+/// rank met by permanent attributes, the skill-point account balanced, and
+/// every learned perk reachable from the centre through learned perks. All
 /// violations found are reported together.
+///
+/// The account balances when spent ranks plus the stored pool
+/// (`skill_points`) equal the points earned by `level` plus the recorded
+/// granted total (`granted_skill_points`). Ordinary play only earns points
+/// by levelling, so the granted total stays zero and the check is as strict
+/// as the former earned-minus-spent budget: an overspent build, a pool
+/// inflated without a recorded grant, and points destroyed without a
+/// refund all fail. A grant that raises the pool records itself in the
+/// granted total, so a checkpoint written after one still validates and
+/// loads back (#780).
 pub(crate) fn validate_learned_build(
     catalog: &Skills,
     ranks: &SkillRanks,
     attributes: &AttributeRanks,
     level: Level,
+    skill_points: u32,
+    granted_skill_points: u32,
 ) -> Result<(), Vec<SkillViolation>> {
     let mut violations = Vec::new();
     let earned = earned_skill_points(level);
     let spent = ranks.spent_points();
-    if spent > earned {
-        violations.push(SkillViolation::Overspent { spent, earned });
+    let accounted = spent.saturating_add(skill_points);
+    let allowance = earned.saturating_add(granted_skill_points);
+    if accounted != allowance {
+        violations.push(SkillViolation::SkillPointMismatch {
+            spent,
+            pool: skill_points,
+            earned,
+            granted: granted_skill_points,
+        });
     }
     for (skill, rank) in ranks.iter() {
         let Some(definition) = catalog.get(skill) else {
@@ -869,23 +899,25 @@ mod tests {
             );
         }
         assert_eq!(earned_skill_points(Level::MAX), MAX_LEVEL / 2);
-        let empty = SkillRanks::default();
         assert_eq!(
-            available_skill_points(Level::FIRST, &empty),
+            CharacterProgress::default().skill_unspent,
             0,
-            "level 1 starts empty"
+            "level 1 starts with an empty pool"
         );
 
-        // A jump from 3 to 6 crosses the even levels 4 and 6: two points.
+        // A jump from 3 to 6 crosses the even levels 4 and 6: the pool
+        // gains those two points on top of the one from level 2.
         let mut progress = CharacterProgress::default();
         progress.advance_to(level(3));
-        let before = earned_skill_points(progress.level);
+        assert_eq!(progress.skill_unspent, 1);
         progress.advance_to(level(6));
-        assert_eq!(earned_skill_points(progress.level) - before, 2);
-        // Repeating the same or an older level grants nothing more.
+        assert_eq!(progress.skill_unspent, 3);
+        // Repeating the same or an older level grants nothing more and
+        // never lowers the level.
         assert_eq!(progress.advance_to(level(6)), 0);
         assert_eq!(progress.advance_to(level(4)), 0);
-        assert_eq!(earned_skill_points(progress.level), 3);
+        assert_eq!(progress.level, level(6));
+        assert_eq!(progress.skill_unspent, 3);
         // Repeated XP actions at the same level grant nothing either.
         let mut xp = Experience::default();
         let mut acted = CharacterProgress::default();
@@ -894,23 +926,27 @@ mod tests {
             .sum();
         xp.gain(award, &mut acted);
         assert_eq!(acted.level, level(6));
+        assert_eq!(acted.skill_unspent, 3);
         xp.gain(0, &mut acted);
         xp.gain(1, &mut acted);
-        assert_eq!(earned_skill_points(acted.level), 3);
+        assert_eq!(acted.skill_unspent, 3);
 
-        // Banked remainder: spent ranks leave the rest of the cap budget.
+        // Banked remainder: ranks bought from the pool leave the rest
+        // banked, and the account explains every earned point at the cap.
         let ranks = SkillRanks::default()
             .with_rank(footwork, 2)
             .with_rank(take_aim, 1);
         assert_eq!(ranks.spent_points(), 3);
-        assert_eq!(available_skill_points(level(6), &ranks), 0);
+        let mut banked = CharacterProgress::default();
+        banked.advance_to(level(6));
+        banked.skill_unspent -= ranks.spent_points();
+        assert_eq!(banked.skill_unspent, 0);
+        banked.advance_to(Level::MAX);
         assert_eq!(
-            available_skill_points(Level::MAX, &ranks) + ranks.spent_points(),
+            banked.skill_unspent + ranks.spent_points(),
             earned_skill_points(Level::MAX),
-            "level 100 accounts for every earned point, spent or banked"
+            "the level cap accounts for every earned point, spent or banked"
         );
-        // An overspent build saturates at zero rather than wrapping.
-        assert_eq!(available_skill_points(Level::FIRST, &ranks), 0);
     }
 
     #[test]
@@ -920,15 +956,9 @@ mod tests {
             let attributes = background_ranks(*background);
             for entry in catalog.ids().filter(|id| catalog.touches_centre(*id)) {
                 let definition = skill(catalog, entry.as_str());
-                // Entry rank: one point at level 2, connected by the centre,
+                // Entry rank: one banked point, connected by the centre,
                 // so only attribute minimums can block.
-                let gate = next_rank_gate(
-                    catalog,
-                    &SkillRanks::default(),
-                    &attributes,
-                    level(2),
-                    entry,
-                );
+                let gate = next_rank_gate(catalog, &SkillRanks::default(), &attributes, 1, entry);
                 let unmet: Vec<_> = definition.ranks[0]
                     .requirements
                     .iter()
@@ -954,7 +984,7 @@ mod tests {
                     continue;
                 }
                 let learned = SkillRanks::default().with_rank(entry, 1);
-                let upgrade = next_rank_gate(catalog, &learned, &attributes, level(4), entry);
+                let upgrade = next_rank_gate(catalog, &learned, &attributes, 1, entry);
                 let unmet: Vec<_> = definition.ranks[1]
                     .requirements
                     .iter()
@@ -1040,13 +1070,8 @@ mod tests {
                 definition.id
             );
             // No learned neighbour: disconnected, however strong the build.
-            let stranded = next_rank_gate(
-                catalog,
-                &SkillRanks::default(),
-                &meeting,
-                Level::MAX,
-                definition.id,
-            );
+            let stranded =
+                next_rank_gate(catalog, &SkillRanks::default(), &meeting, 1, definition.id);
             assert_eq!(
                 stranded.blockers,
                 [SkillViolation::Disconnected {
@@ -1064,11 +1089,8 @@ mod tests {
                     ranks.set_rank(node, 1);
                 }
                 let path_attrs = attributes_meeting_path(catalog, &path, definition);
-                let needed_level = level_for_points(
-                    u32::try_from(path.len() + 1).expect("path length fits in u32"),
-                );
-                let gate =
-                    next_rank_gate(catalog, &ranks, &path_attrs, needed_level, definition.id);
+                // One banked point beyond the path's spent ranks.
+                let gate = next_rank_gate(catalog, &ranks, &path_attrs, 1, definition.id);
                 assert!(
                     gate.is_eligible(),
                     "{} opens from {} via {:?} holding rank one, blockers: {:?}",
@@ -1087,8 +1109,6 @@ mod tests {
                 ranks.set_rank(node, 1);
             }
             let path_attrs = attributes_meeting_path(catalog, &path, definition);
-            let needed_level =
-                level_for_points(u32::try_from(path.len() + 1).expect("path length fits in u32"));
             for requirement in &definition.ranks[0].requirements {
                 if requirement.minimum < 2 {
                     continue;
@@ -1096,7 +1116,7 @@ mod tests {
                 let short = path_attrs
                     .clone()
                     .with_rank(requirement.attribute, requirement.minimum - 1);
-                let gate = next_rank_gate(catalog, &ranks, &short, needed_level, definition.id);
+                let gate = next_rank_gate(catalog, &ranks, &short, 1, definition.id);
                 assert!(
                     !gate.is_eligible(),
                     "{} short on {}",
@@ -1166,7 +1186,9 @@ mod tests {
         let ranks = SkillRanks::default()
             .with_rank(concentration.id, 1)
             .with_rank(still_focus.id, 1);
-        let gate = next_rank_gate(catalog, &ranks, attributes, level(6), battlemage.id);
+        // One banked point beyond the two spent ranks, so only the
+        // permanent minimums can block.
+        let gate = next_rank_gate(catalog, &ranks, attributes, 1, battlemage.id);
         let unmet: Vec<SkillViolation> = battlemage.ranks[0]
             .requirements
             .iter()
@@ -1203,7 +1225,7 @@ mod tests {
         let max_rank = u8::try_from(definition.max_rank()).expect("shipped rank counts fit in u8");
         let meeting = attributes_meeting(definition, max_rank);
         let capped = SkillRanks::default().with_rank(definition.id, max_rank);
-        let gate = next_rank_gate(catalog, &capped, &meeting, Level::MAX, definition.id);
+        let gate = next_rank_gate(catalog, &capped, &meeting, 1, definition.id);
         assert!(
             gate.blockers.contains(&SkillViolation::RankAboveCap {
                 skill: definition.id,
@@ -1215,26 +1237,14 @@ mod tests {
         );
         assert!(!gate.is_eligible());
 
-        // No points at level 1: the points gate alone blocks an otherwise
+        // An empty pool: the points gate alone blocks an otherwise
         // qualified centre entry rank.
-        let gate = next_rank_gate(
-            catalog,
-            &SkillRanks::default(),
-            &meeting,
-            Level::FIRST,
-            definition.id,
-        );
+        let gate = next_rank_gate(catalog, &SkillRanks::default(), &meeting, 0, definition.id);
         assert_eq!(gate.blockers, [SkillViolation::NoSkillPointsRemaining]);
 
         // Unknown IDs report themselves, whatever the build holds.
         let missing = ContentId::new("missing_perk");
-        let gate = next_rank_gate(
-            catalog,
-            &SkillRanks::default(),
-            &meeting,
-            Level::MAX,
-            missing,
-        );
+        let gate = next_rank_gate(catalog, &SkillRanks::default(), &meeting, 1, missing);
         assert_eq!(gate.blockers, [SkillViolation::UnknownSkill(missing)]);
     }
 
@@ -1307,12 +1317,22 @@ mod tests {
         let close_quarters = skill(catalog, "close_quarters");
         let skirmisher = skill(catalog, "skirmisher");
         let meeting = attributes_meeting(footwork, 1);
-        let cases: Vec<(&str, SkillRanks, AttributeRanks, Level, Vec<SkillViolation>)> = vec![
+        let cases: Vec<(
+            &str,
+            SkillRanks,
+            AttributeRanks,
+            Level,
+            u32,
+            u32,
+            Vec<SkillViolation>,
+        )> = vec![
             (
                 "an empty build at level 1",
                 SkillRanks::default(),
                 AttributeRanks::default(),
                 Level::FIRST,
+                0,
+                0,
                 Vec::new(),
             ),
             (
@@ -1322,6 +1342,26 @@ mod tests {
                     .with_rank(close_quarters.id, 1),
                 attributes_meeting(close_quarters, 1),
                 level_for_points(2),
+                0,
+                0,
+                Vec::new(),
+            ),
+            (
+                "a connected build with a banked pool",
+                SkillRanks::default().with_rank(footwork.id, 1),
+                meeting.clone(),
+                level(4),
+                1,
+                0,
+                Vec::new(),
+            ),
+            (
+                "a granted pool balances earned plus granted",
+                SkillRanks::default().with_rank(footwork.id, 1),
+                meeting.clone(),
+                level(2),
+                2,
+                2,
                 Vec::new(),
             ),
             (
@@ -1329,6 +1369,8 @@ mod tests {
                 SkillRanks::default().with_rank(ContentId::new("missing_perk"), 1),
                 AttributeRanks::default(),
                 level(2),
+                0,
+                0,
                 vec![SkillViolation::UnknownSkill(ContentId::new("missing_perk"))],
             ),
             (
@@ -1336,9 +1378,41 @@ mod tests {
                 SkillRanks::default().with_rank(footwork.id, 1),
                 meeting.clone(),
                 Level::FIRST,
-                vec![SkillViolation::Overspent {
+                0,
+                0,
+                vec![SkillViolation::SkillPointMismatch {
                     spent: 1,
+                    pool: 0,
                     earned: 0,
+                    granted: 0,
+                }],
+            ),
+            (
+                "an inflated pool without a recorded grant",
+                SkillRanks::default().with_rank(footwork.id, 1),
+                meeting.clone(),
+                level(2),
+                1,
+                0,
+                vec![SkillViolation::SkillPointMismatch {
+                    spent: 1,
+                    pool: 1,
+                    earned: 1,
+                    granted: 0,
+                }],
+            ),
+            (
+                "points destroyed without a refund",
+                SkillRanks::default().with_rank(footwork.id, 1),
+                meeting.clone(),
+                level(4),
+                0,
+                0,
+                vec![SkillViolation::SkillPointMismatch {
+                    spent: 1,
+                    pool: 0,
+                    earned: 2,
+                    granted: 0,
                 }],
             ),
             (
@@ -1346,13 +1420,16 @@ mod tests {
                 SkillRanks::default().with_rank(skirmisher.id, 1),
                 attributes_meeting(skirmisher, 1),
                 level(2),
+                0,
+                0,
                 vec![SkillViolation::Disconnected {
                     skill: skirmisher.id,
                 }],
             ),
         ];
-        for (case, ranks, attributes, level, expected) in &cases {
-            let result = validate_learned_build(catalog, ranks, attributes, *level);
+        for (case, ranks, attributes, level, pool, granted, expected) in &cases {
+            let result =
+                validate_learned_build(catalog, ranks, attributes, *level, *pool, *granted);
             if expected.is_empty() {
                 assert_eq!(result, Ok(()), "{case}");
             } else {
@@ -1360,6 +1437,14 @@ mod tests {
             }
         }
 
+        rejected_beyond_the_table(catalog, footwork, &meeting);
+    }
+
+    fn rejected_beyond_the_table(
+        catalog: &Skills,
+        footwork: &SkillDefinition,
+        meeting: &AttributeRanks,
+    ) {
         let max_rank = u8::try_from(footwork.max_rank()).expect("shipped rank counts fit in u8");
         let over_cap = SkillRanks::default().with_rank(footwork.id, max_rank.saturating_add(1));
         assert_eq!(
@@ -1367,7 +1452,9 @@ mod tests {
                 catalog,
                 &over_cap,
                 &attributes_meeting(footwork, max_rank),
-                Level::MAX
+                Level::MAX,
+                earned_skill_points(Level::MAX).saturating_sub(over_cap.spent_points()),
+                0,
             ),
             Err(vec![SkillViolation::RankAboveCap {
                 skill: footwork.id,
@@ -1379,10 +1466,12 @@ mod tests {
 
         let required = footwork.ranks[0].requirements[0];
         if required.minimum >= 2 {
-            let short = meeting.with_rank(required.attribute, required.minimum - 1);
+            let short = meeting
+                .clone()
+                .with_rank(required.attribute, required.minimum - 1);
             let ranks = SkillRanks::default().with_rank(footwork.id, 1);
             assert_eq!(
-                validate_learned_build(catalog, &ranks, &short, level(2)),
+                validate_learned_build(catalog, &ranks, &short, level(2), 0, 0),
                 Err(vec![SkillViolation::MissingAttribute {
                     skill: footwork.id,
                     rank: 1,
@@ -1406,6 +1495,8 @@ mod tests {
             &cycle,
             &AttributeRanks::default(),
             level_for_points(3),
+            0,
+            0,
         )
         .expect_err("an isolated learned cycle must be rejected");
         for id in ["beta", "gamma", "delta"] {
@@ -1514,7 +1605,13 @@ mod tests {
             .expect("the player owns confirmed skill ranks");
         assert_eq!(*ranks, SkillRanks::default());
         assert_eq!(ranks.spent_points(), 0);
-        assert_eq!(available_skill_points(Level::FIRST, ranks), 0);
+        assert_eq!(
+            app.world()
+                .get::<CharacterProgress>(player)
+                .expect("the player owns progression with the skill pool")
+                .skill_unspent,
+            0
+        );
         let modifiers = app
             .world()
             .get::<SkillModifiers>(player)
@@ -2348,7 +2445,9 @@ mod tests {
                 "needs {spent_attrs} attribute points, only {attr_budget} earned"
             ));
         }
-        validate_learned_build(catalog, ranks, &raised, level)
+        // The pool a build at `level` banks after buying `ranks`.
+        let pool = earned_skill_points(level).saturating_sub(ranks.spent_points());
+        validate_learned_build(catalog, ranks, &raised, level, pool, 0)
             .map_err(|violations| format!("{violations:?}"))
     }
 

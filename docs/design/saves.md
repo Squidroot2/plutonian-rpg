@@ -72,8 +72,9 @@ rather than storing a checkpoint per bed.
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory and equipment.
   Progression records the confirmed morning attribute and perk ranks,
-  unspent attribute points and the XP and level projected from any quest the rest completed.
-  The level and purchased ranks determine the unspent skill balance.
+  both stored unspent pools and the XP and level projected from any quest the rest completed.
+  The skill pool is granted once per newly reached even level
+  and spent on confirmed ranks, exactly like the attribute pool.
   Active status effects are omitted.
 - Learned Powers, the active Power, and known recipe IDs.
 - The equipped consumable kind, even when its bag stack is empty.
@@ -537,11 +538,15 @@ Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.
 The journal also records which quest actions occurred
 and the tracked quest IDs in tracking order.
-Progression records `ranks` (attribute ranks), `progress` (`level` and `unspent` attribute points only),
+Progression records `ranks` (attribute ranks), `progress` (`level`,
+the stored `unspent` attribute pool, the stored `skill_unspent` pool,
+and the recorded `granted_skill_points` total),
 and `skills` (confirmed perk ranks keyed by stable skill ID, with positive ranks only and absent perks at rank zero).
-The skill balance is reconstructed from `level` and `skills`, never stored separately,
+The skill balance is the stored pool, never recomputed from `level` and `skills`,
 and drafts and active statuses are never serialized.
-Loading validates those ranks against the catalog, earned budget, attributes and connected paths.
+Loading validates those ranks against the catalog,
+the skill-point account (spent ranks plus banked pool against earned plus granted),
+attributes and connected paths.
 The `experience` object includes the player's XP and contribution credits.
 The required `meal` field is `null` when the day's meal is still available.
 An active meal means the day's meal is spent

@@ -329,10 +329,11 @@ they have yet to qualify for.
 ## Data, saves, and extension
 
 - Keep ranks, inventory, and equipment on their owning actor.
-  The player also owns character level and unspent points.
+  The player also owns character level and both unspent point pools.
   Grant
-  attribute points for each newly reached level and record the new level in the same
-  operation.
+  attribute points for each newly reached level
+  and a skill point for each newly reached even level,
+  recording the new level in the same operation.
   Repeated or older levels award zero points.
   Check the projected point balance and rank cap
 when drafting an allocation and again when committing it;
@@ -343,8 +344,8 @@ a draft itself is transient state, never part of the saved progression.
   derived values.
   To add an attribute, register its definition and connect
   its effects to the systems that use them.
-- Store actual ranks by stable ID alongside character level and unspent points
-  in bitcode bed saves.
+- Store actual ranks by stable ID alongside character level, both unspent pools,
+  and the granted skill-point total in bitcode bed saves.
   Missing ranks use their configured
   defaults.
   Return newly ineligible equipped items to the backpack through
@@ -380,7 +381,7 @@ Attach the following components to the player root entity, alongside
 | Component | Owns |
 | --- | --- |
 | `AttributeRanks` | Current ranks keyed by attribute ID |
-| `CharacterProgress` | Character level and unspent points |
+| `CharacterProgress` | Character level, both unspent pools, and granted skill points |
 | `Health` | Current and maximum HP on the shared fractional pool |
 | `HealthRecovery` | HP per second and the post-hit wait |
 | `Stamina` | Current and maximum stamina and the standing and walking recovery rates, on the shared pool |

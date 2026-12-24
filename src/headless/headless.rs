@@ -1365,6 +1365,8 @@ fn prepare_saved_state(app: &mut App) {
         CharacterProgress {
             level: Level::new(3).expect("authored level is valid"),
             unspent: 6,
+            skill_unspent: 1,
+            granted_skill_points: 0,
         },
         Experience(70),
     ));
@@ -1455,7 +1457,9 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         *world.actor_data::<CharacterProgress>(),
         CharacterProgress {
             level: Level::new(3).expect("authored level is valid"),
-            unspent: 6
+            unspent: 6,
+            skill_unspent: 1,
+            granted_skill_points: 0,
         }
     );
     let expected_health = world.actor_data::<AttributeRanks>().effects().health;

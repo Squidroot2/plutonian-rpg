@@ -146,11 +146,16 @@ at startup and in `plutonian-validate`.
 
 The player owns confirmed ranks keyed by stable ID.
 An absent perk has rank zero.
-The skill balance is the number of even levels reached minus the sum of purchased ranks.
-Use the projected level and draft ranks for previews,
-and the saved level and confirmed ranks for restoration.
-Save the level and confirmed perk ranks alongside attribute progression.
-Check the budget, requirements, rank limits and connectivity again at commit and load.
+The skill balance is a stored pool of unspent points beside them:
+reaching a new even level grants one point into it exactly once,
+and buying a rank spends one point from it.
+Use the projected pool and draft ranks for previews,
+and the saved pool and confirmed ranks for restoration.
+Save the level, confirmed perk ranks and pool alongside attribute progression.
+Check the skill-point account, requirements, rank limits and connectivity again at commit and load.
+The account balances when spent ranks plus the banked pool equal
+the points earned by the level plus any recorded granted points,
+so a tampered pool is rejected like an overspent build.
 Reject invalid checkpoints, including unknown perk IDs.
 The save format advances by one version when learned ranks are introduced.
 

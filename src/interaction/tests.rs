@@ -1147,6 +1147,8 @@ fn proposed_second_alpha_rank(
         0,
         SkillRanks::default().with_rank(alpha, 1),
         Level::new(4).expect("level four exists"),
+        1,
+        0,
         &skill_catalog,
     )
     .expect("the draft starts from a legal build");

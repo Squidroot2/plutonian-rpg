@@ -671,6 +671,8 @@ mod tests {
             0,
             SkillRanks::default().with_rank(ARTISAN, 1),
             Level::new(4).expect("level four exists"),
+            1,
+            0,
             &skills,
         )
         .expect("the draft starts from a legal build");

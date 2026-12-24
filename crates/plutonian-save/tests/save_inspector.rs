@@ -123,8 +123,13 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
         .collect();
     assert_eq!(
         progress_keys,
-        std::collections::BTreeSet::from(["level", "unspent"]),
-        "progress stores level and attribute points without a second skill balance"
+        std::collections::BTreeSet::from([
+            "granted_skill_points",
+            "level",
+            "skill_unspent",
+            "unspent"
+        ]),
+        "progress stores level, both stored unspent pools, and the granted total"
     );
     assert_eq!(
         checksum(&fs::read(&file).expect("read inspected save")),
@@ -413,7 +418,7 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (over_cap_skill, "exceeds its cap"),
             (unmet_skill_attr, "requires Strength"),
             (disconnected_skill, "not connected to the centre"),
-            (overspent_skill, "spent 2 skill points with only 1 earned"),
+            (overspent_skill, "spent 2 skill points with 1 banked"),
             (missing_skills, "skills"),
             (extra_skill_balance, "skill_points"),
         ]
@@ -479,8 +484,13 @@ fn schema_subcommand_describes_the_inspection_document() {
             .collect();
     assert_eq!(
         progress_fields,
-        std::collections::BTreeSet::from(["level", "unspent"]),
-        "CharacterProgress exposes only level and unspent attribute points"
+        std::collections::BTreeSet::from([
+            "granted_skill_points",
+            "level",
+            "skill_unspent",
+            "unspent"
+        ]),
+        "CharacterProgress exposes only level, both stored unspent pools, and the granted total"
     );
 
     let fixture: serde_json::Value =

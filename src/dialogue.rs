@@ -1227,11 +1227,17 @@ mod tests {
         }
         let attributes = attributes_for_skills(skills_catalog, &target_skills);
         let draft_level = level_for_skill_points(target_skills.spent_points());
+        // The pool at that level banks what the starting ranks did not spend:
+        // exactly the raises the draft is about to propose.
+        let skill_pool = crate::skills::earned_skill_points(draft_level)
+            .saturating_sub(starting_skills.spent_points());
         let mut draft = crate::attributes::AttributeAllocationDraft::new_with_skills(
             attributes,
             0,
             starting_skills,
             draft_level,
+            skill_pool,
+            0,
             skills_catalog,
         )
         .expect("valid draft");
