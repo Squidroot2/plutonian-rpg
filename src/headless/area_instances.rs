@@ -305,7 +305,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
         Some(
             world
                 .resource::<crate::dialogue::DialogueCatalog>()
-                .notice_text(crate::dungeon::HATCH_OBSTRUCTED)
+                .notice_text(crate::dialogue::NoticeId::OldRelayHatchObstructed)
         ),
     );
     world.resource_mut::<GameAssets>().relay = relay;
@@ -678,7 +678,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
             area: Area::OldRelay,
             probe: Vec3::new(999.0, 999.0, 999.0),
             yaw: None,
-            notice: crate::dungeon::HATCH_OBSTRUCTED,
+            notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
             portal: Some(DungeonTarget::Hatch),
         });
     wait_for_transfer(&mut app, Area::Surface);

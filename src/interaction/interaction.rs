@@ -155,36 +155,6 @@ pub(crate) fn pointer_click(entity: Entity) -> PointerClick {
     }
 }
 
-// Match the beacon notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const CORE_RECOVERED_SOLO: NoticeId = NoticeId("beacon.core_recovered_solo");
-pub(crate) const CORE_RECOVERED_BEFORE_MEETING: NoticeId =
-    NoticeId("beacon.core_recovered_before_meeting");
-pub(crate) const CORE_RECOVERED_AFTER_MEETING: NoticeId =
-    NoticeId("beacon.core_recovered_after_meeting");
-pub(crate) const BEACON_RESTORED: NoticeId = NoticeId("beacon.restored");
-pub(crate) const BEACON_SOCKET_EMPTY: NoticeId = NoticeId("beacon.socket_empty");
-pub(crate) const BEACON_NOTICES: &[NoticeId] = &[
-    CORE_RECOVERED_SOLO,
-    CORE_RECOVERED_BEFORE_MEETING,
-    CORE_RECOVERED_AFTER_MEETING,
-    BEACON_RESTORED,
-    BEACON_SOCKET_EMPTY,
-];
-
-// Match the inn bed notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const INN_BED_TALK_TO_KEEPER: NoticeId = NoticeId("inn_bed.talk_to_keeper");
-pub(crate) const INN_BED_STOREROOM_REMAINS: NoticeId = NoticeId("inn_bed.storeroom_remains");
-pub(crate) const INN_BED_CELLAR_REMAINS: NoticeId = NoticeId("inn_bed.cellar_remains");
-pub(crate) const INN_BED_RETURN_TO_KEEPER: NoticeId = NoticeId("inn_bed.return_to_keeper");
-pub(crate) const INN_BED_KEEPER_GONE: NoticeId = NoticeId("inn_bed.keeper_gone");
-pub(crate) const INN_BED_NOTICES: &[NoticeId] = &[
-    INN_BED_TALK_TO_KEEPER,
-    INN_BED_STOREROOM_REMAINS,
-    INN_BED_CELLAR_REMAINS,
-    INN_BED_RETURN_TO_KEEPER,
-    INN_BED_KEEPER_GONE,
-];
-
 /// The refusal notice for the crossing inn bed, or `None` when the
 /// completed *Something in the Stores* hand-in leaves both sleep
 /// choices open. A dead keeper never gets directions to their counter:
@@ -193,21 +163,21 @@ pub(crate) const INN_BED_NOTICES: &[NoticeId] = &[
 pub(crate) fn inn_bed_refusal_notice(quest: &QuestJournal) -> Option<NoticeId> {
     match quest.status(INN_INFESTATION) {
         Some(QuestStatus::Completed) => None,
-        Some(QuestStatus::Failed) => Some(INN_BED_KEEPER_GONE),
-        None if quest.is_npc_dead(NpcId::Innkeeper) => Some(INN_BED_KEEPER_GONE),
-        None => Some(INN_BED_TALK_TO_KEEPER),
+        Some(QuestStatus::Failed) => Some(NoticeId::InnBedKeeperGone),
+        None if quest.is_npc_dead(NpcId::Innkeeper) => Some(NoticeId::InnBedKeeperGone),
+        None => Some(NoticeId::InnBedTalkToKeeper),
         Some(QuestStatus::Active) if quest.is_npc_dead(NpcId::Innkeeper) => {
-            Some(INN_BED_KEEPER_GONE)
+            Some(NoticeId::InnBedKeeperGone)
         }
         Some(QuestStatus::Active) if quest.expects(QuestAction::ReportedInnInfestation) => {
-            Some(INN_BED_RETURN_TO_KEEPER)
+            Some(NoticeId::InnBedReturnToKeeper)
         }
         Some(QuestStatus::Active)
             if !quest.has_occurred(QuestAction::DefeatedInnStoreroomRoach) =>
         {
-            Some(INN_BED_STOREROOM_REMAINS)
+            Some(NoticeId::InnBedStoreroomRemains)
         }
-        Some(QuestStatus::Active) => Some(INN_BED_CELLAR_REMAINS),
+        Some(QuestStatus::Active) => Some(NoticeId::InnBedCellarRemains),
     }
 }
 
@@ -254,13 +224,7 @@ fn open_bed_menu(
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DialogueRegistry>()
-            .world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(BEACON_NOTICES);
-        app.world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(INN_BED_NOTICES);
-        app.init_resource::<CollectedPickups>()
+            .init_resource::<CollectedPickups>()
             .init_resource::<Nearby>()
             .init_resource::<Dialogue>()
             .init_resource::<DialogueCatalog>()
@@ -793,11 +757,11 @@ fn interact(
                 {
                     quest.record(QuestAction::RecoveredCore);
                     let notice = if quest.expects(QuestAction::InstalledCore) {
-                        CORE_RECOVERED_SOLO
+                        NoticeId::BeaconCoreRecoveredSolo
                     } else if quest.expects(QuestAction::TalkedToNemi) {
-                        CORE_RECOVERED_BEFORE_MEETING
+                        NoticeId::BeaconCoreRecoveredBeforeMeeting
                     } else {
-                        CORE_RECOVERED_AFTER_MEETING
+                        NoticeId::BeaconCoreRecoveredAfterMeeting
                     };
                     dialogue.show_notice(&catalog, notice);
                     finish_pickup(&mut commands, entity);
@@ -886,8 +850,8 @@ fn finish_pickup(commands: &mut Commands, entity: Entity) {
 pub(super) fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId {
     if quest.expects(QuestAction::InstalledCore) && inventory.consume_core() {
         quest.record(QuestAction::InstalledCore);
-        BEACON_RESTORED
+        NoticeId::BeaconRestored
     } else {
-        BEACON_SOCKET_EMPTY
+        NoticeId::BeaconSocketEmpty
     }
 }

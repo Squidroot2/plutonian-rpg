@@ -8,7 +8,7 @@ use crate::{
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
     content::NpcId,
     controls::{Control, Keybinds},
-    dialogue::{Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId},
+    dialogue::{Dialogue, DialogueCatalog, DialogueClick, NoticeId},
     dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
     interaction::{ActiveChest, ActiveRack, LootTarget, Nearby},
     loading::GameAssets,
@@ -28,8 +28,6 @@ use std::{
 const FADE_SECONDS: f32 = 0.16;
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
 const LANDING_RANGE_M: f32 = 6.0;
-pub(crate) const FALL_RECOVERY_UNAVAILABLE: NoticeId = NoticeId("area.fall_recovery_unavailable");
-
 /// PreUpdate runs before Bevy applies state transitions. Close that input
 /// window after a transfer has settled its departure frame in Last.
 pub(crate) fn input_unlocked(next: Option<Res<NextState<GameState>>>) -> bool {
@@ -40,10 +38,6 @@ pub(crate) struct TransferPlugin;
 
 impl Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>()
-            .world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(&[FALL_RECOVERY_UNAVAILABLE]);
         app.init_resource::<Transfer>()
             .add_systems(
                 Last,
@@ -224,7 +218,7 @@ impl Transfer {
             area: Area::Surface,
             probe: layout.start(),
             yaw: None,
-            notice: FALL_RECOVERY_UNAVAILABLE,
+            notice: NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     }

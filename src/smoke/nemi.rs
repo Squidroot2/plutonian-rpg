@@ -8,12 +8,12 @@ use crate::{
     combat::{Dead, Health},
     combat_feedback::DeathAnimation,
     content::{Items, Locations, NpcId},
-    dialogue::{Dialogue, DialogueCatalog},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
     dungeon::{DungeonTarget, HATCH},
     equipment::Equipment,
     experience::test_support::{XpBaseline, assert_xp_award},
     experience::{DiscoveredLocations, Experience, ExperienceReward},
-    interaction::{BEACON_RESTORED, CORE_RECOVERED_SOLO, InteractionTarget, Nearby, Target},
+    interaction::{InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},
     nemi::{FleeState, Nemi},
     player::PlayerWrite,
@@ -594,7 +594,7 @@ fn check_solo_route(
             assert_eq!(bag.count(ItemKind::BeaconCore), 1);
             assert_eq!(
                 dialogue.text(),
-                Some(catalog.notice_text(CORE_RECOVERED_SOLO))
+                Some(catalog.notice_text(NoticeId::BeaconCoreRecoveredSolo))
             );
             keys.press(KeyCode::KeyE);
             place(
@@ -618,7 +618,10 @@ fn check_solo_route(
             let reward = quest
                 .completion_reward(RELIGHT_BEACON)
                 .expect("the solo beacon quest has an authored reward");
-            assert_eq!(dialogue.text(), Some(catalog.notice_text(BEACON_RESTORED)));
+            assert_eq!(
+                dialogue.text(),
+                Some(catalog.notice_text(NoticeId::BeaconRestored))
+            );
             assert_eq!(bag.count(ItemKind::BeaconCore), 0);
             assert!(quest.is_complete(RELIGHT_BEACON));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));

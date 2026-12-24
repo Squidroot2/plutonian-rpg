@@ -15,11 +15,7 @@ use crate::{
         SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
         sleep_through_menu, step_until, tap_key, wait_for_playable_area,
     },
-    interaction::{
-        CorpseLoot, INN_BED_CELLAR_REMAINS, INN_BED_KEEPER_GONE, INN_BED_RETURN_TO_KEEPER,
-        INN_BED_STOREROOM_REMAINS, INN_BED_TALK_TO_KEEPER, InteractionTarget, Nearby,
-        pointer_click,
-    },
+    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind, Pickup},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
@@ -563,7 +559,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
             area: Area::Surface,
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
-            notice: crate::world::transfer::FALL_RECOVERY_UNAVAILABLE,
+            notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     step_until(&mut app, 2000, |world| {
@@ -787,7 +783,7 @@ fn transfer_to_area(app: &mut App, area: Area, probe: Vec3) {
             area,
             probe,
             yaw: None,
-            notice: crate::world::transfer::FALL_RECOVERY_UNAVAILABLE,
+            notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     wait_for_playable_area(app, area);
@@ -1592,7 +1588,7 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
         .arrival;
 
     // Before acceptance the keeper has not been asked yet.
-    assert_inn_bed_refused(&mut app, INN_BED_TALK_TO_KEEPER);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedTalkToKeeper);
 
     assert_eq!(
         keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
@@ -1603,15 +1599,15 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
         ReplyId("infestation_accepted")
     );
     // During the hunt the storeroom roach still stands.
-    assert_inn_bed_refused(&mut app, INN_BED_STOREROOM_REMAINS);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedStoreroomRemains);
 
     clear_inn_storeroom_roach(&mut app);
     // With the storeroom clear the cellar still stands.
-    assert_inn_bed_refused(&mut app, INN_BED_CELLAR_REMAINS);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedCellarRemains);
 
     clear_inn_cellar_roaches(&mut app);
     // After the final kill only the return conversation is missing.
-    assert_inn_bed_refused(&mut app, INN_BED_RETURN_TO_KEEPER);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedReturnToKeeper);
 
     assert_eq!(
         keeper_dialogue(&mut app, crate::crossing::report_infestation),
@@ -1698,7 +1694,7 @@ fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
             .is_npc_dead(NpcId::Innkeeper)
     });
     assert_eq!(journal(&app).status(INN_INFESTATION), None);
-    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
     // The tent bed stays open on its own terms.
     sleep_through_menu(
         &mut app,
@@ -1724,7 +1720,7 @@ fn inn_bed_refuses_when_keeper_death_fails_the_hunt() {
     step_until(&mut app, 50, |world| {
         world.resource::<QuestJournal>().status(INN_INFESTATION) == Some(QuestStatus::Failed)
     });
-    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),
