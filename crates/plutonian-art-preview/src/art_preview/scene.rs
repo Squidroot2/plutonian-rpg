@@ -6,10 +6,13 @@ use super::{
 use bevy::{
     asset::{AssetPath, LoadState, RecursiveDependencyLoadState},
     gltf::Gltf,
+    mesh::morph::MorphWeights,
     prelude::*,
     world_serialization::WorldInstanceReady,
 };
 use plutonian_rpg::runtime::{
+    body_build,
+    content::BodyBuild,
     loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
     storage::{RACK_POSITION, rack_display_transform},
 };
@@ -59,6 +62,7 @@ impl LoadQueue {
         match shot.mount {
             Mount::Actor => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
+                actor.build = shot.build;
                 actor.attach_effects(server, shot.effects)?;
                 roots.push((
                     actor,
@@ -74,6 +78,7 @@ impl LoadQueue {
             }
             Mount::Socket(socket) => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
+                actor.build = shot.build;
                 if let Some(gear) = gear(shot.effects)? {
                     actor
                         .mounts
@@ -83,6 +88,7 @@ impl LoadQueue {
                             scene: Scene {
                                 model: gear.model.clone(),
                                 pose: None,
+                                build: BodyBuild::Neutral,
                                 mounts: Vec::new(),
                                 node_rotations: BTreeMap::new(),
                             },
@@ -131,6 +137,7 @@ impl LoadQueue {
 struct Scene {
     model: Handle<Gltf>,
     pose: Option<Pose>,
+    build: BodyBuild,
     mounts: Vec<Attachment>,
     node_rotations: BTreeMap<String, [f32; 3]>,
 }
@@ -146,18 +153,22 @@ impl Scene {
         Self {
             model: server.load(path),
             pose,
+            build: BodyBuild::Neutral,
             mounts: Vec::new(),
             node_rotations: BTreeMap::new(),
         }
     }
 
     fn from_companion(server: &AssetServer, companion: Companion) -> Result<Self, String> {
-        Ok(Self {
-            model: server.load(model_path(&companion.model)?),
-            pose: companion.pose.map(Pose::from),
-            mounts: Vec::new(),
-            node_rotations: companion.node_rotations,
-        })
+        let mut scene = Self::load(
+            server,
+            model_path(&companion.model)?,
+            companion.pose.map(Pose::from),
+        );
+        scene.build = companion.build;
+        scene.node_rotations = companion.node_rotations;
+        scene.attach_effects(server, companion.effects)?;
+        Ok(scene)
     }
 
     fn from_recipe(
@@ -286,6 +297,8 @@ fn attach_and_pose(
     clips: Res<Assets<AnimationClip>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut players: Query<&mut AnimationPlayer>,
+    mut morphs: Query<&mut MorphWeights>,
+    meshes: Res<Assets<Mesh>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -307,6 +320,15 @@ fn attach_and_pose(
         )
     {
         fail(&mut exit, error);
+        return;
+    }
+    if scene.build != BodyBuild::Neutral
+        && !body_build::apply(scene.build, descendants(), &mut morphs, &meshes)
+    {
+        fail(
+            &mut exit,
+            format_args!("{} has no body builds", scene.label()),
+        );
         return;
     }
     if let Err(error) = apply_node_rotations(&scene, descendants(), &names, &mut transforms) {
@@ -525,6 +547,7 @@ mod tests {
                 Scene {
                     model: vellik.clone(),
                     pose: None,
+                    build: BodyBuild::Neutral,
                     mounts: Vec::new(),
                     node_rotations: BTreeMap::from([("Vellik Crown".to_owned(), [15.0, 0.0, 0.0])]),
                 }
@@ -617,6 +640,7 @@ mod tests {
                     Scene {
                         model: character.clone(),
                         pose: Some(pose),
+                        build: BodyBuild::Neutral,
                         mounts: Vec::new(),
                         node_rotations: BTreeMap::new(),
                     }

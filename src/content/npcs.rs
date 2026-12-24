@@ -192,6 +192,50 @@ impl GrowthStyle {
     }
 }
 
+/// Stable semantic key for the volume of one person's body. The recipe
+/// behind a key is private to the build registry, so replacing morph
+/// targets with another method leaves catalog entries alone.
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyBuild {
+    /// The authored body, worn by the player and by any omitted profile.
+    #[default]
+    Neutral,
+    Broad,
+    Slim,
+}
+
+impl BodyBuild {
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Broad => "broad",
+            Self::Slim => "slim",
+        }
+    }
+
+    /// Exported morph targets on the shared body, with their weights.
+    pub const fn morph_recipe(self) -> &'static [(&'static str, f32)] {
+        match self {
+            Self::Neutral => &[],
+            Self::Broad => &[("Broad", 1.0)],
+            Self::Slim => &[("Slim", 1.0)],
+        }
+    }
+
+    /// This build's weight for one exported target; unlisted targets rest.
+    pub(crate) fn morph_weight(self, target: &str) -> f32 {
+        self.morph_recipe()
+            .iter()
+            .find(|(name, _)| *name == target)
+            .map_or(0.0, |&(_, weight)| weight)
+    }
+}
+
 /// A stable semantic surface role a profile may tint. The registry mapping
 /// from role to exported material name is private to this module; catalog
 /// entries and saves never name a material directly.
@@ -228,11 +272,12 @@ struct SurfaceTint {
 
 /// The authored presentation of one NPC, validated into an
 /// [`NpcAppearance`]. An omitted field keeps the neutral default: native
-/// scale and the original materials.
+/// scale, the authored body, and the original materials.
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Appearance {
     scale: f32,
+    build: BodyBuild,
     tints: Vec<SurfaceTint>,
 }
 
@@ -240,6 +285,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             scale: 1.0,
+            build: BodyBuild::default(),
             tints: Vec::new(),
         }
     }
@@ -271,28 +317,31 @@ impl Appearance {
         }
         Ok(NpcAppearance {
             scale: self.scale,
+            build: self.build,
             tints,
         })
     }
 }
 
 /// The resolved presentation bound to one actor's visual child. Visual
-/// scale is applied once, to that child, at spawn; tints are applied by
-/// the shared appearance binder when the scene becomes ready. Neither is
-/// saved: restoration respawns the visual from the catalog profile.
+/// scale is applied once, to that child, at spawn; the build and tints are
+/// applied by the shared appearance binder when the scene becomes ready.
+/// None are saved: restoration respawns the visual from the catalog profile.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct NpcAppearance {
     scale: f32,
+    build: BodyBuild,
     tints: BTreeMap<SurfaceRole, [f32; 3]>,
 }
 
 impl Default for NpcAppearance {
-    /// The neutral profile: native scale and the original materials. The
-    /// player, and any NPC whose catalog entry omits an appearance, wears
+    /// The neutral profile: native scale, body, and materials. The player,
+    /// and any NPC whose catalog entry omits an appearance, wears
     /// this.
     fn default() -> Self {
         Self {
             scale: 1.0,
+            build: BodyBuild::default(),
             tints: BTreeMap::new(),
         }
     }
@@ -301,6 +350,18 @@ impl Default for NpcAppearance {
 impl NpcAppearance {
     pub(crate) fn scale(&self) -> f32 {
         self.scale
+    }
+
+    pub(crate) fn build(&self) -> BodyBuild {
+        self.build
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_build(build: BodyBuild) -> Self {
+        Self {
+            build,
+            ..Self::default()
+        }
     }
 
     pub(crate) fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {
@@ -585,6 +646,7 @@ mod tests {
                 .expect("Sella is catalogued");
             entry.appearance = Appearance {
                 scale: 1.0,
+                build: BodyBuild::default(),
                 tints: vec![SurfaceTint {
                     role: SurfaceRole::Cloak,
                     color: [0.2, 0.3, 0.4],
@@ -601,10 +663,11 @@ mod tests {
         }
 
         // Unknown keys are broken references, unlike omitted fields which
-        // keep the neutral defaults: both an unknown role and an unknown
-        // appearance field fail to parse at all.
+        // keep the neutral defaults: an unknown role, an unknown
+        // build, and an unknown appearance field fail to parse at all.
         for snippet in [
             "[(id: nemi, appearance: (tints: [(role: bogus, color: (0.0, 0.0, 0.0))]))]",
+            "[(id: nemi, appearance: (build: bogus))]",
             "[(id: nemi, appearance: (bogus: 1.0))]",
         ] {
             let parsed: Result<Npcs, _> = ron::from_str(snippet);

@@ -1,4 +1,5 @@
 use bevy::{asset::AssetPath, prelude::*};
+use plutonian_rpg::runtime::content::BodyBuild;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -26,6 +27,9 @@ pub(super) struct Shot {
     pub mount: Mount,
     pub view: Option<View>,
     pub pose: Option<Pose>,
+    /// Body build of the staged character rig.
+    #[serde(default)]
+    pub build: BodyBuild,
     pub framing: Option<CreatureFraming>,
     #[serde(default)]
     pub interior: Option<InteriorFraming>,
@@ -300,6 +304,12 @@ pub(super) struct Companion {
     #[serde(default)]
     pub yaw_degrees: f32,
     pub pose: Option<ClipSample>,
+    /// Body build, for a companion that stages the character rig.
+    #[serde(default)]
+    pub build: BodyBuild,
+    /// GLBs mounted on the companion's named nodes, like a shot's `effects`.
+    #[serde(default)]
+    pub effects: Vec<Effect>,
     #[serde(default)]
     pub node_rotations: BTreeMap<String, [f32; 3]>,
 }

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'blende
 import background_armor
 import background_gear
 import broodmother
+import builds
 import carapace_shield
 import centiworm
 import facets
@@ -149,6 +150,8 @@ def character():
     add_power_animations(rig)
     add_fist_animations(rig)
     add_pet_vellik_animation(rig)
+    bpy.context.view_layer.update()
+    builds.add_builds([o for o, _ in parts])
     save_export('plutonian')
 
 
@@ -3318,6 +3321,14 @@ def build_pet_vellik():
     save_export('plutonian')
 
 
+def build_body_shapes():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    builds.add_builds(bpy.context.scene.objects)
+    save_export('plutonian')
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -3708,6 +3719,13 @@ ASSET_REGISTRY = (
     AssetEntry('--fists', ('plutonian',), build_fists, export_selector=True, export_all=False),
     AssetEntry(
         '--pet-vellik', ('plutonian',), build_pet_vellik, export_selector=True, export_all=False
+    ),
+    AssetEntry(
+        '--body-shapes',
+        ('plutonian',),
+        build_body_shapes,
+        export_selector=True,
+        export_all=False,
     ),
     AssetEntry('--pillars', ('outpost_collision',), add_pillar_collision, export_all=False),
     AssetEntry(

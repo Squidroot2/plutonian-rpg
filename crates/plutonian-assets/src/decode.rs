@@ -1,4 +1,5 @@
-use crate::asset_check::{Animation, Bounds, Model, Node, Property, Track, Transform};
+use crate::asset_check::{Animation, Bounds, Model, MorphTarget, Node, Property, Track, Transform};
+use bevy::math::Vec3;
 use gltf::{
     Accessor, Gltf, Semantic,
     accessor::{DataType, Dimensions, Iter},
@@ -43,6 +44,15 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
                 .collect()
         })
         .collect();
+    let morph_targets = gltf
+        .meshes()
+        .map(|mesh| {
+            read_morph_targets(&mesh, data).unwrap_or_else(|error| {
+                decode_failures.push(format!("mesh {}: {error}", mesh.index()));
+                Vec::new()
+            })
+        })
+        .collect();
     let animations = gltf
         .animations()
         .map(|clip| read_animation(clip, data, &mut decode_failures))
@@ -77,6 +87,7 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
             .map(|material| material.name().unwrap_or_default().to_owned())
             .collect(),
         meshes,
+        morph_targets,
         nodes,
         has_skin: gltf.skins().next().is_some(),
         has_external_images: gltf.images().any(|image| match image.source() {
@@ -128,6 +139,87 @@ fn primitive_bounds<'data>(
         return Err("POSITION bounds disagree with vertex samples");
     }
     Ok(Bounds { min, max })
+}
+
+/// Exporters keep target names in the mesh extras, by convention.
+#[derive(serde::Deserialize)]
+struct MorphTargetNames {
+    #[serde(rename = "targetNames")]
+    names: Vec<String>,
+}
+
+fn read_morph_targets<'data>(
+    mesh: &gltf::Mesh<'_>,
+    data: impl Clone + Fn(buffer::Buffer<'_>) -> Option<&'data [u8]>,
+) -> Result<Vec<MorphTarget>, &'static str> {
+    if mesh
+        .primitives()
+        .all(|primitive| primitive.morph_targets().len() == 0)
+    {
+        return Ok(Vec::new());
+    }
+    let names = mesh
+        .extras()
+        .as_ref()
+        .and_then(|extras| serde_json::from_str::<MorphTargetNames>(extras.get()).ok())
+        .ok_or("morph targets have no names")?
+        .names;
+    let weights = mesh.weights().unwrap_or_default();
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut max_displacement_m = 0.0_f32;
+            let bounds = mesh
+                .primitives()
+                .map(|primitive| {
+                    let Some(deltas) = primitive
+                        .morph_targets()
+                        .nth(index)
+                        .and_then(|target| target.positions())
+                    else {
+                        return Ok(None);
+                    };
+                    let base = primitive
+                        .get(&Semantic::Positions)
+                        .ok_or("missing POSITION accessor")?;
+                    if [&deltas, &base].into_iter().any(|accessor| {
+                        !readable(accessor, Dimensions::Vec3)
+                            || accessor.data_type() != DataType::F32
+                    }) || deltas.count() != base.count()
+                    {
+                        return Err("invalid morph target accessor");
+                    }
+                    let read = |accessor| {
+                        Iter::<[f32; 3]>::new(accessor, data.clone())
+                            .ok_or("unreadable morph target samples")
+                    };
+                    let mut min = Vec3::INFINITY;
+                    let mut max = Vec3::NEG_INFINITY;
+                    for (base, delta) in read(base)?.zip(read(deltas)?) {
+                        let delta = Vec3::from(delta);
+                        if !delta.is_finite() {
+                            return Err("non-finite morph target sample");
+                        }
+                        let point = Vec3::from(base) + delta;
+                        min = min.min(point);
+                        max = max.max(point);
+                        max_displacement_m = max_displacement_m.max(delta.length());
+                    }
+                    Ok(Some(Bounds {
+                        min: min.to_array(),
+                        max: max.to_array(),
+                    }))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(MorphTarget {
+                name,
+                default_weight: weights.get(index).copied().unwrap_or(0.0),
+                bounds,
+                max_displacement_m,
+            })
+        })
+        .collect()
 }
 
 /// The glTF readers assume nonempty, correctly typed accessor ranges.
@@ -256,6 +348,9 @@ fn read_animation<'data>(
         name,
         duration_s,
         tracks,
+        drives_morph_weights: clip
+            .channels()
+            .any(|channel| channel.target().property() == TargetProperty::MorphTargetWeights),
     }
 }
 

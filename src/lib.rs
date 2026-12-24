@@ -2,6 +2,7 @@ mod appearance;
 mod attributes;
 mod audio_mix;
 mod blocking;
+mod body_build;
 mod broodmother;
 mod camera;
 mod cave;

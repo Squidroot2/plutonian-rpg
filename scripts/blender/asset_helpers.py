@@ -83,6 +83,9 @@ def export(name):
         export_animation_mode='ACTIONS',
         export_force_sampling=True,
         export_yup=True,
+        # Builds are chosen per actor at runtime; a sampled weight track would
+        # overwrite that choice every time a clip plays.
+        export_morph_animation=False,
         export_lights=False,
         export_cameras=False,
     )

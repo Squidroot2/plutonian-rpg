@@ -1,0 +1,148 @@
+#![enable(implicit_some)]
+
+// Slim on the left, neutral in the middle, broad on the right as seen from the
+// front (far to near once fallen): the three builds share one mesh, one rig, and one sampled frame.
+(
+    shots: {
+        "idle-front": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Idle", frame: 0), effects: []),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Idle", frame: 0), effects: []),
+            ],
+        ),
+        "idle-back": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, -6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Idle", frame: 0),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Idle", frame: 0), effects: []),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Idle", frame: 0), effects: []),
+            ],
+        ),
+        "geared-idle-front": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SpearIdle", frame: 0),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SpearIdle", frame: 0), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SpearIdle", frame: 0), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+            ],
+        ),
+        "geared-idle-back": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, -6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SpearIdle", frame: 0),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SpearIdle", frame: 0), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SpearIdle", frame: 0), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+            ],
+        ),
+        "walk": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Walk", frame: 18),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: []),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: []),
+            ],
+        ),
+        "run": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Run", frame: 4),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Run", frame: 4), effects: []),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Run", frame: 4), effects: []),
+            ],
+        ),
+        "attack": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SwordMainSlash", frame: 5),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SwordMainSlash", frame: 5), effects: []),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SwordMainSlash", frame: 5), effects: []),
+            ],
+        ),
+        "death": (
+            mount: Actor,
+            camera: (eye: (0.90, 4.40, 4.00), look_at: (0.90, 0.20, 0.10), fov_degrees: 40.0),
+            pose: (clip: "PlutonianDeath", frame: 24),
+            effects: [],
+            companions: [
+                (model: "plutonian", build: slim, offset: (0.0, 0.0, -1.5), pose: (clip: "PlutonianDeath", frame: 24), effects: []),
+                (model: "plutonian", build: broad, offset: (0.0, 0.0, 1.5), pose: (clip: "PlutonianDeath", frame: 24), effects: []),
+            ],
+        ),
+        "geared-walk": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SpearWalk", frame: 18),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SpearWalk", frame: 18), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SpearWalk", frame: 18), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+            ],
+        ),
+        "geared-run": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SpearRun", frame: 4),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SpearRun", frame: 4), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SpearRun", frame: 4), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+            ],
+        ),
+        "geared-attack": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "SpearThrust", frame: 8),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "SpearThrust", frame: 8), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "SpearThrust", frame: 8), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head"), (model: "halberd_worn", socket: "spear_grip")]),
+            ],
+        ),
+        "geared-death": (
+            mount: Actor,
+            camera: (eye: (0.90, 4.40, 4.00), look_at: (0.90, 0.20, 0.10), fov_degrees: 40.0),
+            pose: (clip: "PlutonianDeath", frame: 24),
+            effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (0.0, 0.0, -1.5), pose: (clip: "PlutonianDeath", frame: 24), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head")]),
+                (model: "plutonian", build: broad, offset: (0.0, 0.0, 1.5), pose: (clip: "PlutonianDeath", frame: 24), effects: [(model: "reinforced_armor_worn", socket: "spine"), (model: "reinforced_helmet_worn", socket: "head")]),
+            ],
+        ),
+        "clothes": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Walk", frame: 18),
+            effects: [(model: "common_clothes_worn", socket: "spine")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: [(model: "common_clothes_worn", socket: "spine")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: [(model: "common_clothes_worn", socket: "spine")]),
+            ],
+        ),
+        "heavy": (
+            mount: Actor,
+            camera: (eye: (0.00, 1.70, 6.20), look_at: (0.00, 1.05, 0.00), fov_degrees: 36.0),
+            pose: (clip: "Walk", frame: 18),
+            effects: [(model: "heavy_armor_worn", socket: "spine"), (model: "heavy_helmet_worn", socket: "head")],
+            companions: [
+                (model: "plutonian", build: slim, offset: (-1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: [(model: "heavy_armor_worn", socket: "spine"), (model: "heavy_helmet_worn", socket: "head")]),
+                (model: "plutonian", build: broad, offset: (1.5, 0.0, 0.0), pose: (clip: "Walk", frame: 18), effects: [(model: "heavy_armor_worn", socket: "spine"), (model: "heavy_helmet_worn", socket: "head")]),
+            ],
+        ),
+    },
+)
