@@ -392,7 +392,7 @@ fn assert_locked_hatch_notice(app: &App) {
         Some(
             world
                 .resource::<DialogueCatalog>()
-                .notice_text(crate::inn_cellar::LOCKED_HATCH)
+                .notice_text(crate::dialogue::NoticeId::InnCellarLockedHatch)
         ),
     );
     assert_eq!(

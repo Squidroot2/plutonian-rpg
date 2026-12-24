@@ -21,7 +21,7 @@ unless a chosen reply deliberately records an action or hands over an item.
 The game loads `data/dialogue/catalog.dialogue.ron` from the same data source as the quest catalogue.
   Its `profiles` list holds speaker names, refusals, ordered topics, and replies.
   Its `notices` list holds text displayed by world interactions, including readable objects such as the survey log.
-  Each notice has a namespaced ID, for example `old_relay.survey_log`.
+  Each notice ID is a `NoticeId` variant authored as its snake_case key, for example `old_relay_survey_log`.
   For example, add this entry to a speaker's `topics` list to offer another question.
 
 ```ron
@@ -72,11 +72,20 @@ Edit the `text` field to revise wording for an existing outcome or notice.
   Renaming a variant renames neither the RON `id` nor `NpcId::key()`,
   so update both when renaming,
   and a missed RON update fails deserialization at load, not at compile time.
-  The RON `id` must exactly match the string value used in Rust for registered quest topics, replies, and notices.
+  The RON `id` must exactly match the string value used in Rust for registered quest topics and replies.
   Update both locations when renaming one of those IDs.
   To add a quest outcome, add an `(id: "outcome_id", text: "Reply text")` entry to the speaker's `replies` list and register that ID with the handler that can return it.
-  To add a notice, put its ID and text in `notices` and register the ID with `require_notices` in the feature's plugin.
-  Loading rejects duplicate IDs, blank text, and missing registered replies or notices.
+  A notice's RON `id` is a `NoticeId` variant, not a free-form string:
+  its authored key is the variant name in snake_case (for example `old_relay_survey_log`).
+  To add a notice, add a `NoticeId` variant,
+  put its snake_case key and text in `notices`,
+  and use that variant directly at the call site; no plugin registration is needed.
+  Renaming a `NoticeId` variant requires updating its RON key and `NoticeId::key()` to match,
+  and a missed RON update fails deserialization at load, not at compile time.
+  An unknown or misspelled notice ID also fails deserialization while loading.
+  Content validation requires every `NoticeId` variant to have exactly one `notices` entry with non-blank text,
+  so `plutonian-validate` rejects a missing, duplicated, or blank notice offline, without booting plugins.
+  Loading rejects duplicate IDs, blank text, and missing registered replies.
   The quest catalogue continues to define journal text, objectives, and transitions.
 
 ## Session and input

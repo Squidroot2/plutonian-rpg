@@ -257,29 +257,29 @@
         ),
     ],
     notices: [
-        // Notice IDs must match the registered NoticeId constants in the game.
+        // Notice IDs are NoticeId variants authored as their snake_case keys.
         (
-            id: "area.fall_recovery_unavailable",
+            id: area_fall_recovery_unavailable,
             text: "SURFACE UNAVAILABLE\n\nYou’re back on solid ground underground.",
         ),
         (
-            id: "beacon.core_recovered_solo",
+            id: beacon_core_recovered_solo,
             text: "POWER CORE RECOVERED\n\nInstall it in the socket at the south side of the beacon tower.",
         ),
         (
-            id: "beacon.core_recovered_before_meeting",
+            id: beacon_core_recovered_before_meeting,
             text: "POWER CORE RECOVERED\n\nIts light pulses against your hands. There is still warmth inside.\n\nSpeak to Nemi at the outpost about restoring the beacon.",
         ),
         (
-            id: "beacon.core_recovered_after_meeting",
+            id: beacon_core_recovered_after_meeting,
             text: "POWER CORE RECOVERED\n\nIts light pulses against your hands. There is still warmth inside.\n\nReturn to Nemi at the outpost to restore the beacon.",
         ),
         (
-            id: "beacon.restored",
+            id: beacon_restored,
             text: "BEACON RESTORED\n\nThe core locks into the socket and the tower lights up. The Old Relay hatch northwest of the tower now has power. Its archive may still hold the first survey log.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend into the Relay.",
         ),
         (
-            id: "beacon.socket_empty",
+            id: beacon_socket_empty,
             text: "BEACON SOCKET\n\nThe socket needs a charged beacon core.",
         ),
         (
@@ -287,55 +287,55 @@
             text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here.",
         ),
         (
-            id: "old_relay.hatch_markings",
+            id: old_relay_hatch_markings,
             text: "HATCH MARKINGS\n\nSurvey ticks are cut into the rim, brightest where the beacon light strikes them. The seal was keyed to the crossing light, not to any lock in the iron.",
         ),
         (
-            id: "old_relay.sealed_hatch",
+            id: old_relay_sealed_hatch,
             text: "OLD RELAY\n\nThe hatch responds to the beacon. Restore the light to release the seal.",
         ),
         (
-            id: "old_relay.archive_gate_open",
+            id: old_relay_archive_gate_open,
             text: "The archive gate is open.",
         ),
         (
-            id: "old_relay.hatch_obstructed",
+            id: old_relay_hatch_obstructed,
             text: "The hatch landing is obstructed.",
         ),
         (
-            id: "worm_nest.burrow_obstructed",
+            id: worm_nest_burrow_obstructed,
             text: "The burrow landing is obstructed.",
         ),
         (
-            id: "inn_cellar.locked_hatch",
+            id: inn_cellar_locked_hatch,
             text: "INN CELLAR\n\nThe hatch is locked. Its key stays with the keeper.",
         ),
         (
-            id: "inn_bed.talk_to_keeper",
+            id: inn_bed_talk_to_keeper,
             text: "INN GUEST ROOM\n\nThe keeper keeps this room shut while roaches hold the stores below. Nobody should stay the night here not knowing.\n\nSpeak to the innkeeper at the counter about what has been moving in the stores and the cellar.",
         ),
         (
-            id: "inn_bed.storeroom_remains",
+            id: inn_bed_storeroom_remains,
             text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nOne ordinary roach still holds the east storeroom, on the clear floor among the breached pods. Clear it, then take the hatch down.",
         ),
         (
-            id: "inn_bed.cellar_remains",
+            id: inn_bed_cellar_remains,
             text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nRoaches still move below the storeroom hatch — the entry, the charge lane, the fins, and the vault. Every last one of them, in whatever order you meet them.",
         ),
         (
-            id: "inn_bed.return_to_keeper",
+            id: inn_bed_return_to_keeper,
             text: "INN GUEST ROOM\n\nThe stores and the cellar are quiet now, but the room is the keeper's to give.\n\nTell the innkeeper at the counter that the stores and the cellar are clear, and the guest room opens to you.",
         ),
         (
-            id: "inn_bed.keeper_gone",
+            id: inn_bed_keeper_gone,
             text: "INN GUEST ROOM\n\nThe innkeeper who could open this room is gone, and the guest room stays shut.\n\nNo hand-in can be made here now. Your own tent bed to the south still stands open, if you need a night's rest.",
         ),
         (
-            id: "inn_cellar.hatch_obstructed",
+            id: inn_cellar_hatch_obstructed,
             text: "The cellar hatch landing is obstructed.",
         ),
         (
-            id: "quest.main_thread_broken",
+            id: quest_main_thread_broken,
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),
     ],

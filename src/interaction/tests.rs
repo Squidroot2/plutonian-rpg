@@ -14,7 +14,8 @@ use crate::{
         CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
     },
     dialogue::{
-        self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, ReplyId, Speaker,
+        self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId, ReplyId,
+        Speaker,
     },
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
@@ -511,8 +512,13 @@ fn installing_the_core_consumes_it_once_and_requires_the_solo_objective() {
     install_core(&mut journal, &mut inventory);
     assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
     journal.record(QuestAction::AttackedNemi);
-    assert_eq!(install_core(&mut journal, &mut inventory), BEACON_RESTORED);
-    assert_teaches_rest_at_the_tent_cot(dialogue::test_catalog().notice_text(BEACON_RESTORED));
+    assert_eq!(
+        install_core(&mut journal, &mut inventory),
+        NoticeId::BeaconRestored
+    );
+    assert_teaches_rest_at_the_tent_cot(
+        dialogue::test_catalog().notice_text(NoticeId::BeaconRestored),
+    );
     assert!(journal.beacon_powered());
     assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
     assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
@@ -847,7 +853,7 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
         Some(
             world
                 .resource::<DialogueCatalog>()
-                .notice_text(CORE_RECOVERED_BEFORE_MEETING)
+                .notice_text(NoticeId::BeaconCoreRecoveredBeforeMeeting)
         )
     );
 
@@ -1349,7 +1355,7 @@ fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action
             id: alpha,
             minimum_rank: 2,
         },
-        notice: BEACON_SOCKET_EMPTY,
+        notice: NoticeId::BeaconSocketEmpty,
     };
     let chest = app
         .world_mut()
@@ -1480,7 +1486,7 @@ fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action
         Some(
             app.world()
                 .resource::<DialogueCatalog>()
-                .notice_text(BEACON_SOCKET_EMPTY)
+                .notice_text(NoticeId::BeaconSocketEmpty)
         )
     );
     assert_eq!(
@@ -3759,7 +3765,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             area: Area::WormNest,
             probe: crate::worm_nest::interior_landing_probe(),
             yaw: None,
-            notice: crate::worm_nest::BURROW_OBSTRUCTED,
+            notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: Some(crate::dungeon::DungeonTarget::WormNestEntrance),
         });
     crate::headless_harness::wait_for_playable_area(&mut app, Area::WormNest);
@@ -3769,7 +3775,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             area: Area::Surface,
             probe: crate::world::WorldLayout::Campaign.initial_spawn(),
             yaw: None,
-            notice: crate::worm_nest::BURROW_OBSTRUCTED,
+            notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: Some(crate::dungeon::DungeonTarget::WormNestExit),
         });
     crate::headless_harness::wait_for_playable_area(&mut app, Area::Surface);

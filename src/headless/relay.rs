@@ -5,11 +5,8 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Health, Hit},
     content::ContentId,
-    dialogue::{Dialogue, DialogueCatalog},
-    dungeon::{
-        ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, HATCH_MARKINGS, ORIGIN,
-        SEALED_HATCH,
-    },
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
+    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN},
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -46,7 +43,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     ));
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
-    assert_notice(app.world(), SEALED_HATCH);
+    assert_notice(app.world(), NoticeId::OldRelaySealedHatch);
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -104,7 +101,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         .expect("the relay has a completion reward");
     super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     app.update();
-    assert_notice(app.world(), ARCHIVE_LOG);
+    assert_notice(app.world(), NoticeId::OldRelaySurveyLog);
     assert_eq!(earned_xp(app.world()), before + reward);
     assert!(
         app.world()
@@ -168,7 +165,7 @@ fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_rou
         world.resource::<Nearby>().0 == Some((hatch, InteractionTarget::Inspect))
     });
     tap_key(&mut app, KeyCode::KeyE, "e");
-    assert_notice(app.world(), HATCH_MARKINGS);
+    assert_notice(app.world(), NoticeId::OldRelayHatchMarkings);
     assert!(
         !app.world()
             .resource::<QuestJournal>()

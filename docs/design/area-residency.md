@@ -47,6 +47,7 @@ An Area transfer neither writes a checkpoint nor restores one.
   Build the requested Area's scenes and their matching collision
   from the authored layout.
   Static props, local lamps, access points, crafting stations, the bed, and the practice dummy need no saved entity state.
+  Ambient motion is presentation too: it is rebuilt with its scene and never saved.
   The smoke arena is an alternative Surface layout and follows the same ownership rule.
   Scene descendants and anything later detached from a hierarchy remain owned by that Area.
 - **Quest fixtures and storage.**

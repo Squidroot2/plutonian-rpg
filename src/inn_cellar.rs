@@ -6,7 +6,6 @@
 //! under [`crate::content::EncounterGroup::InnInfestation`].
 
 use crate::{
-    dialogue::{DialogueRegistry, NoticeId},
     dungeon::DungeonTarget,
     loading::{GameAssets, spawn_static_scenes},
     world::SpawnAreaContent,
@@ -66,11 +65,6 @@ pub(crate) const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_L
 const INTERIOR_LANDING_PROBE_HEIGHT_M: f32 = 2.4;
 const SURFACE_RETURN_PROBE_HEIGHT_M: f32 = 2.6;
 
-// Match the inn cellar notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const LOCKED_HATCH: NoticeId = NoticeId("inn_cellar.locked_hatch");
-pub(crate) const HATCH_OBSTRUCTED: NoticeId = NoticeId("inn_cellar.hatch_obstructed");
-pub(crate) const INN_CELLAR_NOTICES: &[NoticeId] = &[LOCKED_HATCH, HATCH_OBSTRUCTED];
-
 /// Probe origin above the cellar hatch landing floor, below the vestibule ceiling.
 pub(crate) fn interior_landing_probe() -> Vec3 {
     ORIGIN + HATCH_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT_M
@@ -96,10 +90,6 @@ pub(crate) struct InnCellarPlugin;
 
 impl Plugin for InnCellarPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogueRegistry>()
-            .world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(INN_CELLAR_NOTICES);
         app.add_observer(spawn_interior);
     }
 }
