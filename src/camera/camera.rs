@@ -1,3 +1,4 @@
+use super::conversation::{self, ConversationFraming};
 use crate::{
     GameState,
     config::{self, AntiAliasing, BloomQuality},
@@ -34,7 +35,8 @@ const VALLEY_MIN_PITCH_RAD: f32 = -1.5;
 const MAX_PITCH_RAD: f32 = 1.15;
 /// Orbit rotation per mouse motion unit at unit sensitivity.
 const LOOK_RADIANS_PER_MOTION: f32 = 0.003;
-const CAMERA_CUT_DISTANCE_M: f32 = 2.5;
+pub(super) const CAMERA_CUT_DISTANCE_M: f32 = 2.5;
+pub(super) const CAMERA_PROBE_RADIUS_M: f32 = 0.18;
 const CAMERA_CUT_ANGLE_RAD: f32 = std::f32::consts::FRAC_PI_4;
 
 /// Minimum `max_storage_textures_per_shader_stage` required by Bevy's SSAO plugin.
@@ -257,6 +259,44 @@ impl Default for CursorGrabAllowed {
     }
 }
 
+/// One camera placement, before collision: an orbit about a pivot.
+#[derive(Clone, Copy)]
+pub(super) struct Rig {
+    pub(super) pivot: Vec3,
+    pub(super) yaw: f32,
+    pub(super) pitch: f32,
+    pub(super) distance: f32,
+    /// How far under the pivot the camera looks,
+    /// lifting the pivot above the middle of the view.
+    pub(super) look_drop: f32,
+}
+
+impl Rig {
+    /// From the pivot towards the camera.
+    pub(super) fn direction(self) -> Dir3 {
+        let offset = Vec3::Y * self.pitch.sin() - orbit_forward(self.yaw) * self.pitch.cos();
+        Dir3::new(offset)
+            .expect("finite orbit yaw and pitch must produce a nonzero camera direction")
+    }
+
+    /// Orbit from `self` towards `to`, turning the short way round.
+    pub(super) fn blend(self, to: Self, amount: f32) -> Self {
+        Self {
+            pivot: self.pivot.lerp(to.pivot, amount),
+            yaw: self.yaw + angle_between(self.yaw, to.yaw) * amount,
+            pitch: self.pitch.lerp(to.pitch, amount),
+            distance: self.distance.lerp(to.distance, amount),
+            look_drop: self.look_drop.lerp(to.look_drop, amount),
+        }
+    }
+}
+
+/// The signed short turn from one yaw to another.
+pub(super) fn angle_between(from: f32, to: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
 /// Horizontal direction the orbit camera faces at this yaw.
 pub(crate) fn orbit_forward(yaw: f32) -> Vec3 {
     let (sin, cos) = yaw.sin_cos();
@@ -272,6 +312,7 @@ impl Plugin for FollowCameraPlugin {
             .init_resource::<AntiAliasingPreference>()
             .init_resource::<SsaoPreference>()
             .init_resource::<SsaoSupport>()
+            .init_resource::<ConversationFraming>()
             .add_systems(
                 Startup,
                 (
@@ -309,13 +350,16 @@ impl Plugin for FollowCameraPlugin {
             )
             .add_systems(
                 PostUpdate,
-                follow.before(TransformSystems::Propagate).run_if(
-                    |state: Res<State<GameState>>,
-                     transfer: Option<Res<crate::world::transfer::Transfer>>| {
-                        *state.get() == GameState::Playing
-                            || transfer.is_some_and(|transfer| transfer.revealing())
-                    },
-                ),
+                (conversation::frame_conversation, follow)
+                    .chain()
+                    .before(TransformSystems::Propagate)
+                    .run_if(
+                        |state: Res<State<GameState>>,
+                         transfer: Option<Res<crate::world::transfer::Transfer>>| {
+                            *state.get() == GameState::Playing
+                                || transfer.is_some_and(|transfer| transfer.revealing())
+                        },
+                    ),
             );
     }
 
@@ -620,6 +664,7 @@ fn reset_temporal_history_on_state_transition(
 
 pub(crate) fn follow(
     orbit: Res<Orbit>,
+    framing: Res<ConversationFraming>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform, Has<crate::ranged::Aiming>), With<Player>>,
     mut camera: Query<
@@ -652,20 +697,29 @@ pub(crate) fn follow(
     } else {
         orbit.distance
     };
-    let offset = Vec3::Y * orbit.pitch.sin() - orbit_forward(orbit.yaw) * orbit.pitch.cos();
-    let direction = Dir3::new(offset)
-        .expect("finite orbit yaw and pitch must produce a nonzero camera direction");
+    let rig = framing.apply(Rig {
+        pivot,
+        yaw: orbit.yaw,
+        pitch: orbit.pitch,
+        distance,
+        look_drop: 0.0,
+    });
+    let (pivot, direction) = (rig.pivot, rig.direction());
     let hit = spatial.cast_shape(
-        &Collider::sphere(0.18),
+        &Collider::sphere(CAMERA_PROBE_RADIUS_M),
         pivot,
         Quat::IDENTITY,
         direction,
-        &ShapeCastConfig::from_max_distance(distance),
-        &SpatialQueryFilter::from_excluded_entities([entity]),
+        &ShapeCastConfig::from_max_distance(rig.distance),
+        &SpatialQueryFilter::from_excluded_entities(
+            std::iter::once(entity).chain(framing.speaker()),
+        ),
     );
-    let distance = hit.map_or(distance, |h| (h.distance - 0.1).clamp(0.25, distance));
-    let next_pose =
-        Transform::from_translation(pivot + offset * distance).looking_at(pivot, Vec3::Y);
+    let distance = hit.map_or(rig.distance, |h| {
+        (h.distance - 0.1).clamp(0.25, rig.distance)
+    });
+    let next_pose = Transform::from_translation(pivot + direction * distance)
+        .looking_at(pivot - Vec3::Y * rig.look_drop, Vec3::Y);
     if let Some(previous) = *last_pose
         && is_camera_cut(previous, next_pose)
         && let Some(mut taa) = taa

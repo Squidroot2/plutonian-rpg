@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::{Items, NpcId},
+    content::Items,
     controls::{Control, Keybinds, binding_labels},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
@@ -17,15 +17,26 @@ use crate::{
     trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{
-            BUTTON, DISABLED, SELECTED, button, modal_overlay, scroll_hovered, scrollable_pane,
+            BUTTON, DISABLED, MENU_SELECTED_BORDER, SCROLL_STEP_PX, SELECTED, button,
+            menu_direction, modal_overlay, scroll_hovered, scroll_row_into_view, scrollable_pane,
+            spawn_vertical_scrollbar, sync_scrollbars,
         },
-        text_style,
+        styled_text, text_style,
     },
 };
 use bevy::{
-    input::mouse::AccumulatedMouseScroll, picking::hover::PickingInteraction, prelude::*,
-    ui::RelativeCursorPosition,
+    input::mouse::AccumulatedMouseScroll,
+    picking::hover::PickingInteraction,
+    prelude::*,
+    ui::{RelativeCursorPosition, UiSystems},
 };
+
+const SPEAKER_NAME_COLOR: Color = Color::srgb(0.55, 0.86, 0.94);
+const BUTTON_BORDER_PX: f32 = 2.0;
+/// Conversations sit low and undimmed so the speaker and setting stay visible.
+const CONVERSATION_MAX_WIDTH_PX: f32 = 760.0;
+const CONVERSATION_MAX_HEIGHT_PERCENT: f32 = 55.0;
+const CONVERSATION_BOTTOM_PX: f32 = 18.0;
 
 pub(crate) struct DialogueUiPlugin;
 
@@ -76,7 +87,13 @@ impl Plugin for DialogueUiPlugin {
                     .run_if(resource_exists::<Items>),
             )
             .add_systems(Update, style_buttons.after(render))
-            .add_systems(Update, scroll);
+            .add_systems(Update, scroll)
+            .add_systems(
+                PostUpdate,
+                (follow_keyboard, sync_scrollbars)
+                    .chain()
+                    .after(UiSystems::PostLayout),
+            );
     }
 }
 
@@ -129,6 +146,7 @@ struct Shown {
     pane: ShownPane,
     name: Option<String>,
     footer: Option<ShownFooter>,
+    conversation: bool,
 }
 
 /// Per-system cache: the journal revision last accounted for
@@ -140,6 +158,8 @@ struct RenderCache {
 }
 
 struct Desired {
+    /// A conversation takes the lower-screen panel; a notice stays centred.
+    conversation: bool,
     name: Option<String>,
     pane: DesiredPane,
     footer: ShownFooter,
@@ -155,6 +175,7 @@ impl Desired {
             },
             name: self.name.clone(),
             footer: Some(self.footer.clone()),
+            conversation: self.conversation,
         }
     }
 }
@@ -246,7 +267,12 @@ fn desired_panel(
             "[{up} / {down}] Move   [{action}] Select   [Esc] Leave"
         ))
     };
-    Desired { name, pane, footer }
+    Desired {
+        conversation: matches!(dialogue.screen(), Some(Screen::Conversation { .. })),
+        name,
+        pane,
+        footer,
+    }
 }
 
 /// Entities a persistent panel already has, snapshot from queries
@@ -255,7 +281,6 @@ struct PanelEntities {
     body: Option<Entity>,
     pane: Option<Entity>,
     pane_children: Vec<Entity>,
-    name: Option<Entity>,
     body_text: Option<Entity>,
     continue_button: Option<Entity>,
     hint: Option<Entity>,
@@ -326,17 +351,22 @@ fn render(
         guards_hostile,
     );
     let has_panel = panels.iter().any(|(_, panel, _)| panel.is_some());
-    if !has_panel {
-        let overlook = matches!(dialogue.screen(), Some(Screen::Conversation { profile, .. })
-            if *profile == NpcId::Auditor
-                && journal.expects(crate::quest::QuestAction::SpokeToAuditor));
-        spawn_panel(&mut commands, &desired, dialogue.revision(), overlook);
+    // A notice following a conversation (or the reverse) needs the other layout.
+    let relayout = has_panel && cache.shown.conversation != desired.conversation;
+    if relayout {
+        for (entity, panel, _) in &panels {
+            if panel.is_some() {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+    if !has_panel || relayout {
+        spawn_panel(&mut commands, &desired, dialogue.revision());
     } else {
         let mut entities = PanelEntities {
             body: None,
             pane: None,
             pane_children: Vec::new(),
-            name: None,
             body_text: None,
             continue_button: None,
             hint: None,
@@ -348,9 +378,8 @@ fn render(
         }
         for (entity, _, kind) in &texts {
             match kind {
-                TextKind::SpeakerName => entities.name = Some(entity),
                 TextKind::Body => entities.body_text = Some(entity),
-                TextKind::ContinueLabel => {}
+                TextKind::SpeakerName | TextKind::ContinueLabel => {}
                 TextKind::Hint => entities.hint = Some(entity),
             }
         }
@@ -414,27 +443,10 @@ fn sync_panel(
             text.set_if_neq(Text::new(value));
         }
     }
-    sync_name(commands, desired, entities);
     let reset_scroll = sync_pane(commands, desired, dialogue_revision, entities, shown);
     sync_footer(commands, desired, dialogue_revision, entities);
     if reset_scroll && let Some(scroll) = scroll {
         scroll.0 = Vec2::ZERO;
-    }
-}
-
-fn sync_name(commands: &mut Commands, desired: &Desired, entities: &PanelEntities) {
-    match (&desired.name, entities.name) {
-        (Some(name), None) => {
-            if let Some(body) = entities.body {
-                commands.entity(body).with_children(|body| {
-                    spawn_text(body, TextKind::SpeakerName, name, 25.0);
-                });
-            }
-        }
-        (None, Some(name_entity)) => {
-            commands.entity(name_entity).despawn();
-        }
-        _ => {}
     }
 }
 
@@ -520,10 +532,9 @@ fn sync_footer(
     }
 }
 
-fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64, overlook: bool) {
+fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64) {
     let mut root = commands.spawn((Panel, modal_overlay()));
-    if overlook {
-        // Leave the arriving traveler visible above the opening choices.
+    let (max_width, max_height) = if desired.conversation {
         root.insert((
             Node {
                 position_type: PositionType::Absolute,
@@ -531,20 +542,26 @@ fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64, overlo
                 height: percent(100),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::End,
-                padding: UiRect::bottom(px(18)),
+                padding: UiRect::bottom(px(CONVERSATION_BOTTOM_PX)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
         ));
-    }
+        (
+            px(CONVERSATION_MAX_WIDTH_PX),
+            percent(CONVERSATION_MAX_HEIGHT_PERCENT),
+        )
+    } else {
+        (px(680), percent(80))
+    };
     root.with_children(|overlay| {
         overlay
             .spawn((
                 PanelBody,
                 Node {
                     width: percent(90),
-                    max_width: px(680),
-                    max_height: percent(80),
+                    max_width,
+                    max_height,
                     padding: UiRect::all(px(16)),
                     ..crate::ui::menu_ui::column()
                 },
@@ -552,17 +569,52 @@ fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64, overlo
             ))
             .with_children(|body| {
                 if let Some(name) = &desired.name {
-                    spawn_text(body, TextKind::SpeakerName, name, 25.0);
+                    spawn_speaker_name(body, name);
                 }
-                body.spawn((ScrollPane, scrollable_pane(percent(100))))
-                    .with_children(|pane| fill_pane(pane, &desired.pane, revision));
+                // Only the pane row gives up height, so the name
+                // and controls are never clipped.
+                body.spawn(Node {
+                    min_height: px(0),
+                    flex_shrink: 1.0,
+                    column_gap: px(8),
+                    ..default()
+                })
+                .with_children(|row| {
+                    let pane = row
+                        .spawn((ScrollPane, scrollable_pane(percent(100))))
+                        .with_children(|pane| fill_pane(pane, &desired.pane, revision))
+                        .id();
+                    spawn_vertical_scrollbar(row, pane);
+                });
                 fill_footer(body, &desired.footer, revision);
             });
     });
 }
 
+fn spawn_speaker_name(parent: &mut ChildSpawnerCommands, name: &str) {
+    parent.spawn((
+        TextKind::SpeakerName,
+        Text::new(name),
+        styled_text(25.0, SPEAKER_NAME_COLOR),
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+        Pickable::IGNORE,
+    ));
+}
+
 fn spawn_text(parent: &mut ChildSpawnerCommands, kind: TextKind, value: &str, size: f32) {
-    parent.spawn((kind, Text::new(value), text_style(size), Pickable::IGNORE));
+    parent.spawn((
+        kind,
+        Text::new(value),
+        text_style(size),
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+        Pickable::IGNORE,
+    ));
 }
 
 fn fill_pane(pane: &mut ChildSpawnerCommands, desired: &DesiredPane, revision: u64) {
@@ -588,6 +640,7 @@ fn fill_pane(pane: &mut ChildSpawnerCommands, desired: &DesiredPane, revision: u
 
 fn spawn_topic_button(pane: &mut ChildSpawnerCommands, data: &TopicButtonData, revision: u64) {
     let mut entity = pane.spawn(button());
+    add_selection_border(&mut entity);
     if data.eligible {
         entity
             .insert(ButtonChoice {
@@ -601,28 +654,35 @@ fn spawn_topic_button(pane: &mut ChildSpawnerCommands, data: &TopicButtonData, r
     entity.with_child((Text::new(&data.label), text_style(19.0), Pickable::IGNORE));
 }
 
+/// Outline the row Menu Action would choose, beyond the fill colour.
+fn add_selection_border(entity: &mut EntityCommands) {
+    entity
+        .insert(BorderColor::all(Color::NONE))
+        .entry::<Node>()
+        .and_modify(|mut node| node.border = UiRect::all(px(BUTTON_BORDER_PX)));
+}
+
 fn fill_footer(parent: &mut ChildSpawnerCommands, footer: &ShownFooter, revision: u64) {
     match footer {
         ShownFooter::Hint(text) => {
             spawn_text(parent, TextKind::Hint, text, 15.0);
         }
         ShownFooter::Continue(label) => {
-            parent
-                .spawn((
-                    button(),
-                    ContinueButton,
-                    ButtonChoice {
-                        revision,
-                        choice: Choice::Continue,
-                    },
-                ))
-                .observe(choose)
-                .with_child((
-                    TextKind::ContinueLabel,
-                    Text::new(label),
-                    text_style(19.0),
-                    Pickable::IGNORE,
-                ));
+            let mut entity = parent.spawn((
+                button(),
+                ContinueButton,
+                ButtonChoice {
+                    revision,
+                    choice: Choice::Continue,
+                },
+            ));
+            add_selection_border(&mut entity);
+            entity.observe(choose).with_child((
+                TextKind::ContinueLabel,
+                Text::new(label),
+                text_style(19.0),
+                Pickable::IGNORE,
+            ));
         }
     }
 }
@@ -685,12 +745,13 @@ fn style_buttons(
             Option<&DisabledButton>,
             Option<&PickingInteraction>,
             &mut BackgroundColor,
+            Option<&mut BorderColor>,
         ),
         Or<(With<ButtonChoice>, With<DisabledButton>)>,
     >,
 ) {
     let selected = dialogue.selected_topic();
-    for (choice, disabled, hover, mut background) in &mut buttons {
+    for (choice, disabled, hover, mut background, border) in &mut buttons {
         let hovered = matches!(
             hover,
             Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
@@ -703,6 +764,17 @@ fn style_buttons(
             BUTTON
         };
         background.set_if_neq(BackgroundColor(fill));
+        // Continue is always what Menu Action chooses on its page.
+        let chosen = choice.is_some_and(|button| {
+            button.choice == Choice::Continue || is_selected(&button.choice, selected)
+        });
+        if let Some(mut border) = border {
+            border.set_if_neq(BorderColor::all(if chosen {
+                MENU_SELECTED_BORDER
+            } else {
+                Color::NONE
+            }));
+        }
     }
 }
 
@@ -716,6 +788,9 @@ fn is_selected(choice: &Choice, selected: Option<&str>) -> bool {
 
 fn scroll(
     wheel: Res<AccumulatedMouseScroll>,
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    dialogue: Res<Dialogue>,
     mut panes: Query<
         (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
         With<ScrollPane>,
@@ -726,12 +801,59 @@ fn scroll(
             scroll_hovered(wheel.delta.y, cursor, node, &mut position);
         }
     }
+    // A reply has no rows to move between, so Menu Up and Down read through it.
+    let direction = menu_direction(&bindings, &keys);
+    if direction != 0 && dialogue.text().is_some() {
+        for (_, _, mut position) in &mut panes {
+            // `sync_scrollbars` clamps the far end once layout is known.
+            let step = if direction < 0 {
+                -SCROLL_STEP_PX
+            } else {
+                SCROLL_STEP_PX
+            };
+            position.0.y = (position.0.y + step).max(0.0);
+        }
+    }
+}
+
+/// Keep the selected topic in view after keyboard movement or a fresh page.
+/// Hover also selects, but must not move the list under the pointer.
+fn follow_keyboard(
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    dialogue: Res<Dialogue>,
+    buttons: Query<(&ButtonChoice, &ComputedNode, &UiGlobalTransform)>,
+    mut panes: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<ScrollPane>>,
+    mut pending: Local<bool>,
+    mut revision: Local<Option<u64>>,
+) {
+    if *revision != Some(dialogue.revision()) {
+        *revision = Some(dialogue.revision());
+        // No selected topic means Goodbye, which a fresh page need not jump to.
+        *pending = dialogue.selected_topic().is_some();
+    }
+    *pending |= menu_direction(&bindings, &keys) != 0;
+    if !*pending || dialogue.text().is_some() {
+        return;
+    }
+    let Ok((pane, pane_transform, mut position)) = panes.single_mut() else {
+        return;
+    };
+    let selected = dialogue.selected_topic();
+    let Some((_, row, row_transform)) = buttons
+        .iter()
+        .find(|(button, row, _)| is_selected(&button.choice, selected) && row.size() != Vec2::ZERO)
+    else {
+        return;
+    };
+    *pending = false;
+    scroll_row_into_view(pane, pane_transform, &mut position, row, row_transform);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{dialogue::test_catalog, player::Player, quest::QuestJournal};
+    use crate::{content::NpcId, dialogue::test_catalog, player::Player, quest::QuestJournal};
     use bevy::{
         asset::AssetPlugin,
         camera::NormalizedRenderTarget,
@@ -956,6 +1078,34 @@ mod tests {
             position,
         );
         app.update();
+        app.update();
+    }
+
+    fn tap_key(app: &mut App, key_code: KeyCode) {
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())
+            .expect("primary window");
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code,
+                logical_key: bevy::input::keyboard::Key::ArrowDown,
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window,
+            });
+        app.update();
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code,
+                logical_key: bevy::input::keyboard::Key::ArrowDown,
+                state: bevy::input::ButtonState::Released,
+                text: None,
+                repeat: false,
+                window,
+            });
         app.update();
     }
 
@@ -1318,5 +1468,73 @@ mod tests {
             Vec2::ZERO,
             "a fresh topics page must reset the scroll offset"
         );
+
+        // Keyboard movement to a row below the panel brings it into view.
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .select_topic(Some("topic_29".into()));
+        tap_key(&mut app, KeyCode::ArrowDown);
+        app.update();
+        assert!(
+            scroll_offset(&app, pane).y > 0.0,
+            "the selected topic must scroll into view"
+        );
+
+        // Menu Down reads through text too long for the panel, and stops at its end.
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("a long reply");
+        app.update();
+        // This app loads no font, so stand in for the height of long text.
+        let body = app
+            .world_mut()
+            .query::<(Entity, &TextKind)>()
+            .iter(app.world())
+            .find_map(|(entity, kind)| (*kind == TextKind::Body).then_some(entity))
+            .expect("the reply text");
+        app.world_mut()
+            .get_mut::<Node>(body)
+            .expect("the reply text is laid out")
+            .height = px(1500);
+        app.update();
+        let pane = app
+            .world_mut()
+            .query_filtered::<Entity, With<ScrollPane>>()
+            .single(app.world())
+            .expect("one scroll pane");
+        tap_key(&mut app, KeyCode::ArrowDown);
+        app.update();
+        assert!(scroll_offset(&app, pane).y > 0.0, "a long reply scrolls");
+        for _ in 0..100 {
+            tap_key(&mut app, KeyCode::ArrowDown);
+        }
+        let end = scroll_offset(&app, pane);
+        tap_key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(scroll_offset(&app, pane), end, "scrolling stops at the end");
+
+        app.world_mut().resource_mut::<Dialogue>().start(
+            Entity::PLACEHOLDER,
+            &speaker,
+            &profile,
+            None,
+        );
+        app.update();
+        let panel = app
+            .world_mut()
+            .query_filtered::<Entity, With<Panel>>()
+            .single(app.world())
+            .expect("one conversation panel");
+
+        // A notice replacing the conversation takes its own centred panel.
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("a notice");
+        app.update();
+        let notice = app
+            .world_mut()
+            .query_filtered::<Entity, With<Panel>>()
+            .single(app.world())
+            .expect("one panel after the change of layout");
+        assert_ne!(notice, panel, "the conversation layout is not reused");
     }
 }
