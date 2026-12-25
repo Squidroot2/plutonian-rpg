@@ -23,6 +23,7 @@ import broodmother
 import builds
 import carapace_shield
 import centiworm
+import crossing
 import facets
 import firmament
 import fists
@@ -43,8 +44,6 @@ import worm_nest
 import worm_nest_interior
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
-
-import crossing
 
 ROOT = Path(__file__).resolve().parents[2]
 random.seed(19)
