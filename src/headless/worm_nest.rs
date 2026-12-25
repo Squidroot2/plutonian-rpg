@@ -2954,6 +2954,11 @@ fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
 fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     assert_resident(app.world_mut(), Area::Surface);
     super::outpost::place_player(app, WorldLayout::Campaign.start());
+    // Teleporting away from the worm nest burrow leaves alerted surface worms
+    // searching for up to SEARCH_SECONDS; wait for combat to clear before sleeping.
+    step_until(app, 300, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+    });
     for _ in 0..days {
         let bed = tent_bed(app.world_mut());
         app.world_mut().write_message(SaveAtBed::new(bed));

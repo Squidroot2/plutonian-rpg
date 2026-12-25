@@ -1,4 +1,7 @@
-use super::{BiteApproach, PursuitCrowd, follow_return_paths, ranged, snapshot_crowd};
+use super::{
+    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, follow_return_paths, ground_under,
+    pursue_destination, ranged, snapshot_crowd, step_search,
+};
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use crate::{
@@ -13,6 +16,7 @@ use crate::{
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
     loading::{EnemyVisuals, PendingScene, scene_ready},
+    navigation::Navigation,
     player::Player,
     save::EncounterId,
     statuses::{ActorStatuses, StatusProfile},
@@ -26,6 +30,9 @@ use std::time::Duration;
 
 pub(crate) const SIGHT_RANGE: f32 = 7.0;
 pub(crate) const LEASH: f32 = 10.0;
+/// How long a pursuing ground enemy searches toward the player's last seen
+/// position before giving up and returning home.
+pub(crate) const SEARCH_SECONDS: f32 = 4.0;
 const GLOW_INTENSITY: f32 = 280.0;
 const HIT_GLOW_INTENSITY: f32 = 3500.0;
 pub(crate) const HIT_REACTION_SECONDS: f32 = 0.16;
@@ -176,6 +183,7 @@ pub(crate) struct MeleePursuit {
     leash_radius: f32,
     attack_origin: Vec3,
     chamber: Option<ChamberBounds>,
+    last_seen: Option<Vec3>,
 }
 
 impl MeleePursuit {
@@ -193,6 +201,7 @@ impl MeleePursuit {
             leash_radius: profile.leash_radius,
             attack_origin: profile.attack_origin,
             chamber: profile.chamber,
+            last_seen: None,
         }
     }
 
@@ -210,6 +219,7 @@ impl MeleePursuit {
 pub(crate) enum MeleePhase {
     Waiting,
     Pursuing,
+    Searching { last_seen: Vec3, remaining: f32 },
     Returning,
     Windup(f32),
     Recovery(f32),
@@ -283,6 +293,10 @@ pub(crate) struct GroundMovement {
     /// Home, set by a planner on each tick its actor is walking back to it.
     /// [`follow_return_paths`](super::follow_return_paths) turns it into a destination.
     pub(crate) homeward: Option<Vec3>,
+    /// Set by a planner on any tick it stepped [`ReturnPath`](super::ReturnPath)
+    /// directly (searching or blocked guard chase), so `follow_return_paths`
+    /// keeps the held path instead of clearing it.
+    pub(crate) path_active: bool,
     pub(crate) face_target: Option<Vec3>,
     pub(crate) moving: bool,
 }
@@ -295,6 +309,7 @@ impl GroundMovement {
             turn_speed: TURN_SPEED,
             destination: None,
             homeward: None,
+            path_active: false,
             face_target: None,
             moving: false,
         }
@@ -929,10 +944,78 @@ fn ground_encounter(
     }
 }
 
+fn search_or_return_melee(
+    entity: Entity,
+    position: Vec3,
+    has_sight: bool,
+    near_home: bool,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    pursuit: &mut MeleePursuit,
+    motion: &mut GroundMovement,
+    mut path: Option<&mut ReturnPath>,
+) {
+    let search_state = match pursuit.phase {
+        MeleePhase::Searching {
+            last_seen,
+            remaining,
+        } if !has_sight && pursuit.chamber.is_none() => Some((last_seen, remaining)),
+        MeleePhase::Pursuing if !has_sight && pursuit.chamber.is_none() => pursuit
+            .last_seen
+            .map(|last_seen| (last_seen, SEARCH_SECONDS)),
+        _ => None,
+    };
+    if let Some((last_seen, remaining)) = search_state
+        && let SearchStep::Continue {
+            remaining,
+            destination,
+        } = step_search(
+            entity,
+            position,
+            pursuit.home.translation,
+            pursuit.leash_radius,
+            last_seen,
+            remaining,
+            delta,
+            navigation,
+            crowd,
+            spatial,
+            motion,
+            path.as_deref_mut(),
+        )
+    {
+        pursuit.phase = MeleePhase::Searching {
+            last_seen,
+            remaining,
+        };
+        motion.destination = Some(destination);
+        motion.path_active = true;
+        return;
+    }
+    if matches!(pursuit.phase, MeleePhase::Searching { .. })
+        && let Some(path) = path
+    {
+        path.clear();
+    }
+    pursuit.last_seen = None;
+    if !near_home {
+        pursuit.phase = MeleePhase::Returning;
+        motion.homeward = Some(pursuit.home.translation);
+    } else {
+        pursuit.phase = MeleePhase::Waiting;
+        if pursuit.chamber.is_some() {
+            motion.face_target = Some(pursuit.home.translation + pursuit.home.rotation * Vec3::Z);
+        }
+    }
+}
+
 fn plan_actions(
     crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
+    navigation: Navigation,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut enemies: Query<
         (
@@ -940,6 +1023,7 @@ fn plan_actions(
             &mut MeleePursuit,
             &mut Transform,
             &mut GroundMovement,
+            Option<&mut ReturnPath>,
         ),
         (Without<Player>, Without<Dead>),
     >,
@@ -950,7 +1034,7 @@ fn plan_actions(
     };
     let delta = time.delta_secs();
     let target = player_transform.translation;
-    for (entity, mut pursuit, mut transform, mut motion) in &mut enemies {
+    for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut enemies {
         motion.destination = None;
         motion.face_target = None;
         let position = transform.translation;
@@ -985,27 +1069,30 @@ fn plan_actions(
             }
             continue;
         }
-        let visible = || {
-            clear_path(
+        let has_sight = to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
+            && clear_path(
                 &spatial,
                 &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
                 target,
-            )
-        };
-        let within_leash = if pursuit.chamber.is_some() {
+            );
+        let enemy_within_leash = if pursuit.chamber.is_some() {
             in_chamber
         } else {
             position.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
-                && target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
         };
-        let sees_player = within_leash
-            && to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
-            && visible();
+        let target_within_leash = if pursuit.chamber.is_some() {
+            in_chamber
+        } else {
+            target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
+        };
+        let sees_player = enemy_within_leash && target_within_leash && has_sight;
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;
+            let target_ground = ground_under(&spatial, &crowd.sight, target);
+            pursuit.last_seen = Some(target_ground);
             let BiteApproach::Advance { waypoint } =
                 crowd.bite_approach(entity, position, target, bite, pursuit.chamber, |point| {
                     motion.can_pass(&spatial, &crowd.sight, position, point)
@@ -1015,8 +1102,8 @@ fn plan_actions(
                 pursuit.phase = MeleePhase::Windup(bite.windup);
                 continue;
             };
-            let destination = waypoint.unwrap_or(target);
             if pursuit.chamber.is_some() {
+                let destination = waypoint.unwrap_or(target);
                 let post_target = pursuit.home.translation
                     + (destination - pursuit.home.translation)
                         .with_y(0.0)
@@ -1027,19 +1114,103 @@ fn plan_actions(
                     motion.face_target = Some(target);
                 }
             } else {
-                motion.destination = Some(destination);
+                motion.destination = Some(pursue_destination(
+                    entity,
+                    position,
+                    target,
+                    target_ground,
+                    delta,
+                    &navigation,
+                    &crowd,
+                    &spatial,
+                    &mut motion,
+                    path.as_deref_mut(),
+                ));
             }
-        } else if !near_home {
-            pursuit.phase = MeleePhase::Returning;
-            motion.homeward = Some(pursuit.home.translation);
-        } else {
-            pursuit.phase = MeleePhase::Waiting;
-            if pursuit.chamber.is_some() {
-                motion.face_target =
-                    Some(pursuit.home.translation + pursuit.home.rotation * Vec3::Z);
-            }
+            continue;
         }
+        search_or_return_melee(
+            entity,
+            position,
+            has_sight,
+            near_home,
+            delta,
+            &navigation,
+            &crowd,
+            &spatial,
+            &mut pursuit,
+            &mut motion,
+            path.as_deref_mut(),
+        );
     }
+}
+
+/// Slide a ground enemy's collider along `velocity` for `delta` seconds.
+///
+/// Mirrors `MoveAndSlide::move_and_slide`, except `Dir3::new` normalizes the
+/// sweep-hit normal instead of asserting it is unit-length: Parry's compound-vs-
+/// compound shape cast can return a slightly non-unit normal when multi-sphere
+/// worms graze each other, which triggers Avian 0.8's debug `Dir3::new_unchecked`
+/// assertion.
+fn slide_ground_enemy(
+    mover: &MoveAndSlide,
+    collider: &Collider,
+    start: Vec3,
+    rotation: Quat,
+    mut velocity: Vec3,
+    delta: f32,
+    filter: &SpatialQueryFilter,
+) -> Vec3 {
+    const MIN_SWEEP_DISTANCE_M: f32 = 1e-4;
+    let config = MoveAndSlideConfig::default();
+    let depenetration = (&config).into();
+    let skin_width = config.skin_width;
+    let mut position = start + mover.depenetrate(collider, start, rotation, &depenetration, filter);
+    let mut time_left = delta;
+    for _ in 0..config.move_and_slide_iterations {
+        let sweep = time_left * velocity;
+        let Ok((vel_dir, distance)) = Dir3::new_and_length(sweep) else {
+            break;
+        };
+        if distance < MIN_SWEEP_DISTANCE_M {
+            break;
+        }
+        let Some(hit) = mover.cast_move(collider, position, rotation, sweep, skin_width, filter)
+        else {
+            position += sweep;
+            break;
+        };
+        time_left -= time_left * (hit.distance / distance);
+        position += vel_dir * hit.distance;
+        let mut planes = Vec::new();
+        if let Ok(normal) = Dir3::new(hit.normal1) {
+            planes.push(normal);
+        }
+        mover.intersections(
+            collider,
+            position,
+            rotation,
+            skin_width * 2.0,
+            filter,
+            |_, _, normal| {
+                if let Some(existing) = planes.iter_mut().find(|existing| {
+                    normal.dot(***existing) >= config.plane_similarity_dot_threshold
+                }) {
+                    if normal.dot(velocity) < existing.dot(velocity) {
+                        *existing = normal;
+                    }
+                    return true;
+                }
+                if planes.len() >= config.max_planes {
+                    return false;
+                }
+                planes.push(normal);
+                true
+            },
+        );
+        velocity = MoveAndSlide::project_velocity(velocity, &planes);
+    }
+    position + mover.depenetrate(collider, position, rotation, &depenetration, filter)
 }
 
 pub(crate) fn move_ground_enemies(
@@ -1093,26 +1264,25 @@ pub(crate) fn move_ground_enemies(
             continue;
         }
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-        let output = mover.move_and_slide(
+        let slid = slide_ground_enemy(
+            &mover,
             collider,
             position,
             transform.rotation,
             velocity,
-            time.delta(),
-            &MoveAndSlideConfig::default(),
+            delta,
             &filter,
-            |_| MoveAndSlideHitResponse::Accept,
         );
         if let Some(y) = walkable_height(
             &spatial,
             &support,
-            output.position + Vec3::Y * MAX_GROUND_STEP,
+            slid + Vec3::Y * MAX_GROUND_STEP,
             motion.probe_range(),
             motion.ground_offset,
         ) {
-            transform.translation = output.position.with_y(y);
-            motion.moving = output.position.xz().distance_squared(position.xz())
-                > ANIMATION_MOVEMENT_EPSILON_SQUARED;
+            transform.translation = slid.with_y(y);
+            motion.moving =
+                slid.xz().distance_squared(position.xz()) > ANIMATION_MOVEMENT_EPSILON_SQUARED;
         }
     }
 }

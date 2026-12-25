@@ -691,6 +691,8 @@ swarm a hidden nest west of the core trail's midpoint,
 and guard the cavern entrance.
 Watch for a worm to rear up, move out of its bite, then attack during its recovery.
 A worm bite deals 20 damage before armor; three spear or trident thrusts defeat one.
+Stepping behind cover breaks line of sight,
+but pursuing ground enemies will round a corner to check where they last saw you before giving up and returning to their post.
 After five seconds without taking damage, you recover 10% of maximum health per second.
 
 Beyond the surface worm nest, an open descent burrow leads down into `THE WORM NEST`

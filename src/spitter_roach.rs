@@ -8,7 +8,7 @@ use crate::{
         ranged::{Spit, SpitSource, SpitVisuals, spawn_spit},
     },
     loading::EnemyVisuals,
-    navigation::AgentSize,
+    navigation::{AgentSize, Navigation},
     player::Player,
     terrain::ground_heading,
     world::Area,
@@ -137,6 +137,7 @@ pub(crate) struct SpitterPursuit {
     home: Transform,
     area: Area,
     config: SpitterConfig,
+    last_seen: Option<Vec3>,
 }
 
 impl SpitterPursuit {
@@ -149,6 +150,10 @@ impl SpitterPursuit {
 pub(crate) enum SpitterPhase {
     Waiting,
     Repositioning,
+    Searching {
+        last_seen: Vec3,
+        remaining: f32,
+    },
     /// Planted telegraph; `aim` stays locked for the whole windup.
     Windup {
         remaining: f32,
@@ -204,6 +209,7 @@ pub(crate) fn spawn(
                 home,
                 area,
                 config,
+                last_seen: None,
             },
             SpitSource,
             GroundMovement::new(config.speed, GROUND_OFFSET),
@@ -228,6 +234,7 @@ pub(crate) fn collider() -> Collider {
 }
 
 fn head_home(pursuit: &mut SpitterPursuit, motion: &mut GroundMovement, position: Vec3) {
+    pursuit.last_seen = None;
     if position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS {
         pursuit.phase = SpitterPhase::Waiting;
         pursuit.home.translation.y = position.y;
@@ -283,6 +290,7 @@ fn plan_spitter_actions(
     crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
+    navigation: Navigation,
     visuals: Res<SpitVisuals>,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut spitters: Query<
@@ -291,6 +299,7 @@ fn plan_spitter_actions(
             &mut SpitterPursuit,
             &mut Transform,
             &mut GroundMovement,
+            Option<&mut enemy::ReturnPath>,
         ),
         (With<SpitterRoach>, Without<Player>, Without<Dead>),
     >,
@@ -298,7 +307,7 @@ fn plan_spitter_actions(
 ) {
     let delta = time.delta_secs();
     let target = player.single().ok();
-    for (entity, mut pursuit, mut transform, mut motion) in &mut spitters {
+    for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut spitters {
         motion.destination = None;
         let position = transform.translation;
         let Some((player_entity, player_transform)) = target else {
@@ -357,22 +366,24 @@ fn plan_spitter_actions(
             _ => {}
         }
         // Reacquisition follows the shared ground-pursuit rules: a visible
-        // player near home is engaged, otherwise the Spitter returns home
-        // and must arrive before it can reacquire.
+        // player near home is engaged; losing sight searches to the last seen
+        // position; otherwise the Spitter returns home and must arrive before
+        // it can reacquire.
         let target_pos = player_transform.translation;
         let to_target = target_pos - position;
-        let within_leash = position.xz().distance(pursuit.home.translation.xz()) < LEASH
-            && target_pos.xz().distance(pursuit.home.translation.xz()) < LEASH;
-        let sees_player = within_leash
-            && to_target.length_squared() < config.spit.sight_m * config.spit.sight_m
+        let has_sight = to_target.length_squared() < config.spit.sight_m * config.spit.sight_m
             && clear_path(
                 &spatial,
                 &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
                 target_pos,
             );
+        let enemy_within_leash = position.xz().distance(pursuit.home.translation.xz()) < LEASH;
+        let target_within_leash = target_pos.xz().distance(pursuit.home.translation.xz()) < LEASH;
+        let sees_player = enemy_within_leash && target_within_leash && has_sight;
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
         if sees_player && (pursuit.phase != SpitterPhase::Returning || near_home) {
+            pursuit.last_seen = Some(enemy::ground_under(&spatial, &crowd.sight, target_pos));
             let point = firing_point(position, target_pos, config.preferred_range);
             // Crowded inside the firing band, the Spitter backs away toward
             // `point` — unless the way back is blocked, leaving it cornered
@@ -401,13 +412,55 @@ fn plan_spitter_actions(
                 motion.can_pass(&spatial, &crowd.sight, position, waypoint)
             });
             motion.destination = Some(waypoint.unwrap_or(point));
-        } else if !near_home {
-            pursuit.phase = SpitterPhase::Returning;
-            motion.homeward = Some(pursuit.home.translation);
-        } else {
-            pursuit.phase = SpitterPhase::Waiting;
-            pursuit.home.translation.y = position.y;
+            continue;
         }
+        let search_state = if !has_sight {
+            match pursuit.phase {
+                SpitterPhase::Searching {
+                    last_seen,
+                    remaining,
+                } => Some((last_seen, remaining)),
+                SpitterPhase::Repositioning => pursuit
+                    .last_seen
+                    .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some((last_seen, remaining)) = search_state
+            && let enemy::SearchStep::Continue {
+                remaining,
+                destination,
+            } = enemy::step_search(
+                entity,
+                position,
+                pursuit.home.translation,
+                LEASH,
+                last_seen,
+                remaining,
+                delta,
+                &navigation,
+                &crowd,
+                &spatial,
+                &motion,
+                path.as_deref_mut(),
+            )
+        {
+            pursuit.phase = SpitterPhase::Searching {
+                last_seen,
+                remaining,
+            };
+            motion.destination = Some(destination);
+            motion.path_active = true;
+            continue;
+        }
+        if matches!(pursuit.phase, SpitterPhase::Searching { .. })
+            && let Some(path) = path.as_deref_mut()
+        {
+            path.clear();
+        }
+        head_home(&mut pursuit, &mut motion, position);
     }
 }
 

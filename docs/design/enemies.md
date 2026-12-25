@@ -44,7 +44,10 @@ Another enemy briefly crossing the line of sight does not end pursuit.
 Terrain still blocks sight,
 and enemies still block physical movement and attack contact.
 A biting enemy completes its pass before committing to a heading.
-Guards use their own strike check and steer while closing distance.
+Guards use their own strike check and steer while closing distance,
+following a [navigation path](navigation.md) when the direct corridor is blocked
+and keeping their direct approach when clear.
+While following a navigation path, ground pursuers apply the same crowd passing to the next corner.
 Once an attack starts, its facing and contact rules take precedence over steering.
 
 New ground melee enemies inherit this behavior through the shared planner.
@@ -53,7 +56,25 @@ and keep their own movement limits, attack timing and return behavior.
 Patrol space can be smaller than the area where an enemy pursues a player.
 A deliberate restriction such as the Broodmother's post still limits travel.
 
-## Returning home
+## Corner chasing and returning home
+
+When a pursuing ground enemy loses sight behind terrain,
+it follows its [navigation path](navigation.md) to where it last saw the player
+instead of giving up at once or tracking the hidden player's live position.
+Seeing the player again resumes normal pursuit;
+while clear sight grazes a tight corner,
+the enemy keeps its path until its body corridor clears.
+Attacks still require their existing sight and contact checks,
+so Chargers never begin a rush and Spitters never begin a windup while the player is hidden.
+A searching enemy still counts as a combat threat in [`src/combat/engagement.rs`](../../src/combat/engagement.rs),
+and search state is transient and never saved in bed checkpoints.
+
+Reaching the last seen position without seeing the player,
+running out of search time (`SEARCH_SECONDS`, currently 4 seconds),
+exceeding the leash for either the enemy or the last seen position,
+or finding no route sends the enemy home.
+Once returning, the existing arrive-first rule applies:
+a returning enemy ignores the player until it reaches home.
 
 A wall or ledge between an enemy and its home would leave it stuck and,
 because it cannot reacquire the player until it arrives,
@@ -61,18 +82,14 @@ passive for good.
 Returning ground enemies and guards therefore walk a [navigation path](navigation.md) home,
 sized to their own bodies,
 so none of them picks a gap it cannot fit through.
-The path only changes where they walk:
-leash, sight, arrival and reacquisition rules are the same as before,
-and an enemy on its way home still ignores the player.
 The path is dropped as soon as the enemy does anything else or dies.
 With no route, it heads straight home.
 
 The Broodmother never leaves the small post in her chamber,
-so she heads straight back and needs no size class of her own.
-Flyers and rooted enemies have no ground path to plan.
+so she does not search around corners, heads straight back, and needs no size class of her own.
+Flyers (Gullet Moths and Sawjaws) and rooted Hushcaps are unchanged and have no ground path to plan.
 
-Planners only name the home to walk to,
-and one system in [`src/enemy/returning.rs`](../../src/enemy/returning.rs) follows the path there,
+Planners name home in `GroundMovement::homeward` or step a search/chase through `ReturnPath` in [`src/enemy/returning.rs`](../../src/enemy/returning.rs),
 so a new ground species only needs a `ReturnPath` with its size class at spawn.
 
 ## Melee pursuit
@@ -85,7 +102,8 @@ They pursue within the same area, turn toward the player, and begin a bite when 
 At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.
 It then recovers before pursuing again.
 
-When pursuit conditions fail, the enemy returns home and must arrive before reacquiring the player.
+When sight is lost within the leash, the enemy searches along its navigation path to the player's last seen position before giving up;
+when pursuit or search conditions fail, the enemy returns home and must arrive before reacquiring the player.
 Movement uses collision-aware sliding and ground probes to avoid unsupported or excessively steep steps.
 AI and movement run in fixed updates during gameplay outside dialogue.
 The worm's slower, stronger bite contrasts with the faster, more fragile Relay roach.
@@ -152,7 +170,9 @@ which leaves a readable opening before it can move again.
 Killing the Spitter during the windup prevents the shot,
 and defeating the owner or leaving its area clears any shot in flight.
 Attacks and projectiles pause outside active gameplay or during dialogue.
-When no player is visible within its engagement area,
+When sight is lost within its engagement area,
+the Spitter searches along its navigation path to the player's last seen position without winding up a shot;
+when search ends or the player leaves its leash,
 the Spitter returns home and must arrive before reacquiring,
 under the same rules as ordinary ground pursuit.
 Only the repositioning and firing decisions are Spitter-specific,

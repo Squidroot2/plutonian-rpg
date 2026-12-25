@@ -208,3 +208,42 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
     let generations = app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations, 2, "the relay's mesh was requested");
 }
+
+#[test]
+fn hostile_guard_paths_around_building_to_reach_player() {
+    use crate::{
+        combat::ConfirmedHit,
+        guard::{GuardPost, OutpostSecurity},
+        player::{PLAYER_GROUND_OFFSET, PlayerWorldExt as _},
+    };
+
+    let mut app = playing_game();
+    let surface = instance_of(app.world_mut(), Area::Surface);
+    // Inside the family home (within the 12 m outpost defense radius) so the
+    // building walls block any straight-line approach from the courtyard guards.
+    let target = ground(app.world_mut(), surface, Vec3::new(-8.15, 0.6, -1.0))
+        + Vec3::Y * PLAYER_GROUND_OFFSET;
+    super::outpost::place_player(&mut app, target);
+    app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+
+    let player = app.world().player_entity();
+    let mut cursor = app
+        .world()
+        .resource::<Messages<ConfirmedHit>>()
+        .get_cursor_current();
+    let mut reached = false;
+    for _ in 0..2_000 {
+        app.update();
+        let guards_hit = cursor
+            .read(app.world().resource::<Messages<ConfirmedHit>>())
+            .any(|hit| hit.target == player && app.world().get::<GuardPost>(hit.source).is_some());
+        if guards_hit {
+            reached = true;
+            break;
+        }
+    }
+    assert!(
+        reached,
+        "a hostile guard must path around the building walls to strike the player"
+    );
+}

@@ -643,6 +643,11 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
 
     // A bed save while the cellar is absent records its loose pickup and clock.
     super::outpost::place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    // Stepping out of the cellar alerts the storeroom roach; wait for its
+    // brief corner search to time out and clear combat before sleeping.
+    step_until(&mut app, 300, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+    });
     let tent = tent_bed(app.world_mut());
     app.world_mut().write_message(SaveAtBed::new(tent));
     app.update();

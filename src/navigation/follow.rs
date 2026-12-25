@@ -129,7 +129,6 @@ impl PathFollower {
             .map_or(goal, |corner| corner + offset)
     }
 
-    #[cfg(test)]
     pub(crate) fn size(&self) -> AgentSize {
         self.size
     }

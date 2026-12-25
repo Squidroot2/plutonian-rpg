@@ -18,7 +18,5 @@ pub(crate) use follow::PathFollower;
 #[cfg(test)]
 pub(crate) use mesh::NavigationMeshes;
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
-pub(crate) use query::Navigation;
-#[cfg(test)]
-pub(crate) use query::PathError;
+pub(crate) use query::{Navigation, PathError};
 pub(crate) use size::AgentSize;
