@@ -87,15 +87,48 @@ is reported as a loading failure rather than left waiting.
 ## Caching
 
 Terrain is authored and does not change during play,
-so each Area's meshes are generated once per process for each world layout
-and reused by later transfers and checkpoint loads.
+so meshes are cached in two tiers:
+in memory for the process,
+and on disk across launches.
+
+The in-memory cache keeps each built mesh per world layout and Area
+for later transfers and checkpoint loads
+without reading disk again.
 They outlive the Area's own entities.
 The smoke arena is a different layout of the Surface
 and has its own mesh.
 
+The disk cache stores each generated mesh per world layout, Area, and size class
+under the operating system's cache directory
+(`$XDG_CACHE_HOME/plutonian-rpg/navmesh`,
+`~/.cache/plutonian-rpg/navmesh`,
+or `%LOCALAPPDATA%\plutonian-rpg\navmesh` on Windows,
+resolved through [`src/paths.rs`](../../src/paths.rs)).
+Cached meshes stay separate from saves and configuration
+because every file can be regenerated.
+
+Each saved file records a payload checksum
+and an order-independent fingerprint covering
+the Area's static terrain colliders and their poses,
+the world layout,
+the Area,
+the size class,
+the generation settings,
+the generator crate versions from `Cargo.lock`,
+and the cache format itself.
+Any mismatch, missing file, unreadable file, or corrupt payload
+triggers regeneration instead of a loading failure,
+and a failed write logs a warning without stopping play.
+Tests, smoke runs, and capture drivers leave the disk cache disabled
+so they never read or write the player's saved meshes.
+
 ## Implementation
 
 [`src/navigation`](../../src/navigation/mod.rs) owns generation, caching, queries and following.
+[`src/navigation/disk.rs`](../../src/navigation/disk.rs) owns the disk cache format,
+terrain fingerprinting,
+and atomic persistence,
+while [`build.rs`](../../build.rs) records the navmesh generator crate versions from `Cargo.lock`.
 Recast builds the mesh from Avian colliders and Landmass answers queries over it;
 both stay inside the module,
 so either can be replaced in one place.

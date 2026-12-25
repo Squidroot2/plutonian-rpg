@@ -27,4 +27,11 @@ impl AgentSize {
                 .max(VILLAGER_BODY_SIZE.y),
         }
     }
+
+    /// Stable filename and fingerprint identifier for this size class.
+    pub(super) const fn cache_slug(self) -> &'static str {
+        match self {
+            Self::Humanoid => "humanoid",
+        }
+    }
 }
