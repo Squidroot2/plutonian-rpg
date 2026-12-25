@@ -31,6 +31,7 @@ pythonVersion = "3.12"
 include = [
     "scripts/package_game.py",
     "scripts/test_package_game.py",
+    "scripts/release",
     "scripts/saves",
     "scripts/ui",
     "scripts/trace_summary.py",

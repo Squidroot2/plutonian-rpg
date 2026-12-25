@@ -16,6 +16,7 @@ cargo run --locked -p plutonian-save -- schema                      # Save schem
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
 cargo run --locked --bin plutonian-sim                              # Headless combat/travel balance report (`--help` for flags)
 ruff check scripts/ && ruff format --check scripts/                 # Python lint & format (configured in pyproject.toml)
+python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests
 pyright                                                             # Non-Blender Python type check (needs jsonschema)
 pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }'
 ```

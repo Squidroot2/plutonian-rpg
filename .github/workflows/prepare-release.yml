@@ -1,0 +1,253 @@
+name: Prepare Release
+
+run-name: "Prepare Release (${{ inputs.bump }}${{ inputs.version && format(' {0}', inputs.version) || '' }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Release bump type (initial keeps Cargo.toml version when no release exists)
+        required: true
+        type: choice
+        options:
+          - initial
+          - patch
+          - minor
+          - major
+          - explicit
+      version:
+        description: Explicit version X.Y.Z (required only when bump is explicit)
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan release PR
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      should_open: ${{ steps.dedupe.outputs.should_open == 'true' && steps.plan.outcome == 'success' }}
+      existing_pr_url: ${{ steps.dedupe.outputs.existing_pr_url }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      branch: ${{ steps.plan.outputs.branch }}
+      title: ${{ steps.plan.outputs.title }}
+      candidate_sha: ${{ steps.plan.outputs.candidate_sha }}
+      is_initial: ${{ steps.plan.outputs.is_initial }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      save_format_changed: ${{ steps.plan.outputs.save_format_changed }}
+    steps:
+      - name: Check for an existing open release PR
+        id: dedupe
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              ...context.repo,
+              state: 'open',
+              base: 'master',
+              per_page: 100,
+            });
+            const existing = prs
+              .filter((pr) =>
+                pr.head?.repo?.full_name === repoFullName &&
+                typeof pr.head?.ref === 'string' &&
+                pr.head.ref.startsWith('release/prepare-v')
+              )
+              .sort((a, b) => a.number - b.number)[0];
+            if (existing) {
+              core.setOutput('should_open', 'false');
+              core.setOutput('existing_pr_url', existing.html_url);
+              await core.summary
+                .addHeading('Release PR already open')
+                .addRaw(
+                  `Skipped creating a duplicate release PR because ` +
+                  `[${existing.title} (#${existing.number})](${existing.html_url}) ` +
+                  `on \`${existing.head.ref}\` is already open.\n\n` +
+                  `Merge or close it before preparing another release.\n`
+                )
+                .write();
+              core.notice(`Open release PR already exists: ${existing.html_url}`);
+              return;
+            }
+            core.setOutput('should_open', 'true');
+
+      - name: Check out master
+        if: steps.dedupe.outputs.should_open == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          lfs: true
+          persist-credentials: false
+
+      - name: Plan and validate release request
+        id: plan
+        if: steps.dedupe.outputs.should_open == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-plan
+          python3 scripts/release/prepare_release.py plan \
+            --candidate-ref "$CANDIDATE_SHA" \
+            --bump "$BUMP" \
+            --version "$VERSION" \
+            --repo "$REPO" \
+            --request-out release-plan/request.json \
+            --pr-body-out release-plan/pr-body.md \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload release plan
+        if: steps.dedupe.outputs.should_open == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-plan
+          path: |
+            release-plan/request.json
+            release-plan/pr-body.md
+          overwrite: true
+          retention-days: 7
+
+  open_pr:
+    name: Open release PR
+    needs: plan
+    if: needs.plan.outputs.should_open == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Re-check for an existing open release PR
+        id: dedupe
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              ...context.repo,
+              state: 'open',
+              base: 'master',
+              per_page: 100,
+            });
+            const existing = prs
+              .filter((pr) =>
+                pr.head?.repo?.full_name === repoFullName &&
+                typeof pr.head?.ref === 'string' &&
+                pr.head.ref.startsWith('release/prepare-v')
+              )
+              .sort((a, b) => a.number - b.number)[0];
+            if (existing) {
+              core.setOutput('should_open', 'false');
+              core.notice(`Open release PR already exists: ${existing.html_url}`);
+              return;
+            }
+            core.setOutput('should_open', 'true');
+
+      - name: Check out validated candidate commit
+        if: steps.dedupe.outputs.should_open == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.candidate_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          lfs: true
+          persist-credentials: false
+
+      - name: Download release plan
+        if: steps.dedupe.outputs.should_open == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-plan
+          path: release-plan
+
+      - name: Apply validated release files and commit branch
+        if: steps.dedupe.outputs.should_open == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE_SHA: ${{ needs.plan.outputs.candidate_sha }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          TITLE: ${{ needs.plan.outputs.title }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          AUTH_HEADER="http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          set +e
+          git -c "$AUTH_HEADER" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "Branch $BRANCH already exists on origin. Inspect or delete it before retrying." >&2
+            exit 1
+          elif [ "$status" -ne 2 ]; then
+            echo "Failed to check remote branch $BRANCH (exit code $status)." >&2
+            exit "$status"
+          fi
+
+          git checkout -b "$BRANCH" "$CANDIDATE_SHA"
+          python3 scripts/release/prepare_release.py plan \
+            --candidate-ref "$CANDIDATE_SHA" \
+            --bump "$BUMP" \
+            --version "$VERSION" \
+            --repo "$REPO" \
+            --apply
+          cmp -s release-plan/request.json release/request.json || {
+            echo 'Release baseline or save format changed between plan and PR creation.' >&2
+            exit 1
+          }
+
+          git add release/request.json
+          if ! git diff --quiet -- Cargo.toml Cargo.lock; then
+            git add Cargo.toml Cargo.lock
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "$TITLE"
+          git -c "$AUTH_HEADER" push origin "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
+
+      - name: Open pull request
+        if: steps.dedupe.outputs.should_open == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          TITLE: ${{ needs.plan.outputs.title }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const body = fs.readFileSync('release-plan/pr-body.md', 'utf8');
+            const { data: pr } = await github.rest.pulls.create({
+              ...context.repo,
+              title: process.env.TITLE,
+              head: process.env.BRANCH,
+              base: 'master',
+              body,
+            });
+            await core.summary
+              .addHeading('Release PR created')
+              .addRaw(
+                `Opened [${pr.title} (#${pr.number})](${pr.html_url}) from \`${pr.head.ref}\`.\n\n` +
+                `Because \`GITHUB_TOKEN\` cannot trigger \`pull_request\` workflows automatically, ` +
+                `close and reopen the PR (or push a commit with user credentials) to run normal CI.\n`
+              )
+              .write();
+            core.info(`Created PR: ${pr.html_url}`);
