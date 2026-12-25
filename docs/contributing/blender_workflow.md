@@ -125,6 +125,15 @@ Hut footprints, entrance directions, furnishings, and cot counts are defined in 
 Run `cargo test --locked headless::crossing` after moving an entrance,
 since that also changes the walking route.
 
+Keep personal effects on the rear cabinets and repairs on the inspection bench.
+The Crossing Inn uses the common table and bench for travel gear,
+and the Old Relay carries a broken conduit above the maintenance switch.
+These visual details share the existing furniture and wall footprints.
+Compare the [village interiors](../images/daily-use-rooms.jpg)
+and [approaches and common room](../images/daily-use-routes.jpg) under game lighting.
+The [Blender views](../images/daily-use-details.jpg) show the exported geometry without the player in front.
+Each pair shows the original scene on the left and the dressed scene on the right.
+
 To rebuild only the procedural outpost and its collision scene, including their editable `.blend` sources and GLB exports:
 
 ```sh

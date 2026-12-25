@@ -277,7 +277,44 @@ class Shelter:
             (0.12, 0.12, 0.26),
             'blue' if self.home.name == 'Keeper' else 'amber',
         )
+        self.belongings()
         getattr(self, self.home.name.lower())()
+
+    def belongings(self):
+        v = self.home.depth / 2 - 0.49
+        if self.home.name == 'Barracks':
+            # Padded sparring mitts drying behind the oiling kit.
+            for u in (-0.23, 0.13):
+                self.cup('Practice cuff', (u, v + 0.13, 0.79), 0.12, 0.22, 'rust', 0.10)
+                self.cup('Wrist binding', (u, v + 0.13, 0.77), 0.128, 0.06, 'linen')
+                self.crystal('Knuckle pad', (u, v + 0.13, 1.01), (0.16, 0.15, 0.19), 'ochre')
+                self.crystal('Thumb guard', (u - 0.10, v, 0.94), (0.08, 0.08, 0.12), 'rust')
+        elif self.home.name == 'Family':
+            for i, cloth in enumerate(('rust', 'linen', 'teal')):
+                self.block(
+                    'Folded shawl',
+                    (-0.07, v, 0.735 + 0.11 * i),
+                    (0.49 - i * 0.03, 0.41, 0.11),
+                    cloth,
+                )
+        elif self.home.name in ('Orla', 'Keeper'):
+            cloth = 'violet' if self.home.name == 'Orla' else 'teal'
+            u = 0.19 if self.home.name == 'Orla' else -0.43
+            height = 0.68 if self.home.name != 'Keeper' else 0.90
+            if self.home.name == 'Keeper':
+                # Hang the satchel above the spare optics.
+                self.block('Bag hook', (u, v + 0.20, 1.55), (0.07, 0.40, 0.07), 'alloy')
+                for side in (-1, 1):
+                    self.beam('Sling', (u, v, 1.55), (u + side * 0.21, v, 1.24), 0.045, 'linen')
+            self.block('Satchel', (u, v, height + 0.18), (0.51, 0.32, 0.36), cloth)
+            self.block('Foldover flap', (u, v - 0.17, height + 0.29), (0.51, 0.04, 0.17), 'linen')
+            for side in (-1, 1):
+                self.block(
+                    'Bag strap',
+                    (u + side * 0.15, v - 0.20, height + 0.22),
+                    (0.055, 0.025, 0.24),
+                    'frame',
+                )
 
     def family(self):
         front = -self.home.depth / 2
@@ -338,19 +375,22 @@ class Shelter:
 
         self.block('inspection bench', (2.18, 0.63, 0.47), (0.86, 1.91, 0.94), 'lining', solid=True)
         self.block('inspection surface', (2.12, 0.62, 0.98), (0.73, 1.60, 0.082), 'frame')
-        for i in range(5):
-            self.crystal(
-                f'Sample lens {i}', (1.98, 0.06 + i * 0.22, 1.07), (0.058, 0.054, 0.045), 'blue'
-            )
-        self.beam('Caliper', (2.38, -0.02, 1.05), (2.38, 0.46, 1.09), 0.055, 'linen')
-        for i in range(3):
-            self.block(
-                f'Ceramic sounding tile {i}',
-                (2.18, 1.11 + i * 0.16, 1.08),
-                (0.45, 0.13, 0.072),
-                'ochre',
-                angle=0.06 * i,
-            )
+        self.lens_repair()
+
+    def lens_repair(self):
+        # Open optical assembly in a bench jig, with its cover laid alongside.
+        self.block('Bench jig', (2.12, 0.42, 1.061), (0.64, 0.94, 0.08), 'alloy')
+        for u in (1.88, 2.36):
+            self.block('Split casing', (u, 0.42, 1.22), (0.12, 0.88, 0.24), 'ochre')
+        for i in range(4):
+            v = 0.12 + i * 0.20
+            ring = self.cup('Optic collar', (2.12, v, 1.28), 0.18, 0.09, 'lining')
+            ring.rotation_euler = (math.pi / 2, 0, self.angle)
+            lens = self.cup('Exposed glass', (2.12, v, 1.28), 0.13, 0.10, 'teal')
+            lens.rotation_euler = ring.rotation_euler
+        self.block('Detached cover', (2.12, 1.15, 1.061), (0.61, 0.39, 0.08), 'ochre')
+        for u in (1.93, 2.12, 2.31):
+            self.block('Cover vent', (u, 1.15, 1.11), (0.07, 0.28, 0.02), 'frame')
 
     def orla(self):
         top = self.home.crown
