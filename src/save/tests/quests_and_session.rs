@@ -1,0 +1,350 @@
+use super::common::*;
+
+#[test]
+fn tracked_quests_survive_the_save_codec() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let mut checkpoint = read_save(&file).expect("bed checkpoint");
+    assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.to_owned()]);
+
+    let write_checkpoint = |snapshot: &Snapshot| {
+        let npcs = content_ids::wire_npcs(&snapshot.npcs);
+        let mut bytes = HEADER.to_vec();
+        bytes.extend(bitcode::encode(&(content_ids::encode(snapshot), npcs)));
+        fs::write(&file, bytes).expect("rewrite checkpoint");
+    };
+
+    checkpoint.journal.tracked.clear();
+    write_checkpoint(&checkpoint);
+    let loaded = read_save(&file).expect("empty tracked list checkpoint");
+    assert!(
+        loaded.journal.tracked.is_empty(),
+        "an empty tracked list round-trips through the codec"
+    );
+    assert!(
+        restore_test_journal(&loaded.journal)
+            .tracked_quests()
+            .is_empty(),
+        "restoring an empty tracked list tracks nothing"
+    );
+
+    let mut journal = test_journal();
+    for action in [
+        QuestAction::DiscoveredWormNest,
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+    ] {
+        journal.record(action);
+    }
+    let full = ["worm_nest", crate::quest::OLD_RELAY, REST_BEFORE_THE_RELAY];
+    assert_eq!(
+        journal
+            .tracked_quests()
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        full,
+        "the fixture journal tracks a full list of active quests"
+    );
+    checkpoint.journal = journal.snapshot();
+    write_checkpoint(&checkpoint);
+    let loaded = read_save(&file).expect("full tracked list checkpoint");
+    assert_eq!(
+        loaded.journal.tracked,
+        full.map(|id| id.to_owned()),
+        "a full tracked list round-trips through the codec in order"
+    );
+    assert_eq!(
+        restore_test_journal(&loaded.journal)
+            .tracked_quests()
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        full,
+        "restoring the decoded checkpoint brings back the full tracked list"
+    );
+}
+
+#[test]
+fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
+    snapshot.world.guards_hostile = true;
+    snapshot
+        .npcs
+        .get_mut(&NpcId::Nemi)
+        .expect("checkpointed Nemi")
+        .actor
+        .dead = true;
+    let merchant_id = ContentId::new("tovan");
+    snapshot.merchants.insert(
+        merchant_id,
+        crate::trading::SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 3)]),
+            purse: 77,
+            restock_started_day: Some(1),
+        },
+    );
+
+    let records = LiveAreaRecords::for_new_session(
+        Some(&snapshot),
+        crate::content::test_placements(),
+        &[],
+        Area::WormNest,
+    );
+    assert!(records.is_absent(Area::Surface));
+    assert!(!records.is_absent(Area::WormNest));
+    assert!(records.guards_hostile());
+    let surface = records.state(Area::Surface);
+    assert!(surface.npcs[&NpcId::Nemi].actor.dead);
+    let merchant = surface.merchants[&merchant_id].clone();
+    assert_eq!(merchant.purse(), 77);
+    assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
+}
+
+#[test]
+fn save_with_unknown_checkpoint_bed_is_unreadable() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let mut snapshot = read_save(&file).expect("valid checkpoint");
+    snapshot.checkpoint_bed = ContentId::new("no_such_bed");
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
+    let mut bytes = HEADER.to_vec();
+    bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
+    fs::write(&file, bytes).expect("write snapshot naming an unknown bed");
+
+    let error = read_save(&file)
+        .err()
+        .expect("unknown checkpoint bed is rejected");
+    assert!(error.to_string().contains("no_such_bed"), "{error}");
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    assert!(
+        slot.entries[0].name.is_none(),
+        "unknown checkpoint bed is listed as unreadable"
+    );
+    assert_eq!(slot.entries[0].day, None);
+    let mut run = RunSave::default();
+    assert!(
+        !slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+            crate::content::test_skills(),
+        ),
+        "unknown checkpoint bed cannot be loaded through the slot"
+    );
+    assert!(
+        run.checkpoint().is_none(),
+        "no fallback checkpoint is loaded"
+    );
+}
+
+#[test]
+fn inspector_rejects_decodable_but_invalid_saved_contents() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let mut snapshot = read_save(&file).expect("valid checkpoint");
+    snapshot.player_name.clear();
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
+    let mut bytes = HEADER.to_vec();
+    bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
+    fs::write(&file, bytes).expect("write invalid snapshot");
+    let error = crate::save::read_document(&file).expect_err("invalid snapshot rejected");
+    assert!(error.to_string().contains("Invalid save contents"));
+}
+
+#[test]
+fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let first = dir.path();
+    let first_bytes = fs::read(&first).expect("first save");
+    File::options()
+        .write(true)
+        .open(&first)
+        .expect("open first save")
+        .set_times(
+            fs::FileTimes::new().set_modified(UNIX_EPOCH + std::time::Duration::from_secs(100)),
+        )
+        .expect("set first save time");
+    world
+        .entity_mut(player)
+        .insert(crate::player::PlayerName("Other Player".into()));
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Battery, 2, test_items())
+    );
+    interact_with(&mut world, bed);
+    let second = dir.path();
+    assert_ne!(first, second);
+    assert_eq!(fs::read(&first).expect("first save remains"), first_bytes);
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    assert_eq!(slot.entries.len(), 2);
+    assert_eq!(slot.entries[0].path, second);
+    assert_eq!(slot.entries[0].name.as_deref(), Some("Other Player"));
+    assert_eq!(slot.entries[1].name.as_deref(), Some("Test Player"));
+    // Each entry retains its own file's saved morning: the first bed save
+    // woke on the next day, and the second save woke the day after that.
+    assert_eq!(slot.entries[0].day, Some(2));
+    assert_eq!(slot.entries[1].day, Some(1));
+    let mut run = RunSave::default();
+    assert!(slot.load_into(
+        1,
+        &mut run,
+        test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
+    ));
+    assert_eq!(slot.active.as_ref(), Some(&first));
+    assert_eq!(
+        run.checkpoint().expect("loaded save").checkpoint_bed,
+        STARTING_TENT_BED
+    );
+    assert_eq!(run.checkpoint().expect("loaded save").world.day, 1);
+    assert_eq!(
+        run.checkpoint()
+            .expect("loaded save")
+            .inventory
+            .count(ItemKind::Battery),
+        0
+    );
+    world.insert_resource(run);
+    world.entity_mut(player).insert(Dead);
+    world
+        .run_system_once(request_game_over)
+        .expect("recovery system");
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("recovery checkpoint")
+            .inventory
+            .count(ItemKind::Battery),
+        0
+    );
+}
+
+#[test]
+fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
+    use crate::config::{CONFIG_FILE_NAME, ConfigFile, load_vsync};
+
+    let dir = TestDirectory::new();
+    let path = dir.0.join(CONFIG_FILE_NAME);
+    let config = ConfigFile(Some(path.clone()));
+    config.save_vsync(true);
+    let original = fs::read(&path).expect("initial settings");
+
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    assert_eq!(fs::read(&path).expect("settings after bed save"), original);
+    let save = dir.path();
+    let snapshot = fs::read(&save).expect("bed save");
+
+    config.save_vsync(false);
+    let updated = fs::read(&path).expect("updated settings");
+    assert_ne!(original, updated);
+    assert_eq!(
+        fs::read(&save).expect("save after settings change"),
+        snapshot
+    );
+    crate::save::read_document(&save).expect("inspect save beside settings");
+
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    assert_eq!(slot.entries.len(), 1);
+    assert!(slot.load_into(
+        0,
+        &mut RunSave::default(),
+        test_items(),
+        test_placements(),
+        test_powers(),
+        test_recipes(),
+        crate::content::test_skills(),
+    ));
+    slot.delete(0).expect("delete the only save");
+    slot.refresh();
+    assert!(!slot.available());
+    assert!(!save.exists());
+    assert_eq!(fs::read(&path).expect("settings after deletion"), updated);
+    assert!(!load_vsync(Some(&path)));
+}
+
+#[test]
+fn unreadable_saves_can_be_deleted_without_touching_other_files() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let valid = dir.path();
+    let original = fs::read(&valid).expect("valid save");
+    let garbage = dir.0.join("garbage-1.save");
+    fs::write(&garbage, b"garbage").expect("garbage file");
+    fs::write(dir.0.join("save.bin"), b"old layout").expect("legacy file");
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    assert_eq!(slot.entries.len(), 2);
+    let bad = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == garbage)
+        .expect("unreadable entry");
+    assert!(slot.entries[bad].name.is_none());
+    assert_eq!(
+        slot.entries[bad].day, None,
+        "unreadable saves retain no day"
+    );
+    let good = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == valid)
+        .expect("readable entry");
+    assert_eq!(slot.entries[good].day, Some(1));
+    let mut run = RunSave::default();
+    assert!(!slot.load_into(
+        bad,
+        &mut run,
+        test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
+    ));
+    slot.delete(bad).expect("delete unreadable save");
+    assert!(!garbage.exists());
+    assert_eq!(fs::read(valid).expect("valid save remains"), original);
+    assert!(dir.0.join("save.bin").exists());
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
+    ));
+}
+
+#[test]
+fn save_filename_collision_uses_increasing_suffixes() {
+    let dir = TestDirectory::new();
+    let first = next_save_path(&dir.0, "Test Player", 42);
+    assert!(first.ends_with("Test Player-42.save"));
+    fs::write(&first, b"first").expect("reserve first name");
+    let second = next_save_path(&dir.0, "Test Player", 42);
+    assert!(second.ends_with("Test Player-42-2.save"));
+    fs::write(&second, b"second").expect("reserve second name");
+    assert!(next_save_path(&dir.0, "Test Player", 42).ends_with("Test Player-42-3.save"));
+}

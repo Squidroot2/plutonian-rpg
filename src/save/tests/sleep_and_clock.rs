@@ -1,0 +1,325 @@
+use super::common::*;
+
+#[test]
+fn sleeping_advances_clock_and_renews_only_due_areas() {
+    let dir = TestDirectory::new();
+    let placements = crate::content::test_consequential_placements();
+    let (mut world, bed, player, _) = bed_world_with_placements(dir.path(), placements);
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    let guard = guard_entity(&mut world, GuardPost::West);
+    let resident = world.spawn((NpcId::Isera, Health::new(64.0))).id();
+    let disposable = encounter_entity(&mut world, ContentId::new("relay_junction_worm"));
+    let consequential = encounter_entity(&mut world, ContentId::new("near_trail_worm"));
+    let actors = [player, nemi, guard, resident, disposable, consequential];
+    world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
+    for expected in 1..=5 {
+        interact_with(&mut world, bed);
+        let clock = world.resource::<RespawnClock>();
+        assert_eq!(clock.day, expected);
+        assert_eq!(clock.surface_last_kill, Some(0));
+    }
+    interact_with(&mut world, bed);
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, 6);
+    assert_eq!(clock.surface_last_kill, None);
+    let saved_day = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("sleep saved")
+        .world
+        .day;
+    assert_eq!(saved_day, 6);
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .world
+            .surface_last_kill,
+        None
+    );
+
+    // Plain sleep also heals every living actor, clears LastDiscovery,
+    // emits RenewArea for due areas, and leaves the checkpoint unchanged.
+    {
+        let mut clock = world.resource_mut::<RespawnClock>();
+        clock.day = 5;
+        clock.surface_last_kill = Some(0);
+        clock.relay_last_kill = Some(4);
+    }
+    for actor in actors {
+        world
+            .get_mut::<Health>(actor)
+            .expect("living actor health")
+            .set_current(1.0);
+    }
+    let discovered = ContentId::new("hushcap_caverns");
+    world
+        .actor_data_mut::<DiscoveredLocations>()
+        .0
+        .insert(discovered);
+    world.actor_data_mut::<LastDiscovery>().0 = Some(discovered);
+    let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, 6);
+    assert_eq!(clock.surface_last_kill, None);
+    assert_eq!(clock.relay_last_kill, Some(4));
+    let emitted: Vec<_> = renewals
+        .read(world.resource::<Messages<RenewArea>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert_eq!(emitted, [Area::Surface]);
+    for actor in actors {
+        let health = world.get::<Health>(actor).expect("restored living actor");
+        assert_eq!(health.current(), health.maximum());
+    }
+    assert_eq!(world.actor_data::<LastDiscovery>().0, None);
+    assert!(
+        world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&discovered)
+    );
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep-only must preserve checkpoint")
+            .world
+            .day,
+        saved_day
+    );
+}
+
+#[test]
+fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let (guard, worm) = stage_corpses(&mut world);
+    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+    assert!(world.get::<Dead>(worm).is_some());
+    assert!(world.get::<Health>(worm).expect("worm health").is_empty());
+    assert!(
+        world
+            .get::<CorpseLoot>(worm)
+            .expect("cleared worm corpse")
+            .is_empty()
+    );
+    assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
+    assert!(world.get::<Dead>(guard).is_some());
+    assert!(world.get::<Health>(guard).expect("guard health").is_empty());
+    assert_eq!(
+        world
+            .get::<CorpseLoot>(guard)
+            .expect("guard corpse loot")
+            .stacks,
+        vec![
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 2,
+            },
+            Pickup {
+                item: ItemKind::RoachMeat,
+                quantity: 1,
+            },
+        ]
+    );
+    // A later bed save must still record the cleared kill, so loading
+    // that save does not resurrect the worm before area renewal.
+    interact_with(&mut world, bed);
+    let snapshot = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("sleep saved")
+        .clone();
+    assert!(snapshot.encounters[&worm_id].actor.dead);
+    assert!(!snapshot.corpse_loot.contains_key(&worm_id));
+    let fresh_dir = TestDirectory::new();
+    let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+    fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    let fresh_worm = find_encounter(&mut fresh, worm_id);
+    assert!(fresh.get::<Dead>(fresh_worm).is_some());
+    assert!(
+        fresh
+            .get::<CorpseLoot>(fresh_worm)
+            .expect("worm corpse loot")
+            .is_empty()
+    );
+    assert_eq!(
+        fresh.get::<Visibility>(fresh_worm),
+        Some(&Visibility::Hidden)
+    );
+}
+
+#[test]
+fn rest_before_the_relay_follows_bed_sleep_and_failure_paths() {
+    enum Mode {
+        SaveAtBed,
+        PlainSleep,
+        SaveWithAllocation,
+        PlainWithAllocation,
+        FailedAllocationThenRetry,
+        PlainSkillOnly,
+        InvalidatedJoint,
+        RefusedInnBed,
+    }
+    for mode in [
+        Mode::SaveAtBed,
+        Mode::PlainSleep,
+        Mode::SaveWithAllocation,
+        Mode::PlainWithAllocation,
+        Mode::FailedAllocationThenRetry,
+        Mode::PlainSkillOnly,
+        Mode::InvalidatedJoint,
+        Mode::RefusedInnBed,
+    ] {
+        let dir = TestDirectory::new();
+        let (mut world, bed, player, _) = bed_world(dir.path());
+        let nemi = world
+            .query_filtered::<Entity, With<Nemi>>()
+            .single(&world)
+            .expect("Nemi");
+        let expected_xp = world
+            .resource::<QuestJournal>()
+            .completion_reward(REST_BEFORE_THE_RELAY)
+            .expect("rest quest reward");
+        complete_last_light(&mut world);
+
+        match mode {
+            Mode::SaveAtBed => rest_save_at_bed_mode(&mut world, bed, player, expected_xp),
+            Mode::PlainSleep => rest_plain_sleep_mode(&mut world, bed, player, expected_xp),
+            Mode::SaveWithAllocation => rest_save_with_allocation_mode(&mut world, bed, player),
+            Mode::PlainWithAllocation => rest_plain_with_allocation_mode(&mut world, bed, player),
+            Mode::FailedAllocationThenRetry => {
+                rest_failed_allocation_mode(&mut world, bed, player, nemi, &dir)
+            }
+            Mode::PlainSkillOnly => rest_plain_skill_only_mode(&mut world, bed, player),
+            Mode::InvalidatedJoint => rest_invalidated_joint_mode(&mut world, bed, player),
+            Mode::RefusedInnBed => rest_refused_inn_bed_mode(&mut world, player),
+        }
+    }
+}
+
+#[test]
+fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    world.init_resource::<crate::statuses::StatusEventLog>();
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("fixture Nemi");
+    let guard = find_encounter(&mut world, EncounterId::Guard(GuardPost::West));
+
+    // An earlier checkpoint exists before anything goes wrong.
+    interact_with(&mut world, bed);
+    let earlier = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("earlier checkpoint")
+        .clone();
+    assert_eq!(earlier.meal, Meal::default());
+    let earlier_day = world.resource::<RespawnClock>().day;
+
+    let seeded = seed_sleep_statuses(&mut world, player, nemi, guard);
+    assert!(
+        world
+            .resource_mut::<crate::statuses::StatusEventLog>()
+            .record_if_new(Some(crate::statuses::StatusEventId(42)))
+    );
+    let actors = (player, nemi, guard);
+
+    // Projection is read-only: previewing a night mutates nothing live.
+    let projected = project_rest(
+        world.resource::<QuestJournal>(),
+        world.get::<Experience>(player).expect("player experience"),
+        world
+            .get::<CharacterProgress>(player)
+            .expect("player progress"),
+    );
+    drop(projected);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "projection");
+
+    // Failed validation: an unlearnable build never commits the night.
+    let valid_skills = world
+        .get::<SkillRanks>(player)
+        .expect("player skills")
+        .clone();
+    world
+        .entity_mut(player)
+        .insert(SkillRanks::default().with_rank(ContentId::new("removed_perk"), 1));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, earlier_day);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "failed validation");
+    world.entity_mut(player).insert(valid_skills);
+
+    // Failed write: no slot, no commit; retrying below must still work.
+    world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, earlier_day);
+    assert_sleep_statuses_preserved(&mut world, &seeded, actors, 42, "failed write");
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+
+    // Loading the earlier checkpoint after those failures starts clean.
+    assert_checkpoint_restoration_starts_clean(&dir, earlier);
+
+    // Successful Sleep and Save commits the same morning live and on disk.
+    interact_with(&mut world, bed);
+    assert_sleep_statuses_cleared(&mut world, 42, "sleep and save");
+    let morning = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("morning checkpoint")
+        .clone();
+    assert_eq!(morning.meal, Meal::default());
+    assert_eq!(
+        read_save(&dir.path())
+            .expect("disk morning checkpoint")
+            .meal,
+        Meal::default()
+    );
+    let retained_arc = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("morning checkpoint arc");
+
+    // Plain Sleep clears live effects and the meal, retaining the checkpoint.
+    seed_sleep_statuses(&mut world, player, nemi, guard);
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain sleep");
+    assert_sleep_statuses_cleared(&mut world, 42, "plain sleep");
+    let active = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("retained checkpoint");
+    assert!(
+        Arc::ptr_eq(&active, &retained_arc),
+        "plain sleep replaced the checkpoint"
+    );
+    assert_eq!(active.world.day, morning.world.day);
+    assert!(world.resource::<RespawnClock>().day > morning.world.day);
+
+    // The morning checkpoint likewise restores no temporary effects.
+    assert_checkpoint_restoration_starts_clean(&dir, morning);
+}
