@@ -106,9 +106,14 @@ so recognition never changes what a person can take, wear or resist.
 Changing a person's armour to make them recognisable would do all three.
 
 A marking always shows.
-Shape it to clear the arms, holsters and helmets,
+Shape it to clear the arms, holsters and helmets through the idle, walk and run clips,
 and make the direction of its main line the cue:
 a level band against an upright stripe survives distance, darkness and the loss of hue.
+
+Two markings meet the arms on purpose.
+The shoulder band is a yoke over the shoulder armour that already encloses the upper arm,
+and the waist wrap circles the body where the shared mantle itself passes through the hanging arms.
+Narrowing either to avoid that would lose the shape people recognise.
 
 Growths and markings carry a faint light of their own.
 Pluto has no daylight, and unlit ground leaves pale cloth and crystal as dark as everything else.

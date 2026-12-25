@@ -87,18 +87,22 @@ def flared_collar(name, sections, thickness, start_deg, end_deg, mat, steps=12):
 
 
 def high_collar():
-    """Tall pale collar standing open at the face and closed behind the head."""
+    """Tall pale collar standing open at the face and closed behind the head.
+
+    The lower sections rise through the narrow gap between the swinging upper
+    arms and the skull, so the collar flares only above the shoulder tops.
+    """
     cloth, trim = marking_materials()
     flared_collar(
         'Standing collar',
-        [(1.17, 0.315, 0.300), (1.34, 0.44, 0.35), (1.70, 0.545, 0.40)],
-        0.026,
+        [(1.18, 0.270, 0.29), (1.30, 0.318, 0.32), (1.38, 0.380, 0.34), (1.72, 0.55, 0.40)],
+        0.012,
         -32,
         212,
         cloth,
     )
     curved_arc_plate(
-        'Collar binding', 1.145, 1.20, 0.290, 0.325, -36, 216, trim, steps=12, ry_scale=0.95
+        'Collar binding', 1.165, 1.21, 0.250, 0.278, -36, 216, trim, steps=12, ry_scale=1.08
     )
 
 
