@@ -374,8 +374,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
 
 - `PlayerMenuPlugin` orders menu layout and scrolling before refreshing open tabs in `Update` ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)):
   Map and Quest tabs follow `ExperienceUpdates`,
-  Powers tab follows `AttributeUpdates` ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)),
-  and Character tab follows both `AttributeUpdates` and `ExperienceUpdates` ([`src/attributes.rs`](../../src/attributes.rs)).
+  and Powers tab follows `AttributeUpdates` ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)).
+- `CharacterUiPlugin` refreshes the Character tab after both `AttributeUpdates` and `ExperienceUpdates`
+  ([`src/ui/character_ui.rs`](../../src/ui/character_ui.rs)).
   Character tab navigation runs in `Update` after `OrbitUiPlugin`'s keyboard navigation,
   so the press that opens or closes the skill tree never also moves the graph.
   Subtab and tree visibility, the learned skill list,

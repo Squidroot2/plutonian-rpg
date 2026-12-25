@@ -14,8 +14,8 @@ use crate::{
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     nemi::{self, Nemi},
     player::{
-        ActorVisual, CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
-        PLAYER_GROUND_OFFSET, Player, SavedProgress, bind_actor_animation,
+        ActorVisual, CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
+        PLUTONIAN_COLLIDER_RADIUS_M, Player, SavedProgress, bind_actor_animation,
     },
     quest::Beacon,
     save::{CheckpointBed, CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
@@ -509,7 +509,7 @@ fn spawn_player(
         Visibility::default(),
         RigidBody::Kinematic,
         CustomPositionIntegration,
-        Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+        Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
         Transform::from_translation(arrival),
         progress.player_components(meal, skills),
         experience,
@@ -592,7 +592,7 @@ fn spawn_nemi(
             Visibility::default(),
             RigidBody::Kinematic,
             CustomPositionIntegration,
-            Collider::capsule(0.38, 1.3),
+            nemi::collider(),
             StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
             ActorStatuses::default(),
         ))

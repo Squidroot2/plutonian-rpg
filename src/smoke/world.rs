@@ -17,10 +17,7 @@ use super::{
 };
 use crate::{
     GameState,
-    attributes::{
-        AttributeAllocationDraft, AttributeId, AttributeRanks, CharacterOrbit, CharacterPane,
-        CharacterSubtab, SkillTreeOpen, unspent_skill_points_label,
-    },
+    attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
     camera::Orbit,
     combat::{Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
@@ -38,6 +35,10 @@ use crate::{
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::{
+        character_ui::{
+            CharacterOrbit, CharacterPane, CharacterSubtab, SkillTreeOpen,
+            unspent_skill_points_label,
+        },
         death_screen::ContinueAfterDeath,
         orbit_ui::{OrbitNodeButton, OrbitTarget, OrbitView},
         sleep_allocation::{

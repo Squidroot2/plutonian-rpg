@@ -5,7 +5,7 @@ use crate::{
     enemy::{self, EnemyClip, EnemyModel, EnemyPose, GroundMovement, PursuitCrowd},
     loading::EnemyVisuals,
     navigation::AgentSize,
-    player::{PLAYER_COLLIDER_RADIUS, Player},
+    player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     terrain::ground_heading,
     world::Area,
 };
@@ -238,11 +238,11 @@ fn rush_contact(start: Vec3, direction: Vec3, travel_m: f32, target: Vec3) -> bo
     let to_target = (target - start).with_y(0.0);
     let ahead_m = to_target.dot(direction);
     let lateral_m = (to_target - direction * ahead_m).length();
-    let front_reach_m = CONTACT_OFFSET.z + PLAYER_COLLIDER_RADIUS;
+    let front_reach_m = CONTACT_OFFSET.z + PLUTONIAN_COLLIDER_RADIUS_M;
     let back_reach_m = COLLIDER_SIZE.z / 2.0;
     ahead_m >= -back_reach_m
         && ahead_m <= travel_m + front_reach_m
-        && lateral_m <= COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS
+        && lateral_m <= COLLIDER_SIZE.x / 2.0 + PLUTONIAN_COLLIDER_RADIUS_M
 }
 
 /// Movement speed is deliberately left untouched: rush-ending ticks keep any
@@ -623,7 +623,7 @@ mod tests {
             direction,
             travel_m,
             Vec3::new(
-                COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS - 0.01,
+                COLLIDER_SIZE.x / 2.0 + PLUTONIAN_COLLIDER_RADIUS_M - 0.01,
                 0.0,
                 0.5
             )
@@ -633,7 +633,7 @@ mod tests {
             direction,
             travel_m,
             Vec3::new(
-                COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS + 0.01,
+                COLLIDER_SIZE.x / 2.0 + PLUTONIAN_COLLIDER_RADIUS_M + 0.01,
                 0.0,
                 0.5
             )

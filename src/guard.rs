@@ -20,8 +20,8 @@ use crate::{
     navigation::AgentSize,
     nemi::Nemi,
     player::{
-        ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
-        Pace, Player, bind_actor_animation,
+        ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
+        PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player, bind_actor_animation,
     },
     save::EncounterId,
     statuses::{ActorStatuses, StatusProfile},
@@ -169,7 +169,7 @@ fn spawn_guards(
                     NpcGait::default(),
                 ),
                 (
-                    Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+                    Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
                     RigidBody::Kinematic,
                     CustomPositionIntegration,
                     entry.home(),
@@ -464,7 +464,7 @@ mod tests {
                 Player::default(),
                 Health::new(200.0),
                 RigidBody::Static,
-                Collider::capsule(0.32, 1.15),
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
                 Transform::from_xyz(
                     0.0,
                     PLAYER_GROUND_OFFSET,
@@ -579,7 +579,7 @@ mod tests {
                 WeaponAttack::default(),
                 GroundMovement::new(5.5, PLAYER_GROUND_OFFSET),
                 ReturnPath::new(AgentSize::Humanoid, Area::Surface),
-                Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
                 RigidBody::Kinematic,
                 CustomPositionIntegration,
                 Transform::from_translation(origin + Vec3::Z * 2.0 * FROM_WALL_M),

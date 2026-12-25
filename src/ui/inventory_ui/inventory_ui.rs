@@ -10,6 +10,7 @@ use crate::{
     controls::{Control, Keybinds},
     equipment::{EquipRequest, Equipment, EquipmentSlot, Handedness, UnequipRequest},
     food::EatFood,
+    inventory::format_weight_kg,
     inventory::{
         DropRequest, EquippedConsumable, Inventory, InventoryEntry, InventoryKey, InventoryNotice,
         ItemKind, ReadManual, SelectConsumable,
@@ -17,7 +18,6 @@ use crate::{
     player::{Player, PlayerRead},
     player_menu::{MenuTab, PlayerMenu},
     ui::{
-        format_weight_kg,
         menu_ui::{self, BUTTON, DISABLED, SELECTED, column, scroll_pane, set_display},
         text_style as font,
     },

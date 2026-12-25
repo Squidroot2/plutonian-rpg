@@ -2,7 +2,9 @@
 
 use super::{
     Dodge, PET_VELLIK, Player,
-    movement::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, WALK_SPEED},
+    movement::{
+        PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M, WALK_SPEED,
+    },
 };
 use crate::{
     blocking::BlockStance,
@@ -175,7 +177,7 @@ pub(crate) fn pet_stance_and_corner(
     let stance = origin + yaw * stance_local;
     let facing = ground_heading(yaw * PET_VELLIK.facing_in_vellik);
     let local_player = yaw.inverse() * (player_pos - origin);
-    let half_x = VELLIK_COLLIDER_SIZE.x * 0.5 + PLAYER_COLLIDER_RADIUS;
+    let half_x = VELLIK_COLLIDER_SIZE.x * 0.5 + PLUTONIAN_COLLIDER_RADIUS_M;
     let corner = (local_player.z < stance_local.z - PET_CORNER_CLEARANCE_M
         && local_player.x.abs() > half_x)
         .then(|| origin + yaw * Vec3::new(local_player.x, 0.0, stance_local.z));
@@ -213,7 +215,7 @@ pub(crate) fn resolve_pet_stance(
         return None;
     }
     let clearance = Collider::capsule(
-        PLAYER_COLLIDER_RADIUS - STANCE_CLEARANCE_SHRINK_M,
+        PLUTONIAN_COLLIDER_RADIUS_M - STANCE_CLEARANCE_SHRINK_M,
         (PLAYER_COLLIDER_LENGTH - STANCE_CLEARANCE_LIFT_M * 2.0).max(0.1),
     );
     let stance_filter = SpatialQueryFilter::from_excluded_entities([player_entity]);

@@ -11,11 +11,11 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds, binding_labels},
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
+    inventory::format_weight_kg,
     inventory::{Inventory, InventoryKey, ItemKind},
     player::{Player, PlayerRead, PlayerWrite},
     storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
     ui::{
-        format_weight_kg,
         inventory_ui::chamber_label,
         menu_ui::{
             BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, button,

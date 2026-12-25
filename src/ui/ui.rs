@@ -15,7 +15,6 @@ use crate::{
     dungeon::{DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
     interaction::{InteractionSystems, InteractionTarget, Nearby, SkillInspect, Target},
-    inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
     pause::PauseInputSystems,
     player::{Player, Stamina},
@@ -348,17 +347,6 @@ pub(crate) fn mono_text_style(size: f32) -> (TextFont, TextColor) {
     let (mut font, color) = text_style(size);
     font.font = MONO_FONT.into();
     (font, color)
-}
-
-/// Format hectograms as kilograms without rounding or adding a unit suffix.
-pub(crate) fn format_weight_kg(weight_hg: u64) -> String {
-    let whole_kg = weight_hg / HECTOGRAMS_PER_KILOGRAM;
-    let tenths = weight_hg % HECTOGRAMS_PER_KILOGRAM;
-    if tenths == 0 {
-        whole_kg.to_string()
-    } else {
-        format!("{whole_kg}.{tenths}")
-    }
 }
 
 pub(super) fn setup(mut commands: Commands) {
@@ -728,7 +716,7 @@ pub(crate) fn pause(
     confirm: Option<Res<PauseConfirm>>,
     log: Option<ResMut<PlayerMenu>>,
     drop_prompt: Option<ResMut<crate::ui::inventory_ui::InventoryUiState>>,
-    skill_tree: Option<ResMut<crate::attributes::SkillTreeOpen>>,
+    skill_tree: Option<ResMut<crate::ui::character_ui::SkillTreeOpen>>,
 ) {
     if !matches!(*next, NextState::Unchanged)
         || settings.is_some_and(|menu| menu.is_open())
@@ -1333,15 +1321,6 @@ mod tests {
     use crate::combat::{CombatPlugin, Hit};
     use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
     use std::time::Duration;
-
-    #[test]
-    fn weight_display_omits_zero_tenths_and_keeps_every_nonzero_digit() {
-        assert_eq!(format_weight_kg(0), "0");
-        assert_eq!(format_weight_kg(5), "0.5");
-        assert_eq!(format_weight_kg(20), "2");
-        assert_eq!(format_weight_kg(21), "2.1");
-        assert_eq!(format_weight_kg(u64::MAX), "1844674407370955161.5");
-    }
 
     /// Owns a unique temporary save directory for one pause-menu test.
     ///

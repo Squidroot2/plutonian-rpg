@@ -308,6 +308,7 @@ fn add_game_plugins(
             ui::GameUiPlugin,
             ui::quest_ui::QuestUiPlugin,
             ui::menu_ui::PlayerMenuPlugin,
+            ui::character_ui::CharacterUiPlugin,
             storage::StoragePlugin,
             ui::storage_ui::StorageUiPlugin,
             ui::trade_ui::TradeUiPlugin,

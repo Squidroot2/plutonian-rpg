@@ -7,7 +7,7 @@
 use super::{game, load_session, playing_game, step_until, tap_key};
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks, CharacterPane, CharacterSubtab, SkillTreeOpen},
+    attributes::{AttributeId, AttributeRanks},
     combat::{Health, Hit, Uumma},
     content::{ContentId, test_items, test_placements, test_powers, test_recipes, test_skills},
     experience::{DiscoveredLocations, Experience, ExperienceNotice, test_support::earned},
@@ -27,6 +27,7 @@ use crate::{
     },
     skills::{SkillRanks, earned_skill_points},
     ui::{
+        character_ui::{CharacterPane, CharacterSubtab, SkillTreeOpen},
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
         menu_ui::{MENU_SELECTED_BORDER, SELECTED},
