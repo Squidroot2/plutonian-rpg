@@ -14,7 +14,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     loading::GameAssets,
     nemi::FleeState,
-    player::{ActorVisual, NpcGait, Player, bind_actor_animation},
+    player::{ActorVisual, NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Player, bind_actor_animation},
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal},
     save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
     statuses::{ActorStatuses, StatusProfile},
@@ -79,7 +79,8 @@ pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
 pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 const TOVAN_PURSE: u64 = 300;
 /// Shared caravan-villager body size for colliders and settled poses.
-pub(crate) const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
+pub(crate) const VILLAGER_BODY_SIZE: Vec3 =
+    Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLIDER_RADIUS_M);
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -926,7 +927,7 @@ fn parked_collider(size: Vec3) -> Collider {
 
 fn villager_collider(size: Vec3) -> Collider {
     const SOLE_CLEARANCE_M: f32 = 0.035;
-    let radius = size.z * 0.5;
+    let radius = PLUTONIAN_COLLIDER_RADIUS_M;
     // The rounded foot clears threshold ramps while the model stays grounded.
     Collider::compound(vec![(
         Vec3::Y * (size.y * 0.5 + SOLE_CLEARANCE_M),

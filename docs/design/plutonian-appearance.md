@@ -31,6 +31,16 @@ If they are confused, change the combination first.
 The new person needs neither a rig nor a full-body export.
 Their clothing and weapons still come from gameplay equipment.
 
+## One collision radius
+
+Every Plutonian has the same collision radius,
+[`PLUTONIAN_COLLIDER_RADIUS_M`](../../src/player/movement.rs),
+and the [`Humanoid` navigation mesh](navigation.md#size-classes) is generated for it,
+so a path never runs closer to a wall than the walker fits.
+It is not derived from appearance scale or build and not authored per person:
+looks can change without changing what a doorway admits or what a weapon hits.
+Each actor keeps its own collider height.
+
 ## From catalog to visible actor
 
 1. Extend [NPC validation](../../src/content/npcs.rs) to reject unknown keys,

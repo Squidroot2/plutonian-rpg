@@ -390,6 +390,7 @@ mod tests {
         content::{EnemyArchetype, test_enemies},
         dialogue::Dialogue,
         enemy::tests::test_app,
+        player::{PLAYER_COLLIDER_LENGTH, PLUTONIAN_COLLIDER_RADIUS_M},
     };
     use bevy::ecs::system::RunSystemOnce;
 
@@ -413,7 +414,7 @@ mod tests {
                 player,
                 Transform::from_xyz(0.0, 0.91, 5.0),
                 RigidBody::Static,
-                Collider::capsule(0.32, 1.15),
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             ))
             .id();
         let enemy = world
