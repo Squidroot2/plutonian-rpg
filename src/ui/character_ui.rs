@@ -827,6 +827,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn session_reset_restores_attributes_subtab() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::test_app::add_session_reset_resources(&mut app);
+        app.add_plugins(CharacterUiPlugin);
+        {
+            let world = app.world_mut();
+            *world.resource_mut::<CharacterSubtab>() = CharacterSubtab::Skills;
+            assert_eq!(
+                *world.resource::<CharacterSubtab>(),
+                CharacterSubtab::Skills
+            );
+        }
+        // No app update intervenes: the reset completes when it returns.
+        crate::save::reset_session(app.world_mut());
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Attributes,
+            "Character subtab carried over"
+        );
+    }
+
     fn character_ui_test_app(
         unspent: u32,
         ranks: AttributeRanks,

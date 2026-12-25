@@ -47,12 +47,12 @@ pub(crate) struct MarksmanshipWarning;
 #[derive(Component)]
 pub(crate) struct MarksmanshipWarningClose;
 
-#[derive(Resource, Default, PartialEq)]
+#[derive(Resource, Default)]
 pub struct InventoryUiState {
-    pub(crate) selected: Option<InventoryRow>,
+    pub(super) selected: Option<InventoryRow>,
     pub(crate) quantity: String,
     equip_slot: Option<PickerSlot>,
-    pub(crate) drop_open: bool,
+    drop_open: bool,
     pub(super) popup: Option<item_popup::PopupSelection>,
     editing: bool,
     replace: bool,
@@ -312,7 +312,7 @@ impl Plugin for InventoryUiPlugin {
 
 /// A replaced session starts with no inventory selection or prompt.
 fn reset_on_session_reset(_reset: On<SessionReset>, mut ui: ResMut<InventoryUiState>) {
-    ui.set_if_neq(InventoryUiState::default());
+    *ui = InventoryUiState::default();
 }
 
 fn action_button(parent: &mut ChildSpawnerCommands, kind: InventoryAction, label: impl Bundle) {
@@ -1635,6 +1635,31 @@ pub(super) fn bag_row(bag: &Inventory, item: ItemKind) -> InventoryRow {
 mod tests {
     use super::*;
     use crate::content::test_items;
+
+    #[test]
+    fn session_reset_clears_inventory_selection_and_prompts() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::test_app::add_session_reset_resources(&mut app);
+        app.add_plugins(InventoryUiPlugin);
+        {
+            let world = app.world_mut();
+            let mut ui = world.resource_mut::<InventoryUiState>();
+            ui.selected = Some(InventoryRow::Bag(ItemKind::Scrap, InventoryKey(1)));
+            ui.quantity = "3".into();
+            assert!(ui.open_popup(), "popup opens from the dirty selection");
+            ui.drop_open = true;
+            assert_eq!(ui.selected_item(), Some(ItemKind::Scrap));
+            assert!(ui.drop_is_open() && ui.popup_is_open());
+        }
+        // No app update intervenes: the reset completes when it returns.
+        crate::save::reset_session(app.world_mut());
+        let ui = app.world().resource::<InventoryUiState>();
+        assert_eq!(ui.selected_item(), None, "inventory selection carried over");
+        assert!(ui.quantity.is_empty(), "inventory quantity carried over");
+        assert!(!ui.drop_is_open(), "drop prompt carried over");
+        assert!(!ui.popup_is_open(), "item popup carried over");
+    }
 
     #[test]
     fn inventory_load_label_shows_total_kg() {

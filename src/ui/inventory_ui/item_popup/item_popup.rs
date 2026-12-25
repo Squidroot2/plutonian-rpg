@@ -24,7 +24,7 @@ use strum::VariantArray;
 #[derive(Component)]
 pub(crate) struct InventoryPanel;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub(crate) struct PopupSelection {
     row: InventoryRow,
     highlighted: Option<ItemAction>,

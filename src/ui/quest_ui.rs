@@ -21,8 +21,8 @@ use strum::VariantArray;
 
 pub(crate) struct QuestUiPlugin;
 
-#[derive(Resource, Default, PartialEq)]
-pub(crate) struct QuestSelection(pub(crate) Option<String>);
+#[derive(Resource, Default)]
+pub(crate) struct QuestSelection(Option<String>);
 
 impl QuestSelection {
     #[cfg(feature = "smoke")]
@@ -167,7 +167,7 @@ fn reset_on_session_reset(
     mut selection: ResMut<QuestSelection>,
     mut subtab: ResMut<QuestSubtab>,
 ) {
-    selection.set_if_neq(QuestSelection::default());
+    *selection = QuestSelection::default();
     subtab.set_if_neq(QuestSubtab::default());
 }
 
@@ -503,6 +503,37 @@ mod tests {
         journal.record(QuestAction::InstalledCore);
         journal.take_completion_xp();
         journal
+    }
+
+    #[test]
+    fn session_reset_clears_quest_selection_and_subtab() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::test_app::add_session_reset_resources(&mut app);
+        app.add_plugins(QuestUiPlugin);
+        {
+            let world = app.world_mut();
+            world.resource_mut::<QuestSelection>().0 = Some("previous-session".into());
+            *world.resource_mut::<QuestSubtab>() = QuestSubtab::Completed;
+            assert_eq!(
+                world.resource::<QuestSelection>().0.as_deref(),
+                Some("previous-session")
+            );
+            assert_eq!(*world.resource::<QuestSubtab>(), QuestSubtab::Completed);
+        }
+        // No app update intervenes: the reset completes when it returns.
+        crate::save::reset_session(app.world_mut());
+        let world = app.world();
+        assert_eq!(
+            world.resource::<QuestSelection>().0,
+            None,
+            "quest selection carried over"
+        );
+        assert_eq!(
+            *world.resource::<QuestSubtab>(),
+            QuestSubtab::Active,
+            "quest subtab carried over"
+        );
     }
 
     fn quest_log_app(journal: QuestJournal) -> App {

@@ -9,13 +9,8 @@ use crate::{
         test_journal, test_relay_journal,
     },
     storage::ChestId,
-    ui::{
-        character_ui::{CharacterSubtab, CharacterUiPlugin},
-        inventory_ui::{InventoryRow, InventoryUiPlugin, InventoryUiState},
-        quest_ui::{QuestSelection, QuestSubtab, QuestUiPlugin},
-        settings::SettingsMenu,
-        title::TitlePlugin,
-    },
+    ui::settings::SettingsMenu,
+    ui::title::TitlePlugin,
     world::WorldLayout,
 };
 use bevy::{asset::AssetPlugin, ecs::system::RunSystemOnce, state::app::StatesPlugin};
@@ -4523,80 +4518,22 @@ fn init_session_reset_resources(world: &mut World) {
     ));
 }
 
-fn session_reset_app(with_ui_plugins: bool) -> App {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
-    app.insert_resource(test_items().clone());
-    app.insert_resource(test_placements().clone());
-    app.init_resource::<RunSave>();
-    app.init_resource::<Messages<Hit>>();
-    app.init_resource::<Messages<ConfirmedHit>>();
-    app.init_resource::<Messages<ActorDefeated>>();
-    if with_ui_plugins {
-        app.add_plugins((InventoryUiPlugin, QuestUiPlugin, CharacterUiPlugin));
-    }
-    app
-}
-
 #[test]
-fn session_reset_restores_ui_defaults_and_works_without_ui_plugins() {
-    use crate::{inventory::InventoryKey, player_menu::MenuTab};
-
-    for with_ui_plugins in [true, false] {
-        let mut app = session_reset_app(with_ui_plugins);
-        let world = app.world_mut();
-        let mut menu = PlayerMenu::default();
-        menu.show(MenuTab::Inventory);
-        world.insert_resource(menu);
-        if with_ui_plugins {
-            {
-                let mut ui = world.resource_mut::<InventoryUiState>();
-                ui.selected = Some(InventoryRow::Bag(ItemKind::Scrap, InventoryKey(1)));
-                ui.quantity = "3".into();
-                ui.drop_open = true;
-            }
-            world.resource_mut::<QuestSelection>().0 = Some("previous-session".into());
-            *world.resource_mut::<QuestSubtab>() = QuestSubtab::Completed;
-            *world.resource_mut::<CharacterSubtab>() = CharacterSubtab::Skills;
-            let ui = world.resource::<InventoryUiState>();
-            assert_eq!(ui.selected_item(), Some(ItemKind::Scrap));
-            assert!(ui.drop_is_open());
-        }
-        reset_session(app.world_mut());
-        // No app update intervenes: the reset is complete when it returns.
-        let world = app.world();
-        assert!(
-            !world.resource::<PlayerMenu>().is_open(),
-            "gameplay menu reset directly (with_ui_plugins={with_ui_plugins})"
-        );
-        if with_ui_plugins {
-            let ui = world.resource::<InventoryUiState>();
-            assert_eq!(ui.selected_item(), None, "inventory selection carried over");
-            assert!(ui.quantity.is_empty(), "inventory quantity carried over");
-            assert!(!ui.drop_is_open(), "drop prompt carried over");
-            assert!(!ui.popup_is_open(), "item popup carried over");
-            assert_eq!(
-                world.resource::<QuestSelection>().0,
-                None,
-                "quest selection carried over"
-            );
-            assert_eq!(
-                *world.resource::<QuestSubtab>(),
-                QuestSubtab::Active,
-                "quest subtab carried over"
-            );
-            assert_eq!(
-                *world.resource::<CharacterSubtab>(),
-                CharacterSubtab::Attributes,
-                "Character subtab carried over"
-            );
-        } else {
-            assert!(world.get_resource::<InventoryUiState>().is_none());
-            assert!(world.get_resource::<QuestSelection>().is_none());
-            assert!(world.get_resource::<QuestSubtab>().is_none());
-            assert!(world.get_resource::<CharacterSubtab>().is_none());
-        }
-    }
+fn session_reset_works_without_ui_plugins() {
+    let dir = TestDirectory::new();
+    let (mut world, ..) = bed_world(dir.path());
+    init_session_reset_resources(&mut world);
+    world.insert_resource(test_items().clone());
+    let mut menu = PlayerMenu::default();
+    menu.show(crate::player_menu::MenuTab::Inventory);
+    world.insert_resource(menu);
+    // No UI plugin (and therefore no SessionReset observer) is registered:
+    // the reset still completes and gameplay state resets directly.
+    reset_session(&mut world);
+    assert!(
+        !world.resource::<PlayerMenu>().is_open(),
+        "gameplay menu resets directly with no UI plugin registered"
+    );
 }
 
 fn kill_encounter(world: &mut World, id: EncounterId, area: Area, loot: Vec<Pickup>) {
