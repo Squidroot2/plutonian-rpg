@@ -793,6 +793,11 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
             *ctx.phase = StatusesCheck::AttackNemi;
         }
         StatusesCheck::AttackNemi => {
+            if ctx.dialogue.is_open() {
+                // Dismiss Nemi's opening greeting before swinging.
+                ctx.keys.press(KeyCode::Escape);
+                return;
+            }
             let Ok((_, nemi_transform, _, _)) = ctx.nemi.single() else {
                 return;
             };

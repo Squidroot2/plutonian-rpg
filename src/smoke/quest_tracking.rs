@@ -373,6 +373,9 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             );
             *ctx.phase = QuestTrackingCheck::TalkToNemi;
         }
+        QuestTrackingCheck::TalkToNemi if ctx.dialogue.is_open() => {
+            *ctx.phase = QuestTrackingCheck::ChooseHelpTopic;
+        }
         QuestTrackingCheck::TalkToNemi
             if matches!(ctx.nearby.0, Some((_, InteractionTarget::Talk))) =>
         {

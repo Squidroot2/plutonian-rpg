@@ -662,6 +662,12 @@ fn drive_world(mut drive: WorldDrive) {
             *drive.step = ShotStep::SettleCourtyard(SETTLE_FRAMES);
         }
         ShotStep::SettleCourtyard(remaining) => {
+            if drive.dialogue.is_open() {
+                drive.keys.press(KeyCode::Escape);
+                *drive.step = ShotStep::SettleCourtyard(SETTLE_FRAMES);
+                return;
+            }
+            drive.keys.release(KeyCode::Escape);
             settle_or_capture(
                 &mut drive,
                 remaining,
@@ -941,6 +947,8 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
         ShotStep::ApproachNemi(remaining) => {
             if remaining > 0 {
                 *drive.step = ShotStep::ApproachNemi(remaining - 1);
+            } else if drive.dialogue.is_open() {
+                *drive.step = ShotStep::WaitNemiDialogue;
             } else if matches!(drive.nearby.0, Some((_, InteractionTarget::Talk))) {
                 drive.keys.press(KeyCode::KeyE);
                 *drive.step = ShotStep::WaitNemiDialogue;

@@ -1,19 +1,22 @@
 use crate::{
     GameState,
-    attributes::CarryLimits,
+    attributes::{AttributeId, AttributeRanks, CarryLimits},
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
     content::{Items, NpcId, Statuses},
     crossing::village::Homebound,
-    dialogue::{Availability, Dialogue, DialogueCatalog, Speaker},
+    dialogue::{Availability, Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     equipment::Equipment,
-    interaction::{INTERACT_HEIGHT, InteractionSystems, unobstructed},
+    guard::OutpostSecurity,
+    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
     inventory::Inventory,
     navigation::{AgentSize, Navigation, PathFollower},
     player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player},
     player_menu::PlayerMenu,
-    quest::{LAST_LIGHT, QuestAction, QuestJournal},
+    quest::{QuestAction, QuestJournal},
+    skills::SkillRanks,
     statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
+    trading::{Merchant, ShopUnlocks},
     world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
@@ -42,7 +45,6 @@ const TENT_CENTER_Z: f32 = -3.0;
 const TENT_HALF_WIDTH_Z: f32 = 3.6;
 /// X threshold past the tent doorway where Nemi initiates conversation.
 const GREET_EXIT_X: f32 = 5.6;
-const GREET_RANGE_M: f32 = 4.5;
 
 pub(crate) fn collider() -> Collider {
     Collider::capsule(
@@ -288,17 +290,31 @@ fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
 fn initiate_opening_greeting(
     layout: Res<WorldLayout>,
     spatial: SpatialQuery,
+    items: Res<Items>,
     journal: Res<QuestJournal>,
     catalog: Option<Res<DialogueCatalog>>,
+    security: Option<Res<OutpostSecurity>>,
+    shop_unlocks: Option<Res<ShopUnlocks>>,
     mut dialogue: ResMut<Dialogue>,
     menu: Option<Res<PlayerMenu>>,
-    players: Query<(Entity, &Player, &Transform), (Without<Dead>, Without<Nemi>)>,
+    players: Query<
+        (
+            Entity,
+            &Player,
+            &Transform,
+            &Inventory,
+            &AttributeRanks,
+            &SkillRanks,
+        ),
+        (Without<Dead>, Without<Nemi>),
+    >,
     mut keepers: Query<
         (
             Entity,
             &mut OpeningGreeting,
             &FleeState,
             &Speaker,
+            Option<&Merchant>,
             &mut Transform,
         ),
         (With<Nemi>, Without<Dead>, Without<Player>),
@@ -308,8 +324,8 @@ fn initiate_opening_greeting(
         return;
     }
     let (
-        Ok((player, controller, player_transform)),
-        Ok((nemi, mut greeting, flee, speaker, mut nemi_transform)),
+        Ok((player, controller, player_transform, inventory, ranks, skills)),
+        Ok((nemi, mut greeting, flee, speaker, merchant, mut nemi_transform)),
     ) = (players.single(), keepers.single_mut())
     else {
         return;
@@ -322,18 +338,27 @@ fn initiate_opening_greeting(
         && player_pos.x < TENT_MAX_X
         && (player_pos.z - TENT_CENTER_Z).abs() < TENT_HALF_WIDTH_Z;
     if in_tent {
-        greeting.saw_player_in_tent = true;
+        if !greeting.saw_player_in_tent {
+            greeting.saw_player_in_tent = true;
+        }
         return;
     }
     if !greeting.saw_player_in_tent
         || player_pos.x > GREET_EXIT_X
         || !controller.grounded
-        || !journal.expects(QuestAction::TalkedToNemi)
         || !flee.can_talk()
         || flee.refuses()
         || dialogue.is_open()
         || menu.is_some_and(|menu| menu.is_open())
     {
+        return;
+    }
+    if !journal.expects(QuestAction::TalkedToNemi) {
+        if journal.has_occurred(QuestAction::TalkedToNemi)
+            || journal.has_occurred(QuestAction::AttackedNemi)
+        {
+            greeting.done = true;
+        }
         return;
     }
     let Some(catalog) = catalog else {
@@ -342,14 +367,31 @@ fn initiate_opening_greeting(
     let eye = player_pos + Vec3::Y * INTERACT_HEIGHT;
     let delta = speaker.point(&nemi_transform) - eye;
     let distance = delta.length();
-    if distance > GREET_RANGE_M || !unobstructed(&spatial, eye, delta, distance, player, nemi) {
+    // Match the active conversation distance check so dialogue never opens only
+    // to close immediately on the next frame.
+    if distance >= INTERACT_RANGE || !unobstructed(&spatial, eye, delta, distance, player, nemi) {
         return;
     }
     let Some(profile) = catalog.profile(speaker.profile) else {
         return;
     };
+    let can_trade = merchant.is_some_and(|merchant| {
+        shop_unlocks
+            .as_deref()
+            .is_some_and(|unlocks| unlocks.is_unlocked(merchant.id()))
+    });
+    let context = DialogueContextRef {
+        journal: &journal,
+        inventory,
+        items: &items,
+        skills,
+        can_trade,
+        guards_hostile: journal.guard_hostile()
+            || security.as_deref().is_some_and(|alarm| alarm.hostile),
+    };
+    let first = profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));
     nemi_transform.rotation = ground_heading((player_pos - nemi_transform.translation).with_y(0.0));
-    dialogue.start(nemi, speaker, profile, profile.topic(LAST_LIGHT));
+    dialogue.start(nemi, speaker, profile, first);
     greeting.done = true;
 }
 
