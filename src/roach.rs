@@ -2,6 +2,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
+    navigation::AgentSize,
     world::Area,
 };
 use avian3d::prelude::Collider;
@@ -30,7 +31,7 @@ pub(crate) fn spawn(
     area: Area,
     class: enemy::EncounterClass,
 ) -> Entity {
-    enemy::spawn_ground_melee(
+    let entity = enemy::spawn_ground_melee(
         commands,
         Roach,
         visuals.get(&MODEL),
@@ -39,7 +40,11 @@ pub(crate) fn spawn(
         class,
         definition.melee(GROUND_OFFSET),
         collider(),
-    )
+    );
+    commands
+        .entity(entity)
+        .insert(enemy::ReturnPath::new(AgentSize::Large, area));
+    entity
 }
 
 pub(crate) fn collider() -> Collider {

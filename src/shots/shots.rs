@@ -1,6 +1,6 @@
 use super::{
-    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, relay, roster,
-    settings, sleep_allocation, worm_nest,
+    arbitrary, cast, crafting, dialogue, inn_cellar, map, orbit, power_cavern, quest_hud, relay,
+    roster, settings, sleep_allocation, worm_nest,
 };
 
 use crate::{
@@ -47,7 +47,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --quest-hud | --sleep-allocation | --orbit | --settings | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -60,6 +60,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
     --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.\n\
+    --dialogue Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
@@ -76,7 +77,7 @@ const PLAYER_NAME: &str = "Plutonian";
 pub(super) const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
 pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
-const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -1.0);
+pub(super) const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -1.0);
 const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 
@@ -99,6 +100,7 @@ enum ShotSuite {
     SleepAllocation,
     Orbit,
     Settings,
+    Dialogue,
     Arbitrary,
 }
 
@@ -163,6 +165,7 @@ pub(super) enum ShotStep {
     SleepAllocation(sleep_allocation::Step),
     Orbit(orbit::Step),
     Settings(settings::Step),
+    Dialogue(dialogue::Step),
     Arbitrary(arbitrary::Step),
 }
 
@@ -296,6 +299,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
                 roster::drive.run_if(resource_equals(ShotSuite::Roster)),
                 quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
+                dialogue::drive.run_if(resource_equals(ShotSuite::Dialogue)),
                 arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
             )
                 .after(InputSystems)
@@ -333,6 +337,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--sleep-allocation"
             || arg == "--orbit"
             || arg == "--settings"
+            || arg == "--dialogue"
         {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
@@ -346,6 +351,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
                 Some("--orbit") => ShotSuite::Orbit,
                 Some("--settings") => ShotSuite::Settings,
+                Some("--dialogue") => ShotSuite::Dialogue,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -484,6 +490,7 @@ fn drive_title(
                         | ShotSuite::QuestHud
                         | ShotSuite::SleepAllocation
                         | ShotSuite::Orbit
+                        | ShotSuite::Dialogue
                         | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
@@ -1075,6 +1082,7 @@ mod tests {
             ("--sleep-allocation", ShotSuite::SleepAllocation),
             ("--orbit", ShotSuite::Orbit),
             ("--settings", ShotSuite::Settings),
+            ("--dialogue", ShotSuite::Dialogue),
         ];
         let parse = |args: &[&str]| parse_args(args.iter().map(OsString::from));
         for (flag, suite) in flags {

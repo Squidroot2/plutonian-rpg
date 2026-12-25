@@ -227,12 +227,6 @@ struct AntiAliasingNotice;
 #[derive(Component)]
 struct SsaoNotice;
 
-#[derive(Component)]
-struct BloomNotice;
-
-#[derive(Component)]
-struct DirectionalShadowsNotice;
-
 /// Explains a Music edit that cannot be heard yet.
 #[derive(Component)]
 struct SilentMusicNotice;
@@ -632,9 +626,7 @@ fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
             }
             spawn_notice(menu, AntiAliasingNotice, "");
             spawn_button(menu, Action::CycleBloom, percent(100));
-            spawn_notice(menu, BloomNotice, "");
             spawn_button(menu, Action::CycleDirectionalShadows, percent(100));
-            spawn_notice(menu, DirectionalShadowsNotice, "");
             spawn_button(menu, Action::ToggleSsao, percent(100));
             spawn_notice(menu, SsaoNotice, "");
             for action in [Action::CycleFps, Action::Back] {
@@ -1489,49 +1481,10 @@ fn refresh_labels(
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
     mut labels: Query<
         (&ActionLabel, &mut Text),
-        (
-            Without<AntiAliasingNotice>,
-            Without<SsaoNotice>,
-            Without<BloomNotice>,
-            Without<DirectionalShadowsNotice>,
-        ),
+        (Without<AntiAliasingNotice>, Without<SsaoNotice>),
     >,
-    mut aa_notice: Query<
-        (&mut Node, &mut Text),
-        (
-            With<AntiAliasingNotice>,
-            Without<SsaoNotice>,
-            Without<BloomNotice>,
-            Without<DirectionalShadowsNotice>,
-        ),
-    >,
-    mut ssao_notice: Query<
-        (&mut Node, &mut Text),
-        (
-            With<SsaoNotice>,
-            Without<AntiAliasingNotice>,
-            Without<BloomNotice>,
-            Without<DirectionalShadowsNotice>,
-        ),
-    >,
-    mut bloom_notice: Query<
-        (&mut Node, &mut Text),
-        (
-            With<BloomNotice>,
-            Without<AntiAliasingNotice>,
-            Without<SsaoNotice>,
-            Without<DirectionalShadowsNotice>,
-        ),
-    >,
-    mut directional_shadows_notice: Query<
-        (&mut Node, &mut Text),
-        (
-            With<DirectionalShadowsNotice>,
-            Without<AntiAliasingNotice>,
-            Without<SsaoNotice>,
-            Without<BloomNotice>,
-        ),
-    >,
+    mut aa_notice: Query<(&mut Node, &mut Text), (With<AntiAliasingNotice>, Without<SsaoNotice>)>,
+    mut ssao_notice: Query<(&mut Node, &mut Text), (With<SsaoNotice>, Without<AntiAliasingNotice>)>,
     mut last_ssao_active: Local<Option<bool>>,
 ) {
     let window = windows.single().ok();
@@ -1638,18 +1591,6 @@ fn refresh_labels(
                     "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide.",
                 ));
             }
-        }
-        for (mut node, mut text) in &mut bloom_notice {
-            set_display(&mut node, true);
-            text.set_if_neq(Text::new(
-                "Low reduces the resolution of the glow around bright objects.",
-            ));
-        }
-        for (mut node, mut text) in &mut directional_shadows_notice {
-            set_display(&mut node, true);
-            text.set_if_neq(Text::new(
-                "Low shortens the distance at which sunlight casts shadows.",
-            ));
         }
     }
 }
@@ -4543,32 +4484,14 @@ mod tests {
         node.display != Display::None
     }
 
-    fn directional_shadows_notice_visible(app: &mut App) -> bool {
-        let mut query = app
-            .world_mut()
-            .query_filtered::<&Node, With<DirectionalShadowsNotice>>();
-        let node = query
-            .single(app.world())
-            .expect("DirectionalShadowsNotice is spawned in Display settings");
-        node.display != Display::None
-    }
-
-    fn bloom_notice_visible(app: &mut App) -> bool {
-        let mut query = app.world_mut().query_filtered::<&Node, With<BloomNotice>>();
-        let node = query
-            .single(app.world())
-            .expect("BloomNotice is spawned in Display settings");
-        node.display != Display::None
-    }
-
     #[test]
     fn bloom_settings_work_from_title_and_pause_and_reload() {
         use crate::camera::BloomPreference;
         use crate::config::BloomQuality;
 
         let dir = IsolatedConfigDir::new("bloom_quality");
-        // Title -> Settings -> Display: the default is High, keyboard
-        // cycling persists, and the Low trade-off is explained.
+        // Title -> Settings -> Display: the default is High and keyboard
+        // cycling persists.
         let mut title_app = App::new();
         title_app
             .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
@@ -4611,10 +4534,6 @@ mod tests {
         assert!(
             action_label_text(&mut title_app, Action::CycleBloom)
                 .contains(BloomQuality::High.label())
-        );
-        assert!(
-            bloom_notice_visible(&mut title_app),
-            "Display explains the Low trade-off"
         );
         for _ in 0..3 {
             press_key(&mut title_app, KeyCode::KeyS);
@@ -4796,8 +4715,8 @@ mod tests {
         use crate::world::DirectionalShadowPreference;
 
         let dir = IsolatedConfigDir::new("directional_shadows");
-        // Title -> Settings -> Display: the default is High, keyboard
-        // cycling persists, and the Low trade-off is explained.
+        // Title -> Settings -> Display: the default is High and keyboard
+        // cycling persists.
         let mut title_app = App::new();
         title_app
             .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
@@ -4843,10 +4762,6 @@ mod tests {
         assert!(
             action_label_text(&mut title_app, Action::CycleDirectionalShadows)
                 .contains(DirectionalShadowQuality::High.label())
-        );
-        assert!(
-            directional_shadows_notice_visible(&mut title_app),
-            "Display explains the Low trade-off"
         );
         for _ in 0..4 {
             press_key(&mut title_app, KeyCode::KeyS);

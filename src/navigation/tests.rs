@@ -15,6 +15,7 @@ use bevy_rerecast::{
     NavmeshApp as _, NavmeshSettings,
     rerecast::{AreaType, TriMesh},
 };
+use strum::VariantArray;
 
 /// Thick enough that nothing reaches a floor's underside.
 const SLAB_M: f32 = 1.0;
@@ -59,9 +60,26 @@ fn ramp(rise: f32, angle: f32) -> [Block; 3] {
 }
 
 fn mesh_app(blocks: &[Block]) -> App {
+    mesh_app_with_cache(blocks, None, None)
+}
+
+fn mesh_app_with_cache(
+    blocks: &[Block],
+    cache_dir: Option<&std::path::Path>,
+    settings_override: Option<fn(&mut NavmeshSettings)>,
+) -> App {
     let mut app = base_app(STEP);
     app.insert_resource(WorldLayout::SmokeArena)
         .add_plugins(NavigationPlugin);
+    if cache_dir.is_some() || settings_override.is_some() {
+        let mut cache = app.world_mut().resource_mut::<NavigationMeshes>();
+        if let Some(dir) = cache_dir {
+            cache.use_disk_cache(dir.to_path_buf());
+        }
+        if let Some(override_fn) = settings_override {
+            cache.override_settings(override_fn);
+        }
+    }
     let instance = app.world_mut().spawn_empty().id();
     for block in blocks {
         app.world_mut().spawn((
@@ -87,9 +105,18 @@ fn mesh_app(blocks: &[Block]) -> App {
 }
 
 fn path(app: &mut App, start: Vec3, goal: Vec3) -> Result<Vec<Vec3>, PathError> {
+    path_for(app, AgentSize::Humanoid, start, goal)
+}
+
+fn path_for(
+    app: &mut App,
+    size: AgentSize,
+    start: Vec3,
+    goal: Vec3,
+) -> Result<Vec<Vec3>, PathError> {
     app.world_mut()
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(Area::Surface, AgentSize::Humanoid, start, goal)
+            navigation.find_path(Area::Surface, size, start, goal)
         })
         .expect("the query system runs")
 }
@@ -135,6 +162,23 @@ fn walls_and_doorways_shape_the_route() {
     let gap = AgentSize::Humanoid.radius_m() * 0.75;
     let mut narrow = mesh_app(&[ground, wall(-HALF_M, -gap), wall(gap, HALF_M)]);
     assert_eq!(path(&mut narrow, start, goal), Err(PathError::NoRoute));
+
+    // A gap only the smaller body fits, and a way round at the far end.
+    let gap = AgentSize::Large.radius_m() * 0.9;
+    let mut choice = mesh_app(&[ground, wall(-HALF_M, -gap), wall(gap, 3.0)]);
+    let corners = path(&mut choice, start.with_x(0.0), goal.with_x(0.0)).expect("the gap");
+    assert!(
+        crossing_x(start.with_x(0.0), &corners).abs() < gap,
+        "{corners:?}"
+    );
+    let corners = path_for(
+        &mut choice,
+        AgentSize::Large,
+        start.with_x(0.0),
+        goal.with_x(0.0),
+    )
+    .expect("the way round");
+    assert!(crossing_x(start.with_x(0.0), &corners) > 3.0, "{corners:?}");
 }
 
 #[test]
@@ -256,4 +300,102 @@ fn a_generation_error_or_empty_mesh_fails_loading() {
             "{case}"
         );
     }
+}
+
+fn allow_higher_step(settings: &mut NavmeshSettings) {
+    settings.walkable_climb += 0.25;
+}
+
+#[test]
+fn disk_cache_invalidates_on_terrain_or_setting_change_and_tolerates_write_failure() {
+    const CLASSES: usize = AgentSize::VARIANTS.len();
+    let dir = crate::paths::TempDir::new("plutonian-nav-reuse");
+    let start = Vec3::new(-3.0, 0.0, -3.0);
+    let goal = Vec3::new(-3.0, 0.0, 3.0);
+    let ground = floor(-HALF_M, HALF_M, 0.0);
+    let doorway_blocks = [ground, wall(-HALF_M, -0.7), wall(0.7, HALF_M)];
+    let reversed_blocks = [doorway_blocks[2], doorway_blocks[1], doorway_blocks[0]];
+
+    let mut cold = mesh_app_with_cache(&doorway_blocks, Some(dir.path()), None);
+    let cold_cache = cold.world().resource::<NavigationMeshes>();
+    assert_eq!(cold_cache.generations(), CLASSES);
+    assert_eq!(cold_cache.disk_loads(), 0);
+    for &size in AgentSize::VARIANTS {
+        let cache_file =
+            super::disk::file_path(dir.path(), WorldLayout::SmokeArena, Area::Surface, size);
+        assert!(
+            cache_file.is_file(),
+            "cold run must persist the .nav file for {size:?}"
+        );
+    }
+    let route_a = path(&mut cold, start, goal).expect("a route through the doorway");
+    assert!(crossing_x(start, &route_a).abs() < 0.7, "{route_a:?}");
+
+    let mut warm = mesh_app_with_cache(&reversed_blocks, Some(dir.path()), None);
+    let warm_cache = warm.world().resource::<NavigationMeshes>();
+    assert_eq!(warm_cache.generations(), 0);
+    assert_eq!(warm_cache.disk_loads(), CLASSES);
+    assert_eq!(path(&mut warm, start, goal), Ok(route_a));
+
+    let changed_blocks = [ground, wall(-HALF_M, 3.0)];
+    let mut changed = mesh_app_with_cache(&changed_blocks, Some(dir.path()), None);
+    let changed_cache = changed.world().resource::<NavigationMeshes>();
+    assert_eq!(changed_cache.generations(), CLASSES);
+    assert_eq!(changed_cache.disk_loads(), 0);
+    let detour_route = path(&mut changed, start, goal).expect("a detour around the changed wall");
+    assert!(crossing_x(start, &detour_route) > 3.0, "{detour_route:?}");
+
+    let step_dir = crate::paths::TempDir::new("plutonian-nav-settings");
+    let step_height = MAX_GROUND_STEP + 0.15;
+    let step_blocks = [floor(-HALF_M, 0.0, 0.0), floor(0.0, HALF_M, step_height)];
+    let step_start = Vec3::new(-3.0, 0.0, 0.0);
+    let step_goal = Vec3::new(3.0, step_height, 0.0);
+    let mut blocked = mesh_app_with_cache(&step_blocks, Some(step_dir.path()), None);
+    assert_eq!(
+        blocked.world().resource::<NavigationMeshes>().generations(),
+        CLASSES
+    );
+    assert_eq!(
+        blocked.world().resource::<NavigationMeshes>().disk_loads(),
+        0
+    );
+    assert_eq!(
+        path(&mut blocked, step_start, step_goal),
+        Err(PathError::NoRoute)
+    );
+
+    let mut higher_climb =
+        mesh_app_with_cache(&step_blocks, Some(step_dir.path()), Some(allow_higher_step));
+    assert_eq!(
+        higher_climb
+            .world()
+            .resource::<NavigationMeshes>()
+            .generations(),
+        CLASSES
+    );
+    assert_eq!(
+        higher_climb
+            .world()
+            .resource::<NavigationMeshes>()
+            .disk_loads(),
+        0
+    );
+    assert!(path(&mut higher_climb, step_start, step_goal).is_ok());
+
+    // A regular file standing in for the cache directory makes persistence fail; play continues.
+    let unwritable = dir.path().join("not-a-directory");
+    std::fs::write(&unwritable, b"blocker").expect("create blocker file");
+    let mut uncached = mesh_app_with_cache(&doorway_blocks, Some(&unwritable), None);
+    assert_eq!(
+        uncached
+            .world()
+            .resource::<NavigationMeshes>()
+            .generations(),
+        CLASSES
+    );
+    assert_eq!(
+        uncached.world().resource::<NavigationMeshes>().disk_loads(),
+        0
+    );
+    assert!(path(&mut uncached, start, goal).is_ok());
 }

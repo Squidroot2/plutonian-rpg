@@ -15,9 +15,11 @@ use bevy::{
 
 use crate::{
     GameState,
-    content::{ActorCapability, ActorKind, test_items, test_powers},
+    combat::{ActorDefeated, ConfirmedHit, Hit},
+    content::{ActorCapability, ActorKind, test_items, test_placements, test_powers},
     inventory::InventoryNotice,
     player::{PLAYER_COLLIDER_LENGTH, PLUTONIAN_COLLIDER_RADIUS_M, Player},
+    save::RunSave,
     statuses::{ActorStatuses, StatusProfile},
 };
 
@@ -55,6 +57,21 @@ pub(crate) fn base_app(step: Duration) -> App {
     .insert_state(GameState::Playing)
     .insert_resource(TimeUpdateStrategy::ManualDuration(step));
     app
+}
+
+/// Insert the resources `crate::save::reset_session` reads unconditionally,
+/// so a test app can replace the session by calling it on the world directly:
+/// a checkpoint-less `RunSave` (the new-game branch needs `Placements` and
+/// `Items` for the starter stock) and the combat `Messages` it clears.
+/// The caller adds its own feature plugins; UI-owned state resets through
+/// the plugins' `SessionReset` observers when those plugins are present.
+pub(crate) fn add_session_reset_resources(app: &mut App) {
+    app.insert_resource(test_items().clone())
+        .insert_resource(test_placements().clone())
+        .init_resource::<RunSave>()
+        .init_resource::<Messages<Hit>>()
+        .init_resource::<Messages<ConfirmedHit>>()
+        .init_resource::<Messages<ActorDefeated>>();
 }
 
 /// Finalize plugin/schedule setup (`finish` + `cleanup`) and run `warmup_updates` ticks.

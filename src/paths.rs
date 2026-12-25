@@ -1,5 +1,46 @@
 use bevy::asset::io::file::FileAssetReader;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Return a process-unique suffix for temporary files and directories.
+///
+/// Parallel tests and concurrent writes can observe the same clock reading,
+/// so the monotonic counter prevents two callers from sharing a temp path.
+pub(crate) fn unique_suffix() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{}", std::process::id(), now.as_nanos(), count)
+}
+
+/// Temporary directory removed automatically when dropped.
+#[cfg(test)]
+pub(crate) struct TempDir(PathBuf);
+
+#[cfg(test)]
+impl TempDir {
+    pub(crate) fn new(prefix: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", unique_suffix()));
+        std::fs::create_dir_all(&dir).expect("create the test directory");
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// Preserve existing XDG and HOME locations, including on Windows systems
 /// where a Unix-style shell has already created saves.
@@ -64,33 +105,18 @@ mod tests {
     use super::*;
     use std::fs;
 
-    struct TestDirectory(PathBuf);
+    struct TestDirectory(TempDir);
 
     impl TestDirectory {
         fn new() -> Self {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default();
-            let dir = std::env::temp_dir().join(format!(
-                "plutonian-paths-test-{}-{}",
-                std::process::id(),
-                now.as_nanos()
-            ));
-            fs::create_dir_all(&dir).expect("create the test directory");
-            Self(dir)
+            Self(TempDir::new("plutonian-paths-test"))
         }
 
         fn checkout(&self) -> PathBuf {
             for name in ["assets", "data"] {
-                fs::create_dir_all(self.0.join(name)).expect("create a checkout directory");
+                fs::create_dir_all(self.0.path().join(name)).expect("create a checkout directory");
             }
-            self.0.clone()
-        }
-    }
-
-    impl Drop for TestDirectory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            self.0.path().to_path_buf()
         }
     }
 
@@ -128,7 +154,7 @@ mod tests {
     #[test]
     fn checkout_roots_return_none_without_a_checkout_ancestor() {
         let dir = TestDirectory::new();
-        let base = dir.0.join("a/b/c/debug");
+        let base = dir.0.path().join("a/b/c/debug");
         assert_eq!(checkout_roots(&base), None);
     }
 }

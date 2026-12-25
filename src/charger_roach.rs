@@ -4,6 +4,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyClip, EnemyModel, EnemyPose, GroundMovement, PursuitCrowd},
     loading::EnemyVisuals,
+    navigation::AgentSize,
     player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     terrain::ground_heading,
     world::Area,
@@ -166,7 +167,7 @@ impl Plugin for ChargerPlugin {
         app.add_systems(
             FixedUpdate,
             plan_charger_actions
-                .before(enemy::move_ground_enemies)
+                .before(enemy::follow_return_paths)
                 .after(enemy::snapshot_crowd)
                 .run_if(in_state(GameState::Playing))
                 .run_if(enemy::no_dialogue),
@@ -190,7 +191,7 @@ pub(crate) fn spawn(
     class: enemy::EncounterClass,
 ) -> Entity {
     let charge = definition.charge();
-    enemy::spawn_enemy(
+    let entity = enemy::spawn_enemy(
         commands,
         ChargerRoach,
         visuals.get(&MODEL),
@@ -210,7 +211,11 @@ pub(crate) fn spawn(
             CustomPositionIntegration,
             collider(),
         ),
-    )
+    );
+    commands
+        .entity(entity)
+        .insert(enemy::ReturnPath::new(AgentSize::Large, area));
+    entity
 }
 
 pub(crate) fn collider() -> Collider {
@@ -255,7 +260,7 @@ fn head_home(pursuit: &mut ChargerPursuit, motion: &mut GroundMovement, position
         pursuit.home.translation.y = position.y;
     } else {
         pursuit.phase = ChargerPhase::Returning;
-        motion.destination = Some(pursuit.home.translation);
+        motion.homeward = Some(pursuit.home.translation);
     }
 }
 
@@ -506,7 +511,7 @@ fn plan_charger_actions(
             motion.destination = Some(waypoint.unwrap_or(target_pos));
         } else if !near_home {
             pursuit.phase = ChargerPhase::Returning;
-            motion.destination = Some(pursuit.home.translation);
+            motion.homeward = Some(pursuit.home.translation);
         } else {
             pursuit.phase = ChargerPhase::Waiting;
             pursuit.home.translation.y = position.y;

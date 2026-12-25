@@ -127,8 +127,9 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     use crate::world::lighting::LightingProfileId;
     let mut app = playing_game();
 
-    // Nivalis tent <-> courtyard.
-    assert_boundary_blend(
+    // Nivalis shares the open trail's preset, so crossing its unmarked boundaries or roofs
+    // must keep lighting constant while `target_profile` changes for wind exposure.
+    assert_constant_boundary(
         &mut app,
         Vec3::new(9.7, 0.08, -2.72),
         LightingProfileId::NivalisShelter,
@@ -136,14 +137,23 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
         LightingProfileId::NivalisCourtyard,
         "tent <-> courtyard",
     );
-    // Nivalis courtyard <-> north trail (nivalis polygon boundary at z = -14.0).
-    assert_boundary_blend(
+    assert_constant_boundary(
         &mut app,
         Vec3::new(0.0, 0.5, -13.2),
         LightingProfileId::NivalisCourtyard,
         Vec3::new(0.0, 0.5, -14.8),
         LightingProfileId::SurfaceTrail,
         "courtyard <-> trail",
+    );
+    // Inner half of the southwest gate passage stops short of the closed gate leaf.
+    let gate_stop_z = super::outpost::GATE_FACE_Z - crate::player::PLUTONIAN_COLLIDER_RADIUS_M;
+    assert_constant_boundary(
+        &mut app,
+        Vec3::new(-30.0, 0.2, 23.0),
+        LightingProfileId::NivalisCourtyard,
+        Vec3::new(-30.0, 0.2, gate_stop_z - 0.05),
+        LightingProfileId::NivalisShelter,
+        "courtyard <-> southwest gate passage",
     );
     // South Basin cave mouth <-> Hushcap Caverns (region boundary at z = 84.0).
     assert_boundary_blend(
@@ -227,6 +237,78 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
         true,
     );
     assert_eq!(count_area_lights(app.world_mut()), surface_counts);
+}
+
+fn assert_constant_boundary(
+    app: &mut App,
+    a_pos: Vec3,
+    a_profile: crate::world::lighting::LightingProfileId,
+    b_pos: Vec3,
+    b_profile: crate::world::lighting::LightingProfileId,
+    label: &str,
+) {
+    assert_one_way_constant(app, a_pos, a_profile, b_pos, b_profile, label);
+    assert_one_way_constant(app, b_pos, b_profile, a_pos, a_profile, label);
+}
+
+fn assert_one_way_constant(
+    app: &mut App,
+    start: Vec3,
+    start_profile: crate::world::lighting::LightingProfileId,
+    end: Vec3,
+    end_profile: crate::world::lighting::LightingProfileId,
+    label: &str,
+) {
+    use crate::world::lighting::{LightingProfileId, LightingState, lighting_preset};
+    super::outpost::place_player(app, start + Vec3::Y * PLAYER_GROUND_OFFSET);
+    app.update();
+    let shared_preset = lighting_preset(LightingProfileId::SurfaceTrail);
+    assert_eq!(
+        lighting_preset(start_profile),
+        shared_preset,
+        "{label}: start preset must match shared trail preset"
+    );
+    assert_eq!(
+        lighting_preset(end_profile),
+        shared_preset,
+        "{label}: end preset must match shared trail preset"
+    );
+    let initial = app.world().resource::<LightingState>();
+    assert_eq!(
+        initial.target_profile, start_profile,
+        "{label}: start profile"
+    );
+    assert!(
+        initial.current.approx_eq(shared_preset, 1e-4),
+        "{label}: start lighting must match shared trail preset"
+    );
+
+    let distance = start.distance(end);
+    let mut step_count: usize = 1;
+    while f32::from(u16::try_from(step_count).expect("small test step")) * 0.4 < distance {
+        step_count += 1;
+    }
+    let mut saw_target_change = false;
+    for i in 1..=step_count {
+        let t = f32::from(u16::try_from(i).expect("small step"))
+            / f32::from(u16::try_from(step_count).expect("small step count"));
+        let pos = start.lerp(end, t) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        app.world_mut().actor_data_mut::<Transform>().translation = pos;
+        app.update();
+        let state = app.world().resource::<LightingState>();
+        assert!(
+            state.current.approx_eq(shared_preset, 1e-4),
+            "{label}: lighting shifted on step {i} (target_profile={:?})",
+            state.target_profile
+        );
+        if state.target_profile == end_profile {
+            saw_target_change = true;
+        }
+    }
+    assert!(
+        saw_target_change,
+        "{label}: walk crossed into {end_profile:?}"
+    );
 }
 
 fn assert_boundary_blend(

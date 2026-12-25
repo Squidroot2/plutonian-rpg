@@ -2,6 +2,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
+    navigation::AgentSize,
     world::Area,
 };
 use avian3d::prelude::Collider;
@@ -43,9 +44,10 @@ pub(crate) fn spawn(
         definition.melee(GROUND_OFFSET),
         collider(),
     );
-    commands
-        .entity(entity)
-        .insert(crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST));
+    commands.entity(entity).insert((
+        crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST),
+        enemy::ReturnPath::new(AgentSize::Large, area),
+    ));
     entity
 }
 
