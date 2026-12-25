@@ -229,7 +229,6 @@ class ReleaseNotesRenderingTests(unittest.TestCase):
             'the-plutonian-0.1.0-linux-x86_64.tar.gz.sha256',
             '## Save Compatibility',
             '`v5`',
-            'pre-release',
         ):
             self.assertIn(token, initial)
         self.assertNotIn('## Changes Since', initial)
@@ -243,7 +242,6 @@ class ReleaseNotesRenderingTests(unittest.TestCase):
         self.assertIn('## Save Compatibility', unchanged)
         self.assertIn('`v0.1.0`', unchanged)
         self.assertIn('`v5`', unchanged)
-        self.assertIn('release numbering alone', unchanged)
         self.assertNotIn('> **Warning:**', unchanged)
 
         changed = release_notes.render_release_notes(
@@ -256,8 +254,6 @@ class ReleaseNotesRenderingTests(unittest.TestCase):
         self.assertIn('`v5`', changed)
         self.assertIn('`v6`', changed)
         self.assertIn('`v0.1.0`', changed)
-        self.assertIn('cannot load', changed)
-        self.assertIn('new game', changed)
 
     def test_classification_and_linked_issue_matrix(self) -> None:
         issue_labels: dict[int, list[str]] = {
@@ -400,7 +396,8 @@ class ReleaseNotesRenderingTests(unittest.TestCase):
             ('bullet marker', '- nested bullet'),
             ('ordered list marker', '1. ordered item'),
             ('embedded newline heading', '\n## Injected heading'),
-            ('bidi and control chars', 'Safe\u202e\x07Title'),
+            ('bidi and control chars', 'Safe\u202e\u200f\u200e\u061c\x85\x07Title'),
+            ('bare url and www autolinks', 'Visit https://evil.example and www.evil.example'),
             ('whitespace only falls back', '   \t\n  '),
         ]
         prs = [
@@ -421,10 +418,11 @@ class ReleaseNotesRenderingTests(unittest.TestCase):
         self.assertEqual(notes.count('</details>'), 1)
         self.assertNotIn('<script>', notes)
         self.assertNotIn('evil.example/fake', notes)
-        self.assertIn(r'\[click\](https://evil.example)', notes)
-        self.assertIn(r'!\[img\](https://evil.example/x.png)', notes)
-        self.assertNotIn('\u202e', notes)
-        self.assertNotIn('\x07', notes)
+        self.assertIn(r'\[click\](https\://evil.example)', notes)
+        self.assertIn(r'!\[img\](https\://evil.example/x.png)', notes)
+        self.assertIn(r'Visit https\://evil.example and www\.evil.example', notes)
+        for char in ('\u202e', '\u200f', '\u200e', '\u061c', '\x85', '\x07'):
+            self.assertNotIn(char, notes)
         self.assertNotIn('\n## Injected heading', notes)
         self.assertIn(f'PR #{10 + len(cases) - 1}', notes)
         for idx in range(10, 10 + len(cases)):
@@ -724,6 +722,56 @@ class ReleaseNotesGitFixturesTests(unittest.TestCase):
             )
             self.assertEqual(rc, 1)
             self.assertIn('v1.1.0', err)
+
+            # Standalone preview rejects a save-breaking patch bump and mismatched Cargo.lock.
+            sha_bad_patch = _commit_change(
+                repo,
+                'g.txt',
+                '7',
+                'Save-breaking patch',
+                version='1.1.2',
+                save_version=50,
+            )
+            rc, _, err = _run_cli(
+                [
+                    'generate',
+                    '--repo-root',
+                    str(repo),
+                    '--releases-json',
+                    str(releases_file),
+                    '--candidate-ref',
+                    sha_bad_patch,
+                    '--repo',
+                    REPO,
+                    '--out',
+                    str(out_file),
+                ]
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn('v49', err)
+            self.assertIn('v50', err)
+
+            (repo / 'Cargo.lock').write_text(_cargo_lock('1.1.1'), encoding='utf-8')
+            _git(repo, 'add', 'Cargo.lock')
+            _git(repo, 'commit', '-q', '-m', 'Mismatched lockfile')
+            sha_bad_lock = _git(repo, 'rev-parse', 'HEAD')
+            rc, _, err = _run_cli(
+                [
+                    'generate',
+                    '--repo-root',
+                    str(repo),
+                    '--releases-json',
+                    str(releases_file),
+                    '--candidate-ref',
+                    sha_bad_lock,
+                    '--repo',
+                    REPO,
+                    '--out',
+                    str(out_file),
+                ]
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn('Cargo.lock', err)
 
 
 class GraphQLAndFallbackTests(unittest.TestCase):

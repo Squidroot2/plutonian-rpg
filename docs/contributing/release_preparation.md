@@ -60,4 +60,5 @@ Internal and tooling entries are collapsed under `<details>`,
 conflicting or unmatched changes appear under **Other Changes**,
 and PR titles and metadata are escaped as untrusted content.
 In live mode, commit-scoped paginated GraphQL queries fetch associated PRs and linked issue labels;
-to preview locally without API calls, pass `--releases-json`, `--prs-json`, and optional `--issues-json`.
+to preview offline without API calls, pass `--releases-json`, `--prs-json`, and `--issues-json`
+(omitting `--issues-json` still fetches labels for unresolved linked issues when the PR payload lacks inline `closingIssuesReferences`).

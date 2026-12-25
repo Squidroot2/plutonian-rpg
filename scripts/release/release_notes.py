@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from policy import (
     ReleasePolicyError,
     ReleaseRequest,
     archive_name_for_platform,
+    check_save_compatibility,
     flatten_paginated_payload,
     parse_request,
     read_cargo_lock_version,
@@ -36,7 +38,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 _REPO_NAME_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 _SHA_RE = re.compile(r'^[0-9a-fA-F]{40}$')
-_CONTROL_OR_BIDI_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]')
+_CONTROL_CHARS_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+_URL_AUTOLINK_RE = re.compile(r'\b(https?|ftp)://', re.IGNORECASE)
+_WWW_AUTOLINK_RE = re.compile(r'\bwww\.', re.IGNORECASE)
 _FENCED_CODE_RE = re.compile(
     r'^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?\n[ \t]*\1[ \t]*$', re.MULTILINE | re.DOTALL
 )
@@ -353,8 +357,9 @@ def _classify_pr(
 
 
 def _sanitize_markdown_text(text: str) -> str:
-    """Neutralize control/bidi characters, HTML, and Markdown syntax in untrusted text."""
-    cleaned = _CONTROL_OR_BIDI_RE.sub('', text)
+    """Neutralize control/bidi characters, HTML, autolinks, and Markdown syntax."""
+    no_controls = _CONTROL_CHARS_RE.sub('', text)
+    cleaned = ''.join(ch for ch in no_controls if unicodedata.category(ch) != 'Cf')
     collapsed = ' '.join(cleaned.split())
     if not collapsed:
         return ''
@@ -372,6 +377,8 @@ def _sanitize_markdown_text(text: str) -> str:
         ('|', '\\|'),
     ):
         escaped = escaped.replace(raw, replacement)
+    escaped = _URL_AUTOLINK_RE.sub(r'\1\\://', escaped)
+    escaped = _WWW_AUTOLINK_RE.sub(r'www\\.', escaped)
     escaped = re.sub(r'^(#{1,6})(?=\s|$)', r'\\\1', escaped)
     escaped = re.sub(r'^([-+])(?=\s|$)', r'\\\1', escaped)
     escaped = re.sub(r'^(\d+)([.)])(?=\s|$)', r'\1\\\2', escaped)
@@ -578,14 +585,14 @@ def resolve_notes_request(
     cargo_toml_version = read_cargo_toml_version(
         read_git_file(repo_root, candidate_sha, CARGO_TOML_POSIX)
     )
+    cargo_lock_version = read_cargo_lock_version(
+        read_git_file(repo_root, candidate_sha, CARGO_LOCK_POSIX)
+    )
     candidate_save = read_save_format_at_ref(repo_root, candidate_sha)
     baseline_save = read_save_format_at_ref(repo_root, baseline.tag_name) if baseline else None
 
     if request_file is not None:
         request = parse_request(request_file.read_text(encoding='utf-8'))
-        cargo_lock_version = read_cargo_lock_version(
-            read_git_file(repo_root, candidate_sha, CARGO_LOCK_POSIX)
-        )
         validate_candidate(
             request=request,
             cargo_toml_version=cargo_toml_version,
@@ -596,8 +603,18 @@ def resolve_notes_request(
         )
         return request
 
+    if cargo_toml_version != cargo_lock_version:
+        raise ReleasePolicyError(
+            f'Cargo.lock version ({cargo_lock_version}) does not match '
+            f'Cargo.toml version ({cargo_toml_version}).'
+        )
     is_initial = baseline is None
-    save_format_changed = False if baseline_save is None else baseline_save != candidate_save
+    save_format_changed = check_save_compatibility(
+        baseline,
+        cargo_toml_version,
+        baseline_save,
+        candidate_save,
+    )
     return ReleaseRequest(
         schema_version=REQUEST_SCHEMA_VERSION,
         version=cargo_toml_version,
