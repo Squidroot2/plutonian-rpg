@@ -371,8 +371,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
 
 - `PlayerMenuPlugin` orders menu layout and scrolling before refreshing open tabs in `Update` ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)):
   Map and Quest tabs follow `ExperienceUpdates`,
-  Powers tab follows `AttributeUpdates` ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)),
-  and Character tab follows both `AttributeUpdates` and `ExperienceUpdates` ([`src/attributes.rs`](../../src/attributes.rs)).
+  and Powers tab follows `AttributeUpdates` ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)).
+- `CharacterUiPlugin` refreshes the Character tab after both `AttributeUpdates` and `ExperienceUpdates`
+  ([`src/ui/character_ui.rs`](../../src/ui/character_ui.rs)).
   Character tab navigation runs in `Update` after `OrbitUiPlugin`'s keyboard navigation,
   so the press that opens or closes the skill tree never also moves the graph.
   Subtab and tree visibility, the learned skill list,
@@ -383,6 +384,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
+  `AppearancePlugin` reconciles head growths between the two, so a helmet's growth is hidden before the helmet appears ([`src/appearance.rs`](../../src/appearance.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`;
   the compass pins follow `ExperienceUpdates` too, so a new discovery pins in the same frame;

@@ -22,6 +22,17 @@ pub use entries::{Inventory, InventoryKey};
 
 pub(crate) const HECTOGRAMS_PER_KILOGRAM: u64 = 10;
 
+/// Format hectograms as kilograms without rounding or adding a unit suffix.
+pub(crate) fn format_weight_kg(weight_hg: u64) -> String {
+    let whole_kg = weight_hg / HECTOGRAMS_PER_KILOGRAM;
+    let tenths = weight_hg % HECTOGRAMS_PER_KILOGRAM;
+    if tenths == 0 {
+        whole_kg.to_string()
+    } else {
+        format!("{whole_kg}.{tenths}")
+    }
+}
+
 impl Inventory {
     pub(crate) fn carried_weight_hg(&self, equipment: &Equipment, items: &Items) -> u64 {
         self.entries()
@@ -586,6 +597,15 @@ mod tests {
         content::{ContentId, test_items, test_powers},
         player::PlayerWorldExt,
     };
+
+    #[test]
+    fn weight_display_omits_zero_tenths_and_keeps_every_nonzero_digit() {
+        assert_eq!(format_weight_kg(0), "0");
+        assert_eq!(format_weight_kg(5), "0.5");
+        assert_eq!(format_weight_kg(20), "2");
+        assert_eq!(format_weight_kg(21), "2.1");
+        assert_eq!(format_weight_kg(u64::MAX), "1844674407370955161.5");
+    }
 
     #[test]
     fn manuals_teach_once_without_changing_the_active_power() {

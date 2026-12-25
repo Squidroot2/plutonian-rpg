@@ -11,7 +11,7 @@ use crate::{
     smoke::compact_capture::{CompactCapture, CompactSize},
     ui::{
         menu_ui::MENU_SELECTED_BORDER,
-        settings::{Action, Section, SettingsMenu, SettingsPanel},
+        settings::{Action, KeybindsPane, Section, SettingsMenu, SettingsPanel},
         title::MenuAction,
     },
 };
@@ -25,6 +25,8 @@ const COMPACT_SIZE: CompactSize = CompactSize::new(640.0, Some(704.0));
 const RESPONSE_FRAMES: u8 = 60;
 /// Rounding slack when checking that the focused row is inside the scrolled list.
 const ROW_TOLERANCE_PX: f32 = 1.0;
+/// Upward moves from the first binding to the last: `Back`, `Restore defaults`, then the row.
+const MOVES_TO_LAST_ROW: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -122,6 +124,11 @@ pub(super) enum Step {
         depth: usize,
         frames_left: u8,
     },
+    /// Move the selection up, one press per frame, until it reaches the last binding.
+    FocusLastRow {
+        shot: usize,
+        moves_left: u8,
+    },
     Settle(usize, CompactCapture),
     WaitCapture(usize, Entity),
     Close {
@@ -138,6 +145,12 @@ pub(super) struct Drive<'w, 's> {
     settings: Res<'w, SettingsMenu>,
     title_buttons: Query<'w, 's, (Entity, &'static MenuAction)>,
     panel: Single<'w, 's, (&'static mut Node, &'static ComputedNode), With<SettingsPanel>>,
+    keybinds_pane: Query<
+        'w,
+        's,
+        (&'static ComputedNode, &'static UiGlobalTransform),
+        (With<KeybindsPane>, Without<SettingsPanel>),
+    >,
     sections: Query<
         'w,
         's,
@@ -176,6 +189,7 @@ pub(super) fn drive(mut drive: Drive) {
             depth,
             frames_left,
         } => walk(&mut drive, shot, depth, frames_left),
+        Step::FocusLastRow { shot, moves_left } => Ok(focus_last_row(&mut drive, shot, moves_left)),
         Step::Settle(shot, gate) => settle(&mut drive, shot, gate),
         Step::WaitCapture(_, capture) if drive.captures.contains(capture) => Ok(step),
         Step::WaitCapture(shot, _) if shot + 1 == SHOTS.len() => {
@@ -242,14 +256,27 @@ fn walk(drive: &mut Drive, shot: usize, depth: usize, frames_left: u8) -> Result
             frames_left: RESPONSE_FRAMES,
         });
     }
-    if view == View::KeybindsLastRow {
-        // A page opens on its first row, and moving up from there wraps to the last.
-        drive.keys.press(KeyCode::ArrowUp);
-    }
-    Ok(Step::Settle(
-        shot,
-        CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES),
-    ))
+    Ok(if view == View::KeybindsLastRow {
+        Step::FocusLastRow {
+            shot,
+            moves_left: MOVES_TO_LAST_ROW,
+        }
+    } else {
+        settle_step(shot)
+    })
+}
+
+/// A page opens on its first binding, and moving up from there wraps to the footer.
+fn focus_last_row(drive: &mut Drive, shot: usize, moves_left: u8) -> Step {
+    let Some(moves_left) = moves_left.checked_sub(1) else {
+        return settle_step(shot);
+    };
+    drive.keys.press(KeyCode::ArrowUp);
+    Step::FocusLastRow { shot, moves_left }
+}
+
+fn settle_step(shot: usize) -> Step {
+    Step::Settle(shot, CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES))
 }
 
 /// Count down the shared settle gate; only compact shots assert its size.
@@ -301,7 +328,8 @@ fn activate(drive: &mut Drive, action: Action) -> Option<()> {
     Some(())
 }
 
-/// `Back` ends the Keybinds list, so it must be highlighted and scrolled inside the pane.
+/// The last binding must be highlighted and scrolled inside the list,
+/// with both footer buttons still inside the page below it.
 fn last_row_is_focused_in_view(drive: &Drive) -> bool {
     let vertical_span = |layout: &ComputedNode, transform: &UiGlobalTransform| {
         let half_height = layout.size().y * 0.5;
@@ -310,22 +338,38 @@ fn last_row_is_focused_in_view(drive: &Drive) -> bool {
             transform.translation.y + half_height,
         )
     };
-    let Some((_, pane, pane_transform, _)) = drive
+    let is_inside = |inner: (f32, f32), outer: (f32, f32)| {
+        inner.0 >= outer.0 - ROW_TOLERANCE_PX && inner.1 <= outer.1 + ROW_TOLERANCE_PX
+    };
+    let Some((_, page, page_transform, _)) = drive
         .sections
         .iter()
         .find(|(section, ..)| **section == Section::Keybinds)
     else {
         return false;
     };
-    let (pane_top, pane_bottom) = vertical_span(pane, pane_transform);
-    drive
-        .buttons
-        .iter()
-        .filter(|(_, action, layout, ..)| **action == Action::Back && !layout.is_empty())
-        .any(|(_, _, layout, transform, border)| {
-            let (top, bottom) = vertical_span(layout, transform);
-            *border == BorderColor::all(MENU_SELECTED_BORDER)
-                && top >= pane_top - ROW_TOLERANCE_PX
-                && bottom <= pane_bottom + ROW_TOLERANCE_PX
-        })
+    let page = vertical_span(page, page_transform);
+    let Ok((list, list_transform)) = drive.keybinds_pane.single() else {
+        return false;
+    };
+    let list = vertical_span(list, list_transform);
+    let shown = || {
+        drive
+            .buttons
+            .iter()
+            .filter(|(_, _, layout, ..)| !layout.is_empty())
+    };
+    let row_is_focused = shown().any(|(_, action, layout, transform, border)| {
+        matches!(action, Action::Rebind(..))
+            && *border == BorderColor::all(MENU_SELECTED_BORDER)
+            && is_inside(vertical_span(layout, transform), list)
+    });
+    let footer_is_shown = [Action::ResetBindings, Action::Back]
+        .into_iter()
+        .all(|footer| {
+            shown().any(|(_, action, layout, transform, _)| {
+                *action == footer && is_inside(vertical_span(layout, transform), page)
+            })
+        });
+    row_is_focused && footer_is_shown
 }

@@ -4,12 +4,13 @@ use bevy::{light::NotShadowCaster, prelude::*};
 
 use crate::{
     GameState,
-    attributes::{
-        AttributeRanks, all_attributes_capped, unspent_points_label, unspent_skill_points_label,
-    },
+    attributes::{AttributeRanks, all_attributes_capped},
     experience::{ExperienceUpdates, LevelGained},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET},
-    ui::title::TITLE_FONT,
+    ui::{
+        character_ui::{unspent_points_label, unspent_skill_points_label},
+        title::TITLE_FONT,
+    },
 };
 
 const BANNER_SECONDS: f32 = 3.4;

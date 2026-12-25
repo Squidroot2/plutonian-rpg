@@ -1,6 +1,6 @@
 use crate::{
     crossing::VILLAGER_BODY_SIZE,
-    player::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS},
+    player::{PLAYER_COLLIDER_LENGTH, PLUTONIAN_COLLIDER_RADIUS_M},
 };
 use strum::VariantArray;
 
@@ -10,22 +10,21 @@ use strum::VariantArray;
 /// so add one only for bodies that no existing class fits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum AgentSize {
-    /// Guards, who share the player's capsule, and villagers.
+    /// Plutonians, who all share one collision radius.
     Humanoid,
 }
 
 impl AgentSize {
-    pub(super) const fn radius_m(self) -> f32 {
+    pub(crate) const fn radius_m(self) -> f32 {
         match self {
-            Self::Humanoid => PLAYER_COLLIDER_RADIUS.max(VILLAGER_BODY_SIZE.z * 0.5),
+            Self::Humanoid => PLUTONIAN_COLLIDER_RADIUS_M,
         }
     }
 
     pub(super) const fn height_m(self) -> f32 {
         match self {
-            Self::Humanoid => {
-                (PLAYER_COLLIDER_LENGTH + 2.0 * PLAYER_COLLIDER_RADIUS).max(VILLAGER_BODY_SIZE.y)
-            }
+            Self::Humanoid => (PLAYER_COLLIDER_LENGTH + 2.0 * PLUTONIAN_COLLIDER_RADIUS_M)
+                .max(VILLAGER_BODY_SIZE.y),
         }
     }
 }

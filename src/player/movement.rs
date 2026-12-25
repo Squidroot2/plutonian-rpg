@@ -144,7 +144,9 @@ impl Player {
     }
 }
 
-pub const PLAYER_COLLIDER_RADIUS: f32 = 0.32;
+/// Collision radius shared by every Plutonian, whatever their appearance,
+/// and by the `Humanoid` navigation mesh.
+pub const PLUTONIAN_COLLIDER_RADIUS_M: f32 = 0.32;
 pub(crate) const PLAYER_COLLIDER_LENGTH: f32 = 1.15;
 pub(crate) const PLAYER_GROUND_OFFSET: f32 = 0.905;
 pub(super) const PLAYER_HIT_PROTECTION_SECONDS: f32 = 0.75;

@@ -1273,7 +1273,8 @@ pub(crate) mod tests {
         inventory::{Inventory, ItemKind},
         player::request_game_over,
         player::{
-            MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
+            MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
+            PLUTONIAN_COLLIDER_RADIUS_M,
         },
         quest::{QuestAction, QuestJournal, test_journal},
         roach::{self, Roach},
@@ -1979,7 +1980,7 @@ pub(crate) mod tests {
             StatusProfile::new(kind, capabilities.iter().copied()),
             ActorStatuses::default(),
             Transform::from_xyz(-8.0, PLAYER_GROUND_OFFSET, lane_z),
-            Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+            Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             movement,

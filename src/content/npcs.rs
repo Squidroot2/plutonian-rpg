@@ -243,14 +243,23 @@ impl BodyBuild {
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceRole {
     Cloak,
+    /// The primary facets of a head growth.
+    Growth,
 }
 
 impl SurfaceRole {
-    pub const ALL: [Self; 1] = [Self::Cloak];
+    pub const ALL: [Self; 2] = [Self::Cloak, Self::Growth];
+
+    /// Whether the surface is part of the character export,
+    /// rather than of a separately mounted model.
+    pub const fn on_character(self) -> bool {
+        matches!(self, Self::Cloak)
+    }
 
     pub const fn material_name(self) -> &'static str {
         match self {
             Self::Cloak => "Woven basalt cloak",
+            Self::Growth => GROWTH_FACET_MATERIAL,
         }
     }
 
@@ -272,11 +281,12 @@ struct SurfaceTint {
 
 /// The authored presentation of one NPC, validated into an
 /// [`NpcAppearance`]. An omitted field keeps the neutral default: native
-/// scale, the authored body, and the original materials.
+/// scale, the authored body, no head growth and the original materials.
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Appearance {
     scale: f32,
+    growth: Option<GrowthStyle>,
     build: BodyBuild,
     tints: Vec<SurfaceTint>,
 }
@@ -285,6 +295,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             scale: 1.0,
+            growth: None,
             build: BodyBuild::default(),
             tints: Vec::new(),
         }
@@ -317,6 +328,7 @@ impl Appearance {
         }
         Ok(NpcAppearance {
             scale: self.scale,
+            growth: self.growth,
             build: self.build,
             tints,
         })
@@ -330,6 +342,7 @@ impl Appearance {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct NpcAppearance {
     scale: f32,
+    growth: Option<GrowthStyle>,
     build: BodyBuild,
     tints: BTreeMap<SurfaceRole, [f32; 3]>,
 }
@@ -341,6 +354,7 @@ impl Default for NpcAppearance {
     fn default() -> Self {
         Self {
             scale: 1.0,
+            growth: None,
             build: BodyBuild::default(),
             tints: BTreeMap::new(),
         }
@@ -350,6 +364,15 @@ impl Default for NpcAppearance {
 impl NpcAppearance {
     pub(crate) fn scale(&self) -> f32 {
         self.scale
+    }
+
+    pub(crate) fn growth(&self) -> Option<GrowthStyle> {
+        self.growth
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_tint(&mut self, role: SurfaceRole, color: [f32; 3]) {
+        self.tints.insert(role, color);
     }
 
     pub(crate) fn build(&self) -> BodyBuild {
@@ -494,6 +517,13 @@ impl Npcs {
                     .expect("NPC appearances must be validated during boot")
             })
             .unwrap_or_default()
+    }
+
+    /// Every head growth a profile references, with the person wearing it.
+    pub(crate) fn growths(&self) -> impl Iterator<Item = (NpcId, GrowthStyle)> {
+        self.0
+            .iter()
+            .filter_map(|entry| entry.appearance.growth.map(|style| (entry.id, style)))
     }
 
     pub(crate) fn loadout(
@@ -645,6 +675,7 @@ mod tests {
                 .find(|entry| entry.id == NpcId::Sella)
                 .expect("Sella is catalogued");
             entry.appearance = Appearance {
+                growth: None,
                 scale: 1.0,
                 build: BodyBuild::default(),
                 tints: vec![SurfaceTint {
@@ -669,6 +700,7 @@ mod tests {
             "[(id: nemi, appearance: (tints: [(role: bogus, color: (0.0, 0.0, 0.0))]))]",
             "[(id: nemi, appearance: (build: bogus))]",
             "[(id: nemi, appearance: (bogus: 1.0))]",
+            "[(id: nemi, appearance: (growth: Some(bogus)))]",
         ] {
             let parsed: Result<Npcs, _> = ron::from_str(snippet);
             assert!(parsed.is_err(), "unknown appearance keys must not parse");
