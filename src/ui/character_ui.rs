@@ -8,6 +8,7 @@ use crate::{
     level::Level,
     player::{CharacterProgress, Player},
     player_menu::{MenuTab, PlayerMenu},
+    save::SessionReset,
     skills::SkillRanks,
     ui::{
         menu_ui::{
@@ -28,6 +29,7 @@ impl Plugin for CharacterUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CharacterSubtab>()
             .init_resource::<SkillTreeOpen>()
+            .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (
@@ -220,6 +222,11 @@ fn navigate_character(
             scroll.0.y = (current + step).max(0.0);
         }
     }
+}
+
+/// A replaced session starts on the Attributes subtab.
+fn reset_on_session_reset(_reset: On<SessionReset>, mut subtab: ResMut<CharacterSubtab>) {
+    subtab.set_if_neq(CharacterSubtab::default());
 }
 
 /// The Character tab always opens on the Attributes subtab, and leaving it
@@ -817,6 +824,29 @@ mod tests {
                 .expect("progress")
                 .unspent,
             3
+        );
+    }
+
+    #[test]
+    fn session_reset_restores_attributes_subtab() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::test_app::add_session_reset_resources(&mut app);
+        app.add_plugins(CharacterUiPlugin);
+        {
+            let world = app.world_mut();
+            *world.resource_mut::<CharacterSubtab>() = CharacterSubtab::Skills;
+            assert_eq!(
+                *world.resource::<CharacterSubtab>(),
+                CharacterSubtab::Skills
+            );
+        }
+        // No app update intervenes: the reset completes when it returns.
+        crate::save::reset_session(app.world_mut());
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Attributes,
+            "Character subtab carried over"
         );
     }
 
