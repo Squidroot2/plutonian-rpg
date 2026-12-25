@@ -78,6 +78,14 @@ pub(crate) struct NavigationMeshes {
     /// Set by a test that needs this App to run the generator itself.
     #[cfg(test)]
     isolated: bool,
+    /// Areas whose first missing mesh this cache has counted in `builds`.
+    /// A cache waiting on another App's generation must count only once,
+    /// however many frames it polls for the shared meshes.
+    #[cfg(test)]
+    counted: HashSet<MeshKey>,
+    /// This cache's generation claims on Areas, by Area.
+    #[cfg(test)]
+    claims: HashMap<Area, u64>,
 }
 
 impl NavigationMeshes {
@@ -117,7 +125,6 @@ impl NavigationMeshes {
         landmass_meshes: &mut Assets<NavMesh3d>,
         commands: &mut Commands,
     ) -> bool {
-        self.builds += 1;
         if self.isolated || key.layout != WorldLayout::Campaign {
             return false;
         }
@@ -133,6 +140,57 @@ impl NavigationMeshes {
         let classes = spawn_archipelagos(commands, built);
         self.entries.insert(key, Entry::Built(classes));
         true
+    }
+
+    /// Note that this cache has lacked an Area's meshes, counting it once.
+    /// The count is forgotten when the generation is abandoned,
+    /// so a later attempt counts again.
+    #[cfg(test)]
+    fn first_sight(&mut self, key: MeshKey) -> bool {
+        self.counted.insert(key)
+    }
+
+    /// Whether every size class of a Campaign Area is in the shared cache,
+    /// so this cache can adopt them instead of generating its own.
+    #[cfg(test)]
+    fn shared_ready(&self, key: MeshKey) -> bool {
+        !self.isolated
+            && key.layout == WorldLayout::Campaign
+            && AgentSize::VARIANTS
+                .iter()
+                .all(|&size| super::shared::has(key.area, size))
+    }
+
+    /// Claim this Area's generation, unless another test App holds it.
+    /// Holding it means this cache generates and shares the result;
+    /// not holding it means the shared cache is polled on later frames.
+    #[cfg(test)]
+    fn claim_generation(&mut self, key: MeshKey) -> bool {
+        if self.claims.contains_key(&key.area) {
+            return true;
+        }
+        match super::shared::claim(key.area) {
+            Some(token) => {
+                self.claims.insert(key.area, token);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Release this cache's claim on an Area, keeping any claim another App took over.
+    #[cfg(test)]
+    fn release_generation(&mut self, key: MeshKey) {
+        if let Some(token) = self.claims.remove(&key.area) {
+            super::shared::release(key.area, token);
+        }
+    }
+
+    /// Abandon an Area's generation: release its claim and let a later attempt count again.
+    #[cfg(test)]
+    fn abandon_generation(&mut self, key: MeshKey) {
+        self.release_generation(key);
+        self.counted.remove(&key);
     }
 }
 
@@ -212,8 +270,23 @@ fn prepare_navigation(
         let outcome = match cache.entries.get(&key) {
             None => {
                 #[cfg(test)]
-                if cache.adopt_shared(key, &mut landmass_meshes, &mut commands) {
-                    continue;
+                {
+                    if cache.first_sight(key) {
+                        cache.builds += 1;
+                    }
+                    if cache.shared_ready(key)
+                        && cache.adopt_shared(key, &mut landmass_meshes, &mut commands)
+                    {
+                        continue;
+                    }
+                    if !cache.isolated
+                        && key.layout == WorldLayout::Campaign
+                        && !cache.claim_generation(key)
+                    {
+                        // Another test App is generating this Area's meshes.
+                        // They are adopted from the shared cache on a later frame.
+                        continue;
+                    }
                 }
                 let input = terrain_colliders(entity, &colliders, &terrain);
                 if input.is_empty() {
@@ -229,25 +302,33 @@ fn prepare_navigation(
                 started,
             }) => {
                 if meshes.iter().all(|(_, mesh)| navmeshes.contains(mesh)) {
-                    let generated = meshes.iter().map(|(size, handle)| {
-                        let navmesh = navmeshes
-                            .get(handle)
-                            .expect("every requested mesh was just found");
-                        #[cfg(test)]
-                        if key.layout == WorldLayout::Campaign {
-                            super::shared::keep(key.area, *size, navmesh);
-                        }
-                        (*size, navmesh)
-                    });
-                    let built = build(generated, &mut landmass_meshes).map(|meshes| {
-                        info!(
-                            "NAVIGATION MESH {:?} {:?}: {:.1} ms",
-                            key.layout,
-                            key.area,
-                            started.elapsed().as_secs_f64() * 1000.0
-                        );
-                        spawn_archipelagos(&mut commands, meshes)
-                    });
+                    let generated: Vec<(AgentSize, &Navmesh)> = meshes
+                        .iter()
+                        .map(|(size, handle)| {
+                            let navmesh = navmeshes
+                                .get(handle)
+                                .expect("every requested mesh was just found");
+                            (*size, navmesh)
+                        })
+                        .collect();
+                    // Only a mesh that builds may enter the shared cache:
+                    // other test Apps adopt whatever is kept there.
+                    let built =
+                        build(generated.iter().copied(), &mut landmass_meshes).map(|meshes| {
+                            #[cfg(test)]
+                            if key.layout == WorldLayout::Campaign {
+                                for (size, navmesh) in &generated {
+                                    super::shared::keep(key.area, *size, navmesh);
+                                }
+                            }
+                            info!(
+                                "NAVIGATION MESH {:?} {:?}: {:.1} ms",
+                                key.layout,
+                                key.area,
+                                started.elapsed().as_secs_f64() * 1000.0
+                            );
+                            spawn_archipelagos(&mut commands, meshes)
+                        });
                     built.map(Some)
                 } else if meshes.iter().any(|(size, mesh)| {
                     // The generator only logs its errors and forgets the task.
@@ -260,6 +341,8 @@ fn prepare_navigation(
                         // The requesting build was torn down before its
                         // colliders were read, so ask again from this one.
                         cache.entries.remove(&key);
+                        #[cfg(test)]
+                        cache.abandon_generation(key);
                         continue;
                     }
                     Err("the generator rejected the terrain".to_owned())
@@ -282,10 +365,14 @@ fn prepare_navigation(
         match outcome {
             Ok(Some(classes)) => {
                 cache.entries.insert(key, Entry::Built(classes));
+                #[cfg(test)]
+                cache.release_generation(key);
             }
             Ok(None) => {}
             Err(error) => {
                 cache.entries.remove(&key);
+                #[cfg(test)]
+                cache.abandon_generation(key);
                 instance.navigation = NavigationReadiness::Failed(format!(
                     "Could not build navigation for {:?}: {error}",
                     key.area
