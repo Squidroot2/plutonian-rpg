@@ -124,6 +124,7 @@ impl SettingsMenu {
         self.open
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub(crate) fn is_keybinds_open(&self) -> bool {
         self.open && self.page == Section::Keybinds
     }
@@ -136,6 +137,7 @@ impl SettingsMenu {
         }
     }
 
+    #[cfg(feature = "smoke")]
     pub(crate) fn rebind_capture(&self) -> Option<(Control, KeybindSlot)> {
         self.capture
     }
