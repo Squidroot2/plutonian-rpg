@@ -1537,4 +1537,781 @@ mod tests {
             .expect("one panel after the change of layout");
         assert_ne!(notice, panel, "the conversation layout is not reused");
     }
+
+    use crate::attributes::{AttributeId, AttributeRanks};
+    use crate::content::ContentId;
+    use crate::controls::{Binding, KeybindSlot};
+    use crate::dialogue::{DialogueCatalog, DialogueClick, NoticeId, Speaker};
+    use crate::interaction::{
+        ActiveChest, INTERACT_RANGE, InteractionTarget, Nearby, SkillInspect, run_interact_once,
+        tests::settle,
+    };
+    use crate::inventory::ItemKind;
+    use crate::nemi;
+    use crate::player::PlayerWorldExt as _;
+    use crate::quest::{QuestAction, TOVANS_MYCELIUM};
+    use crate::storage::ChestId;
+    use crate::trading::{Scrip, item_prices};
+    use crate::world::Area;
+    use avian3d::prelude::*;
+
+    #[test]
+    fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above() {
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(DialogueUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        let catalog: DialogueCatalog = ron::from_str(
+        r#"(profiles: [
+        (id: nemi, name: "Traveller", topics: [
+            (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
+            (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
+        ]),
+    ])"#,
+    )
+    .expect("the traveller profile with min_charm must parse");
+        let world = app.world_mut();
+        world.insert_resource(catalog);
+        *world.actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Charm, 5);
+        world.spawn((
+            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ));
+
+        crate::interaction::tests::press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("route")
+        );
+
+        let world = app.world_mut();
+        let gated_button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| {
+                (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
+            })
+            .expect("the gated topic must render with its Charm requirement");
+        world.trigger(crate::interaction::pointer_click(gated_button));
+        app.update();
+        assert!(app.world().resource::<Dialogue>().is_open());
+        assert_eq!(app.world().resource::<Dialogue>().text(), None);
+
+        let revision = app.world().resource::<Dialogue>().revision();
+        app.world_mut().resource_mut::<DialogueClick>().0 =
+            Some((revision, crate::dialogue::Choice::Topic("persuade".into())));
+        app.update();
+        assert_eq!(app.world().resource::<Dialogue>().text(), None);
+
+        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowUp);
+        assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
+
+        *app.world_mut().actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Charm, 10);
+        app.update();
+        let world = app.world_mut();
+        let gated_button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| {
+                (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
+            })
+            .expect("the gated topic must still render at Charm 10");
+        world.trigger(crate::interaction::pointer_click(gated_button));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some("Fine, here is the truth.")
+        );
+    }
+
+    fn label_is_shown(app: &mut App, label: &str) -> bool {
+        let world = app.world_mut();
+        let mut texts = world.query::<&Text>();
+        texts.iter(world).any(|text| text.0 == label)
+    }
+
+    fn labelled_topic_button(app: &mut App, label: &str) -> Option<Entity> {
+        let world = app.world_mut();
+        world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+    }
+
+    const ALPHA: &str = "alpha";
+    const QUEST_LABEL: &str = "I can settle this your way";
+    const SECRET_LABEL: &str = "Ask about the side trail";
+    const SECRET_TEXT: &str = "The side trail keeps to the lee of the ridge.";
+    const SOLUTION_TEXT: &str = "Then we settle it that way. Done.";
+
+    /// The skill-gate fixture: a traveller whose quest topic is an alternative
+    /// solution to *Mycelium for the Workshop*, gated with the text topic on
+    /// rank two of the synthetic `alpha` perk.
+    fn skill_gate_app() -> (App, ContentId) {
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(DialogueUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        let catalog: DialogueCatalog = ron::from_str(
+        r#"(profiles: [
+        (id: nemi, name: "Traveller", topics: [
+            (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)),
+                when: [Expects(ShowedTovanMycelium), HasItem(item: "mycelium", count: 1)],
+                reply: Outcomes([(
+                    id: "solution_accepted",
+                    effects: [SellItem(item: "mycelium", count: 1), Record(ShowedTovanMycelium)],
+                    text: "Then we settle it that way. Done.",
+                )])),
+            (id: "secret", label: "Ask about the side trail", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Text("The side trail keeps to the lee of the ridge.")),
+            (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
+        ]),
+    ])"#,
+    )
+    .expect("the traveller profile with skill-gated topics must parse");
+        let world = app.world_mut();
+        world.insert_resource(catalog);
+        // Two samples, so a repeated solution could sell again.
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::Mycelium,
+            2,
+            crate::content::test_items()
+        ));
+        // Complete *The Last Light* so the beacon-gated mycelium objective
+        // can start, then accept it: the fixture reply records the same
+        // action the samples topic records.
+        let mut journal = world.resource_mut::<QuestJournal>();
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::AcceptedTovanMycelium,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        world.spawn((
+            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ));
+        (app, ContentId::new(ALPHA))
+    }
+
+    /// A rest draft proposing the second `alpha` rank over a confirmed first
+    /// rank, against a two-rank synthetic catalog so shipped tuning cannot
+    /// break the fixture in either direction. Returns the draft itself with
+    /// its proposed ranks, so a test can stage the draft in the world state
+    /// an interaction path could read before committing it.
+    fn proposed_second_alpha_rank(
+        alpha: ContentId,
+    ) -> (
+        crate::attributes::AttributeAllocationDraft,
+        crate::skills::SkillRanks,
+    ) {
+        use crate::{
+            attributes::AttributeAllocationDraft,
+            content::{
+                ModifierPolicy, SkillBuilder, SkillModifierTarget, SkillsBuilder, test_modifier,
+                test_requirement,
+            },
+            level::Level,
+            skills::SkillRanks,
+        };
+
+        let rank = || {
+            (
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::MovementSpeed,
+                    "movement_speed",
+                    5,
+                )],
+            )
+        };
+        let skill_catalog = SkillsBuilder::new()
+            .centre_link(ALPHA)
+            .modifier_group(
+                "movement_speed",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Additive,
+            )
+            .skill(
+                SkillBuilder::new(ALPHA)
+                    .rank(rank().0, rank().1)
+                    .rank(rank().0, rank().1),
+            )
+            .build_validated();
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            AttributeRanks::default().with_rank(AttributeId::Strength, 5),
+            0,
+            SkillRanks::default().with_rank(alpha, 1),
+            Level::new(4).expect("level four exists"),
+            1,
+            0,
+            &skill_catalog,
+        )
+        .expect("the draft starts from a legal build");
+        draft
+            .buy_skill(&skill_catalog, alpha)
+            .expect("the second rank is affordable in the draft");
+        assert_eq!(draft.proposed_skill_rank(alpha), 2);
+        let proposed = draft.proposed_skills();
+        (draft, proposed)
+    }
+
+    /// Stage `draft` as the opened sleep-allocation draft in the world, so a
+    /// draft-proposal assertion exercises state an interaction path could
+    /// read instead of a value nothing was handed.
+    fn stage_open_draft(app: &mut App, draft: crate::attributes::AttributeAllocationDraft) {
+        use crate::ui::sleep_allocation::{SleepAllocation, SleepChoice};
+
+        let mut allocation = SleepAllocation::default();
+        allocation.open(SleepChoice::SleepAndSave, draft);
+        app.world_mut().insert_resource(allocation);
+    }
+
+    /// Stage an opened draft proposing the qualifying `alpha` rank, confirm
+    /// the staged draft really proposes it, and check the offered target is
+    /// still `expected`. Returns the draft's proposed ranks for committing.
+    fn stage_draft_and_assert_still_hidden(
+        app: &mut App,
+        alpha: ContentId,
+        expected: Option<(Entity, InteractionTarget)>,
+    ) -> crate::skills::SkillRanks {
+        use crate::ui::sleep_allocation::SleepAllocation;
+
+        let (draft, proposed) = proposed_second_alpha_rank(alpha);
+        stage_open_draft(app, draft);
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("the staged draft is open")
+                .proposed_skill_rank(alpha),
+            2,
+            "the staged draft proposes the qualifying rank"
+        );
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            expected,
+            "a draft proposal unlocks nothing"
+        );
+        proposed
+    }
+
+    fn set_confirmed_skills(app: &mut App, ranks: crate::skills::SkillRanks) {
+        *app.world_mut()
+            .actor_data_mut::<crate::skills::SkillRanks>() = ranks;
+        app.update();
+    }
+
+    fn assert_skill_gated_topics_hidden(app: &mut App) {
+        assert!(
+            !label_is_shown(app, QUEST_LABEL) && !label_is_shown(app, SECRET_LABEL),
+            "gated topics stay hidden below the confirmed minimum rank"
+        );
+    }
+
+    /// Inject a pointer choice for the quest topic at the shown revision,
+    /// as a click landing after its row has disappeared would.
+    fn stale_quest_choice(app: &mut App) {
+        let revision = app.world().resource::<Dialogue>().revision();
+        app.world_mut().resource_mut::<DialogueClick>().0 = Some((
+            revision,
+            crate::dialogue::Choice::Topic("offer_solution".into()),
+        ));
+        app.update();
+    }
+
+    #[test]
+    fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
+        use crate::skills::SkillRanks;
+
+        let (mut app, alpha) = skill_gate_app();
+
+        crate::interaction::tests::press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("route"),
+            "hidden gated topics are never the opening selection"
+        );
+        assert_skill_gated_topics_hidden(&mut app);
+
+        // A stale pointer choice for the hidden quest topic, and a forced
+        // keyboard selection of the hidden text topic, invoke nothing.
+        stale_quest_choice(&mut app);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .is_complete(TOVANS_MYCELIUM)
+        );
+        assert_eq!(app.world().actor_data::<Scrip>().get(), 0);
+
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .select_topic(Some("secret".to_owned()));
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        assert!(app.world().resource::<Dialogue>().is_open());
+
+        // Keyboard navigation cycles only between the visible topic and Goodbye.
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .select_topic(Some("route".to_owned()));
+        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
+        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("route")
+        );
+
+        // A committed lower rank still hides both gated topics.
+        set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+        assert_skill_gated_topics_hidden(&mut app);
+
+        // Proposing the second rank in a rest draft changes nothing: only a
+        // commit writes confirmed ranks for dialogue to read.
+        let (draft, proposed) = proposed_second_alpha_rank(alpha);
+        stage_open_draft(&mut app, draft);
+        app.update();
+        assert_skill_gated_topics_hidden(&mut app);
+
+        // Committing the proposed ranks reveals both topics mid-conversation.
+        set_confirmed_skills(&mut app, proposed);
+        assert!(
+            label_is_shown(&mut app, SECRET_LABEL) && label_is_shown(&mut app, QUEST_LABEL),
+            "the confirmed minimum rank reveals gated topics"
+        );
+
+        // Keyboard selection reaches the text topic and reads its reply.
+        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowUp);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("secret")
+        );
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().resource::<Dialogue>().text(), Some(SECRET_TEXT));
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+
+        // Pointer selection accepts the quest solution exactly once.
+        let button =
+            labelled_topic_button(&mut app, QUEST_LABEL).expect("the revealed quest topic renders");
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(button));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some(SOLUTION_TEXT)
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(TOVANS_MYCELIUM)
+        );
+        let sale = item_prices(
+            crate::content::test_items(),
+            ItemKind::Mycelium,
+            *app.world()
+                .actor_data::<crate::attributes::PriceMultiplier>(),
+        )
+        .expect("Mycelium is tradable")
+        .sell;
+        assert_eq!(app.world().actor_data::<Scrip>().get(), sale);
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        assert!(
+            !label_is_shown(&mut app, QUEST_LABEL),
+            "the completed solution topic disappears"
+        );
+
+        stale_quest_choice(&mut app);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        assert_eq!(
+            app.world().actor_data::<Scrip>().get(),
+            sale,
+            "a stale repeat must not invoke the reply again"
+        );
+
+        // Loading an earlier build hides the text topic again.
+        set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+        assert_skill_gated_topics_hidden(&mut app);
+
+        crate::interaction::tests::press_key(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<Dialogue>().is_open());
+    }
+
+    #[test]
+    fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action() {
+        use crate::skills::{HasSkill, SkillRanks};
+
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(DialogueUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        let alpha = ContentId::new(ALPHA);
+        let site = SkillInspect {
+            area: Area::Surface,
+            height: 0.0,
+            label: "Inspect the crate",
+            requires: HasSkill {
+                id: alpha,
+                minimum_rank: 2,
+            },
+            notice: NoticeId::BeaconSocketEmpty,
+        };
+        let chest = app
+            .world_mut()
+            .spawn((ChestId::Lamp, site, Transform::from_xyz(0.0, 0.0, -2.0)))
+            .id();
+        let nearby = |app: &App| app.world().resource::<Nearby>().0;
+        let default = Some((chest, InteractionTarget::Chest(ChestId::Lamp)));
+        let inspect = Some((chest, InteractionTarget::Inspect));
+        // A stale prompt cannot survive an ordinary update, because
+        // `find_target` recomputes `Nearby` first, so drive `interact`
+        // directly with the forced prompt: the execution recheck it shares
+        // with the offering side must still refuse it.
+        let force_stale_inspect = |app: &mut App| {
+            app.world_mut().resource_mut::<Nearby>().0 = inspect;
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyE);
+            run_interact_once(app.world_mut());
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            assert!(
+                app.world().resource::<Dialogue>().text().is_none(),
+                "a stale inspect request must show no clue"
+            );
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing,
+                "a stale inspect request must not reach the default action"
+            );
+            assert_eq!(app.world().resource::<ActiveChest>().0, None);
+        };
+
+        // Without the rank the default action is offered, and a stale inspect
+        // request cannot be forced through execution.
+        settle(&mut app);
+        assert_eq!(nearby(&app), default);
+        force_stale_inspect(&mut app);
+
+        // A committed lower rank and a draft proposing the qualifying rank
+        // change nothing: only confirmed ranks are read.
+        set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+        assert_eq!(nearby(&app), default);
+        let proposed = stage_draft_and_assert_still_hidden(&mut app, alpha, default);
+
+        // Committing the qualifying rank offers the inspection instead.
+        set_confirmed_skills(&mut app, proposed.clone());
+        assert_eq!(nearby(&app), inspect);
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert!(
+            app.world().resource::<Dialogue>().text().is_none(),
+            "Menu Action alone must not execute a world inspection"
+        );
+        assert_eq!(nearby(&app), inspect);
+
+        // Ordinary reach rules apply: out of range and behind a wall the
+        // inspection is not offered, and returning restores it.
+        app.world_mut()
+            .get_mut::<Transform>(chest)
+            .expect("chest position")
+            .translation
+            .z = -(INTERACT_RANGE + 2.0);
+        settle(&mut app);
+        assert_eq!(nearby(&app), None);
+        app.world_mut()
+            .get_mut::<Transform>(chest)
+            .expect("chest position")
+            .translation
+            .z = -2.0;
+        settle(&mut app);
+        assert_eq!(nearby(&app), inspect);
+        let wall = app
+            .world_mut()
+            .spawn((
+                RigidBody::Static,
+                Collider::cuboid(3.0, 3.0, 0.2),
+                Transform::from_xyz(0.0, 0.0, -1.0),
+            ))
+            .id();
+        settle(&mut app);
+        assert_eq!(nearby(&app), None, "a wall hides the inspection");
+        app.world_mut().despawn(wall);
+        settle(&mut app);
+        assert_eq!(nearby(&app), inspect);
+
+        // Ordinary Area rules apply: a site authored for another Area hides
+        // the inspection while the default remains.
+        app.world_mut()
+            .get_mut::<SkillInspect>(chest)
+            .expect("the inspection site")
+            .area = Area::OldRelay;
+        settle(&mut app);
+        assert_eq!(nearby(&app), default);
+        app.world_mut()
+            .get_mut::<SkillInspect>(chest)
+            .expect("the inspection site")
+            .area = Area::Surface;
+        settle(&mut app);
+        assert_eq!(nearby(&app), inspect);
+
+        // Losing eligibility, as on loading an earlier checkpoint, hides the
+        // inspection and a stale request still cannot force it.
+        set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+        assert_eq!(nearby(&app), default);
+        force_stale_inspect(&mut app);
+        set_confirmed_skills(&mut app, proposed);
+        assert_eq!(nearby(&app), inspect);
+
+        // Pointer input through a mouse Interact binding executes the same
+        // inspection as the keyboard, records no quest progress, and is
+        // consumed so the default action resumes.
+        app.world_mut()
+            .resource_mut::<Keybinds>()
+            .assign(
+                Control::Interact,
+                KeybindSlot::Secondary,
+                Binding::Mouse(MouseButton::Middle),
+            )
+            .expect("the pointer binding assigns");
+        let journal_revision = app.world().resource::<QuestJournal>().revision();
+        let batteries = app
+            .world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::Battery);
+        crate::interaction::tests::press_pointer(&mut app);
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some(
+                app.world()
+                    .resource::<DialogueCatalog>()
+                    .notice_text(NoticeId::BeaconSocketEmpty)
+            )
+        );
+        assert_eq!(
+            app.world().resource::<QuestJournal>().revision(),
+            journal_revision,
+            "inspecting records no quest progress"
+        );
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::Battery),
+            batteries,
+            "inspecting grants no items"
+        );
+        assert!(app.world().get::<SkillInspect>(chest).is_none());
+        crate::interaction::tests::press_interact(&mut app);
+        settle(&mut app);
+        assert_eq!(nearby(&app), default);
+
+        // Repeating the inspection cannot be forced, and the default action
+        // then opens the chest through the keyboard as before.
+        force_stale_inspect(&mut app);
+        crate::interaction::tests::press_interact(&mut app);
+        assert_eq!(app.world().resource::<ActiveChest>().0, Some(chest));
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Storage
+        );
+    }
+
+    #[test]
+    fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(DialogueUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        let catalog: DialogueCatalog = ron::from_str(
+            r#"(profiles: [
+        (id: nemi, name: "Traveller", topics: [
+            (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
+        ]),
+    ])"#,
+        )
+        .expect("the traveller profile must parse");
+        let world = app.world_mut();
+        world.insert_resource(catalog);
+        world.spawn((
+            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ));
+
+        crate::interaction::tests::press_interact(&mut app);
+        let world = app.world_mut();
+        let button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| (text.0 == "Ask about the route").then_some(parent.parent()))
+            .expect("the authored topic must render as a button");
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world.get_entity(button).is_ok(),
+            "an idle topic list must preserve its buttons between mouse press and release"
+        );
+        world.trigger(crate::interaction::pointer_click(button));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some("Follow the blue lamps.")
+        );
+        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some("Follow the blue lamps.")
+        );
+        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::tests::press_key(&mut app, KeyCode::KeyS);
+        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::TalkedToNemi)
+        );
+    }
+
+    #[test]
+    fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
+        use bevy::picking::hover::PickingInteraction;
+
+        fn panel_state(app: &mut App) -> (Entity, Entity, Vec<(Entity, crate::dialogue::Choice)>) {
+            let world = app.world_mut();
+            let panel = {
+                let mut panels =
+                    world.query_filtered::<Entity, With<crate::ui::dialogue_ui::Panel>>();
+                panels.single(world).expect("the dialogue panel is showing")
+            };
+            let pane = {
+                let mut panes =
+                    world.query_filtered::<Entity, With<crate::ui::dialogue_ui::ScrollPane>>();
+                panes.single(world).expect("the scroll pane is showing")
+            };
+            let mut buttons = world.query::<(Entity, &crate::ui::dialogue_ui::ButtonChoice)>();
+            let mut buttons: Vec<(Entity, crate::dialogue::Choice)> = buttons
+                .iter(world)
+                .map(|(entity, choice)| (entity, choice.choice.clone()))
+                .collect();
+            buttons.sort_by_key(|(entity, _)| entity.to_bits());
+            (panel, pane, buttons)
+        }
+
+        fn choice_names(buttons: &[(Entity, crate::dialogue::Choice)]) -> Vec<String> {
+            let mut names: Vec<String> = buttons
+                .iter()
+                .map(|(_, choice)| format!("{choice:?}"))
+                .collect();
+            names.sort();
+            names
+        }
+
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(DialogueUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        app.world_mut()
+            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+        crate::interaction::tests::press_interact(&mut app);
+        assert!(
+            app.world().resource::<Dialogue>().is_open(),
+            "interacting must open the conversation"
+        );
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        let (panel, pane, buttons) = panel_state(&mut app);
+        let topic = crate::dialogue::Choice::Topic("about_nemi".into());
+        let (topic_entity, _) = buttons
+            .iter()
+            .find(|(_, choice)| *choice == topic)
+            .map(|(entity, choice)| (*entity, choice.clone()))
+            .expect("the about-Nemi topic must be offered");
+        let initial_choices = choice_names(&buttons);
+
+        // Hover the topic: the highlight follows, and neither the panel,
+        // the scroll pane, nor any button entity changes.
+        app.world_mut()
+            .entity_mut(topic_entity)
+            .insert(PickingInteraction::Hovered);
+        crate::ui::menu_ui::move_pointer(&mut app, topic_entity);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("about_nemi")
+        );
+        assert_eq!(
+            app.world()
+                .get::<BackgroundColor>(topic_entity)
+                .map(|c| c.0),
+            Some(crate::ui::menu_ui::SELECTED),
+            "the hovered topic must be highlighted"
+        );
+        assert_eq!(panel_state(&mut app), (panel, pane, buttons.clone()));
+
+        // Press in one update: nothing is chosen yet.
+        *app.world_mut()
+            .get_mut::<PickingInteraction>(topic_entity)
+            .expect("the topic interaction") = PickingInteraction::Pressed;
+        app.update();
+        assert!(
+            app.world().resource::<Dialogue>().text().is_none(),
+            "a press without a release must not choose the topic yet"
+        );
+        assert_eq!(panel_state(&mut app), (panel, pane, buttons.clone()));
+
+        // Release in the next update: the click lands on the same entity,
+        // the reply appears, and the panel and scroll pane persist onto it.
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(topic_entity));
+        app.update();
+        app.update();
+        assert!(
+            app.world().resource::<Dialogue>().text().is_some(),
+            "the release must choose the hovered topic and show its reply"
+        );
+        let (reply_panel, reply_pane, reply_buttons) = panel_state(&mut app);
+        assert_eq!((reply_panel, reply_pane), (panel, pane));
+        let (continue_entity, _) = reply_buttons
+            .iter()
+            .find(|(_, choice)| *choice == crate::dialogue::Choice::Continue)
+            .map(|(entity, choice)| (*entity, choice.clone()))
+            .expect("the reply must offer Continue");
+
+        // Continue returns to a fresh topics page on the same panel.
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(continue_entity));
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        let (topics_panel, topics_pane, topic_buttons) = panel_state(&mut app);
+        assert_eq!((topics_panel, topics_pane), (panel, pane));
+        assert_eq!(choice_names(&topic_buttons), initial_choices);
+
+        // Goodbye closes the dialogue and despawns the panel.
+        let (goodbye_entity, _) = topic_buttons
+            .iter()
+            .find(|(_, choice)| *choice == crate::dialogue::Choice::Goodbye)
+            .map(|(entity, choice)| (*entity, choice.clone()))
+            .expect("the topics must offer Goodbye");
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(goodbye_entity));
+        app.update();
+        app.update();
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        let mut panels = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::ui::dialogue_ui::Panel>>();
+        assert!(
+            panels.single(app.world()).is_err(),
+            "closing the dialogue must despawn the panel"
+        );
+    }
 }

@@ -1285,4 +1285,154 @@ mod tests {
         app.update();
         assert_eq!(crosshair_count(&mut app), 0);
     }
+
+    #[test]
+    fn menu_chamber_actions_take_time_and_conserve_pouches_for_the_selected_hand() {
+        use crate::{
+            attributes::AttributeRanks,
+            player_menu::MenuTab,
+            ranged::{ChamberAction, ChamberTarget, HandleChamber, ranged_tests},
+        };
+
+        let mut app = ranged_tests::test_app_with(|app| {
+            let mut menu = PlayerMenu::default();
+            menu.show(MenuTab::Inventory);
+            app.insert_resource(menu).add_plugins(RangedHudPlugin);
+        });
+        let player = ranged_tests::spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            0,
+        );
+        let mut bag = app.world().get::<Inventory>(player).expect("bag").clone();
+        assert!(bag.deposit(ItemKind::ScatterPistol, 1, 1, test_items()));
+        let mut equipment = app
+            .world()
+            .get::<Equipment>(player)
+            .expect("equipment")
+            .clone();
+        assert_eq!(
+            equipment.equip_in(
+                &mut bag,
+                EquipmentSlot::OffHand,
+                ItemKind::ScatterPistol,
+                5,
+                5,
+                test_items(),
+            ),
+            Ok(true)
+        );
+        app.world_mut().entity_mut(player).insert((bag, equipment));
+        let target = ChamberTarget::Equipped(ItemKind::ScatterPistol, EquipmentSlot::MainHand);
+        for stance in [WeaponStance::Drawn, WeaponStance::Holstered] {
+            app.world_mut().entity_mut(player).insert(stance);
+            for (action, loaded, remaining) in [
+                (ChamberAction::Load, true, 2),
+                (ChamberAction::Unload, false, 3),
+            ] {
+                let before = ranged_tests::pouch_count(&app, player);
+                app.world_mut().trigger(HandleChamber { target, action });
+                app.world_mut().trigger(HandleChamber { target, action });
+                app.update();
+                assert_ne!(
+                    ranged_tests::phase_of(&app, player, Hand::Main),
+                    RangedPhase::Idle
+                );
+                assert_eq!(ranged_tests::pouch_count(&app, player), before);
+                assert_eq!(
+                    ranged_tests::is_loaded(&app, player, EquipmentSlot::MainHand),
+                    !loaded
+                );
+                ranged_tests::advance_until_idle(&mut app, player, Hand::Main);
+                assert_eq!(ranged_tests::pouch_count(&app, player), remaining);
+                assert_eq!(
+                    ranged_tests::is_loaded(&app, player, EquipmentSlot::MainHand),
+                    loaded
+                );
+                assert!(ranged_tests::is_loaded(
+                    &app,
+                    player,
+                    EquipmentSlot::OffHand
+                ));
+                app.insert_resource(PlayerMenu::default());
+                app.update();
+                assert_eq!(
+                    displayed_pouch_label(app.world_mut()),
+                    Some(format!("Pouches: {remaining}"))
+                );
+                assert_eq!(
+                    displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(Hand::Main)),
+                    Some(if loaded { "Loaded" } else { "Empty" })
+                );
+                app.world_mut()
+                    .resource_mut::<PlayerMenu>()
+                    .show(MenuTab::Inventory);
+            }
+        }
+    }
+
+    #[test]
+    fn ranged_hud_tracks_each_hand_through_fire_reload_and_unequip() {
+        use crate::{attributes::AttributeRanks, player_menu::MenuTab, ranged::ranged_tests};
+
+        let mut app = ranged_tests::test_app_with(|app| {
+            app.init_asset::<AudioSource>()
+                .init_resource::<PlayerMenu>()
+                .add_plugins(RangedHudPlugin);
+        });
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = ranged_tests::spawn_dual_pistols(&mut app, AttributeRanks::default(), 1, 0);
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, Some("Loaded"));
+        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
+
+        ranged_tests::press_attack(&mut app);
+        app.update();
+        ranged_tests::clear_attack(&mut app);
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+
+        ranged_tests::press_aim(&mut app);
+        app.update();
+        ranged_tests::clear_aim(&mut app);
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+        assert_hud_status(&mut app, Hand::Off, Some("Reloading"));
+
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Holstered;
+        app.update();
+        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Drawn;
+        ranged_tests::press_aim(&mut app);
+        app.update();
+        ranged_tests::clear_aim(&mut app);
+        for _ in 0..85 {
+            app.update();
+        }
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, None);
+        assert_hud_status(&mut app, Hand::Off, None);
+        app.world_mut()
+            .trigger(crate::equipment::UnequipRequest(EquipmentSlot::MainHand));
+        app.insert_resource(PlayerMenu::default());
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, None);
+        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
+    }
+
+    fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
+        let state = displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(hand));
+        assert_eq!(state, expected, "{hand:?} HUD state");
+    }
 }

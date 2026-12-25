@@ -16,4 +16,6 @@
 //! always hip-fire through their own controls.
 mod handling;
 mod ranged;
+#[cfg(test)]
+pub(crate) use ranged::tests as ranged_tests;
 pub(crate) use ranged::*;

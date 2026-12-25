@@ -530,7 +530,7 @@ pub(crate) fn target_sightline(
 /// that need the execution recheck without `find_target` recomputing
 /// the prompt first.
 #[cfg(test)]
-pub(super) fn run_interact_once(world: &mut World) {
+pub(crate) fn run_interact_once(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
     world

@@ -499,4 +499,41 @@ mod tests {
             "a kind missing from the catalog never shows"
         );
     }
+
+    #[test]
+    fn completed_drink_updates_the_consumable_hud_in_the_same_frame() {
+        use crate::consumables::tests::{
+            consumables_test_app_with, equip_potion, finish_drink, potion_count, start_drink,
+        };
+
+        let (mut app, _) = consumables_test_app_with(|app| {
+            app.add_plugins(ConsumableHudPlugin);
+        });
+        equip_potion(&mut app, 1);
+        app.update();
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 1, true))
+        );
+
+        start_drink(&mut app);
+        app.update();
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 1, true)),
+            "starting a drink does not spend the count the HUD shows"
+        );
+
+        // `finish_drink` steps until the drink ends and returns right
+        // after that update, with no further frame run: the PreUpdate
+        // spend and the Update HUD refresh of that same frame must
+        // already show the emptied, greyed icon.
+        finish_drink(&mut app);
+        assert_eq!(potion_count(&app), 0);
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 0, false)),
+            "the completion frame already shows zero, greyed"
+        );
+    }
 }

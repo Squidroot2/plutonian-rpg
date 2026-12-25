@@ -268,13 +268,12 @@ pub(crate) mod tests {
         combat::{Health, Hit},
         content::{EnemyArchetype, test_enemies},
         enemy::{EncounterClass, MeleePhase, MeleePursuit, tests::test_app_builder},
-        headless_harness::step_until,
         loading::EnemyVisuals,
         navigation::NavigationPlugin,
         player::{PLAYER_GROUND_OFFSET, Player},
         roach,
         spitter_roach::{self, SpitterPhase, SpitterPursuit},
-        test_app::finish_app,
+        test_app::{finish_app, step_until},
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };
 

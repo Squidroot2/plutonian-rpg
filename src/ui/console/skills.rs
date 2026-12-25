@@ -16,7 +16,7 @@ use bevy_console::{ConsoleCommandEntered, PrintConsoleLine};
 
 /// Which purchase prerequisites `skill.set` skips. Reset on load and title.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct SkillOverrides {
+pub(crate) struct SkillOverrides {
     pub(super) ignore_attributes: bool,
     pub(super) ignore_paths: bool,
 }

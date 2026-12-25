@@ -1,20 +1,16 @@
 //! Meshes built from small geometry, and generation that fails.
 
-use super::{AgentSize, Navigation, NavigationMeshes, NavigationPlugin, PathError, PathFollower};
 use crate::{
-    GameState,
-    headless_harness::{STEP, step_until},
-    loading::LoadStatus,
+    navigation::{
+        AgentSize, Navigation, NavigationMeshes, NavigationPlugin, PathError, PathFollower,
+    },
     terrain::{MAX_GROUND_STEP, MIN_WALKABLE_NORMAL_Y},
-    test_app::{base_app, finish_app},
+    test_app::{STEP, base_app, finish_app, step_until},
     world::{Area, AreaInstance, AreaMember, AreaTerrain, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use bevy_rerecast::{
-    NavmeshApp as _, NavmeshSettings,
-    rerecast::{AreaType, TriMesh},
-};
+use bevy_rerecast::NavmeshSettings;
 use strum::VariantArray;
 
 /// Thick enough that nothing reaches a floor's underside.
@@ -240,66 +236,6 @@ fn floors_and_islands_stay_separate() {
         path(&mut islands, start, Vec3::new(HALF_M * 3.0, 0.0, 0.0)),
         Err(PathError::OffMesh)
     );
-}
-
-/// Replace collider input with `triangles`, standing in for terrain the generator cannot use.
-fn feed_generator(app: &mut App, triangles: TriMesh) {
-    app.world_mut().resource_mut::<NavigationMeshes>().isolate();
-    app.set_navmesh_backend(move |_: In<NavmeshSettings>| triangles.clone());
-}
-
-/// Far too steep to walk on.
-/// The generator panics on input narrower than a few body widths, so this is large.
-fn unwalkable_triangle() -> TriMesh {
-    TriMesh {
-        vertices: vec![Vec3A::ZERO, Vec3A::X * 4.0, Vec3A::new(0.0, 16.0, 4.0)],
-        indices: vec![UVec3::new(0, 1, 2)],
-        area_types: vec![AreaType::NOT_WALKABLE],
-    }
-}
-
-fn title_game() -> App {
-    let mut app = crate::headless_harness::game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    app
-}
-
-#[test]
-fn a_generation_error_or_empty_mesh_fails_loading() {
-    for (case, triangles) in [
-        ("generator error", TriMesh::default()),
-        ("empty mesh", unwalkable_triangle()),
-    ] {
-        let mut app = title_game();
-        feed_generator(&mut app, triangles);
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Loading);
-        step_until(&mut app, 100_000, |world| {
-            let state = *world.resource::<State<GameState>>().get();
-            assert_ne!(state, GameState::Playing, "{case}");
-            state == GameState::Failed
-        });
-        let error = app.world().resource::<LoadStatus>().error.clone();
-        assert!(
-            error
-                .as_ref()
-                .is_some_and(|text| text.contains("navigation")),
-            "{case}: {error:?}"
-        );
-        // A failed mesh is not kept, so a later build asks again.
-        assert_eq!(
-            app.world().resource::<NavigationMeshes>().archipelago(
-                WorldLayout::Campaign,
-                Area::Surface,
-                AgentSize::Humanoid
-            ),
-            None,
-            "{case}"
-        );
-    }
 }
 
 fn allow_higher_step(settings: &mut NavmeshSettings) {

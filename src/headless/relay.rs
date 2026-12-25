@@ -626,8 +626,8 @@ fn wait_for_level_banner_to_finish(app: &mut App) {
 
 fn advance_seconds(app: &mut App, seconds: f32) {
     use az::CheckedAs;
-    let step_ms = u64::try_from(crate::headless_harness::STEP.as_millis())
-        .expect("headless step fits in u64");
+    let step_ms =
+        u64::try_from(crate::test_app::STEP.as_millis()).expect("headless step fits in u64");
     let ms = (f64::from(seconds) * 1000.0)
         .ceil()
         .checked_as::<u64>()

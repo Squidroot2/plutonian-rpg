@@ -579,8 +579,8 @@ mod tests {
                     FROM_WALL_M, RETURN_BUDGET, flat_distance, following, place, walled_app,
                 },
             },
-            headless_harness::step_until,
             navigation::AgentSize,
+            test_app::step_until,
         };
 
         let home = test_placements()

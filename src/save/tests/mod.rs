@@ -1,6 +1,6 @@
 mod background_locations_ranks;
 mod bed_target_and_errors;
-mod common;
+pub(crate) mod common;
 mod corpse_loot;
 mod guard_and_cavern;
 mod interior;
@@ -13,6 +13,5 @@ mod renewal_placements;
 mod session_reset;
 mod skills;
 mod sleep_and_clock;
-mod title_and_picker;
 mod world_actors;
 mod worm_nest;

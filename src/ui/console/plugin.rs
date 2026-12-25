@@ -57,7 +57,7 @@ fn retain_focus(
     }
 }
 
-pub(super) fn register_systems(app: &mut App) {
+pub(crate) fn register_systems(app: &mut App) {
     app.init_resource::<hud::Watches>()
         .init_resource::<SkillOverrides>()
         .add_observer(commands::execute)
@@ -79,7 +79,7 @@ pub(super) fn register_systems(app: &mut App) {
         .add_systems(Update, dispatch.run_if(in_state(GameState::Console)));
 }
 
-pub(super) fn configuration() -> ConsoleConfiguration {
+pub(crate) fn configuration() -> ConsoleConfiguration {
     let mut config = ConsoleConfiguration {
         keys: Vec::new(),
         background_color: egui::Color32::from_black_alpha(210),
