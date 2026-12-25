@@ -11,7 +11,7 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    use plutonian_rpg::runtime::content::{CatalogSelection, load_catalogs_with_report};
+    use plutonian_game::runtime::content::{CatalogSelection, load_catalogs_with_report};
     match load_catalogs_with_report(&Cli::parse().data_root, CatalogSelection::ALL, |path| {
         println!("Validated {path}");
     }) {

@@ -10,4 +10,4 @@ workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-plutonian-rpg = { path = "../.." }
+plutonian-game = { path = "../plutonian-game" }

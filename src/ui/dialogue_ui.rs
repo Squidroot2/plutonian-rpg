@@ -1544,7 +1544,7 @@ mod tests {
     use crate::dialogue::{DialogueCatalog, DialogueClick, NoticeId, Speaker};
     use crate::interaction::{
         ActiveChest, INTERACT_RANGE, InteractionTarget, Nearby, SkillInspect, run_interact_once,
-        tests::settle,
+        test_support::settle,
     };
     use crate::inventory::ItemKind;
     use crate::nemi;
@@ -1557,7 +1557,7 @@ mod tests {
 
     #[test]
     fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above() {
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(DialogueUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -1579,7 +1579,7 @@ mod tests {
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(
             app.world().resource::<Dialogue>().selected_topic(),
             Some("route")
@@ -1604,7 +1604,7 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Dialogue>().text(), None);
 
-        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowUp);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::ArrowUp);
         assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
 
         *app.world_mut().actor_data_mut::<AttributeRanks>() =
@@ -1650,7 +1650,7 @@ mod tests {
     /// solution to *Mycelium for the Workshop*, gated with the text topic on
     /// rank two of the synthetic `alpha` perk.
     fn skill_gate_app() -> (App, ContentId) {
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(DialogueUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -1831,7 +1831,7 @@ mod tests {
 
         let (mut app, alpha) = skill_gate_app();
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(
             app.world().resource::<Dialogue>().selected_topic(),
             Some("route"),
@@ -1853,7 +1853,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<Dialogue>()
             .select_topic(Some("secret".to_owned()));
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<Dialogue>().text().is_none());
         assert!(app.world().resource::<Dialogue>().is_open());
 
@@ -1861,9 +1861,9 @@ mod tests {
         app.world_mut()
             .resource_mut::<Dialogue>()
             .select_topic(Some("route".to_owned()));
-        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowDown);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::ArrowDown);
         assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
-        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowDown);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::ArrowDown);
         assert_eq!(
             app.world().resource::<Dialogue>().selected_topic(),
             Some("route")
@@ -1888,14 +1888,14 @@ mod tests {
         );
 
         // Keyboard selection reaches the text topic and reads its reply.
-        crate::interaction::tests::press_key(&mut app, KeyCode::ArrowUp);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::ArrowUp);
         assert_eq!(
             app.world().resource::<Dialogue>().selected_topic(),
             Some("secret")
         );
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert_eq!(app.world().resource::<Dialogue>().text(), Some(SECRET_TEXT));
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<Dialogue>().text().is_none());
 
         // Pointer selection accepts the quest solution exactly once.
@@ -1922,7 +1922,7 @@ mod tests {
         .expect("Mycelium is tradable")
         .sell;
         assert_eq!(app.world().actor_data::<Scrip>().get(), sale);
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<Dialogue>().text().is_none());
         assert!(
             !label_is_shown(&mut app, QUEST_LABEL),
@@ -1941,7 +1941,7 @@ mod tests {
         set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
         assert_skill_gated_topics_hidden(&mut app);
 
-        crate::interaction::tests::press_key(&mut app, KeyCode::Escape);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<Dialogue>().is_open());
     }
 
@@ -1949,7 +1949,7 @@ mod tests {
     fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action() {
         use crate::skills::{HasSkill, SkillRanks};
 
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(DialogueUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -2011,7 +2011,7 @@ mod tests {
         // Committing the qualifying rank offers the inspection instead.
         set_confirmed_skills(&mut app, proposed.clone());
         assert_eq!(nearby(&app), inspect);
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(
             app.world().resource::<Dialogue>().text().is_none(),
             "Menu Action alone must not execute a world inspection"
@@ -2087,7 +2087,7 @@ mod tests {
             .world()
             .actor_data::<Inventory>()
             .count(ItemKind::Battery);
-        crate::interaction::tests::press_pointer(&mut app);
+        crate::interaction::test_support::press_pointer(&mut app);
         assert_eq!(
             app.world().resource::<Dialogue>().text(),
             Some(
@@ -2109,14 +2109,14 @@ mod tests {
             "inspecting grants no items"
         );
         assert!(app.world().get::<SkillInspect>(chest).is_none());
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         settle(&mut app);
         assert_eq!(nearby(&app), default);
 
         // Repeating the inspection cannot be forced, and the default action
         // then opens the chest through the keyboard as before.
         force_stale_inspect(&mut app);
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(chest));
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
@@ -2126,7 +2126,7 @@ mod tests {
 
     #[test]
     fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(DialogueUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -2145,7 +2145,7 @@ mod tests {
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         let world = app.world_mut();
         let button = world
             .query::<(&Text, &ChildOf)>()
@@ -2164,15 +2164,15 @@ mod tests {
             app.world().resource::<Dialogue>().text(),
             Some("Follow the blue lamps.")
         );
-        crate::interaction::tests::press_interact(&mut app);
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_interact(&mut app);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world().resource::<Dialogue>().text(),
             Some("Follow the blue lamps.")
         );
-        crate::interaction::tests::press_interact(&mut app);
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyS);
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_interact(&mut app);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyS);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(!app.world().resource::<Dialogue>().is_open());
         assert!(
             app.world()
@@ -2215,13 +2215,13 @@ mod tests {
             names
         }
 
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(DialogueUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
         app.world_mut()
             .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert!(
             app.world().resource::<Dialogue>().is_open(),
             "interacting must open the conversation"

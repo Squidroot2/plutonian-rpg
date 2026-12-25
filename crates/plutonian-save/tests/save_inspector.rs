@@ -93,7 +93,7 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     let data: serde_json::Value = serde_json::from_slice(&json.stdout).expect("JSON report");
     assert_eq!(
         data["format_version"],
-        u64::from(plutonian_rpg::runtime::save::SAVE_FORMAT_VERSION)
+        u64::from(plutonian_game::runtime::save::SAVE_FORMAT_VERSION)
     );
     assert_eq!(data["player_name"], "Smoke");
     assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("dead"));
@@ -486,7 +486,7 @@ fn schema_subcommand_describes_the_inspection_document() {
         serde_json::from_str(GOLDEN_JSON).expect("golden fixture is JSON");
     assert_eq!(
         fixture["format_version"],
-        u64::from(plutonian_rpg::runtime::save::SAVE_FORMAT_VERSION)
+        u64::from(plutonian_game::runtime::save::SAVE_FORMAT_VERSION)
     );
     assert!(fixture["format_version"].is_i64());
 }

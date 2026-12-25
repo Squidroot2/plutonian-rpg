@@ -1,0 +1,180 @@
+use super::{
+    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RespawnClock, RunSave,
+    STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, save_at_bed,
+};
+use crate::{
+    GameState,
+    combat::{Dead, Health},
+    content::{CollectedPickups, ContentId, Placements, test_enemies, test_items, test_placements},
+    dungeon::DungeonProgress,
+    experience::{ExperienceNotice, ExperienceReward},
+    guard::OutpostSecurity,
+    interaction::CorpseLoot,
+    inventory::ItemKind,
+    nemi::Nemi,
+    paths::unique_suffix,
+    player::{Player, PlayerName},
+    quest::test_journal,
+    storage::WeaponRackStorage,
+    trading::ShopUnlocks,
+    world::Area,
+};
+use avian3d::prelude::Collider;
+use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+    time::{Duration, UNIX_EPOCH},
+};
+
+pub struct TestDirectory(pub PathBuf);
+
+impl Default for TestDirectory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TestDirectory {
+    pub fn new() -> Self {
+        let dir =
+            Self(std::env::temp_dir().join(format!("plutonian-save-test-{}", unique_suffix())));
+        fs::create_dir_all(&dir.0).expect("create the test save directory");
+        dir
+    }
+
+    pub fn path(&self) -> PathBuf {
+        fs::read_dir(&self.0)
+            .expect("test directory")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "save"))
+            .max_by_key(|path| {
+                (
+                    fs::metadata(path).and_then(|m| m.modified()).ok(),
+                    path.clone(),
+                )
+            })
+            .unwrap_or_else(|| self.0.join("fixture.save"))
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn bed_world(path: PathBuf) -> (World, Entity, Entity, Entity) {
+    bed_world_with_placements(path, test_placements())
+}
+
+pub fn bed_world_with_placements(
+    path: PathBuf,
+    placements: &Placements,
+) -> (World, Entity, Entity, Entity) {
+    let mut world = World::new();
+    world.insert_resource(SaveSlot::open(path.parent().map(Path::to_path_buf)));
+    world.insert_resource(test_journal());
+    world.init_resource::<RunSave>();
+    world.init_resource::<LiveAreaRecords>();
+    world.init_resource::<OutpostSecurity>();
+    world.init_resource::<ShopUnlocks>();
+    world.init_resource::<SaveNotice>();
+    world.init_resource::<ExperienceNotice>();
+    world.init_resource::<NextState<GameState>>();
+    world.init_resource::<Messages<SaveAtBed>>();
+    world.init_resource::<Messages<SleepWithoutSaving>>();
+    world.init_resource::<Messages<RenewArea>>();
+    world.init_resource::<RespawnClock>();
+
+    world.insert_resource(placements.stock(test_items()).expect("starter stock"));
+    world.init_resource::<WeaponRackStorage>();
+    world.init_resource::<CollectedPickups>();
+    world.insert_resource(placements.clone());
+    world.insert_resource(crate::content::test_skills().clone());
+    world.init_resource::<DungeonProgress>();
+
+    let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
+    let player = world
+        .spawn((Player::default(), PlayerName("Test Player".into())))
+        .id();
+    world
+        .get_mut::<Health>(player)
+        .expect("player health")
+        .set_current(21.0);
+    world.spawn((
+        Nemi,
+        Health::new(30.0),
+        Transform::default(),
+        Collider::sphere(0.5),
+    ));
+    let mut corpse = Entity::PLACEHOLDER;
+    use EncounterId::*;
+    let enemies = test_enemies();
+    let authored = placements.encounters().map(|entry| {
+        let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
+        (
+            Added(entry.id),
+            entry.area,
+            entry.class(),
+            Transform::from_translation(entry.position.into()),
+            definition.body().health,
+            definition
+                .body()
+                .loot
+                .first()
+                .map_or(ItemKind::Scrap, |entry| entry.item),
+        )
+    });
+    let guards = placements.guard_posts().map(|entry| {
+        (
+            Guard(entry.post()),
+            Area::Surface,
+            entry.class(),
+            entry.home(),
+            140,
+            ItemKind::Scrap,
+        )
+    });
+    for (id, area, class, home, health, item) in authored.chain(guards) {
+        let mut entity = world.spawn((
+            id,
+            class,
+            home,
+            Health::new(f64::from(health)),
+            CorpseLoot::new(item, area),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ));
+        if id == Added(ContentId::new("relay_roach")) {
+            entity.insert(Dead);
+            entity
+                .get_mut::<Health>()
+                .expect("roach health")
+                .set_current(0.0);
+            entity
+                .get_mut::<CorpseLoot>()
+                .expect("roach loot")
+                .stacks
+                .clear();
+            corpse = entity.id();
+        }
+    }
+    (world, bed, player, corpse)
+}
+
+pub fn interact_with(world: &mut World, entity: Entity) {
+    world.resource_mut::<Messages<SaveAtBed>>().clear();
+    world.write_message(SaveAtBed::new(entity));
+    world.run_system_once(save_at_bed).expect("bed save system");
+}
+
+pub fn set_save_modified(path: &Path, seconds: u64) {
+    File::options()
+        .write(true)
+        .open(path)
+        .expect("open save to set its time")
+        .set_times(fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(seconds)))
+        .expect("set save modified time");
+}

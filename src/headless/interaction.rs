@@ -14,7 +14,7 @@ use crate::{
     },
     interaction::{
         INTERACT_HEIGHT,
-        tests::{choose_topic, leave_modal},
+        test_support::{choose_topic, leave_modal},
     },
     inventory::{Inventory, ItemKind},
     player::{CharacterProgress, Player, PlayerWorldExt as _},

@@ -5,7 +5,7 @@ use super::super::{Failures, Model, check_duration};
 use super::super::{geometry::world_bounds, require_node};
 use super::PoseTracks;
 use bevy::math::Vec3;
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP},
     loading::{CHARACTER_MODEL, CRYSTAL_BOLT_MODEL as BOLT},
     player::WEAPON_ARM_BONES,

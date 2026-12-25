@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use plutonian_rpg::runtime::save;
+use plutonian_game::runtime::save;
 
 /// Decode a file or the newest save in a directory without applying catalog adjustments.
 pub fn inspect(path: Option<&Path>) -> io::Result<serde_json::Value> {

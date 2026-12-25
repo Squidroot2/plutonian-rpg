@@ -1,6 +1,6 @@
 use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::world_bounds};
 use bevy::math::Vec3;
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     content::{Catalog, Items},
     enemy::ENEMY_MODELS,
 };
@@ -41,7 +41,11 @@ pub(super) fn model_paths(
     let mut paths = Paths::new();
     // Some effects are checked before gameplay starts loading them.
     // Include those contracts without counting parser fixtures as shipped assets.
-    let sources = ["src", "crates/plutonian-assets/src/asset_check"];
+    let sources = [
+        "src",
+        "crates/plutonian-game/src",
+        "crates/plutonian-assets/src/asset_check",
+    ];
     for dir in sources {
         for source in files_with_extension(&root.join(dir), "rs", failures) {
             let found = fs::read_to_string(&source)

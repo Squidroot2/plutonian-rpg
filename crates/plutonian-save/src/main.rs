@@ -66,7 +66,7 @@ fn inspect(json: bool, path: Option<PathBuf>) -> Result<(), String> {
 }
 
 fn create(input: PathBuf, output: PathBuf) -> Result<(), String> {
-    plutonian_rpg::runtime::save::create_from_json(&input, &output).map_err(|error| {
+    plutonian_game::runtime::save::create_from_json(&input, &output).map_err(|error| {
         format!(
             "Could not create {} from {}: {error}",
             output.display(),

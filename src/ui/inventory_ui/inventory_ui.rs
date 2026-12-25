@@ -1664,7 +1664,7 @@ mod tests {
     #[test]
     fn inventory_load_label_shows_total_kg() {
         let item = ItemKind::parse("relay_pike").expect("fixture item ID");
-        let items = crate::content::tests::variant_items();
+        let items = crate::content::test_support::variant_items();
         let mut bag = Inventory::default();
         assert!(bag.add(item, 2, &items));
         let row = bag_row(&bag, item);

@@ -1,7 +1,7 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::{Mat4, Vec3};
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     content::{GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole},
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
@@ -388,18 +388,18 @@ const MAX_FRAME_ROTATION_STEP_RAD: f32 = 0.35;
 fn check_roach_variant_continuity(models: &BTreeMap<String, Model>, failures: &mut Failures) {
     let variants = [
         (
-            plutonian_rpg::runtime::charger_roach::MODEL.path,
+            plutonian_game::runtime::charger_roach::MODEL.path,
             "ChargerIdle",
             "ChargerCrawl",
             "ChargerCharge",
-            plutonian_rpg::runtime::charger_roach::RECOVERY_CLIP,
+            plutonian_game::runtime::charger_roach::RECOVERY_CLIP,
         ),
         (
-            plutonian_rpg::runtime::spitter_roach::MODEL.path,
+            plutonian_game::runtime::spitter_roach::MODEL.path,
             "SpitterIdle",
             "SpitterCrawl",
             "SpitterSpit",
-            plutonian_rpg::runtime::spitter_roach::RECOVERY_CLIP,
+            plutonian_game::runtime::spitter_roach::RECOVERY_CLIP,
         ),
     ];
     for (path, idle, crawl, attack, recovery) in variants {
@@ -534,7 +534,7 @@ fn quat_angle(a: [f32; 4], b: [f32; 4]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plutonian_rpg::runtime::enemy::EnemyClip;
+    use plutonian_game::runtime::enemy::EnemyClip;
 
     #[test]
     fn registry_entry_checks_missing_extra_clips_and_durations() {

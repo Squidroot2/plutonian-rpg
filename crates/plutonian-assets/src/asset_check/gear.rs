@@ -18,7 +18,7 @@ use super::{
     require_node,
 };
 use bevy::math::Vec3;
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     content::{ItemKind, Items, is_model_path, positive},
     loading::CHARACTER_MODEL,
     weapon::ATTACK_CLIP_FPS,

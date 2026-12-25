@@ -7,7 +7,7 @@ use crate::{
     quest::QuestJournal,
     save::{
         CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
-        tests::common::{TestDirectory, bed_world, interact_with, set_save_modified},
+        test_support::{TestDirectory, bed_world, interact_with, set_save_modified},
     },
     ui::settings::SettingsMenu,
 };

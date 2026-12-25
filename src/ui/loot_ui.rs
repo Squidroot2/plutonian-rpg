@@ -241,7 +241,7 @@ mod tests {
             combat::LootedCorpseFade, interaction::pointer_click, ui::loot_ui::LootAction,
         };
 
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(LootUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -294,7 +294,7 @@ mod tests {
             ))
             .id();
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Looting
@@ -309,7 +309,7 @@ mod tests {
         );
 
         // A full stack must leave the loot available for a later attempt.
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert!(app.world_mut().actor_data_mut::<Inventory>().add(
             ItemKind::WormMeat,
             u32::MAX,
@@ -343,7 +343,7 @@ mod tests {
         click(&mut app, LootAction::Close);
         app.update();
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(
             app.world().resource::<Nearby>().0,
             Some((corpse, InteractionTarget::Corpse)),
@@ -369,7 +369,7 @@ mod tests {
         );
         click(&mut app, LootAction::Close);
         app.update();
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert!(app.world().resource::<Nearby>().0.is_none());
         assert_eq!(
             app.world()

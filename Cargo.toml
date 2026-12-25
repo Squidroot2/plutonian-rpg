@@ -7,8 +7,8 @@ rust-version = "1.100.0"
 license = "MIT"
 
 [workspace]
-members = [".", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
-default-members = [".", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
+members = [".", "crates/plutonian-game", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
+default-members = [".", "crates/plutonian-game", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -60,25 +60,20 @@ path = "src/bin/plutonian-golden-capture.rs"
 required-features = ["headless"]
 
 [dependencies]
+plutonian-game = { path = "crates/plutonian-game" }
 az = "1"
 bevy_console = { version = "0.19", default-features = false }
 bevy_egui = { version = "0.43", default-features = false }
 bevy.workspace = true
 avian3d = "0.8"
-bitcode = "0.6.9"
 ron = "0.12"
-schemars = { version = "1.2", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 strum = { version = "0.28", features = ["derive"] }
-toml = "0.8"
-# Navigation mesh generation and path queries; only `src/navigation` names these.
+# Navigation mesh generation and path queries in headless tests.
 bevy_rerecast = { version = "0.6.1", default-features = false }
-avian_rerecast = "0.7.1"
-landmass_rerecast = "0.4.0"
-bevy_landmass = { version = "0.13.0", default-features = false }
-bincode = { version = "2", default-features = false, features = ["serde", "std"] }
-blake3 = "1"
+
+[dev-dependencies]
+plutonian-game = { path = "crates/plutonian-game", features = ["test-support"] }
 
 [profile.dev]
 opt-level = 1

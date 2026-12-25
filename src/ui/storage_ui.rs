@@ -1219,7 +1219,7 @@ mod tests {
     use crate::storage::{ChestId, ChestStorage};
 
     fn storage_test_app() -> App {
-        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+        let mut app = crate::interaction::test_support::interaction_app_with(|app| {
             app.add_plugins(StorageUiPlugin);
         });
         crate::test_app::finish_app(&mut app, 3);
@@ -1247,7 +1247,7 @@ mod tests {
             world.trigger(crate::interaction::pointer_click(button));
             world.flush();
         };
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(lamp));
         let item = ItemKind::Battery;
         let key = app
@@ -1281,7 +1281,7 @@ mod tests {
         click(&mut app, StorageAction::Close);
         app.update();
         assert_eq!(app.world().resource::<ActiveChest>().0, None);
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         let world = app.world_mut();
         assert!(
             !world
@@ -1303,7 +1303,7 @@ mod tests {
             .expect("lamp position")
             .translation
             .z = -4.0;
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(gear));
         let key = app
             .world()
@@ -1364,7 +1364,7 @@ mod tests {
             world.flush();
         };
         let chest_row = |item, key| StorageRow::Entry(StorageSide::Chest, item, key);
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         let world = app.world_mut();
         let take_loaded =
             button(world, chest_row(item, loaded), TransferAmount::One).expect("loaded chest row");
@@ -1445,7 +1445,7 @@ mod tests {
             )
         };
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert!(app.world().resource::<ActiveRack>().0.is_some());
         let battery = store(&app, ItemKind::Battery);
         let spear = store(&app, ItemKind::FieldSpear);
@@ -1538,7 +1538,7 @@ mod tests {
             |app: &App| rows(app.world().actor_data::<Inventory>(), StorageSide::Backpack);
         let selected = |app: &App| app.world().resource::<StorageUiState>().selected();
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Storage
@@ -1548,17 +1548,17 @@ mod tests {
         // Opening focuses the first container row.
         assert_eq!(selected(&app), Some(chest[0]));
 
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyS);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyS);
         assert_eq!(selected(&app), Some(chest[1]));
         // Movement wraps at both ends of the container list.
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyS);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyS);
         assert_eq!(selected(&app), Some(chest[0]));
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyW);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyW);
         assert_eq!(selected(&app), Some(chest[1]));
 
         // Menu Action takes one from the focused container row; its last
         // unit leaves focus on the row that took its place.
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world()
                 .resource::<ChestStorage>()
@@ -1574,7 +1574,7 @@ mod tests {
         assert_eq!(selected(&app), Some(chest[0]));
 
         // A stack row keeps focus while units remain.
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world()
                 .resource::<ChestStorage>()
@@ -1585,19 +1585,19 @@ mod tests {
         assert_eq!(selected(&app), Some(chest[0]));
 
         // Left moves to the backpack's first row, right back to the chest.
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyA);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyA);
         assert_eq!(selected(&app), Some(backpack_rows(&app)[0]));
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyD);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyD);
         assert_eq!(selected(&app), Some(chest[0]));
 
         // Taking the container's last item falls back to the backpack,
         // where Menu Action stores one of the focused row back.
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert!(chest_rows(&app).is_empty());
         assert_eq!(selected(&app), Some(backpack_rows(&app)[0]));
         let stored = selected(&app).expect("focused backpack row").item();
         let carried = app.world().actor_data::<Inventory>().count(stored);
-        crate::interaction::tests::press_key(&mut app, KeyCode::Enter);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world().actor_data::<Inventory>().count(stored),
             carried - 1
@@ -1650,7 +1650,7 @@ mod tests {
                 .expect("storage button")
         };
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         let second = chest_row(&app, 1);
         let second_button = button(&mut app, second, TransferAmount::One);
         app.world_mut()
@@ -1662,7 +1662,7 @@ mod tests {
 
         // Moving with the keyboard wraps to the first row and a stationary
         // pointer over the second row does not steal the focus back.
-        crate::interaction::tests::press_key(&mut app, KeyCode::KeyW);
+        crate::interaction::test_support::press_key(&mut app, KeyCode::KeyW);
         assert_eq!(selected(&app), Some(chest_row(&app, 0)));
 
         // Clicking a backpack row focuses it and stores one.
@@ -1725,7 +1725,7 @@ mod tests {
                 .expect("storage button")
         };
 
-        crate::interaction::tests::press_interact(&mut app);
+        crate::interaction::test_support::press_interact(&mut app);
         let first = chest_row(&app, 0);
         let second = chest_row(&app, 1);
         let third = chest_row(&app, 2);

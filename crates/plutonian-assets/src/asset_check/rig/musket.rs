@@ -13,7 +13,7 @@ use super::super::{Failures, Model, check_duration};
 use super::{PoseTracks, parents};
 
 use bevy::math::{Mat4, Vec3};
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     content::ItemKind,
     equipment::{BACK_SLING_DIRECTION, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,

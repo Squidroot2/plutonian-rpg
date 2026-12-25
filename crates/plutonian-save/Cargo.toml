@@ -11,5 +11,5 @@ workspace = true
 [dependencies]
 schemars = "1.2"
 clap = { version = "4", features = ["derive"] }
-plutonian-rpg = { path = "../.." }
+plutonian-game = { path = "../plutonian-game" }
 serde_json = { version = "1", features = ["float_roundtrip"] }

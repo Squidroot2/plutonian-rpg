@@ -1,0 +1,6 @@
+mod interaction;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(test)]
+pub(crate) mod tests;
+pub use interaction::*;

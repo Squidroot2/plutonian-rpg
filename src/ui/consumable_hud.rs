@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn completed_drink_updates_the_consumable_hud_in_the_same_frame() {
-        use crate::consumables::tests::{
+        use crate::consumables::test_support::{
             consumables_test_app_with, equip_potion, finish_drink, potion_count, start_drink,
         };
 
