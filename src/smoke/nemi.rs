@@ -1,4 +1,8 @@
-//! Exercise the hostile quest branch with the real spear and interaction input.
+//! Exercise Nemi's hostile branch, quest-log Failed tab, and solo beacon route.
+//!
+//! Nemi's return home and refusal dialogue are covered headlessly in
+//! `headless::crossing::flee_home`; Relay entry is covered in `headless::relay`
+//! and `smoke::statuses`.
 use super::{
     ClickPhase, SmokeCommands, capture,
     input::{send_click_at, send_ui_click},
@@ -7,9 +11,8 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Health},
     combat_feedback::DeathAnimation,
-    content::{Items, Locations, NpcId},
+    content::Items,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{DungeonTarget, HATCH},
     equipment::Equipment,
     experience::test_support::{XpBaseline, assert_xp_award},
     experience::{DiscoveredLocations, Experience, ExperienceReward},
@@ -22,50 +25,42 @@ use crate::{
     quest::{Beacon, LAST_LIGHT, OLD_RELAY, QuestJournal, QuestStatus, RELIGHT_BEACON},
     ui::quest_ui::{QuestRow, QuestSelection, QuestSubtab, QuestSubtabButton},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::Area,
 };
 use avian3d::prelude::*;
-use bevy::{app::AppExit, picking::pointer::PointerInput, prelude::*, window::PrimaryWindow};
-use std::time::{Duration, Instant};
-
-const RELAY_BACKSTOP: Duration = Duration::from_secs(45);
+use bevy::{
+    app::AppExit, picking::pointer::PointerInput, prelude::*, render::view::screenshot::Screenshot,
+    window::PrimaryWindow,
+};
 
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub(super) enum Check {
     #[default]
     Start,
-    Attack(bool),
+    Attack {
+        first: bool,
+    },
     Hit {
         before: f64,
         first: bool,
         baseline: XpBaseline,
+        saw_active: bool,
     },
     Flee,
-    Return,
-    Talk,
-    Refusal,
-    ClickRefusalMove,
-    ClickRefusalPress,
-    ClickRefusalRelease,
-    VerifyRefusalDismissed,
-    OpenLog,
-    MoveToSubtab(QuestSubtab),
-    PressSubtab(QuestSubtab),
-    ReleaseSubtab(QuestSubtab),
-    VerifySubtab(QuestSubtab),
-    CaptureFailedSubtab,
-    CloseLog,
-    FinishRecovering,
+    WaitFleeCapture(Entity),
+    PrepareFinishingBlow,
     Collapse,
+    WaitCollapseCapture(Entity),
+    OpenLog,
+    ClickFailedSubtab(ClickPhase),
+    VerifyFailedSubtab,
+    WaitFailedSubtabCapture(Entity),
     RecoverCore,
     CoreNotice,
+    ClickCoreContinue(ClickPhase),
+    VerifyCoreDismissed,
     InstallCore,
     BeaconNotice {
         baseline: XpBaseline,
-    },
-    EnterRelay,
-    WaitRelay {
-        requested: Instant,
     },
 }
 
@@ -80,7 +75,7 @@ pub(super) fn isolate_keeper(
 }
 
 pub(super) fn drive(
-    (items, locations): (Res<Items>, Res<Locations>),
+    (items, locations): (Res<Items>, Res<crate::content::Locations>),
     stage: ResMut<Check>,
     home: Local<Vec3>,
     mut avatar: Query<
@@ -96,11 +91,11 @@ pub(super) fn drive(
         ),
         Without<Nemi>,
     >,
-    nemi: Query<
+    mut nemi: Query<
         (
             Entity,
             &FleeState,
-            &Health,
+            &mut Health,
             &Transform,
             Has<Dead>,
             Has<Collider>,
@@ -119,10 +114,11 @@ pub(super) fn drive(
         Res<QuestSelection>,
     ),
     (bag, equipment): (PlayerWrite<Inventory>, PlayerWrite<Equipment>),
-    (lights, animations, rows): (
+    (lights, animations, rows, captures): (
         Query<&PointLight, With<Beacon>>,
         Query<&AnimationPlayer>,
         Query<&QuestRow>,
+        Query<(), With<Screenshot>>,
     ),
     (window, subtabs, pointer): (
         Single<(Entity, &Window), With<PrimaryWindow>>,
@@ -142,17 +138,15 @@ pub(super) fn drive(
     ),
     spatial: SpatialQuery,
     commands: SmokeCommands,
+    exit: MessageWriter<AppExit>,
 ) {
-    if matches!(*stage, Check::WaitRelay { .. }) {
-        return;
-    }
     let Ok((entity, player, dodge, transform, thrust, xp, progress, discovered)) =
         avatar.single_mut()
     else {
         return;
     };
-    let (keeper, nemi, health, keeper_transform, dead, collider, death, reward) = nemi
-        .single()
+    let (keeper, nemi, mut health, keeper_transform, dead, collider, death, reward) = nemi
+        .single_mut()
         .expect("the shipped outpost must spawn a skinned Nemi");
     let position = keeper_transform.translation;
     keys.reset_all();
@@ -189,38 +183,20 @@ pub(super) fn drive(
 
     match *stage {
         Check::Start
-        | Check::Attack(..)
+        | Check::Attack { .. }
         | Check::Hit { .. }
         | Check::Flee
-        | Check::Return
-        | Check::Talk
-        | Check::Refusal
-        | Check::ClickRefusalMove
-        | Check::ClickRefusalPress
-        | Check::ClickRefusalRelease
-        | Check::VerifyRefusalDismissed
-        | Check::OpenLog
-        | Check::MoveToSubtab(..)
-        | Check::PressSubtab(..)
-        | Check::ReleaseSubtab(..)
-        | Check::VerifySubtab(..)
-        | Check::CaptureFailedSubtab
-        | Check::CloseLog => check_nemi_reactions(
+        | Check::WaitFleeCapture(_)
+        | Check::PrepareFinishingBlow => check_nemi_combat(
             &items,
             stage,
             home,
             nemi,
             quest,
             dialogue,
-            &catalog,
-            log,
-            selection,
             bag,
             equipment,
-            rows,
-            window,
-            subtabs,
-            pointer,
+            &captures,
             keys,
             mouse,
             orbit,
@@ -229,7 +205,7 @@ pub(super) fn drive(
             dodge,
             transform,
             thrust,
-            health,
+            &mut health,
             position,
             dead,
             collider,
@@ -240,63 +216,57 @@ pub(super) fn drive(
             &locations,
             fixture,
             aim,
-            near,
-            dialogue_buttons,
         ),
-        Check::FinishRecovering
-        | Check::Collapse
-        | Check::RecoverCore
+        Check::Collapse
+        | Check::WaitCollapseCapture(_)
+        | Check::OpenLog
+        | Check::ClickFailedSubtab(_)
+        | Check::VerifyFailedSubtab
+        | Check::WaitFailedSubtabCapture(_) => check_collapse_and_log(
+            stage, dialogue, log, selection, rows, &captures, animations, window, subtabs, pointer,
+            keys, orbit, commands, dead, collider, death,
+        ),
+        Check::RecoverCore
         | Check::CoreNotice
+        | Check::ClickCoreContinue(_)
+        | Check::VerifyCoreDismissed
         | Check::InstallCore
-        | Check::BeaconNotice { .. }
-        | Check::EnterRelay => check_solo_route(
-            stage, quest, dialogue, &catalog, bag, lights, animations, keys, orbit, commands,
-            player, dodge, transform, thrust, position, dead, collider, death, xp, progress,
-            discovered, &locations, fixture, near, place,
+        | Check::BeaconNotice { .. } => check_solo_route(
+            stage,
+            quest,
+            dialogue,
+            &catalog,
+            bag,
+            log,
+            lights,
+            window,
+            dialogue_buttons,
+            pointer,
+            keys,
+            exit,
+            player,
+            dodge,
+            transform,
+            xp,
+            progress,
+            discovered,
+            &locations,
+            near,
+            place,
         ),
-        Check::WaitRelay { .. } => {}
     }
 }
 
-pub(super) fn check_relay_landing(
-    stage: Res<Check>,
-    state: Res<State<crate::GameState>>,
-    player: Query<&Player>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    let Check::WaitRelay { requested } = *stage else {
-        return;
-    };
-    assert!(
-        requested.elapsed() < RELAY_BACKSTOP,
-        "Nemi smoke timed out entering the Relay"
-    );
-    if *state.get() == crate::GameState::Playing
-        && player
-            .single()
-            .is_ok_and(|player| player.area == Area::OldRelay && player.grounded)
-    {
-        info!("NEMI SMOKE PASS: fled, returned, awarded kill and beacon XP, and entered the Relay");
-        exit.write(AppExit::Success);
-    }
-}
-
-fn check_nemi_reactions(
+fn check_nemi_combat(
     items: &Items,
     mut stage: ResMut<Check>,
     mut home: Local<Vec3>,
     nemi: &FleeState,
     quest: Res<QuestJournal>,
     dialogue: Res<Dialogue>,
-    catalog: &DialogueCatalog,
-    log: Res<PlayerMenu>,
-    selection: Res<QuestSelection>,
     mut bag: PlayerWrite<Inventory>,
     mut equipment: PlayerWrite<Equipment>,
-    rows: Query<&QuestRow>,
-    window: Single<(Entity, &Window), With<PrimaryWindow>>,
-    subtabs: Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
-    mut pointer: MessageWriter<PointerInput>,
+    captures: &Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut orbit: ResMut<Orbit>,
@@ -305,7 +275,7 @@ fn check_nemi_reactions(
     mut dodge: Mut<Dodge>,
     mut transform: Mut<Transform>,
     thrust: &WeaponAttack,
-    health: &Health,
+    health: &mut Health,
     position: Vec3,
     dead: bool,
     collider: bool,
@@ -313,24 +283,10 @@ fn check_nemi_reactions(
     xp: &Experience,
     progress: &CharacterProgress,
     discovered: &DiscoveredLocations,
-    locations: &Locations,
+    locations: &crate::content::Locations,
     fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
     aim: impl Fn(&mut Orbit, Vec3, Vec3),
-    near: impl Fn(InteractionTarget) -> bool,
-    dialogue_buttons: Query<(
-        Entity,
-        &crate::ui::dialogue_ui::ButtonChoice,
-        &ComputedNode,
-        &UiGlobalTransform,
-    )>,
 ) {
-    if matches!(
-        *stage,
-        Check::ClickRefusalMove | Check::ClickRefusalPress | Check::ClickRefusalRelease
-    ) {
-        *stage = advance_refusal_click(*stage, &dialogue_buttons, *window, &mut pointer);
-        return;
-    }
     match *stage {
         Check::Start if player.grounded => {
             assert!(bag.add(ItemKind::FieldSpear, 1, items));
@@ -344,27 +300,28 @@ fn check_nemi_reactions(
                 &mut dodge,
                 &mut transform,
             );
-            *stage = Check::Attack(true);
+            *stage = Check::Attack { first: true };
         }
-        Check::Attack(_) if dialogue.is_open() => {
+        Check::Attack { .. } if dialogue.is_open() => {
             // Dismiss Nemi's opening greeting before swinging.
             keys.press(KeyCode::Escape);
         }
-        Check::Attack(first) if player.grounded && !thrust.active() => {
+        Check::Attack { first } if player.grounded && !thrust.active() => {
             aim(&mut orbit, transform.translation, position);
             mouse.press(MouseButton::Left);
             *stage = Check::Hit {
                 before: health.current(),
                 first,
                 baseline: XpBaseline::capture(xp, progress, discovered, locations),
+                saw_active: false,
             };
         }
         Check::Hit {
             before,
             first,
             baseline,
+            ..
         } if health.current() < before => {
-            // One swing's damage less regeneration while Nemi fled (now slowed).
             assert!(health.current() < before && health.current() >= (before - 10.0).max(0.0));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert!(!quest.beacon_powered());
@@ -388,185 +345,80 @@ fn check_nemi_reactions(
             } else if first {
                 Check::Flee
             } else {
-                Check::FinishRecovering
+                Check::PrepareFinishingBlow
             };
         }
-        Check::Hit { .. } => aim(&mut orbit, transform.translation, position),
+        Check::Hit {
+            first, saw_active, ..
+        } if saw_active && !thrust.active() => {
+            let behind = (*home - position).with_y(0.0).normalize_or(Vec3::Z);
+            fixture(
+                position + behind * 1.0,
+                &mut player,
+                &mut dodge,
+                &mut transform,
+            );
+            *stage = Check::Attack { first };
+        }
+        Check::Hit {
+            before,
+            first,
+            baseline,
+            saw_active,
+        } => {
+            aim(&mut orbit, transform.translation, position);
+            if thrust.active() && !saw_active {
+                *stage = Check::Hit {
+                    before,
+                    first,
+                    baseline,
+                    saw_active: true,
+                };
+            }
+        }
         Check::Flee if position.xz().distance(home.xz()) >= 2.0 => {
             assert!(!dead && collider);
-            capture(&mut commands, "nemi-flee");
+            *stage = Check::WaitFleeCapture(capture(&mut commands, "nemi-flee"));
+        }
+        Check::WaitFleeCapture(photo) if !captures.contains(photo) => {
+            *stage = Check::PrepareFinishingBlow;
+        }
+        Check::PrepareFinishingBlow if !thrust.active() => {
+            // Lower health so one real lethal spear thrust verifies kill XP and
+            // collapse without repeating six identical chip swings.
+            health.set_current(1.0);
+            let behind = (*home - position).with_y(0.0).normalize_or(Vec3::Z);
             fixture(
-                Vec3::new(0.0, 1.0, 17.0),
+                position + behind * 1.0,
                 &mut player,
                 &mut dodge,
                 &mut transform,
             );
-            *stage = Check::Return;
-        }
-        Check::Return if nemi.refuses() => {
-            assert!(position.xz().distance(home.xz()) < 0.2);
-            fixture(
-                position + Vec3::Z * 1.5,
-                &mut player,
-                &mut dodge,
-                &mut transform,
-            );
-            *stage = Check::Talk;
-        }
-        Check::Talk if near(InteractionTarget::Talk) => {
-            keys.press(KeyCode::KeyE);
-            *stage = Check::Refusal;
-        }
-        Check::Refusal => {
-            assert_eq!(
-                dialogue.text(),
-                catalog
-                    .profile(NpcId::Nemi)
-                    .and_then(|profile| profile.refusal())
-            );
-            // Dismiss the refusal with a real pointer click on Continue,
-            // so the dialogue's mouse input is exercised end to end.
-            *stage = Check::ClickRefusalMove;
-        }
-        Check::VerifyRefusalDismissed => {
-            assert!(
-                !dialogue.is_open(),
-                "clicking the refusal's Continue button must dismiss it"
-            );
-            *stage = Check::OpenLog;
-        }
-        Check::OpenLog if !dialogue.is_open() => {
-            keys.press(KeyCode::Tab);
-            *stage = Check::MoveToSubtab(QuestSubtab::Completed);
-        }
-        Check::MoveToSubtab(tab) | Check::PressSubtab(tab) | Check::ReleaseSubtab(tab) => {
-            let (phase, next) = match *stage {
-                Check::MoveToSubtab(_) => {
-                    assert!(log.is_on(MenuTab::Quest));
-                    (ClickPhase::Move, Check::PressSubtab(tab))
-                }
-                Check::PressSubtab(_) => (ClickPhase::Press, Check::ReleaseSubtab(tab)),
-                Check::ReleaseSubtab(_) => (ClickPhase::Release, Check::VerifySubtab(tab)),
-                _ => unreachable!("matched subtab click stage"),
-            };
-            assert!(
-                send_ui_click(subtabs, *window, &mut pointer, phase, |button| {
-                    button.0 == tab
-                }),
-                "the quest log has a laid-out button for every subtab"
-            );
-            *stage = next;
-        }
-        Check::VerifySubtab(tab) => {
-            *stage = check_clicked_subtab(tab, &rows, &selection);
-        }
-        Check::CaptureFailedSubtab => {
-            capture(&mut commands, "nemi-quest-failed");
-            *stage = Check::CloseLog;
-        }
-        Check::CloseLog => {
-            keys.press(KeyCode::Tab);
-            *stage = Check::Attack(false);
+            *stage = Check::Attack { first: false };
         }
         _ => {}
     }
 }
 
-fn check_clicked_subtab(
-    tab: QuestSubtab,
-    rows: &Query<&QuestRow>,
-    selection: &QuestSelection,
-) -> Check {
-    let (expected, next) = match tab {
-        QuestSubtab::Completed => (None, Check::MoveToSubtab(QuestSubtab::Active)),
-        QuestSubtab::Active => (
-            Some((RELIGHT_BEACON, QuestStatus::Active)),
-            Check::MoveToSubtab(QuestSubtab::Failed),
-        ),
-        QuestSubtab::Failed => (
-            Some((LAST_LIGHT, QuestStatus::Failed)),
-            Check::CaptureFailedSubtab,
-        ),
-    };
-    assert_eq!(
-        selection.selected(),
-        expected.map(|(id, _)| id),
-        "selection after clicking {tab:?}"
-    );
-    assert!(
-        match expected {
-            Some((id, status)) => rows.iter().any(|row| row.id == id && row.status == status),
-            None => rows.is_empty(),
-        },
-        "unexpected quest rows after clicking {tab:?}"
-    );
-    next
-}
-
-fn advance_refusal_click(
-    stage: Check,
-    buttons: &Query<(
-        Entity,
-        &crate::ui::dialogue_ui::ButtonChoice,
-        &ComputedNode,
-        &UiGlobalTransform,
-    )>,
-    window: (Entity, &Window),
-    pointer: &mut MessageWriter<PointerInput>,
-) -> Check {
-    let (phase, next) = match stage {
-        Check::ClickRefusalMove => (ClickPhase::Move, Check::ClickRefusalPress),
-        Check::ClickRefusalPress => (ClickPhase::Press, Check::ClickRefusalRelease),
-        Check::ClickRefusalRelease => (ClickPhase::Release, Check::VerifyRefusalDismissed),
-        other => return other,
-    };
-    let (_, _, layout, transform) = buttons
-        .single()
-        .expect("the showing dialogue must have exactly one button");
-    assert!(
-        send_click_at(window, pointer, layout, transform, phase),
-        "the showing dialogue button must have a clickable layout"
-    );
-    next
-}
-
-fn check_solo_route(
+fn check_collapse_and_log(
     mut stage: ResMut<Check>,
-    quest: Res<QuestJournal>,
     dialogue: Res<Dialogue>,
-    catalog: &DialogueCatalog,
-    bag: PlayerWrite<Inventory>,
-    lights: Query<&PointLight, With<Beacon>>,
+    log: Res<PlayerMenu>,
+    selection: Res<QuestSelection>,
+    rows: Query<&QuestRow>,
+    captures: &Query<(), With<Screenshot>>,
     animations: Query<&AnimationPlayer>,
+    window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    subtabs: Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
+    mut pointer: MessageWriter<PointerInput>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     mut commands: SmokeCommands,
-    mut player: Mut<Player>,
-    mut dodge: Mut<Dodge>,
-    mut transform: Mut<Transform>,
-    thrust: &WeaponAttack,
-    position: Vec3,
     dead: bool,
     collider: bool,
     death: &DeathAnimation,
-    xp: &Experience,
-    progress: &CharacterProgress,
-    discovered: &DiscoveredLocations,
-    locations: &Locations,
-    fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
-    near: impl Fn(InteractionTarget) -> bool,
-    place: impl Fn(Target, Vec3, &mut Player, &mut Dodge, &mut Transform),
 ) {
     match *stage {
-        Check::FinishRecovering if !thrust.active() => {
-            fixture(
-                position + Vec3::Z * 1.0,
-                &mut player,
-                &mut dodge,
-                &mut transform,
-            );
-            *stage = Check::Attack(false);
-        }
         Check::Collapse => {
             assert!(dead && !collider);
             let animation = animations
@@ -577,10 +429,83 @@ fn check_solo_route(
                 .is_some_and(|clip| clip.is_finished())
             {
                 orbit.yaw = -0.85;
-                capture(&mut commands, "nemi-collapse");
-                *stage = Check::RecoverCore;
+                *stage = Check::WaitCollapseCapture(capture(&mut commands, "nemi-collapse"));
             }
         }
+        Check::WaitCollapseCapture(photo) if !captures.contains(photo) => {
+            *stage = Check::OpenLog;
+        }
+        Check::OpenLog if !dialogue.is_open() => {
+            keys.press(KeyCode::Tab);
+            *stage = Check::ClickFailedSubtab(ClickPhase::Move);
+        }
+        Check::ClickFailedSubtab(phase) => {
+            if phase == ClickPhase::Move {
+                assert!(log.is_on(MenuTab::Quest));
+                assert!(
+                    rows.iter()
+                        .any(|row| row.id == RELIGHT_BEACON && row.status == QuestStatus::Active),
+                    "the Active tab must list Relight the Beacon"
+                );
+            }
+            assert!(
+                send_ui_click(subtabs, *window, &mut pointer, phase, |button| {
+                    button.0 == QuestSubtab::Failed
+                }),
+                "the quest log has a laid-out button for the Failed subtab"
+            );
+            *stage = match phase.next() {
+                Some(next) => Check::ClickFailedSubtab(next),
+                None => Check::VerifyFailedSubtab,
+            };
+        }
+        Check::VerifyFailedSubtab => {
+            assert_eq!(selection.selected(), Some(LAST_LIGHT));
+            assert!(
+                rows.iter()
+                    .any(|row| row.id == LAST_LIGHT && row.status == QuestStatus::Failed),
+                "the Failed tab must list The Last Light"
+            );
+            *stage = Check::WaitFailedSubtabCapture(capture(&mut commands, "nemi-quest-failed"));
+        }
+        Check::WaitFailedSubtabCapture(photo) if !captures.contains(photo) => {
+            keys.press(KeyCode::Tab);
+            *stage = Check::RecoverCore;
+        }
+        _ => {}
+    }
+}
+
+fn check_solo_route(
+    mut stage: ResMut<Check>,
+    quest: Res<QuestJournal>,
+    dialogue: Res<Dialogue>,
+    catalog: &DialogueCatalog,
+    bag: PlayerWrite<Inventory>,
+    log: Res<PlayerMenu>,
+    lights: Query<&PointLight, With<Beacon>>,
+    window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    dialogue_buttons: Query<(
+        Entity,
+        &crate::ui::dialogue_ui::ButtonChoice,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
+    mut pointer: MessageWriter<PointerInput>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut exit: MessageWriter<AppExit>,
+    mut player: Mut<Player>,
+    mut dodge: Mut<Dodge>,
+    mut transform: Mut<Transform>,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &crate::content::Locations,
+    near: impl Fn(InteractionTarget) -> bool,
+    place: impl Fn(Target, Vec3, &mut Player, &mut Dodge, &mut Transform),
+) {
+    match *stage {
+        Check::RecoverCore if log.is_open() => {}
         Check::RecoverCore if near(InteractionTarget::Quest(Target::Core)) => {
             keys.press(KeyCode::KeyE);
             *stage = Check::CoreNotice;
@@ -600,7 +525,28 @@ fn check_solo_route(
                 dialogue.text(),
                 Some(catalog.notice_text(NoticeId::BeaconCoreRecoveredSolo))
             );
-            keys.press(KeyCode::KeyE);
+            // Dismiss the notice with a real pointer click on Continue so
+            // dialogue mouse input is exercised end to end.
+            *stage = Check::ClickCoreContinue(ClickPhase::Move);
+        }
+        Check::ClickCoreContinue(phase) => {
+            let (_, _, layout, button_transform) = dialogue_buttons
+                .single()
+                .expect("the showing notice must have exactly one button");
+            assert!(
+                send_click_at(*window, &mut pointer, layout, button_transform, phase),
+                "the showing notice button must have a clickable layout"
+            );
+            *stage = match phase.next() {
+                Some(next) => Check::ClickCoreContinue(next),
+                None => Check::VerifyCoreDismissed,
+            };
+        }
+        Check::VerifyCoreDismissed => {
+            assert!(
+                !dialogue.is_open(),
+                "clicking the notice's Continue button must dismiss it"
+            );
             place(
                 Target::BeaconSocket,
                 Vec3::Z * 1.25,
@@ -630,6 +576,7 @@ fn check_solo_route(
             assert!(quest.is_complete(RELIGHT_BEACON));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert_eq!(quest.status(OLD_RELAY), Some(QuestStatus::Active));
+            assert!(quest.beacon_powered());
             assert_xp_award(
                 "relighting the beacon alone",
                 baseline,
@@ -640,22 +587,10 @@ fn check_solo_route(
                 locations,
             );
             assert!(lights.single().expect("the beacon light").intensity > 0.0);
-            keys.press(KeyCode::KeyE);
-            fixture(
-                HATCH + Vec3::Z * 1.35,
-                &mut player,
-                &mut dodge,
-                &mut transform,
+            info!(
+                "NEMI SMOKE PASS: fled, awarded kill and beacon XP, failed Last Light, and relit the beacon solo"
             );
-            *stage = Check::EnterRelay;
-        }
-        Check::EnterRelay
-            if !dialogue.is_open() && near(InteractionTarget::Dungeon(DungeonTarget::Hatch)) =>
-        {
-            keys.press(KeyCode::KeyE);
-            *stage = Check::WaitRelay {
-                requested: Instant::now(),
-            };
+            exit.write(AppExit::Success);
         }
         _ => {}
     }

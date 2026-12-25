@@ -64,12 +64,9 @@ use std::{
 // Give drivers the same virtual delta per frame on desktop and software renderers.
 const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
 const TIMEOUT: Duration = Duration::from_secs(90);
-/// World runs several full sleep nights plus two death recoveries (#801),
-/// so its virtual budget is larger than the single-arena scenarios.
-const WORLD_TIMEOUT: Duration = Duration::from_secs(240);
-/// The drill drives the full friendly route on foot twice through the
+/// The drill drives the full friendly route on foot through the
 /// training ground, plus a death recovery and two bed saves, so its
-/// virtual budget matches World's multi-night run.
+/// virtual budget matches the multi-night run.
 const DRILL_TIMEOUT: Duration = Duration::from_secs(240);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(15);
 const HEAL_POWER: ContentId = ContentId::new("heal");
@@ -262,7 +259,6 @@ impl Plugin for SmokePlugin {
                 .add_plugins((InventorySmokePlugin, EquipmentSmokePlugin, SpearSmokePlugin));
         } else if self.nemi {
             app.init_resource::<nemi::Check>()
-                .add_systems(Update, nemi::check_relay_landing)
                 .add_systems(
                     OnEnter(GameState::Playing),
                     nemi::isolate_keeper.run_if(run_once),
@@ -736,9 +732,7 @@ fn watchdog(
     );
     let virtual_elapsed = time.elapsed();
     let wall_elapsed = run.0.elapsed();
-    let limit = if world.is_some() {
-        WORLD_TIMEOUT
-    } else if drill_check.is_some() {
+    let limit = if drill_check.is_some() {
         DRILL_TIMEOUT
     } else if statuses_check.is_some() {
         statuses::STATUSES_TIMEOUT
