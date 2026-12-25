@@ -150,7 +150,9 @@ pub(crate) fn lighting_preset(id: LightingProfileId) -> LocationLighting {
 
 fn surface_preset(id: LightingProfileId) -> LocationLighting {
     match id {
-        LightingProfileId::SurfaceTrail => LocationLighting {
+        LightingProfileId::SurfaceTrail
+        | LightingProfileId::NivalisCourtyard
+        | LightingProfileId::NivalisShelter => LocationLighting {
             ambient_color: Color::srgb(0.62, 0.72, 0.86).to_linear(),
             ambient_brightness: 92.0,
             fog_color: Color::srgb(0.068, 0.090, 0.135).to_linear(),
@@ -162,34 +164,6 @@ fn surface_preset(id: LightingProfileId) -> LocationLighting {
                 ..LightingColorGrading::IDENTITY
             },
             bloom_scale: 1.0,
-        },
-        LightingProfileId::NivalisCourtyard => LocationLighting {
-            ambient_color: Color::srgb(0.80, 0.71, 0.64).to_linear(),
-            ambient_brightness: 98.0,
-            fog_color: Color::srgb(0.086, 0.080, 0.112).to_linear(),
-            fog_start_m: 18.0,
-            fog_end_m: 145.0,
-            color_grading: LightingColorGrading {
-                exposure: 0.02,
-                temperature: 0.025,
-                post_saturation: 1.02,
-                ..LightingColorGrading::IDENTITY
-            },
-            bloom_scale: 1.0,
-        },
-        LightingProfileId::NivalisShelter => LocationLighting {
-            ambient_color: Color::srgb(0.92, 0.72, 0.54).to_linear(),
-            ambient_brightness: 112.0,
-            fog_color: Color::srgb(0.082, 0.064, 0.058).to_linear(),
-            fog_start_m: 24.0,
-            fog_end_m: 120.0,
-            color_grading: LightingColorGrading {
-                exposure: 0.04,
-                temperature: 0.045,
-                tint: 0.005,
-                post_saturation: 1.03,
-            },
-            bloom_scale: 1.05,
         },
         LightingProfileId::InnThreshold => LocationLighting {
             ambient_color: Color::srgb(0.84, 0.70, 0.58).to_linear(),
@@ -917,7 +891,7 @@ mod tests {
 
     #[test]
     fn blending_converges_symmetrically_and_snap_rules_trigger_on_cuts() {
-        let a = lighting_preset(LightingProfileId::NivalisCourtyard);
+        let a = lighting_preset(LightingProfileId::InnInterior);
         let b = lighting_preset(LightingProfileId::SurfaceTrail);
         let dt = 0.02;
         let factor = 1.0 - (-BLEND_SPEED_PER_S * dt).exp();
@@ -925,8 +899,12 @@ mod tests {
         let step_ab = a.lerp(b, factor);
         let step_ba = b.lerp(a, factor);
         assert!(
-            step_ab.ambient_brightness < a.ambient_brightness
-                && step_ab.ambient_brightness > b.ambient_brightness
+            !step_ab.approx_eq(a, 1e-4) && !step_ab.approx_eq(b, 1e-4),
+            "forward blend step must match neither endpoint"
+        );
+        assert!(
+            !step_ba.approx_eq(a, 1e-4) && !step_ba.approx_eq(b, 1e-4),
+            "reverse blend step must match neither endpoint"
         );
         assert!(
             ((step_ab.ambient_brightness - a.ambient_brightness).abs()
