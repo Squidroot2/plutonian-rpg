@@ -376,6 +376,11 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive, press_frames: &mut Local<u32>) 
         }
         WorldCheck::WalkOutside if position.x < 5.55 && controller.grounded => {
             ctx.keys.release(KeyCode::KeyW);
+            if ctx.dialogue.is_open() {
+                // Dismiss Nemi's opening greeting before capturing the courtyard.
+                ctx.keys.press(KeyCode::Escape);
+                return;
+            }
             ctx.orbit.yaw = -std::f32::consts::FRAC_PI_2;
             *ctx.phase = WorldCheck::OutpostPhoto(capture(&mut ctx.commands, "outpost"));
         }

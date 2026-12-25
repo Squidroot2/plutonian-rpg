@@ -1814,3 +1814,149 @@ fn check_training_ground_clearance(
         );
     }
 }
+
+#[test]
+fn nemi_is_visible_from_tent_and_greets_on_exit() {
+    use crate::{
+        dialogue::{Dialogue, Page, Screen, Speaker},
+        interaction::unobstructed,
+        nemi::Nemi,
+        quest::LAST_LIGHT,
+    };
+
+    let mut app = playing_game();
+    // Let the starting-tent spawn settle so OpeningGreeting observes the player inside.
+    app.update();
+
+    let (player, nemi, unobstructed_view) = app
+        .world_mut()
+        .run_system_once(
+            |spatial: SpatialQuery,
+             players: Query<(Entity, &Transform), With<Player>>,
+             keepers: Query<(Entity, &Speaker, &Transform), With<Nemi>>| {
+                let (player, player_pose) = players.single().expect("player");
+                let (nemi, speaker, nemi_pose) = keepers.single().expect("Nemi");
+                let eye = player_pose.translation + Vec3::Y * INTERACT_HEIGHT;
+                let delta = speaker.point(nemi_pose) - eye;
+                (
+                    player,
+                    nemi,
+                    unobstructed(&spatial, eye, delta, delta.length(), player, nemi),
+                )
+            },
+        )
+        .expect("line-of-sight check");
+    assert!(
+        unobstructed_view,
+        "Nemi must be visible through the starting tent doorway from initial spawn"
+    );
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "Nemi must not start talking while the player is still inside the tent"
+    );
+    let _ = player;
+
+    // Walk straight west out through the doorway until Nemi initiates conversation.
+    queue_key(
+        &mut app,
+        KeyCode::KeyW,
+        "w",
+        bevy::input::ButtonState::Pressed,
+    );
+    step_until(&mut app, 180, |world| {
+        world.resource::<Dialogue>().is_open()
+    });
+    queue_key(
+        &mut app,
+        KeyCode::KeyW,
+        "w",
+        bevy::input::ButtonState::Released,
+    );
+
+    let dialogue = app.world().resource::<Dialogue>();
+    assert!(
+        matches!(
+            dialogue.screen(),
+            Some(Screen::Conversation {
+                speaker,
+                page: Page::Topics,
+                ..
+            }) if *speaker == nemi
+        ),
+        "opening greeting must open Nemi's topic menu"
+    );
+    assert_eq!(dialogue.selected_topic(), Some(LAST_LIGHT));
+
+    // Dismissing the greeting without picking a topic must not immediately reopen it.
+    tap_key(&mut app, KeyCode::Escape, "");
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "dismissing Nemi's opening greeting must not reopen it in a loop"
+    );
+}
+
+#[test]
+fn nemi_greeting_respects_interact_range_and_picks_eligible_topic() {
+    use crate::{
+        content::Items,
+        dialogue::Dialogue,
+        inventory::{Inventory, ItemKind},
+        nemi::Nemi,
+        quest::{QuestAction, QuestJournal},
+    };
+
+    let mut app = playing_game();
+    // Settle inside the tent so OpeningGreeting arms.
+    app.update();
+
+    // Stepping outside between INTERACT_RANGE and the old 4.5 m radius must not
+    // flash-open or consume the greeting.
+    let far_exit = Vec3::new(5.5, 0.08, -4.2);
+    let far_distance =
+        far_exit.distance(WorldLayout::Campaign.keeper() + Vec3::Y * crate::nemi::GROUND_OFFSET);
+    assert!(
+        (INTERACT_RANGE..4.5).contains(&far_distance),
+        "probe must sit between INTERACT_RANGE and 4.5 m, got {far_distance}"
+    );
+    place_player(&mut app, far_exit);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "opening greeting must not trigger beyond INTERACT_RANGE"
+    );
+
+    // Recovering the beacon core before meeting Nemi hides `last_light`;
+    // the greeting must select `return_beacon_core` instead.
+    let world = app.world_mut();
+    world
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::RecoveredCore);
+    let items = world.resource::<Items>().clone();
+    let player = world.player_entity();
+    assert!(
+        world
+            .get_mut::<Inventory>(player)
+            .expect("player inventory")
+            .add(ItemKind::BeaconCore, 1, &items)
+    );
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(world)
+        .expect("Nemi");
+    let nemi_pos = world.get::<Transform>(nemi).expect("Nemi pose").translation;
+    place_player(&mut app, nemi_pos + Vec3::new(2.0, 0.0, -0.5));
+    for _ in 0..5 {
+        app.update();
+    }
+    let dialogue = app.world().resource::<Dialogue>();
+    assert!(
+        dialogue.is_open(),
+        "greeting must remain armed after leaving beyond INTERACT_RANGE"
+    );
+    assert_eq!(dialogue.selected_topic(), Some("return_beacon_core"));
+}
