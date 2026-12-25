@@ -470,8 +470,13 @@ In `Playing`:
   ambient fill, distance fog, color grading, and bloom multiplier after follow and before `apply_bloom`,
   using the active Area, Surface region, shelter raycast from [`src/world/sky.rs`](../../src/world/sky.rs),
   and Crossing Inn fixture proximity.
-  It blends smoothly across walkable boundaries, freezes during transfer fade-out and construction,
-  and snaps once destination readiness starts revealing.
+  The Crossing Inn approach keeps the trail lighting preset while still selecting `InnThreshold` for wind exposure;
+  once sheltered at the inn, interior lighting and sky light mix by signed horizontal distance to the placed doorway fixture
+  (falling back to the `inn` location) from the porch canopy edge into the common room,
+  with brief smoothing applied on top of that position-based target.
+  Other walkable boundaries use the timed exponential blend,
+  updates freeze during transfer fade-out and construction,
+  and destination lighting snaps once readiness starts revealing.
 - `FollowCameraPlugin` updates camera follow before `TransformSystems::Propagate`,
   and `CombatFeedbackPlugin` faces feedback toward the camera after follow and before propagation
   ([`src/camera/camera.rs`](../../src/camera/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).

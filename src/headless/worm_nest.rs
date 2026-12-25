@@ -173,23 +173,8 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
         LightingProfileId::SurfaceCavern,
         "flats <-> bat cave",
     );
-    // Listening Flats <-> Crossing Inn threshold <-> Inn interior.
-    assert_boundary_blend(
-        &mut app,
-        Vec3::new(-109.0, -1.46, 484.2),
-        LightingProfileId::SurfaceTrail,
-        Vec3::new(-109.0, -1.46, 485.8),
-        LightingProfileId::InnThreshold,
-        "flats <-> inn threshold",
-    );
-    assert_boundary_blend(
-        &mut app,
-        Vec3::new(-109.0, -1.46, 494.0),
-        LightingProfileId::InnThreshold,
-        Vec3::new(-109.0, -1.46, 502.0),
-        LightingProfileId::InnInterior,
-        "inn threshold <-> inn interior",
-    );
+    // Crossing Inn: trail preset until the porch canopy, position-based blend across the doorway.
+    assert_inn_doorway_walk(&mut app);
 
     // Underground round trips: destination lighting must snap while `transfer.revealing()`.
     let surface_counts = count_area_lights(app.world_mut());
@@ -369,6 +354,231 @@ fn assert_one_way_blend(
             .current
             .approx_eq(end_preset, 1e-3)
     });
+}
+
+fn assert_inn_doorway_walk(app: &mut App) {
+    use crate::world::lighting::{
+        INN_DOORWAY_INSIDE_M, INN_DOORWAY_OUTSIDE_M, InnDoorway, LightingProfileId,
+        inn_doorway_mix, lighting_preset,
+    };
+
+    let (doorway, inward, floor_y, inn_radius) = {
+        let world = app.world_mut();
+        let transform = world
+            .query_filtered::<&GlobalTransform, With<InnDoorway>>()
+            .single(world)
+            .expect("Surface Crossing Inn must place the InnDoorway anchor");
+        let inn = world
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|location| location.id == ContentId::new("inn"))
+            .expect("shipped inn location");
+        (
+            transform.translation(),
+            transform.back().xz().normalize_or(Vec2::Y),
+            inn.position[1],
+            inn.radius_m,
+        )
+    };
+
+    let trail_preset = lighting_preset(LightingProfileId::SurfaceTrail);
+    let interior_preset = lighting_preset(LightingProfileId::InnInterior);
+    let offset_along = |along: f32| {
+        let xz = doorway.xz() + inward * along;
+        Vec3::new(xz.x, floor_y, xz.y)
+    };
+
+    let road_start = offset_along(-(inn_radius + 2.0));
+    let inside_end = offset_along(INN_DOORWAY_INSIDE_M + 3.0);
+    let doorway_spot = offset_along(0.0);
+
+    assert_inn_walk_in(app, road_start, inside_end, trail_preset, interior_preset);
+    assert_inn_walk_out(app, inside_end, road_start, trail_preset);
+
+    let expected_mix = inn_doorway_mix(doorway_spot, doorway, inward);
+    let expected_doorway = trail_preset.lerp(interior_preset, expected_mix);
+    let expected_sky = 1.0 - expected_mix;
+    let (in_lighting, in_sky) = settle_inn_doorway_from(
+        app,
+        offset_along(-(INN_DOORWAY_OUTSIDE_M + 2.0)),
+        doorway_spot,
+        expected_doorway,
+        expected_sky,
+    );
+    let (out_lighting, out_sky) = settle_inn_doorway_from(
+        app,
+        offset_along(INN_DOORWAY_INSIDE_M + 2.0),
+        doorway_spot,
+        expected_doorway,
+        expected_sky,
+    );
+    assert!(
+        !in_lighting.approx_eq(trail_preset, 0.5) && !in_lighting.approx_eq(interior_preset, 0.5),
+        "stopping in the doorway must hold partway lighting"
+    );
+    assert!(in_sky > 0.05 && in_sky < 0.95);
+    assert!(
+        in_lighting.approx_eq(out_lighting, 1e-3),
+        "doorway lighting must match from both directions"
+    );
+    assert!(
+        (in_sky - out_sky).abs() <= 1e-3,
+        "doorway sky fraction must match from both directions ({in_sky} vs {out_sky})"
+    );
+}
+
+fn assert_inn_walk_in(
+    app: &mut App,
+    road_start: Vec3,
+    inside_end: Vec3,
+    trail_preset: crate::world::lighting::LocationLighting,
+    interior_preset: crate::world::lighting::LocationLighting,
+) {
+    use crate::world::lighting::{LightingProfileId, LightingState};
+
+    super::outpost::place_player(app, road_start + Vec3::Y * PLAYER_GROUND_OFFSET);
+    app.update();
+    {
+        let state = app.world().resource::<LightingState>();
+        assert_eq!(state.target_profile, LightingProfileId::SurfaceTrail);
+        assert!(state.current.approx_eq(trail_preset, 1e-4));
+        assert!((state.current_sky_fraction - 1.0).abs() <= 1e-4);
+    }
+
+    let steps = walk_steps(road_start, inside_end);
+    let mut prev_brightness = trail_preset.ambient_brightness;
+    let mut prev_sky = 1.0_f32;
+    let mut saw_threshold = false;
+    let mut saw_partway = false;
+    for i in 1..=steps {
+        let t = f32::from(u16::try_from(i).expect("small step"))
+            / f32::from(u16::try_from(steps).expect("small step count"));
+        app.world_mut().actor_data_mut::<Transform>().translation =
+            road_start.lerp(inside_end, t) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        app.update();
+        let state = app.world().resource::<LightingState>();
+        if state.target_profile != LightingProfileId::InnInterior {
+            saw_threshold |= state.target_profile == LightingProfileId::InnThreshold;
+            assert!(
+                state.current.approx_eq(trail_preset, 1e-4),
+                "inn approach must stay on trail preset before the canopy (step {i}, profile={:?})",
+                state.target_profile
+            );
+            assert!(
+                (state.current_sky_fraction - 1.0).abs() <= 1e-4,
+                "sky light must stay full before the canopy (step {i})"
+            );
+        }
+        assert!(
+            state.current.ambient_brightness >= prev_brightness - 1e-4,
+            "entering the inn must not decrease lighting mix (step {i}: {} < {prev_brightness})",
+            state.current.ambient_brightness
+        );
+        assert!(
+            state.current_sky_fraction <= prev_sky + 1e-4,
+            "entering the inn must not increase sky fraction (step {i}: {} > {prev_sky})",
+            state.current_sky_fraction
+        );
+        if state.current.ambient_brightness > trail_preset.ambient_brightness + 0.5
+            && state.current.ambient_brightness < interior_preset.ambient_brightness - 0.5
+        {
+            saw_partway = true;
+        }
+        prev_brightness = state.current.ambient_brightness;
+        prev_sky = state.current_sky_fraction;
+    }
+    assert!(
+        saw_threshold,
+        "inn approach must still select InnThreshold for wind exposure"
+    );
+    assert!(
+        saw_partway,
+        "walking through the inn doorway must pass through partial lighting"
+    );
+    step_until(app, 250, |world| {
+        let state = world.resource::<LightingState>();
+        state.current.approx_eq(interior_preset, 1e-3) && state.current_sky_fraction <= 1e-3
+    });
+}
+
+fn assert_inn_walk_out(
+    app: &mut App,
+    inside_end: Vec3,
+    road_start: Vec3,
+    trail_preset: crate::world::lighting::LocationLighting,
+) {
+    use crate::world::lighting::LightingState;
+
+    let steps = walk_steps(inside_end, road_start);
+    let mut prev_brightness = app
+        .world()
+        .resource::<LightingState>()
+        .current
+        .ambient_brightness;
+    let mut prev_sky = app.world().resource::<LightingState>().current_sky_fraction;
+    for i in 1..=steps {
+        let t = f32::from(u16::try_from(i).expect("small step"))
+            / f32::from(u16::try_from(steps).expect("small step count"));
+        app.world_mut().actor_data_mut::<Transform>().translation =
+            inside_end.lerp(road_start, t) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        app.update();
+        let state = app.world().resource::<LightingState>();
+        assert!(
+            state.current.ambient_brightness <= prev_brightness + 1e-4,
+            "leaving the inn must not increase lighting mix (step {i}: {} > {prev_brightness})",
+            state.current.ambient_brightness
+        );
+        assert!(
+            state.current_sky_fraction >= prev_sky - 1e-4,
+            "leaving the inn must not decrease sky fraction (step {i}: {} < {prev_sky})",
+            state.current_sky_fraction
+        );
+        prev_brightness = state.current.ambient_brightness;
+        prev_sky = state.current_sky_fraction;
+    }
+    step_until(app, 250, |world| {
+        let state = world.resource::<LightingState>();
+        state.current.approx_eq(trail_preset, 1e-3)
+            && (state.current_sky_fraction - 1.0).abs() <= 1e-3
+    });
+}
+
+fn settle_inn_doorway_from(
+    app: &mut App,
+    start: Vec3,
+    doorway_spot: Vec3,
+    expected_lighting: crate::world::lighting::LocationLighting,
+    expected_sky: f32,
+) -> (crate::world::lighting::LocationLighting, f32) {
+    use crate::world::lighting::LightingState;
+
+    super::outpost::place_player(app, start + Vec3::Y * PLAYER_GROUND_OFFSET);
+    app.update();
+    let approach_steps = walk_steps(start, doorway_spot);
+    for i in 1..=approach_steps {
+        let t = f32::from(u16::try_from(i).expect("small step"))
+            / f32::from(u16::try_from(approach_steps).expect("small step count"));
+        app.world_mut().actor_data_mut::<Transform>().translation =
+            start.lerp(doorway_spot, t) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        app.update();
+    }
+    step_until(app, 250, |world| {
+        let state = world.resource::<LightingState>();
+        state.current.approx_eq(expected_lighting, 1e-4)
+            && (state.current_sky_fraction - expected_sky).abs() <= 1e-4
+    });
+    let state = app.world().resource::<LightingState>();
+    (state.current, state.current_sky_fraction)
+}
+
+fn walk_steps(start: Vec3, end: Vec3) -> usize {
+    let distance = start.distance(end);
+    let mut steps: usize = 1;
+    while f32::from(u16::try_from(steps).expect("small test step")) * 0.4 < distance {
+        steps += 1;
+    }
+    steps
 }
 
 fn assert_transfer_snaps_before_reveal(

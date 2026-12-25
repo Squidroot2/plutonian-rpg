@@ -45,7 +45,9 @@ and retain point lights where omnidirectional wash or route markers work better.
 Keep their ranges short and reserve shadow maps for the main directional light.
 Vary ambient fill, distance fog, colour grading, and bloom subtly by Area, Surface region,
 shelter exposure, and settlement fixtures so each space keeps its own mood:
-amber shelter in the inn,
+amber shelter inside the Crossing Inn
+(its amber atmosphere builds across its doorway by position,
+while the approach stays on trail lighting and takes its warmth from the windows and door lamp),
 silver-blue ice along open trails and Nivalis
 (warmth in Nivalis comes from nearby fixtures,
 because a screen-wide colour shift at an unmarked boundary reads as a glitch),

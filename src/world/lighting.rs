@@ -21,6 +21,17 @@ const INN_LOCATION_ID: ContentId = ContentId::new("inn");
 /// while staying hundreds of metres clear of the Bat Cave and other landmarks.
 const INN_WING_EXTENSION_M: f32 = 12.0;
 const INN_FIXTURE_RADIUS_M: f32 = 12.0;
+/// Half-width (m) of the Crossing Inn front doorway opening between its jambs.
+/// Measuring signed distance to this opening segment keeps the mix continuous across
+/// the threshold while corners against the front wall still receive full interior lighting.
+const INN_DOOR_HALF_WIDTH_M: f32 = 1.55;
+/// Distance (m) outside the `Inn door lamp` fixture where the Crossing Inn interior blend
+/// begins (`0.0`). The lamp sits 0.38 m outside the door threshold, so 3.1 m outside it
+/// aligns with the outer edge of the porch canopy (~3.5 m outside the door).
+pub(crate) const INN_DOORWAY_OUTSIDE_M: f32 = 3.1;
+/// Distance (m) inside the `Inn door lamp` fixture where the Crossing Inn interior blend
+/// reaches full interior lighting (`1.0`), about 3.0 m inside the door threshold.
+pub(crate) const INN_DOORWAY_INSIDE_M: f32 = 3.4;
 
 /// Exponential blend rate (1/s) when walking across lighting boundaries.
 const BLEND_SPEED_PER_S: f32 = 4.0;
@@ -152,7 +163,8 @@ fn surface_preset(id: LightingProfileId) -> LocationLighting {
     match id {
         LightingProfileId::SurfaceTrail
         | LightingProfileId::NivalisCourtyard
-        | LightingProfileId::NivalisShelter => LocationLighting {
+        | LightingProfileId::NivalisShelter
+        | LightingProfileId::InnThreshold => LocationLighting {
             ambient_color: Color::srgb(0.62, 0.72, 0.86).to_linear(),
             ambient_brightness: 92.0,
             fog_color: Color::srgb(0.068, 0.090, 0.135).to_linear(),
@@ -164,20 +176,6 @@ fn surface_preset(id: LightingProfileId) -> LocationLighting {
                 ..LightingColorGrading::IDENTITY
             },
             bloom_scale: 1.0,
-        },
-        LightingProfileId::InnThreshold => LocationLighting {
-            ambient_color: Color::srgb(0.84, 0.70, 0.58).to_linear(),
-            ambient_brightness: 98.0,
-            fog_color: Color::srgb(0.088, 0.072, 0.084).to_linear(),
-            fog_start_m: 18.0,
-            fog_end_m: 135.0,
-            color_grading: LightingColorGrading {
-                exposure: 0.02,
-                temperature: 0.030,
-                post_saturation: 1.03,
-                ..LightingColorGrading::IDENTITY
-            },
-            bloom_scale: 1.05,
         },
         LightingProfileId::InnInterior => LocationLighting {
             ambient_color: Color::srgb(0.95, 0.72, 0.50).to_linear(),
@@ -287,6 +285,11 @@ pub(crate) enum InnFixtureProximity {
     Interior,
 }
 
+/// Marks the Surface Crossing Inn doorway fixture (`Inn door lamp`) so interior
+/// lighting mixes by signed distance to the placed doorway opening.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InnDoorway;
+
 #[derive(Resource, Debug, Clone)]
 pub(crate) struct LightingState {
     pub(crate) current: LocationLighting,
@@ -312,6 +315,21 @@ impl Default for LightingState {
 
 pub(crate) const fn effective_ambient_brightness(base_brightness: f32, sky_fraction: f32) -> f32 {
     base_brightness * (1.0 - (1.0 - sky::OUTDOOR_FILL_FRACTION) * sky_fraction)
+}
+
+/// Position-based blend factor (`0.0..=1.0`) from trail lighting to Crossing Inn
+/// interior lighting, measured as signed horizontal distance to the front doorway
+/// opening so corners touching the front wall still receive full interior lighting.
+pub(crate) fn inn_doorway_mix(position: Vec3, doorway: Vec3, inward_xz: Vec2) -> f32 {
+    let inward = inward_xz.normalize_or(Vec2::Y);
+    let right = Vec2::new(-inward.y, inward.x);
+    let delta = position.xz() - doorway.xz();
+    let depth = delta.dot(inward);
+    let lateral = (delta.dot(right).abs() - INN_DOOR_HALF_WIDTH_M).max(0.0);
+    let distance = lateral.hypot(depth);
+    let signed_distance = if depth >= 0.0 { distance } else { -distance };
+    let span = INN_DOORWAY_OUTSIDE_M + INN_DOORWAY_INSIDE_M;
+    ((signed_distance + INN_DOORWAY_OUTSIDE_M) / span).clamp(0.0, 1.0)
 }
 
 /// Pure lighting selector using the active Area, Surface region, shelter exposure,
@@ -464,6 +482,7 @@ struct LightingWorld<'w, 's> {
     terrain: Query<'w, 's, (), With<AreaTerrain>>,
     colliders: Query<'w, 's, &'static ColliderOf>,
     inn_fixtures: Query<'w, 's, (&'static GlobalTransform, &'static InnFixtureProximity)>,
+    inn_doorway: Query<'w, 's, &'static GlobalTransform, With<InnDoorway>>,
     spatial: SpatialQuery<'w, 's>,
 }
 
@@ -547,8 +566,22 @@ fn sync_lighting(
         inn_location,
         near_inn_fixture,
     );
-    let target = lighting_preset(target_profile);
-    let target_sky_fraction = if sky_exposed { 1.0 } else { 0.0 };
+    let (target, target_sky_fraction) = if target_profile == LightingProfileId::InnInterior {
+        let mix = inn_doorway_anchor(&world.inn_doorway, inn_location)
+            .map_or(1.0, |(doorway, inward)| {
+                inn_doorway_mix(pose.translation, doorway, inward)
+            });
+        (
+            lighting_preset(LightingProfileId::SurfaceTrail)
+                .lerp(lighting_preset(LightingProfileId::InnInterior), mix),
+            1.0 - mix,
+        )
+    } else {
+        (
+            lighting_preset(target_profile),
+            if sky_exposed { 1.0 } else { 0.0 },
+        )
+    };
 
     let snap = should_snap(
         state.initialized,
@@ -610,6 +643,19 @@ fn sync_lighting(
         current_grading,
         &mut bloom_scale,
     );
+}
+
+fn inn_doorway_anchor(
+    doorways: &Query<&GlobalTransform, With<InnDoorway>>,
+    inn_location: Option<(Vec3, f32)>,
+) -> Option<(Vec3, Vec2)> {
+    if let Some(transform) = doorways.iter().next() {
+        return Some((
+            transform.translation(),
+            transform.back().xz().normalize_or(Vec2::Y),
+        ));
+    }
+    inn_location.map(|(center, _)| (center, Vec2::Y))
 }
 
 fn nearest_inn_fixture(
@@ -964,5 +1010,91 @@ mod tests {
             Vec3::new(0.2, 0.0, 0.0),
             GameState::Playing
         ));
+    }
+
+    #[test]
+    fn inn_doorway_mix_transitions_across_opening_and_covers_front_wall_corners() {
+        assert_eq!(
+            lighting_preset(LightingProfileId::InnThreshold),
+            lighting_preset(LightingProfileId::SurfaceTrail),
+            "inn approach must share the open trail lighting preset"
+        );
+
+        let doorway = Vec3::new(-109.0, 1.49, 499.62);
+        let inward = Vec2::Y;
+        let expected_at_door =
+            INN_DOORWAY_OUTSIDE_M / (INN_DOORWAY_OUTSIDE_M + INN_DOORWAY_INSIDE_M);
+        let cases = [
+            (
+                "road outside canopy",
+                doorway + Vec3::new(0.0, 0.0, -(INN_DOORWAY_OUTSIDE_M + 10.0)),
+                inward,
+                0.0,
+            ),
+            (
+                "outer edge of porch canopy",
+                doorway + Vec3::new(0.0, 0.0, -INN_DOORWAY_OUTSIDE_M),
+                inward,
+                0.0,
+            ),
+            ("center of doorway", doorway, inward, expected_at_door),
+            (
+                "doorway near jamb stays continuous",
+                doorway + Vec3::new(INN_DOOR_HALF_WIDTH_M - 0.1, 0.0, 0.0),
+                inward,
+                expected_at_door,
+            ),
+            (
+                "fully inside common room",
+                doorway + Vec3::new(0.0, 0.0, INN_DOORWAY_INSIDE_M),
+                inward,
+                1.0,
+            ),
+            (
+                "common room corner against front wall far from door",
+                doorway + Vec3::new(-9.0, 0.0, 0.5),
+                inward,
+                1.0,
+            ),
+            (
+                "storeroom against front wall far from door",
+                doorway + Vec3::new(16.0, 0.0, 1.0),
+                inward,
+                1.0,
+            ),
+            (
+                "outside front wall far from door",
+                doorway + Vec3::new(-9.0, 0.0, -0.5),
+                inward,
+                0.0,
+            ),
+            (
+                "rotated doorway preserves signed distance",
+                doorway + Vec3::new(INN_DOORWAY_INSIDE_M, 0.0, 0.0),
+                Vec2::X,
+                1.0,
+            ),
+        ];
+
+        for (name, pos, dir, expected) in cases {
+            let actual = inn_doorway_mix(pos, doorway, dir);
+            assert!(
+                (actual - expected).abs() <= 1e-5,
+                "{name}: expected mix {expected}, got {actual}"
+            );
+        }
+
+        let porch_mid = inn_doorway_mix(
+            doorway + Vec3::new(0.0, 0.0, -INN_DOORWAY_OUTSIDE_M * 0.5),
+            doorway,
+            inward,
+        );
+        let inside_mid = inn_doorway_mix(
+            doorway + Vec3::new(0.0, 0.0, INN_DOORWAY_INSIDE_M * 0.5),
+            doorway,
+            inward,
+        );
+        assert!(porch_mid > 0.0 && porch_mid < expected_at_door);
+        assert!(inside_mid > expected_at_door && inside_mid < 1.0);
     }
 }
