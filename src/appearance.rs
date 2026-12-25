@@ -9,14 +9,15 @@
 //! from the source — never mutating a shared asset — is what keeps one
 //! person's tint from recolouring a neighbour or the player.
 //!
-//! A profile may also name a crystalline head growth: one rigid child of
-//! the animated head bone, hidden while a helmet is worn. It is anatomy,
-//! so it has no equipment slot, stats, loot, or saved state.
+//! A profile may also name a crystalline head growth, hidden while a helmet
+//! is worn, and a body marking, worn over any armour. Each is one rigid
+//! child of an animated bone. Neither is equipment, so they have no slot,
+//! stats, loot, or saved state.
 use crate::{
     body_build,
     combat::CombatSystems,
-    content::{GrowthStyle, NpcAppearance, SurfaceRole},
-    equipment::{Equipment, EquipmentSlot, HEAD_BONE, equipment_bones, sync_worn},
+    content::{AppearancePiece, GrowthStyle, NpcAppearance, SurfaceRole},
+    equipment::{Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, equipment_bones, sync_worn},
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready},
 };
@@ -34,27 +35,36 @@ pub(crate) struct AppearancePlugin;
 impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AppearanceTintCache>()
-            .add_observer(bind_growth_mount)
+            .add_observer(bind_piece_mounts)
             .add_systems(
                 Update,
-                sync_growths.after(CombatSystems::Detect).before(sync_worn),
+                sync_pieces.after(CombatSystems::Detect).before(sync_worn),
             );
     }
 }
 
-/// Marks a character's head bone with the visual child whose profile it
-/// serves, and tracks the one growth mounted there.
+/// The bones that carry a profile's pieces, with the piece each one takes.
+const PIECE_MOUNTS: [(&str, PieceChoice); 2] = [
+    (HEAD_BONE, NpcAppearance::growth),
+    (SPINE_BONE, NpcAppearance::marking),
+];
+
+type PieceChoice = fn(&NpcAppearance) -> Option<AppearancePiece>;
+
+/// Marks a character's bone with the visual child whose profile it
+/// serves, and tracks the one piece mounted there.
 #[derive(Component)]
-struct GrowthMount {
+struct PieceMount {
     visual: Entity,
-    growth: Option<Entity>,
+    choose: PieceChoice,
+    mounted: Option<Entity>,
 }
 
-/// The mounted growth model.
+/// A mounted growth or marking model.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct HeadGrowth {
+pub(crate) struct MountedPiece {
     visual: Entity,
-    pub(crate) style: GrowthStyle,
+    pub(crate) piece: AppearancePiece,
     tint: Option<[f32; 3]>,
 }
 
@@ -95,15 +105,15 @@ pub(crate) fn bind_actor_appearance(
     tints.apply(ready.entity, appearance);
 }
 
-/// The same tint rule for a growth, whose scene is ready on its own.
-fn bind_growth_tint(
+/// The same tint rule for a mounted piece, whose scene is ready on its own.
+fn bind_piece_tint(
     ready: On<WorldInstanceReady>,
-    growths: Query<&HeadGrowth>,
+    pieces: Query<&MountedPiece>,
     appearances: Query<&NpcAppearance>,
     mut tints: SceneTints,
 ) {
-    if let Ok(growth) = growths.get(ready.entity)
-        && let Ok(appearance) = appearances.get(growth.visual)
+    if let Ok(mounted) = pieces.get(ready.entity)
+        && let Ok(appearance) = appearances.get(mounted.visual)
     {
         tints.apply(ready.entity, appearance);
     }
@@ -151,10 +161,10 @@ impl SceneTints<'_, '_> {
     }
 }
 
-/// Mark the head bone of a ready character scene, and mount its growth in
-/// the same flush, so Area readiness counts the growth scene before the
+/// Mark the mount bones of a ready character scene, and mount its pieces in
+/// the same flush, so Area readiness counts their scenes before the
 /// character stops being pending.
-fn bind_growth_mount(
+fn bind_piece_mounts(
     ready: On<WorldInstanceReady>,
     appearances: Query<(), With<NpcAppearance>>,
     children: Query<&Children>,
@@ -164,33 +174,36 @@ fn bind_growth_mount(
     if !appearances.contains(ready.entity) {
         return;
     }
-    let Some(&head) = equipment_bones(ready.entity, &children, &names).get(HEAD_BONE) else {
-        return;
-    };
-    commands.entity(head).insert_if_new(GrowthMount {
-        visual: ready.entity,
-        growth: None,
-    });
-    commands.run_system_cached(sync_growths);
+    let bones = equipment_bones(ready.entity, &children, &names);
+    for (name, choose) in PIECE_MOUNTS {
+        if let Some(&bone) = bones.get(name) {
+            commands.entity(bone).insert_if_new(PieceMount {
+                visual: ready.entity,
+                choose,
+                mounted: None,
+            });
+        }
+    }
+    commands.run_system_cached(sync_pieces);
 }
 
-/// Reconcile each mounted growth with its profile and its actor's helmet,
+/// Reconcile each mounted piece with its profile and its actor's helmet,
 /// when the mount is new or either of those changes.
 /// A change only triggers it: the result comes from current state, so late
 /// readiness and restored kit land on the same single child.
-fn sync_growths(
+fn sync_pieces(
     mut commands: Commands,
     assets: Option<Res<GameAssets>>,
     gltfs: Res<Assets<Gltf>>,
     visuals: Query<(Ref<NpcAppearance>, &ChildOf)>,
     actors: Query<Ref<Equipment>>,
-    mut mounts: Query<(Entity, &mut GrowthMount)>,
-    growths: Query<(&HeadGrowth, &Visibility)>,
+    mut mounts: Query<(Entity, &mut PieceMount)>,
+    pieces: Query<(&MountedPiece, &Visibility)>,
 ) {
     let Some(assets) = assets else {
         return;
     };
-    for (head, mut mount) in &mut mounts {
+    for (bone, mut mount) in &mut mounts {
         let Ok((appearance, actor)) = visuals.get(mount.visual) else {
             continue;
         };
@@ -199,20 +212,20 @@ fn sync_growths(
         if !mount.is_added() && !appearance.is_changed() && !kit_changed {
             continue;
         }
-        let desired = appearance.growth().map(|style| HeadGrowth {
+        let desired = (mount.choose)(&appearance).map(|piece| MountedPiece {
             visual: mount.visual,
-            style,
-            tint: appearance.tint(SurfaceRole::Growth),
+            piece,
+            tint: appearance.tint(piece.surface_role()),
         });
         let helmet = equipment.and_then(|kit| kit.get(EquipmentSlot::Helmet));
-        let visibility = desired.map_or(Visibility::Inherited, |growth| {
-            growth_visibility(growth.style, helmet)
+        let visibility = desired.map_or(Visibility::Inherited, |mounted| {
+            piece_visibility(mounted.piece, helmet)
         });
         let existing = mount
-            .growth
-            .and_then(|entity| growths.get(entity).ok().map(|found| (entity, found)));
-        if let Some((entity, (&growth, &shown))) = existing {
-            if Some(growth) == desired {
+            .mounted
+            .and_then(|entity| pieces.get(entity).ok().map(|found| (entity, found)));
+        if let Some((entity, (&mounted, &shown))) = existing {
+            if Some(mounted) == desired {
                 if shown != visibility {
                     commands.entity(entity).insert(visibility);
                 }
@@ -220,35 +233,40 @@ fn sync_growths(
             }
             commands.entity(entity).despawn();
         }
-        let spawned = desired.map(|growth| {
+        let spawned = desired.map(|mounted| {
             let scene = gltfs
-                .get(&assets.growths[&growth.style])
-                .expect("referenced growth models must remain loaded after asset validation")
+                .get(&assets.appearance_pieces[&mounted.piece])
+                .expect("referenced appearance models must remain loaded after asset validation")
                 .scenes[0]
                 .clone();
             commands
                 .spawn((
-                    Name::new(format!("Head growth {}", growth.style.key())),
-                    growth,
+                    Name::new(format!("Appearance {}", mounted.piece.key())),
+                    mounted,
                     PendingScene,
                     WorldAssetRoot(scene),
                     Transform::default(),
                     visibility,
-                    ChildOf(head),
+                    ChildOf(bone),
                 ))
                 .observe(scene_ready)
-                .observe(bind_growth_tint)
+                .observe(bind_piece_tint)
                 .id()
         });
-        if mount.growth != spawned {
-            mount.growth = spawned;
+        if mount.mounted != spawned {
+            mount.mounted = spawned;
         }
     }
 }
 
-fn growth_visibility(style: GrowthStyle, helmet: Option<ItemKind>) -> Visibility {
-    match helmet {
-        Some(helmet) if !CLEARED_HELMET_PAIRS.contains(&(style, helmet)) => Visibility::Hidden,
+/// Only growths share the helmet's space; markings always show.
+fn piece_visibility(piece: AppearancePiece, helmet: Option<ItemKind>) -> Visibility {
+    match (piece, helmet) {
+        (AppearancePiece::Growth(style), Some(helmet))
+            if !CLEARED_HELMET_PAIRS.contains(&(style, helmet)) =>
+        {
+            Visibility::Hidden
+        }
         _ => Visibility::Inherited,
     }
 }

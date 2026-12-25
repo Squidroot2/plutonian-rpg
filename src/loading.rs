@@ -1,6 +1,6 @@
 use crate::{
     GameState,
-    content::{GrowthStyle, Items, Npcs, Recipes, Skills},
+    content::{AppearancePiece, Items, Npcs, Recipes, Skills},
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
@@ -88,8 +88,8 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
-    /// The head growths the NPC catalog references.
-    pub(crate) growths: BTreeMap<GrowthStyle, Handle<Gltf>>,
+    /// The growths and markings the NPC catalog references.
+    pub(crate) appearance_pieces: BTreeMap<AppearancePiece, Handle<Gltf>>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
     pub unequip_sound: Handle<AudioSource>,
@@ -120,7 +120,7 @@ impl GameAssets {
                 .chain(self.enemies.values())
                 .chain([&self.character, &self.core, &self.dummy])
                 .chain(self.worn.values())
-                .chain(self.growths.values())
+                .chain(self.appearance_pieces.values())
                 .all(|handle| {
                     server.is_loaded_with_dependencies(handle.id())
                         && models
@@ -159,9 +159,8 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
-            growths: GrowthStyle::ALL
-                .iter()
-                .map(|&style| (style, pickup_handle.clone()))
+            appearance_pieces: AppearancePiece::all()
+                .map(|piece| (piece, pickup_handle.clone()))
                 .collect(),
             footstep_sound: Handle::default(),
             equip_sound: Handle::default(),
@@ -185,7 +184,7 @@ impl GameAssets {
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.worn.values())
-            .chain(self.growths.values())
+            .chain(self.appearance_pieces.values())
     }
 }
 
@@ -342,9 +341,9 @@ fn load(
                 )
             })
             .collect(),
-        growths: npcs
-            .growths()
-            .map(|(_, style)| (style, server.load(style.model_path())))
+        appearance_pieces: npcs
+            .appearance_pieces()
+            .map(|(_, piece)| (piece, server.load(piece.model_path())))
             .collect(),
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
@@ -426,9 +425,9 @@ fn check(
             status.error = Some(format!("Could not load game audio: {error}"));
         }
     }
-    // Last, so a broken growth names its profile rather than only its file.
-    if let Some(error) = growth_error(&npcs, |style| {
-        growth_problem(&assets.growths[&style], &server, &gltfs)
+    // Last, so a broken piece names its profile rather than only its file.
+    if let Some(error) = piece_error(&npcs, |piece| {
+        piece_problem(&assets.appearance_pieces[&piece], &server, &gltfs)
     }) {
         status.error = Some(error);
     }
@@ -524,8 +523,8 @@ fn check(
     commands.trigger(crate::world::SpawnWorld);
 }
 
-/// Why a growth model cannot be mounted, once that is known.
-fn growth_problem(
+/// Why an appearance model cannot be mounted, once that is known.
+fn piece_problem(
     handle: &Handle<Gltf>,
     server: &AssetServer,
     gltfs: &Assets<Gltf>,
@@ -545,15 +544,15 @@ fn growth_problem(
     .then(|| "the model is missing its scene".to_owned())
 }
 
-/// The first broken growth reference, naming the profile and the asset.
-fn growth_error(npcs: &Npcs, problem: impl Fn(GrowthStyle) -> Option<String>) -> Option<String> {
-    npcs.growths().find_map(|(id, style)| {
-        problem(style).map(|reason| {
+/// The first broken growth or marking reference, naming the profile and the asset.
+fn piece_error(npcs: &Npcs, problem: impl Fn(AppearancePiece) -> Option<String>) -> Option<String> {
+    npcs.appearance_pieces().find_map(|(id, piece)| {
+        problem(piece).map(|reason| {
             format!(
-                "NPC {} growth {}: could not load {}: {reason}",
+                "NPC {} appearance {}: could not load {}: {reason}",
                 id.key(),
-                style.key(),
-                style.model_path()
+                piece.key(),
+                piece.model_path()
             )
         })
     })
@@ -561,15 +560,18 @@ fn growth_error(npcs: &Npcs, problem: impl Fn(GrowthStyle) -> Option<String>) ->
 
 #[cfg(test)]
 #[test]
-fn a_broken_growth_reference_is_reported_with_its_profile_and_asset() {
+fn a_broken_appearance_reference_is_reported_with_its_profile_and_asset() {
     let npcs = crate::content::test_npcs();
-    let (id, broken) = npcs.growths().next().expect("the catalog authors a growth");
-    let error = growth_error(&npcs, |style| {
-        (style == broken).then(|| "missing".to_owned())
+    let (id, broken) = npcs
+        .appearance_pieces()
+        .next()
+        .expect("the catalog authors a piece");
+    let error = piece_error(&npcs, |piece| {
+        (piece == broken).then(|| "missing".to_owned())
     })
     .expect("a broken reference is an error");
     assert!(error.contains(id.key()) && error.contains(broken.model_path()));
-    assert_eq!(growth_error(&npcs, |_| None), None);
+    assert_eq!(piece_error(&npcs, |_| None), None);
 }
 
 fn prepare_animations(
