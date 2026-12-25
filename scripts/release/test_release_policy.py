@@ -164,6 +164,7 @@ class BaselineSelectionTests(unittest.TestCase):
                 [{'tag_name': 'v0.1.0', 'published_at': '2026-01-01T00:00:00Z'}],
             ),
             ('unreadable tag', [_release('release-1', '2026-01-01T00:00:00Z')]),
+            ('published release missing published_at', [_release('v0.1.0', None, draft=False)]),
             ('bad timestamp', [_release('v0.1.0', 'not-a-date')]),
             ('missing timezone', [_release('v0.1.0', '2026-01-01T00:00:00')]),
         ]
@@ -246,6 +247,36 @@ class VersionAndSavePolicyTests(unittest.TestCase):
                 None,
                 None,
             ),
+            (
+                'initial explicit below cargo rejected',
+                None,
+                'explicit',
+                '0.0.9',
+                None,
+                48,
+                None,
+                None,
+            ),
+            (
+                'initial explicit equal cargo accepted',
+                None,
+                'explicit',
+                '0.1.0',
+                None,
+                48,
+                '0.1.0',
+                False,
+            ),
+            (
+                'initial explicit above cargo accepted',
+                None,
+                'explicit',
+                '0.2.0',
+                None,
+                48,
+                '0.2.0',
+                False,
+            ),
         ]
         for label, base, bump, explicit, base_save, cand_save, exp_ver, exp_changed in cases:
             with self.subTest(label):
@@ -257,6 +288,76 @@ class VersionAndSavePolicyTests(unittest.TestCase):
                     self.assertEqual(str(req.version), exp_ver)
                     self.assertEqual(req.save_format_changed, exp_changed)
                     self.assertEqual(req.is_prerelease, exp_ver.startswith('0.'))
+
+    def test_version_cannot_decrease_below_cargo_manifest(self) -> None:
+        baseline = policy.select_baseline_release(
+            [_release('v0.1.0', '2026-01-01T00:00:00Z', prerelease=True)]
+        )
+        cases = [
+            ('patch below ahead manifest rejected', policy.SemVer(0, 2, 0), 'patch', '', None),
+            (
+                'explicit below ahead manifest rejected',
+                policy.SemVer(0, 2, 0),
+                'explicit',
+                '0.1.5',
+                None,
+            ),
+            (
+                'explicit below higher manifest rejected',
+                policy.SemVer(0, 5, 0),
+                'explicit',
+                '0.2.0',
+                None,
+            ),
+            (
+                'minor matching ahead manifest accepted',
+                policy.SemVer(0, 2, 0),
+                'minor',
+                '',
+                '0.2.0',
+            ),
+            (
+                'explicit matching ahead manifest accepted',
+                policy.SemVer(0, 2, 0),
+                'explicit',
+                '0.2.0',
+                '0.2.0',
+            ),
+        ]
+        for label, cargo, bump, explicit, exp_ver in cases:
+            with self.subTest(label):
+                if exp_ver is None:
+                    with self.assertRaises(policy.ReleasePolicyError):
+                        policy.build_request(bump, explicit, cargo, baseline, 48, 48)
+                else:
+                    req = policy.build_request(bump, explicit, cargo, baseline, 48, 48)
+                    self.assertEqual(str(req.version), exp_ver)
+
+    def test_render_pr_body_initial_cargo_change_message(self) -> None:
+        unchanged = policy.build_request('initial', '', policy.SemVer(0, 1, 0), None, None, 48)
+        body_unchanged = policy.render_pr_body(
+            unchanged,
+            'a' * 40,
+            [],
+            previous_cargo_version=policy.SemVer(0, 1, 0),
+        )
+        self.assertIn(
+            'Initial playtest release at the existing `Cargo.toml` version.',
+            body_unchanged,
+        )
+
+        bumped = policy.build_request('explicit', '0.2.0', policy.SemVer(0, 1, 0), None, None, 48)
+        body_bumped = policy.render_pr_body(
+            bumped,
+            'a' * 40,
+            [],
+            previous_cargo_version=policy.SemVer(0, 1, 0),
+        )
+        self.assertIn(
+            'Initial playtest release updating `Cargo.toml` and `Cargo.lock` from `0.1.0` to `0.2.0`.',
+            body_bumped,
+        )
+        self.assertNotIn('at the existing `Cargo.toml` version', body_bumped)
 
     def test_cargo_and_lock_update_without_unrelated_churn(self) -> None:
         toml_in = _cargo_toml('0.1.0')
@@ -290,8 +391,99 @@ class PrIdentityAndDedupeTests(unittest.TestCase):
             **_pr_payload(merged=False, head_ref='release/prepare-v0.1.1'),
             'state': 'open',
             'number': 42,
+            'title': 'Prepare release v0.1.1',
+            'html_url': 'https://github.com/org/repo/pull/42',
         }
         self.assertEqual(policy.find_open_release_pr([*prs, genuine], 'org/repo'), genuine)
+
+    def test_find_open_pr_cli_outputs_and_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prs_file = root / 'prs.json'
+            gh_output = root / 'github_output.txt'
+            gh_summary = root / 'github_summary.md'
+
+            # Only a fork PR and a normal feature PR -> should_open=true.
+            prs_file.write_text(
+                json.dumps(
+                    [
+                        [
+                            _pr_payload(merged=False, head_ref='feat/other'),
+                            _pr_payload(
+                                merged=False,
+                                head_ref='release/prepare-v0.1.1',
+                                head_repo='fork/repo',
+                            ),
+                        ]
+                    ]
+                ),
+                encoding='utf-8',
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = prepare_release.main(
+                    [
+                        'find-open-pr',
+                        '--repo',
+                        'org/repo',
+                        '--prs-json',
+                        str(prs_file),
+                        '--github-output',
+                        str(gh_output),
+                        '--github-summary',
+                        str(gh_summary),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue()), {'found': False, 'should_open': True})
+            self.assertEqual(
+                gh_output.read_text(encoding='utf-8'),
+                'should_open=true\nexisting_pr_url=\n',
+            )
+            self.assertFalse(gh_summary.exists())
+
+            # Genuine same-repo open release PR -> should_open=false with URL and summary.
+            gh_output.write_text('', encoding='utf-8')
+            prs_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            **_pr_payload(merged=False, head_ref='release/prepare-v0.1.1'),
+                            'state': 'open',
+                            'number': 42,
+                            'title': 'Prepare release v0.1.1',
+                            'html_url': 'https://github.com/org/repo/pull/42',
+                        }
+                    ]
+                ),
+                encoding='utf-8',
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = prepare_release.main(
+                    [
+                        'find-open-pr',
+                        '--repo',
+                        'org/repo',
+                        '--prs-json',
+                        str(prs_file),
+                        '--github-output',
+                        str(gh_output),
+                        '--github-summary',
+                        str(gh_summary),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertFalse(parsed['should_open'])
+            self.assertEqual(parsed['url'], 'https://github.com/org/repo/pull/42')
+            self.assertEqual(
+                gh_output.read_text(encoding='utf-8'),
+                'should_open=false\nexisting_pr_url=https://github.com/org/repo/pull/42\n',
+            )
+            summary = gh_summary.read_text(encoding='utf-8')
+            self.assertIn('Prepare release v0.1.1 (#42)', summary)
+            self.assertIn('https://github.com/org/repo/pull/42', summary)
 
     def test_verify_release_pr_identity(self) -> None:
         target = policy.SemVer(0, 1, 1)

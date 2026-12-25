@@ -6,18 +6,21 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from policy import (
     CARGO_LOCK_POSIX,
     CARGO_TOML_POSIX,
+    DEFAULT_BRANCH,
     RELEASE_BRANCH_PREFIX,
     REQUEST_POSIX,
     ReleasePolicyError,
     ReleaseRequest,
     build_request,
     ensure_tag_available,
+    find_open_release_pr,
     format_request,
     parse_request,
     read_cargo_lock_version,
@@ -66,7 +69,7 @@ def _load_releases(releases_json: Path | None, repo: str | None) -> Any:
     return _run_gh_json(['api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100'])
 
 
-def _flatten_releases_payload(payload: Any) -> Any:
+def _flatten_paginated_payload(payload: Any) -> Any:
     # `gh api --paginate --slurp` wraps pages into a list of lists.
     if isinstance(payload, list) and payload and all(isinstance(page, list) for page in payload):
         flattened: list[Any] = []
@@ -74,6 +77,78 @@ def _flatten_releases_payload(payload: Any) -> Any:
             flattened.extend(page)
         return flattened
     return payload
+
+
+def _load_open_prs(prs_json: Path | None, repo: str | None) -> Any:
+    if prs_json is not None:
+        try:
+            return json.loads(prs_json.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ReleasePolicyError(f'Could not read PRs JSON {prs_json}: {error}') from error
+    if not repo:
+        raise ReleasePolicyError('Either --prs-json or --repo is required.')
+    return _run_gh_json(
+        [
+            'api',
+            '--paginate',
+            '--slurp',
+            f'repos/{repo}/pulls?state=open&base={DEFAULT_BRANCH}&per_page=100',
+        ]
+    )
+
+
+def _write_open_pr_output(path: Path, existing: Mapping[str, Any] | None) -> None:
+    if existing is None:
+        lines = ['should_open=true', 'existing_pr_url=']
+    else:
+        url = existing.get('html_url')
+        safe_url = url if isinstance(url, str) else ''
+        lines = ['should_open=false', f'existing_pr_url={safe_url}']
+    with path.open('a', encoding='utf-8', newline='\n') as stream:
+        stream.write('\n'.join(lines) + '\n')
+
+
+def _write_open_pr_summary(path: Path, existing: Mapping[str, Any]) -> None:
+    title = existing.get('title', '')
+    number = existing.get('number', '')
+    url = existing.get('html_url', '')
+    head = existing.get('head')
+    branch = head.get('ref', '') if isinstance(head, Mapping) else ''
+    text = (
+        '## Release PR already open\n\n'
+        f'Skipped creating a duplicate release PR because [{title} (#{number})]({url}) '
+        f'on `{branch}` is already open.\n\n'
+        'Merge or close it before preparing another release.\n'
+    )
+    with path.open('a', encoding='utf-8', newline='\n') as stream:
+        stream.write(text)
+
+
+def _cmd_find_open_pr(args: argparse.Namespace) -> int:
+    prs = _flatten_paginated_payload(_load_open_prs(args.prs_json, args.repo))
+    existing = find_open_release_pr(prs, args.repo)
+    if args.github_output is not None:
+        _write_open_pr_output(args.github_output, existing)
+    if existing is None:
+        print(json.dumps({'found': False, 'should_open': True}))
+        return 0
+    if args.github_summary is not None:
+        _write_open_pr_summary(args.github_summary, existing)
+    head = existing.get('head')
+    branch = head.get('ref') if isinstance(head, Mapping) else None
+    print(
+        json.dumps(
+            {
+                'found': True,
+                'should_open': False,
+                'number': existing.get('number'),
+                'title': existing.get('title'),
+                'url': existing.get('html_url'),
+                'branch': branch,
+            }
+        )
+    )
+    return 0
 
 
 def _load_existing_tags(repo_root: Path, tags_file: Path | None) -> list[str]:
@@ -194,7 +269,7 @@ def _apply_files(repo_root: Path, request: ReleaseRequest, current_cargo_version
 def _cmd_plan(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root.resolve()
     candidate_sha = _resolve_sha(repo_root, args.candidate_ref)
-    releases = _flatten_releases_payload(_load_releases(args.releases_json, args.repo))
+    releases = _flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
     baseline = select_baseline_release(releases)
 
     cargo_toml_version = read_cargo_toml_version(
@@ -234,7 +309,12 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         changes = _collect_changes(repo_root, request.previous_tag, candidate_sha)
         args.pr_body_out.parent.mkdir(parents=True, exist_ok=True)
         args.pr_body_out.write_text(
-            render_pr_body(request, candidate_sha, changes),
+            render_pr_body(
+                request,
+                candidate_sha,
+                changes,
+                previous_cargo_version=cargo_toml_version,
+            ),
             encoding='utf-8',
             newline='\n',
         )
@@ -254,7 +334,7 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 def _cmd_validate(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root.resolve()
     candidate_sha = _resolve_sha(repo_root, args.candidate_ref)
-    releases = _flatten_releases_payload(_load_releases(args.releases_json, args.repo))
+    releases = _flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
     baseline = select_baseline_release(releases)
 
     request = parse_request(read_git_file(repo_root, candidate_sha, REQUEST_POSIX))
@@ -337,6 +417,16 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_pr.add_argument('--request-file', type=Path, required=True)
     verify_pr.add_argument('--repo', required=True)
     verify_pr.set_defaults(handler=_cmd_verify_pr)
+
+    find_open_pr = subparsers.add_parser(
+        'find-open-pr',
+        help='Find an existing open same-repository release preparation PR.',
+    )
+    find_open_pr.add_argument('--repo', required=True)
+    find_open_pr.add_argument('--prs-json', type=Path)
+    find_open_pr.add_argument('--github-output', type=Path)
+    find_open_pr.add_argument('--github-summary', type=Path)
+    find_open_pr.set_defaults(handler=_cmd_find_open_pr)
 
     return parser
 

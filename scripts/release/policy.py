@@ -152,8 +152,6 @@ def select_baseline_release(releases: object) -> PublishedRelease | None:
         if draft:
             continue
         published_at_raw = item.get('published_at')
-        if published_at_raw is None:
-            continue
         tag_name = item.get('tag_name')
         if not isinstance(tag_name, str) or not tag_name.strip():
             raise ReleasePolicyError(f'Published release entry #{index} is missing tag_name.')
@@ -234,6 +232,11 @@ def plan_version(
             target = parse_semver(cleaned_explicit)
             if target == SemVer(0, 0, 0):
                 raise ReleasePolicyError('Explicit version cannot be 0.0.0.')
+            if target < current_cargo_version:
+                raise ReleasePolicyError(
+                    f'Version {target} is lower than the current Cargo.toml version '
+                    f'({current_cargo_version}). Versions must not decrease.'
+                )
             return target
         raise ReleasePolicyError(
             f'Cannot apply a {bump} bump because no published release exists yet. '
@@ -247,22 +250,28 @@ def plan_version(
             'Use "patch", "minor", "major", or "explicit".'
         )
     if bump == 'patch':
-        return SemVer(prev.major, prev.minor, prev.patch + 1)
-    if bump == 'minor':
-        return SemVer(prev.major, prev.minor + 1, 0)
-    if bump == 'major':
-        return SemVer(prev.major + 1, 0, 0)
-
-    target = parse_semver(cleaned_explicit)
-    if target == prev:
+        target = SemVer(prev.major, prev.minor, prev.patch + 1)
+    elif bump == 'minor':
+        target = SemVer(prev.major, prev.minor + 1, 0)
+    elif bump == 'major':
+        target = SemVer(prev.major + 1, 0, 0)
+    else:
+        target = parse_semver(cleaned_explicit)
+        if target == prev:
+            raise ReleasePolicyError(
+                f'Version {target} duplicates the last published release {baseline.tag_name}. '
+                'Choose a strictly higher version.'
+            )
+        if target < prev:
+            raise ReleasePolicyError(
+                f'Version {target} is lower than the last published release {baseline.tag_name} '
+                f'({prev}). Versions must increase.'
+            )
+    if target < current_cargo_version:
         raise ReleasePolicyError(
-            f'Version {target} duplicates the last published release {baseline.tag_name}. '
-            'Choose a strictly higher version.'
-        )
-    if target < prev:
-        raise ReleasePolicyError(
-            f'Version {target} is lower than the last published release {baseline.tag_name} '
-            f'({prev}). Versions must increase.'
+            f'Version {target} (from {bump}) is lower than the current Cargo.toml version '
+            f'({current_cargo_version}). Choose a higher bump or explicit version '
+            f'>= {current_cargo_version} (and > {baseline.tag_name}).'
         )
     return target
 
@@ -785,6 +794,7 @@ def render_pr_body(
     request: ReleaseRequest,
     candidate_sha: str,
     change_lines: Sequence[str],
+    previous_cargo_version: SemVer | None = None,
 ) -> str:
     """Render the release preparation PR description."""
     lines = [
@@ -820,7 +830,13 @@ def render_pr_body(
     if change_lines:
         lines.extend(f'- {entry}' for entry in change_lines)
     elif request.is_initial:
-        lines.append('Initial playtest release at the existing `Cargo.toml` version.')
+        if previous_cargo_version is not None and previous_cargo_version != request.version:
+            lines.append(
+                'Initial playtest release updating `Cargo.toml` and `Cargo.lock` '
+                f'from `{previous_cargo_version}` to `{request.version}`.'
+            )
+        else:
+            lines.append('Initial playtest release at the existing `Cargo.toml` version.')
     else:
         lines.append(f'No commits found between `{request.previous_tag}` and `{candidate_sha}`.')
 
