@@ -45,3 +45,23 @@ Draft publication stays manual.
 To retry or resume an interrupted release, run **Release Candidate** via `workflow_dispatch`
 from `master` with the merged PR number;
 existing draft notes are preserved and already-uploaded matching assets are skipped.
+
+## Release notes generation
+
+`scripts/release/release_notes.py generate` builds deterministic draft release notes
+from the latest published release (including pre-releases, ignoring drafts)
+through the exact candidate commit.
+It emits an introductory template for the first `0.1.0` release
+and a save-compatibility notice for later releases
+(warning players to start a new game whenever the save format changes).
+
+Merged pull requests are grouped by `type:` labels
+(`type:enhancement`, `type:bug`, `type:refactor`, `type:tooling`),
+falling back to linked same-repo issues (preferring GitHub's `closingIssuesReferences`)
+when a PR has no recognized `type:` labels.
+Internal and tooling entries are collapsed under `<details>`,
+conflicting or unmatched changes appear under **Other Changes**,
+and PR titles and metadata are escaped as untrusted content.
+In live mode, commit-scoped paginated GraphQL queries fetch associated PRs and linked issue labels;
+to preview offline without API calls, pass `--releases-json`, `--prs-json`, and `--issues-json`
+(omitting `--issues-json` still fetches labels for unresolved linked issues when the PR payload lacks inline `closingIssuesReferences`).
