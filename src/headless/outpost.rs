@@ -1814,3 +1814,86 @@ fn check_training_ground_clearance(
         );
     }
 }
+
+#[test]
+fn nemi_is_visible_from_tent_and_greets_on_exit() {
+    use crate::{
+        dialogue::{Dialogue, Page, Screen, Speaker},
+        interaction::unobstructed,
+        nemi::Nemi,
+        quest::LAST_LIGHT,
+    };
+
+    let mut app = playing_game();
+    // Let the starting-tent spawn settle so OpeningGreeting observes the player inside.
+    app.update();
+
+    let (player, nemi, unobstructed_view) = app
+        .world_mut()
+        .run_system_once(
+            |spatial: SpatialQuery,
+             players: Query<(Entity, &Transform), With<Player>>,
+             keepers: Query<(Entity, &Speaker, &Transform), With<Nemi>>| {
+                let (player, player_pose) = players.single().expect("player");
+                let (nemi, speaker, nemi_pose) = keepers.single().expect("Nemi");
+                let eye = player_pose.translation + Vec3::Y * INTERACT_HEIGHT;
+                let delta = speaker.point(nemi_pose) - eye;
+                (
+                    player,
+                    nemi,
+                    unobstructed(&spatial, eye, delta, delta.length(), player, nemi),
+                )
+            },
+        )
+        .expect("line-of-sight check");
+    assert!(
+        unobstructed_view,
+        "Nemi must be visible through the starting tent doorway from initial spawn"
+    );
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "Nemi must not start talking while the player is still inside the tent"
+    );
+    let _ = player;
+
+    // Walk straight west out through the doorway until Nemi initiates conversation.
+    queue_key(
+        &mut app,
+        KeyCode::KeyW,
+        "w",
+        bevy::input::ButtonState::Pressed,
+    );
+    step_until(&mut app, 180, |world| {
+        world.resource::<Dialogue>().is_open()
+    });
+    queue_key(
+        &mut app,
+        KeyCode::KeyW,
+        "w",
+        bevy::input::ButtonState::Released,
+    );
+
+    let dialogue = app.world().resource::<Dialogue>();
+    assert!(
+        matches!(
+            dialogue.screen(),
+            Some(Screen::Conversation {
+                speaker,
+                page: Page::Topics,
+                ..
+            }) if *speaker == nemi
+        ),
+        "opening greeting must open Nemi's topic menu"
+    );
+    assert_eq!(dialogue.selected_topic(), Some(LAST_LIGHT));
+
+    // Dismissing the greeting without picking a topic must not immediately reopen it.
+    tap_key(&mut app, KeyCode::Escape, "");
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "dismissing Nemi's opening greeting must not reopen it in a loop"
+    );
+}

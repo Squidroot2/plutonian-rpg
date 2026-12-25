@@ -73,7 +73,7 @@ impl WorldLayout {
     }
     pub fn keeper(self) -> Vec3 {
         match self {
-            Self::Campaign => Vec3::new(3.0, -0.95, -1.0),
+            Self::Campaign => Vec3::new(3.0, -0.95, -2.2),
             Self::SmokeArena => Vec3::new(-4.0, 0.0, 5.0),
         }
     }

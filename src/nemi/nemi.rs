@@ -4,16 +4,17 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
     content::{Items, NpcId, Statuses},
     crossing::village::Homebound,
-    dialogue::{Availability, Dialogue, Speaker},
+    dialogue::{Availability, Dialogue, DialogueCatalog, Speaker},
     equipment::Equipment,
-    interaction::InteractionSystems,
+    interaction::{INTERACT_HEIGHT, InteractionSystems, unobstructed},
     inventory::Inventory,
     navigation::{AgentSize, Navigation, PathFollower},
     player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player},
-    quest::{QuestAction, QuestJournal},
+    player_menu::PlayerMenu,
+    quest::{LAST_LIGHT, QuestAction, QuestJournal},
     statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
-    world::Area,
+    world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -34,6 +35,14 @@ const EXPERIENCE_REWARD: u16 = 35;
 pub(crate) const GROUND_OFFSET: f32 = 0.9;
 /// Nemi stands taller than other Plutonians.
 const COLLIDER_HEIGHT_M: f32 = 2.06;
+/// Starting shelter bounds (Bevy coordinates, matching `starting_tent` in `assets.py`).
+const TENT_DOOR_X: f32 = 6.4;
+const TENT_MAX_X: f32 = 13.6;
+const TENT_CENTER_Z: f32 = -3.0;
+const TENT_HALF_WIDTH_Z: f32 = 3.6;
+/// X threshold past the tent doorway where Nemi initiates conversation.
+const GREET_EXIT_X: f32 = 5.6;
+const GREET_RANGE_M: f32 = 4.5;
 
 pub(crate) fn collider() -> Collider {
     Collider::capsule(
@@ -49,9 +58,16 @@ pub(crate) fn speaker() -> Speaker {
 }
 
 #[derive(Component, Default)]
-#[require(HitReaction = HitReaction::new(HIT_REACTION_SECONDS), RemoveColliderOnDeath = RemoveColliderOnDeath, FleeState = FleeState::keeper())]
+#[require(HitReaction = HitReaction::new(HIT_REACTION_SECONDS), RemoveColliderOnDeath = RemoveColliderOnDeath, FleeState = FleeState::keeper(), OpeningGreeting)]
 #[require(crate::experience::ExperienceReward = crate::experience::ExperienceReward::new(EXPERIENCE_REWARD))]
 pub(crate) struct Nemi;
+
+/// Tracks Nemi's one-time automatic greeting when the player steps out of the starting tent.
+#[derive(Component, Default)]
+pub(crate) struct OpeningGreeting {
+    saw_player_in_tent: bool,
+    done: bool,
+}
 
 #[derive(Component)]
 pub(crate) struct FleeState {
@@ -233,6 +249,14 @@ impl Plugin for NemiPlugin {
         )
         .add_systems(
             Update,
+            initiate_opening_greeting
+                .after(sync_speaker)
+                .after(InteractionSystems)
+                .run_if(in_state(GameState::Playing))
+                .run_if(crate::world::transfer::input_unlocked),
+        )
+        .add_systems(
+            Update,
             react_to_player_hit
                 .after(CombatSystems::Resolve)
                 .run_if(in_state(GameState::Playing)),
@@ -259,6 +283,74 @@ fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
             speaker.availability = availability;
         }
     }
+}
+
+fn initiate_opening_greeting(
+    layout: Res<WorldLayout>,
+    spatial: SpatialQuery,
+    journal: Res<QuestJournal>,
+    catalog: Option<Res<DialogueCatalog>>,
+    mut dialogue: ResMut<Dialogue>,
+    menu: Option<Res<PlayerMenu>>,
+    players: Query<(Entity, &Player, &Transform), (Without<Dead>, Without<Nemi>)>,
+    mut keepers: Query<
+        (
+            Entity,
+            &mut OpeningGreeting,
+            &FleeState,
+            &Speaker,
+            &mut Transform,
+        ),
+        (With<Nemi>, Without<Dead>, Without<Player>),
+    >,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    let (
+        Ok((player, controller, player_transform)),
+        Ok((nemi, mut greeting, flee, speaker, mut nemi_transform)),
+    ) = (players.single(), keepers.single_mut())
+    else {
+        return;
+    };
+    if greeting.done || controller.area != Area::Surface {
+        return;
+    }
+    let player_pos = player_transform.translation;
+    let in_tent = player_pos.x > TENT_DOOR_X
+        && player_pos.x < TENT_MAX_X
+        && (player_pos.z - TENT_CENTER_Z).abs() < TENT_HALF_WIDTH_Z;
+    if in_tent {
+        greeting.saw_player_in_tent = true;
+        return;
+    }
+    if !greeting.saw_player_in_tent
+        || player_pos.x > GREET_EXIT_X
+        || !controller.grounded
+        || !journal.expects(QuestAction::TalkedToNemi)
+        || !flee.can_talk()
+        || flee.refuses()
+        || dialogue.is_open()
+        || menu.is_some_and(|menu| menu.is_open())
+    {
+        return;
+    }
+    let Some(catalog) = catalog else {
+        return;
+    };
+    let eye = player_pos + Vec3::Y * INTERACT_HEIGHT;
+    let delta = speaker.point(&nemi_transform) - eye;
+    let distance = delta.length();
+    if distance > GREET_RANGE_M || !unobstructed(&spatial, eye, delta, distance, player, nemi) {
+        return;
+    }
+    let Some(profile) = catalog.profile(speaker.profile) else {
+        return;
+    };
+    nemi_transform.rotation = ground_heading((player_pos - nemi_transform.translation).with_y(0.0));
+    dialogue.start(nemi, speaker, profile, profile.topic(LAST_LIGHT));
+    greeting.done = true;
 }
 
 pub(crate) fn react_to_player_hit(

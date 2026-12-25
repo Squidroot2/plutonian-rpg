@@ -617,6 +617,11 @@ fn drive_route(ctx: &mut DrillContext) {
     let DrillCheck::Route { route, gait, after } = *ctx.phase else {
         return;
     };
+    if after == RouteAfter::ExitTent && ctx.dialogue.is_open() {
+        ctx.keys.release(KeyCode::KeyW);
+        *ctx.phase = DrillCheck::TalkOpened(TalkWho::NemiHelp);
+        return;
+    }
     if after == RouteAfter::ToBeacon {
         assert_tips_off(ctx);
     }
@@ -759,6 +764,11 @@ fn drive_approach_talk(ctx: &mut DrillContext) {
     let DrillCheck::ApproachTalk { who, frames } = *ctx.phase else {
         return;
     };
+    if who == TalkWho::NemiHelp && ctx.dialogue.is_open() {
+        ctx.keys.release(KeyCode::KeyW);
+        *ctx.phase = DrillCheck::TalkOpened(who);
+        return;
+    }
     let target = talk_stand_point(ctx, who);
     if matches!(ctx.nearby.0, Some((_, InteractionTarget::Talk))) {
         assert!(
