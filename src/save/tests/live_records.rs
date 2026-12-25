@@ -1,0 +1,607 @@
+use super::common::*;
+
+#[test]
+fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
+    use crate::sawjaw::{CORPSE_GROUND_OFFSET, Sawjaw, SawjawBounds, SawjawFlight};
+
+    let mut world = World::new();
+    world.init_resource::<LiveAreaRecords>();
+    let floor_y = -1.46;
+    let bite = crate::content::test_enemies()
+        .get(crate::content::EnemyArchetype::Sawjaw.id())
+        .expect("shipped sawjaw")
+        .melee(0.0)
+        .bite;
+    let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
+    let make_flight =
+        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, SawjawBounds::bat_cave());
+
+    let falling_id = EncounterId::Added(ContentId::new("sawjaw_falling"));
+    let hanging_id = EncounterId::Added(ContentId::new("sawjaw_hanging"));
+    let settled_id = EncounterId::Added(ContentId::new("sawjaw_settled"));
+    let settled_y = floor_y + CORPSE_GROUND_OFFSET;
+
+    let spawn_bat = |world: &mut World, id: EncounterId, y: f32| {
+        world
+            .spawn((
+                id,
+                EncounterClass::Disposable,
+                Sawjaw,
+                make_flight(),
+                Transform::from_xyz(-19.0, y, 196.0),
+                Health::new(30.0),
+                CorpseLoot {
+                    stacks: vec![Pickup {
+                        item: ItemKind::GulletMembrane,
+                        quantity: 1,
+                    }],
+                    area: Area::Surface,
+                },
+                ExperienceReward::new(45),
+                Collider::sphere(0.3),
+            ))
+            .id()
+    };
+
+    // 1. Capture a dead falling Sawjaw (with active CorpseDrop), a dead hanging Sawjaw
+    //    (without CorpseDrop, exercising the restore fallback), and an already-settled corpse.
+    let falling = spawn_bat(&mut world, falling_id, 2.5);
+    world.entity_mut(falling).insert((
+        Dead,
+        crate::enemy::CorpseDrop {
+            start_y: roost_home.translation.y,
+            target_y: settled_y,
+            elapsed: 0.25,
+            duration: 0.65,
+        },
+    ));
+    let hanging = spawn_bat(&mut world, hanging_id, roost_home.translation.y);
+    world.entity_mut(hanging).insert(Dead);
+    let settled = spawn_bat(&mut world, settled_id, settled_y);
+    world.entity_mut(settled).insert(Dead);
+
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [falling, hanging, settled] {
+        world.despawn(entity);
+    }
+
+    // 2. Rebuild fresh living entities at the roost and restore live records.
+    let fresh_falling = spawn_bat(&mut world, falling_id, roost_home.translation.y);
+    let fresh_hanging = spawn_bat(&mut world, hanging_id, roost_home.translation.y);
+    let fresh_settled = spawn_bat(&mut world, settled_id, roost_home.translation.y);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+
+    let resumed = world
+        .get::<crate::enemy::CorpseDrop>(fresh_falling)
+        .expect("interrupted sawjaw fall must resume");
+    assert_eq!(resumed.start_y, roost_home.translation.y);
+    assert_eq!(resumed.target_y, settled_y);
+    assert_eq!(resumed.elapsed, 0.25);
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_falling)
+            .is_some()
+    );
+    assert!(world.get::<Collider>(fresh_falling).is_none());
+
+    let fallback = world
+        .get::<crate::enemy::CorpseDrop>(fresh_hanging)
+        .expect("dead hanging sawjaw without saved drop must fall to floor");
+    assert_eq!(fallback.start_y, roost_home.translation.y);
+    assert_eq!(fallback.target_y, settled_y);
+    assert_eq!(fallback.elapsed, 0.0);
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_hanging)
+            .is_some()
+    );
+    assert!(world.get::<Collider>(fresh_hanging).is_none());
+
+    assert!(
+        world
+            .get::<crate::enemy::CorpseDrop>(fresh_settled)
+            .is_none(),
+        "already-settled sawjaw corpse must not start a second drop"
+    );
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_settled)
+            .is_some()
+    );
+}
+
+#[test]
+fn live_records_rebuild_absent_areas_without_awarding_credit() {
+    let mut world = live_world();
+    let fixture = stage_live_originals(&mut world);
+    let mut defeats = world
+        .resource::<Messages<ActorDefeated>>()
+        .get_cursor_current();
+
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [
+        fixture.worm,
+        fixture.moth,
+        fixture.settled_moth,
+        fixture.guard,
+        fixture.nemi,
+        fixture.isera,
+        fixture.vey,
+        fixture.tovan,
+        fixture.caravan,
+        fixture.gate,
+    ] {
+        world.despawn(entity);
+    }
+    let fresh = spawn_live_fresh(&mut world, &fixture);
+    world.resource_mut::<OutpostSecurity>().hostile = false;
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+
+    assert_live_rebuilt(&world, &fixture, &fresh);
+    assert_live_people_rebuilt(&world, &fixture, &fresh, &mut defeats);
+    let records = world.resource::<LiveAreaRecords>();
+    assert!(!records.is_absent(Area::WormNest));
+    assert!(!records.is_absent(Area::Surface));
+}
+
+#[test]
+fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
+    use crate::combat::HealthRecovery;
+    let mut world = live_world();
+    let placements = crate::content::test_placements().clone();
+    let worm_id = ContentId::new("worm_nest_vestibule_west_worm");
+    let worm_home = authored_transform(&placements, worm_id);
+    let worm_pose = worm_home.translation + Vec3::new(3.0, 0.5, 2.0);
+    let worm = world
+        .spawn((
+            EncounterId::Added(worm_id),
+            EncounterClass::Disposable,
+            Transform::from_translation(worm_pose),
+            Health::new(51.0),
+            CorpseLoot::empty(Area::WormNest),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(worm)
+        .expect("worm health")
+        .set_current(7.5);
+    let guard_home = placements.guard_post(GuardPost::West).home();
+    let guard_pose = guard_home.translation + Vec3::X * 2.0;
+    let guard = world
+        .spawn((
+            EncounterId::Guard(GuardPost::West),
+            EncounterClass::Consequential,
+            Transform::from_translation(guard_pose),
+            Health::new(140.0),
+            HealthRecovery::character(2.0),
+            CorpseLoot::empty(Area::Surface),
+            ExperienceReward::new(50),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(guard)
+        .expect("guard health")
+        .set_current(33.0);
+
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    world.despawn(worm);
+    world.despawn(guard);
+
+    let fresh_worm = fresh_encounter(
+        &mut world,
+        EncounterId::Added(worm_id),
+        EncounterClass::Disposable,
+        worm_home,
+        51.0,
+        Area::WormNest,
+    );
+    let fresh_guard = fresh_encounter(
+        &mut world,
+        EncounterId::Guard(GuardPost::West),
+        EncounterClass::Consequential,
+        guard_home,
+        140.0,
+        Area::Surface,
+    );
+    world
+        .entity_mut(fresh_guard)
+        .insert(HealthRecovery::character(2.0));
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Recovery);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Recovery);
+
+    assert_eq!(
+        world
+            .get::<Health>(fresh_worm)
+            .expect("worm health")
+            .current(),
+        7.5
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh_worm)
+            .expect("worm pose")
+            .translation,
+        worm_pose
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh_guard)
+            .expect("guard health")
+            .current(),
+        33.0
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh_guard)
+            .expect("guard pose")
+            .translation,
+        guard_pose
+    );
+}
+
+#[test]
+fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_stock_gone() {
+    let mut world = live_world();
+    let shared = Vec3::new(1.0, 2.0, 3.0);
+    let shared_stack = Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    };
+    let surface_drop = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::Surface),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    let nest_drop = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::WormNest),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    // An initial loose supply the player gathered before leaving: the
+    // record must not bring it back on re-entry.
+    let nest_supply = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            Transform::from_xyz(4.0, 2.0, 3.0),
+        ))
+        .id();
+    let authored = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 3,
+            },
+            PickupArea(Area::WormNest),
+            PlacedPickup {
+                id: ContentId::new("worm_nest_batteries"),
+                area: Area::WormNest,
+            },
+            Transform::from_xyz(5.0, 2.0, 3.0),
+        ))
+        .id();
+    world.despawn(nest_supply);
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [surface_drop, nest_drop, authored] {
+        world.despawn(entity);
+    }
+
+    // A fresh build that replays the Surface stack at the shared pose
+    // and re-seeds the collected supply, but misses the nest drop.
+    let fresh_surface = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::Surface),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    let fresh_supply = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            Transform::from_xyz(4.0, 2.0, 3.0),
+        ))
+        .id();
+    let fresh_authored = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 3,
+            },
+            PickupArea(Area::WormNest),
+            PlacedPickup {
+                id: ContentId::new("worm_nest_batteries"),
+                area: Area::WormNest,
+            },
+            Transform::from_xyz(5.0, 2.0, 3.0),
+        ))
+        .id();
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    world.flush();
+
+    let records = world.resource::<LiveAreaRecords>();
+    assert_eq!(
+        records.state(Area::WormNest).pickups,
+        vec![SavedPickup {
+            stack: shared_stack,
+            area: Area::WormNest,
+            position: shared.to_array(),
+        }],
+        "only the nest drop at the shared pose was recorded for the nest"
+    );
+    assert!(
+        world.get_entity(fresh_supply).is_err(),
+        "collected initial supply stays gone"
+    );
+    assert!(
+        world.get_entity(fresh_surface).is_ok(),
+        "the other Area is untouched"
+    );
+    assert!(
+        world.get_entity(fresh_authored).is_ok(),
+        "authored left alone"
+    );
+    // The recorded nest drop the fresh build missed respawns as a full
+    // pickup entity under its owning Area, scene attached.
+    let restored_nest = {
+        let mut query = world.query::<(Entity, &Pickup, &PickupArea, Option<&PlacedPickup>)>();
+        query
+            .iter(&world)
+            .find_map(|(entity, stack, owner, placed)| {
+                (placed.is_none() && owner.0 == Area::WormNest && *stack == shared_stack)
+                    .then_some(entity)
+            })
+            .expect("recorded nest drop respawned")
+    };
+    assert_eq!(
+        world.get::<PickupArea>(restored_nest).map(|owner| owner.0),
+        Some(Area::WormNest)
+    );
+    assert!(
+        world.get::<WorldAssetRoot>(restored_nest).is_some(),
+        "restored with its pickup scene"
+    );
+
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+    // A second restore of the same Area changes nothing.
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    let loose: Vec<_> = {
+        let mut query = world.query::<(&Pickup, &PickupArea, Option<&PlacedPickup>, &Transform)>();
+        query
+            .iter(&world)
+            .filter_map(|(stack, owner, placed, transform)| {
+                placed
+                    .is_none()
+                    .then_some((*stack, owner.0, transform.translation.to_array()))
+            })
+            .collect()
+    };
+    assert_eq!(
+        loose.len(),
+        2,
+        "one remaining stack per Area, no duplicates"
+    );
+    assert!(loose.contains(&(shared_stack, Area::Surface, shared.to_array())));
+    assert!(loose.contains(&(shared_stack, Area::WormNest, shared.to_array())));
+}
+
+#[test]
+fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
+    let dir = TestDirectory::new();
+    let placements = crate::content::test_consequential_placements();
+    let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
+    let broodmother_id = EncounterId::Added(ContentId::new("worm_nest_broodmother"));
+    let broodmother = find_encounter(&mut world, broodmother_id);
+    let brood_loot = vec![Pickup {
+        item: ItemKind::Mycelium,
+        quantity: 2,
+    }];
+    world
+        .get_mut::<Health>(broodmother)
+        .expect("broodmother health")
+        .set_current(0.0);
+    world.entity_mut(broodmother).insert((
+        Dead,
+        CorpseLoot {
+            stacks: brood_loot.clone(),
+            area: Area::WormNest,
+        },
+    ));
+    let trail_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let trail = find_encounter(&mut world, trail_id);
+    world
+        .get_mut::<Health>(trail)
+        .expect("trail worm health")
+        .set_current(9.0);
+    world
+        .get_mut::<ExperienceReward>(trail)
+        .expect("trail worm reward")
+        .player_contributed = true;
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    despawn_area(&mut world, Area::WormNest);
+    world.despawn(trail);
+
+    // A failed save comes first, while the absent records still carry
+    // their pre-sleep wounds: committing live sleep effects here would
+    // heal the trail worm's record even though no checkpoint was written.
+    let records_before = world.resource::<LiveAreaRecords>().clone();
+    world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(
+        world.resource::<LiveAreaRecords>(),
+        &records_before,
+        "a failed save must not commit live sleep effects"
+    );
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+
+    interact_with(&mut world, bed);
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save succeeds")
+        .clone();
+    assert!(checkpoint.encounters[&broodmother_id].actor.dead);
+    assert_eq!(checkpoint.corpse_loot[&broodmother_id], brood_loot);
+    assert!(!checkpoint.encounters[&trail_id].actor.dead);
+    assert!(
+        checkpoint
+            .experience
+            .encounter_contributions
+            .contains(&trail_id)
+    );
+
+    // The merged checkpoint also survives the disk round trip and
+    // rebuilds the absent actors on load.
+    let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
+    assert!(loaded.encounters[&broodmother_id].actor.dead);
+    assert_eq!(loaded.corpse_loot[&broodmother_id], brood_loot);
+    assert!(
+        loaded
+            .experience
+            .encounter_contributions
+            .contains(&trail_id)
+    );
+    let fresh_dir = TestDirectory::new();
+    let (mut fresh, _, _, _) = bed_world_with_placements(fresh_dir.path(), placements);
+    fresh.insert_resource(RunSave(Some(Arc::new(loaded))));
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    let fresh_brood = find_encounter(&mut fresh, broodmother_id);
+    assert!(fresh.get::<Dead>(fresh_brood).is_some());
+    assert_eq!(
+        fresh
+            .get::<CorpseLoot>(fresh_brood)
+            .expect("broodmother loot")
+            .stacks,
+        brood_loot
+    );
+    let fresh_trail = find_encounter(&mut fresh, trail_id);
+    assert!(
+        fresh
+            .get::<ExperienceReward>(fresh_trail)
+            .expect("trail worm reward")
+            .player_contributed
+    );
+}
+
+#[test]
+fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential() {
+    let mut world = live_world();
+    let placements = crate::content::test_placements().clone();
+    let disposable_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let disposable = world
+        .spawn((
+            disposable_id,
+            EncounterClass::Disposable,
+            Transform::default(),
+            Health::new(40.0),
+            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            ExperienceReward::new(10),
+            Dead,
+        ))
+        .id();
+    let guard_id = EncounterId::Guard(GuardPost::West);
+    let guard = world
+        .spawn((
+            guard_id,
+            EncounterClass::Consequential,
+            Transform::default(),
+            Health::new(140.0),
+            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            ExperienceReward::new(50),
+            Dead,
+        ))
+        .id();
+    let npc = world
+        .spawn((
+            NpcId::Isera,
+            Transform::default(),
+            Health::new(64.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(npc)
+        .expect("NPC health")
+        .set_current(8.0);
+    let mut merchant = crate::crossing::tovan_merchant();
+    merchant.apply_saved(&SavedMerchant {
+        stock: BTreeMap::from([(ItemKind::Scrap, 1)]),
+        purse: 999,
+        restock_started_day: Some(0),
+    });
+    let trader = world.spawn(merchant).id();
+
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [disposable, guard, npc, trader] {
+        world.despawn(entity);
+    }
+    let mut records = world.resource::<LiveAreaRecords>().clone();
+    let renewing = placements
+        .renewing_pickups(Area::Surface)
+        .next()
+        .expect("a renewing Surface pickup")
+        .id;
+    let kept = placements
+        .pickups()
+        .find(|entry| !entry.renews)
+        .expect("a non-renewing pickup")
+        .id;
+    let mut collected = CollectedPickups(BTreeSet::from([renewing, kept]));
+
+    records.apply_sleep(RESTOCK_DAYS, &[Area::Surface], &placements, &mut collected);
+
+    assert!(!collected.0.contains(&renewing));
+    assert!(collected.0.contains(&kept));
+    let state = records.state(Area::Surface);
+    assert!(!state.encounters.contains_key(&disposable_id));
+    let guard_record = state
+        .encounters
+        .get(&guard_id)
+        .expect("consequential record survives renewal");
+    assert_eq!(
+        guard_record.corpse_loot,
+        vec![Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1
+        }]
+    );
+    let npc_record = state.npcs.get(&NpcId::Isera).expect("NPC record healed");
+    assert_eq!(npc_record.actor.health, npc_record.actor.maximum);
+    let merchant_record = state
+        .merchants
+        .get(&ContentId::new("tovan"))
+        .expect("merchant record restocked");
+    let baseline = crate::crossing::tovan_merchant();
+    assert_eq!(
+        merchant_record.stock_of(ItemKind::MethanePouch),
+        baseline.stock_of(ItemKind::MethanePouch)
+    );
+    assert_eq!(merchant_record.purse(), baseline.base_purse());
+    assert_eq!(merchant_record.restock_started_day(), None);
+}

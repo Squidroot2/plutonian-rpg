@@ -1,0 +1,398 @@
+use super::common::*;
+
+#[test]
+fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let west = guard_entity(&mut world, GuardPost::West);
+    let east = guard_entity(&mut world, GuardPost::East);
+    world.resource_mut::<OutpostSecurity>().hostile = true;
+    let fight_site = Vec3::new(3.0, 0.0, 1.0);
+    let defeated_pose =
+        Transform::from_translation(fight_site).with_rotation(Quat::from_rotation_y(1.0));
+    world
+        .get_mut::<Transform>(west)
+        .expect("west pose")
+        .translation = fight_site;
+    *world.get_mut::<Transform>(east).expect("east pose") = defeated_pose;
+    world
+        .get_mut::<Health>(west)
+        .expect("west health")
+        .set_current(90.0);
+    world
+        .get_mut::<Health>(east)
+        .expect("east health")
+        .set_current(0.0);
+    let (_, _, equipment) = crate::content::test_npcs().loadout(NpcId::Orren, test_items());
+    let weapon = equipment
+        .get(EquipmentSlot::MainHand)
+        .expect("guard weapon");
+    let loot = Pickup {
+        item: weapon,
+        quantity: 1,
+    };
+    world
+        .entity_mut(east)
+        .insert((Dead, CorpseLoot::new(weapon, Area::Surface)));
+    world
+        .get_mut::<ExperienceReward>(west)
+        .expect("west XP")
+        .player_contributed = true;
+    interact_with(&mut world, bed);
+    assert_eq!(
+        world.get::<CorpseLoot>(east).expect("east loot").stacks,
+        [loot]
+    );
+
+    let path = dir.path();
+    let saved = read_save(&path).expect("guard checkpoint");
+    let placements = crate::content::test_relocated_guard_post();
+    let (mut rebuilt, _, _, _) = bed_world_with_placements(path, &placements);
+    let west = guard_entity(&mut rebuilt, GuardPost::West);
+    let east = guard_entity(&mut rebuilt, GuardPost::East);
+    rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
+    rebuilt
+        .run_system_once(restore_actors)
+        .expect("restore guards");
+    assert!(rebuilt.resource::<OutpostSecurity>().hostile);
+    let health = rebuilt.get::<Health>(west).expect("west health");
+    assert_eq!(health.current(), health.maximum());
+    assert_eq!(
+        *rebuilt.get::<Transform>(west).expect("west pose"),
+        placements.guard_post(GuardPost::West).home()
+    );
+    assert!(
+        rebuilt
+            .get::<ExperienceReward>(west)
+            .expect("west XP")
+            .player_contributed
+    );
+    assert_eq!(
+        *rebuilt.get::<Transform>(east).expect("east pose"),
+        defeated_pose
+    );
+    assert!(rebuilt.get::<Dead>(east).is_some());
+    assert!(rebuilt.get::<Collider>(east).is_none());
+    assert_eq!(
+        rebuilt.get::<CorpseLoot>(east).expect("east loot").stacks,
+        [loot]
+    );
+    assert_ne!(rebuilt.get::<Visibility>(east), Some(&Visibility::Hidden));
+}
+
+#[test]
+fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let mut journal = test_journal();
+    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record(QuestAction::RanToBeacon);
+    let _ = journal.take_completion_xp();
+    // The alarm reaction has already failed the drill in the live
+    // journal, as its ordering before bed capture guarantees.
+    journal.sync_guard_hostility(true);
+    world.insert_resource(journal);
+    world.resource_mut::<OutpostSecurity>().hostile = true;
+    interact_with(&mut world, bed);
+
+    let saved = read_save(&dir.path()).expect("hostile footing checkpoint");
+    assert!(saved.guards_hostile());
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        Vec::<NpcId>::new(),
+        "Orren stands alive in the hostile checkpoint"
+    );
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(
+        restored.status(FIND_YOUR_FOOTING),
+        Some(QuestStatus::Failed)
+    );
+    assert!(
+        matches!(
+            &restored
+                .entries()
+                .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
+                .expect("failed drill")
+                .1
+                .outcome,
+            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+        ),
+        "the saved failure stays failed on every later load"
+    );
+    assert!(!restored.is_tracked(FIND_YOUR_FOOTING));
+    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let mut journal = test_journal();
+    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record(QuestAction::RanToBeacon);
+    journal.record(QuestAction::SprintedToDummy);
+    let _ = journal.take_completion_xp();
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+
+    let saved = read_save(&dir.path()).expect("friendly footing checkpoint");
+    assert!(!saved.guards_hostile());
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        Vec::<NpcId>::new()
+    );
+    assert!(
+        saved
+            .journal
+            .tracked
+            .iter()
+            .any(|id| id == FIND_YOUR_FOOTING),
+        "tracking is captured beside the credited steps"
+    );
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(
+        restored.status(FIND_YOUR_FOOTING),
+        Some(QuestStatus::Active)
+    );
+    assert!(restored.expects(QuestAction::DodgedBesideDummy));
+    assert!(restored.is_tracked(FIND_YOUR_FOOTING));
+    assert_eq!(restored.take_completion_xp(), 0);
+    for action in [
+        QuestAction::DodgedBesideDummy,
+        QuestAction::ReachedTrainingGround,
+        QuestAction::JumpedNarrowFissure,
+        QuestAction::SprintJumpedWideFissure,
+    ] {
+        restored.record(action);
+        assert_eq!(restored.take_completion_xp(), 0);
+    }
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert!(restored.is_complete(FIND_YOUR_FOOTING));
+    let reward = restored
+        .completion_reward(FIND_YOUR_FOOTING)
+        .expect("footing reward");
+    assert_eq!(restored.take_completion_xp(), reward);
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn dead_orren_guard_checkpoint_hides_the_footing_drill_on_restore() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let east = guard_entity(&mut world, GuardPost::East);
+    world
+        .get_mut::<Health>(east)
+        .expect("east health")
+        .set_current(0.0);
+    world.entity_mut(east).insert(Dead);
+    let mut journal = test_journal();
+    assert!(!journal.record_npc_death(NpcId::Orren));
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+
+    let saved_path = dir.path();
+    let saved = read_save(&saved_path).expect("dead Orren checkpoint");
+    assert!(
+        !saved.guards_hostile(),
+        "Orren's death is not the hostility alarm"
+    );
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        [NpcId::Orren],
+        "the defeated guard encounter maps back to Orren"
+    );
+
+    let (mut rebuilt, _, _, _) = bed_world(path.clone());
+    let east = guard_entity(&mut rebuilt, GuardPost::East);
+    rebuilt.insert_resource(RunSave(Some(Arc::new(
+        read_save(&saved_path).expect("reload"),
+    ))));
+    rebuilt
+        .run_system_once(restore_actors)
+        .expect("restore guards");
+    assert!(rebuilt.get::<Dead>(east).is_some());
+    assert!(rebuilt.get::<Collider>(east).is_none());
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
+    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+    restored.record(QuestAction::AcceptedFindYourFooting);
+    assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
+    assert_eq!(
+        restored.status(LAST_LIGHT),
+        Some(QuestStatus::Active),
+        "the main quest is not gated by Orren's death"
+    );
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_xp() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let mut journal = test_relay_journal();
+    journal.offer_cavern_report();
+    journal.record(QuestAction::ReportedArchiveHushcap);
+    for id in [
+        crate::content::ContentId::new("cave_first_west_hushcap"),
+        crate::content::ContentId::new("cave_first_east_hushcap"),
+        crate::content::ContentId::new("cave_split_west_hushcap"),
+        crate::content::ContentId::new("cave_split_east_hushcap"),
+    ] {
+        journal.credit_cavern_defeat(id);
+    }
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+
+    let checkpoint = read_save(&dir.path()).expect("read the cave quest checkpoint");
+    let inspection = crate::save::read_document(&dir.path()).expect("inspect cavern credits");
+    let first_id =
+        EncounterId::Added(crate::content::ContentId::new("cave_first_west_hushcap")).key();
+    assert!(
+        inspection["cavern_defeats"]
+            .as_array()
+            .expect("credited IDs")
+            .iter()
+            .any(|id| id == first_id.as_str())
+    );
+    let mut restored = restore_test_journal(&checkpoint.journal);
+    assert_eq!(restored.cavern_defeat_count(), 4);
+    restored.credit_cavern_defeat(crate::content::ContentId::new("cave_first_west_hushcap"));
+    assert!(!restored.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
+    restored.credit_cavern_defeat(crate::content::ContentId::new("cave_split_far_hushcap"));
+    assert_eq!(restored.cavern_defeat_count(), 5);
+    // The fifth defeat restores onto the return objective with XP unpaid.
+    assert!(!restored.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert!(restored.expects(QuestAction::ReportedCavernHushcaps));
+    assert_eq!(restored.take_completion_xp(), 0);
+    restored.record(QuestAction::ReportedCavernHushcaps);
+    restored.record(QuestAction::AcceptedGreetCaravan);
+    assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
+    let contain_reward = restored
+        .completion_reward(CONTAIN_THE_HUSHCAPS)
+        .expect("contain reward");
+    assert_eq!(restored.take_completion_xp(), contain_reward);
+    assert_eq!(
+        restored.status(crate::quest::GREET_THE_CARAVAN),
+        Some(QuestStatus::Active)
+    );
+    restored.record(QuestAction::CaravanArrived);
+    assert!(!restored.expects(QuestAction::ShowedTovanMycelium));
+    restored.record(QuestAction::AcceptedTovanMycelium);
+    assert!(restored.expects(QuestAction::ShowedTovanMycelium));
+    restored.record(QuestAction::ShowedTovanMycelium);
+    assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
+    assert_eq!(restored.take_completion_xp(), 60);
+    world.insert_resource(restored);
+    interact_with(&mut world, bed);
+
+    let checkpoint = read_save(&dir.path()).expect("read the completed cave quest checkpoint");
+    let mut restored = restore_test_journal(&checkpoint.journal);
+    assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
+    assert_eq!(
+        restored.status(crate::quest::GREET_THE_CARAVAN),
+        Some(QuestStatus::Active)
+    );
+    assert!(restored.has_occurred(QuestAction::CaravanArrived));
+    assert_eq!(restored.cavern_defeat_count(), 5);
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn bed_checkpoint_restores_healed_defeated_and_looted_cave_encounters() {
+    let path = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(path.path());
+    let damaged = encountered_cave_actors(&mut world);
+    let [hushcap, worm, roach] = damaged;
+    let moved = world
+        .get::<Transform>(hushcap)
+        .expect("Hushcap pose")
+        .translation
+        + Vec3::X;
+    world
+        .get_mut::<Transform>(hushcap)
+        .expect("Hushcap pose")
+        .translation = moved;
+    world
+        .get_mut::<Health>(hushcap)
+        .expect("Hushcap health")
+        .set_current(23.0);
+    world
+        .get_mut::<ExperienceReward>(hushcap)
+        .expect("Hushcap award")
+        .player_contributed = true;
+    for defeated in [worm, roach] {
+        world
+            .get_mut::<Health>(defeated)
+            .expect("encounter health")
+            .set_current(0.0);
+        world.entity_mut(defeated).insert(Dead);
+    }
+    world
+        .get_mut::<CorpseLoot>(roach)
+        .expect("roach corpse loot")
+        .stacks
+        .clear();
+    interact_with(&mut world, bed);
+
+    let (mut rebuilt, _, _, _) = bed_world(path.path());
+    let [hushcap, worm, roach] = encountered_cave_actors(&mut rebuilt);
+    rebuilt.insert_resource(RunSave(Some(Arc::new(
+        read_save(&path.path()).expect("load the v6 cave checkpoint"),
+    ))));
+    rebuilt
+        .run_system_once(restore_actors)
+        .expect("restore cave encounters");
+    assert_eq!(
+        rebuilt
+            .get::<Transform>(hushcap)
+            .expect("restored Hushcap")
+            .translation,
+        moved
+    );
+    let health = rebuilt.get::<Health>(hushcap).expect("restored health");
+    assert_eq!(health.current(), health.maximum());
+    assert!(
+        !rebuilt
+            .get::<ExperienceReward>(hushcap)
+            .expect("restored reward")
+            .player_contributed
+    );
+    for defeated in [worm, roach] {
+        assert!(rebuilt.get::<Dead>(defeated).is_some());
+        assert!(rebuilt.get::<Collider>(defeated).is_none());
+    }
+    // The worm's unlooted stacks are lost at sleep: disposable
+    // corpse loot never enters the save format.
+    assert!(
+        rebuilt
+            .get::<CorpseLoot>(worm)
+            .expect("worm corpse")
+            .is_empty()
+    );
+    assert!(
+        rebuilt
+            .get::<CorpseLoot>(roach)
+            .expect("roach corpse")
+            .is_empty()
+    );
+    assert_eq!(rebuilt.get::<Visibility>(worm), Some(&Visibility::Hidden));
+    assert_eq!(rebuilt.get::<Visibility>(roach), Some(&Visibility::Hidden));
+}

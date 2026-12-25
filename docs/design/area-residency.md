@@ -192,8 +192,9 @@ Local light entities belong to their respective Areas.
 
 Keep the existing asset handles warm in the [loading layer](../../src/loading.rs) initially.
 Holding scene, mesh, and animation assets does not keep their world instances alive.
-[Navigation meshes](navigation.md#caching) are likewise kept for the process,
-so only the first entry to an Area generates them.
+[Navigation meshes](navigation.md#caching) are likewise kept for the process
+and saved on disk across launches,
+so unchanged Areas skip generation after their first build.
 This avoids a second asset load on a round trip,
 but still pays for scene instantiation, collider construction, and the first rendered frame.
 Measure first entry, warm re-entry, and the Surface rebuild before changing the cache policy.

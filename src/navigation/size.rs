@@ -35,4 +35,12 @@ impl AgentSize {
             Self::Large => spitter_roach::COLLIDER_SIZE.y,
         }
     }
+
+    /// Stable filename and fingerprint identifier for this size class.
+    pub(super) const fn cache_slug(self) -> &'static str {
+        match self {
+            Self::Humanoid => "humanoid",
+            Self::Large => "large",
+        }
+    }
 }

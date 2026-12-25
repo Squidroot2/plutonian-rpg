@@ -4,6 +4,7 @@
 //! callers see game types only.
 //! See `docs/design/navigation.md`.
 
+mod disk;
 mod follow;
 mod mesh;
 mod query;
@@ -14,8 +15,8 @@ mod size;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use disk::player_cache_dir;
 pub(crate) use follow::PathFollower;
-#[cfg(test)]
 pub(crate) use mesh::NavigationMeshes;
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
 pub(crate) use query::{Navigation, PathError};

@@ -45,8 +45,10 @@ and retain point lights where omnidirectional wash or route markers work better.
 Keep their ranges short and reserve shadow maps for the main directional light.
 Vary ambient fill, distance fog, colour grading, and bloom subtly by Area, Surface region,
 shelter exposure, and settlement fixtures so each space keeps its own mood:
-amber shelter in Nivalis and the inn,
-silver-blue ice along open trails,
+amber shelter in the inn,
+silver-blue ice along open trails and Nivalis
+(warmth in Nivalis comes from nearby fixtures,
+because a screen-wide colour shift at an unmarked boundary reads as a glitch),
 teal fungi against violet shadow in Hushcap,
 crisp cyan lines in the Old Relay,
 and deep blue darkness with concentrated brood amber in the Worm Nest.

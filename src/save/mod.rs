@@ -14,6 +14,7 @@ mod tests;
 mod types;
 pub use save::*;
 
+use crate::paths::unique_suffix;
 use capture::{
     capture_corpse_loot, capture_encounters, capture_experience, capture_npcs,
     collected_pickups_after_renewal,
@@ -21,7 +22,7 @@ use capture::{
 use clock::next_sleep_clock;
 pub(crate) use live::LiveAreaRecords;
 pub(crate) use live::{LiveRestoreMode, capture_area_records, restore_area_records};
-use save_io::{invalid_save, next_save_path, set_cavern_defeats, unique_suffix, write_save};
+use save_io::{invalid_save, next_save_path, set_cavern_defeats, write_save};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
@@ -70,8 +71,6 @@ use crate::{
     statuses::{ActorStatuses, ConfirmedStatusEvent, StatusEventLog},
     storage::{ChestStorage, WeaponRackStorage},
     trading::{ActiveMerchant, Merchant, SavedMerchant, Scrip, ShopUnlocks},
-    ui::inventory_ui::InventoryUiState,
-    ui::quest_ui::{QuestSelection, QuestSubtab},
     world::{Area, AreaInstance, AreaMember, SessionEntity},
 };
 use avian3d::prelude::Collider;
@@ -82,9 +81,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };

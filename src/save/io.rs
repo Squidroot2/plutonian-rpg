@@ -15,20 +15,6 @@ pub fn data_path() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_DATA_HOME", ".local/share")
 }
 
-pub(super) fn unique_suffix() -> String {
-    // The timestamp alone is not a uniqueness guarantee: parallel tests (and
-    // concurrent saves) can observe the same clock value, and two callers
-    // sharing a suffix share the path built from it — one caller's cleanup
-    // can then delete the other's directory mid-write. The counter makes
-    // every suffix in this process distinct.
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{}-{}-{}", std::process::id(), now.as_nanos(), count)
-}
-
 pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
     let max_save_bytes = u64::try_from(MAX_SAVE_BYTES).expect("save limit fits in u64");
     let mut file = File::open(path)?.take(max_save_bytes + 1);

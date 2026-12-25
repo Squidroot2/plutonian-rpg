@@ -4,6 +4,17 @@ use super::*;
 #[derive(Event)]
 pub(crate) struct SleepCommitted(pub(crate) PlutonianDate);
 
+/// A session is being replaced by [`reset_session`].
+///
+/// `reset_session` triggers this with exclusive world access,
+/// and `World::trigger` runs observers immediately,
+/// so each plugin resets the per-session resources it owns
+/// before `reset_session` returns
+/// and no frame shows the previous session's state.
+/// An app without a given plugin simply has no observer for it.
+#[derive(Event)]
+pub(crate) struct SessionReset;
+
 pub(super) fn record_disposable_deaths(
     mut defeats: MessageReader<ActorDefeated>,
     encounters: Query<(&EncounterId, &CorpseLoot, &EncounterClass)>,
@@ -928,10 +939,9 @@ pub(crate) fn reset_session(world: &mut World) {
     world.insert_resource(SaveNotice::default());
     world.insert_resource(ExperienceNotice::default());
     world.insert_resource(PlayerMenu::default());
-    world.insert_resource(crate::ui::character_ui::CharacterSubtab::default());
-    world.insert_resource(InventoryUiState::default());
-    world.insert_resource(QuestSelection::default());
-    world.insert_resource(QuestSubtab::default());
+    // Per-session UI state resets through SessionReset: the trigger runs
+    // observers synchronously, so the reset completes before this returns.
+    world.trigger(SessionReset);
     world.insert_resource(MovementInput::default());
     world.insert_resource(Orbit::default());
     world.insert_resource(crate::camera::ConversationFraming::default());
