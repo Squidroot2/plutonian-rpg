@@ -1,342 +1,67 @@
 # Quest System
 
-## Purpose
+The game relies on exploration rather than quest markers.
+Quest text in the journal must be detailed enough
+for players to find objectives on their own.
+The HUD may display only tracked quest title pairs —
+the quest title with its current objective title beneath it —
+with no compass markers, directions, or progress counters.
 
-Quest definitions live in `data/quests/catalog.quest.ron`.
-  The runtime loads
-them as a Bevy asset, validates their structure, and uses a `QuestJournal`
-resource to track each quest independently.
-  The journal drives the Quest Log
-and can also be queried by gameplay systems to gate interactions and world
-progress.
-  Quest objectives are presented in full in the journal;
-  the system does not spawn objective markers.
-  The HUD may remind the player of tracked quests with title pairs —
-  the quest title with the current objective title beneath it —
-  and nothing more: no directions, markers, or counters,
-  so navigation still relies on exploration and quest text.
+## Progression and nonlinearity
 
-## Philosophy
+Quests are data-driven definitions loaded and validated before play.
+Each quest moves independently through active objectives
+toward completion or failure,
+and multiple quests may advance from a single player action.
+Actions are emitted by gameplay systems and dialogue outcomes
+only after the underlying interaction or event actually succeeds.
 
-The game relies on exploration rather than following quest markers. 
-Quest text should be detailed enough that the user can find the next objective without assistance from quest markers.
-
-## Runtime model
-
-The asset catalog contains a list of `QuestDefinition`s.
-  Each definition has a
-stable quest ID, player-facing title, summary and completion text, completion
-XP, activation conditions, a first objective, optional interrupts, and ordered
-objective definitions.
-  An objective has a stable ID, title, directions, and transitions.
-Each transition matches a condition and selects a destination: another
-objective, completion, or failure.
-
-`QuestJournal` owns the loaded catalog, current world layout, progress keyed by
-quest ID, and the set of actions that have occurred during the run.
-  A quest is
-absent from the journal until its activation rule matches.
-  Once present, it is
-active at one objective, completed, or failed.
-  Several quests may be active at
-once, and one recorded action may advance multiple quests.
-
-The runtime processes a newly recorded action against the active objective of
-each started quest.
-  A matching interrupt fails that quest before its objective
-transition is considered.
-  It then repeatedly settles persistent conditions:
-activation rules may start quests, and active objectives may advance when a
-persistent condition is already true.
-  This lets a quest activate after its
-prerequisite happened earlier.
-  Settling uses a snapshot of conditions on each
-pass, so quest order in the catalog does not decide which quest can advance
-from a newly satisfied persistent condition.
-  If more than one transition on
-the same objective can match, the first matching transition in that objective's
-`transitions` list wins.
-  Do not make persistent transitions cycle; the asset
-validator rejects cycles.
-
-## Conditions and transitions
-
-The current condition forms are:
-
-| Condition | Meaning |
-| --- | --- |
-| `SessionStart` | Matches when a fresh journal is created. Valid only in `starts_when`. |
-| `Action(SomeAction)` | Matches the newly recorded action. It does not replay for actions that happened before this objective became current. |
-| `Occurred(SomeAction)` | Matches whenever that action has occurred at least once in this run, including after a later quest activation. |
-| `QuestCompleted("quest_id")` | Matches once the referenced quest is complete. |
-| `QuestFailed("quest_id")` | Matches once the referenced quest has failed. |
-| `Crafted(item: "item_id", quantity: n)` | Matches when successful crafts have produced at least `n` of the specified item while the objective is active. Valid only as an objective transition. |
-
-`Action` is an event edge; `Occurred` and quest status conditions are persistent
-state.
-  The list of action variants is defined by `QuestAction` in
-`src/quest.rs`.
-  Gameplay code records these actions at the point where the
-corresponding interaction or event succeeds.
-
-An alternative quest solution can require a [confirmed perk rank](skill-trees.md#noncombat-and-content-access).
-Use the shared `HasSkill` check when offering and accepting the relevant choice.
-For example, Barter might let the player challenge a merchant's figures.
-Only taking that option records the action.
-Learning the perk alone leaves the objective unchanged.
-
-`Crafted` counts the output of successful crafting operations, including bulk crafts.
-Items obtained through trade, pickups, or any other source do not count.
-An objective can have only one `Crafted` transition,
-and its quantity must be positive.
-Do not use `Crafted` in `starts_when`.
-
-For a transition to another objective or to completion, `credit` defaults to
-`true`: the objective being left is added to the completed-steps list.
-  Set
-`credit: false` when the transition should advance without claiming that
-objective as completed.
-  A transition to failure does not credit the current
-objective. `credit_early`
-supports nonlinear play: when an `Occurred` condition is already true, the
-referenced objective can appear in completed steps without moving the current
-objective.
-  It is valid only with an `Occurred` condition, `credit: true`, and a
-non-failure destination.
-  This is useful when a player performs a later task
-before receiving the quest, while the quest should still begin at its intended
-first objective.
-
-## Completion rewards
-
-Set `completion_xp` to a positive whole number in every quest definition;
-the values live in the quest catalog.
+To support nonlinear exploration,
+quests can distinguish fresh events from persistent run history.
+If a player completes a later task before formally taking a quest,
+the journal can settle persistent conditions or grant early credit
+without forcing the player to repeat work they already did.
+Alternative quest solutions may also require a confirmed [perk rank](skill-trees.md),
+checked when offering and accepting the choice;
+learning a perk alone never advances an objective.
 
 ## Dependencies and failure
 
-A quest definition may declare the NPCs it depends on, and whether it is critical.
-  The trigger is death, from any cause — the system does not ask who killed them.
+Quests may declare NPCs they depend on,
+and whether the quest is critical to the main thread.
+Death from any cause triggers dependency checks.
 
-An ordinary quest whose depended-on NPC dies while it is active moves to Failed in the journal.
-  If the NPC dies before the quest is taken, the quest is simply never offered; there is no journal entry.
+- **Ordinary quests**: if a depended-on NPC dies while the quest is active,
+  the quest fails in the journal.
+  If the NPC dies before the quest is taken, it is simply never offered.
+- **Critical quests**: a depended-on NPC's death fails an active quest
+  and fires a narrative doom notice even if the quest was not yet taken.
+  The doom is narrative rather than mechanical —
+  there is no game over, and the world continues.
 
-A critical quest carries the main thread.
-  Its depended-on NPC dying fails it like an ordinary quest if it is active, and the player is told the thread has broken — the doom notice fires even if the quest has not been taken yet.
-  The doom is narrative, not mechanical: there is no game over, and the world continues.
-  How the main thread might be rejoined after such a break is a later decision.
+## Rewards
 
-## Reward lifecycle
+Every quest grants XP only upon reaching completion.
+Activation, individual objectives, early credit, and failure award nothing,
+and completion is terminal so rewards can never be claimed twice.
+Queued quest XP drains alongside combat XP through the shared
+[experience system](experience.md) and is persisted together in bed checkpoints.
 
-`QuestJournal` queues the reward when an active quest transitions to `Complete`,
-whether it follows a fresh action, reaches a craft goal, or settles a persistent condition.
-  Activation, individual objectives, early credit, and
-failure grant zero XP.
-  A completed outcome is terminal, which prevents
-repeated actions from awarding XP again.
+## Journal and tracking
 
-The experience system drains the queued rewards after quest actions and
-combat resolve.
-  It combines them with any kill XP from the same update,
-applies level gains, and displays the shared XP notice.
-  Bed saves capture
-the resulting XP and quest outcomes together.
-  See [Experience and Leveling](experience.md).
+The Quest Log groups quests into Active, Completed, and Failed sections,
+showing summaries, current directions, completed steps, and completion XP
+without pausing the live world.
+Players may track a small capped set of active quests in order;
+tracking past the cap evicts the oldest tracked entry,
+and completed or failed quests leave the list without backfilling.
+An optional player preference (not stored in checkpoints)
+automatically tracks newly started quests that remain active after settling.
 
-## Loading, layout, and saves
+## Implementation
 
-During loading, the game requests `data://quests/catalog.quest.ron`.
-  The
-`QuestCatalogLoader` parses RON and validates the catalog before play begins.
-Validation rejects missing or duplicate quest IDs and objective IDs, blank
-IDs, empty activation/objective/transition lists, unknown objective targets,
-invalid quest references, unknown NPC dependencies, missing or zero `completion_xp`, invalid
-`credit_early` combinations, and cycles made
-of persistent transitions.
-The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
-`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, `greet_the_caravan`,
-`inn_infestation`, and `find_your_footing`.
-Keep these definitions unless the runtime's required-ID check is deliberately changed.
-
-`outpost_only: true` prevents a quest from activating or settling outside the
-Outpost layout.
-  Omit it for quests that should also run in the arena.
-  A fresh
-game constructs a journal from the catalog and settles `SessionStart`.
-  Loading
-a bed checkpoint reconstructs progress from stable quest and objective IDs.
-Snapshots store the active objective by ID, completed objective IDs, outcome,
-occurred actions, the number of items crafted toward the active objective,
-and the tracked quest IDs in tracking order — an empty list when nothing is tracked.
-Loading restores exactly those tracked choices:
-auto-tracking is not applied to quests already in the save,
-so a quest the player unchecked stays unchecked.
-The auto-tracking preference itself is not saved;
-it is the player's current setting, applied outside the checkpoint.
-The loader rejects a saved tracked list with a duplicate, unknown, or inactive
-quest ID, or with more IDs than the tracked cap.
-The loader rejects a nonzero count unless the saved active objective has a craft goal.
-  Renaming or removing IDs used by saved progress makes
-that checkpoint invalid; the loader rejects it and returns the player to the
-title flow rather than silently remapping progress.
-  Treat IDs as save data and
-preserve them when editing quest prose or order.
-
-Restored journals start with an empty reward queue.
-  Completed quests in an
-existing save keep their outcome and the player keeps their saved XP.
-  If
-combat death rolls a quest back to an active objective, reaching completion
-again awards XP on that restored run.
-
-## Journal UI
-
-The Quest Log is the Quest tab in the player menu and is opened by the
-rebindable Quest Log shortcut (default `L`).
-  Entries are grouped into Active,
-Completed, and Failed sections.
-  Selecting an entry shows its summary, current
-objective and directions, or its completion/failure text.
-  Active and completed
-entries show the configured completion XP.
-  Completed objective
-titles are listed as completed steps.
-  The menu remains part of the live game:
-opening it does not pause the world.
-
-## Tracked quests
-
-The journal keeps a short tracked list of active quests,
-capped at a small number (`MAX_TRACKED_QUESTS` in `src/quest.rs`)
-so the tracked set stays readable at a glance.
-in the order they were tracked.
-Tracking another quest evicts the earliest tracked quest,
-whether the new one was checked by the player or tracked automatically.
-Checking an already tracked quest changes nothing;
-unchecking and rechecking makes it the newest.
-Only active quests can be tracked:
-completion, failure, and a depended-on NPC's death remove a quest
-from the list,
-and a freed slot is never backfilled with some other active quest.
-Advancing a quest's objective never reorders the list
-or tracks a quest that was not already tracked.
-
-Active Quest Log rows carry a tracking checkbox
-reflecting the journal's tracked list,
-independently of which entry is selected for details.
-Clicking a checkbox toggles tracking only,
-while clicking the row title selects details
-without changing tracking.
-When a check evicts the earliest tracked quest,
-the evicted and newly checked rows' checkboxes update together;
-completed and failed rows have no checkbox.
-The checkbox stays usable when auto-tracking is off.
-
-A player preference, on by default,
-controls whether newly started quests are tracked automatically.
-Turning it on or off affects future activations only;
-it never rewrites the current tracked list.
-After an action settles,
-quests that started during that action are added in catalog order
-when they are still active.
-A quest that starts and resolves within the same action is never tracked,
-so it cannot evict a surviving quest.
-The HUD shows tracked quests newest first as title pairs:
-the quest title with its current objective title beneath it.
-Directions stay in the Quest Log.
-
-## Creating a quest
-
-For a quest that can use existing quest conditions, add a definition to
-`data/quests/catalog.quest.ron`:
-
-1. Choose a stable, unique snake_case quest ID and stable objective IDs.
-  IDs
-   are persisted in bed saves; changing display text does not require changing
-   IDs.
-2. Write `title`, `summary`, and `completion` for the journal.
-  Set a positive
-   `completion_xp`, add `starts_when` conditions, and choose `first_objective`.
-3. Add objectives with a player-facing `title`, actionable `directions`, and
-   one or more transitions.
-  Use `Action(...)` for a new event at the current
-   step, `Occurred(...)` for an event that can be credited after the fact, and
-   `QuestCompleted(...)` or `QuestFailed(...)` for quest dependencies.
-   Use `Crafted(item: "item_id", quantity: n)` for a counted crafting objective.
-4. Decide whether leaving an objective should credit it.
-  The default is true;
-   set `credit: false` when it should not be shown as completed.
-  Use
-   `credit_early: true` only for an `Occurred(...)` transition whose objective
-   should be remembered without skipping the current objective.
-5. Add `outpost_only: true` if the quest belongs only to the Outpost.
-  Add an
-   `interrupts` entry when an action should fail the quest with a reason.
-6. Check that every objective has transitions, every objective destination
-   exists, quest references point to another catalog quest, and persistent
-   transitions cannot loop.
-   Keep the [required shipped quest IDs](#loading-layout-and-saves) in the catalog.
-7. Run the relevant smoke scenario and inspect the Quest Log through
-   activation, progression, completion/failure, and any intended early-action
-   path.
-  Verify the directions against the world and check that completion
-   awards the configured XP once.
-
-Example of a minimal shape (replace the sample IDs and prose):
-
-```ron
-(
-    id: "sample_signal",
-    title: "A Signal in the Snow",
-    summary: "Find the source of a distant signal.",
-    completion_xp: 40,
-    starts_when: [SessionStart],
-    first_objective: "inspect_signal",
-    objectives: [
-        (
-            id: "inspect_signal",
-            title: "Inspect the signal",
-            directions: "Follow the lights to the ridge and inspect the transmitter.",
-            transitions: [(when: Action(ReadSurveyLog), to: Complete)],
-        ),
-    ],
-    completion: "You found the source of the signal.",
-)
-```
-
-The example uses `ReadSurveyLog` only to show the data shape; choose an action
-that actually represents the objective.
-  If no existing `QuestAction` matches
-the desired gameplay event, add a variant in `src/quest.rs` and record it from
-the system that owns that successful event.
-  If the event needs to affect world
-state or interaction availability, wire those checks into the owning gameplay
-feature as well.
-  Update or add quest progression tests and the relevant smoke
-scenario for that new behavior.
-
-## Current action producers
-
-Actions are intentionally emitted by gameplay code,
-not by quest assets.
-Dialogue outcomes in `data/dialogue/catalog.dialogue.ron`
-are one such producer:
-their `Record(QuestAction)` effects record an action
-when the chosen conversation outcome succeeds.
-The authoritative inventory of quest actions lives in [`QuestAction`](../../src/quest.rs),
-each recorded where its gameplay interaction, zone transition, or combat outcome succeeds,
-or from the dialogue outcome representing that interaction.
-When creating a quest, follow the existing producer for the action you depend on
-so the action is recorded only after the underlying event succeeds.
-
-## Implementation map
-
-- `src/quest.rs`: asset schema and validation, action types, journal
-  progression, persistence, and beacon presentation effects.
-- `data/quests/catalog.quest.ron`: shipped quest definitions.
-- `src/loading.rs`: catalog asset request and fresh/save-backed journal setup.
-- `src/ui/quest_ui.rs`, `src/ui/menu_ui.rs`, `src/controls.rs`: Quest Log display,
-  menu tab, and shortcut.
-- `src/interaction/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and the outcomes in `data/dialogue/catalog.dialogue.ron` produce quest actions and handle quest-dependent interactions.
-  See [NPC dialogue](dialogue.md) for topic authoring, conditions, and effects.
-- [`src/save/systems.rs`](../../src/save/systems.rs): bed-save snapshot and world restoration that consults journal history.
+Shipped quest definitions and completion XP values live in
+[`data/quests/catalog.quest.ron`](../../data/quests/catalog.quest.ron).
+Journal state, validation, tracking cap, and action definitions live in
+[`src/quest.rs`](../../src/quest.rs),
+with dialogue-driven actions authored in [dialogue.md](dialogue.md).
