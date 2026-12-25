@@ -2,9 +2,10 @@
 
 use super::{playing_game, step_until, transfer::*};
 use crate::{
+    broodmother::Broodmother,
     crossing::COURTYARD_AUDITOR_POST,
     dungeon::DungeonTarget,
-    enemy::GroundMovement,
+    enemy::{Enemy, GroundMovement, ReturnPath},
     navigation::{AgentSize, Navigation, NavigationMeshes},
     save::LiveRestoreMode,
     terrain::walkable_height,
@@ -43,10 +44,10 @@ pub(super) fn instance_of(world: &mut World, area: Area) -> Entity {
         .expect("the Area is built")
 }
 
-fn route(world: &mut World, area: Area, start: Vec3, goal: Vec3) -> Vec<Vec3> {
+fn route(world: &mut World, area: Area, size: AgentSize, start: Vec3, goal: Vec3) -> Vec<Vec3> {
     let corners = world
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(area, AgentSize::Humanoid, start, goal)
+            navigation.find_path(area, size, start, goal)
         })
         .expect("the query runs")
         .unwrap_or_else(|error| panic!("{area:?} {start} to {goal}: {error:?}"));
@@ -83,7 +84,7 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("roadside", Vec3::new(-107.5, 40.0, 89.0)),
     ] {
         let start = ground(world, surface, from);
-        let walk = route(world, Area::Surface, start, courtyard);
+        let walk = route(world, Area::Surface, AgentSize::Humanoid, start, courtyard);
         assert!(walk.len() > 2, "{name}: the terrain has to be walked round");
     }
     for (name, home, threshold) in [
@@ -91,13 +92,13 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("workshop", village(-11.55, 8.0), Vec2::new(-9.4, 8.0)),
     ] {
         let home = ground(world, surface, home);
-        let walk = route(world, Area::Surface, courtyard, home);
+        let walk = route(world, Area::Surface, AgentSize::Humanoid, courtyard, home);
         let z = doorway_z(&walk, threshold.x);
         assert!(
             (z - threshold.y).abs() < 1.0,
             "{name}: entered at z = {z}, {walk:?}"
         );
-        route(world, Area::Surface, home, courtyard);
+        route(world, Area::Surface, AgentSize::Humanoid, home, courtyard);
     }
 }
 
@@ -127,18 +128,54 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
         });
         let world = app.world_mut();
         let start = ground(world, instance, landing);
-        let posts: Vec<Vec3> = world
-            .query_filtered::<(&Transform, &AreaMember), With<GroundMovement>>()
-            .iter(world)
-            .filter(|(_, owner)| owner.0 == instance)
-            .map(|(pose, _)| pose.translation)
-            .collect();
+        let posts = ground_posts(world, instance);
         assert!(!posts.is_empty(), "{area:?} has ground encounters");
-        for post in posts {
+        for (post, size) in posts {
             let goal = ground(world, instance, post);
-            route(world, area, start, goal);
+            route(world, area, size, start, goal);
         }
     }
+}
+
+#[test]
+fn every_surface_ground_enemy_has_its_post_on_its_mesh() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let surface = instance_of(world, Area::Surface);
+    let posts = ground_posts(world, surface);
+    assert!(!posts.is_empty(), "the Surface has ground encounters");
+    for (post, size) in posts {
+        let goal = ground(world, surface, post);
+        route(world, Area::Surface, size, goal, goal);
+    }
+}
+
+/// Where each ground enemy of an Area stands at the start, and the size it walks home as,
+/// which must cover its collider.
+/// The Broodmother never leaves sight of her post, so she plans no way back.
+fn ground_posts(world: &mut World, instance: Entity) -> Vec<(Vec3, AgentSize)> {
+    world
+        .query_filtered::<(&Transform, &AreaMember, &Collider, Option<&ReturnPath>), (
+            With<Enemy>,
+            With<GroundMovement>,
+            Without<Broodmother>,
+        )>()
+        .iter(world)
+        .filter(|(_, owner, ..)| owner.0 == instance)
+        .map(|(pose, _, collider, path)| {
+            let post = pose.translation;
+            let size = path
+                .unwrap_or_else(|| panic!("no size class for the enemy at {post}"))
+                .follower
+                .size();
+            let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
+            assert!(
+                (bounds.max.x - bounds.min.x) * 0.5 <= size.radius_m() + 0.001,
+                "{size:?} is narrower than the enemy at {post}"
+            );
+            (post, size)
+        })
+        .collect()
 }
 
 #[test]

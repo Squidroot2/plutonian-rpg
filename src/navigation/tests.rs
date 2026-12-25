@@ -87,9 +87,18 @@ fn mesh_app(blocks: &[Block]) -> App {
 }
 
 fn path(app: &mut App, start: Vec3, goal: Vec3) -> Result<Vec<Vec3>, PathError> {
+    path_for(app, AgentSize::Humanoid, start, goal)
+}
+
+fn path_for(
+    app: &mut App,
+    size: AgentSize,
+    start: Vec3,
+    goal: Vec3,
+) -> Result<Vec<Vec3>, PathError> {
     app.world_mut()
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(Area::Surface, AgentSize::Humanoid, start, goal)
+            navigation.find_path(Area::Surface, size, start, goal)
         })
         .expect("the query system runs")
 }
@@ -135,6 +144,23 @@ fn walls_and_doorways_shape_the_route() {
     let gap = AgentSize::Humanoid.radius_m() * 0.75;
     let mut narrow = mesh_app(&[ground, wall(-HALF_M, -gap), wall(gap, HALF_M)]);
     assert_eq!(path(&mut narrow, start, goal), Err(PathError::NoRoute));
+
+    // A gap only the smaller body fits, and a way round at the far end.
+    let gap = AgentSize::Large.radius_m() * 0.9;
+    let mut choice = mesh_app(&[ground, wall(-HALF_M, -gap), wall(gap, 3.0)]);
+    let corners = path(&mut choice, start.with_x(0.0), goal.with_x(0.0)).expect("the gap");
+    assert!(
+        crossing_x(start.with_x(0.0), &corners).abs() < gap,
+        "{corners:?}"
+    );
+    let corners = path_for(
+        &mut choice,
+        AgentSize::Large,
+        start.with_x(0.0),
+        goal.with_x(0.0),
+    )
+    .expect("the way round");
+    assert!(crossing_x(start.with_x(0.0), &corners) > 3.0, "{corners:?}");
 }
 
 #[test]

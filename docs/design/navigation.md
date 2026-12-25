@@ -66,6 +66,13 @@ with dimensions taken from their colliders,
 and a query names the class it walks as.
 Every class adds generation time to every Area,
 so bodies share a class wherever it fits them.
+Guards and villagers walk as one class.
+Worms, Centiworms and roaches share a larger one,
+as wide and tall as the biggest of them,
+rather than one each:
+the narrower species only take a slightly longer way round
+where they might have squeezed through.
+The [Broodmother](enemies.md#returning-home) has no class.
 
 ## Dynamic blockers
 

@@ -53,6 +53,28 @@ and keep their own movement limits, attack timing and return behavior.
 Patrol space can be smaller than the area where an enemy pursues a player.
 A deliberate restriction such as the Broodmother's post still limits travel.
 
+## Returning home
+
+A wall or ledge between an enemy and its home would leave it stuck and,
+because it cannot reacquire the player until it arrives,
+passive for good.
+Returning ground enemies and guards therefore walk a [navigation path](navigation.md) home,
+sized to their own bodies,
+so none of them picks a gap it cannot fit through.
+The path only changes where they walk:
+leash, sight, arrival and reacquisition rules are the same as before,
+and an enemy on its way home still ignores the player.
+The path is dropped as soon as the enemy does anything else or dies.
+With no route, it heads straight home.
+
+The Broodmother never leaves the small post in her chamber,
+so she heads straight back and needs no size class of her own.
+Flyers and rooted enemies have no ground path to plan.
+
+Planners only name the home to walk to,
+and one system in [`src/enemy/returning.rs`](../../src/enemy/returning.rs) follows the path there,
+so a new ground species only needs a `ReturnPath` with its size class at spawn.
+
 ## Melee pursuit
 
 Worms, Centiworms, roaches and the Broodmother share ground movement and melee decisions in `src/enemy/enemy.rs`.
