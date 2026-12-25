@@ -49,17 +49,6 @@ pub(crate) const SPRINT_JUMP_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::n
 pub(crate) const RECOVERY_TIP_ID: TipId =
     TipId::new(TIP_LESSON, ContentId::new("stamina_recovery"));
 
-#[cfg(test)]
-pub(crate) const ALL_TIP_IDS: [TipId; 6] = [
-    RUN_TIP_ID,
-    SPRINT_TIP_ID,
-    DODGE_TIP_ID,
-    JUMP_TIP_ID,
-    SPRINT_JUMP_TIP_ID,
-    RECOVERY_TIP_ID,
-];
-
-#[cfg(not(test))]
 const ALL_TIP_IDS: [TipId; 6] = [
     RUN_TIP_ID,
     SPRINT_TIP_ID,
