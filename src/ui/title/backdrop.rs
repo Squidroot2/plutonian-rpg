@@ -1,4 +1,3 @@
-use crate::GameState;
 use bevy::{
     prelude::*,
     render::render_resource::AsBindGroup,
@@ -13,7 +12,7 @@ const CYCLE_SECONDS: f32 = 32.0;
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
 pub(super) struct TitleAmbienceMaterial {
-    /// Normalized loop position in `[0, 1)` advanced only while the title screen is active.
+    /// Normalized loop position in `[0, 1)` advanced on the title and loading screens.
     #[uniform(0)]
     phase: f32,
 }
@@ -42,7 +41,10 @@ impl Plugin for TitleBackdropAmbiencePlugin {
             app.init_asset::<bevy::shader::Shader>();
         }
         app.add_plugins(UiMaterialPlugin::<TitleAmbienceMaterial>::default())
-            .add_systems(Update, animate_ambience.run_if(in_state(GameState::Title)));
+            .add_systems(
+                Update,
+                animate_ambience.run_if(any_with_component::<TitleAmbience>),
+            );
     }
 }
 
@@ -79,8 +81,7 @@ fn advance_phase(phase: f32, delta_secs: f32) -> f32 {
     (phase + delta_secs / CYCLE_SECONDS).rem_euclid(1.0)
 }
 
-/// Advance the ambient material on the title clock only, so motion halts
-/// outside `GameState::Title` and never depends on audio playback.
+/// Keep the backdrop moving independently of audio playback.
 fn animate_ambience(
     time: Res<Time>,
     mut materials: ResMut<Assets<TitleAmbienceMaterial>>,
@@ -106,7 +107,7 @@ mod tests {
         super::title::{MenuAction, MenuSelection, NameEntry, TitleBackdrop, title_test_app},
         *,
     };
-    use crate::interaction::pointer_click;
+    use crate::{GameState, interaction::pointer_click};
     use bevy::input::{ButtonState, keyboard::Key, keyboard::KeyboardInput};
     use std::time::Duration;
 
@@ -292,6 +293,19 @@ mod tests {
     fn assert_leave_and_return_phase(app: &mut App, overlay: Entity) {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        assert_eq!(backdrop_images(app).len(), 1);
+        let layers = ambience_layers(app);
+        assert_eq!(layers.len(), 1);
+        let start = phase(app, layers[0]);
+        for _ in 0..INTERMEDIATE_STEPS {
+            app.update();
+        }
+        assert_phase_delta(app, layers[0], start);
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         app.update();
         app.update();
@@ -306,7 +320,7 @@ mod tests {
         }
         assert!(
             ambience_layers(app).is_empty(),
-            "no layers spawn outside Title"
+            "no layers spawn during gameplay"
         );
 
         app.world_mut()

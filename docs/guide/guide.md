@@ -7,6 +7,8 @@ See [Controls](controls.md) for default bindings, settings, and the developer co
 Choose **Start Game** on the title screen, enter a name, and pick a profession.
 Your profession sets only your starting attribute ranks, gear, Powers, recipes, and scrip;
 any character can develop in any direction from there.
+After you confirm your profession,
+the loading screen stays up until the world is ready to explore.
 
 Rest at an eligible bed (your tent cot in Nivalis, or the Crossing Inn guest bed once earned) using Interact (E by default) when you are not in combat:
 

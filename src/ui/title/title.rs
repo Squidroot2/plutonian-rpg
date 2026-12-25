@@ -4,6 +4,7 @@ use crate::{
     GameState,
     content::Backgrounds,
     controls::{Control, Keybinds},
+    loading::LoadStatus,
     save::SaveSlot,
     ui::menu_ui,
     ui::settings::SettingsMenu,
@@ -93,6 +94,12 @@ impl Plugin for TitlePlugin {
             .init_resource::<NameEntry>()
             .init_resource::<crate::player::NewPlayerName>()
             .init_resource::<crate::player::NewBackground>()
+            .init_resource::<LoadStatus>()
+            .add_systems(OnEnter(GameState::Loading), show_loading_screen)
+            .add_systems(
+                Update,
+                update_loading_label.run_if(in_state(GameState::Loading)),
+            )
             .add_systems(OnEnter(GameState::Title), setup)
             .add_systems(
                 PreUpdate,
@@ -105,6 +112,72 @@ impl Plugin for TitlePlugin {
                 Update,
                 (style_buttons, refresh_name_prompt).run_if(in_state(GameState::Title)),
             );
+    }
+}
+
+fn screen_layout() -> impl Bundle {
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            padding: UiRect::horizontal(vw(8)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.03, 0.06, 0.11)),
+    )
+}
+
+#[derive(Component)]
+struct LoadingLabel;
+
+fn show_loading_screen(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut materials: ResMut<Assets<backdrop::TitleAmbienceMaterial>>,
+) {
+    commands
+        .spawn((
+            DespawnOnExit(GameState::Loading),
+            GlobalZIndex(120),
+            screen_layout(),
+        ))
+        .with_children(|screen| {
+            spawn_backdrop(screen, &assets, &mut materials);
+            screen
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: vh(2),
+                    ..default()
+                })
+                .with_children(|content| {
+                    content.spawn((
+                        Text::new("LOADING"),
+                        TextFont::from_font_size(FontSize::VMin(6.0)).with_font(TITLE_FONT),
+                        TextColor(Color::srgb(0.89, 0.95, 1.0)),
+                    ));
+                    content.spawn((
+                        LoadingLabel,
+                        Text::default(),
+                        TextFont::from_font_size(FontSize::VMin(2.8)),
+                        TextColor(Color::srgb(0.66, 0.83, 0.95)),
+                    ));
+                });
+        });
+}
+
+fn update_loading_label(status: Res<LoadStatus>, mut labels: Query<&mut Text, With<LoadingLabel>>) {
+    let message = if status.spawning {
+        "Preparing the world..."
+    } else {
+        "Loading assets..."
+    };
+    for mut label in &mut labels {
+        if label.0 != message {
+            label.0 = message.into();
+        }
     }
 }
 
@@ -122,19 +195,7 @@ fn setup(
     slot.refresh();
     *selection = MenuSelection::default();
     commands
-        .spawn((
-            DespawnOnExit(GameState::Title),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                align_items: AlignItems::Center,
-                padding: UiRect::horizontal(vw(8)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.03, 0.06, 0.11)),
-        ))
+        .spawn((DespawnOnExit(GameState::Title), screen_layout()))
         .with_children(|screen| {
             spawn_backdrop(screen, &assets, &mut materials);
             screen
