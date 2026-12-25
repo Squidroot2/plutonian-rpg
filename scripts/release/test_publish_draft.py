@@ -152,6 +152,15 @@ class PublishDraftTests(unittest.TestCase):
                 expected_assets=expected,
             )
 
+        with self.assertRaises(policy.ReleasePolicyError):
+            publish_draft.plan_draft_action(
+                existing_release={'id': 99, 'draft': True, 'target_commitish': 'master'},
+                tag='v0.1.0',
+                candidate_sha=SHA_A,
+                is_prerelease=True,
+                expected_assets=expected,
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

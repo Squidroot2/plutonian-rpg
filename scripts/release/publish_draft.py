@@ -12,7 +12,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from policy import ReleasePolicyError, SemVer, parse_request
+from policy import (
+    ReleasePolicyError,
+    SemVer,
+    expected_release_asset_names,
+    flatten_paginated_payload,
+    parse_request,
+    run_gh,
+    run_gh_json,
+)
 
 DEFAULT_CI_WORKFLOW_NAME = 'Rust CI'
 
@@ -20,7 +28,6 @@ DEFAULT_CI_WORKFLOW_NAME = 'Rust CI'
 @dataclass(frozen=True)
 class DraftPlan:
     action: str  # 'create' or 'resume'
-    release_id: int | None
     update_prerelease: bool
     update_body: bool
     assets_to_delete: tuple[int, ...]
@@ -28,9 +35,7 @@ class DraftPlan:
 
 
 def expected_asset_names(version: SemVer) -> tuple[str, ...]:
-    linux = f'the-plutonian-{version}-linux-x86_64.tar.gz'
-    windows = f'the-plutonian-{version}-windows-x86_64.zip'
-    return (linux, f'{linux}.sha256', windows, f'{windows}.sha256')
+    return expected_release_asset_names(version)
 
 
 def sha256_file(path: Path) -> str:
@@ -129,7 +134,6 @@ def plan_draft_action(
     if existing_release is None:
         return DraftPlan(
             action='create',
-            release_id=None,
             update_prerelease=False,
             update_body=True,
             assets_to_delete=(),
@@ -141,18 +145,14 @@ def plan_draft_action(
             f'Release {tag} is already published. Refusing to modify a published release.'
         )
 
-    release_id = existing_release.get('id')
-    if not isinstance(release_id, int) or isinstance(release_id, bool):
-        raise ReleasePolicyError(f'Existing draft release {tag} is missing a numeric id.')
-
     target_commitish = existing_release.get('target_commitish')
     if (
-        isinstance(target_commitish, str)
-        and len(target_commitish) == 40
-        and target_commitish.lower() != candidate_sha.lower()
+        not isinstance(target_commitish, str)
+        or len(target_commitish) != 40
+        or target_commitish.lower() != candidate_sha.lower()
     ):
         raise ReleasePolicyError(
-            f'Existing draft release {tag} targets {target_commitish}, '
+            f'Existing draft release {tag} targets {target_commitish!r}, '
             f'not candidate {candidate_sha}.'
         )
 
@@ -181,45 +181,11 @@ def plan_draft_action(
 
     return DraftPlan(
         action='resume',
-        release_id=release_id,
         update_prerelease=existing_release.get('prerelease') is not is_prerelease,
         update_body=False,  # Preserve manual edits on retry.
         assets_to_delete=tuple(to_delete),
         assets_to_upload=tuple(to_upload),
     )
-
-
-def _run_gh(args: list[str]) -> str:
-    result = subprocess.run(
-        ['gh', *args],
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or f'exit code {result.returncode}'
-        raise ReleasePolicyError(f'gh {" ".join(args)} failed: {detail}')
-    return result.stdout
-
-
-def _run_gh_json(args: list[str]) -> Any:
-    raw = _run_gh(args)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise ReleasePolicyError(f'GitHub API returned invalid JSON: {error}') from error
-
-
-def _flatten_paginated(payload: Any) -> list[Any]:
-    if isinstance(payload, list) and payload and all(isinstance(page, list) for page in payload):
-        items: list[Any] = []
-        for page in payload:
-            items.extend(page)
-        return items
-    if isinstance(payload, list):
-        return payload
-    raise ReleasePolicyError('Expected a JSON array from GitHub API response.')
 
 
 def _lookup_remote_tag_sha(repo: str, tag: str) -> str | None:
@@ -245,7 +211,7 @@ def _lookup_remote_tag_sha(repo: str, tag: str) -> str | None:
     if not isinstance(obj_sha, str):
         raise ReleasePolicyError(f'Tag ref {tag} response is missing object SHA.')
     if obj_type == 'tag':
-        tag_obj = _run_gh_json(['api', f'repos/{repo}/git/tags/{obj_sha}'])
+        tag_obj = run_gh_json(['api', f'repos/{repo}/git/tags/{obj_sha}'])
         inner = tag_obj.get('object')
         if isinstance(inner, Mapping) and isinstance(inner.get('sha'), str):
             return inner['sha']
@@ -268,8 +234,8 @@ def _create_remote_tag(repo: str, tag: str, candidate_sha: str) -> None:
 
 
 def _find_release_by_tag(repo: str, tag: str) -> Mapping[str, Any] | None:
-    releases = _flatten_paginated(
-        _run_gh_json(['api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100'])
+    releases = flatten_paginated_payload(
+        run_gh_json(['api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100'])
     )
     matches = [
         item for item in releases if isinstance(item, Mapping) and item.get('tag_name') == tag
@@ -283,7 +249,7 @@ def _cmd_verify_ci(args: argparse.Namespace) -> int:
     if args.runs_json is not None:
         runs = json.loads(args.runs_json.read_text(encoding='utf-8'))
     else:
-        runs = _run_gh_json(
+        runs = run_gh_json(
             ['api', f'repos/{args.repo}/actions/runs?head_sha={args.head_sha}&per_page=100']
         )
     matched = verify_ci_workflow_runs(runs, args.head_sha, args.workflow_name)
@@ -352,17 +318,17 @@ def _cmd_publish_draft(args: argparse.Namespace) -> int:
         if request.is_prerelease:
             create_args.append('--prerelease')
         create_args.extend(str(verified[name]) for name in plan.assets_to_upload)
-        _run_gh(create_args)
+        run_gh(create_args)
     else:
         for asset_id in plan.assets_to_delete:
-            _run_gh(['api', '-X', 'DELETE', f'repos/{args.repo}/releases/assets/{asset_id}'])
+            run_gh(['api', '-X', 'DELETE', f'repos/{args.repo}/releases/assets/{asset_id}'])
         if plan.update_prerelease:
             flag = '--prerelease' if request.is_prerelease else '--prerelease=false'
-            _run_gh(['release', 'edit', request.tag, '--repo', args.repo, flag])
+            run_gh(['release', 'edit', request.tag, '--repo', args.repo, flag])
         if plan.assets_to_upload:
             upload_args = ['release', 'upload', request.tag, '--repo', args.repo]
             upload_args.extend(str(verified[name]) for name in plan.assets_to_upload)
-            _run_gh(upload_args)
+            run_gh(upload_args)
 
     print(
         json.dumps(

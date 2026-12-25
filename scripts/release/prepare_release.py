@@ -21,6 +21,7 @@ from policy import (
     build_request,
     ensure_tag_available,
     find_open_release_pr,
+    flatten_paginated_payload,
     format_request,
     parse_request,
     read_cargo_lock_version,
@@ -28,6 +29,8 @@ from policy import (
     read_git_file,
     read_save_format_at_ref,
     render_pr_body,
+    resolve_sha,
+    run_gh_json,
     select_baseline_release,
     set_cargo_lock_version,
     set_cargo_toml_version,
@@ -37,23 +40,6 @@ from policy import (
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CHANGE_LINES = 50
-
-
-def _run_gh_json(args: list[str]) -> Any:
-    result = subprocess.run(
-        ['gh', *args],
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or f'exit code {result.returncode}'
-        raise ReleasePolicyError(f'GitHub API lookup failed (gh {" ".join(args)}): {detail}')
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise ReleasePolicyError(f'GitHub API returned invalid JSON: {error}') from error
 
 
 def _load_releases(releases_json: Path | None, repo: str | None) -> Any:
@@ -66,17 +52,7 @@ def _load_releases(releases_json: Path | None, repo: str | None) -> Any:
             ) from error
     if not repo:
         raise ReleasePolicyError('Either --releases-json or --repo is required.')
-    return _run_gh_json(['api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100'])
-
-
-def _flatten_paginated_payload(payload: Any) -> Any:
-    # `gh api --paginate --slurp` wraps pages into a list of lists.
-    if isinstance(payload, list) and payload and all(isinstance(page, list) for page in payload):
-        flattened: list[Any] = []
-        for page in payload:
-            flattened.extend(page)
-        return flattened
-    return payload
+    return run_gh_json(['api', '--paginate', '--slurp', f'repos/{repo}/releases?per_page=100'])
 
 
 def _load_open_prs(prs_json: Path | None, repo: str | None) -> Any:
@@ -87,7 +63,7 @@ def _load_open_prs(prs_json: Path | None, repo: str | None) -> Any:
             raise ReleasePolicyError(f'Could not read PRs JSON {prs_json}: {error}') from error
     if not repo:
         raise ReleasePolicyError('Either --prs-json or --repo is required.')
-    return _run_gh_json(
+    return run_gh_json(
         [
             'api',
             '--paginate',
@@ -125,7 +101,7 @@ def _write_open_pr_summary(path: Path, existing: Mapping[str, Any]) -> None:
 
 
 def _cmd_find_open_pr(args: argparse.Namespace) -> int:
-    prs = _flatten_paginated_payload(_load_open_prs(args.prs_json, args.repo))
+    prs = flatten_paginated_payload(_load_open_prs(args.prs_json, args.repo))
     existing = find_open_release_pr(prs, args.repo)
     if args.github_output is not None:
         _write_open_pr_output(args.github_output, existing)
@@ -172,20 +148,6 @@ def _load_existing_tags(repo_root: Path, tags_file: Path | None) -> list[str]:
     if result.returncode != 0:
         raise ReleasePolicyError(f'Could not list git tags: {result.stderr.strip()}')
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
-
-
-def _resolve_sha(repo_root: Path, ref: str) -> str:
-    result = subprocess.run(
-        ['git', 'rev-parse', f'{ref}^{{commit}}'],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=False,
-    )
-    if result.returncode != 0:
-        raise ReleasePolicyError(f'Could not resolve git ref {ref!r}: {result.stderr.strip()}')
-    return result.stdout.strip()
 
 
 def _collect_changes(repo_root: Path, previous_tag: str | None, candidate_ref: str) -> list[str]:
@@ -268,8 +230,8 @@ def _apply_files(repo_root: Path, request: ReleaseRequest, current_cargo_version
 
 def _cmd_plan(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root.resolve()
-    candidate_sha = _resolve_sha(repo_root, args.candidate_ref)
-    releases = _flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
+    candidate_sha = resolve_sha(repo_root, args.candidate_ref)
+    releases = flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
     baseline = select_baseline_release(releases)
 
     cargo_toml_version = read_cargo_toml_version(
@@ -333,8 +295,8 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 
 def _cmd_validate(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root.resolve()
-    candidate_sha = _resolve_sha(repo_root, args.candidate_ref)
-    releases = _flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
+    candidate_sha = resolve_sha(repo_root, args.candidate_ref)
+    releases = flatten_paginated_payload(_load_releases(args.releases_json, args.repo))
     baseline = select_baseline_release(releases)
 
     request = parse_request(read_git_file(repo_root, candidate_sha, REQUEST_POSIX))

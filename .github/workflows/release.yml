@@ -23,7 +23,7 @@ jobs:
   verify_candidate:
     name: Verify release candidate
     if: >-
-      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.merged == true &&
        github.event.pull_request.head.repo.full_name == github.repository &&
@@ -39,11 +39,6 @@ jobs:
       should_release: ${{ steps.gate.outputs.should_release }}
       candidate_sha: ${{ steps.gate.outputs.candidate_sha }}
       pr_number: ${{ steps.gate.outputs.pr_number }}
-      version: ${{ steps.validate.outputs.version }}
-      tag: ${{ steps.validate.outputs.tag }}
-      is_prerelease: ${{ steps.validate.outputs.is_prerelease }}
-      is_initial: ${{ steps.validate.outputs.is_initial }}
-      previous_tag: ${{ steps.validate.outputs.previous_tag }}
     steps:
       - name: Fetch merged PR metadata
         id: pr
@@ -106,7 +101,6 @@ jobs:
             --head-sha "$HEAD_SHA"
 
       - name: Revalidate version, baseline, and save format
-        id: validate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -115,8 +109,7 @@ jobs:
           set -euo pipefail
           python3 scripts/release/prepare_release.py validate \
             --candidate-ref "$CANDIDATE_SHA" \
-            --repo "$REPO" \
-            --github-output "$GITHUB_OUTPUT"
+            --repo "$REPO"
 
       - name: Install Linux build dependencies
         run: |
@@ -223,6 +216,11 @@ jobs:
           lfs: true
           persist-credentials: false
 
+      - name: Set up Python 3.12+
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install FFmpeg for music generation
         run: choco install ffmpeg -y --no-progress
 
@@ -252,6 +250,8 @@ jobs:
     name: Full desktop smoke suite
     needs: verify_candidate
     if: needs.verify_candidate.result == 'success' && needs.verify_candidate.outputs.should_release == 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/smoke.yml
     with:
       ref: ${{ needs.verify_candidate.outputs.candidate_sha }}
@@ -272,6 +272,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      issues: read
     steps:
       - name: Check out pinned candidate commit
         uses: actions/checkout@v7

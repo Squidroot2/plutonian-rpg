@@ -16,12 +16,15 @@ from policy import (
     RELEASE_BRANCH_PREFIX,
     ReleasePolicyError,
     ReleaseRequest,
+    archive_name_for_platform,
+    flatten_paginated_payload,
     parse_request,
+    resolve_sha,
+    run_gh_json,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 _ISSUE_REF_RE = re.compile(r'(?<![\w/])#([1-9][0-9]*)\b')
-_SHA_RE = re.compile(r'^[0-9a-fA-F]{40}$')
 
 TYPE_ENHANCEMENT = 'type:enhancement'
 TYPE_BUG = 'type:bug'
@@ -35,34 +38,6 @@ _TYPE_TO_CATEGORY = {
     TYPE_REFACTOR: 'internal',
     TYPE_TOOLING: 'tooling',
 }
-
-
-def _run_gh_json(args: list[str]) -> Any:
-    result = subprocess.run(
-        ['gh', *args],
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or f'exit code {result.returncode}'
-        raise ReleasePolicyError(f'GitHub API lookup failed (gh {" ".join(args)}): {detail}')
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise ReleasePolicyError(f'GitHub API returned invalid JSON: {error}') from error
-
-
-def _flatten_paginated(payload: Any) -> list[Any]:
-    if isinstance(payload, list) and payload and all(isinstance(page, list) for page in payload):
-        items: list[Any] = []
-        for page in payload:
-            items.extend(page)
-        return items
-    if isinstance(payload, list):
-        return payload
-    raise ReleasePolicyError('Expected a JSON array from GitHub API response.')
 
 
 def _extract_label_names(raw_labels: object) -> set[str]:
@@ -204,8 +179,8 @@ def _render_save_notice(request: ReleaseRequest) -> list[str]:
 
 def _render_installation_section(request: ReleaseRequest) -> list[str]:
     version = request.version
-    win_archive = f'the-plutonian-{version}-windows-x86_64.zip'
-    linux_archive = f'the-plutonian-{version}-linux-x86_64.tar.gz'
+    win_archive = archive_name_for_platform(version, 'windows')
+    linux_archive = archive_name_for_platform(version, 'linux')
     return [
         '## Installation',
         '',
@@ -343,24 +318,6 @@ def _list_commit_shas_in_range(repo_root: Path, previous_tag: str, candidate_sha
     return {line.strip().lower() for line in result.stdout.splitlines() if line.strip()}
 
 
-def _resolve_sha(repo_root: Path, ref: str) -> str:
-    result = subprocess.run(
-        ['git', 'rev-parse', f'{ref}^{{commit}}'],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f'exit code {result.returncode}'
-        raise ReleasePolicyError(f'Could not resolve git ref {ref!r}: {detail}')
-    sha = result.stdout.strip()
-    if not _SHA_RE.fullmatch(sha):
-        raise ReleasePolicyError(f'Resolved ref {ref!r} to invalid SHA {sha!r}.')
-    return sha
-
-
 def _fetch_issue_labels(
     repo: str,
     merged_prs: Sequence[Mapping[str, Any]],
@@ -374,7 +331,7 @@ def _fetch_issue_labels(
 
     result: dict[int, list[str]] = {}
     for issue_number in sorted(needed):
-        payload = _run_gh_json(['api', f'repos/{repo}/issues/{issue_number}'])
+        payload = run_gh_json(['api', f'repos/{repo}/issues/{issue_number}'])
         if isinstance(payload, Mapping) and 'pull_request' not in payload:
             result[issue_number] = sorted(_extract_label_names(payload.get('labels')))
     return result
@@ -394,7 +351,7 @@ def _load_issue_labels_json(path: Path) -> dict[int, list[str]]:
 
 def _cmd_generate(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root.resolve()
-    candidate_sha = _resolve_sha(repo_root, args.candidate_ref)
+    candidate_sha = resolve_sha(repo_root, args.candidate_ref)
     request = parse_request(args.request_file.read_text(encoding='utf-8'))
 
     if request.is_initial or request.previous_tag is None:
@@ -418,7 +375,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         if args.prs_json is not None:
             raw_prs = json.loads(args.prs_json.read_text(encoding='utf-8'))
         else:
-            raw_prs = _run_gh_json(
+            raw_prs = run_gh_json(
                 [
                     'api',
                     '--paginate',
@@ -426,7 +383,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                     f'repos/{args.repo}/pulls?state=closed&base={DEFAULT_BRANCH}&per_page=100',
                 ]
             )
-        merged_prs = _flatten_paginated(raw_prs)
+        merged_prs = flatten_paginated_payload(raw_prs)
         filtered = _filter_in_range_prs(merged_prs, in_range_shas, args.exclude_pr)
 
         if args.issues_json is not None:
@@ -438,9 +395,9 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             request=request,
             candidate_sha=candidate_sha,
             repo_full_name=args.repo,
-            merged_prs=merged_prs,
+            merged_prs=filtered,
             issue_labels_by_number=issue_labels,
-            in_range_shas=in_range_shas,
+            in_range_shas=None,
             exclude_pr_number=args.exclude_pr,
         )
 

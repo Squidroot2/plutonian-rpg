@@ -85,7 +85,8 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn('## Installation', notes)
         self.assertIn('the-plutonian-0.1.0-windows-x86_64.zip', notes)
         self.assertIn('the-plutonian-0.1.0-linux-x86_64.tar.gz', notes)
-        self.assertIn('No earlier published release exists', notes)
+        self.assertIn('## Save Compatibility', notes)
+        self.assertIn('`v5`', notes)
         self.assertNotIn('## Changes Since', notes)
 
     def test_save_notice_changed_vs_unchanged(self) -> None:
@@ -94,17 +95,21 @@ class ReleaseNotesTests(unittest.TestCase):
             candidate_sha=SHA,
             repo_full_name=REPO,
         )
-        self.assertIn('unchanged since `v0.1.0`', unchanged)
-        self.assertNotIn('cannot load', unchanged)
+        self.assertIn('## Save Compatibility', unchanged)
+        self.assertIn('`v0.1.0`', unchanged)
+        self.assertIn('`v5`', unchanged)
+        self.assertNotIn('> **Warning:**', unchanged)
 
         changed = release_notes.render_release_notes(
             request=_request(version='0.2.0', previous_save=5, candidate_save=6),
             candidate_sha=SHA,
             repo_full_name=REPO,
         )
-        self.assertIn('changed from `v5` to `v6` since `v0.1.0`', changed)
-        self.assertIn('cannot load', changed)
-        self.assertIn('Start a new game', changed)
+        self.assertIn('## Save Compatibility', changed)
+        self.assertIn('> **Warning:**', changed)
+        self.assertIn('`v5`', changed)
+        self.assertIn('`v6`', changed)
+        self.assertIn('`v0.1.0`', changed)
 
     def test_categorization_deduplication_and_filtering(self) -> None:
         in_range = {f'{n:040x}' for n in (10, 11, 12, 13, 14, 15, 16, 17)}
