@@ -419,9 +419,7 @@ def travel_setting(jade, linen, fabric, bronze):
 
     # A half-finished drink and a stack of cleared dishes on the runner.
     for i in range(3):
-        cone(
-            'Stacked dish', (-113.58, -504, FLOOR + 1.04 + i * 0.055), 0.15, 0.10, linen, 0.24
-        )
+        cone('Stacked dish', (-113.58, -504, FLOOR + 1.04 + i * 0.055), 0.15, 0.10, linen, 0.24)
     cone('Tea beaker', (-114.24, -504, FLOOR + 1.15), 0.11, 0.32, jade, 0.15)
     cone('Tea surface', (-114.24, -504, FLOOR + 1.31), 0.12, 0.006, bronze, 0.12)
 
