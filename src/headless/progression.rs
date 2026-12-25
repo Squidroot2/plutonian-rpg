@@ -17,7 +17,6 @@ use crate::{
     },
     interaction::pointer_click,
     level::Level,
-    level_up::LevelBanner,
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt, Stamina},
     player_menu::{MenuTab, PlayerMenu},
     quest::{QuestAction, QuestJournal, QuestStatus, REST_BEFORE_THE_RELAY},
@@ -29,6 +28,7 @@ use crate::{
     ui::{
         character_ui::{CharacterPane, CharacterSubtab, SkillTreeOpen},
         death_screen::ContinueAfterDeath,
+        level_up::LevelBanner,
         map_ui::{DateText, WeekdayChip},
         menu_ui::{MENU_SELECTED_BORDER, SELECTED},
         sleep::{Fade, WakeDate},

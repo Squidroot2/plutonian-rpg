@@ -592,7 +592,7 @@ struct WorldDrive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     dialogue: Res<'w, Dialogue>,
     notice: Res<'w, crate::experience::ExperienceNotice>,
-    level_banners: Query<'w, 's, (), With<crate::level_up::LevelBanner>>,
+    level_banners: Query<'w, 's, (), With<crate::ui::level_up::LevelBanner>>,
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,

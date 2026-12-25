@@ -640,7 +640,7 @@ would tune the lesson, not redesign it.
 - `src/ui/sleep.rs`: requests, withdraws, and retires the *Rest Before the Relay* tip
   while `rest_before_the_relay` is active on `sleep_at_cot` inside the `nivalis` region,
   formatted with the current `Control::Interact` binding in `src/ui/tutorial_popup.rs`.
-- `src/footing_drill.rs`: requests, withdraws, and retires each *Find Your Footing*
+- `src/ui/footing_tips.rs`: requests, withdraws, and retires each *Find Your Footing*
   exercise tip while its objective is current anywhere on the campaign Surface,
   with recovery advice preempting while stamina cannot
   fund the exercise.

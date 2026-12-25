@@ -25,7 +25,6 @@ use crate::{
     dialogue::{Dialogue, Page, Screen},
     dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
-    level_up::LevelBanner,
     nemi::Nemi,
     player::{CharacterProgress, Player, PlayerRead},
     player_menu::{MenuTab, PlayerMenu},
@@ -40,6 +39,7 @@ use crate::{
             unspent_skill_points_label,
         },
         death_screen::ContinueAfterDeath,
+        level_up::LevelBanner,
         orbit_ui::{OrbitNodeButton, OrbitTarget, OrbitView},
         sleep_allocation::{
             AllocationAction, AllocationControl, AllocationFocus, AllocationTab, SleepAllocation,

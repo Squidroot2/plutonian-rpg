@@ -10,10 +10,10 @@ use crate::{
     experience::ExperienceNotice,
     inn_cellar::{CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL, ORIGIN},
     inventory::Inventory,
-    level_up::LevelBanner,
     player::{Dodge, Player},
     save::EncounterId,
     spitter_roach::{SpitterPhase, SpitterPursuit},
+    ui::level_up::LevelBanner,
     world::Area,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};

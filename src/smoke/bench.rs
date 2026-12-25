@@ -8,10 +8,10 @@ use crate::{
     dungeon::{DungeonTarget, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
-    ui::RegionText,
+    ui::{RegionText, transfer_overlay::TransferOverlay},
     world::{
         Area, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
-        directional_shadow_flags, transfer::TransferOverlay,
+        directional_shadow_flags,
     },
     worm_nest::SURFACE_RETURN_LEDGE,
 };

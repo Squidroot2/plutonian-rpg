@@ -34,6 +34,18 @@ pub(crate) fn input_unlocked(next: Option<Res<NextState<GameState>>>) -> bool {
     !next.is_some_and(|next| matches!(*next, NextState::Pending(GameState::Transferring)))
 }
 
+/// Ordering set for Area transfer advancement in `Last`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct TransferSystems;
+
+/// Read-only progress of an active transfer for presentation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TransferProgress {
+    Fade { alpha: f32 },
+    Building,
+    Failed,
+}
+
 pub(crate) struct TransferPlugin;
 
 impl Plugin for TransferPlugin {
@@ -41,9 +53,10 @@ impl Plugin for TransferPlugin {
         app.init_resource::<Transfer>()
             .add_systems(
                 Last,
-                drive.run_if(|transfer: Res<Transfer>| transfer.busy()),
+                drive
+                    .in_set(TransferSystems)
+                    .run_if(|transfer: Res<Transfer>| transfer.busy()),
             )
-            .add_systems(OnEnter(GameState::Transferring), spawn_overlay)
             .add_systems(
                 OnEnter(GameState::Loading),
                 |mut transfer: ResMut<Transfer>| {
@@ -213,6 +226,22 @@ impl Transfer {
         matches!(self, Self::InProgress(transaction) if matches!(transaction.phase, Phase::FadeIn(_)))
     }
 
+    pub(crate) fn progress(&self) -> Option<TransferProgress> {
+        match self {
+            Self::Idle | Self::Requested(_) => None,
+            Self::InProgress(transaction) => Some(match transaction.phase {
+                Phase::FadeOut(elapsed) => TransferProgress::Fade {
+                    alpha: (elapsed / FADE_SECONDS).clamp(0.0, 1.0),
+                },
+                Phase::Build { .. } => TransferProgress::Building,
+                Phase::Failed => TransferProgress::Failed,
+                Phase::FadeIn(elapsed) => TransferProgress::Fade {
+                    alpha: (1.0 - elapsed / FADE_SECONDS).clamp(0.0, 1.0),
+                },
+            }),
+        }
+    }
+
     pub(crate) fn request_fall(&mut self, layout: WorldLayout) {
         self.request(Arrival {
             area: Area::Surface,
@@ -300,10 +329,6 @@ fn clear_transients(world: &mut World, entity: Entity) {
     world
         .resource_mut::<Messages<ConfirmedStatusEvent>>()
         .clear();
-    let mut crosshairs = world.query_filtered::<Entity, With<crate::ranged::CrosshairMarker>>();
-    if let Ok(crosshair) = crosshairs.single(world) {
-        world.despawn(crosshair);
-    }
     let mut player = world.entity_mut(entity);
     player.remove::<crate::ranged::Aiming>();
     player
@@ -357,7 +382,6 @@ impl Transaction {
                 return true;
             }
         }
-        sync_overlay(world, &self.phase);
         false
     }
 
@@ -561,65 +585,6 @@ fn discard_outgoing_statuses(world: &mut World) {
     }
     if let Some(mut event_log) = world.get_resource_mut::<StatusEventLog>() {
         event_log.clear();
-    }
-}
-
-#[derive(Component)]
-pub(crate) struct TransferOverlay;
-
-#[derive(Component)]
-struct TransferLabel;
-
-fn spawn_overlay(mut commands: Commands) {
-    commands
-        .spawn((
-            TransferOverlay,
-            DespawnOnExit(GameState::Transferring),
-            GlobalZIndex(120),
-            BackgroundColor(Color::NONE),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .with_child((
-            TransferLabel,
-            Text::default(),
-            Visibility::Hidden,
-            crate::ui::text_style(22.0),
-        ));
-}
-
-fn sync_overlay(world: &mut World, phase: &Phase) {
-    let (alpha, label): (f32, String) = match phase {
-        Phase::FadeOut(elapsed) => (elapsed / FADE_SECONDS, String::new()),
-        Phase::Build { .. } => (1.0, "Preparing area…".into()),
-        Phase::Failed => (
-            1.0,
-            format!(
-                "Area unavailable. {}: Retry · Esc: Restore checkpoint",
-                crate::controls::binding_labels(world.resource::<Keybinds>(), Control::MenuAction)
-            ),
-        ),
-        Phase::FadeIn(elapsed) => (1.0 - elapsed / FADE_SECONDS, String::new()),
-    };
-    let mut overlay = world.query_filtered::<&mut BackgroundColor, With<TransferOverlay>>();
-    if let Ok(mut background) = overlay.single_mut(world) {
-        background.0 = Color::BLACK.with_alpha(alpha);
-    }
-    let mut labels = world.query_filtered::<(&mut Text, &mut Visibility), With<TransferLabel>>();
-    if let Ok((mut text, mut visibility)) = labels.single_mut(world) {
-        let visible = !label.is_empty();
-        text.set_if_neq(Text::new(label));
-        visibility.set_if_neq(if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
     }
 }
 

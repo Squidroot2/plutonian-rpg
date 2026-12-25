@@ -91,7 +91,7 @@ the normal UI sends that request only from `Sleeping`.
 `Startup` initializes the camera ([`src/camera/camera.rs`](../../src/camera/camera.rs)),
 HUD, ranged HUD and settings ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings/settings.rs`](../../src/ui/settings/settings.rs)),
 combat audio and feedback ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
-level-up burst assets ([`src/level_up.rs`](../../src/level_up.rs)),
+level-up burst assets ([`src/ui/level_up.rs`](../../src/ui/level_up.rs)),
 and player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
 
 On entering `Loading`, session reset runs before loading checks
@@ -282,7 +282,7 @@ Opening dialogue after interaction keeps the triggering frame's input out of the
 
 `ExperienceUpdates` triggers `LevelGained` only when the award advances the player,
 driving the level-up banner, burst, and chime
-([`src/level_up.rs`](../../src/level_up.rs), [`src/combat_audio.rs`](../../src/combat_audio.rs)).
+([`src/ui/level_up.rs`](../../src/ui/level_up.rs), [`src/combat_audio.rs`](../../src/combat_audio.rs)).
 A rest-earned level instead celebrates at most once from the sleep commit in `Sleeping`,
 which drains the queued rest XP so the award is never counted twice.
 See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.md), [Powers](powers.md),
@@ -407,8 +407,8 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `SleepPlugin` syncs the *Rest Before the Relay* tip request before `TutorialSystems`
   and after those same producers ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)),
   so same-frame beacon restorations, sleep completions, and failed saves update eligibility immediately.
-  `FootingDrillPlugin` syncs the current *Find Your Footing* exercise tip
-  in the same position ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
+  `TutorialPlugin` syncs the current *Find Your Footing* exercise tip
+  in the same position ([`src/ui/footing_tips.rs`](../../src/ui/footing_tips.rs)):
   requests, withdrawals, and recovery advice derive from the journal objective,
   the campaign `Surface` area, and the stamina pool
   (with the practice or takeoff zone used only to re-arm a timed-out tip on entry),
