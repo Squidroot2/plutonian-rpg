@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 RELEASE_DIR = Path(__file__).resolve().parent
 if str(RELEASE_DIR) not in sys.path:
@@ -160,6 +163,106 @@ class PublishDraftTests(unittest.TestCase):
                 is_prerelease=True,
                 expected_assets=expected,
             )
+
+    def test_cmd_publish_draft_preserves_manual_notes_on_retry(self) -> None:
+        version = policy.parse_semver('0.1.0')
+        request = policy.build_request('initial', '', version, None, None, 48)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / 'dist'
+            dist.mkdir()
+            req_file = root / 'request.json'
+            req_file.write_text(policy.format_request(request), encoding='utf-8')
+            notes_file = root / 'notes.md'
+            notes_file.write_text('# Initial notes\n', encoding='utf-8')
+
+            linux, linux_sha, windows, windows_sha = publish_draft.expected_asset_names(version)
+            sizes: dict[str, int] = {}
+            for archive, sha_name, data in (
+                (linux, linux_sha, b'linux-archive'),
+                (windows, windows_sha, b'windows-archive'),
+            ):
+                (dist / archive).write_bytes(data)
+                digest = hashlib.sha256(data).hexdigest()
+                (dist / sha_name).write_text(f'{digest}  {archive}\n', encoding='utf-8')
+                sizes[archive] = (dist / archive).stat().st_size
+                sizes[sha_name] = (dist / sha_name).stat().st_size
+
+            # Initial publish passes --notes-file when creating the draft.
+            create_calls: list[list[str]] = []
+            with (
+                patch.object(publish_draft, '_lookup_remote_tag_sha', return_value=None),
+                patch.object(publish_draft, '_create_remote_tag'),
+                patch.object(publish_draft, '_find_release_by_tag', return_value=None),
+                patch.object(
+                    publish_draft,
+                    'run_gh',
+                    side_effect=lambda args: create_calls.append(args) or '',
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                rc = publish_draft.main(
+                    [
+                        'publish-draft',
+                        '--repo',
+                        'Squidroot2/plutonian-rpg',
+                        '--request-file',
+                        str(req_file),
+                        '--dist-dir',
+                        str(dist),
+                        '--notes-file',
+                        str(notes_file),
+                        '--candidate-sha',
+                        SHA_A,
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue(any('--notes-file' in call for call in create_calls))
+
+            # Retry against an existing draft never overwrites notes while fixing assets.
+            retry_calls: list[list[str]] = []
+            existing = {
+                'id': 77,
+                'draft': True,
+                'prerelease': False,
+                'target_commitish': SHA_A,
+                'body': 'Maintainer edited notes',
+                'assets': [
+                    {'id': 1, 'name': linux, 'size': sizes[linux]},
+                    {'id': 2, 'name': windows, 'size': sizes[windows] - 1},
+                ],
+            }
+            with (
+                patch.object(publish_draft, '_lookup_remote_tag_sha', return_value=SHA_A),
+                patch.object(publish_draft, '_find_release_by_tag', return_value=existing),
+                patch.object(
+                    publish_draft,
+                    'run_gh',
+                    side_effect=lambda args: retry_calls.append(args) or '',
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                rc = publish_draft.main(
+                    [
+                        'publish-draft',
+                        '--repo',
+                        'Squidroot2/plutonian-rpg',
+                        '--request-file',
+                        str(req_file),
+                        '--dist-dir',
+                        str(dist),
+                        '--notes-file',
+                        str(notes_file),
+                        '--candidate-sha',
+                        SHA_A,
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            for call in retry_calls:
+                self.assertNotIn('--notes', call)
+                self.assertNotIn('--notes-file', call)
+            self.assertTrue(any(call[:3] == ['api', '-X', 'DELETE'] for call in retry_calls))
+            self.assertTrue(any(call[:2] == ['release', 'upload'] for call in retry_calls))
 
 
 if __name__ == '__main__':
