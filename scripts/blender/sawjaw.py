@@ -1001,7 +1001,7 @@ def _assert_contract(rig):
         raise RuntimeError(f'SawjawDeath final frame body base out of range: min_z={all_min.z:.3f}')
 
     # 2. Check roost foot anchor height, ceiling clearance, and folded silhouette bounds
-    # against the exact envelope published in src/sawjaw.rs.
+    # against the exact envelope published in crates/plutonian-game/src/sawjaw.rs.
     roost_min, roost_max = _scene_bounds(rig, 'SawjawRoost', 0)
     _claw_min, claw_max = _scene_bounds(rig, 'SawjawRoost', 0, prefix='Claw')
     if abs(claw_max.z - ROOST_FOOT_ANCHOR_Z) > 0.01:

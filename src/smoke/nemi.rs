@@ -346,6 +346,10 @@ fn check_nemi_reactions(
             );
             *stage = Check::Attack(true);
         }
+        Check::Attack(_) if dialogue.is_open() => {
+            // Dismiss Nemi's opening greeting before swinging.
+            keys.press(KeyCode::Escape);
+        }
         Check::Attack(first) if player.grounded && !thrust.active() => {
             aim(&mut orbit, transform.translation, position);
             mouse.press(MouseButton::Left);

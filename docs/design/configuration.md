@@ -2,8 +2,8 @@
 
 All user settings — keybinds, audio volumes, mouse sensitivity, display and graphics options,
 quest auto-tracking, and tutorial popups — live in a single hand-editable TOML file
-owned by `src/config.rs`.
-Exact keys, defaults, valid values, and numeric bounds are defined in `src/config.rs`.
+owned by `crates/plutonian-game/src/config.rs`.
+Exact keys, defaults, valid values, and numeric bounds are defined in `crates/plutonian-game/src/config.rs`.
 
 ## Location and isolation
 

@@ -51,7 +51,7 @@ Any missing, mismatched, or corrupt cache file simply triggers regeneration.
 
 ## Implementation
 
-[`src/navigation/`](../../src/navigation/mod.rs) owns mesh generation,
+[`crates/plutonian-game/src/navigation/`](../../crates/plutonian-game/src/navigation/mod.rs) owns mesh generation,
 caching, queries, and path following,
 keeping the underlying mesh and query libraries encapsulated behind one module.
-Shared step and slope limits live in [`src/terrain.rs`](../../src/terrain.rs).
+Shared step and slope limits live in [`crates/plutonian-game/src/terrain.rs`](../../crates/plutonian-game/src/terrain.rs).

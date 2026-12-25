@@ -1,0 +1,317 @@
+use az::CheckedAs;
+use std::{
+    f32::consts::TAU,
+    num::{NonZeroU16, NonZeroU32},
+    time::Duration,
+};
+
+use bevy::{
+    audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source, Volume},
+    prelude::*,
+};
+
+use crate::{
+    GameState,
+    audio_mix::{AudioCategory, EffectsVolume, categorized},
+    combat::{CombatSystems, ConfirmedHit, Dead},
+    enemy::Enemy,
+    experience::LevelGained,
+    player::Player,
+    ranged::RangedCycle,
+    weapon::WeaponAttack,
+};
+
+pub struct CombatAudioPlugin;
+
+impl Plugin for CombatAudioPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_audio_source::<Effect>()
+            .add_systems(Startup, setup)
+            .add_observer(play_pickup)
+            .add_observer(play_level_up)
+            .add_systems(
+                Update,
+                play.after(CombatSystems::Resolve)
+                    .run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+#[derive(Asset, TypePath, Clone, Copy)]
+enum Effect {
+    Thrust,
+    Hit,
+    Death,
+    Pickup,
+    Shot,
+    Reload,
+    LevelUp,
+}
+
+#[derive(Resource)]
+struct Sounds {
+    thrust: Handle<Effect>,
+    hit: Handle<Effect>,
+    death: Handle<Effect>,
+    pickup: Handle<Effect>,
+    shot: Handle<Effect>,
+    reload: Handle<Effect>,
+    level_up: Handle<Effect>,
+}
+
+fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
+    commands.insert_resource(Sounds {
+        thrust: assets.add(Effect::Thrust),
+        hit: assets.add(Effect::Hit),
+        death: assets.add(Effect::Death),
+        pickup: assets.add(Effect::Pickup),
+        shot: assets.add(Effect::Shot),
+        reload: assets.add(Effect::Reload),
+        level_up: assets.add(Effect::LevelUp),
+    });
+}
+
+#[derive(Event)]
+pub struct ItemPickedUp;
+
+fn play_pickup(
+    _: On<ItemPickedUp>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    spawn_sound(&mut commands, &sounds.pickup, effects_level(&effects));
+}
+
+fn play_level_up(
+    _: On<LevelGained>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    spawn_sound(&mut commands, &sounds.level_up, effects_level(&effects));
+}
+
+/// The current Effects level, or unity when settings are absent (headless
+/// apps without the settings plugin keep the authored mix).
+fn effects_level(effects: &Option<Res<EffectsVolume>>) -> f32 {
+    effects.as_deref().map_or(1.0, |volume| volume.0)
+}
+
+/// Authored gain shared by every combat effect sound.
+const COMBAT_EFFECT_GAIN: f32 = 0.2;
+
+fn spawn_sound(commands: &mut Commands, sound: &Handle<Effect>, effects_level: f32) {
+    commands.spawn((
+        AudioPlayer(sound.clone()),
+        categorized(
+            AudioCategory::Effects,
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(COMBAT_EFFECT_GAIN)),
+            effects_level,
+        ),
+    ));
+}
+
+fn play(
+    mut commands: Commands,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    attacks: Query<&WeaponAttack, With<Player>>,
+    cycles: Query<&RangedCycle, With<Player>>,
+    mut hits: MessageReader<ConfirmedHit>,
+    deaths: Query<
+        (),
+        (
+            Added<Dead>,
+            With<Enemy>,
+            Without<crate::combat::RestoredCorpse>,
+        ),
+    >,
+) {
+    let effects_level = effects_level(&effects);
+    if attacks.iter().any(WeaponAttack::just_started) {
+        spawn_sound(&mut commands, &sounds.thrust, effects_level);
+    }
+    if cycles.iter().any(|cycle| cycle.just_fired()) {
+        spawn_sound(&mut commands, &sounds.shot, effects_level);
+    }
+    if cycles.iter().any(|cycle| cycle.just_started_reload()) {
+        spawn_sound(&mut commands, &sounds.reload, effects_level);
+    }
+    for _ in hits.read() {
+        spawn_sound(&mut commands, &sounds.hit, effects_level);
+    }
+    for () in &deaths {
+        spawn_sound(&mut commands, &sounds.death, effects_level);
+    }
+}
+
+const RATE: u32 = 24_000;
+const LEVEL_UP_SAMPLES: usize = 24_000;
+// A rising D-major arpeggio with overlapping, bell-like tails.
+const LEVEL_UP_NOTES: [(f32, f32); 4] = [
+    (0.0, 587.33),
+    (0.10, 739.99),
+    (0.20, 880.0),
+    (0.32, 1174.66),
+];
+
+fn level_up_sample(seconds: f32, tail: f32) -> f32 {
+    const ATTACK_SECONDS: f32 = 0.012;
+    const DECAY_PER_SECOND: f32 = 6.0;
+    LEVEL_UP_NOTES
+        .iter()
+        .filter(|&&(start, _)| seconds >= start)
+        .map(|&(start, hz)| {
+            let age = seconds - start;
+            let phase = TAU * hz * age;
+            let envelope = (age / ATTACK_SECONDS).min(1.0) * (-DECAY_PER_SECOND * age).exp();
+            let tone = 0.46 * phase.sin() + 0.14 * (2.0 * phase).sin() + 0.07 * (3.0 * phase).sin();
+            tone * envelope
+        })
+        .sum::<f32>()
+        * tail
+}
+
+struct Samples {
+    effect: Effect,
+    length: usize,
+    index: usize,
+    noise: u32,
+    filtered: f32,
+}
+
+impl Decodable for Effect {
+    type Decoder = Samples;
+
+    fn decoder(&self) -> Samples {
+        let length = match self {
+            Self::Thrust => 3_600,
+            Self::Hit => 2_880,
+            Self::Death => 9_600,
+            Self::Pickup => 3_840,
+            Self::Shot => 7_200,
+            Self::Reload => 9_600,
+            Self::LevelUp => LEVEL_UP_SAMPLES,
+        };
+        Samples {
+            effect: *self,
+            length,
+            index: 0,
+            noise: 7241,
+            filtered: 0.0,
+        }
+    }
+}
+
+impl Iterator for Samples {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.index >= self.length {
+            return None;
+        }
+        // CheckedAs checks range, not precision; these counts are below 2^24.
+        let index = self
+            .index
+            .checked_as::<f32>()
+            .expect("sample index is below the sample count");
+        let progress = index
+            / self
+                .length
+                .checked_as::<f32>()
+                .expect("effect length is a small fixed sample count");
+        let seconds = index / RATE.checked_as::<f32>().expect("sample rate is below 2^24");
+        self.index += 1;
+        self.noise = self
+            .noise
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        let noise = (self.noise >> 8)
+            .checked_as::<f32>()
+            .expect("shifted noise has at most 24 bits")
+            / 8_388_608.0
+            - 1.0;
+        self.filtered += 0.16 * (noise - self.filtered);
+        let sweep = |start: f32, drop: f32| (TAU * seconds * (start - drop * progress * 0.5)).sin();
+        let tail = 1.0 - progress;
+        let sample = match self.effect {
+            Effect::Thrust => (noise - self.filtered) * (4.0 * progress * tail) * tail,
+            Effect::Hit => (0.7 * sweep(150.0, 95.0) + 0.3 * noise) * tail.powi(4),
+            Effect::Pickup => {
+                let phase = TAU * seconds * (620.0 + 220.0 * progress);
+                (0.55 * phase.sin() + 0.15 * (phase * 2.0).sin()) * tail.powi(3)
+            }
+            Effect::Death => (0.55 * sweep(125.0, 95.0) + 0.45 * self.filtered) * tail.powi(2),
+            // A methane report: a sharp crack over a low boom.
+            Effect::Shot => {
+                (0.8 * sweep(220.0, 170.0) + 0.5 * (noise - self.filtered)) * tail.powi(2)
+            }
+            // Two metallic clicks, one at the transfer and one at the re-grip.
+            Effect::Reload => {
+                let click = |at: f32| (-(progress - at) * 24.0).exp();
+                let first = if progress >= 0.3 { click(0.3) } else { 0.0 };
+                let second = if progress >= 0.85 { click(0.85) } else { 0.0 };
+                (0.5 * sweep(900.0, 200.0) * (first + second) + 0.1 * noise) * tail
+            }
+            Effect::LevelUp => level_up_sample(seconds, tail),
+        };
+        Some(sample * (seconds * 350.0).min(1.0))
+    }
+}
+
+impl Source for Samples {
+    fn current_span_len(&self) -> Option<usize> {
+        Some(self.length - self.index)
+    }
+
+    fn channels(&self) -> ChannelCount {
+        NonZeroU16::MIN
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        NonZeroU32::new(RATE).expect("the effect sample rate is nonzero")
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        Some(Duration::from_secs_f64(
+            self.length
+                .checked_as::<f64>()
+                .expect("effect length is a small fixed sample count")
+                / RATE
+                    .checked_as::<f64>()
+                    .expect("sample rate is a small fixed integer"),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_mix::{AudioCategory, CategorizedPlayback};
+
+    fn spawn_one(mut commands: Commands) {
+        spawn_sound(&mut commands, &Handle::default(), 0.5);
+    }
+
+    #[test]
+    fn combat_sounds_are_effects_at_their_authored_gain() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Startup, spawn_one);
+        app.update();
+        let world = app.world_mut();
+        let categorized = world
+            .query::<&CategorizedPlayback>()
+            .single(world)
+            .expect("the combat sound is categorized");
+        assert_eq!(categorized.category, AudioCategory::Effects);
+        assert_eq!(categorized.source_gain, COMBAT_EFFECT_GAIN);
+        let settings = world
+            .query::<&PlaybackSettings>()
+            .single(world)
+            .expect("the combat sound keeps playback settings");
+        assert_eq!(settings.volume.to_linear(), COMBAT_EFFECT_GAIN * 0.5);
+        assert!(matches!(settings.mode, bevy::audio::PlaybackMode::Despawn));
+    }
+}

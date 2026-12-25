@@ -1,0 +1,822 @@
+use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs};
+use crate::{
+    enemy,
+    guard::GuardPost,
+    inventory::Pickup,
+    loading::EnemyVisuals,
+    save::EncounterId,
+    storage::{ChestId, ChestStorage},
+    terrain::ground_heading,
+    world::{Area, SpawnAreaContent, WorldLayout},
+};
+use bevy::prelude::*;
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use strum::VariantArray;
+
+#[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placements {
+    starter_stock: Vec<Stock>,
+    pickups: Vec<PickupPlacement>,
+    encounters: Vec<PlacedEncounter>,
+    #[serde(default)]
+    guard_posts: Vec<GuardPostPlacement>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stock {
+    chest: ChestId,
+    stacks: Vec<Pickup>,
+}
+
+#[derive(Component, Clone, Copy)]
+pub struct PlacedPickup {
+    pub id: ContentId,
+    pub area: Area,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PickupPlacement {
+    pub id: ContentId,
+    pub area: Area,
+    pub(crate) position: [f32; 3],
+    pub(crate) stack: Pickup,
+    /// Whether a gathered pickup returns when its area renews.
+    /// Plants and other gathered food sources renew; one-time loot does not.
+    #[serde(default)]
+    pub(crate) renews: bool,
+}
+
+/// Named authored encounter groups in `data/world/catalog.placement.ron`.
+///
+/// Consumers derive eligible encounter rosters from [`Placements`] instead of
+/// duplicating encounter ID lists or counts in quest logic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum EncounterGroup {
+    /// Permanent Crossing Inn infestation spanning the Surface storeroom and `Area::InnCellar`.
+    InnInfestation,
+}
+
+/// Eligible Crossing Inn infestation encounter IDs derived directly from
+/// `data/world/catalog.placement.ron`.
+#[allow(
+    dead_code,
+    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InnInfestationRoster {
+    storeroom: ContentId,
+    cellar: BTreeSet<ContentId>,
+}
+
+#[allow(
+    dead_code,
+    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+)]
+impl InnInfestationRoster {
+    pub const fn storeroom(&self) -> ContentId {
+        self.storeroom
+    }
+
+    pub fn cellar(&self) -> &BTreeSet<ContentId> {
+        &self.cellar
+    }
+
+    pub fn contains(&self, id: ContentId) -> bool {
+        self.storeroom == id || self.cellar.contains(&id)
+    }
+
+    pub(crate) fn total(&self) -> usize {
+        1 + self.cellar.len()
+    }
+
+    pub(crate) fn all(&self) -> impl Iterator<Item = ContentId> + '_ {
+        std::iter::once(self.storeroom).chain(self.cellar.iter().copied())
+    }
+
+    pub(crate) fn cleared_count(&self, defeated: &BTreeSet<ContentId>) -> usize {
+        self.all().filter(|id| defeated.contains(id)).count()
+    }
+
+    pub(crate) fn cellar_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
+        self.cellar.iter().all(|id| defeated.contains(id))
+    }
+
+    pub(crate) fn is_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
+        defeated.contains(&self.storeroom) && self.cellar_cleared(defeated)
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacedEncounter {
+    pub id: ContentId,
+    pub enemy: ContentId,
+    pub area: Area,
+    pub position: [f32; 3],
+    #[serde(default)]
+    pub(crate) yaw_degrees: f32,
+    /// Whether this individual persists across area renewal and darkness.
+    /// Population creatures are disposable and return when their area renews.
+    #[serde(default)]
+    pub(crate) consequential: bool,
+    /// Optional encounter-group tag used to expose eligible quest rosters
+    /// directly from the placement catalog.
+    #[serde(default)]
+    pub(crate) group: Option<EncounterGroup>,
+}
+
+impl PlacedEncounter {
+    pub(crate) const fn class(&self) -> enemy::EncounterClass {
+        enemy::EncounterClass::from_consequential(self.consequential)
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuardPostPlacement {
+    id: ContentId,
+    npc: ContentId,
+    position: [f32; 3],
+    facing_xz: [f32; 2],
+    pub interaction_height_m: f32,
+    #[serde(default)]
+    consequential: bool,
+}
+
+impl GuardPostPlacement {
+    pub(crate) fn post(&self) -> GuardPost {
+        GuardPost::from_key(self.id).expect("guard post ID must be validated at boot")
+    }
+
+    pub fn npc(&self) -> NpcId {
+        NpcId::from_key(self.npc.as_str()).expect("guard assignment must be validated at boot")
+    }
+
+    pub fn home(&self) -> Transform {
+        let [x, z] = self.facing_xz;
+        Transform::from_translation(self.position.into())
+            .with_rotation(ground_heading(Vec3::new(x, 0.0, z)))
+    }
+
+    pub(crate) const fn class(&self) -> enemy::EncounterClass {
+        enemy::EncounterClass::from_consequential(self.consequential)
+    }
+}
+
+/// Covers the frame in which a sleeping area's bodies are replaced.
+#[derive(Component)]
+pub(crate) struct SleepMask;
+
+pub(crate) fn clear_sleep_mask(mut commands: Commands, masks: Query<Entity, With<SleepMask>>) {
+    for entity in &masks {
+        commands.entity(entity).despawn();
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct CollectedPickups(pub BTreeSet<ContentId>);
+
+impl Catalog for Placements {
+    const PATH: &'static str = "data://world/catalog.placement.ron";
+    const EXTENSION: &'static str = "placement.ron";
+}
+
+impl Placements {
+    pub fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
+        self.encounters.iter()
+    }
+
+    #[allow(
+        dead_code,
+        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+    )]
+    pub fn group(&self, group: EncounterGroup) -> impl Iterator<Item = &PlacedEncounter> {
+        self.encounters
+            .iter()
+            .filter(move |entry| entry.group == Some(group))
+    }
+
+    #[allow(
+        dead_code,
+        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+    )]
+    pub fn inn_infestation_roster(&self) -> Option<InnInfestationRoster> {
+        let mut storeroom = None;
+        let mut cellar = BTreeSet::new();
+        for entry in self.group(EncounterGroup::InnInfestation) {
+            match entry.area {
+                Area::Surface => {
+                    if storeroom.is_some() {
+                        return None;
+                    }
+                    storeroom = Some(entry.id);
+                }
+                Area::InnCellar => {
+                    cellar.insert(entry.id);
+                }
+                Area::OldRelay | Area::WormNest => return None,
+            }
+        }
+        let storeroom = storeroom?;
+        (!cellar.is_empty()).then_some(InnInfestationRoster { storeroom, cellar })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn encounter(&self, id: EncounterId) -> Option<&PlacedEncounter> {
+        self.encounters()
+            .find(|entry| EncounterId::Added(entry.id) == id)
+    }
+
+    pub(crate) fn guard_posts(&self) -> impl Iterator<Item = &GuardPostPlacement> {
+        self.guard_posts.iter()
+    }
+
+    pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
+        self.guard_posts()
+            .find(|entry| entry.id == post.key())
+            .expect("both shipped guard posts must be validated at boot")
+    }
+
+    pub(crate) fn encounter_classes(
+        &self,
+    ) -> impl Iterator<Item = (EncounterId, enemy::EncounterClass)> + '_ {
+        self.encounters()
+            .map(|entry| (EncounterId::Added(entry.id), entry.class()))
+            .chain(
+                self.guard_posts()
+                    .map(|entry| (EncounterId::Guard(entry.post()), entry.class())),
+            )
+    }
+
+    pub fn pickups(&self) -> impl Iterator<Item = &PickupPlacement> {
+        self.pickups.iter()
+    }
+
+    /// The pickups that return when `area` renews, such as gathered plants.
+    pub(crate) fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
+        self.pickups
+            .iter()
+            .filter(move |entry| entry.renews && entry.area == area)
+    }
+
+    pub(crate) fn validate(
+        &self,
+        items: &Items,
+        enemies: &Enemies,
+        npcs: &Npcs,
+    ) -> Result<(), String> {
+        let mut encounter_ids = BTreeSet::new();
+        self.stock(items)
+            .and_then(|_| self.validate_guard_posts(items, npcs, &mut encounter_ids))
+            .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
+            .map_err(|error| format!("{}: {error}", Self::PATH))
+    }
+
+    pub(crate) fn stock(&self, items: &Items) -> Result<ChestStorage, String> {
+        let mut stock = ChestStorage::default();
+        let mut chests = BTreeSet::new();
+        for entry in &self.starter_stock {
+            if !chests.insert(entry.chest) {
+                return Err(format!("Duplicate starter stock for {:?}", entry.chest));
+            }
+            let mut ids = BTreeSet::new();
+            for &stack in &entry.stacks {
+                items
+                    .validate_stack(stack)
+                    .map_err(|error| format!("{:?} chest: {error}", entry.chest))?;
+                if !ids.insert(stack.item) {
+                    return Err(format!(
+                        "Duplicate {} in {:?} chest",
+                        stack.item, entry.chest
+                    ));
+                }
+                if !stock
+                    .get_mut(entry.chest)
+                    .add(stack.item, stack.quantity, items)
+                {
+                    return Err(format!(
+                        "Invalid quantity of {} in {:?} chest",
+                        stack.item, entry.chest
+                    ));
+                }
+            }
+        }
+        if chests.len() != ChestId::VARIANTS.len() {
+            return Err(
+                "Starter stock must list Lamp, Supply, and Gear, with empty lists allowed".into(),
+            );
+        }
+        Ok(stock)
+    }
+
+    fn validate_guard_posts(
+        &self,
+        items: &Items,
+        npcs: &Npcs,
+        ids: &mut BTreeSet<ContentId>,
+    ) -> Result<(), String> {
+        let mut guards = BTreeSet::new();
+        for entry in self.guard_posts() {
+            let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate encounter ID {id}"));
+            }
+            if GuardPost::from_key(id).is_none() {
+                return Err(format!("Unknown guard post {id}"));
+            }
+            if entry.class().is_disposable() {
+                return Err(format!(
+                    "Guard post {id} must set consequential: true; dedicated NPC posts do not renew"
+                ));
+            }
+            let Some(npc @ (NpcId::Sella | NpcId::Orren)) = NpcId::from_key(entry.npc.as_str())
+            else {
+                return Err(format!(
+                    "Guard post {id} must assign Sella or Orren, found {}",
+                    entry.npc
+                ));
+            };
+            if !guards.insert(npc) {
+                return Err(format!(
+                    "Guard post {id} repeats guard assignment {}",
+                    entry.npc
+                ));
+            }
+            let facing = Vec2::from_array(entry.facing_xz);
+            if !Vec3::from_array(entry.position).is_finite()
+                || !facing.is_finite()
+                || facing == Vec2::ZERO
+                || !entry.interaction_height_m.is_finite()
+            {
+                return Err(format!(
+                    "Guard post {id} requires a finite position, nonzero finite facing, and finite interaction height"
+                ));
+            }
+            npcs.try_loadout(npc, items)
+                .map_err(|error| format!("Guard post {id} ({}): {error}", entry.npc))?;
+        }
+        for post in GuardPost::VARIANTS {
+            if !ids.contains(&post.key()) {
+                return Err(format!("Missing guard post {}", post.key()));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_placements(
+        &self,
+        items: &Items,
+        enemies: &Enemies,
+        ids: &mut BTreeSet<ContentId>,
+    ) -> Result<(), String> {
+        for entry in &self.encounters {
+            let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate encounter ID {id}"));
+            }
+            let enemy = enemies
+                .get(entry.enemy)
+                .map_err(|error| format!("Encounter {id}: {error}"))?;
+            if (crate::quest::CAVERN_HUSHCAP_IDS.contains(&id)
+                || id == ContentId::new("relay_archive_hushcap"))
+                && (enemy.archetype() != EnemyArchetype::Hushcap
+                    || !enemy
+                        .loot_table()
+                        .iter()
+                        .any(|entry| entry.item == crate::inventory::ItemKind::Mycelium))
+            {
+                return Err(format!(
+                    "Quest encounter {id} must be a Hushcap that drops Mycelium"
+                ));
+            }
+            if enemy.archetype() == EnemyArchetype::Guard {
+                return Err(format!(
+                    "Encounter {id} must use an archetype that can spawn outside a guard post"
+                ));
+            }
+            if !Vec3::from_array(entry.position).is_finite() || !entry.yaw_degrees.is_finite() {
+                return Err(format!(
+                    "Encounter {id} has a non-finite position or rotation"
+                ));
+            }
+        }
+        self.validate_inn_infestation(enemies)?;
+        let mut pickups = BTreeSet::new();
+        for entry in &self.pickups {
+            let id = entry.id;
+            if !pickups.insert(id) || !Vec3::from_array(entry.position).is_finite() {
+                return Err(format!(
+                    "Pickup {id} has a duplicate ID or non-finite position"
+                ));
+            }
+            items
+                .validate_stack(entry.stack)
+                .map_err(|error| format!("Pickup {id}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    fn validate_inn_infestation(&self, enemies: &Enemies) -> Result<(), String> {
+        let mut surface_count = 0_usize;
+        let mut cellar_count = 0_usize;
+        for entry in &self.encounters {
+            let id = entry.id;
+            if entry.area == Area::InnCellar && entry.group != Some(EncounterGroup::InnInfestation)
+            {
+                return Err(format!(
+                    "Encounter {id} in Area::InnCellar must set group: Some(InnInfestation)"
+                ));
+            }
+            if entry.group != Some(EncounterGroup::InnInfestation) {
+                continue;
+            }
+            if !entry.consequential {
+                return Err(format!(
+                    "Inn infestation encounter {id} must set consequential: true"
+                ));
+            }
+            let enemy = enemies
+                .get(entry.enemy)
+                .map_err(|error| format!("Encounter {id}: {error}"))?;
+            match entry.area {
+                Area::Surface => {
+                    if enemy.archetype() != EnemyArchetype::Roach {
+                        return Err(format!(
+                            "Surface inn infestation encounter {id} must use Roach"
+                        ));
+                    }
+                    if surface_count > 0 {
+                        return Err(format!("Duplicate Surface inn infestation encounter {id}"));
+                    }
+                    surface_count += 1;
+                }
+                Area::InnCellar => {
+                    if !matches!(
+                        enemy.archetype(),
+                        EnemyArchetype::Roach
+                            | EnemyArchetype::ChargerRoach
+                            | EnemyArchetype::SpitterRoach
+                    ) {
+                        return Err(format!(
+                            "Cellar inn infestation encounter {id} must use a roach archetype"
+                        ));
+                    }
+                    cellar_count += 1;
+                }
+                Area::OldRelay | Area::WormNest => {
+                    return Err(format!(
+                        "Inn infestation encounter {id} cannot belong to {:?}",
+                        entry.area
+                    ));
+                }
+            }
+        }
+        if surface_count > 0 && cellar_count == 0 {
+            return Err(
+                "Inn infestation requires at least one Area::InnCellar encounter alongside the Surface storeroom roach"
+                    .into(),
+            );
+        }
+        if surface_count == 0 && cellar_count > 0 {
+            return Err(
+                "Inn infestation requires one Surface storeroom roach alongside Area::InnCellar encounters"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn renew_encounters(
+    mut renewals: MessageReader<crate::save::RenewArea>,
+    placements: Res<Placements>,
+    enemies: Res<Enemies>,
+    visuals: Res<EnemyVisuals>,
+    existing: Query<(Entity, &EncounterId)>,
+    mut commands: Commands,
+) {
+    for renewal in renewals.read() {
+        commands.spawn((
+            SleepMask,
+            crate::world::SessionEntity,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+            GlobalZIndex(i32::MAX),
+        ));
+        for entry in placements
+            .encounters()
+            .filter(|entry| entry.area == renewal.0 && entry.class().is_disposable())
+        {
+            let id = EncounterId::Added(entry.id);
+            for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
+                commands.entity(entity).despawn();
+            }
+            let definition = enemies.get(entry.enemy).expect("validated encounter enemy");
+            let home = Transform::from_translation(entry.position.into())
+                .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+            let entity = enemy::spawn_variant(
+                &mut commands,
+                &visuals,
+                definition,
+                home,
+                entry.area,
+                id,
+                entry.class(),
+            );
+            commands.entity(entity).insert(enemy::RenewedEncounter);
+        }
+    }
+}
+
+pub(super) fn spawn_encounters(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    placements: Res<Placements>,
+    enemies: Res<Enemies>,
+    visuals: Res<EnemyVisuals>,
+    mut commands: Commands,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    for entry in placements
+        .encounters
+        .iter()
+        .filter(|entry| entry.area == event.area)
+    {
+        let home = Transform::from_translation(entry.position.into())
+            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+        let definition = enemies
+            .get(entry.enemy)
+            .expect("placed encounters must reference validated enemies");
+        enemy::spawn_variant(
+            &mut commands,
+            &visuals,
+            definition,
+            home,
+            entry.area,
+            EncounterId::Added(entry.id),
+            entry.class(),
+        );
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_placements() -> &'static Placements {
+    static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
+    PLACEMENTS.get_or_init(|| {
+        let placements: Placements =
+            ron::from_str(include_str!("../../../../data/world/catalog.placement.ron"))
+                .expect("shipped placement catalog must parse");
+        placements
+            .validate(
+                super::test_items(),
+                super::test_enemies(),
+                &super::test_npcs(),
+            )
+            .expect("shipped placements must validate");
+        placements
+    })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_relocated_guard_post() -> Placements {
+    let mut placements = test_placements().clone();
+    let west = placements
+        .guard_posts
+        .iter_mut()
+        .find(|entry| entry.id == GuardPost::West.key())
+        .expect("the west post exists");
+    west.position[0] += 0.75;
+    west.facing_xz = [-1.0, 0.0];
+    placements
+}
+
+/// The shipped placements with one existing encounter marked consequential.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_consequential_placements() -> &'static Placements {
+    static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
+    PLACEMENTS.get_or_init(|| {
+        let mut placements = test_placements().clone();
+        placements
+            .encounters
+            .iter_mut()
+            .find(|entry| entry.id == ContentId::new("near_trail_worm"))
+            .expect("the test encounter exists")
+            .consequential = true;
+        placements
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        GameState,
+        combat::{Dead, Health, Hit},
+        content::tests::{variant_enemies, variant_items, variant_placements},
+        enemy::tests::test_app_builder,
+        experience::{ExperienceNotice, ExperiencePlugin},
+        interaction::CorpseLoot,
+        inventory::ItemKind,
+        player::Player,
+        quest::test_journal,
+        roach,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn ron_enemy_spawns_attacks_and_awards_its_configured_loot_and_experience() {
+        let mut app = test_app_builder();
+        let items = variant_items();
+        let enemies = variant_enemies(&items);
+        let placements = variant_placements(&items, &enemies);
+        let (id, _) = placements
+            .encounter_classes()
+            .next()
+            .expect("authored roach encounter");
+        let loot = Pickup {
+            item: ItemKind::parse("relay_pike").expect("authored item"),
+            quantity: 2,
+        };
+        app.insert_resource(placements)
+            .insert_resource(enemies)
+            .insert_resource(EnemyVisuals::test_stub(&roach::MODEL))
+            .insert_resource(test_journal())
+            .add_observer(spawn_encounters)
+            .add_plugins(ExperiencePlugin);
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        world.trigger(SpawnAreaContent {
+            area: crate::world::Area::Surface,
+            seed_pickups: true,
+        });
+        world.flush();
+
+        let (actor, home) = world
+            .query::<(Entity, &EncounterId, &Transform)>()
+            .iter(world)
+            .find_map(|(entity, key, transform)| {
+                (*key == id).then_some((entity, transform.translation))
+            })
+            .expect("the placement observer spawns the authored roach");
+        assert_eq!(
+            world.get::<Health>(actor).expect("roach health").maximum(),
+            51.0
+        );
+        let player = world
+            .spawn((
+                Player::default(),
+                Transform::from_translation(home + Vec3::Z * 1.2),
+            ))
+            .id();
+        let initial = world
+            .get::<Health>(player)
+            .expect("player health")
+            .current();
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..36 {
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .get::<Health>(player)
+                .expect("player health")
+                .current(),
+            initial - 18.0
+        );
+
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: actor,
+            damage: 51,
+            contact: None,
+        });
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.get::<Health>(actor).expect("dead roach").current(),
+            0.0
+        );
+        assert_eq!(
+            world.get::<CorpseLoot>(actor).expect("corpse loot").stacks,
+            vec![loot]
+        );
+        assert!(
+            world
+                .resource::<ExperienceNotice>()
+                .text
+                .as_deref()
+                .is_some_and(|notice| notice.starts_with("+82 XP"))
+        );
+    }
+
+    fn encounter_entity(world: &mut World, id: EncounterId) -> Entity {
+        world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .find_map(|(entity, found)| (*found == id).then_some(entity))
+            .expect("authored encounter is alive")
+    }
+
+    #[test]
+    fn renewal_replaces_disposable_placements_and_preserves_consequential_ones() {
+        let items = variant_items();
+        let enemies = variant_enemies(&items);
+        let placements = variant_placements(&items, &enemies);
+        let disposable = EncounterId::Added(ContentId::new("basin_roach_site"));
+        let consequential = EncounterId::Added(ContentId::new("basin_roach_queen"));
+        let post = GuardPost::West;
+        let guard_id = EncounterId::Guard(post);
+        let guard_class = placements.guard_post(post).class();
+        let expected_health = enemies
+            .get(ContentId::new("basin_roach"))
+            .expect("test roach definition")
+            .body()
+            .health;
+
+        let mut app = test_app_builder();
+        app.insert_resource(placements)
+            .insert_resource(enemies)
+            .insert_resource(EnemyVisuals::test_stub(&roach::MODEL))
+            .insert_resource(test_journal())
+            .add_observer(spawn_encounters);
+        app.init_resource::<Messages<crate::save::RenewArea>>();
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        world.trigger(SpawnAreaContent {
+            area: crate::world::Area::Surface,
+            seed_pickups: true,
+        });
+        world.flush();
+
+        let old_disposable = encounter_entity(world, disposable);
+        let individual = encounter_entity(world, consequential);
+        let looted_guard = world
+            .spawn((
+                guard_id,
+                guard_class,
+                Dead,
+                CorpseLoot::empty(Area::Surface),
+            ))
+            .id();
+        world
+            .get_mut::<Health>(old_disposable)
+            .expect("disposable health")
+            .set_current(0.0);
+        world
+            .get_mut::<Health>(individual)
+            .expect("consequential health")
+            .set_current(12.0);
+        let pose = Vec3::new(0.5, 2.0, 0.25);
+        world
+            .get_mut::<Transform>(individual)
+            .expect("consequential pose")
+            .translation = pose;
+
+        world.write_message(crate::save::RenewArea(Area::Surface));
+        world
+            .run_system_once(renew_encounters)
+            .expect("renewal system");
+
+        let rebuilt = encounter_entity(world, disposable);
+        assert_ne!(rebuilt, old_disposable, "the population member is replaced");
+        assert_eq!(
+            world
+                .get::<Health>(rebuilt)
+                .expect("rebuilt health")
+                .current(),
+            f64::from(expected_health)
+        );
+        assert_eq!(encounter_entity(world, consequential), individual);
+        assert_eq!(encounter_entity(world, guard_id), looted_guard);
+        assert!(world.get::<Dead>(looted_guard).is_some());
+        assert_eq!(
+            world
+                .get::<Health>(individual)
+                .expect("individual health")
+                .current(),
+            12.0
+        );
+        assert_eq!(
+            world
+                .get::<Transform>(individual)
+                .expect("individual pose")
+                .translation,
+            pose
+        );
+    }
+}

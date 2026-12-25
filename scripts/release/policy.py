@@ -21,7 +21,8 @@ REQUEST_SCHEMA_VERSION = 1
 RELEASE_BRANCH_PREFIX = 'release/prepare-v'
 DEFAULT_BRANCH = 'master'
 EXPECTED_BOT_LOGIN = 'github-actions[bot]'
-SAVE_RS_POSIX = 'src/save/save.rs'
+SAVE_RS_POSIX = 'crates/plutonian-game/src/save/save.rs'
+LEGACY_SAVE_RS_POSIX = 'src/save/save.rs'
 CARGO_TOML_POSIX = 'Cargo.toml'
 CARGO_LOCK_POSIX = 'Cargo.lock'
 VALID_BUMPS = ('initial', 'patch', 'minor', 'major', 'explicit')
@@ -769,7 +770,14 @@ def read_git_file(repo_root: Path, ref: str, posix_path: str) -> str:
 
 
 def read_save_format_at_ref(repo_root: Path, ref: str) -> int:
-    return parse_save_header_version(read_git_file(repo_root, ref, SAVE_RS_POSIX))
+    try:
+        save_rs = read_git_file(repo_root, ref, SAVE_RS_POSIX)
+    except ReleasePolicyError as current_error:
+        try:
+            save_rs = read_git_file(repo_root, ref, LEGACY_SAVE_RS_POSIX)
+        except ReleasePolicyError:
+            raise current_error from None
+    return parse_save_header_version(save_rs)
 
 
 def find_open_release_pr(prs: object, repo_full_name: str) -> Mapping[str, Any] | None:

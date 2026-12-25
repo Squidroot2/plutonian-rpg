@@ -1,6 +1,6 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use bevy::math::Vec3;
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     crossing::{
         GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
         WAGON_WHEEL_PREFIX,

@@ -5235,7 +5235,7 @@ dependencies = [
  "az",
  "bevy",
  "gltf",
- "plutonian-rpg",
+ "plutonian-game",
  "proc-macro2",
  "ron",
  "serde",
@@ -5244,15 +5244,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "plutonian-rpg"
+name = "plutonian-game"
 version = "0.1.0"
 dependencies = [
  "avian3d",
  "avian_rerecast",
  "az",
  "bevy",
- "bevy_console",
- "bevy_egui",
  "bevy_landmass",
  "bevy_rerecast",
  "bincode",
@@ -5268,13 +5266,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutonian-rpg"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "az",
+ "bevy",
+ "bevy_console",
+ "bevy_egui",
+ "bevy_rerecast",
+ "plutonian-game",
+ "plutonian-ui",
+ "ron",
+ "serde_json",
+ "strum",
+]
+
+[[package]]
 name = "plutonian-save"
 version = "0.1.0"
 dependencies = [
  "clap",
- "plutonian-rpg",
+ "plutonian-game",
  "schemars",
  "serde_json",
+]
+
+[[package]]
+name = "plutonian-ui"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "az",
+ "bevy",
+ "bevy_console",
+ "bevy_egui",
+ "plutonian-game",
+ "ron",
+ "strum",
 ]
 
 [[package]]
@@ -5282,7 +5311,7 @@ name = "plutonian-validate"
 version = "0.1.0"
 dependencies = [
  "clap",
- "plutonian-rpg",
+ "plutonian-game",
 ]
 
 [[package]]

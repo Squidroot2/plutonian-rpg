@@ -17,14 +17,14 @@ use reasoned `#[allow]` only when a suppression spans configurations where the l
 Systems read shared state (`Equipment`, `Inventory`);
 they never write it.
 Express a change as a named event and apply it in an observer.
-Observers avoid Bevy's B0001 mutable-query overlap panics, keep mutation order explicit, and keep every write site enumerable (for example `DischargeChamber` in [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs) and `FinishChamber` in [`src/ranged/handling.rs`](../../src/ranged/handling.rs)).
+Observers avoid Bevy's B0001 mutable-query overlap panics, keep mutation order explicit, and keep every write site enumerable (for example `DischargeChamber` in [`crates/plutonian-game/src/ranged/ranged.rs`](../../crates/plutonian-game/src/ranged/ranged.rs) and `FinishChamber` in [`crates/plutonian-game/src/ranged/handling.rs`](../../crates/plutonian-game/src/ranged/handling.rs)).
 
 ## Gameplay does not import presentation or drivers
 
-Gameplay modules must not import from `ui`, `smoke`, or the app layer (app construction, `shots`, `sim`, and the headless harness).
-Shared state and ordering belong in gameplay so UI and drivers import from gameplay (`PlayerMenu` in [`src/player_menu.rs`](../../src/player_menu.rs), `PauseInputSystems` in [`src/pause.rs`](../../src/pause.rs), `CursorGrabAllowed` in [`src/camera/camera.rs`](../../src/camera/camera.rs)).
-One-way dependencies let gameplay run headless and prepare the layers to split into separate crates without cycles;
-do not add new imports from `ui` into gameplay.
+Gameplay (`plutonian-game`) must not depend on presentation (`plutonian-ui`), `smoke`, or the app layer (app construction, `shots`, `sim`, and the headless harness).
+Shared state and ordering belong in gameplay so UI and drivers import from gameplay (`PlayerMenu` in [`crates/plutonian-game/src/player_menu.rs`](../../crates/plutonian-game/src/player_menu.rs), `PauseInputSystems` in [`crates/plutonian-game/src/pause.rs`](../../crates/plutonian-game/src/pause.rs), `CursorGrabAllowed` in [`crates/plutonian-game/src/camera/camera.rs`](../../crates/plutonian-game/src/camera/camera.rs)).
+This one-way crate boundary lets gameplay compile and test headless without UI or driver crates;
+do not add dependencies from `plutonian-game` to `plutonian-ui` or the root app crate.
 
 ## Testable mechanics are pure functions
 
@@ -57,7 +57,7 @@ Synchronize equipment and UI by change detection, and skip component writes when
 
 A per-frame system must not take `&mut` on a shared resource it does not mutate in that call.
 Any `DerefMut` on `ResMut` bumps the change tick even when nothing changed, waking every downstream `is_changed()` or `Changed<T>` gate on idle frames.
-Spurious marking does more than waste work: UI rebuilds can despawn and respawn entities, breaking picking identity and scroll state (pinned by [`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
+Spurious marking does more than waste work: UI rebuilds can despawn and respawn entities, breaking picking identity and scroll state (pinned by [`crates/plutonian-ui/src/dialogue_ui.rs`](../../crates/plutonian-ui/src/dialogue_ui.rs)).
 Prefer a semantic version counter over change ticks where a gate drives rebuilds.
 
 ## Reuse before adding

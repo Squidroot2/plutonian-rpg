@@ -10,7 +10,8 @@ cargo fmt --check                                                   # Rust forma
 cargo clippy --locked --workspace --all-targets --all-features      # Workspace lints (all features)
 cargo clippy --locked --workspace --all-targets                     # Workspace lints (default features)
 cargo test --locked                                                 # Unit and headless integration tests
-cargo test --locked --features smoke,diagnostics --lib ui::settings # Diagnostics overlay tests
+cargo test --locked -p plutonian-game                               # Gameplay crate unit tests only
+cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diagnostics overlay tests
 cargo run --locked -p plutonian-validate                            # Gameplay catalog validation
 cargo run --locked -p plutonian-save -- schema                      # Save schema check
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation

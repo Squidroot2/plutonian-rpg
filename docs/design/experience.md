@@ -18,7 +18,7 @@ and location discovery XP lives in `data/locations/catalog.location.ron`.
 ## Level pacing and rewards
 
 The XP required for each level grows linearly;
-the curve and point-award constants live in `src/player/progression.rs`.
+the curve and point-award constants live in `crates/plutonian-game/src/player/progression.rs`.
 Pacing is tuned so the trail and Old Relay encounters carry a new character through the first few levels,
 both beacon routes pay equally so neither becomes the mandatory XP route,
 questing alone can reach early levels,

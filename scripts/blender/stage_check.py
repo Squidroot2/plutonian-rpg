@@ -29,7 +29,7 @@ from mathutils.bvhtree import BVHTree
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ACTOR = ROOT / 'art/plutonian.blend'
 PARITY_TOLERANCE = 1e-6
-# Mirrors PLUTONIAN_COLLIDER_RADIUS_M in src/player/movement.rs; keep the two in sync.
+# Mirrors PLUTONIAN_COLLIDER_RADIUS_M in crates/plutonian-game/src/player/movement.rs; keep the two in sync.
 PLUTONIAN_COLLIDER_RADIUS_M = 0.32
 # Bevy (x, y, z) -> Blender (x, -z, y): Y-up/+Z-forward becomes Z-up/-Y-forward.
 BEVY_TO_BLENDER = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))

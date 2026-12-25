@@ -67,5 +67,5 @@ Perks fall into four categories:
 Perk definitions, graph connections, minimums, and rank tuning live in the skill catalog
 (`data/skills/catalog.skill.ron`).
 Progression, draft validation, connectivity checks, and capability derivation live in
-[`src/skills.rs`](../../src/skills.rs).
+[`crates/plutonian-game/src/skills.rs`](../../crates/plutonian-game/src/skills.rs).
 The [interactive study](mockups/skill-trees.html) illustrates the radial layout.

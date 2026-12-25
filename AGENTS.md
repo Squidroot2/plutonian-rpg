@@ -3,8 +3,10 @@
 ## Project Structure & Module Organization
 
 This open-world desktop RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
-The root package is the game crate: `src/lib.rs` constructs the game and registers feature plugins, while `src/main.rs` parses process arguments.
-Tool crates live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`).
+The workspace splits the game into three layers: `crates/plutonian-game` holds pure gameplay,
+`crates/plutonian-ui` holds presentation, menus, HUD, and settings UI,
+and the root package (`plutonian-rpg`) constructs the app (`src/lib.rs`), parses process arguments (`src/main.rs`), and houses test/capture drivers.
+Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`).
 Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
 Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tooling in `scripts/`.
 

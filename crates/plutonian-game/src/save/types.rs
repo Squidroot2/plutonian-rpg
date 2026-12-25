@@ -1,0 +1,296 @@
+use super::*;
+
+#[derive(Component, Default)]
+pub struct Bed;
+
+#[derive(Component)]
+#[require(Bed)]
+pub struct CheckpointBed(pub ContentId);
+
+/// The stable authored identity of the starting tent's checkpoint bed.
+pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
+
+/// The stable authored identity of the crossing inn's bed, a checkpoint
+/// bed whose saves resolve to the guest room.
+pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
+
+/// Test-only bed inside the Worm Nest, for checkpoint loading coverage
+/// without exposing a new save point in the shipped world.
+#[cfg(any(test, feature = "test-support"))]
+pub const TEST_WORM_NEST_BED: ContentId = ContentId::new("test_worm_nest_bed");
+
+/// Where a checkpoint bed returns the player: its Area and a safe,
+/// grounded arrival pose near the bed, resolved from the bed's stable
+/// identity rather than any position captured at save time.
+#[derive(Clone, Copy)]
+pub struct CheckpointOrigin {
+    pub area: Area,
+    pub arrival: Vec3,
+}
+
+/// Resolve a bed identity to its checkpoint origin.
+/// Unknown identities have no origin, so saves naming one are unreadable.
+pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
+    if bed == STARTING_TENT_BED {
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
+        });
+    }
+    if bed == CROSSING_INN_BED {
+        // Derive the arrival from the authored inn bed so the two move
+        // together: the safe pose is just east of the bed.
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
+        });
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    if bed == TEST_WORM_NEST_BED {
+        return Some(CheckpointOrigin {
+            area: Area::WormNest,
+            arrival: crate::worm_nest::interior_landing_probe(),
+        });
+    }
+    None
+}
+
+#[derive(Resource, Default)]
+pub struct ActiveBed(pub Option<Entity>);
+
+#[derive(Message)]
+/// Request saving the current run at the bed identified by this entity.
+///
+/// The entity is the bed's runtime Bevy entity, not the player or save-slot
+/// entity; the save system checks that it has the [`CheckpointBed`] component.
+/// `allocation` is the confirmed outcome of the night's allocation step,
+/// when the projected balance offered one; `None` is the direct no-points
+/// path, which banks the whole projected balance. The save system
+/// revalidates any allocation against its own fresh projection at commit.
+pub struct SaveAtBed {
+    pub bed: Entity,
+    pub allocation: Option<ValidatedAllocation>,
+}
+
+#[allow(
+    dead_code,
+    reason = "constructed by tests and the headless harness; the game attaches an allocation"
+)]
+impl SaveAtBed {
+    pub fn new(bed: Entity) -> Self {
+        Self {
+            bed,
+            allocation: None,
+        }
+    }
+}
+
+#[derive(Message)]
+/// Request plain Sleep at the identified bed, with the same optional
+/// confirmed allocation as [`SaveAtBed`].
+pub struct SleepWithoutSaving {
+    pub bed: Entity,
+    pub allocation: Option<ValidatedAllocation>,
+}
+
+#[allow(
+    dead_code,
+    reason = "constructed by tests and the headless harness; the game attaches an allocation"
+)]
+impl SleepWithoutSaving {
+    pub fn new(bed: Entity) -> Self {
+        Self {
+            bed,
+            allocation: None,
+        }
+    }
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BedSaveSet;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SleepEffectsSet;
+
+/// The sleep fade, which sends the sleep and save requests
+/// that [`BedSaveSet`] and [`SleepEffectsSet`] commit.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SleepFadeSet;
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EncounterId {
+    Guard(GuardPost),
+    Added(ContentId),
+}
+
+impl EncounterId {
+    pub fn key(self) -> ContentId {
+        match self {
+            Self::Guard(post) => post.key(),
+            Self::Added(id) => id,
+        }
+    }
+
+    pub(super) fn from_key(id: ContentId) -> Self {
+        GuardPost::from_key(id).map_or(Self::Added(id), Self::Guard)
+    }
+}
+
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub struct SavedPickup<K = ItemKind> {
+    pub stack: Pickup<K>,
+    pub area: Area,
+    pub(crate) position: [f32; 3],
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedActor {
+    pub(super) position: [f32; 3],
+    pub(super) rotation: [f32; 4],
+    pub(super) dead: bool,
+}
+
+impl SavedActor {
+    pub(super) fn capture(transform: &Transform, dead: bool) -> Self {
+        Self {
+            position: transform.translation.to_array(),
+            rotation: transform.rotation.to_array(),
+            dead,
+        }
+    }
+
+    pub(super) fn is_valid(&self) -> bool {
+        Vec3::from_array(self.position).is_finite()
+            && Quat::from_array(self.rotation).is_normalized()
+    }
+
+    pub(super) fn restore(
+        &self,
+        transform: &mut Transform,
+        health: &mut Health,
+        entity: &mut EntityCommands,
+    ) {
+        transform.translation = self.position.into();
+        transform.rotation = Quat::from_array(self.rotation);
+        if self.dead {
+            health.set_current(0.0);
+            entity.insert(Dead).remove::<Collider>();
+        } else {
+            health.restore();
+        }
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedEncounter {
+    pub(super) actor: SavedActor,
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedNpc<I = ItemKind> {
+    pub(super) actor: SavedActor,
+    pub(super) flee: SavedFleeState,
+    /// Remaining corpse stacks for a dead NPC whose body still carries
+    /// loot (the innkeeper's cellar key until it is taken). Empty for
+    /// living NPCs and for NPCs whose corpses carry nothing.
+    pub(super) corpse_loot: Vec<Pickup<I>>,
+}
+
+impl<I> SavedNpc<I> {
+    /// An undisturbed keeper belongs at the authored counter even when the
+    /// inn moves. Preserve explicit poses for corpses and flee histories.
+    pub(super) fn use_inn_post(&self, id: NpcId) -> bool {
+        id == NpcId::Innkeeper && !self.actor.dead && self.flee == FleeState::civilian().snapshot()
+    }
+
+    pub(crate) fn restore(
+        &self,
+        pose: &mut Transform,
+        health: &mut Health,
+        flee: &mut FleeState,
+        entity: &mut EntityCommands,
+    ) {
+        self.actor.restore(pose, health, entity);
+        flee.restore(&self.flee);
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedWorld {
+    pub(super) guards_hostile: bool,
+    pub(super) tovan_shop_unlocked: bool,
+    pub(super) day: u32,
+    pub(super) surface_last_kill: Option<u32>,
+    pub(super) relay_last_kill: Option<u32>,
+    pub(super) worm_nest_last_kill: Option<u32>,
+    pub(super) inn_cellar_last_kill: Option<u32>,
+    pub(super) auditor_meeting_day: Option<u32>,
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedExperience<I: Ord = EncounterId, N: Ord = NpcId> {
+    pub(super) player: Experience,
+    pub(super) npc_contributions: BTreeSet<N>,
+    // Use stable encounter IDs because checkpoint loading recreates the actors.
+    pub(super) encounter_contributions: BTreeSet<I>,
+}
+
+impl<I: Ord, N: Ord> Default for SavedExperience<I, N> {
+    fn default() -> Self {
+        Self {
+            player: Experience::default(),
+            npc_contributions: BTreeSet::new(),
+            encounter_contributions: BTreeSet::new(),
+        }
+    }
+}

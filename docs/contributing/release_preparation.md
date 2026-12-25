@@ -22,7 +22,7 @@ Preparation never creates tags, drafts, or published releases.
 `python3 scripts/release/prepare_release.py validate --candidate-ref <sha> --repo <owner/repo>`
 rechecks `release/request.json`, `Cargo.toml`, `Cargo.lock`,
 the latest published release baseline (including pre-releases, ignoring drafts and bare tags),
-and the save header comparison against `src/save/save.rs`.
+and the save header comparison against `crates/plutonian-game/src/save/save.rs`.
 `verify-pr` checks merged PR identity (same repository, bot author, `release/prepare-v<version>` branch,
 and `release/request.json` added or modified).
 

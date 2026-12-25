@@ -1,0 +1,245 @@
+use crate::{
+    GameState,
+    combat::{ActorDefeated, CombatSystems},
+    experience::ExperienceUpdates,
+    hushcap,
+    loading::{GameAssets, spawn_static_scenes},
+    quest::QuestJournal,
+    save::EncounterId,
+    world::{SessionEntity, SpawnAreaContent},
+};
+use bevy::{gltf::Gltf, prelude::*};
+
+pub(crate) const FAR_WALL_Z: f32 = 161.0;
+const CAVE_LIGHT_LUMENS: f32 = 65_000.0;
+/// Point-light position slightly beneath the cap so its glow washes the stalk, floor, and ridge.
+const GUIDE_MUSHROOM_LIGHT_POS: Vec3 = Vec3::new(-11.68, 0.90, 72.58);
+const GUIDE_MUSHROOM_LIGHT_LUMENS: f32 = 340_000.0;
+const GUIDE_MUSHROOM_LIGHT_RANGE_M: f32 = 38.0;
+const GUIDE_MUSHROOM_LIGHT_COLOR: Color = Color::srgb(0.24, 0.92, 0.66);
+/// Brighter fungal spill tucked behind the ridge at the cavern mouth so the entrance beckons once
+/// the player rounds the bend past the guide mushroom.
+const CAVE_MOUTH_LIGHT_POS: Vec3 = Vec3::new(14.5, 2.0, 82.0);
+const CAVE_MOUTH_LIGHT_LUMENS: f32 = 130_000.0;
+const CAVE_MOUTH_LIGHT_RANGE_M: f32 = 24.0;
+const CAVE_MOUTH_LIGHT_COLOR: Color = Color::srgb(0.28, 0.84, 0.72);
+// All three chambers share the same floor elevation in the Blender terrain.
+pub const CHAMBER_FLOOR_Y: f32 = -5.5;
+
+pub struct CavePlugin;
+
+impl Plugin for CavePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(spawn_basin).add_systems(
+            Update,
+            record_cavern_defeats
+                .after(CombatSystems::Resolve)
+                .before(ExperienceUpdates)
+                .run_if(in_state(GameState::Playing)),
+        );
+    }
+}
+
+fn record_cavern_defeats(
+    mut defeats: MessageReader<ActorDefeated>,
+    hushcaps: Query<&EncounterId, With<hushcap::Hushcap>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    for ActorDefeated(entity) in defeats.read() {
+        if let Ok(EncounterId::Added(id)) = hushcaps.get(*entity) {
+            journal.credit_cavern_defeat(*id);
+        }
+    }
+}
+
+fn spawn_basin(
+    event: On<SpawnAreaContent>,
+    assets: Res<GameAssets>,
+    models: Res<Assets<Gltf>>,
+    mut commands: Commands,
+) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
+    let Some(scenes) = &assets.south_basin else {
+        return;
+    };
+    spawn_static_scenes(
+        &mut commands,
+        &models,
+        scenes,
+        ("South Basin visuals", "South Basin collision"),
+        Vec3::ZERO,
+    );
+    spawn_lights(&mut commands);
+}
+
+fn spawn_lights(commands: &mut Commands) {
+    for (position, intensity, range, color) in [
+        (
+            GUIDE_MUSHROOM_LIGHT_POS,
+            GUIDE_MUSHROOM_LIGHT_LUMENS,
+            GUIDE_MUSHROOM_LIGHT_RANGE_M,
+            GUIDE_MUSHROOM_LIGHT_COLOR,
+        ),
+        (
+            CAVE_MOUTH_LIGHT_POS,
+            CAVE_MOUTH_LIGHT_LUMENS,
+            CAVE_MOUTH_LIGHT_RANGE_M,
+            CAVE_MOUTH_LIGHT_COLOR,
+        ),
+        (
+            Vec3::new(14.4, 0.9, 89.9),
+            CAVE_LIGHT_LUMENS,
+            9.5,
+            Color::srgb(0.22, 0.82, 0.74),
+        ),
+        (
+            Vec3::new(8.0, -2.5, 104.5),
+            CAVE_LIGHT_LUMENS,
+            13.0,
+            Color::srgb(0.16, 0.86, 0.72),
+        ),
+        (
+            Vec3::new(20.4, -2.2, 110.2),
+            CAVE_LIGHT_LUMENS,
+            12.0,
+            Color::srgb(0.46, 0.30, 0.82),
+        ),
+        (
+            Vec3::new(4.6, -2.0, 124.4),
+            CAVE_LIGHT_LUMENS,
+            13.0,
+            Color::srgb(0.18, 0.88, 0.74),
+        ),
+        (
+            Vec3::new(20.0, -1.9, 129.1),
+            CAVE_LIGHT_LUMENS,
+            12.0,
+            Color::srgb(0.44, 0.28, 0.80),
+        ),
+        (
+            Vec3::new(9.6, -2.5, 137.0),
+            CAVE_LIGHT_LUMENS,
+            10.5,
+            Color::srgb(0.18, 0.86, 0.70),
+        ),
+        (
+            Vec3::new(6.5, -1.5, 149.0),
+            CAVE_LIGHT_LUMENS,
+            15.0,
+            Color::srgb(0.16, 0.84, 0.74),
+        ),
+        (
+            Vec3::new(19.0, 1.5, 155.0),
+            CAVE_LIGHT_LUMENS,
+            16.0,
+            Color::srgb(0.48, 0.32, 0.88),
+        ),
+    ] {
+        commands.spawn((
+            SessionEntity,
+            PointLight {
+                color,
+                intensity,
+                range,
+                ..default()
+            },
+            Transform::from_translation(position),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        combat::Dead,
+        quest::{QuestAction, test_relay_journal},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn only_new_distinct_cavern_defeats_during_the_active_quest_count() {
+        let mut world = World::new();
+        world.init_resource::<Messages<ActorDefeated>>();
+        world.insert_resource(test_relay_journal());
+        let early = world
+            .spawn((
+                EncounterId::Added(crate::content::ContentId::new("cave_gallery_far_hushcap")),
+                hushcap::Hushcap,
+                Dead,
+            ))
+            .id();
+        world.write_message(ActorDefeated(early));
+        world
+            .run_system_once(record_cavern_defeats)
+            .expect("read early defeat");
+        world.resource_mut::<Messages<ActorDefeated>>().clear();
+        world.resource_mut::<QuestJournal>().offer_cavern_report();
+        world
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::ReportedArchiveHushcap);
+
+        let archive = world
+            .spawn((
+                EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap")),
+                hushcap::Hushcap,
+            ))
+            .id();
+        world.write_message(ActorDefeated(archive));
+        for id in [
+            crate::content::ContentId::new("cave_first_west_hushcap"),
+            crate::content::ContentId::new("cave_first_east_hushcap"),
+            crate::content::ContentId::new("cave_split_west_hushcap"),
+            crate::content::ContentId::new("cave_split_east_hushcap"),
+            crate::content::ContentId::new("cave_first_west_hushcap"),
+        ] {
+            let entity = world.spawn((EncounterId::Added(id), hushcap::Hushcap)).id();
+            world.write_message(ActorDefeated(entity));
+        }
+        world
+            .run_system_once(record_cavern_defeats)
+            .expect("count four eligible Hushcaps");
+        assert_eq!(world.resource::<QuestJournal>().cavern_defeat_count(), 4);
+        assert!(
+            !world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::DefeatedFiveCavernHushcaps)
+        );
+
+        let fifth = world
+            .spawn((
+                EncounterId::Added(crate::content::ContentId::new("cave_split_far_hushcap")),
+                hushcap::Hushcap,
+            ))
+            .id();
+        world.write_message(ActorDefeated(fifth));
+        world
+            .run_system_once(record_cavern_defeats)
+            .expect("settle the fifth defeat");
+        let journal = world.resource::<QuestJournal>();
+        assert!(
+            !journal.is_complete(crate::quest::CONTAIN_THE_HUSHCAPS),
+            "the fifth defeat leaves the return to Nemi current"
+        );
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+        world
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::ReportedCavernHushcaps);
+        assert!(
+            world
+                .resource::<QuestJournal>()
+                .is_complete(crate::quest::CONTAIN_THE_HUSHCAPS)
+        );
+        let reward = world
+            .resource::<QuestJournal>()
+            .completion_reward(crate::quest::CONTAIN_THE_HUSHCAPS)
+            .expect("contain reward");
+        assert_eq!(
+            world.resource_mut::<QuestJournal>().take_completion_xp(),
+            reward
+        );
+    }
+}

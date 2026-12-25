@@ -1,107 +1,43 @@
-mod appearance;
-mod attributes;
-mod audio_mix;
-mod blocking;
-mod body_build;
-mod broodmother;
-mod camera;
-mod cave;
-mod centiworm;
-mod charger_roach;
-mod combat;
-mod combat_audio;
-mod combat_feedback;
-mod config;
-mod consumables;
-mod content;
-mod controls;
-mod crafting;
-mod crossing;
-mod dialogue;
-mod dungeon;
-mod enemy;
-mod equipment;
-mod experience;
-mod food;
-mod footing_drill;
+#[cfg(any(test, feature = "headless"))]
+pub(crate) use plutonian_game::broodmother;
+#[cfg(feature = "smoke")]
+pub(crate) use plutonian_game::pause;
+#[cfg(any(test, feature = "headless"))]
+pub(crate) use plutonian_game::test_app;
+/// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
+pub use plutonian_game::travel;
+pub(crate) use plutonian_game::{
+    GameState, appearance, attributes, audio_mix, blocking, camera, cave, combat, combat_audio,
+    combat_feedback, config, consumables, content, crafting, crossing, dialogue, dungeon, enemy,
+    equipment, experience, footing_drill, guard, inn_cellar, interaction, inventory, level,
+    loading, music, navigation, nemi, paths, player, powers, practice_dummy, quest, ranged, save,
+    skills, statuses, storage, trading, weapon, world, worm, worm_nest,
+};
+#[cfg(test)]
+pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, roach, sawjaw};
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) use plutonian_game::{charger_roach, controls, player_menu, spitter_roach, terrain};
 #[cfg(any(test, feature = "headless"))]
 pub mod golden_capture;
-mod guard;
-mod gullet_moth;
 #[cfg(test)]
 mod headless;
 #[cfg(any(test, feature = "headless"))]
 mod headless_harness;
-mod hushcap;
-mod inn_cellar;
-mod interaction;
-mod inventory;
-mod level;
-mod loading;
-mod music;
-mod navigation;
-mod nemi;
-mod paths;
-mod pause;
-mod player;
-mod player_menu;
-mod pool;
-mod powers;
-mod practice_dummy;
-mod quest;
-mod ranged;
-mod roach;
 #[cfg(test)]
 mod route_probe;
 /// Runtime declarations shared with workspace tools.
 pub mod runtime;
-mod save;
-mod sawjaw;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;
 /// Deterministic, headless balance tables built from the shipped catalogs:
 /// combat, starting-background survivability, and experience/progression.
 pub mod sim;
-mod skills;
 #[cfg(feature = "smoke")]
 mod smoke;
-mod spitter_roach;
-mod statuses;
-mod storage;
-mod terrain;
-#[cfg(any(test, feature = "headless"))]
-pub(crate) mod test_app;
-mod trading;
-/// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
-pub mod travel;
-mod ui;
-mod weapon;
-mod world;
-mod worm;
-mod worm_nest;
 use bevy::window::{PresentMode, WindowMode};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
-
-#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum GameState {
-    #[default]
-    Title,
-    Boot,
-    Loading,
-    Playing,
-    Transferring,
-    GameOver,
-    Paused,
-    Console,
-    Looting,
-    Storage,
-    Trading,
-    Crafting,
-    SleepMenu,
-    Sleeping,
-    Failed,
-}
+pub(crate) use plutonian_ui as ui;
 
 /// Process options needed to construct the game application.
 pub struct Options {
@@ -301,7 +237,9 @@ fn add_game_plugins(
         .add_plugins(blocking::BlockingPlugin)
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,
-            ui::title::TitlePlugin,
+            ui::title::TitlePlugin {
+                game_version: env!("CARGO_PKG_VERSION"),
+            },
             audio_mix::AudioMixPlugin,
             music::MusicPlugin,
             ui::GameUiPlugin,

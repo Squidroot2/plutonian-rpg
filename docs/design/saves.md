@@ -74,8 +74,8 @@ Invalid or oversized files are rejected without modifying the file or the live r
 ## Implementation
 
 Save capture, validation, atomic I/O, and live absent-area records live in
-[`src/save/`](../../src/save/mod.rs),
-with session reconstruction in [`src/loading.rs`](../../src/loading.rs)
+[`crates/plutonian-game/src/save/`](../../crates/plutonian-game/src/save/mod.rs),
+with session reconstruction in [`crates/plutonian-game/src/loading.rs`](../../crates/plutonian-game/src/loading.rs)
 and offline inspection/creation tools in [`crates/plutonian-save/`](../../crates/plutonian-save/src/save_inspector.rs).
 For schema updates and test fixtures, see
 [save_version_bump.md](../contributing/save_version_bump.md) and

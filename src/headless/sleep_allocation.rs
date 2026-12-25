@@ -15,7 +15,9 @@ use crate::{
     ui::{
         sleep_allocation::{
             AllocationAction, AllocationControl, AllocationTab, SleepAllocation, SleepChoice,
-            tests::{click_control, provide_orbit_layout, select_skill_pointer, skill_min_attr},
+            test_support::{
+                click_control, provide_orbit_layout, select_skill_pointer, skill_min_attr,
+            },
         },
         tutorial::TutorialTips,
     },

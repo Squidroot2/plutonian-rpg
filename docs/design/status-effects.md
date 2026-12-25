@@ -61,4 +61,4 @@ so transfers, expiry, or replacement never grant a second meal in one day.
 ## Implementation
 
 Status catalog definitions, stacking groups, reservations, and lifecycle rules live in
-[`src/statuses/`](../../src/statuses/mod.rs).
+[`crates/plutonian-game/src/statuses/`](../../crates/plutonian-game/src/statuses/mod.rs).

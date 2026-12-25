@@ -88,5 +88,5 @@ Weapon profiles, damage, spread, and reload values live in the item catalog
 (`data/items/catalog.item.ron`),
 and enemy health lives in the enemy catalog.
 The firing cycle, aiming, projectiles, and reload state live in
-[`src/ranged/`](../../src/ranged/mod.rs),
-with Marksmanship and weapon-speed derivations in [`src/attributes.rs`](../../src/attributes.rs).
+[`crates/plutonian-game/src/ranged/`](../../crates/plutonian-game/src/ranged/mod.rs),
+with Marksmanship and weapon-speed derivations in [`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).

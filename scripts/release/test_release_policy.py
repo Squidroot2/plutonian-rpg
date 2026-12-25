@@ -91,7 +91,7 @@ def _init_repo(repo: Path, version: str, save_version: int) -> None:
     _git(repo, 'config', 'user.email', 'test@example.com')
     (repo / 'Cargo.toml').write_text(_cargo_toml(version), encoding='utf-8')
     (repo / 'Cargo.lock').write_text(_cargo_lock(version), encoding='utf-8')
-    save_path = repo / 'src' / 'save' / 'save.rs'
+    save_path = repo / 'crates' / 'plutonian-game' / 'src' / 'save' / 'save.rs'
     save_path.parent.mkdir(parents=True, exist_ok=True)
     save_path.write_text(_save_rs(save_version), encoding='utf-8')
     _git(repo, 'add', '.')
@@ -99,8 +99,10 @@ def _init_repo(repo: Path, version: str, save_version: int) -> None:
 
 
 def _commit_save_version(repo: Path, save_version: int, msg: str) -> str:
-    (repo / 'src' / 'save' / 'save.rs').write_text(_save_rs(save_version), encoding='utf-8')
-    _git(repo, 'add', 'src/save/save.rs')
+    (repo / 'crates' / 'plutonian-game' / 'src' / 'save' / 'save.rs').write_text(
+        _save_rs(save_version), encoding='utf-8'
+    )
+    _git(repo, 'add', 'crates/plutonian-game/src/save/save.rs')
     _git(repo, 'commit', '-q', '-m', msg)
     return _git(repo, 'rev-parse', 'HEAD')
 
@@ -378,6 +380,19 @@ class VersionAndSavePolicyTests(unittest.TestCase):
         self.assertEqual(policy.parse_save_header_version(_save_rs(0x0102)), 0x0102)
         with self.assertRaises(policy.ReleasePolicyError):
             policy.parse_save_header_version('const HEADER: u8 = 1;')
+
+    def test_reads_legacy_save_rs_path_at_historical_ref(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, 'init', '-q')
+            _git(repo, 'config', 'user.name', 'Test')
+            _git(repo, 'config', 'user.email', 'test@example.com')
+            legacy_save = repo / 'src' / 'save' / 'save.rs'
+            legacy_save.parent.mkdir(parents=True, exist_ok=True)
+            legacy_save.write_text(_save_rs(47), encoding='utf-8')
+            _git(repo, 'add', '.')
+            _git(repo, 'commit', '-q', '-m', 'Pre-split save path')
+            self.assertEqual(policy.read_save_format_at_ref(repo, 'HEAD'), 47)
 
 
 class PrIdentityAndDedupeTests(unittest.TestCase):

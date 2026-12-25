@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'golden-saves'
 OUTPUT = ROOT / 'target' / 'golden-saves'
-# Mirrors MAX_PLAYER_NAME_CHARS in src/player/player.rs.
+# Mirrors MAX_PLAYER_NAME_CHARS in crates/plutonian-game/src/player/player.rs.
 MAX_PLAYER_NAME_CHARS = 24
 
 

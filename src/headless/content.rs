@@ -3,7 +3,7 @@ use crate::{
     content::{
         ContentId, Statuses, test_backgrounds, test_enemies, test_items, test_npcs,
         test_placements, test_powers, test_recipes, test_skills, test_statuses,
-        tests::{TempDataRoot, validate_data_root},
+        test_support::{TempDataRoot, validate_data_root},
         validate_catalogs,
     },
     headless_harness::{game, step_until},

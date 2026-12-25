@@ -9,7 +9,7 @@ use super::super::{
 };
 use super::{fists, musket, pet_vellik, pistol, powers, spear};
 use bevy::math::{Mat4, Vec3, Vec4};
-use plutonian_rpg::runtime::{
+use plutonian_game::runtime::{
     content::{ItemKind, Items},
     equipment::{
         BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, HOLSTER_ROOT_BONE, Handedness,

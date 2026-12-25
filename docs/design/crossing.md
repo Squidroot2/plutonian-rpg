@@ -57,5 +57,5 @@ Petting is strictly transient and repeatable: it alters no quest state, rewards,
 
 ## Pointers
 
-Caravan behavior, inn interactions, and coordinates live in `src/crossing/`.
+Caravan behavior, inn interactions, and coordinates live in `crates/plutonian-game/src/crossing/`.
 Terrain and architectural layout notes live in [the Blender workflow](../contributing/blender_workflow.md).

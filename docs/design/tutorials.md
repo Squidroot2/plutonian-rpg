@@ -71,10 +71,10 @@ and are never saved; re-enabling tutorials shows only currently eligible help.
 ## Implementation
 
 Tip arbitration, lifecycle, and timing constants live in
-[`src/ui/tutorial.rs`](../../src/ui/tutorial.rs).
+[`crates/plutonian-ui/src/tutorial.rs`](../../crates/plutonian-ui/src/tutorial.rs).
 Panel layout, fade-out, and dynamic binding formatting live in
-[`src/ui/tutorial_popup.rs`](../../src/ui/tutorial_popup.rs).
+[`crates/plutonian-ui/src/tutorial_popup.rs`](../../crates/plutonian-ui/src/tutorial_popup.rs).
 The movement drill's credit zones live in
-[`src/footing_drill.rs`](../../src/footing_drill.rs),
+[`crates/plutonian-game/src/footing_drill.rs`](../../crates/plutonian-game/src/footing_drill.rs),
 and its tip requests live in
-[`src/ui/footing_tips.rs`](../../src/ui/footing_tips.rs).
+[`crates/plutonian-ui/src/footing_tips.rs`](../../crates/plutonian-ui/src/footing_tips.rs).

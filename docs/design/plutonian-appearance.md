@@ -56,7 +56,7 @@ in both lamplight and darkness.
 ## Implementation
 
 Profile data lives in [`data/npcs/catalog.npc.ron`](../../data/npcs/catalog.npc.ron).
-[`src/appearance.rs`](../../src/appearance.rs) binds profiles, growths, markings,
+[`crates/plutonian-game/src/appearance.rs`](../../crates/plutonian-game/src/appearance.rs) binds profiles, growths, markings,
 helmet suppression, and role tints,
-while [`src/body_build.rs`](../../src/body_build.rs) applies morph-target build weights
+while [`crates/plutonian-game/src/body_build.rs`](../../crates/plutonian-game/src/body_build.rs) applies morph-target build weights
 and widens skinned bounds to prevent edge culling.

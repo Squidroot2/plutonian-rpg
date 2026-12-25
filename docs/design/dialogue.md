@@ -19,7 +19,7 @@ live in `data/dialogue/catalog.dialogue.ron`.
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation
 requires only catalog edits rather than per-topic Rust handlers.
 
-Rust owns the reusable vocabulary of conditions and effects in `src/dialogue/rules.rs`:
+Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-game/src/dialogue/rules.rs`:
 conditions inspect quest state, recorded actions, inventory, trade access, and outpost hostility;
 effects record quest actions, teach recipes, transfer or sell items, and unlock shops.
 A topic evaluates its conditions before applying any effects,
@@ -45,7 +45,7 @@ Long topic lists or replies scroll cleanly without clipping the speaker's name o
 and consecutive notices queue in order rather than overwriting each other.
 
 During a conversation, the camera blends smoothly to a framing shot of the speaker
-(`src/camera/conversation.rs`) chosen from collision-tested angles beside the player.
+(`crates/plutonian-game/src/camera/conversation.rs`) chosen from collision-tested angles beside the player.
 This blend is temporary and never overwrites the player's orbit camera.
 If the speaker is missing or obstructed from every candidate angle,
 the player's current camera view stays in place rather than forcing a poor shot.
