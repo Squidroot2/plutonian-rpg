@@ -1,5 +1,8 @@
 # Release Preparation
 
+For the full end-to-end maintainer runbook (permissions, review, retries, and manual publication),
+see [releasing.md](releasing.md).
+
 Run the **Prepare Release** workflow (`.github/workflows/prepare-release.yml`) from `master`
 to open a same-repository release PR into `master`.
 It writes `release/request.json` for candidate identity and updates `Cargo.toml` and `Cargo.lock` together

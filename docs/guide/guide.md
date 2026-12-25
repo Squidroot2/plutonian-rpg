@@ -1,6 +1,7 @@
 # Player Guide
 
-See [Controls](controls.md) for default bindings, settings, and the developer console.
+See [Controls](controls.md) for default bindings, settings, and the developer console,
+and [Playtest Builds](playtest-builds.md) for downloading, verifying, and updating packaged releases.
 
 ## Starting and saving
 

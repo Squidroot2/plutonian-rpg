@@ -7,10 +7,19 @@ You wake in a tent in Nivalis, a small settlement whose crossing beacon has gone
 Speak to Nemi, follow the blue waystones to the cavern, and bring its power core home.
 The story follows the beacon's return, an abandoned relay, and a crossing caravan facing a strange threat.
 
+## Playtest Downloads
+
+Players do not need Rust, Git, or a checkout.
+Download a packaged Windows or Linux build from the **Releases** page
+and follow [Playtest Builds](docs/guide/playtest-builds.md) to verify, extract, launch, and update it.
+Maintainers preparing a release follow [releasing.md](docs/contributing/releasing.md).
+
 ## Run
 
 Install Git LFS (`git-lfs`) and run `git lfs install` before cloning.
 To repair an existing clone containing pointer files, run `git lfs install && git lfs pull` from the repository root.
+GitHub's automatic source archives keep LFS pointers to avoid LFS download costs;
+source builders must clone with Git LFS, and players should use the packaged downloads.
 
 Use stable Rust 1.100 or newer and an up-to-date graphics driver.
 Install Python 3.12+ and FFmpeg with `libvorbis` on your `PATH`;
