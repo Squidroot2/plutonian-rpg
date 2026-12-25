@@ -141,13 +141,7 @@ fn point_in_polygon(point: Vec2, polygon: &[[f32; 2]]) -> bool {
 
 impl Locations {
     /// Returns the first Region matching `area` and `position` in catalog order.
-    #[cfg_attr(
-        not(any(test, feature = "headless", feature = "smoke")),
-        allow(
-            dead_code,
-            reason = "used by tests and headless/smoke helpers while per-frame HUD uses RegionCache"
-        )
-    )]
+    #[cfg(any(test, feature = "smoke"))]
     pub(crate) fn region_at(&self, area: Area, position: Vec3) -> Option<&RegionDefinition> {
         self.regions
             .iter()
@@ -155,13 +149,7 @@ impl Locations {
     }
 
     /// Resolves the HUD current-place label from `area` and `position`, falling back to `area.hud_label()`.
-    #[cfg_attr(
-        not(any(test, feature = "headless", feature = "smoke")),
-        allow(
-            dead_code,
-            reason = "used by tests and headless/smoke helpers while per-frame HUD uses RegionCache"
-        )
-    )]
+    #[cfg(any(test, feature = "smoke"))]
     pub(crate) fn hud_label(&self, area: Area, position: Vec3) -> &str {
         self.region_at(area, position)
             .map_or_else(|| area.hud_label(), |region| region.label.as_str())

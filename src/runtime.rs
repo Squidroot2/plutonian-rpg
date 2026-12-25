@@ -14,7 +14,8 @@ pub mod spitter_roach {
 pub mod content {
     pub use crate::content::{
         BodyBuild, Catalog, CatalogSelection, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
-        LoadedCatalogs, SurfaceRole, is_model_path, load_catalogs_with_report, positive,
+        LoadedCatalogs, MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path,
+        load_catalogs_with_report, positive,
     };
 }
 pub mod crossing {

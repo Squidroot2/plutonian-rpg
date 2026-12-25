@@ -164,6 +164,7 @@ pub enum GrowthStyle {
     SplitCrown,
     AsymmetricRidge,
     NarrowFan,
+    BroadFan,
 }
 
 impl GrowthStyle {
@@ -177,6 +178,7 @@ impl GrowthStyle {
             Self::SplitCrown => "split_crown",
             Self::AsymmetricRidge => "asymmetric_ridge",
             Self::NarrowFan => "narrow_fan",
+            Self::BroadFan => "broad_fan",
         }
     }
 
@@ -188,6 +190,84 @@ impl GrowthStyle {
             Self::SplitCrown => "models/growth_split_crown.glb",
             Self::AsymmetricRidge => "models/growth_asymmetric_ridge.glb",
             Self::NarrowFan => "models/growth_narrow_fan.glb",
+            Self::BroadFan => "models/growth_broad_fan.glb",
+        }
+    }
+}
+
+/// Canonical exported material name for the primary tintable surface on
+/// every body marking.
+pub const MARKING_MATERIAL: &str = "Identity marking";
+
+/// Stable semantic key for a reusable piece of identifying dress on the
+/// shared `spine` bone, worn over body armour. It tells people apart when
+/// a helmet hides their growth, and has no slot, stats or loot.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkingStyle {
+    ShoulderBand,
+    CentreStripe,
+    HighCollar,
+    TorsoWrap,
+}
+
+impl MarkingStyle {
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::ShoulderBand => "shoulder_band",
+            Self::CentreStripe => "centre_stripe",
+            Self::HighCollar => "high_collar",
+            Self::TorsoWrap => "torso_wrap",
+        }
+    }
+
+    pub const fn model_path(self) -> &'static str {
+        match self {
+            Self::ShoulderBand => "models/marking_shoulder_band.glb",
+            Self::CentreStripe => "models/marking_centre_stripe.glb",
+            Self::HighCollar => "models/marking_high_collar.glb",
+            Self::TorsoWrap => "models/marking_torso_wrap.glb",
+        }
+    }
+}
+
+/// One rigid model a profile mounts on the shared rig.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum AppearancePiece {
+    Growth(GrowthStyle),
+    Marking(MarkingStyle),
+}
+
+impl AppearancePiece {
+    #[cfg(test)]
+    pub(crate) fn all() -> impl Iterator<Item = Self> {
+        GrowthStyle::ALL
+            .iter()
+            .copied()
+            .map(Self::Growth)
+            .chain(MarkingStyle::ALL.iter().copied().map(Self::Marking))
+    }
+
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Growth(style) => style.key(),
+            Self::Marking(style) => style.key(),
+        }
+    }
+
+    pub(crate) const fn model_path(self) -> &'static str {
+        match self {
+            Self::Growth(style) => style.model_path(),
+            Self::Marking(style) => style.model_path(),
+        }
+    }
+
+    pub(crate) const fn surface_role(self) -> SurfaceRole {
+        match self {
+            Self::Growth(_) => SurfaceRole::Growth,
+            Self::Marking(_) => SurfaceRole::Marking,
         }
     }
 }
@@ -245,10 +325,12 @@ pub enum SurfaceRole {
     Cloak,
     /// The primary facets of a head growth.
     Growth,
+    /// The primary surface of a body marking.
+    Marking,
 }
 
 impl SurfaceRole {
-    pub const ALL: [Self; 2] = [Self::Cloak, Self::Growth];
+    pub const ALL: [Self; 3] = [Self::Cloak, Self::Growth, Self::Marking];
 
     /// Whether the surface is part of the character export,
     /// rather than of a separately mounted model.
@@ -260,6 +342,7 @@ impl SurfaceRole {
         match self {
             Self::Cloak => "Woven basalt cloak",
             Self::Growth => GROWTH_FACET_MATERIAL,
+            Self::Marking => MARKING_MATERIAL,
         }
     }
 
@@ -281,12 +364,13 @@ struct SurfaceTint {
 
 /// The authored presentation of one NPC, validated into an
 /// [`NpcAppearance`]. An omitted field keeps the neutral default: native
-/// scale, the authored body, no head growth and the original materials.
+/// scale, the authored body, no growth or marking, and the original materials.
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Appearance {
     scale: f32,
     growth: Option<GrowthStyle>,
+    marking: Option<MarkingStyle>,
     build: BodyBuild,
     tints: Vec<SurfaceTint>,
 }
@@ -296,6 +380,7 @@ impl Default for Appearance {
         Self {
             scale: 1.0,
             growth: None,
+            marking: None,
             build: BodyBuild::default(),
             tints: Vec::new(),
         }
@@ -329,6 +414,7 @@ impl Appearance {
         Ok(NpcAppearance {
             scale: self.scale,
             growth: self.growth,
+            marking: self.marking,
             build: self.build,
             tints,
         })
@@ -343,6 +429,7 @@ impl Appearance {
 pub(crate) struct NpcAppearance {
     scale: f32,
     growth: Option<GrowthStyle>,
+    marking: Option<MarkingStyle>,
     build: BodyBuild,
     tints: BTreeMap<SurfaceRole, [f32; 3]>,
 }
@@ -355,6 +442,7 @@ impl Default for NpcAppearance {
         Self {
             scale: 1.0,
             growth: None,
+            marking: None,
             build: BodyBuild::default(),
             tints: BTreeMap::new(),
         }
@@ -366,8 +454,12 @@ impl NpcAppearance {
         self.scale
     }
 
-    pub(crate) fn growth(&self) -> Option<GrowthStyle> {
-        self.growth
+    pub(crate) fn growth(&self) -> Option<AppearancePiece> {
+        self.growth.map(AppearancePiece::Growth)
+    }
+
+    pub(crate) fn marking(&self) -> Option<AppearancePiece> {
+        self.marking.map(AppearancePiece::Marking)
     }
 
     #[cfg(test)]
@@ -519,11 +611,16 @@ impl Npcs {
             .unwrap_or_default()
     }
 
-    /// Every head growth a profile references, with the person wearing it.
-    pub(crate) fn growths(&self) -> impl Iterator<Item = (NpcId, GrowthStyle)> {
-        self.0
-            .iter()
-            .filter_map(|entry| entry.appearance.growth.map(|style| (entry.id, style)))
+    /// Every growth and marking a profile references, with the person wearing it.
+    pub(crate) fn appearance_pieces(&self) -> impl Iterator<Item = (NpcId, AppearancePiece)> {
+        self.0.iter().flat_map(|entry| {
+            let growth = entry.appearance.growth.map(AppearancePiece::Growth);
+            let marking = entry.appearance.marking.map(AppearancePiece::Marking);
+            growth
+                .into_iter()
+                .chain(marking)
+                .map(|piece| (entry.id, piece))
+        })
     }
 
     pub(crate) fn loadout(
@@ -606,13 +703,14 @@ mod tests {
             "the keeper starts with the single cellar key"
         );
 
-        let file = include_str!("../../data/npcs/catalog.npc.ron");
-        let keyless: Npcs = ron::from_str(&file.replacen(
-            r#"(id: innkeeper, inventory: [(item: "cellar_key", quantity: 1)]),"#,
-            "(id: innkeeper),",
-            1,
-        ))
-        .expect("a keyless keeper catalog still parses");
+        let mut keyless = test_npcs();
+        keyless
+            .0
+            .iter_mut()
+            .find(|entry| entry.id == NpcId::Innkeeper)
+            .expect("the innkeeper is catalogued")
+            .inventory
+            .clear();
         let error = keyless
             .validate(items)
             .expect_err("the keeper's cellar key is guaranteed");
@@ -676,6 +774,7 @@ mod tests {
                 .expect("Sella is catalogued");
             entry.appearance = Appearance {
                 growth: None,
+                marking: None,
                 scale: 1.0,
                 build: BodyBuild::default(),
                 tints: vec![SurfaceTint {
@@ -701,6 +800,7 @@ mod tests {
             "[(id: nemi, appearance: (build: bogus))]",
             "[(id: nemi, appearance: (bogus: 1.0))]",
             "[(id: nemi, appearance: (growth: Some(bogus)))]",
+            "[(id: nemi, appearance: (marking: Some(bogus)))]",
         ] {
             let parsed: Result<Npcs, _> = ron::from_str(snippet);
             assert!(parsed.is_err(), "unknown appearance keys must not parse");

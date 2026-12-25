@@ -5,9 +5,11 @@ use crate::headless_harness::{
 };
 use crate::{
     GameState,
-    appearance::HeadGrowth,
+    appearance::MountedPiece,
     combat::{Dead, Health, Hit},
-    content::{ContentId, NpcAppearance, NpcId, Placements, SurfaceRole, test_npcs},
+    content::{
+        AppearancePiece, ContentId, NpcAppearance, NpcId, Placements, SurfaceRole, test_npcs,
+    },
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     dungeon::DungeonTarget,
@@ -111,14 +113,14 @@ fn reenter_surface(app: &mut App) {
     wait_for_transfer(app, crate::world::Area::Surface);
 }
 
-/// Every growth mounted under one actor, with its visibility.
-fn growths_under(world: &World, actor: Entity) -> Vec<(Entity, HeadGrowth, Visibility)> {
+/// Every growth and marking mounted under one actor, with its visibility.
+fn pieces_under(world: &World, actor: Entity) -> Vec<(Entity, MountedPiece, Visibility)> {
     descendants(world, actor)
         .into_iter()
         .filter_map(|entity| {
             Some((
                 entity,
-                *world.get::<HeadGrowth>(entity)?,
+                *world.get::<MountedPiece>(entity)?,
                 *world.get::<Visibility>(entity)?,
             ))
         })
@@ -137,34 +139,54 @@ fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     found
 }
 
-/// Exactly the catalog's growth, loaded and riding the head bone.
-fn assert_growth(world: &World, actor: Entity, id: NpcId) {
-    let style = test_npcs().appearance(id).growth();
-    let growths = growths_under(world, actor);
+/// Exactly the catalog's growth and marking, loaded and riding their bones.
+/// A worn helmet hides the growth and nothing else.
+pub(super) fn assert_pieces(world: &World, actor: Entity, id: NpcId) {
+    let profile = test_npcs().appearance(id);
+    let helmet = world
+        .get::<Equipment>(actor)
+        .is_some_and(|kit| kit.get(EquipmentSlot::Helmet).is_some());
+    let mut mounted = pieces_under(world, actor);
+    mounted.sort_by_key(|(_, mounted, _)| mounted.piece);
     assert_eq!(
-        growths
+        mounted
             .iter()
-            .map(|(_, growth, _)| growth.style)
+            .map(|(_, mounted, _)| mounted.piece)
             .collect::<Vec<_>>(),
-        style.into_iter().collect::<Vec<_>>(),
-        "{id:?} mounts its catalog growth once"
+        profile
+            .growth()
+            .into_iter()
+            .chain(profile.marking())
+            .collect::<Vec<_>>(),
+        "{id:?} mounts each catalog piece once"
     );
-    for (entity, _, visibility) in growths {
-        assert_eq!(visibility, Visibility::Inherited, "{id:?} shows its growth");
+    for (entity, mounted, visibility) in mounted {
+        let (bone, hidden) = match mounted.piece {
+            AppearancePiece::Growth(_) => ("head", helmet),
+            AppearancePiece::Marking(_) => ("spine", false),
+        };
+        assert_eq!(
+            visibility == Visibility::Hidden,
+            hidden,
+            "{id:?}'s {} visibility",
+            mounted.piece.key()
+        );
         let mount = world
             .get::<ChildOf>(entity)
-            .expect("a mounted growth")
+            .expect("a mounted piece")
             .parent();
         assert_eq!(
             world.get::<Name>(mount).map(Name::as_str),
-            Some("head"),
-            "{id:?}'s growth rides the head bone"
+            Some(bone),
+            "{id:?}'s {} rides its bone",
+            mounted.piece.key()
         );
         assert!(
             descendants(world, entity)
                 .iter()
                 .any(|&part| world.get::<Mesh3d>(part).is_some()),
-            "{id:?}'s growth model is instantiated"
+            "{id:?}'s {} model is instantiated",
+            mounted.piece.key()
         );
     }
 }
@@ -173,7 +195,7 @@ fn assert_growth(world: &World, actor: Entity, id: NpcId) {
 /// scene readiness, without ever duplicating either child.
 fn exercise_helmet_over_growth(app: &mut App) {
     let [_, vey, ..] = residents(app.world_mut());
-    let growth = growths_under(app.world(), vey);
+    let growth = pieces_under(app.world(), vey);
     let [(growth, ..)] = growth.as_slice() else {
         panic!("Vey wears one growth: {growth:?}");
     };
@@ -185,7 +207,7 @@ fn exercise_helmet_over_growth(app: &mut App) {
             .count()
     };
     let shown = |world: &World| {
-        growths_under(world, vey)
+        pieces_under(world, vey)
             .iter()
             .map(|&(entity, _, visibility)| (entity, visibility))
             .collect::<Vec<_>>()
@@ -226,8 +248,7 @@ fn exercise_helmet_over_growth(app: &mut App) {
     assert_eq!(helmets(app.world()), 0);
 }
 
-/// No catalog profile tints its growth yet, so give one a tint: the changed
-/// profile replaces the mounted growth, and its own scene readiness colours it.
+/// A changed growth tint replaces the mounted growth, and its own scene readiness colours it.
 fn exercise_growth_tint(app: &mut App) {
     const TINT: [f32; 3] = [0.8, 0.4, 0.2];
     const READY_BUDGET: usize = 500;
@@ -258,7 +279,7 @@ fn exercise_growth_tint(app: &mut App) {
                     })
         })
     });
-    assert_eq!(growths_under(app.world(), vey).len(), 1);
+    assert_eq!(pieces_under(app.world(), vey).len(), 1);
 }
 
 fn round_trip_during_convoy_movement(app: &mut App) {
@@ -548,14 +569,14 @@ fn assert_villager_appearances(world: &mut World) {
         .map(|(entity, &id)| (entity, id))
         .collect();
     for (actor, id) in everyone {
-        assert_growth(world, actor, id);
+        assert_pieces(world, actor, id);
     }
     // HOMES order: Isera then Vey lead the comparison pair.
     let actors = residents(world);
     let mut players = world.query_filtered::<Entity, With<Player>>();
     let player = players.single(world).expect("one player");
     assert!(
-        growths_under(world, player).is_empty(),
+        pieces_under(world, player).is_empty(),
         "the neutral player grows nothing"
     );
     let (player_handle, _) = cloak(world, visual_child(world, player, true));
