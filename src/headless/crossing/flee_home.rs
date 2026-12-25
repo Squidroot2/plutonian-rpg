@@ -11,8 +11,10 @@ use crate::{
     combat::Hit,
     content::NpcId,
     crossing::{GATE_CENTER, village::Homebound},
+    dialogue::{Dialogue, DialogueCatalog},
     guard::OutpostSecurity,
-    headless_harness::{place_player, save_at_checkpoint_bed, step_until},
+    headless_harness::{place_player, save_at_checkpoint_bed, step_until, tap_key},
+    interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
     nemi::{self, FleeState},
     player::Player,
@@ -219,6 +221,21 @@ fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     chase_to(&mut app, keeper, FAMILY_HOUSE.rear, nemi::GROUND_OFFSET);
     finish_return(&mut app, keeper, post, post, "Nemi");
     assert!(flee_state(app.world(), keeper).refuses());
+    let nemi_pos = position(app.world(), keeper);
+    place_player(&mut app, nemi_pos + Vec3::new(0.0, 0.2, 1.5));
+    step_until(&mut app, 60, |world| {
+        world.resource::<Nearby>().0 == Some((keeper, InteractionTarget::Talk))
+    });
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        app.world()
+            .resource::<DialogueCatalog>()
+            .profile(NpcId::Nemi)
+            .and_then(|profile| profile.refusal())
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    assert!(!app.world().resource::<Dialogue>().is_open());
 }
 
 #[test]

@@ -1,19 +1,18 @@
-//! Desktop coverage for the shipped outpost, hatch inspection, death screen, and joint Orbit progression (#801).
+//! Desktop coverage for the shipped outpost, joint Orbit progression (#801),
+//! discounted casting, Surveyor dialogue unlock, and death recovery.
 //!
-//! The run starts as a Mystic, levels up from quest XP, inspects the
-//! read-only Character tab, then rehearses a Powers-side route to the
-//! Alchemist hybrid at the tent bed (rejected undo, Reset All, Spend
-//! Later), cancels a second draft, confirms the alternate Noncombat route
-//! with plain Sleep, casts with the discounted cost, unlocks Nemi's survey
-//! topic, rolls the plain night back through death, confirms the same
-//! build with Sleep and Save, and finally restores it through death.
-//! Invalid writes and failed-save projection stay covered by the focused
-//! headless tests in `headless::progression`; this driver keeps only the
-//! real window, picking, keyboard, and rendering behaviour.
+//! The run starts as a Mystic, walks out of the starting tent (dismissing
+//! Nemi's opening greeting), levels up from quest XP, confirms a joint
+//! Attributes + Skills build at the tent bed with Sleep and Save, casts
+//! with the discounted cost, unlocks Nemi's survey topic with tutorials
+//! off, and restores the saved build through death and Continue. Hatch
+//! inspection, read-only Character inspection, allocation rehearsals,
+//! cancellations, plain-sleep rollbacks, and failed saves stay covered by
+//! the focused headless tests in `headless::relay`, `headless::progression`,
+//! and `headless::sleep_allocation`.
 use super::{
     ClickPhase, SmokeCommands, capture,
     input::{send_click_at, ui_pointer_location},
-    inventory::walk,
 };
 use crate::{
     GameState,
@@ -23,21 +22,17 @@ use crate::{
     combat_feedback::DeathAnimation,
     content::{ContentId, Powers, Skills, Statuses},
     dialogue::{Dialogue, Page, Screen},
-    dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
     nemi::Nemi,
     player::{CharacterProgress, Player, PlayerRead},
-    player_menu::{MenuTab, PlayerMenu},
+    player_menu::PlayerMenu,
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
     quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::{
-        character_ui::{
-            CharacterOrbit, CharacterPane, CharacterSubtab, SkillTreeOpen,
-            unspent_skill_points_label,
-        },
+        character_ui::CharacterOrbit,
         death_screen::ContinueAfterDeath,
         level_up::LevelBanner,
         orbit_ui::{OrbitNodeButton, OrbitTarget, OrbitView},
@@ -65,19 +60,15 @@ use std::time::Duration;
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 // 16 fixed 20ms steps (320ms) puts the banner past its 280ms enter animation.
 const LEVEL_UP_BANNER_SETTLE_FRAMES: u8 = 16;
-const UI_SETTLE_FRAMES: u8 = 2;
 pub(super) const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
-const CONCENTRATION: ContentId = ContentId::new("concentration");
-const COMPOSURE: ContentId = ContentId::new("composure");
 const GATHERER: ContentId = ContentId::new("gatherer");
 const SURVEYOR: ContentId = ContentId::new("surveyor");
 const ALCHEMIST: ContentId = ContentId::new("alchemist");
 const SURVEY_TOPIC: &str = "survey_records";
 
-/// Quest actions recorded after the first death recovery, in dependency
-/// order, so the run levels up from real completion XP (the same shortcut
-/// the earlier world check used for its three Last Light actions).
+/// Quest actions recorded after stepping outside the tent, in dependency
+/// order, so the run levels up from real completion XP.
 const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::TalkedToNemi,
     QuestAction::RecoveredCore,
@@ -125,36 +116,7 @@ const QUEST_CHAIN: &[QuestAction] = &[
 pub(super) struct ProgressionBaseline {
     ranks: Option<AttributeRanks>,
     skills: Option<SkillRanks>,
-    checkpoint_progress: Option<CharacterProgress>,
-    checkpoint_day: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Night {
-    Rehearsal,
-    CancelRehearsal,
-    ConfirmPlain,
-    ConfirmSave,
-}
-
-impl Night {
-    fn choice(self) -> SleepChoice {
-        match self {
-            Self::Rehearsal | Self::ConfirmSave => SleepChoice::SleepAndSave,
-            Self::CancelRehearsal | Self::ConfirmPlain => SleepChoice::Sleep,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(super) enum Recovery {
-    LevelUp,
-    PlainRollback,
-    SaveRollback {
-        ranks: AttributeRanks,
-        skills: SkillRanks,
-        progress: CharacterProgress,
-    },
+    confirmed: Option<(AttributeRanks, SkillRanks, CharacterProgress)>,
 }
 
 /// One scripted allocation-screen action. Input steps land on their own
@@ -180,8 +142,6 @@ pub(super) struct ExpectDraft {
     remaining_attr: Option<u32>,
     remaining_skill: Option<u32>,
     proposed: Option<SkillRanks>,
-    no_changes: Option<bool>,
-    feedback: Option<bool>,
     live_unchanged: bool,
 }
 
@@ -192,43 +152,16 @@ pub(super) enum WorldCheck {
     TentPhoto(Entity),
     WalkOutside,
     OutpostPhoto(Entity),
-    WalkToHatch,
-    MarkingsClue,
-    MarkingsPhoto(Entity),
-    DismissMarkings,
-    ContinueAfterDeath {
-        defeated: Entity,
-        origin: Vec3,
-        after: Recovery,
-    },
     WaitLevelUpBanner {
         settled: u8,
     },
     WaitLevelUpBannerCapture(Entity),
-    WaitLevelUpBannerClear,
-    OpenCharacterTab,
-    InspectCharacterDown,
-    OpenSkillTree,
-    OrbitInspectGatherer,
-    CaptureCharacterBanked {
-        settle: u8,
-    },
-    CloseCharacterTab(Entity),
-    CloseSkillTree,
-    ApproachTentBed {
-        night: Night,
-    },
-    OpenTentBedMenu {
-        night: Night,
-    },
+    ApproachTentBed,
+    OpenTentBedMenu,
     BedMenuChoose {
-        night: Night,
-        choice: SleepChoice,
         day_before: u32,
-        navigated: bool,
     },
     Allocating {
-        night: Night,
         day_before: u32,
         plan: Vec<AllocStep>,
         index: usize,
@@ -240,7 +173,6 @@ pub(super) enum WorldCheck {
         expected_skill_balance: u32,
     },
     WakeCheck {
-        night: Night,
         day_before: u32,
         expected_ranks: AttributeRanks,
         expected_skills: SkillRanks,
@@ -266,8 +198,10 @@ pub(super) enum WorldCheck {
         photo: Option<Entity>,
     },
     NemiClosing,
-    DefeatPlayer {
-        after: Recovery,
+    DefeatPlayer,
+    ContinueAfterDeath {
+        defeated: Entity,
+        origin: Vec3,
     },
 }
 
@@ -290,7 +224,7 @@ pub(super) struct WorldDrive<'w, 's> {
     orbit: ResMut<'w, Orbit>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     dialogue: Res<'w, Dialogue>,
-    skill_ranks: Query<'w, 's, &'static mut SkillRanks, With<Player>>,
+    skill_ranks: Query<'w, 's, &'static SkillRanks, With<Player>>,
     known_powers: Single<'w, 's, &'static mut KnownPowers, With<Player>>,
     uumma: Single<'w, 's, &'static Uumma, (With<Player>, Without<Dead>)>,
     cast_cycle: Single<'w, 's, &'static CastCycle, (With<Player>, Without<Dead>)>,
@@ -302,13 +236,8 @@ pub(super) struct WorldDrive<'w, 's> {
     allocation: Res<'w, SleepAllocation>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
-    character_panes: Query<'w, 's, (Entity, &'static CharacterPane)>,
-    character_orbit: Query<'w, 's, &'static OrbitView, With<CharacterOrbit>>,
-    children: Query<'w, 's, &'static Children>,
-    texts: Query<'w, 's, (&'static Text, Option<&'static Visibility>)>,
+    texts: Query<'w, 's, &'static Text>,
     menu: Res<'w, PlayerMenu>,
-    subtab: Res<'w, CharacterSubtab>,
-    tree: Res<'w, SkillTreeOpen>,
     tutorials: ResMut<'w, TutorialTips>,
     nearby: Res<'w, Nearby>,
     next: Res<'w, NextState<GameState>>,
@@ -321,34 +250,20 @@ pub(super) struct WorldDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut ctx: WorldDrive, mut press_frames: Local<u32>) {
+pub(super) fn drive(mut ctx: WorldDrive) {
     ctx.keys.reset_all();
-    *press_frames = press_frames.wrapping_add(1);
     match ctx.phase.clone() {
         WorldCheck::StartingTent
         | WorldCheck::TentPhoto(_)
         | WorldCheck::WalkOutside
         | WorldCheck::OutpostPhoto(_)
-        | WorldCheck::WalkToHatch
-        | WorldCheck::MarkingsClue
-        | WorldCheck::MarkingsPhoto(_)
-        | WorldCheck::DismissMarkings
-        | WorldCheck::ContinueAfterDeath { .. } => {
-            drive_outpost_and_death(&mut ctx, &mut press_frames)
+        | WorldCheck::ContinueAfterDeath { .. } => drive_outpost_and_death(&mut ctx),
+        WorldCheck::WaitLevelUpBanner { .. } | WorldCheck::WaitLevelUpBannerCapture(_) => {
+            drive_level_up_banner(&mut ctx)
         }
-        WorldCheck::WaitLevelUpBanner { .. }
-        | WorldCheck::WaitLevelUpBannerCapture(_)
-        | WorldCheck::WaitLevelUpBannerClear
-        | WorldCheck::OpenCharacterTab
-        | WorldCheck::InspectCharacterDown
-        | WorldCheck::OpenSkillTree
-        | WorldCheck::OrbitInspectGatherer
-        | WorldCheck::CaptureCharacterBanked { .. }
-        | WorldCheck::CloseCharacterTab(_)
-        | WorldCheck::CloseSkillTree => drive_banner_and_character(&mut ctx),
         WorldCheck::Allocating { .. } => drive_allocating_closed(&mut ctx),
-        WorldCheck::ApproachTentBed { .. }
-        | WorldCheck::OpenTentBedMenu { .. }
+        WorldCheck::ApproachTentBed
+        | WorldCheck::OpenTentBedMenu
         | WorldCheck::WakeCheck { .. }
         | WorldCheck::CastPress
         | WorldCheck::CastWait { .. }
@@ -357,13 +272,13 @@ pub(super) fn drive(mut ctx: WorldDrive, mut press_frames: Local<u32>) {
         | WorldCheck::NemiCycle { .. }
         | WorldCheck::NemiReply { .. }
         | WorldCheck::NemiClosing
-        | WorldCheck::DefeatPlayer { .. } => drive_bed_wake_and_after(&mut ctx),
-        _ => {}
+        | WorldCheck::DefeatPlayer => drive_bed_wake_and_after(&mut ctx),
+        WorldCheck::BedMenuChoose { .. } => {}
     }
 }
 
-fn drive_outpost_and_death(ctx: &mut WorldDrive, press_frames: &mut Local<u32>) {
-    let (entity, controller, transform, _, _) = &mut *ctx.player;
+fn drive_outpost_and_death(ctx: &mut WorldDrive) {
+    let (entity, controller, transform, ranks, progress) = &*ctx.player;
     let position = transform.translation;
     match ctx.phase.clone() {
         WorldCheck::StartingTent if controller.grounded => {
@@ -374,137 +289,60 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive, press_frames: &mut Local<u32>) 
         WorldCheck::TentPhoto(photo) if !ctx.captures.contains(photo) => {
             *ctx.phase = WorldCheck::WalkOutside;
         }
+        WorldCheck::WalkOutside if ctx.dialogue.is_open() => {
+            // Dismiss Nemi's opening greeting whenever it opens on tent exit.
+            ctx.keys.press(KeyCode::Escape);
+        }
         WorldCheck::WalkOutside if position.x < 5.55 && controller.grounded => {
             ctx.keys.release(KeyCode::KeyW);
-            if ctx.dialogue.is_open() {
-                // Dismiss Nemi's opening greeting before capturing the courtyard.
-                ctx.keys.press(KeyCode::Escape);
-                return;
-            }
             ctx.orbit.yaw = -std::f32::consts::FRAC_PI_2;
             *ctx.phase = WorldCheck::OutpostPhoto(capture(&mut ctx.commands, "outpost"));
         }
         WorldCheck::WalkOutside => ctx.keys.press(KeyCode::KeyW),
         WorldCheck::OutpostPhoto(photo) if !ctx.captures.contains(photo) => {
-            if let Ok(mut learned) = ctx.skill_ranks.single_mut() {
-                learned.set_rank(
-                    HATCH_INSPECT.requires.id,
-                    HATCH_INSPECT.requires.minimum_rank,
-                );
-            }
-            *ctx.phase = WorldCheck::WalkToHatch;
-        }
-        WorldCheck::WalkToHatch
-            if matches!(ctx.nearby.0, Some((_, InteractionTarget::Inspect))) =>
-        {
-            ctx.keys.press(KeyCode::KeyE);
-            *ctx.phase = WorldCheck::MarkingsClue;
-        }
-        WorldCheck::WalkToHatch => {
-            walk(
-                &mut ctx.keys,
-                &mut ctx.orbit,
-                position,
-                HATCH + Vec3::new(0.0, 0.0, 2.2),
-            );
-        }
-        WorldCheck::MarkingsClue if ctx.dialogue.text().is_some() => {
-            *ctx.phase = WorldCheck::MarkingsPhoto(capture(&mut ctx.commands, "hatch-markings"));
-        }
-        WorldCheck::MarkingsClue => {
-            if press_frames.is_multiple_of(15) {
-                ctx.keys.press(KeyCode::KeyE);
-            }
-        }
-        WorldCheck::MarkingsPhoto(photo) if !ctx.captures.contains(photo) => {
-            ctx.keys.press(KeyCode::KeyE);
-            *ctx.phase = WorldCheck::DismissMarkings;
-        }
-        WorldCheck::DismissMarkings
-            if !ctx.dialogue.is_open()
-                && matches!(
-                    ctx.nearby.0,
-                    Some((
-                        _,
-                        InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
-                    ))
-                ) =>
-        {
-            defeat(&mut ctx.hits, *entity);
-            *ctx.phase = WorldCheck::ContinueAfterDeath {
-                defeated: *entity,
-                origin: WorldLayout::Campaign.initial_spawn(),
-                after: Recovery::LevelUp,
-            };
-        }
-        WorldCheck::DismissMarkings => {
-            if ctx.dialogue.is_open() && press_frames.is_multiple_of(15) {
-                ctx.keys.press(KeyCode::KeyE);
-            }
-        }
-        WorldCheck::ContinueAfterDeath {
-            defeated,
-            origin,
-            after,
-        } if *entity != defeated && controller.grounded => {
-            assert!(
-                position.xz().distance(origin.xz()) < 0.1,
-                "recovery must land at {origin:?}, got {position:?}"
-            );
-            recover_after_death(ctx, after);
-        }
-        _ => {}
-    }
-}
-
-fn recover_after_death(ctx: &mut WorldDrive, after: Recovery) {
-    let (_, _, _, ranks, progress) = *ctx.player;
-    let skills = ctx
-        .skill_ranks
-        .single()
-        .expect("one player's confirmed skills")
-        .clone();
-    match after {
-        Recovery::LevelUp => {
-            ctx.baseline.ranks = Some(ranks.clone());
+            let skills = ctx
+                .skill_ranks
+                .single()
+                .expect("one player's confirmed skills")
+                .clone();
+            ctx.baseline.ranks = Some((*ranks).clone());
             ctx.baseline.skills = Some(skills);
             for &action in QUEST_CHAIN {
                 ctx.journal.record(action);
             }
             *ctx.phase = WorldCheck::WaitLevelUpBanner { settled: 0 };
         }
-        Recovery::PlainRollback => {
-            assert_eq!(Some(ranks), ctx.baseline.ranks.as_ref());
-            assert_eq!(Some(&skills), ctx.baseline.skills.as_ref());
-            assert_eq!(
-                Some(progress),
-                ctx.baseline.checkpoint_progress.as_ref(),
-                "plain Sleep must roll back to the Sleep and Save checkpoint"
+        WorldCheck::ContinueAfterDeath { defeated, origin }
+            if *entity != defeated && controller.grounded =>
+        {
+            assert!(
+                position.xz().distance(origin.xz()) < 0.1,
+                "recovery must land at {origin:?}, got {position:?}"
             );
-            assert_eq!(ctx.clock.day(), ctx.baseline.checkpoint_day);
-            *ctx.phase = WorldCheck::ApproachTentBed {
-                night: Night::ConfirmSave,
-            };
-        }
-        Recovery::SaveRollback {
-            ranks: expected_ranks,
-            skills: expected_skills,
-            progress: expected_progress,
-        } => {
+            let (expected_ranks, expected_skills, expected_progress) = ctx
+                .baseline
+                .confirmed
+                .as_ref()
+                .expect("saved build recorded before death");
+            let skills = ctx
+                .skill_ranks
+                .single()
+                .expect("one player's confirmed skills");
             assert_eq!(*ranks, expected_ranks);
             assert_eq!(skills, expected_skills);
             assert_eq!(*progress, expected_progress);
             info!(
-                "WORLD SMOKE PASS: walked out of the starting tent, inspected the hatch markings with a learned perk, continued through death, levelled up, inspected Orbit read-only, rehearsed joint allocation with Reset All and Spend Later, cancelled and confirmed the alternate route with plain Sleep, cast at the discounted cost, unlocked Nemi's survey topic with tutorials off, rolled the plain night back, then confirmed with Sleep and Save and restored that build through death in {:.2}s",
+                "WORLD SMOKE PASS: walked out of the starting tent, levelled up, confirmed a joint build with Sleep and Save, cast at the discounted cost, unlocked Nemi's survey topic with tutorials off, and restored that build through death in {:.2}s",
                 ctx.run.0.elapsed().as_secs_f64()
             );
             ctx.exit.write(AppExit::Success);
         }
+        _ => {}
     }
 }
 
-fn drive_banner_and_character(ctx: &mut WorldDrive) {
-    let (_, _, _, ranks, progress) = *ctx.player;
+fn drive_level_up_banner(ctx: &mut WorldDrive) {
+    let (_, _, _, _, progress) = *ctx.player;
     match ctx.phase.clone() {
         WorldCheck::WaitLevelUpBanner { settled } if !ctx.banners.is_empty() => {
             if settled < LEVEL_UP_BANNER_SETTLE_FRAMES {
@@ -524,7 +362,7 @@ fn drive_banner_and_character(ctx: &mut WorldDrive) {
                     list.iter().any(|child| {
                         ctx.texts
                             .get(child)
-                            .is_ok_and(|(text, _)| text.0.contains("bed"))
+                            .is_ok_and(|text| text.0.contains("bed"))
                     })
                 });
                 assert!(
@@ -538,138 +376,23 @@ fn drive_banner_and_character(ctx: &mut WorldDrive) {
             }
         }
         WorldCheck::WaitLevelUpBannerCapture(photo) if !ctx.captures.contains(photo) => {
-            *ctx.phase = WorldCheck::WaitLevelUpBannerClear;
-        }
-        WorldCheck::WaitLevelUpBannerClear if ctx.banners.is_empty() => {
-            *ctx.phase = WorldCheck::OpenCharacterTab;
-        }
-        WorldCheck::OpenCharacterTab => {
-            ctx.keys.press(KeyCode::KeyH);
-            *ctx.phase = WorldCheck::InspectCharacterDown;
-        }
-        WorldCheck::InspectCharacterDown if ctx.menu.is_on(MenuTab::Character) => {
-            assert_eq!(*ctx.subtab, CharacterSubtab::Attributes);
-            ctx.keys.press(KeyCode::ArrowRight);
-            *ctx.phase = WorldCheck::OpenSkillTree;
-        }
-        WorldCheck::OpenSkillTree if *ctx.subtab == CharacterSubtab::Skills => {
-            ctx.keys.press(KeyCode::Enter);
-            *ctx.phase = WorldCheck::OrbitInspectGatherer;
-        }
-        WorldCheck::OrbitInspectGatherer if ctx.tree.0 => {
-            assert!(
-                ctx.character_orbit.single().is_ok(),
-                "Character tab must embed a read-only skill graph"
-            );
-            ctx.keys.press(KeyCode::ArrowDown);
-            *ctx.phase = WorldCheck::CaptureCharacterBanked {
-                settle: UI_SETTLE_FRAMES,
-            };
-        }
-        WorldCheck::CaptureCharacterBanked { settle } => {
-            if settle > 0 {
-                *ctx.phase = WorldCheck::CaptureCharacterBanked { settle: settle - 1 };
-            } else {
-                assert_character_banked(ctx, ranks, progress);
-                *ctx.phase =
-                    WorldCheck::CloseCharacterTab(capture(&mut ctx.commands, "character-banked"));
-            }
-        }
-        WorldCheck::CloseCharacterTab(photo) if !ctx.captures.contains(photo) => {
-            // The first Escape closes only the skill tree.
-            ctx.keys.press(KeyCode::Escape);
-            *ctx.phase = WorldCheck::CloseSkillTree;
-        }
-        WorldCheck::CloseSkillTree if !ctx.tree.0 => {
-            assert!(ctx.menu.is_on(MenuTab::Character));
-            ctx.keys.press(KeyCode::Escape);
             ctx.tutorials.set_enabled(false);
             assert!(!ctx.tutorials.is_enabled());
-            *ctx.phase = WorldCheck::ApproachTentBed {
-                night: Night::Rehearsal,
-            };
+            *ctx.phase = WorldCheck::ApproachTentBed;
         }
         _ => {}
     }
 }
 
-fn assert_character_banked(ctx: &WorldDrive, ranks: &AttributeRanks, progress: &CharacterProgress) {
-    let starting = ctx
-        .baseline
-        .ranks
-        .as_ref()
-        .expect("starting ranks captured");
-    let starting_skills = ctx
-        .baseline
-        .skills
-        .as_ref()
-        .expect("starting skills captured");
-    assert!(ctx.menu.is_on(MenuTab::Character));
-    assert_eq!(*ctx.subtab, CharacterSubtab::Skills);
-    assert_eq!(ranks, starting);
-    let skills = ctx.skill_ranks.single().expect("confirmed skills");
-    assert_eq!(skills, starting_skills);
-    assert!(progress.unspent > 0);
-    let skill_balance = progress.skill_unspent;
-    let pane = ctx
-        .character_panes
-        .iter()
-        .find(|(_, pane)| pane.0 == CharacterSubtab::Attributes)
-        .map(|(entity, _)| entity)
-        .expect("the Character tab has an Attributes pane");
-    let visible_texts: Vec<String> = ctx
-        .children
-        .iter_descendants(pane)
-        .filter_map(|entity| {
-            let (text, vis) = ctx.texts.get(entity).ok()?;
-            (!vis.is_some_and(|v| matches!(v, Visibility::Hidden))).then(|| text.0.clone())
-        })
-        .collect();
-    assert!(
-        visible_texts
-            .iter()
-            .any(|text| text.contains("bed") && text.contains(&progress.unspent.to_string())),
-        "Character tab must remind the player to rest at a bed when points are banked: {visible_texts:?}"
-    );
-    let skills_pane = ctx
-        .character_panes
-        .iter()
-        .find(|(_, pane)| pane.0 == CharacterSubtab::Skills)
-        .map(|(entity, _)| entity)
-        .expect("the Character tab has a Skills pane");
-    assert!(
-        ctx.children.iter_descendants(skills_pane).any(|entity| {
-            ctx.texts
-                .get(entity)
-                .is_ok_and(|(text, _)| text.0.contains(&unspent_skill_points_label(skill_balance)))
-        }),
-        "the Skills subtab must show the banked skill balance"
-    );
-    let view = ctx
-        .character_orbit
-        .single()
-        .expect("read-only Character Orbit view");
-    assert_eq!(view.selected(), OrbitTarget::Skill(GATHERER));
-    assert_eq!(view.data().confirmed_ranks, *starting_skills);
-    assert_eq!(view.data().attributes, *starting);
-    assert_eq!(view.data().level, progress.level);
-    assert_eq!(
-        view.data().remaining_skill_points(),
-        skill_balance,
-        "read-only inspection must not spend the skill balance"
-    );
-}
-
-/// A confirming or Spend Later click resolves the allocation and leaves
-/// `SleepMenu` on the same frame, so the plan runner may never observe the
-/// exhausted plan. Once play resumes with the allocation closed, hand the
-/// wake expectations to the wake check.
+/// A confirming click resolves the allocation and leaves `SleepMenu` on the
+/// same frame, so the plan runner may never observe the exhausted plan. Once
+/// play resumes with the allocation closed, hand the wake expectations to the
+/// wake check.
 fn drive_allocating_closed(ctx: &mut WorldDrive) {
     if ctx.allocation.is_open() {
         return;
     }
     let WorldCheck::Allocating {
-        night,
         day_before,
         expected_ranks,
         expected_skills,
@@ -680,11 +403,7 @@ fn drive_allocating_closed(ctx: &mut WorldDrive) {
     else {
         return;
     };
-    if night == Night::CancelRehearsal {
-        return;
-    }
     *ctx.phase = WorldCheck::WakeCheck {
-        night,
         day_before,
         expected_ranks,
         expected_skills,
@@ -695,12 +414,12 @@ fn drive_allocating_closed(ctx: &mut WorldDrive) {
 
 fn drive_bed_wake_and_after(ctx: &mut WorldDrive) {
     match ctx.phase.clone() {
-        WorldCheck::ApproachTentBed { night } if !ctx.menu.is_open() => {
+        WorldCheck::ApproachTentBed if !ctx.menu.is_open() => {
             let (_, _, transform, _, _) = &mut *ctx.player;
             transform.translation = TENT_APPROACH;
-            *ctx.phase = WorldCheck::OpenTentBedMenu { night };
+            *ctx.phase = WorldCheck::OpenTentBedMenu;
         }
-        WorldCheck::OpenTentBedMenu { night } => drive_open_tent_bed(ctx, night),
+        WorldCheck::OpenTentBedMenu => drive_open_tent_bed(ctx),
         WorldCheck::WakeCheck { .. } => drive_wake_check(ctx),
         WorldCheck::CastPress => drive_cast_press(ctx),
         WorldCheck::CastWait { .. } => drive_cast_wait(ctx),
@@ -713,62 +432,25 @@ fn drive_bed_wake_and_after(ctx: &mut WorldDrive) {
         WorldCheck::NemiCycle { first } => drive_nemi_cycle(ctx, first),
         WorldCheck::NemiReply { .. } => drive_nemi_reply(ctx),
         WorldCheck::NemiClosing if !ctx.dialogue.is_open() => {
-            *ctx.phase = WorldCheck::DefeatPlayer {
-                after: Recovery::PlainRollback,
-            };
+            *ctx.phase = WorldCheck::DefeatPlayer;
         }
-        WorldCheck::DefeatPlayer { after } => drive_defeat_player(ctx, after),
+        WorldCheck::DefeatPlayer => drive_defeat_player(ctx),
         _ => {}
     }
 }
 
-fn drive_open_tent_bed(ctx: &mut WorldDrive, night: Night) {
+fn drive_open_tent_bed(ctx: &mut WorldDrive) {
     let (_, controller, _, _, _) = &*ctx.player;
     if controller.grounded && at_bed(&ctx.nearby) && matches!(*ctx.next, NextState::Unchanged) {
         ctx.keys.press(KeyCode::KeyE);
         *ctx.phase = WorldCheck::BedMenuChoose {
-            night,
-            choice: night.choice(),
             day_before: ctx.clock.day(),
-            navigated: false,
         };
     }
 }
 
-fn assert_wake_checkpoint(
-    ctx: &WorldDrive,
-    night: Night,
-    expected_ranks: &AttributeRanks,
-    expected_skills: &SkillRanks,
-    expected_progress: &CharacterProgress,
-) {
-    let checkpoint = ctx
-        .run_save
-        .checkpoint()
-        .expect("a successful night must leave a checkpoint expectation");
-    assert_checkpoint_bed(&ctx.run_save, STARTING_TENT_BED);
-    let (ranks, skills, progress) = match night {
-        Night::Rehearsal | Night::ConfirmSave => (
-            expected_ranks.clone(),
-            expected_skills.clone(),
-            *expected_progress,
-        ),
-        Night::ConfirmPlain | Night::CancelRehearsal => (
-            ctx.baseline.ranks.clone().expect("baseline ranks"),
-            ctx.baseline.skills.clone().expect("baseline skills"),
-            ctx.baseline
-                .checkpoint_progress
-                .expect("Sleep and Save checkpoint progress"),
-        ),
-    };
-    assert_eq!(checkpoint.progression.ranks(), ranks);
-    assert_eq!(checkpoint.progression.skill_ranks(), skills);
-    assert_eq!(checkpoint.progression.progress(), progress);
-}
-
 fn drive_wake_check(ctx: &mut WorldDrive) {
     let WorldCheck::WakeCheck {
-        night,
         day_before,
         expected_ranks,
         expected_skills,
@@ -783,46 +465,31 @@ fn drive_wake_check(ctx: &mut WorldDrive) {
         return;
     }
     let skills = ctx.skill_ranks.single().expect("confirmed skills").clone();
-    assert_eq!(*ranks, expected_ranks, "live ranks after {night:?}");
-    assert_eq!(skills, expected_skills, "live skills after {night:?}");
+    assert_eq!(*ranks, expected_ranks, "live ranks after Sleep and Save");
+    assert_eq!(skills, expected_skills, "live skills after Sleep and Save");
     assert_eq!(
         *progress, expected_progress,
-        "live progress after {night:?}"
+        "live progress after Sleep and Save"
     );
     assert_eq!(
         progress.skill_unspent, expected_skill_balance,
-        "banked skill balance after {night:?}"
+        "banked skill balance after Sleep and Save"
     );
-    if night == Night::Rehearsal {
-        assert!(ctx.journal.is_complete(REST_BEFORE_THE_RELAY));
-        ctx.baseline.checkpoint_progress = Some(*progress);
-        ctx.baseline.checkpoint_day = day_before + 1;
-    }
+    assert!(ctx.journal.is_complete(REST_BEFORE_THE_RELAY));
     assert!(
         !ctx.tutorials.is_enabled(),
-        "allocation nights run with tips off"
+        "allocation night runs with tips off"
     );
-    assert_wake_checkpoint(
-        ctx,
-        night,
-        &expected_ranks,
-        &expected_skills,
-        &expected_progress,
-    );
-    *ctx.phase = match night {
-        Night::Rehearsal => WorldCheck::ApproachTentBed {
-            night: Night::CancelRehearsal,
-        },
-        Night::CancelRehearsal => WorldCheck::CastPress,
-        Night::ConfirmPlain => WorldCheck::CastPress,
-        Night::ConfirmSave => WorldCheck::DefeatPlayer {
-            after: Recovery::SaveRollback {
-                ranks: expected_ranks,
-                skills: expected_skills,
-                progress: expected_progress,
-            },
-        },
-    };
+    let checkpoint = ctx
+        .run_save
+        .checkpoint()
+        .expect("a successful night must leave a checkpoint expectation");
+    assert_checkpoint_bed(&ctx.run_save, STARTING_TENT_BED);
+    assert_eq!(checkpoint.progression.ranks(), expected_ranks);
+    assert_eq!(checkpoint.progression.skill_ranks(), expected_skills);
+    assert_eq!(checkpoint.progression.progress(), expected_progress);
+    ctx.baseline.confirmed = Some((expected_ranks, expected_skills, expected_progress));
+    *ctx.phase = WorldCheck::CastPress;
 }
 
 fn drive_cast_press(ctx: &mut WorldDrive) {
@@ -979,7 +646,7 @@ fn drive_nemi_reply(ctx: &mut WorldDrive) {
     }
 }
 
-fn drive_defeat_player(ctx: &mut WorldDrive, after: Recovery) {
+fn drive_defeat_player(ctx: &mut WorldDrive) {
     let (entity, controller, _, _, _) = &*ctx.player;
     if !controller.grounded || ctx.menu.is_open() || ctx.dialogue.is_open() {
         return;
@@ -991,7 +658,6 @@ fn drive_defeat_player(ctx: &mut WorldDrive, after: Recovery) {
     *ctx.phase = WorldCheck::ContinueAfterDeath {
         defeated: *entity,
         origin,
-        after,
     };
 }
 
@@ -1017,8 +683,6 @@ struct PlanOutcome {
 }
 
 fn build_plan(
-    night: Night,
-    choice: SleepChoice,
     draft: &AttributeAllocationDraft,
     catalog: &Skills,
     baseline: &ProgressionBaseline,
@@ -1027,55 +691,31 @@ fn build_plan(
     let available_skill = draft.available_skill_points();
     assert!(
         available_skill >= 3,
-        "joint allocation rehearsal needs three banked skill points, draft has {available_skill}"
+        "joint allocation needs three banked skill points, draft has {available_skill}"
     );
     let baseline_ranks = baseline.ranks.clone().expect("baseline ranks");
-    let baseline_skills = baseline.skills.clone().expect("baseline skills");
-    match night {
-        Night::Rehearsal => PlanOutcome {
-            steps: rehearsal_steps(choice, available_attr, available_skill),
-            ranks: baseline_ranks,
-            skills: baseline_skills,
-            progress: CharacterProgress {
-                level: draft.projected_level(),
-                unspent: available_attr,
-                skill_unspent: available_skill,
-                granted_skill_points: draft.granted_skill_points(),
-            },
-            skill_balance: available_skill,
+    let shortfall = surveyor_charm_shortfall(catalog, draft);
+    let ranks = baseline_ranks.clone().with_rank(
+        AttributeId::Charm,
+        baseline_ranks
+            .rank(AttributeId::Charm)
+            .saturating_add(shortfall),
+    );
+    let skills = SkillRanks::default()
+        .with_rank(GATHERER, 1)
+        .with_rank(SURVEYOR, 1)
+        .with_rank(ALCHEMIST, 1);
+    PlanOutcome {
+        steps: final_route_steps(available_attr, available_skill, shortfall),
+        ranks,
+        skills,
+        progress: CharacterProgress {
+            level: draft.projected_level(),
+            unspent: available_attr.saturating_sub(u32::from(shortfall)),
+            skill_unspent: available_skill.saturating_sub(3),
+            granted_skill_points: draft.granted_skill_points(),
         },
-        Night::CancelRehearsal | Night::ConfirmPlain | Night::ConfirmSave => {
-            let shortfall = surveyor_charm_shortfall(catalog, draft);
-            let confirm = night != Night::CancelRehearsal;
-            let ranks = baseline_ranks.clone().with_rank(
-                AttributeId::Charm,
-                baseline_ranks
-                    .rank(AttributeId::Charm)
-                    .saturating_add(shortfall),
-            );
-            let skills = SkillRanks::default()
-                .with_rank(GATHERER, 1)
-                .with_rank(SURVEYOR, 1)
-                .with_rank(ALCHEMIST, 1);
-            PlanOutcome {
-                steps: final_route_steps(
-                    choice,
-                    available_attr,
-                    available_skill,
-                    shortfall,
-                    confirm,
-                ),
-                ranks,
-                skills,
-                progress: CharacterProgress {
-                    level: draft.projected_level(),
-                    unspent: available_attr.saturating_sub(u32::from(shortfall)),
-                    skill_unspent: available_skill.saturating_sub(3),
-                    granted_skill_points: draft.granted_skill_points(),
-                },
-                skill_balance: available_skill.saturating_sub(3),
-            }
-        }
+        skill_balance: available_skill.saturating_sub(3),
     }
 }
 
@@ -1102,127 +742,26 @@ fn push_buy(
     }));
 }
 
-fn rehearsal_steps(
-    choice: SleepChoice,
-    available_attr: u32,
-    available_skill: u32,
-) -> Vec<AllocStep> {
-    let mut steps = vec![
-        AllocStep::Expect(ExpectDraft {
-            action: Some(choice),
-            focus: Some(AllocationFocus::Action(AllocationAction::SpendLater)),
-            ..Default::default()
-        }),
-        AllocStep::Capture("sleep-allocation-focus"),
-        AllocStep::Press(KeyCode::ArrowDown),
-        AllocStep::Expect(ExpectDraft {
-            focus: Some(AllocationFocus::Attribute(AttributeId::Vitality)),
-            ..Default::default()
-        }),
-        AllocStep::Press(KeyCode::ArrowRight),
-        AllocStep::Expect(ExpectDraft {
-            added: Some((AttributeId::Vitality, 1)),
-            remaining_attr: Some(available_attr - 1),
-            remaining_skill: Some(available_skill),
-            live_unchanged: true,
-            ..Default::default()
-        }),
-        AllocStep::Capture("sleep-allocation-preview"),
-        AllocStep::Press(KeyCode::ArrowLeft),
-        AllocStep::Expect(ExpectDraft {
-            added: Some((AttributeId::Vitality, 0)),
-            remaining_attr: Some(available_attr),
-            remaining_skill: Some(available_skill),
-            no_changes: Some(true),
-            ..Default::default()
-        }),
-        AllocStep::Press(KeyCode::ArrowUp),
-        AllocStep::Expect(ExpectDraft {
-            focus: Some(AllocationFocus::Action(AllocationAction::SpendLater)),
-            ..Default::default()
-        }),
-        AllocStep::Capture("sleep-allocation-no-spend"),
-        AllocStep::CtrlTab,
-        AllocStep::Expect(ExpectDraft {
-            tab: Some(AllocationTab::Skills),
-            focus: Some(AllocationFocus::SkillGraph),
-            ..Default::default()
-        }),
-    ];
-    let mut proposed = SkillRanks::default();
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        CONCENTRATION,
-        available_attr,
-        available_skill - 1,
-    );
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        COMPOSURE,
-        available_attr,
-        available_skill - 2,
-    );
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        ALCHEMIST,
-        available_attr,
-        available_skill - 3,
-    );
-    steps.extend([
-        AllocStep::Capture("sleep-allocation-joint-skills"),
-        AllocStep::ClickSkill(COMPOSURE),
-        AllocStep::Expect(ExpectDraft {
-            selected_skill: Some(COMPOSURE),
-            ..Default::default()
-        }),
-        // Undoing Composure would strand the proposed Alchemist hybrid.
-        AllocStep::Press(KeyCode::Backspace),
-        AllocStep::Expect(ExpectDraft {
-            proposed: Some(proposed),
-            remaining_attr: Some(available_attr),
-            remaining_skill: Some(available_skill - 3),
-            feedback: Some(true),
-            live_unchanged: true,
-            ..Default::default()
-        }),
-        AllocStep::ClickControl(AllocationControl::Action(AllocationAction::Reset)),
-        AllocStep::Expect(ExpectDraft {
-            remaining_attr: Some(available_attr),
-            remaining_skill: Some(available_skill),
-            proposed: Some(SkillRanks::default()),
-            no_changes: Some(true),
-            live_unchanged: true,
-            ..Default::default()
-        }),
-        AllocStep::Capture("sleep-allocation-reset"),
-        AllocStep::ClickControl(AllocationControl::Action(AllocationAction::SpendLater)),
-    ]);
-    steps
-}
-
 fn final_route_steps(
-    choice: SleepChoice,
     available_attr: u32,
     available_skill: u32,
     charm_shortfall: u8,
-    confirm: bool,
 ) -> Vec<AllocStep> {
     let remaining_attr = available_attr - u32::from(charm_shortfall);
-    let mut steps = vec![AllocStep::Expect(ExpectDraft {
-        action: Some(choice),
-        focus: Some(AllocationFocus::Action(AllocationAction::SpendLater)),
-        ..Default::default()
-    })];
-    // Charm can be clipped below the list on short windows. Focus it from
-    // the footer, then let layout apply the scroll before aiming the mouse.
-    steps.push(AllocStep::Press(KeyCode::ArrowUp));
-    steps.push(AllocStep::Expect(ExpectDraft {
-        focus: Some(AllocationFocus::Attribute(AttributeId::Charm)),
-        ..Default::default()
-    }));
+    let mut steps = vec![
+        AllocStep::Expect(ExpectDraft {
+            action: Some(SleepChoice::SleepAndSave),
+            focus: Some(AllocationFocus::Action(AllocationAction::SpendLater)),
+            ..Default::default()
+        }),
+        // Charm can be clipped below the list on short windows. Focus it from
+        // the footer, then let layout apply the scroll before aiming the mouse.
+        AllocStep::Press(KeyCode::ArrowUp),
+        AllocStep::Expect(ExpectDraft {
+            focus: Some(AllocationFocus::Attribute(AttributeId::Charm)),
+            ..Default::default()
+        }),
+    ];
     for _ in 0..charm_shortfall {
         steps.push(AllocStep::ClickControl(
             AllocationControl::IncreaseAttribute(AttributeId::Charm),
@@ -1263,45 +802,10 @@ fn final_route_steps(
         remaining_attr,
         available_skill - 3,
     );
-    steps.push(AllocStep::Capture(if confirm {
-        "sleep-allocation-joint-final"
-    } else {
-        "sleep-allocation-cancel-draft"
-    }));
-    if confirm {
-        steps.extend([
-            AllocStep::CtrlTab,
-            AllocStep::Expect(ExpectDraft {
-                tab: Some(AllocationTab::Attributes),
-                ..Default::default()
-            }),
-            // Lowering Charm below the Surveyor minimum would invalidate
-            // the proposed route, so the edit is rejected by name.
-            AllocStep::ClickControl(AllocationControl::DecreaseAttribute(AttributeId::Charm)),
-            AllocStep::Expect(ExpectDraft {
-                added: Some((AttributeId::Charm, charm_shortfall)),
-                remaining_attr: Some(remaining_attr),
-                remaining_skill: Some(available_skill - 3),
-                proposed: Some(proposed),
-                feedback: Some(true),
-                live_unchanged: true,
-                ..Default::default()
-            }),
-            AllocStep::CtrlTab,
-            AllocStep::Expect(ExpectDraft {
-                tab: Some(AllocationTab::Skills),
-                ..Default::default()
-            }),
-            AllocStep::ClickSkill(SURVEYOR),
-            AllocStep::Expect(ExpectDraft {
-                selected_skill: Some(SURVEYOR),
-                ..Default::default()
-            }),
-            AllocStep::ClickControl(AllocationControl::Action(AllocationAction::Confirm)),
-        ]);
-    } else {
-        steps.push(AllocStep::Press(KeyCode::Escape));
-    }
+    steps.push(AllocStep::Capture("sleep-allocation-joint-final"));
+    steps.push(AllocStep::ClickControl(AllocationControl::Action(
+        AllocationAction::Confirm,
+    )));
     steps
 }
 
@@ -1344,58 +848,28 @@ pub(super) struct AllocDrive<'w, 's> {
 pub(super) fn drive_sleep_menu(mut phase: ResMut<WorldCheck>, mut drive: AllocDrive) {
     drive.keys.reset_all();
     match phase.clone() {
-        WorldCheck::BedMenuChoose {
-            night,
-            choice,
-            day_before,
-            navigated,
-        } => drive_bed_menu_choose(&mut phase, &mut drive, night, choice, day_before, navigated),
+        WorldCheck::BedMenuChoose { day_before } => {
+            if drive.allocation.is_open() {
+                start_allocating(&mut phase, &drive, day_before);
+                return;
+            }
+            assert_bed_menu_offers_save(&drive.texts);
+            drive.keys.press(KeyCode::Enter);
+        }
         WorldCheck::Allocating { .. } => run_alloc_step(&mut phase, &mut drive),
         _ => {}
     }
 }
 
-fn drive_bed_menu_choose(
-    phase: &mut ResMut<WorldCheck>,
-    drive: &mut AllocDrive,
-    night: Night,
-    choice: SleepChoice,
-    day_before: u32,
-    navigated: bool,
-) {
-    if drive.allocation.is_open() {
-        start_allocating(phase, drive, night, day_before);
-        return;
-    }
-    assert_bed_menu_offers_save(&drive.texts);
-    if choice == SleepChoice::Sleep && !navigated {
-        drive.keys.press(KeyCode::ArrowUp);
-        **phase = WorldCheck::BedMenuChoose {
-            night,
-            choice,
-            day_before,
-            navigated: true,
-        };
-        return;
-    }
-    drive.keys.press(KeyCode::Enter);
-}
-
-fn start_allocating(
-    phase: &mut ResMut<WorldCheck>,
-    drive: &AllocDrive,
-    night: Night,
-    day_before: u32,
-) {
+fn start_allocating(phase: &mut ResMut<WorldCheck>, drive: &AllocDrive, day_before: u32) {
     let draft = drive
         .allocation
         .draft()
         .expect("open allocation must carry a draft")
         .clone();
     let catalog = drive.catalog.as_deref().expect("shipped Skills catalog");
-    let outcome = build_plan(night, night.choice(), &draft, catalog, &drive.baseline);
+    let outcome = build_plan(&draft, catalog, &drive.baseline);
     **phase = WorldCheck::Allocating {
-        night,
         day_before,
         plan: outcome.steps,
         index: 0,
@@ -1410,7 +884,6 @@ fn start_allocating(
 
 fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
     let WorldCheck::Allocating {
-        night,
         day_before,
         plan,
         index,
@@ -1425,22 +898,12 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
         return;
     };
     if *index >= plan.len() {
-        let wake = WorldCheck::WakeCheck {
-            night: *night,
+        **phase = WorldCheck::WakeCheck {
             day_before: *day_before,
             expected_ranks: expected_ranks.clone(),
             expected_skills: expected_skills.clone(),
             expected_progress: *expected_progress,
             expected_skill_balance: *expected_skill_balance,
-        };
-        **phase = match night {
-            Night::CancelRehearsal => WorldCheck::BedMenuChoose {
-                night: Night::ConfirmPlain,
-                choice: SleepChoice::Sleep,
-                day_before: *day_before,
-                navigated: true,
-            },
-            _ => wake,
         };
         return;
     }
@@ -1572,17 +1035,6 @@ fn assert_draft(drive: &AllocDrive, expect: &ExpectDraft) {
     if let Some(proposed) = &expect.proposed {
         assert_eq!(&draft.proposed_skills(), proposed, "proposed skill ranks");
     }
-    if let Some(no_changes) = expect.no_changes {
-        assert_eq!(draft.has_changes(), !no_changes, "draft change state");
-    }
-    if let Some(feedback) = expect.feedback {
-        assert_eq!(
-            allocation.feedback().is_some(),
-            feedback,
-            "allocation feedback must {} be shown",
-            if feedback { "now" } else { "not" }
-        );
-    }
     if expect.live_unchanged {
         let ranks = drive.baseline.ranks.as_ref().expect("baseline ranks");
         let skills = drive.baseline.skills.as_ref().expect("baseline skills");
@@ -1659,8 +1111,6 @@ pub(super) fn check_death_screen(
     };
     let (entity, death) = *player;
     assert_eq!(entity, *defeated, "Continue must precede world reset");
-    // The scenario dies more than once; restart the click sequence for
-    // each new defeated player instead of resuming the last reload wait.
     if *checked_defeated != Some(*defeated) {
         *checked_defeated = Some(*defeated);
         *check = DeathScreenCheck::default();
