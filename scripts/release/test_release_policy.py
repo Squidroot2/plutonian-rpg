@@ -168,15 +168,16 @@ class BaselineSelectionTests(unittest.TestCase):
             ('missing timezone', [_release('v0.1.0', '2026-01-01T00:00:00')]),
         ]
         for label, payload in bad_payloads:
-            with self.subTest(label):
-                with self.assertRaises(policy.ReleasePolicyError):
-                    policy.select_baseline_release(payload)
+            with self.subTest(label), self.assertRaises(policy.ReleasePolicyError):
+                policy.select_baseline_release(payload)
 
     def test_failed_github_lookup_raises_instead_of_empty_history(self) -> None:
         failed = subprocess.CompletedProcess(['gh', 'api'], returncode=1, stdout='', stderr='boom')
-        with patch.object(prepare_release.subprocess, 'run', return_value=failed):
-            with self.assertRaisesRegex(policy.ReleasePolicyError, 'GitHub API lookup failed'):
-                prepare_release._load_releases(None, 'org/repo')
+        with (
+            patch.object(prepare_release.subprocess, 'run', return_value=failed),
+            self.assertRaisesRegex(policy.ReleasePolicyError, 'GitHub API lookup failed'),
+        ):
+            prepare_release._load_releases(None, 'org/repo')
 
     def test_ensure_tag_available_rejects_git_tag_and_draft_release(self) -> None:
         with self.assertRaisesRegex(policy.ReleasePolicyError, 'already exists in git'):
@@ -318,9 +319,8 @@ class PrIdentityAndDedupeTests(unittest.TestCase):
             ('invalid merge sha', _pr_payload(merge_sha='short'), valid_files),
         ]
         for label, pr, files in rejections:
-            with self.subTest(label):
-                with self.assertRaises(policy.ReleasePolicyError):
-                    policy.verify_release_pr_identity(pr, 'org/repo', files, target)
+            with self.subTest(label), self.assertRaises(policy.ReleasePolicyError):
+                policy.verify_release_pr_identity(pr, 'org/repo', files, target)
 
 
 class GitWorkflowEndToEndTests(unittest.TestCase):

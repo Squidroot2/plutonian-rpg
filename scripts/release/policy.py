@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -130,7 +130,7 @@ def _parse_published_at(raw: object, tag_name: str) -> datetime:
         raise ReleasePolicyError(
             f'published_at timestamp {raw!r} for release {tag_name!r} is missing a timezone.'
         )
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def select_baseline_release(releases: object) -> PublishedRelease | None:
@@ -834,16 +834,24 @@ def render_pr_body(
             '',
             '### Next steps and CI approval',
             '',
-            '- Preparation updates tracked files only; it does **not** create tags, drafts, '
-            'or published releases.',
-            '- This PR modifies `release/request.json` so normal full Rust CI runs '
-            '(not the Markdown-only path).',
-            '- Repository setting required: **Settings -> Actions -> General -> '
-            'Allow GitHub Actions to create and approve pull requests**.',
-            '- Because PRs opened with `GITHUB_TOKEN` do not automatically trigger '
-            '`pull_request` workflows, a maintainer with write access should **close and reopen '
-            'this PR** (or push a commit with user credentials) to trigger normal CI, '
-            'and approve any pending workflow run if prompted.',
+            (
+                '- Preparation updates tracked files only; it does **not** create tags, drafts, '
+                'or published releases.'
+            ),
+            (
+                '- This PR modifies `release/request.json` so normal full Rust CI runs '
+                '(not the Markdown-only path).'
+            ),
+            (
+                '- Repository setting required: **Settings -> Actions -> General -> '
+                'Allow GitHub Actions to create and approve pull requests**.'
+            ),
+            (
+                '- Because PRs opened with `GITHUB_TOKEN` do not automatically trigger '
+                '`pull_request` workflows, a maintainer with write access should **close and reopen '
+                'this PR** (or push a commit with user credentials) to trigger normal CI, '
+                'and approve any pending workflow run if prompted.'
+            ),
             '- Merge only after normal CI passes.',
         ]
     )
