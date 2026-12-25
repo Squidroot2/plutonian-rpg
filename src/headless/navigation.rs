@@ -172,56 +172,36 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
     assert_eq!(generations, 2, "the relay's mesh was requested");
 }
 
-struct TempNavCache(std::path::PathBuf);
-
-impl TempNavCache {
-    fn new(prefix: &str) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "{prefix}-{}-{}-{count}",
-            std::process::id(),
-            now.as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("create temp nav cache");
-        Self(dir)
-    }
-
-    fn find_area_file(&self, area_slug: &str) -> std::path::PathBuf {
-        let matches: Vec<_> = std::fs::read_dir(&self.0)
-            .expect("read temp nav cache")
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.contains(area_slug))
-            })
-            .collect();
-        assert_eq!(
-            matches.len(),
-            1,
-            "expected one cache file matching {area_slug:?}: {matches:?}"
-        );
-        matches[0].clone()
-    }
+fn find_area_cache_file(dir: &std::path::Path, area_slug: &str) -> std::path::PathBuf {
+    let matches: Vec<_> = std::fs::read_dir(dir)
+        .expect("read temp nav cache")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.contains(area_slug))
+        })
+        .collect();
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected one cache file matching {area_slug:?}: {matches:?}"
+    );
+    matches[0].clone()
 }
 
-impl Drop for TempNavCache {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn game_with_nav_cache(dir: &std::path::Path) -> App {
+fn game_with_nav_cache(dir: &std::path::Path, assert_default_disabled: bool) -> App {
     let mut app = crate::headless_harness::game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
     });
+    if assert_default_disabled {
+        assert!(
+            !app.world().resource::<NavigationMeshes>().has_disk_cache(),
+            "tests must not read or write the player's navigation mesh cache"
+        );
+    }
     app.world_mut()
         .resource_mut::<NavigationMeshes>()
         .use_disk_cache(dir.to_path_buf());
@@ -231,18 +211,10 @@ fn game_with_nav_cache(dir: &std::path::Path) -> App {
 
 #[test]
 fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
-    assert!(
-        !playing_game()
-            .world()
-            .resource::<NavigationMeshes>()
-            .has_disk_cache(),
-        "tests must not read or write the player's navigation mesh cache"
-    );
-
-    let cache_dir = TempNavCache::new("plutonian-headless-nav-cache");
+    let cache_dir = crate::paths::TempDir::new("plutonian-headless-nav-cache");
 
     // Launch 1: generate Surface and OldRelay meshes and save them to disk.
-    let mut first = game_with_nav_cache(&cache_dir.0);
+    let mut first = game_with_nav_cache(cache_dir.path(), true);
     let surface = instance_of(first.world_mut(), Area::Surface);
     let surface_start = ground(first.world_mut(), surface, Vec3::new(-117.0, 40.0, 76.0));
     let surface_goal = ground(
@@ -285,7 +257,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     drop(first);
 
     // Launch 2: load both Areas from disk, then confirm transfers and reloads stay in memory.
-    let mut second = game_with_nav_cache(&cache_dir.0);
+    let mut second = game_with_nav_cache(cache_dir.path(), false);
     assert_eq!(
         route(
             second.world_mut(),
@@ -318,10 +290,11 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     drop(second);
 
     // Launch 3: corrupt OldRelay's file; Surface loads from disk and OldRelay regenerates.
-    let relay_file = cache_dir.find_area_file("old-relay");
-    std::fs::write(&relay_file, b"trunc").expect("truncate OldRelay cache file");
+    let relay_file = find_area_cache_file(cache_dir.path(), "old-relay");
+    let truncated = b"trunc";
+    std::fs::write(&relay_file, truncated).expect("truncate OldRelay cache file");
 
-    let mut third = game_with_nav_cache(&cache_dir.0);
+    let mut third = game_with_nav_cache(cache_dir.path(), false);
     power_relay(third.world_mut());
     use_dungeon(&mut third, DungeonTarget::Hatch);
     wait_for_transfer(&mut third, Area::OldRelay);
@@ -334,4 +307,11 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         1
     );
     assert_eq!(third.world().resource::<NavigationMeshes>().disk_loads(), 1);
+    let repaired_len = std::fs::metadata(&relay_file)
+        .expect("stat repaired OldRelay cache file")
+        .len();
+    assert!(
+        repaired_len > u64::try_from(truncated.len()).expect("truncated length fits in u64"),
+        "regenerated cache file must replace the truncated stub ({repaired_len} bytes)"
+    );
 }

@@ -7,14 +7,16 @@
 //! A malformed file stops the game at startup with a panic naming
 //! the file, the specific problem, and the delete-to-reset remedy.
 
-use crate::controls::{Binding, Control, KeybindSlot, Keybinds};
+use crate::{
+    controls::{Binding, Control, KeybindSlot, Keybinds},
+    paths::unique_suffix,
+};
 use az::CheckedAs;
 use bevy::prelude::*;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
 use strum::VariantArray;
 
@@ -670,15 +672,6 @@ fn keybinds_table(bindings: &Keybinds) -> toml::Table {
         table.insert(control.config_key().to_owned(), value);
     }
     table
-}
-
-fn unique_suffix() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{}-{}-{}", std::process::id(), now.as_nanos(), count)
 }
 
 #[cfg(test)]

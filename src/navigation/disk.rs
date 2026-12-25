@@ -17,8 +17,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const CACHE_SUBDIR: &str = "navmesh";
@@ -152,9 +150,12 @@ fn hash_typed_shape(hasher: &mut Hasher, shape: &TypedShape<'_>) -> bool {
             hasher.update(&[1]);
             hash_vec3(hasher, cuboid.half_extents.f32());
         }
+        // `avian_rerecast` currently ignores rounding; hashing `border_radius` keeps cache
+        // keys conservative if a future backend honors rounded shapes.
         TypedShape::RoundCuboid(round) => {
             hasher.update(&[2]);
             hash_vec3(hasher, round.inner_shape.half_extents.f32());
+            hash_f32(hasher, round.border_radius.f32());
         }
         TypedShape::Ball(ball) => {
             hasher.update(&[3]);
@@ -175,6 +176,7 @@ fn hash_typed_shape(hasher: &mut Hasher, shape: &TypedShape<'_>) -> bool {
             hasher.update(&[6]);
             hash_f32(hasher, round.inner_shape.half_height.f32());
             hash_f32(hasher, round.inner_shape.radius.f32());
+            hash_f32(hasher, round.border_radius.f32());
         }
         TypedShape::Cone(cone) => {
             hasher.update(&[7]);
@@ -185,6 +187,7 @@ fn hash_typed_shape(hasher: &mut Hasher, shape: &TypedShape<'_>) -> bool {
             hasher.update(&[8]);
             hash_f32(hasher, round.inner_shape.half_height.f32());
             hash_f32(hasher, round.inner_shape.radius.f32());
+            hash_f32(hasher, round.border_radius.f32());
         }
         TypedShape::Triangle(triangle) => {
             hasher.update(&[9]);
@@ -197,6 +200,7 @@ fn hash_typed_shape(hasher: &mut Hasher, shape: &TypedShape<'_>) -> bool {
             hash_vec3(hasher, round.inner_shape.a.f32());
             hash_vec3(hasher, round.inner_shape.b.f32());
             hash_vec3(hasher, round.inner_shape.c.f32());
+            hash_f32(hasher, round.border_radius.f32());
         }
         TypedShape::TriMesh(mesh) => {
             hasher.update(&[11]);
@@ -211,6 +215,7 @@ fn hash_typed_shape(hasher: &mut Hasher, shape: &TypedShape<'_>) -> bool {
             hasher.update(&[13]);
             let (vertices, indices) = round.inner_shape.to_trimesh();
             hash_trimesh(hasher, &vertices, &indices);
+            hash_f32(hasher, round.border_radius.f32());
         }
         TypedShape::HeightField(field) => {
             hasher.update(&[14]);
@@ -529,7 +534,7 @@ pub(super) fn save(
     let checksum = blake3::hash(&payload);
     fs::create_dir_all(dir)?;
     let path = file_path(dir, layout, area, size);
-    let temp = path.with_extension(format!("{}.tmp", unique_suffix()));
+    let temp = path.with_extension(format!("{}.tmp", crate::paths::unique_suffix()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -549,37 +554,12 @@ pub(super) fn save(
     result
 }
 
-fn unique_suffix() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{}-{}-{}", std::process::id(), now.as_nanos(), count)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::TempDir;
     use bevy::math::U16Vec3;
     use bevy_rerecast::rerecast::{Aabb3d, AreaType, RegionId, SubMesh};
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("plutonian-nav-disk-test-{}", unique_suffix()));
-            fs::create_dir_all(&dir).expect("create temp dir");
-            Self(dir)
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn sample_navmesh() -> Navmesh {
         Navmesh {
@@ -648,80 +628,92 @@ mod tests {
 
     #[test]
     fn fingerprint_tracks_every_mesh_input_and_ignores_collider_order() {
-        let base_terrain = assert_terrain_fingerprint_cases();
-        assert_mesh_fingerprint_cases(&base_terrain);
-    }
-
-    fn assert_terrain_fingerprint_cases() -> Fingerprint {
         let box_a = Collider::cuboid(2.0, 1.0, 2.0);
         let box_b = Collider::cuboid(1.0, 3.0, 1.0);
         let tri_verts = vec![Vec3::ZERO, Vec3::X, Vec3::Z];
-        let tri_idx = vec![[0, 1, 2]];
-        let trimesh = Collider::trimesh(tri_verts.clone(), tri_idx);
+        let trimesh = Collider::trimesh(tri_verts.clone(), vec![[0, 1, 2]]);
         let rot = Rotation::from(Quat::from_rotation_y(0.5));
-        let neg_rot = Rotation::from(-rot.0);
-
+        let origin = Position::default();
+        let identity = Rotation::IDENTITY;
+        let box_b_pos = Position::from_xyz(4.0, 0.0, 1.0);
         let base_terrain = terrain_fingerprint([
-            (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-            (
-                &box_b,
-                Position::from_xyz(4.0, 0.0, 1.0),
-                Rotation::IDENTITY,
-            ),
-            (&trimesh, Position::default(), Rotation::IDENTITY),
+            (&box_a, origin, rot),
+            (&box_b, box_b_pos, identity),
+            (&trimesh, origin, identity),
         ]);
+
+        assert_terrain_invariance_cases(base_terrain, &box_a, &box_b, &trimesh, box_b_pos, rot);
+        assert_terrain_sensitivity_cases(
+            base_terrain,
+            &box_a,
+            &box_b,
+            &trimesh,
+            tri_verts,
+            box_b_pos,
+            rot,
+        );
+        assert_mesh_fingerprint_cases(&base_terrain);
+    }
+
+    fn assert_terrain_invariance_cases(
+        base_terrain: Fingerprint,
+        box_a: &Collider,
+        box_b: &Collider,
+        trimesh: &Collider,
+        box_b_pos: Position,
+        rot: Rotation,
+    ) {
+        let origin = Position::default();
+        let identity = Rotation::IDENTITY;
+        let neg_rot = Rotation::from(-rot.0);
+        let neg_zero_a = Position::from_xyz(-0.0, 0.0, -0.0);
+        let neg_zero_b = Position::from_xyz(4.0, -0.0, 1.0);
+        let segment = Collider::segment(Vec3::ZERO, Vec3::X);
+        let half_space = Collider::half_space(Vec3::Y);
         let same_cases = [
             (
                 "reordered colliders",
                 terrain_fingerprint([
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
+                    (trimesh, origin, identity),
+                    (box_b, box_b_pos, identity),
+                    (box_a, origin, rot),
                 ]),
             ),
             (
                 "negated quaternion and negative zero",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(-0.0, 0.0, -0.0), neg_rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, -0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (box_a, neg_zero_a, neg_rot),
+                    (box_b, neg_zero_b, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "unsupported shapes ignored",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
-                    (
-                        &Collider::segment(Vec3::ZERO, Vec3::X),
-                        Position::default(),
-                        Rotation::IDENTITY,
-                    ),
-                    (
-                        &Collider::half_space(Vec3::Y),
-                        Position::default(),
-                        Rotation::IDENTITY,
-                    ),
+                    (box_a, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
+                    (&segment, origin, identity),
+                    (&half_space, origin, identity),
                 ]),
             ),
         ];
         for (name, fp) in same_cases {
             assert_eq!(fp, base_terrain, "{name}");
         }
+    }
 
+    fn assert_terrain_sensitivity_cases(
+        base_terrain: Fingerprint,
+        box_a: &Collider,
+        box_b: &Collider,
+        trimesh: &Collider,
+        tri_verts: Vec<Vec3>,
+        box_b_pos: Position,
+        rot: Rotation,
+    ) {
+        let origin = Position::default();
+        let identity = Rotation::IDENTITY;
         let mut scaled_box = box_a.clone();
         scaled_box.set_scale(Vec3::new(1.0, 2.0, 1.0), 4);
         let box_resized = Collider::cuboid(2.5, 1.0, 2.0);
@@ -732,104 +724,75 @@ mod tests {
             (
                 "position",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.1, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (box_a, Position::from_xyz(0.1, 0.0, 0.0), rot),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "rotation",
                 terrain_fingerprint([
-                    (
-                        &box_a,
-                        Position::from_xyz(0.0, 0.0, 0.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (box_a, origin, identity),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "scale",
                 terrain_fingerprint([
-                    (&scaled_box, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (&scaled_box, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "cuboid dimensions",
                 terrain_fingerprint([
-                    (&box_resized, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (&box_resized, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "trimesh vertex position",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh_moved, Position::default(), Rotation::IDENTITY),
+                    (box_a, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (&trimesh_moved, origin, identity),
                 ]),
             ),
             (
                 "trimesh index order",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh_flipped, Position::default(), Rotation::IDENTITY),
+                    (box_a, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (&trimesh_flipped, origin, identity),
                 ]),
             ),
             (
                 "duplicated collider",
                 terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (
-                        &box_b,
-                        Position::from_xyz(4.0, 0.0, 1.0),
-                        Rotation::IDENTITY,
-                    ),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
+                    (box_a, origin, rot),
+                    (box_a, origin, rot),
+                    (box_b, box_b_pos, identity),
+                    (trimesh, origin, identity),
                 ]),
             ),
             (
                 "removed collider",
-                terrain_fingerprint([
-                    (&box_a, Position::from_xyz(0.0, 0.0, 0.0), rot),
-                    (&trimesh, Position::default(), Rotation::IDENTITY),
-                ]),
+                terrain_fingerprint([(box_a, origin, rot), (trimesh, origin, identity)]),
             ),
         ];
         for (name, fp) in changed_terrain_cases {
             assert_ne!(fp, base_terrain, "{name}");
         }
-        base_terrain
+        let round_small = Collider::round_cuboid(2.0, 1.0, 2.0, 0.1);
+        let round_large = Collider::round_cuboid(2.0, 1.0, 2.0, 0.25);
+        assert_ne!(
+            terrain_fingerprint([(&round_small, origin, identity)]),
+            terrain_fingerprint([(&round_large, origin, identity)]),
+            "round cuboid border radius"
+        );
     }
 
     fn assert_mesh_fingerprint_cases(base_terrain: &Fingerprint) {
@@ -979,18 +942,18 @@ mod tests {
 
     #[test]
     fn saved_mesh_round_trips_and_corrupt_files_return_none() {
-        let dir = TempDir::new();
+        let dir = TempDir::new("plutonian-nav-disk-test");
         let layout = WorldLayout::SmokeArena;
         let area = Area::Surface;
         let size = AgentSize::Humanoid;
         let original = sample_navmesh();
         let terrain = terrain_fingerprint([]);
         let fp = mesh_fingerprint(layout, area, size, 0.25, &original.settings, &terrain);
-        let path = file_path(&dir.0, layout, area, size);
+        let path = file_path(dir.path(), layout, area, size);
 
-        save(&dir.0, layout, area, size, fp, &original).expect("save valid navmesh");
-        let loaded =
-            load(&dir.0, layout, area, size, fp, &original.settings).expect("load valid navmesh");
+        save(dir.path(), layout, area, size, fp, &original).expect("save valid navmesh");
+        let loaded = load(dir.path(), layout, area, size, fp, &original.settings)
+            .expect("load valid navmesh");
         assert_eq!(loaded.polygon, original.polygon);
         assert_eq!(loaded.detail, original.detail);
 
@@ -1022,7 +985,7 @@ mod tests {
         ] {
             fs::write(&path, bytes).expect("write corrupt cache");
             assert!(
-                load(&dir.0, layout, area, size, fp, &original.settings).is_none(),
+                load(dir.path(), layout, area, size, fp, &original.settings).is_none(),
                 "{name}"
             );
         }
@@ -1040,15 +1003,15 @@ mod tests {
                 bincode::config::standard(),
             )
             .expect("encode invalid mesh");
-            write_raw_cache(&dir.0, layout, area, size, FORMAT_VERSION, fp, &payload);
+            write_raw_cache(dir.path(), layout, area, size, FORMAT_VERSION, fp, &payload);
             assert!(
-                load(&dir.0, layout, area, size, fp, &original.settings).is_none(),
+                load(dir.path(), layout, area, size, fp, &original.settings).is_none(),
                 "{name}"
             );
         }
 
         fs::remove_file(&path).expect("remove cache file");
         fs::create_dir(&path).expect("replace cache file with directory");
-        assert!(load(&dir.0, layout, area, size, fp, &original.settings).is_none());
+        assert!(load(dir.path(), layout, area, size, fp, &original.settings).is_none());
     }
 }

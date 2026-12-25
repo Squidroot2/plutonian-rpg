@@ -119,8 +119,9 @@ and the cache format itself.
 Any mismatch, missing file, unreadable file, or corrupt payload
 triggers regeneration instead of a loading failure,
 and a failed write logs a warning without stopping play.
-Tests, smoke runs, and capture drivers leave the disk cache disabled
-so they never read or write the player's saved meshes.
+Smoke runs, capture drivers, and the default test harness leave the disk cache disabled,
+and tests that exercise persistence point it at temporary directories,
+so they never read or write the player's cached meshes.
 
 ## Implementation
 

@@ -59,9 +59,26 @@ fn ramp(rise: f32, angle: f32) -> [Block; 3] {
 }
 
 fn mesh_app(blocks: &[Block]) -> App {
+    mesh_app_with_cache(blocks, None, None)
+}
+
+fn mesh_app_with_cache(
+    blocks: &[Block],
+    cache_dir: Option<&std::path::Path>,
+    settings_override: Option<fn(&mut NavmeshSettings)>,
+) -> App {
     let mut app = base_app(STEP);
     app.insert_resource(WorldLayout::SmokeArena)
         .add_plugins(NavigationPlugin);
+    if cache_dir.is_some() || settings_override.is_some() {
+        let mut cache = app.world_mut().resource_mut::<NavigationMeshes>();
+        if let Some(dir) = cache_dir {
+            cache.use_disk_cache(dir.to_path_buf());
+        }
+        if let Some(override_fn) = settings_override {
+            cache.override_settings(override_fn);
+        }
+    }
     let instance = app.world_mut().spawn_empty().id();
     for block in blocks {
         app.world_mut().spawn((
@@ -258,82 +275,13 @@ fn a_generation_error_or_empty_mesh_fails_loading() {
     }
 }
 
-struct TempCacheDir(std::path::PathBuf);
-
-impl TempCacheDir {
-    fn new(prefix: &str) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "{prefix}-{}-{}-{count}",
-            std::process::id(),
-            now.as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("create temp cache dir");
-        Self(dir)
-    }
-
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-impl Drop for TempCacheDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn mesh_app_with_cache(
-    blocks: &[Block],
-    cache_dir: &std::path::Path,
-    settings_override: Option<fn(&mut NavmeshSettings)>,
-) -> App {
-    let mut app = base_app(STEP);
-    app.insert_resource(WorldLayout::SmokeArena)
-        .add_plugins(NavigationPlugin);
-    {
-        let mut cache = app.world_mut().resource_mut::<NavigationMeshes>();
-        cache.use_disk_cache(cache_dir.to_path_buf());
-        if let Some(override_fn) = settings_override {
-            cache.override_settings(override_fn);
-        }
-    }
-    let instance = app.world_mut().spawn_empty().id();
-    for block in blocks {
-        app.world_mut().spawn((
-            RigidBody::Static,
-            Collider::cuboid(block.size.x, block.size.y, block.size.z),
-            Transform::from_translation(block.center).with_rotation(block.rotation),
-            AreaTerrain,
-            AreaMember(instance),
-        ));
-    }
-    finish_app(&mut app, 3);
-    app.world_mut()
-        .entity_mut(instance)
-        .insert(AreaInstance::awaiting_navigation(Area::Surface));
-    step_until(&mut app, 100_000, |world| {
-        let built = world
-            .get::<AreaInstance>(instance)
-            .expect("the staged instance stays");
-        assert_eq!(built.navigation_error(), None);
-        built.ready()
-    });
-    app
-}
-
 fn allow_higher_step(settings: &mut NavmeshSettings) {
     settings.walkable_climb += 0.25;
 }
 
 #[test]
-fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change() {
-    let dir = TempCacheDir::new("plutonian-nav-reuse");
+fn disk_cache_invalidates_on_terrain_or_setting_change_and_tolerates_write_failure() {
+    let dir = crate::paths::TempDir::new("plutonian-nav-reuse");
     let start = Vec3::new(-3.0, 0.0, -3.0);
     let goal = Vec3::new(-3.0, 0.0, 3.0);
     let ground = floor(-HALF_M, HALF_M, 0.0);
@@ -346,7 +294,7 @@ fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change()
         AgentSize::Humanoid,
     );
 
-    let mut cold = mesh_app_with_cache(&doorway_blocks, dir.path(), None);
+    let mut cold = mesh_app_with_cache(&doorway_blocks, Some(dir.path()), None);
     let cold_cache = cold.world().resource::<NavigationMeshes>();
     assert_eq!(cold_cache.generations(), 1);
     assert_eq!(cold_cache.disk_loads(), 0);
@@ -354,26 +302,26 @@ fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change()
     let route_a = path(&mut cold, start, goal).expect("a route through the doorway");
     assert!(crossing_x(start, &route_a).abs() < 0.7, "{route_a:?}");
 
-    let mut warm = mesh_app_with_cache(&reversed_blocks, dir.path(), None);
+    let mut warm = mesh_app_with_cache(&reversed_blocks, Some(dir.path()), None);
     let warm_cache = warm.world().resource::<NavigationMeshes>();
     assert_eq!(warm_cache.generations(), 0);
     assert_eq!(warm_cache.disk_loads(), 1);
     assert_eq!(path(&mut warm, start, goal), Ok(route_a));
 
     let changed_blocks = [ground, wall(-HALF_M, 3.0)];
-    let mut changed = mesh_app_with_cache(&changed_blocks, dir.path(), None);
+    let mut changed = mesh_app_with_cache(&changed_blocks, Some(dir.path()), None);
     let changed_cache = changed.world().resource::<NavigationMeshes>();
     assert_eq!(changed_cache.generations(), 1);
     assert_eq!(changed_cache.disk_loads(), 0);
     let detour_route = path(&mut changed, start, goal).expect("a detour around the changed wall");
     assert!(crossing_x(start, &detour_route) > 3.0, "{detour_route:?}");
 
-    let step_dir = TempCacheDir::new("plutonian-nav-settings");
+    let step_dir = crate::paths::TempDir::new("plutonian-nav-settings");
     let step_height = MAX_GROUND_STEP + 0.15;
     let step_blocks = [floor(-HALF_M, 0.0, 0.0), floor(0.0, HALF_M, step_height)];
     let step_start = Vec3::new(-3.0, 0.0, 0.0);
     let step_goal = Vec3::new(3.0, step_height, 0.0);
-    let mut blocked = mesh_app_with_cache(&step_blocks, step_dir.path(), None);
+    let mut blocked = mesh_app_with_cache(&step_blocks, Some(step_dir.path()), None);
     assert_eq!(
         blocked.world().resource::<NavigationMeshes>().generations(),
         1
@@ -388,7 +336,7 @@ fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change()
     );
 
     let mut higher_climb =
-        mesh_app_with_cache(&step_blocks, step_dir.path(), Some(allow_higher_step));
+        mesh_app_with_cache(&step_blocks, Some(step_dir.path()), Some(allow_higher_step));
     assert_eq!(
         higher_climb
             .world()
@@ -408,7 +356,7 @@ fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change()
     // A regular file standing in for the cache directory makes persistence fail; play continues.
     let unwritable = dir.path().join("not-a-directory");
     std::fs::write(&unwritable, b"blocker").expect("create blocker file");
-    let mut uncached = mesh_app_with_cache(&doorway_blocks, &unwritable, None);
+    let mut uncached = mesh_app_with_cache(&doorway_blocks, Some(&unwritable), None);
     assert_eq!(
         uncached
             .world()
@@ -421,65 +369,4 @@ fn disk_cache_reuses_saved_meshes_and_regenerates_on_terrain_or_setting_change()
         0
     );
     assert!(path(&mut uncached, start, goal).is_ok());
-}
-
-#[test]
-fn corrupt_or_truncated_cache_file_regenerates_without_failing() {
-    let dir = TempCacheDir::new("plutonian-nav-corrupt");
-    let start = Vec3::new(-3.0, 0.0, -3.0);
-    let goal = Vec3::new(-3.0, 0.0, 3.0);
-    let blocks = [floor(-HALF_M, HALF_M, 0.0), wall(-HALF_M, 3.0)];
-    let cache_file = super::disk::file_path(
-        dir.path(),
-        WorldLayout::SmokeArena,
-        Area::Surface,
-        AgentSize::Humanoid,
-    );
-
-    let mut initial = mesh_app_with_cache(&blocks, dir.path(), None);
-    let expected_route = path(&mut initial, start, goal).expect("initial detour route");
-    let valid_bytes = std::fs::read(&cache_file).expect("read saved mesh");
-
-    let mut bad_magic = valid_bytes.clone();
-    bad_magic[0] ^= 0xff;
-    let mut flipped_payload = valid_bytes.clone();
-    let last = flipped_payload.len() - 1;
-    flipped_payload[last] ^= 1;
-    let mut trailing = valid_bytes.clone();
-    trailing.push(0x5a);
-
-    for (name, corrupt_bytes) in [
-        ("empty", Vec::new()),
-        (
-            "truncated half",
-            valid_bytes[..valid_bytes.len() / 2].to_vec(),
-        ),
-        ("bad magic", bad_magic),
-        ("flipped payload byte", flipped_payload),
-        ("trailing byte", trailing),
-    ] {
-        std::fs::write(&cache_file, corrupt_bytes).expect("write corrupt cache file");
-        let mut recovered = mesh_app_with_cache(&blocks, dir.path(), None);
-        let cache = recovered.world().resource::<NavigationMeshes>();
-        assert_eq!(cache.generations(), 1, "{name}");
-        assert_eq!(cache.disk_loads(), 0, "{name}");
-        assert_eq!(
-            path(&mut recovered, start, goal),
-            Ok(expected_route.clone()),
-            "{name}"
-        );
-
-        let reused = mesh_app_with_cache(&blocks, dir.path(), None);
-        let reused_cache = reused.world().resource::<NavigationMeshes>();
-        assert_eq!(
-            reused_cache.generations(),
-            0,
-            "{name}: repaired file should load"
-        );
-        assert_eq!(
-            reused_cache.disk_loads(),
-            1,
-            "{name}: repaired file should load"
-        );
-    }
 }
