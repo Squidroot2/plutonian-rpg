@@ -1,4 +1,4 @@
-use super::{BiteApproach, PursuitCrowd, ranged, snapshot_crowd};
+use super::{BiteApproach, PursuitCrowd, follow_return_paths, ranged, snapshot_crowd};
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use crate::{
@@ -277,9 +277,12 @@ impl MeleePhase {
 #[derive(Component)]
 pub(crate) struct GroundMovement {
     pub(crate) speed: f32,
-    ground_offset: f32,
+    pub(super) ground_offset: f32,
     turn_speed: f32,
     pub(crate) destination: Option<Vec3>,
+    /// Home, set by a planner on each tick its actor is walking back to it.
+    /// [`follow_return_paths`](super::follow_return_paths) turns it into a destination.
+    pub(crate) homeward: Option<Vec3>,
     pub(crate) face_target: Option<Vec3>,
     pub(crate) moving: bool,
 }
@@ -291,6 +294,7 @@ impl GroundMovement {
             ground_offset,
             turn_speed: TURN_SPEED,
             destination: None,
+            homeward: None,
             face_target: None,
             moving: false,
         }
@@ -480,7 +484,7 @@ impl Plugin for EnemyPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (plan_actions, move_ground_enemies)
+                (plan_actions, follow_return_paths, move_ground_enemies)
                     .chain()
                     .after(snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
@@ -1027,7 +1031,7 @@ fn plan_actions(
             }
         } else if !near_home {
             pursuit.phase = MeleePhase::Returning;
-            motion.destination = Some(pursuit.home.translation);
+            motion.homeward = Some(pursuit.home.translation);
         } else {
             pursuit.phase = MeleePhase::Waiting;
             if pursuit.chamber.is_some() {
@@ -1271,6 +1275,7 @@ pub(crate) mod tests {
         combat::{CombatPlugin, ConfirmedHit, Defense},
         equipment::Equipment,
         inventory::{Inventory, ItemKind},
+        navigation::NavigationMeshes,
         player::request_game_over,
         player::{
             MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
@@ -1297,6 +1302,8 @@ pub(crate) mod tests {
         app.init_resource::<WorldLayout>()
             .init_resource::<Dialogue>()
             .init_resource::<MovementInput>()
+            // No meshes unless a test builds them, so returns head straight home.
+            .init_resource::<NavigationMeshes>()
             .add_plugins((CombatPlugin, EnemyPlugin))
             .add_systems(
                 Update,
