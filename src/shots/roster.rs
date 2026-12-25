@@ -1,0 +1,411 @@
+//! The recognition review: every named Plutonian staged from the NPC catalog
+//! through the shipped appearance binder, equipment and gaits, in the lit
+//! courtyard and on the unlit Flats.
+//!
+//! Named lineups teach the roster. The solo views that follow are shuffled
+//! and label-free, and their answers go to a separate file.
+use super::{OutputDir, ShotStep, capture_to, fail, place_player};
+use crate::{
+    appearance::bind_actor_appearance,
+    content::{Items, NpcId, Npcs},
+    equipment::{EquipmentSlot, bind_equipment_attachments},
+    loading::{GameAssets, PendingScene, scene_ready},
+    player::{ActorVisual, Dodge, NpcGait, Player, bind_actor_animation},
+    terrain::ground_heading,
+    weapon::{WeaponAttack, WeaponStance},
+    world::Area,
+};
+use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use bevy::{
+    app::AppExit, ecs::system::SystemParam, gltf::Gltf, input::ButtonInput,
+    input::keyboard::KeyCode, prelude::*, render::view::screenshot::Screenshot,
+};
+use std::{collections::hash_map::RandomState, fmt::Write, fs, hash::BuildHasher};
+use strum::VariantArray;
+
+const KEY_FILE: &str = "roster-key.csv";
+/// Camera distance to the subjects: the follow camera's reach past the
+/// player to somebody a few steps ahead.
+const SUBJECT_DISTANCE_M: f32 = 7.5;
+/// People per lineup: as many as fit across the frame at that distance.
+const LINEUP_SIZE: usize = 5;
+const LINEUP_SPACING_M: f32 = 1.3;
+const PITCH_RADIANS: f32 = 0.10;
+const WALK_SPEED_MPS: f32 = 1.6;
+/// Frames for visibility, lighting and the gait blend to settle.
+const SETTLE_FRAMES: u8 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Light {
+    Lit,
+    Dark,
+}
+
+impl Light {
+    const ALL: [Self; 2] = [Self::Lit, Self::Dark];
+
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Lit => "lit",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Where the subject stands, and a point the camera looks toward.
+    const fn stage(self) -> (Vec3, Vec3) {
+        match self {
+            Self::Lit => (Vec3::new(2.8, 4.0, -4.5), Vec3::new(-1.0, 4.0, 5.0)),
+            Self::Dark => (Vec3::new(-40.0, 3.0, 60.0), Vec3::new(-40.0, 3.0, 50.0)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Subject {
+    id: NpcId,
+    /// Leave off the catalog helmet, which hides the head.
+    bareheaded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Shot {
+    file: String,
+    /// Indices into the staged subjects, left to right.
+    subjects: Vec<usize>,
+    light: Light,
+    rear: bool,
+    walking: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    AwaitScenes,
+    Settle { index: usize, remaining: u8 },
+    WaitCapture { index: usize, entity: Entity },
+}
+
+#[derive(Default)]
+pub(super) struct Roster {
+    actors: Vec<Entity>,
+    shots: Vec<Shot>,
+}
+
+/// Everybody in their usual kit, then the helmeted again without it.
+fn subjects(helmeted: impl Fn(NpcId) -> bool) -> Vec<Subject> {
+    let usual = NpcId::VARIANTS.iter().map(|&id| Subject {
+        id,
+        bareheaded: false,
+    });
+    let bareheaded = NpcId::VARIANTS
+        .iter()
+        .filter(|&&id| helmeted(id))
+        .map(|&id| Subject {
+            id,
+            bareheaded: true,
+        });
+    usual.chain(bareheaded).collect()
+}
+
+/// The named lineups in catalog order, then one solo view of each subject in
+/// every condition, ordered by `rank`.
+fn plan(subjects: &[Subject], rank: impl Fn(usize) -> u64) -> Vec<Shot> {
+    let everyone: Vec<usize> = (0..NpcId::VARIANTS.len()).collect();
+    let rows: Vec<_> = everyone.chunks(LINEUP_SIZE).collect();
+    let mut lineups = Vec::new();
+    let mut solos = Vec::new();
+    for light in Light::ALL {
+        for rear in [false, true] {
+            let facing = if rear { "rear" } else { "front" };
+            lineups.extend(rows.iter().enumerate().map(|(row, people)| Shot {
+                file: format!("roster-lineup-{}-{facing}-{}.png", light.key(), row + 1),
+                subjects: people.to_vec(),
+                light,
+                rear,
+                walking: false,
+            }));
+            for walking in [false, true] {
+                solos.extend((0..subjects.len()).map(|subject| Shot {
+                    file: String::new(),
+                    subjects: vec![subject],
+                    light,
+                    rear,
+                    walking,
+                }));
+            }
+        }
+    }
+    let mut order: Vec<usize> = (0..solos.len()).collect();
+    order.sort_by_key(|&index| rank(index));
+    let shuffled = order.into_iter().enumerate().map(|(position, index)| Shot {
+        file: format!("roster-view-{:02}.png", position + 1),
+        ..solos[index].clone()
+    });
+    lineups.into_iter().chain(shuffled).collect()
+}
+
+fn answer_key(subjects: &[Subject], shots: &[Shot]) -> String {
+    let mut key = String::from("file,person,helmet,light,facing,motion\n");
+    for shot in shots {
+        let people: Vec<_> = shot
+            .subjects
+            .iter()
+            .map(|&index| subjects[index].id.key())
+            .collect();
+        let bareheaded = shot
+            .subjects
+            .iter()
+            .any(|&index| subjects[index].bareheaded);
+        writeln!(
+            key,
+            "{},{},{},{},{},{}",
+            shot.file,
+            people.join(" "),
+            if bareheaded { "removed" } else { "usual" },
+            shot.light.key(),
+            if shot.rear { "rear" } else { "front" },
+            if shot.walking { "walking" } else { "standing" },
+        )
+        .expect("writing to a string cannot fail");
+    }
+    key
+}
+
+#[derive(SystemParam)]
+pub(super) struct RosterShotDrive<'w, 's> {
+    step: ResMut<'w, ShotStep>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    orbit: ResMut<'w, crate::camera::Orbit>,
+    spatial: SpatialQuery<'w, 's>,
+    captures: Query<'w, 's, (), With<Screenshot>>,
+    pending: Query<'w, 's, (), With<PendingScene>>,
+    out_dir: Res<'w, OutputDir>,
+    npcs: Res<'w, Npcs>,
+    items: Res<'w, Items>,
+    assets: Res<'w, GameAssets>,
+    models: Res<'w, Assets<Gltf>>,
+    residents: Query<'w, 's, Entity, With<NpcId>>,
+    hud: Query<'w, 's, Entity, (With<Node>, Without<ChildOf>)>,
+    player: Single<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut Player,
+            &'static mut Dodge,
+            &'static mut Transform,
+        ),
+    >,
+    commands: Commands<'w, 's>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+pub(super) fn drive(mut drive: RosterShotDrive, mut roster: Local<Roster>) {
+    match *drive.step {
+        ShotStep::WaitPlaying => {
+            drive.keys.release(KeyCode::Enter);
+            if let Err(error) = stage(&mut drive, &mut roster) {
+                fail(&mut drive.exit, error);
+                return;
+            }
+            *drive.step = ShotStep::Roster(Step::AwaitScenes);
+        }
+        ShotStep::Roster(Step::AwaitScenes) if drive.pending.is_empty() => {
+            show(&mut drive, &roster, 0);
+        }
+        ShotStep::Roster(Step::Settle { index, remaining }) if remaining > 0 => {
+            *drive.step = ShotStep::Roster(Step::Settle {
+                index,
+                remaining: remaining - 1,
+            });
+        }
+        ShotStep::Roster(Step::Settle { index, .. }) => {
+            let entity = capture_to(
+                &mut drive.commands,
+                &drive.out_dir.0,
+                &roster.shots[index].file,
+            );
+            *drive.step = ShotStep::Roster(Step::WaitCapture { index, entity });
+        }
+        ShotStep::Roster(Step::WaitCapture { index, entity })
+            if drive.captures.get(entity).is_err() =>
+        {
+            if index + 1 < roster.shots.len() {
+                show(&mut drive, &roster, index + 1);
+            } else {
+                drive.exit.write(AppExit::Success);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Clear the stage of residents, player and HUD, spawn the hidden stand-ins,
+/// and write the answers.
+fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
+    for entity in drive
+        .residents
+        .iter()
+        .chain(drive.hud.iter())
+        .chain([drive.player.0])
+    {
+        drive.commands.entity(entity).insert(Visibility::Hidden);
+    }
+    let subjects = subjects(|id| {
+        let (_, _, kit) = drive.npcs.loadout(id, &drive.items);
+        kit.get(EquipmentSlot::Helmet).is_some()
+    });
+    roster.actors = subjects
+        .iter()
+        .map(|&subject| spawn_stand_in(drive, subject))
+        .collect();
+    let shuffle = RandomState::new();
+    roster.shots = plan(&subjects, |index| shuffle.hash_one(index));
+    let path = drive.out_dir.0.join(KEY_FILE);
+    fs::write(&path, answer_key(&subjects, &roster.shots))
+        .map_err(|error| format!("Could not write {}: {error}", path.display()))
+}
+
+/// A presentation-only copy of one person: catalog kit and profile, without
+/// collision, health, dialogue or an identity other systems would act on.
+fn spawn_stand_in(drive: &mut RosterShotDrive, subject: Subject) -> Entity {
+    let scene = drive
+        .models
+        .get(&drive.assets.character)
+        .expect("the loaded character rig must remain available")
+        .scenes[0]
+        .clone();
+    let (_, _, mut equipment) = drive.npcs.loadout(subject.id, &drive.items);
+    if subject.bareheaded {
+        equipment.slots.remove(&EquipmentSlot::Helmet);
+    }
+    let stance = if equipment.get(EquipmentSlot::MainHand).is_some() {
+        WeaponStance::Drawn
+    } else {
+        WeaponStance::Holstered
+    };
+    let appearance = drive.npcs.appearance(subject.id);
+    drive
+        .commands
+        .spawn((
+            equipment,
+            stance,
+            WeaponAttack::default(),
+            NpcGait::default(),
+            Transform::default(),
+            Visibility::Hidden,
+        ))
+        .with_children(|parent| {
+            parent
+                .spawn((
+                    ActorVisual::Npc,
+                    PendingScene,
+                    WorldAssetRoot(scene),
+                    Transform::from_scale(Vec3::splat(appearance.scale())),
+                    appearance,
+                ))
+                .observe(scene_ready)
+                .observe(bind_actor_animation)
+                .observe(bind_equipment_attachments)
+                .observe(bind_actor_appearance);
+        })
+        .id()
+}
+
+/// Move the camera to one shot's stage and reveal only its subjects.
+fn show(drive: &mut RosterShotDrive, roster: &Roster, index: usize) {
+    let shot = &roster.shots[index];
+    let (spot, target) = shot.light.stage();
+    let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
+    let (_, player, dodge, transform) = &mut *drive.player;
+    place_player(
+        &drive.spatial,
+        &filter,
+        player,
+        dodge,
+        transform,
+        &mut drive.orbit,
+        Area::Surface,
+        spot,
+        target,
+        PITCH_RADIANS,
+        SUBJECT_DISTANCE_M,
+    );
+    let ground = transform.translation - Vec3::Y * crate::player::PLAYER_GROUND_OFFSET;
+    let away = Vec3::new(target.x - spot.x, 0.0, target.z - spot.z).normalize();
+    let facing = if shot.rear { away } else { -away };
+    let right = away.cross(Vec3::Y);
+    let gait = if shot.walking {
+        NpcGait::Walk(WALK_SPEED_MPS)
+    } else {
+        NpcGait::Idle
+    };
+    for &actor in &roster.actors {
+        drive.commands.entity(actor).insert(Visibility::Hidden);
+    }
+    let mut offset = -right * LINEUP_SPACING_M * half_span(shot.subjects.len());
+    for &subject in &shot.subjects {
+        drive.commands.entity(roster.actors[subject]).insert((
+            Transform::from_translation(ground + offset).with_rotation(ground_heading(facing)),
+            gait,
+            Visibility::Inherited,
+        ));
+        offset += right * LINEUP_SPACING_M;
+    }
+    *drive.step = ShotStep::Roster(Step::Settle {
+        index,
+        remaining: SETTLE_FRAMES,
+    });
+}
+
+/// Steps from the middle of a row of `count` to its first place.
+fn half_span(count: usize) -> f32 {
+    let steps = u16::try_from(count.saturating_sub(1)).expect("a lineup is a handful of people");
+    f32::from(steps) / 2.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn the_review_shows_each_subject_once_per_condition_and_keys_every_view() {
+        let guards = [NpcId::Sella, NpcId::Orren];
+        let subjects = subjects(|id| guards.contains(&id));
+        assert_eq!(subjects.len(), NpcId::VARIANTS.len() + guards.len());
+
+        // Any ranking is a permutation; reversing proves the order follows it.
+        let shots = plan(&subjects, |index| {
+            u64::MAX - u64::try_from(index).expect("small")
+        });
+        let solos: Vec<_> = shots
+            .iter()
+            .filter(|shot| shot.subjects.len() == 1)
+            .collect();
+        assert_eq!(solos[0].subjects, [subjects.len() - 1]);
+        let conditions: BTreeSet<_> = solos
+            .iter()
+            .map(|shot| (shot.subjects[0], shot.light.key(), shot.rear, shot.walking))
+            .collect();
+        assert_eq!(conditions.len(), solos.len(), "no view repeats");
+        assert_eq!(solos.len(), subjects.len() * 8, "no condition is missing");
+
+        let key = answer_key(&subjects, &shots);
+        for shot in &shots {
+            assert_eq!(
+                key.lines()
+                    .filter(|line| line.split(',').next() == Some(shot.file.as_str()))
+                    .count(),
+                1,
+                "{} has one answer",
+                shot.file
+            );
+        }
+        for shot in solos {
+            assert!(
+                !shot.file.contains(subjects[shot.subjects[0]].id.key()),
+                "a file name must not give the answer away"
+            );
+        }
+    }
+}

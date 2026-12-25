@@ -2,7 +2,7 @@
     (
         id: sella,
         attributes: (vitality: 15, strength: 98),
-        appearance: (build: broad),
+        appearance: (scale: 1.03, build: broad, marking: Some(shoulder_band)),
         equipment: [
             (slot: Body, item: "reinforced_armor"),
             (slot: Helmet, item: "reinforced_helmet"),
@@ -12,7 +12,7 @@
     (
         id: orren,
         attributes: (vitality: 15, strength: 98),
-        appearance: (build: slim),
+        appearance: (scale: 1.08, build: slim, marking: Some(centre_stripe)),
         equipment: [
             (slot: Body, item: "reinforced_armor"),
             (slot: Helmet, item: "reinforced_helmet"),
@@ -22,7 +22,11 @@
     (
         id: nemi,
         attributes: (vitality: 1),
-        appearance: (scale: 1.12, growth: Some(low_cluster)),
+        appearance: (
+            scale: 1.12,
+            growth: Some(low_cluster),
+            tints: [(role: cloak, color: (0.62, 0.64, 0.66))],
+        ),
     ),
     (
         id: isera,
@@ -36,6 +40,7 @@
         id: vey,
         appearance: (
             scale: 0.97,
+            build: slim,
             growth: Some(split_crown),
             tints: [(role: cloak, color: (0.22, 0.37, 0.37))],
         ),
@@ -43,7 +48,8 @@
     (
         id: tovan,
         appearance: (
-            scale: 1.03,
+            scale: 0.98,
+            build: broad,
             growth: Some(asymmetric_ridge),
             tints: [(role: cloak, color: (0.37, 0.30, 0.23))],
         ),
@@ -51,11 +57,15 @@
     (
         id: orla,
         appearance: (
-            scale: 0.90,
+            scale: 0.88,
             growth: Some(tall_crest),
             tints: [(role: cloak, color: (0.35, 0.24, 0.37))],
         ),
     ),
-    (id: auditor, appearance: (growth: Some(narrow_fan))),
-    (id: innkeeper, inventory: [(item: "cellar_key", quantity: 1)]),
+    (id: auditor, appearance: (growth: Some(narrow_fan), marking: Some(high_collar))),
+    (
+        id: innkeeper,
+        appearance: (build: broad, growth: Some(broad_fan), marking: Some(torso_wrap)),
+        inventory: [(item: "cellar_key", quantity: 1)],
+    ),
 ]

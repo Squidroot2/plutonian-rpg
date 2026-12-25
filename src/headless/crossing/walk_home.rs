@@ -79,6 +79,7 @@ fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
             );
             assert!(world.get::<Speaker>(auditor).is_some());
             assert_eq!(world.get::<NpcGait>(auditor), Some(&NpcGait::Idle));
+            super::assert_pieces(world, auditor, NpcId::Auditor);
             return;
         }
     }

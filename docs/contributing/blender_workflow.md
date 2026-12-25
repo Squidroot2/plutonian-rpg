@@ -97,7 +97,8 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `halberd` | Guard polearm sharing the spear grip and clips, with a flat pickup and `_worn` GLB |
 | `heavy_shield`, `light_shield` | Background shields sharing the blocking clips and `shield_holster` back mount, each exporting pickup and `_worn` GLBs |
 | `heavy_armor`, `heavy_helmet`, `mining_gear`, `miner_helmet`, `guard_armor`, `guard_helmet`, `common_clothes`, `explorer_hat`, `robes`, `fine_clothes` | Background weight-class armor and headgear sources mounted on `spine` or `head`, each exporting pickup and `_worn` GLBs |
-| `growth_low_cluster`, `growth_swept_fan`, `growth_tall_crest`, `growth_split_crown`, `growth_asymmetric_ridge`, `growth_narrow_fan` | Reusable crystalline head growths authored in the `head` bone rest frame with tintable facets |
+| `growth_low_cluster`, `growth_swept_fan`, `growth_tall_crest`, `growth_split_crown`, `growth_asymmetric_ridge`, `growth_narrow_fan`, `growth_broad_fan` | Reusable crystalline head growths authored in the `head` bone rest frame with tintable facets |
+| `marking_shoulder_band`, `marking_centre_stripe`, `marking_high_collar`, `marking_torso_wrap` | Reusable body markings authored in the `spine` bone rest frame with a tintable surface |
 | `heal_glow` | Animated bio-phosphor aura for Heal completion |
 | `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
@@ -327,9 +328,9 @@ and [light and very light sets](../design/images/background-armor-light-sets.jpg
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
 
-Pass `-- --growths` to regenerate the six reusable crystalline head growths
+Pass `-- --growths` to regenerate the seven reusable crystalline head growths
 (`growth_low_cluster`, `growth_swept_fan`, `growth_tall_crest`,
-`growth_split_crown`, `growth_asymmetric_ridge`, and `growth_narrow_fan`),
+`growth_split_crown`, `growth_asymmetric_ridge`, `growth_narrow_fan`, and `growth_broad_fan`),
 or `-- --export --growths` to re-export their edited `.blend` sources.
 Each growth is authored against the shared cranium in character rest space
 and converted through the inverse exported `head` rest frame,
@@ -340,6 +341,43 @@ validated by `plutonian-assets` against the stable `GrowthStyle` registry.
 See the [cluster, swept fan, and tall crest views](../design/images/crystalline-growths-1.jpg)
 and the [split crown, asymmetric ridge, and narrow fan views](../design/images/crystalline-growths-2.jpg),
 reproduced by the [crystalline growths preview recipe](previews/crystalline-growths.ron).
+
+## Body markings
+
+Pass `-- --markings` to regenerate the marking models
+(`marking_shoulder_band`, `marking_centre_stripe`, `marking_high_collar`, and `marking_torso_wrap`),
+or `-- --export --markings` to re-export their edited `.blend` sources.
+Each is authored over the shared body in character rest space
+and converted through the inverse exported `spine` rest frame.
+The main surface uses the tintable `Identity marking` material.
+`plutonian-assets` checks that material and the bounds of every marking in the `MarkingStyle` registry.
+Check clearance over the armour, growth and a running pose
+with the [body markings preview recipe](previews/body-markings.ron).
+
+## Adding a named Plutonian
+
+A new person needs no new art:
+
+1. Add their `NpcId` in `src/content/npcs.rs`.
+2. Add a `data/npcs/catalog.npc.ron` entry whose `appearance` combines existing choices:
+
+   ```ron
+   appearance: (
+       scale: 1.05,
+       build: slim,
+       growth: Some(split_crown),
+       marking: Some(high_collar),
+       tints: [(role: cloak, color: (0.22, 0.37, 0.37))],
+   ),
+   ```
+
+   Omit any field to keep the neutral default.
+   The registries beside `NpcId` list every build, growth, marking and tint role.
+3. Run the [recognition review](verification.md#recognition-review),
+   which stages every catalogued person,
+   and compare them with their nearest lookalike.
+
+Prefer a cue that a helmet cannot hide if they wear one.
 
 ## Body builds
 

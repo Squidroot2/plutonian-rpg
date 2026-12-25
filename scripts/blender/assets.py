@@ -29,6 +29,7 @@ import fists
 import growths
 import gullet_moth
 import inn_cellar
+import markings
 import musket
 import perimeter
 import pet_vellik
@@ -3297,6 +3298,14 @@ def build_growths():
         save_export(name)
 
 
+def build_markings():
+    frames = attachment_frames(('spine',))
+    for name in markings.NAMES:
+        reset()
+        markings.build(name, frames['spine'])
+        save_export(name)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3720,6 +3729,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=34,
         rebuild_order=28,
+    ),
+    AssetEntry(
+        '--markings',
+        markings.NAMES,
+        build_markings,
+        export_selector=True,
+        export_order=35,
+        rebuild_order=29,
     ),
     AssetEntry(
         '--powers',

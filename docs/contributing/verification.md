@@ -779,6 +779,33 @@ This writes `power-cavern-entrance.png` and `power-cavern-plinth.png`.
 ![Power-core cavern entrance](../design/images/power-cavern-entrance.jpg)
 ![Power-core cavern plinth](../design/images/power-cavern-plinth.jpg)
 
+#### Recognition review
+
+After changing a named Plutonian's look, or adding a person, capture the whole roster:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --roster --out /tmp/plutonian-roster-shots
+```
+
+Each person is staged from the NPC catalog in their usual kit,
+in the lamplit Nivalis courtyard and on the unlit Listening Flats.
+The run hides the player, the HUD and the real residents.
+Walking views play the walk in place.
+
+- `roster-lineup-*.png` shows everyone in catalog order, from the front and the rear.
+  Study these first.
+- `roster-view-*.png` shows one person at a time,
+  shuffled anew on every run across light, direction and motion.
+  Anyone who wears a helmet appears again without it.
+- `roster-key.csv` holds the answers.
+
+Have a reviewer name every numbered view before opening the key.
+If they confuse two people, change one profile in `data/npcs/catalog.npc.ron`,
+capture again and repeat until every view is named correctly.
+The [appearance design](../design/plutonian-appearance.md) lists the cue each person relies on.
+
+#### One-off views
+
 For one ad-hoc Surface spot,
 capture exactly the requested frames with a repeatable `--view` flag
 instead of running a built-in suite:

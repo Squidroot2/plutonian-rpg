@@ -11,25 +11,25 @@ one skeleton and one animation library.
 
 Use the existing stable `NpcId` as the profile key in the [NPC catalog](../../data/npcs/catalog.npc.ron).
 A profile is an authored combination of uniform visual scale,
-build, growth style and optional tints for named surface roles.
+build, growth style, body marking and optional tints for named surface roles.
 An omitted profile or field inherits the neutral body at native scale,
-no added growth and the original materials.
+no added growth or marking and the original materials.
 Use those defaults for the player too.
 Identity never depends on spawn order, area, random selection or a gender category.
 
 Use stable semantic keys such as `broad` for a build,
-`swept_fan` for a growth and `cloak` for a tint role.
+`swept_fan` for a growth, `high_collar` for a marking and `cloak` for a tint role.
 A shared registry maps these to build recipes,
 registered model assets and exported material names respectively.
 Keep paths, mesh indices, morph order and display names private to that mapping.
 Changing how a build is produced must leave its key intact.
 
 To add a named speaker, register their usual NPC ID and catalog entry,
-then combine an existing build and growth with a contrasting cloak treatment.
+then combine an existing build and growth with a marking or a contrasting cloak treatment.
 Check the combination against the nearest lookalike in the review below.
 If they are confused, change the combination first.
 The new person needs neither a rig nor a full-body export.
-Their clothing and weapons still come from gameplay equipment.
+Their armour and weapons still come from gameplay equipment.
 
 ## One collision radius
 
@@ -105,6 +105,34 @@ that list is empty until a pair has been checked in motion.
 
 ![Nemi's low cluster from the front and rear](images/head-growth-mounted.jpg)
 
+## Markings
+
+A marking is identifying dress, such as a band, stripe, collar or wrap,
+mounted rigidly on the animated `spine` bone outside any body armour.
+It exists because a helmet hides the growth and rigid armour hides most of the build,
+which leaves two guards in the same kit with nothing else to tell them apart.
+Like a growth it has no slot, stats or loot,
+so recognition never changes what a person can take, wear or resist.
+Changing a person's armour to make them recognisable would do all three.
+
+A marking always shows.
+Shape it to clear the arms, holsters and helmets through the idle, walk and run clips,
+and make the direction of its main line the cue:
+a level band against an upright stripe survives distance, darkness and the loss of hue.
+
+Two markings meet the arms on purpose.
+The shoulder band is a yoke over the shoulder armour that already encloses the upper arm,
+and the waist wrap circles the body where the shared mantle itself passes through the hanging arms.
+Narrowing either to avoid that would lose the shape people recognise.
+
+Growths and markings carry a faint light of their own.
+Pluto has no daylight, and unlit ground leaves pale cloth and crystal as dark as everything else.
+Keep that light well below the eyes and horn lights,
+so it draws an outline without reading as a lamp.
+
+[The appearance binder](../../src/appearance.rs) mounts and reconciles both kinds of piece the same way.
+The [marking sources](../../scripts/blender/markings.py) are authored on the shared body.
+
 ## Build choice and proof
 
 Builds are modest glTF morph targets from shape keys on
@@ -167,7 +195,10 @@ Repeat the same proof before accepting the fallback.
 
 ## Preview and recognition review
 
-In a disposable Blender scene link the shared rig and body,
+The [roster capture](../contributing/verification.md#recognition-review) stages every person from the catalog
+in their usual kit and is the usual way to preview a profile.
+To judge a new shape before export,
+in a disposable Blender scene link the shared rig and body,
 select the profile's preset and scale, and apply preview material copies.
 Place the growth and actual worn kit in their bone frames,
 then scrub the proof poses beside a neutral reference and the closest roster match.
@@ -177,15 +208,16 @@ Use [targeted exports](../contributing/blender_workflow.md) for changed shared a
 Compare the exported result under game lighting using the
 [guard preview](../contributing/previews/guard-armor.ron) as a socket reference.
 
-Use these proposed contrasts for the first review.
-The catalog owns the final combinations.
+The catalog owns the exact combinations behind these contrasts.
+The [lineup under game lighting](images/plutonian-roster.jpg) shows them in table order.
+The [guards, Nemi and the innkeeper at their posts](images/plutonian-encounters.jpg) show the same cues in play.
 Each row needs a readable cue from both directions even when hue is lost.
 
 | Person | Front and rear recognition cue | Review scene |
 | --- | --- | --- |
 | Sella | Broad armoured outline with a light shoulder band wrapping to the back | Beside Orren, both helmets on |
 | Orren | Narrower, taller outline with dark shoulders and a light vertical centre stripe on both sides | Same polearm and armour, then helmets off and on |
-| Nemi | Tall frame with a low, wide crystal cluster | Approach and walk away near the player |
+| Nemi | Tall frame in a pale cloak with a low, wide crystal cluster | Approach and walk away near the player |
 | Isera | Tall caravan silhouette with a swept fan | Seated and after arrival |
 | Vey | Slim frame with a split crown | Beside Orla on and off the wagon |
 | Tovan | Stocky frame with a low asymmetric ridge | Beside Isera during arrival |
@@ -194,7 +226,7 @@ Each row needs a readable cue from both directions even when hue is lost.
 | Innkeeper | Broad low fan and a light wrap around the torso | Inn interior and doorway |
 
 Show a reviewer a named reference lineup once.
-Shuffle label-free views independently for daylight and darkness,
+Shuffle label-free views independently for lamplight and darkness,
 front and rear, standing and moving at gameplay distance.
 Include the lineup and ordinary encounters from the table.
 Keep location, order and unique props from giving away the answer.
