@@ -398,7 +398,7 @@ pub(super) fn setup(mut commands: Commands) {
     ));
     commands.spawn((
         StatusText,
-        Text::new("Loading the ice shelf..."),
+        Text::default(),
         text_style(22.0),
         Node {
             position_type: PositionType::Absolute,
@@ -1202,7 +1202,6 @@ fn refresh_prompt(
     };
     **text = match state.get() {
         GameState::Boot => "Loading gameplay catalogs...".into(),
-        GameState::Loading => "Loading the ice shelf...".into(),
         GameState::Failed => format!(
             "{}\nCheck the game files and restart the game.",
             status.error.as_deref().unwrap_or("Asset loading failed")
