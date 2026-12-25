@@ -59,7 +59,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
-    --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row.\n\
+    --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
