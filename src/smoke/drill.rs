@@ -33,7 +33,6 @@ use crate::{
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
     experience::Experience,
-    footing_drill::SPRINT_JUMP_TIP_ID,
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
     level::Level,
@@ -45,6 +44,7 @@ use crate::{
     ui::{
         Action as PauseAction, PausePanel,
         death_screen::ContinueAfterDeath,
+        footing_tips::SPRINT_JUMP_TIP_ID,
         menu_ui::binding_label,
         quest_hud::TrackedQuestHudRead,
         quest_ui::{QuestRow, QuestSelection, QuestTrackToggle},

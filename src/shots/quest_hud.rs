@@ -6,11 +6,11 @@ use crate::{
     camera::Orbit,
     experience::ExperienceNotice,
     interaction::pointer_click,
-    level_up::LevelBanner,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
     quest::{MAX_TRACKED_QUESTS, QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     ui::{
+        level_up::LevelBanner,
         quest_hud::tracked_pairs,
         quest_ui::{QuestRow, QuestSelection},
         settings::FpsPosition,

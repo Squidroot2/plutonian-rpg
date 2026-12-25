@@ -1157,12 +1157,12 @@ fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
     // waiting, and recovery entries alike.
     let tips = app.world().resource::<crate::ui::tutorial::TutorialTips>();
     for id in [
-        crate::footing_drill::RUN_TIP_ID,
-        crate::footing_drill::SPRINT_TIP_ID,
-        crate::footing_drill::DODGE_TIP_ID,
-        crate::footing_drill::JUMP_TIP_ID,
-        crate::footing_drill::SPRINT_JUMP_TIP_ID,
-        crate::footing_drill::RECOVERY_TIP_ID,
+        crate::ui::footing_tips::RUN_TIP_ID,
+        crate::ui::footing_tips::SPRINT_TIP_ID,
+        crate::ui::footing_tips::DODGE_TIP_ID,
+        crate::ui::footing_tips::JUMP_TIP_ID,
+        crate::ui::footing_tips::SPRINT_JUMP_TIP_ID,
+        crate::ui::footing_tips::RECOVERY_TIP_ID,
     ] {
         assert!(!tips.has_entry(id), "no lingering tip after hostility");
     }

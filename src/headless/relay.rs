@@ -607,7 +607,7 @@ fn rest_tip_visible(app: &App) -> bool {
 fn has_level_banner(app: &mut App) -> bool {
     let world = app.world_mut();
     world
-        .query_filtered::<Entity, With<crate::level_up::LevelBanner>>()
+        .query_filtered::<Entity, With<crate::ui::level_up::LevelBanner>>()
         .iter(world)
         .next()
         .is_some()
@@ -616,7 +616,7 @@ fn has_level_banner(app: &mut App) -> bool {
 fn wait_for_level_banner_to_finish(app: &mut App) {
     step_until(app, 400, |world| {
         world
-            .query_filtered::<Entity, With<crate::level_up::LevelBanner>>()
+            .query_filtered::<Entity, With<crate::ui::level_up::LevelBanner>>()
             .iter(world)
             .next()
             .is_none()

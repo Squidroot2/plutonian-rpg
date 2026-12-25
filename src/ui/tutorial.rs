@@ -11,7 +11,10 @@
 //! Rendering the visible tip with the player's current bindings is the
 //! presentation work that consumes [`TutorialTips::visible_tip`].
 
-use super::settings::{SettingsMenu, TutorialsEnabled};
+use super::{
+    level_up::LevelBanner,
+    settings::{SettingsMenu, TutorialsEnabled},
+};
 use crate::player_menu::PlayerMenu;
 use crate::{
     GameState,
@@ -21,7 +24,6 @@ use crate::{
     dialogue::Dialogue,
     experience::ExperienceUpdates,
     interaction::InteractionSystems,
-    level_up::LevelBanner,
     player::Player,
     quest::QuestJournal,
     save::BedSaveSet,
@@ -63,6 +65,16 @@ impl Plugin for TutorialPlugin {
                 .set_enabled(enabled);
         }
         app.add_systems(Startup, super::tutorial_popup::setup)
+            .add_systems(
+                Update,
+                super::footing_tips::sync_footing_tips
+                    .before(TutorialSystems)
+                    .after(InteractionSystems)
+                    .after(CombatSystems::Resolve)
+                    .after(ExperienceUpdates)
+                    .after(BedSaveSet)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 (tick, super::tutorial_popup::refresh)

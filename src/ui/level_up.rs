@@ -2,15 +2,15 @@ use std::f32::consts::TAU;
 
 use bevy::{light::NotShadowCaster, prelude::*};
 
+use super::{
+    character_ui::{unspent_points_label, unspent_skill_points_label},
+    title::TITLE_FONT,
+};
 use crate::{
     GameState,
     attributes::{AttributeRanks, all_attributes_capped},
     experience::{ExperienceUpdates, LevelGained},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET},
-    ui::{
-        character_ui::{unspent_points_label, unspent_skill_points_label},
-        title::TITLE_FONT,
-    },
 };
 
 const BANNER_SECONDS: f32 = 3.4;
@@ -263,7 +263,7 @@ fn spawn_banner(
                         TextColor(GOLD.with_alpha(0.0)),
                         Pickable::IGNORE,
                     ));
-                    let (font, color) = crate::ui::text_style(REWARD_PX);
+                    let (font, color) = super::text_style(REWARD_PX);
                     panel.spawn((
                         Text::new(reward),
                         font,
@@ -271,7 +271,7 @@ fn spawn_banner(
                         Pickable::IGNORE,
                     ));
                     if let Some(direction) = direction {
-                        let (font, color) = crate::ui::text_style(DIRECTION_PX);
+                        let (font, color) = super::text_style(DIRECTION_PX);
                         panel.spawn((
                             Text::new(direction),
                             font,

@@ -279,6 +279,7 @@ impl Plugin for GameUiPlugin {
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
             super::status_hud::StatusHudPlugin,
+            super::transfer_overlay::TransferOverlayPlugin,
             super::tutorial::TutorialPlugin,
         ))
         .add_systems(Startup, setup)

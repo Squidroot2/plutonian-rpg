@@ -13,9 +13,11 @@ use crate::{
     dialogue::{Choice, Dialogue, Page, Screen},
     experience::ExperienceNotice,
     interaction::{InteractionTarget, Nearby},
-    level_up::LevelBanner,
     player::{Dodge, Player},
-    ui::dialogue_ui::{ButtonChoice, ScrollPane},
+    ui::{
+        dialogue_ui::{ButtonChoice, ScrollPane},
+        level_up::LevelBanner,
+    },
     world::{Area, WorldLayout},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
