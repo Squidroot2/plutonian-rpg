@@ -14,8 +14,10 @@ pub(crate) use locations::{
 pub(crate) use locations::{RegionBounds, RegionDefinition};
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
-pub use npcs::{BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle, SurfaceRole};
-pub(crate) use npcs::{NpcAppearance, NpcId, Npcs};
+pub(crate) use npcs::{AppearancePiece, NpcAppearance, NpcId, Npcs};
+pub use npcs::{
+    BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole,
+};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 #[allow(
     unused_imports,

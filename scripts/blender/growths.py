@@ -17,6 +17,7 @@ TALL_CREST = 'growth_tall_crest'
 SPLIT_CROWN = 'growth_split_crown'
 ASYMMETRIC_RIDGE = 'growth_asymmetric_ridge'
 NARROW_FAN = 'growth_narrow_fan'
+BROAD_FAN = 'growth_broad_fan'
 
 NAMES = (
     LOW_CLUSTER,
@@ -25,6 +26,7 @@ NAMES = (
     SPLIT_CROWN,
     ASYMMETRIC_RIDGE,
     NARROW_FAN,
+    BROAD_FAN,
 )
 
 # Shared Plutonian cranium ellipsoid in Blender rest space (Z up, facing -Y).
@@ -35,10 +37,16 @@ CRANIUM_RADII = Vector((0.38, 0.26, 0.40))
 # runtime by the appearance binder.
 PRIMARY_MATERIAL_NAME = 'Crystalline growth'
 
+# A faint inner light keeps the outline readable where no lamp reaches,
+# while staying far dimmer than the eyes and horn lights.
+FACET_GLOW = 0.30
+
 
 def growth_materials():
     """Return the shared tintable crystal, recessed facet, and basal collar materials."""
-    primary = material(PRIMARY_MATERIAL_NAME, (0.38, 0.48, 0.54), metal=0.14, roughness=0.42)
+    primary = material(
+        PRIMARY_MATERIAL_NAME, (0.38, 0.48, 0.54), FACET_GLOW, metal=0.14, roughness=0.42
+    )
     accent = material('Growth inner facet', (0.22, 0.34, 0.40), metal=0.22, roughness=0.34)
     collar = material('Growth basal ridge', (0.08, 0.14, 0.19), metal=0.18, roughness=0.56)
     return primary, accent, collar
@@ -340,6 +348,55 @@ def narrow_fan():
         )
 
 
+def broad_fan():
+    """Low half-disc of broad blades spreading sideways behind the horns."""
+    mats = growth_materials()
+    specs = [('Broad fan center', (0.0, 0.40, 0.92), (0.0, 0.34, 0.94), 0.17, 0.074, 0.036, 0)]
+    for side, tag in ((-1, 'left'), (1, 'right')):
+        specs += [
+            (
+                f'Broad fan inner {tag}',
+                (side * 0.30, 0.44, 0.85),
+                (side * 0.44, 0.34, 0.83),
+                0.21,
+                0.070,
+                0.034,
+                0,
+            ),
+            (
+                f'Broad fan outer {tag}',
+                (side * 0.56, 0.48, 0.67),
+                (side * 0.84, 0.34, 0.42),
+                0.25,
+                0.066,
+                0.034,
+                0,
+            ),
+            (
+                f'Broad fan low {tag}',
+                (side * 0.72, 0.50, 0.46),
+                (side * 0.93, 0.34, 0.06),
+                0.19,
+                0.058,
+                0.032,
+                0,
+            ),
+        ]
+    for name, root_dir, grow_dir, length, rx, ry, twist in specs:
+        crystal_prism(
+            name,
+            skull_root(root_dir),
+            grow_dir,
+            length,
+            rx,
+            ry,
+            mats,
+            sides=6,
+            twist_deg=twist,
+            shoulder_scale=0.90,
+        )
+
+
 BUILDERS = {
     LOW_CLUSTER: low_cluster,
     SWEPT_FAN: swept_fan,
@@ -347,6 +404,7 @@ BUILDERS = {
     SPLIT_CROWN: split_crown,
     ASYMMETRIC_RIDGE: asymmetric_ridge,
     NARROW_FAN: narrow_fan,
+    BROAD_FAN: broad_fan,
 }
 
 

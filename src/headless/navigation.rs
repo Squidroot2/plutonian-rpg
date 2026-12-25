@@ -2,9 +2,10 @@
 
 use super::{playing_game, step_until, transfer::*};
 use crate::{
+    broodmother::Broodmother,
     crossing::COURTYARD_AUDITOR_POST,
     dungeon::DungeonTarget,
-    enemy::GroundMovement,
+    enemy::{Enemy, GroundMovement, ReturnPath},
     navigation::{AgentSize, Navigation, NavigationMeshes},
     save::LiveRestoreMode,
     terrain::walkable_height,
@@ -13,6 +14,7 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use bevy_rerecast::{NavmeshApp as _, NavmeshSettings, rerecast::TriMesh};
+use strum::VariantArray;
 
 /// A ground point under `from`, ignoring everything but the Area's terrain.
 pub(super) fn ground(world: &mut World, instance: Entity, from: Vec3) -> Vec3 {
@@ -43,10 +45,10 @@ pub(super) fn instance_of(world: &mut World, area: Area) -> Entity {
         .expect("the Area is built")
 }
 
-fn route(world: &mut World, area: Area, start: Vec3, goal: Vec3) -> Vec<Vec3> {
+fn route(world: &mut World, area: Area, size: AgentSize, start: Vec3, goal: Vec3) -> Vec<Vec3> {
     let corners = world
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(area, AgentSize::Humanoid, start, goal)
+            navigation.find_path(area, size, start, goal)
         })
         .expect("the query runs")
         .unwrap_or_else(|error| panic!("{area:?} {start} to {goal}: {error:?}"));
@@ -83,7 +85,7 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("roadside", Vec3::new(-107.5, 40.0, 89.0)),
     ] {
         let start = ground(world, surface, from);
-        let walk = route(world, Area::Surface, start, courtyard);
+        let walk = route(world, Area::Surface, AgentSize::Humanoid, start, courtyard);
         assert!(walk.len() > 2, "{name}: the terrain has to be walked round");
     }
     for (name, home, threshold) in [
@@ -91,13 +93,13 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("workshop", village(-11.55, 8.0), Vec2::new(-9.4, 8.0)),
     ] {
         let home = ground(world, surface, home);
-        let walk = route(world, Area::Surface, courtyard, home);
+        let walk = route(world, Area::Surface, AgentSize::Humanoid, courtyard, home);
         let z = doorway_z(&walk, threshold.x);
         assert!(
             (z - threshold.y).abs() < 1.0,
             "{name}: entered at z = {z}, {walk:?}"
         );
-        route(world, Area::Surface, home, courtyard);
+        route(world, Area::Surface, AgentSize::Humanoid, home, courtyard);
     }
 }
 
@@ -127,18 +129,54 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
         });
         let world = app.world_mut();
         let start = ground(world, instance, landing);
-        let posts: Vec<Vec3> = world
-            .query_filtered::<(&Transform, &AreaMember), With<GroundMovement>>()
-            .iter(world)
-            .filter(|(_, owner)| owner.0 == instance)
-            .map(|(pose, _)| pose.translation)
-            .collect();
+        let posts = ground_posts(world, instance);
         assert!(!posts.is_empty(), "{area:?} has ground encounters");
-        for post in posts {
+        for (post, size) in posts {
             let goal = ground(world, instance, post);
-            route(world, area, start, goal);
+            route(world, area, size, start, goal);
         }
     }
+}
+
+#[test]
+fn every_surface_ground_enemy_has_its_post_on_its_mesh() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let surface = instance_of(world, Area::Surface);
+    let posts = ground_posts(world, surface);
+    assert!(!posts.is_empty(), "the Surface has ground encounters");
+    for (post, size) in posts {
+        let goal = ground(world, surface, post);
+        route(world, Area::Surface, size, goal, goal);
+    }
+}
+
+/// Where each ground enemy of an Area stands at the start, and the size it walks home as,
+/// which must cover its collider.
+/// The Broodmother never leaves sight of her post, so she plans no way back.
+fn ground_posts(world: &mut World, instance: Entity) -> Vec<(Vec3, AgentSize)> {
+    world
+        .query_filtered::<(&Transform, &AreaMember, &Collider, Option<&ReturnPath>), (
+            With<Enemy>,
+            With<GroundMovement>,
+            Without<Broodmother>,
+        )>()
+        .iter(world)
+        .filter(|(_, owner, ..)| owner.0 == instance)
+        .map(|(pose, _, collider, path)| {
+            let post = pose.translation;
+            let size = path
+                .unwrap_or_else(|| panic!("no size class for the enemy at {post}"))
+                .follower
+                .size();
+            let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
+            assert!(
+                (bounds.max.x - bounds.min.x) * 0.5 <= size.radius_m() + 0.001,
+                "{size:?} is narrower than the enemy at {post}"
+            );
+            (post, size)
+        })
+        .collect()
 }
 
 #[test]
@@ -211,6 +249,7 @@ fn game_with_nav_cache(dir: &std::path::Path, assert_default_disabled: bool) -> 
 
 #[test]
 fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
+    const CLASSES: usize = AgentSize::VARIANTS.len();
     let cache_dir = crate::paths::TempDir::new("plutonian-headless-nav-cache");
 
     // Launch 1: generate Surface and OldRelay meshes and save them to disk.
@@ -225,6 +264,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     let surface_route = route(
         first.world_mut(),
         Area::Surface,
+        AgentSize::Humanoid,
         surface_start,
         surface_goal,
     );
@@ -247,11 +287,17 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         .min_by(|a, b| a.x.total_cmp(&b.x).then_with(|| a.z.total_cmp(&b.z)))
         .expect("OldRelay has a ground encounter");
     let relay_goal = ground(first.world_mut(), relay, relay_goal_probe);
-    let relay_route = route(first.world_mut(), Area::OldRelay, relay_start, relay_goal);
+    let relay_route = route(
+        first.world_mut(),
+        Area::OldRelay,
+        AgentSize::Humanoid,
+        relay_start,
+        relay_goal,
+    );
 
     assert_eq!(
         first.world().resource::<NavigationMeshes>().generations(),
-        2
+        2 * CLASSES
     );
     assert_eq!(first.world().resource::<NavigationMeshes>().disk_loads(), 0);
     drop(first);
@@ -262,6 +308,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         route(
             second.world_mut(),
             Area::Surface,
+            AgentSize::Humanoid,
             surface_start,
             surface_goal
         ),
@@ -271,7 +318,13 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     use_dungeon(&mut second, DungeonTarget::Hatch);
     wait_for_transfer(&mut second, Area::OldRelay);
     assert_eq!(
-        route(second.world_mut(), Area::OldRelay, relay_start, relay_goal),
+        route(
+            second.world_mut(),
+            Area::OldRelay,
+            AgentSize::Humanoid,
+            relay_start,
+            relay_goal
+        ),
         relay_route
     );
     use_dungeon(&mut second, DungeonTarget::Exit);
@@ -284,13 +337,14 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     );
     assert_eq!(
         second.world().resource::<NavigationMeshes>().disk_loads(),
-        2,
+        2 * CLASSES,
         "return transfer and reload must reuse the in-memory cache without re-reading disk"
     );
     drop(second);
 
-    // Launch 3: corrupt OldRelay's file; Surface loads from disk and OldRelay regenerates.
-    let relay_file = find_area_cache_file(cache_dir.path(), "old-relay");
+    // Launch 3: corrupt only OldRelay's Humanoid file; intact classes load from disk and only
+    // the truncated class regenerates (exercising the partial-hit path).
+    let relay_file = find_area_cache_file(cache_dir.path(), "old-relay-humanoid");
     let truncated = b"trunc";
     std::fs::write(&relay_file, truncated).expect("truncate OldRelay cache file");
 
@@ -299,14 +353,23 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     use_dungeon(&mut third, DungeonTarget::Hatch);
     wait_for_transfer(&mut third, Area::OldRelay);
     assert_eq!(
-        route(third.world_mut(), Area::OldRelay, relay_start, relay_goal),
+        route(
+            third.world_mut(),
+            Area::OldRelay,
+            AgentSize::Humanoid,
+            relay_start,
+            relay_goal
+        ),
         relay_route
     );
     assert_eq!(
         third.world().resource::<NavigationMeshes>().generations(),
         1
     );
-    assert_eq!(third.world().resource::<NavigationMeshes>().disk_loads(), 1);
+    assert_eq!(
+        third.world().resource::<NavigationMeshes>().disk_loads(),
+        2 * CLASSES - 1
+    );
     let repaired_len = std::fs::metadata(&relay_file)
         .expect("stat repaired OldRelay cache file")
         .len();

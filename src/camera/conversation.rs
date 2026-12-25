@@ -77,6 +77,20 @@ impl ConversationFraming {
         self.held.and(self.framed)
     }
 
+    /// Whether the blend has arrived at either shot, so no ease is under way.
+    /// A conversation just opened reads as at rest until the camera has run once.
+    #[cfg(feature = "smoke")]
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.weight == 0.0 || self.weight == 1.0
+    }
+
+    /// Whether the camera has fully arrived at the speaker's shot,
+    /// as opposed to easing or keeping the player's own view.
+    #[cfg(feature = "smoke")]
+    pub(crate) fn is_on_speaker(&self) -> bool {
+        self.weight == 1.0
+    }
+
     fn advance(&mut self, framed: Option<Rig>, delta_s: f32) {
         let step = delta_s / EASE_S;
         if let Some(rig) = framed {

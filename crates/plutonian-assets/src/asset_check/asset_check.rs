@@ -1,8 +1,8 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
-use bevy::math::Vec3;
+use bevy::math::{Mat4, Vec3};
 use plutonian_rpg::runtime::{
-    content::{GROWTH_FACET_MATERIAL, GrowthStyle, SurfaceRole},
+    content::{GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole},
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
 };
@@ -132,6 +132,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
         check_surface_roles(CHARACTER_MODEL, character, &mut failures);
         builds::check(character, &mut failures);
         check_growths(character, &models, &mut failures);
+        check_markings(character, &models, &mut failures);
         rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
             rig::check_weapons(character, items, &models, &mut failures);
@@ -176,59 +177,25 @@ const GROWTH_MIN_REAR_Z_M: f32 = -0.60;
 /// Lateral half-width limit in Bevy `±X`.
 const GROWTH_MAX_LATERAL_X_M: f32 = 0.50;
 
+/// Bounds a marking must stay within in Bevy rest space, so it clears the
+/// eyes and the ground and stays near the body it dresses.
+const MARKING_MIN_M: Vec3 = Vec3::new(-0.65, 0.35, -0.50);
+const MARKING_MAX_M: Vec3 = Vec3::new(0.65, 1.80, 0.55);
+
 /// Every registered crystalline head growth must export as a rigid head-bone
 /// attachment with the tintable primary facet material and rest-space bounds
 /// seated on the shared Plutonian skull under an identity local transform.
 fn check_growths(character: &Model, models: &BTreeMap<String, Model>, failures: &mut Failures) {
-    let Some(head) = require_node(character, CHARACTER_MODEL, "head", failures) else {
-        return;
-    };
-    let parents = rig::parents(character, failures);
-    let Some(head_world) = rig::node_world_matrix(character, &parents, head, failures) else {
+    let Some(head) = bone_world(character, "head", failures) else {
         return;
     };
     for &style in GrowthStyle::ALL {
         let path = style.model_path();
-        let Some(model) = models.get(path) else {
-            // Inventory loading already reports missing or unreadable GLBs.
-            continue;
-        };
-        failures.require(!model.has_skin, path, "head growth must be rigid (no skin)");
-        failures.require(
-            model.animations.is_empty(),
-            path,
-            "head growth must not carry animation clips",
-        );
-        failures.require(
-            model
-                .materials
-                .iter()
-                .any(|name| name == GROWTH_FACET_MATERIAL),
-            path,
-            format!(
-                "expected tintable facet material {GROWTH_FACET_MATERIAL:?} for growth {:?}",
-                style.key()
-            ),
-        );
-        let Ok(primitives) =
-            geometry::primitive_bounds(model).inspect_err(|error| failures.add(path, error))
+        let Some((min, max)) =
+            check_rigid_piece(path, GROWTH_FACET_MATERIAL, head, models, failures)
         else {
             continue;
         };
-        let mut min = Vec3::splat(f32::INFINITY);
-        let mut max = Vec3::splat(f32::NEG_INFINITY);
-        for (local, bounds) in primitives {
-            let world = head_world * local;
-            for x in [bounds.min[0], bounds.max[0]] {
-                for y in [bounds.min[1], bounds.max[1]] {
-                    for z in [bounds.min[2], bounds.max[2]] {
-                        let point = world.transform_point3(Vec3::new(x, y, z));
-                        min = min.min(point);
-                        max = max.max(point);
-                    }
-                }
-            }
-        }
         failures.require(
             min.y < CRANIUM_APEX_Y_M && min.y >= GROWTH_MIN_Y_M && max.y > CRANIUM_APEX_Y_M,
             path,
@@ -247,6 +214,78 @@ fn check_growths(character: &Model, models: &BTreeMap<String, Model>, failures: 
             format!("identity mount on head exceeds skull envelope (bounds {min:?} to {max:?})"),
         );
     }
+}
+
+/// Every registered marking must export as a rigid spine-bone attachment with
+/// the tintable marking material, seated around the torso.
+fn check_markings(character: &Model, models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let Some(spine) = bone_world(character, "spine", failures) else {
+        return;
+    };
+    for &style in MarkingStyle::ALL {
+        let path = style.model_path();
+        let Some((min, max)) = check_rigid_piece(path, MARKING_MATERIAL, spine, models, failures)
+        else {
+            continue;
+        };
+        failures.require(
+            min.cmpge(MARKING_MIN_M).all() && max.cmple(MARKING_MAX_M).all(),
+            path,
+            format!("identity mount on spine exceeds torso envelope (bounds {min:?} to {max:?})"),
+        );
+    }
+}
+
+fn bone_world(character: &Model, bone: &str, failures: &mut Failures) -> Option<Mat4> {
+    let node = require_node(character, CHARACTER_MODEL, bone, failures)?;
+    let parents = rig::parents(character, failures);
+    rig::node_world_matrix(character, &parents, node, failures)
+}
+
+/// Check the shared contract of a mounted appearance model,
+/// and return its rest-space bounds under an identity mount on `bone`.
+fn check_rigid_piece(
+    path: &str,
+    material: &str,
+    bone: Mat4,
+    models: &BTreeMap<String, Model>,
+    failures: &mut Failures,
+) -> Option<(Vec3, Vec3)> {
+    // Inventory loading already reports missing or unreadable GLBs.
+    let model = models.get(path)?;
+    failures.require(
+        !model.has_skin,
+        path,
+        "appearance model must be rigid (no skin)",
+    );
+    failures.require(
+        model.animations.is_empty(),
+        path,
+        "appearance model must not carry animation clips",
+    );
+    failures.require(
+        model.materials.iter().any(|name| name == material),
+        path,
+        format!("expected tintable material {material:?}"),
+    );
+    let primitives = geometry::primitive_bounds(model)
+        .inspect_err(|error| failures.add(path, error))
+        .ok()?;
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for (local, bounds) in primitives {
+        let world = bone * local;
+        for x in [bounds.min[0], bounds.max[0]] {
+            for y in [bounds.min[1], bounds.max[1]] {
+                for z in [bounds.min[2], bounds.max[2]] {
+                    let point = world.transform_point3(Vec3::new(x, y, z));
+                    min = min.min(point);
+                    max = max.max(point);
+                }
+            }
+        }
+    }
+    Some((min, max))
 }
 
 pub(super) fn require_node(
@@ -649,7 +688,7 @@ mod tests {
             &model_with(vec!["Some other material".into()]),
             &mut failures,
         );
-        // Growth surfaces belong to their own models, checked by `check_growths`.
+        // Growth and marking surfaces belong to their own models, checked separately.
         let roles: Vec<_> = SurfaceRole::ALL
             .into_iter()
             .filter(|role| role.on_character())

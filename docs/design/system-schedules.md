@@ -174,7 +174,10 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   After player movement, [`snapshot_crowd`](../../src/enemy/pursuit.rs) records living enemy positions and collider dimensions
   before ground, guard, moth, Sawjaw and Charger planners run.
   Each enemy mover follows its planner.
-  Guard action planning follows player movement and `CaravanArrivalSystems` and runs before shared ground movement;
+  Ground melee, Charger, Spitter and guard planners all run before `follow_return_paths`,
+  which turns a walk home into the next path corner before shared ground movement
+  ([`src/enemy/returning.rs`](../../src/enemy/returning.rs)).
+  Guard action planning follows player movement and `CaravanArrivalSystems` and runs before `follow_return_paths`;
   guard gait sync follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
 - `CrossingPlugin` chains gate lift, staging, caravan movement, villager settlement, auditor placement and auditor door sync in `CaravanArrivalSystems`
   so the caravan parks before villagers start heading home ([`src/crossing/crossing.rs`](../../src/crossing/crossing.rs)).
@@ -384,7 +387,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
-  `AppearancePlugin` reconciles head growths between the two, so a helmet's growth is hidden before the helmet appears ([`src/appearance.rs`](../../src/appearance.rs)).
+  `AppearancePlugin` reconciles head growths and body markings between the two, so a helmet's growth is hidden before the helmet appears ([`src/appearance.rs`](../../src/appearance.rs)).
 - `GameUiPlugin`, `PowerHudPlugin`, `StatusHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`;
   the compass pins follow `ExperienceUpdates` too, so a new discovery pins in the same frame;

@@ -1,12 +1,14 @@
 mod arbitrary;
 mod cast;
 mod crafting;
+mod dialogue;
 mod inn_cellar;
 mod map;
 mod orbit;
 mod power_cavern;
 mod quest_hud;
 mod relay;
+mod roster;
 mod settings;
 mod shots;
 mod sleep_allocation;

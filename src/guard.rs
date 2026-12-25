@@ -17,6 +17,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
+    navigation::AgentSize,
     nemi::Nemi,
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
@@ -78,7 +79,7 @@ impl Plugin for GuardPlugin {
                 plan_guard_actions
                     .after(enemy::snapshot_crowd)
                     .after(crate::crossing::CaravanArrivalSystems)
-                    .before(enemy::move_ground_enemies)
+                    .before(enemy::follow_return_paths)
                     .run_if(in_state(GameState::Playing))
                     .run_if(enemy::no_dialogue)
                     .run_if(any_with_component::<GuardAction>),
@@ -181,6 +182,7 @@ fn spawn_guards(
                     ),
                     ActorStatuses::default(),
                     GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
+                    enemy::ReturnPath::new(AgentSize::Humanoid, Area::Surface),
                     GuardAction {
                         chase_speed,
                         next_hand: Hand::Main,
@@ -250,7 +252,8 @@ fn plan_guard_actions(
         if !security.defends(target.translation) {
             let home = placements.guard_post(*post).home();
             if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                movement.destination = Some(home.translation);
+                // Posts are authored on the floor, a ground offset below the guard's origin.
+                movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
             } else {
                 pose.set_if_neq(pose.with_rotation(home.rotation));
             }
@@ -528,6 +531,87 @@ mod tests {
             .copied()
             .expect("unlooted weapon");
         assert_eq!((loot.item.as_str(), loot.quantity), ("guard_polearm", 1));
+    }
+
+    #[test]
+    fn a_guard_walks_round_a_wall_to_its_post_and_can_engage_again() {
+        use crate::{
+            content::test_placements,
+            enemy::{
+                ReturnPath,
+                returning_tests::{
+                    FROM_WALL_M, RETURN_BUDGET, flat_distance, following, place, walled_app,
+                },
+            },
+            headless_harness::step_until,
+            navigation::AgentSize,
+        };
+
+        let home = test_placements()
+            .guard_posts()
+            .find(|entry| entry.post() == GuardPost::West)
+            .expect("the west post")
+            .home()
+            .translation;
+        let origin = home + Vec3::Y * PLAYER_GROUND_OFFSET;
+        let mut app = walled_app(home + Vec3::Z * FROM_WALL_M, |app| {
+            app.add_plugins(GuardPlugin)
+                .insert_resource(test_placements().clone());
+        });
+        let (ranks, bag, equipment) = crate::content::test_npcs()
+            .loadout(crate::content::NpcId::Sella, crate::content::test_items());
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(500.0),
+                Transform::from_translation(origin + Vec3::Z * 40.0),
+            ))
+            .id();
+        let guard = app
+            .world_mut()
+            .spawn((
+                Enemy,
+                GuardPost::West,
+                ranks.actor_components(),
+                bag,
+                equipment,
+                WeaponAttack::default(),
+                GroundMovement::new(5.5, PLAYER_GROUND_OFFSET),
+                ReturnPath::new(AgentSize::Humanoid, Area::Surface),
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
+                RigidBody::Kinematic,
+                CustomPositionIntegration,
+                Transform::from_translation(origin + Vec3::Z * 2.0 * FROM_WALL_M),
+                GuardAction {
+                    chase_speed: 5.5,
+                    next_hand: Hand::Main,
+                    ready: None,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert!(following(app.world(), guard), "takes a path");
+        step_until(&mut app, RETURN_BUDGET, |world| {
+            world
+                .get::<Transform>(guard)
+                .is_some_and(|pose| pose.translation.xz().distance(home.xz()) < 0.3)
+        });
+        step_until(&mut app, 100, |world| !following(world, guard));
+
+        place(&mut app, player, origin + Vec3::X * 4.0);
+        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        step_until(&mut app, RETURN_BUDGET, |world| {
+            world
+                .get::<Transform>(guard)
+                .is_some_and(|pose| pose.translation.x > home.x + 1.0)
+        });
+        assert!(!following(app.world(), guard), "pursuit holds no path");
+        assert!(flat_distance(&app, guard, home) > 0.5);
     }
 
     #[test]

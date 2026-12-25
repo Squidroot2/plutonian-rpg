@@ -797,11 +797,11 @@ mod tests {
 
     fn assert_mesh_fingerprint_cases(base_terrain: &Fingerprint) {
         let base_settings = NavmeshSettings::from_agent_3d(0.32, 1.8);
-        let fp_for = |layout, area, cell_m, settings: &NavmeshSettings, versions| {
+        let fp_for = |layout, area, size, cell_m, settings: &NavmeshSettings, versions| {
             mesh_fingerprint_with_versions(
                 layout,
                 area,
-                AgentSize::Humanoid,
+                size,
                 cell_m,
                 settings,
                 base_terrain,
@@ -811,16 +811,30 @@ mod tests {
         let base_mesh = fp_for(
             WorldLayout::Campaign,
             Area::Surface,
+            AgentSize::Humanoid,
             0.25,
             &base_settings,
             "rerecast=0.5.1",
         );
+        let with_settings = |mutate: fn(&mut NavmeshSettings)| {
+            let mut settings = base_settings.clone();
+            mutate(&mut settings);
+            fp_for(
+                WorldLayout::Campaign,
+                Area::Surface,
+                AgentSize::Humanoid,
+                0.25,
+                &settings,
+                "rerecast=0.5.1",
+            )
+        };
         let changed_mesh_cases = [
             (
                 "layout",
                 fp_for(
                     WorldLayout::SmokeArena,
                     Area::Surface,
+                    AgentSize::Humanoid,
                     0.25,
                     &base_settings,
                     "rerecast=0.5.1",
@@ -831,6 +845,18 @@ mod tests {
                 fp_for(
                     WorldLayout::Campaign,
                     Area::OldRelay,
+                    AgentSize::Humanoid,
+                    0.25,
+                    &base_settings,
+                    "rerecast=0.5.1",
+                ),
+            ),
+            (
+                "size",
+                fp_for(
+                    WorldLayout::Campaign,
+                    Area::Surface,
+                    AgentSize::Large,
                     0.25,
                     &base_settings,
                     "rerecast=0.5.1",
@@ -841,94 +867,30 @@ mod tests {
                 fp_for(
                     WorldLayout::Campaign,
                     Area::Surface,
+                    AgentSize::Humanoid,
                     0.125,
                     &base_settings,
                     "rerecast=0.5.1",
                 ),
             ),
-            (
-                "walkable_climb",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        walkable_climb: base_settings.walkable_climb + 0.1,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
-            ),
+            ("walkable_climb", with_settings(|s| s.walkable_climb += 0.1)),
             (
                 "walkable_slope_angle",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        walkable_slope_angle: base_settings.walkable_slope_angle + 0.1,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
+                with_settings(|s| s.walkable_slope_angle += 0.1),
             ),
             (
                 "cell_size_fraction",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        cell_size_fraction: base_settings.cell_size_fraction + 0.5,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
+                with_settings(|s| s.cell_size_fraction += 0.5),
             ),
-            (
-                "agent_radius",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        agent_radius: base_settings.agent_radius + 0.1,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
-            ),
-            (
-                "agent_height",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        agent_height: base_settings.agent_height + 0.1,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
-            ),
-            (
-                "min_region_size",
-                fp_for(
-                    WorldLayout::Campaign,
-                    Area::Surface,
-                    0.25,
-                    &NavmeshSettings {
-                        min_region_size: base_settings.min_region_size + 1,
-                        ..base_settings.clone()
-                    },
-                    "rerecast=0.5.1",
-                ),
-            ),
+            ("agent_radius", with_settings(|s| s.agent_radius += 0.1)),
+            ("agent_height", with_settings(|s| s.agent_height += 0.1)),
+            ("min_region_size", with_settings(|s| s.min_region_size += 1)),
             (
                 "generator versions",
                 fp_for(
                     WorldLayout::Campaign,
                     Area::Surface,
+                    AgentSize::Humanoid,
                     0.25,
                     &base_settings,
                     "rerecast=0.5.2",

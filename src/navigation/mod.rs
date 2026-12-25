@@ -17,11 +17,9 @@ mod tests;
 
 pub(crate) use disk::player_cache_dir;
 pub(crate) use follow::PathFollower;
-#[allow(unused_imports, reason = "#975 times pursuit against the replan rate")]
-pub(crate) use follow::REPLAN_INTERVAL_SECONDS;
 pub(crate) use mesh::NavigationMeshes;
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
 pub(crate) use query::Navigation;
-#[allow(unused_imports, reason = "#975 handles failed pursuit paths")]
+#[cfg(test)]
 pub(crate) use query::PathError;
 pub(crate) use size::AgentSize;
