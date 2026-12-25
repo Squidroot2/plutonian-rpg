@@ -14,6 +14,7 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use bevy_rerecast::{NavmeshApp as _, NavmeshSettings, rerecast::TriMesh};
+use strum::VariantArray;
 
 /// A ground point under `from`, ignoring everything but the Area's terrain.
 pub(super) fn ground(world: &mut World, instance: Entity, from: Vec3) -> Vec3 {
@@ -207,4 +208,173 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
 
     let generations = app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations, 2, "the relay's mesh was requested");
+}
+
+fn find_area_cache_file(dir: &std::path::Path, area_slug: &str) -> std::path::PathBuf {
+    let matches: Vec<_> = std::fs::read_dir(dir)
+        .expect("read temp nav cache")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.contains(area_slug))
+        })
+        .collect();
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected one cache file matching {area_slug:?}: {matches:?}"
+    );
+    matches[0].clone()
+}
+
+fn game_with_nav_cache(dir: &std::path::Path, assert_default_disabled: bool) -> App {
+    let mut app = crate::headless_harness::game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    if assert_default_disabled {
+        assert!(
+            !app.world().resource::<NavigationMeshes>().has_disk_cache(),
+            "tests must not read or write the player's navigation mesh cache"
+        );
+    }
+    app.world_mut()
+        .resource_mut::<NavigationMeshes>()
+        .use_disk_cache(dir.to_path_buf());
+    crate::headless_harness::load_session(&mut app);
+    app
+}
+
+#[test]
+fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
+    const CLASSES: usize = AgentSize::VARIANTS.len();
+    let cache_dir = crate::paths::TempDir::new("plutonian-headless-nav-cache");
+
+    // Launch 1: generate Surface and OldRelay meshes and save them to disk.
+    let mut first = game_with_nav_cache(cache_dir.path(), true);
+    let surface = instance_of(first.world_mut(), Area::Surface);
+    let surface_start = ground(first.world_mut(), surface, Vec3::new(-117.0, 40.0, 76.0));
+    let surface_goal = ground(
+        first.world_mut(),
+        surface,
+        COURTYARD_AUDITOR_POST.with_y(0.6),
+    );
+    let surface_route = route(
+        first.world_mut(),
+        Area::Surface,
+        AgentSize::Humanoid,
+        surface_start,
+        surface_goal,
+    );
+
+    power_relay(first.world_mut());
+    use_dungeon(&mut first, DungeonTarget::Hatch);
+    wait_for_transfer(&mut first, Area::OldRelay);
+    let relay = instance_of(first.world_mut(), Area::OldRelay);
+    let relay_start = ground(
+        first.world_mut(),
+        relay,
+        crate::dungeon::ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET,
+    );
+    let relay_goal_probe = first
+        .world_mut()
+        .query_filtered::<(&Transform, &AreaMember), With<GroundMovement>>()
+        .iter(first.world())
+        .filter(|(_, owner)| owner.0 == relay)
+        .map(|(pose, _)| pose.translation)
+        .min_by(|a, b| a.x.total_cmp(&b.x).then_with(|| a.z.total_cmp(&b.z)))
+        .expect("OldRelay has a ground encounter");
+    let relay_goal = ground(first.world_mut(), relay, relay_goal_probe);
+    let relay_route = route(
+        first.world_mut(),
+        Area::OldRelay,
+        AgentSize::Humanoid,
+        relay_start,
+        relay_goal,
+    );
+
+    assert_eq!(
+        first.world().resource::<NavigationMeshes>().generations(),
+        2 * CLASSES
+    );
+    assert_eq!(first.world().resource::<NavigationMeshes>().disk_loads(), 0);
+    drop(first);
+
+    // Launch 2: load both Areas from disk, then confirm transfers and reloads stay in memory.
+    let mut second = game_with_nav_cache(cache_dir.path(), false);
+    assert_eq!(
+        route(
+            second.world_mut(),
+            Area::Surface,
+            AgentSize::Humanoid,
+            surface_start,
+            surface_goal
+        ),
+        surface_route
+    );
+    power_relay(second.world_mut());
+    use_dungeon(&mut second, DungeonTarget::Hatch);
+    wait_for_transfer(&mut second, Area::OldRelay);
+    assert_eq!(
+        route(
+            second.world_mut(),
+            Area::OldRelay,
+            AgentSize::Humanoid,
+            relay_start,
+            relay_goal
+        ),
+        relay_route
+    );
+    use_dungeon(&mut second, DungeonTarget::Exit);
+    wait_for_transfer(&mut second, Area::Surface);
+    crate::headless_harness::load_session(&mut second);
+
+    assert_eq!(
+        second.world().resource::<NavigationMeshes>().generations(),
+        0
+    );
+    assert_eq!(
+        second.world().resource::<NavigationMeshes>().disk_loads(),
+        2 * CLASSES,
+        "return transfer and reload must reuse the in-memory cache without re-reading disk"
+    );
+    drop(second);
+
+    // Launch 3: corrupt only OldRelay's Humanoid file; intact classes load from disk and only
+    // the truncated class regenerates (exercising the partial-hit path).
+    let relay_file = find_area_cache_file(cache_dir.path(), "old-relay-humanoid");
+    let truncated = b"trunc";
+    std::fs::write(&relay_file, truncated).expect("truncate OldRelay cache file");
+
+    let mut third = game_with_nav_cache(cache_dir.path(), false);
+    power_relay(third.world_mut());
+    use_dungeon(&mut third, DungeonTarget::Hatch);
+    wait_for_transfer(&mut third, Area::OldRelay);
+    assert_eq!(
+        route(
+            third.world_mut(),
+            Area::OldRelay,
+            AgentSize::Humanoid,
+            relay_start,
+            relay_goal
+        ),
+        relay_route
+    );
+    assert_eq!(
+        third.world().resource::<NavigationMeshes>().generations(),
+        1
+    );
+    assert_eq!(
+        third.world().resource::<NavigationMeshes>().disk_loads(),
+        2 * CLASSES - 1
+    );
+    let repaired_len = std::fs::metadata(&relay_file)
+        .expect("stat repaired OldRelay cache file")
+        .len();
+    assert!(
+        repaired_len > u64::try_from(truncated.len()).expect("truncated length fits in u64"),
+        "regenerated cache file must replace the truncated stub ({repaired_len} bytes)"
+    );
 }
