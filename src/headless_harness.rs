@@ -181,9 +181,13 @@ pub fn step_until(app: &mut App, budget: usize, mut condition: impl FnMut(&mut W
 }
 
 /// A ready collider or new player Area alone does not mean input has unlocked.
+///
+/// The bounds are generous because a cold Area may first have to generate
+/// its navigation meshes while sibling tests saturate the runner,
+/// which takes far longer than the transfer itself.
 pub(crate) fn wait_for_playable_area(app: &mut App, area: Area) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    step_until(app, 10_000, |world| {
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    step_until(app, 100_000, |world| {
         assert!(
             std::time::Instant::now() < deadline,
             "transfer to {area:?} timed out"

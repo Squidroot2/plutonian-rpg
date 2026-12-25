@@ -77,6 +77,8 @@ bevy_rerecast = { version = "0.6.1", default-features = false }
 avian_rerecast = "0.7.1"
 landmass_rerecast = "0.4.0"
 bevy_landmass = { version = "0.13.0", default-features = false }
+bincode = { version = "2", default-features = false, features = ["serde", "std"] }
+blake3 = "1"
 
 [profile.dev]
 opt-level = 1

@@ -204,8 +204,15 @@ impl FleeState {
                     };
                     return None;
                 }
-                let toward_waypoint =
-                    (self.next_corner(navigation, position, home, delta) - position).with_y(0.0);
+                let waypoint = self.path.next_point(
+                    navigation,
+                    Area::Surface,
+                    position,
+                    home,
+                    self.ground_offset,
+                    delta,
+                );
+                let toward_waypoint = (waypoint - position).with_y(0.0);
                 Some((
                     toward_waypoint.normalize_or_zero(),
                     RETURN_SPEED.min(toward_waypoint.length() / delta),
@@ -213,29 +220,6 @@ impl FleeState {
             }
             Behavior::Peaceful | Behavior::Refuses => None,
         }
-    }
-
-    /// The point to head for on the way home:
-    /// the next corner of the path, or home itself at its end or with no route.
-    fn next_corner(
-        &mut self,
-        navigation: &Navigation,
-        position: Vec3,
-        home: Vec3,
-        delta: f32,
-    ) -> Vec3 {
-        let origin_height = Vec3::Y * self.ground_offset;
-        self.path
-            .follow(
-                navigation,
-                Area::Surface,
-                position - origin_height,
-                home - origin_height,
-                delta,
-            )
-            .ok()
-            .flatten()
-            .unwrap_or(home)
     }
 }
 

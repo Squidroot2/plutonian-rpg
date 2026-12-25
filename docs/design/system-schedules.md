@@ -96,6 +96,9 @@ and player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src/ran
 
 On entering `Loading`, session reset runs before loading checks
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
+Session reset triggers `SessionReset` synchronously,
+so UI plugins reset the per-session state they own
+before it returns, with no frame showing the previous session's UI state.
 Once assets and catalogs are ready, `SpawnWorld` creates the player at the checkpoint bed's arrival pose
 and builds that bed's Area (the Surface for a fresh run).
 Each Area dispatches `SpawnAreaContent` to the feature observers that populate it.
@@ -174,7 +177,10 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   After player movement, [`snapshot_crowd`](../../src/enemy/pursuit.rs) records living enemy positions and collider dimensions
   before ground, guard, moth, Sawjaw and Charger planners run.
   Each enemy mover follows its planner.
-  Guard action planning follows player movement and `CaravanArrivalSystems` and runs before shared ground movement;
+  Ground melee, Charger, Spitter and guard planners all run before `follow_return_paths`,
+  which turns a walk home into the next path corner before shared ground movement
+  ([`src/enemy/returning.rs`](../../src/enemy/returning.rs)).
+  Guard action planning follows player movement and `CaravanArrivalSystems` and runs before `follow_return_paths`;
   guard gait sync follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
 - `CrossingPlugin` chains gate lift, staging, caravan movement, villager settlement, auditor placement and auditor door sync in `CaravanArrivalSystems`
   so the caravan parks before villagers start heading home ([`src/crossing/crossing.rs`](../../src/crossing/crossing.rs)).

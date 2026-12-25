@@ -5,6 +5,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
+    navigation::AgentSize,
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::Collider;
@@ -301,7 +302,7 @@ pub(crate) fn spawn(
             Collider::sphere(0.23),
         ),
     ]);
-    enemy::spawn_ground_melee_with_profile(
+    let entity = enemy::spawn_ground_melee_with_profile(
         commands,
         Worm,
         visuals.get(&MODEL),
@@ -315,7 +316,11 @@ pub(crate) fn spawn(
             leash_radius: LEASH_M,
             ..default()
         },
-    )
+    );
+    commands
+        .entity(entity)
+        .insert(enemy::ReturnPath::new(AgentSize::Large, area));
+    entity
 }
 
 #[cfg(test)]

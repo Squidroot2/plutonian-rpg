@@ -8,6 +8,7 @@ use crate::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
         QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
+    save::SessionReset,
     ui::{
         menu_ui::{
             BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, scroll_pane,
@@ -112,6 +113,7 @@ impl Plugin for QuestUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<QuestSelection>()
             .init_resource::<QuestSubtab>()
+            .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (reset_on_open, cycle_subtab, sync, refresh_quest_counts)
@@ -157,6 +159,16 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
             panes.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
         });
     });
+}
+
+/// A replaced session starts with no quest selection or subtab carried over.
+fn reset_on_session_reset(
+    _reset: On<SessionReset>,
+    mut selection: ResMut<QuestSelection>,
+    mut subtab: ResMut<QuestSubtab>,
+) {
+    *selection = QuestSelection::default();
+    subtab.set_if_neq(QuestSubtab::default());
 }
 
 /// The quest log always opens on the Active subtab.
@@ -491,6 +503,37 @@ mod tests {
         journal.record(QuestAction::InstalledCore);
         journal.take_completion_xp();
         journal
+    }
+
+    #[test]
+    fn session_reset_clears_quest_selection_and_subtab() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::test_app::add_session_reset_resources(&mut app);
+        app.add_plugins(QuestUiPlugin);
+        {
+            let world = app.world_mut();
+            world.resource_mut::<QuestSelection>().0 = Some("previous-session".into());
+            *world.resource_mut::<QuestSubtab>() = QuestSubtab::Completed;
+            assert_eq!(
+                world.resource::<QuestSelection>().0.as_deref(),
+                Some("previous-session")
+            );
+            assert_eq!(*world.resource::<QuestSubtab>(), QuestSubtab::Completed);
+        }
+        // No app update intervenes: the reset completes when it returns.
+        crate::save::reset_session(app.world_mut());
+        let world = app.world();
+        assert_eq!(
+            world.resource::<QuestSelection>().0,
+            None,
+            "quest selection carried over"
+        );
+        assert_eq!(
+            *world.resource::<QuestSubtab>(),
+            QuestSubtab::Active,
+            "quest subtab carried over"
+        );
     }
 
     fn quest_log_app(journal: QuestJournal) -> App {

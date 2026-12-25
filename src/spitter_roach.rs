@@ -8,6 +8,7 @@ use crate::{
         ranged::{Spit, SpitSource, SpitVisuals, spawn_spit},
     },
     loading::EnemyVisuals,
+    navigation::AgentSize,
     player::Player,
     terrain::ground_heading,
     world::Area,
@@ -165,7 +166,7 @@ impl Plugin for SpitterPlugin {
         app.add_systems(
             FixedUpdate,
             plan_spitter_actions
-                .before(enemy::move_ground_enemies)
+                .before(enemy::follow_return_paths)
                 .after(enemy::snapshot_crowd)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),
@@ -189,7 +190,7 @@ pub(crate) fn spawn(
     class: enemy::EncounterClass,
 ) -> Entity {
     let config = definition.spitter_config();
-    enemy::spawn_enemy(
+    let entity = enemy::spawn_enemy(
         commands,
         SpitterRoach,
         visuals.get(&MODEL),
@@ -210,7 +211,11 @@ pub(crate) fn spawn(
             CustomPositionIntegration,
             collider(),
         ),
-    )
+    );
+    commands
+        .entity(entity)
+        .insert(enemy::ReturnPath::new(AgentSize::Large, area));
+    entity
 }
 
 pub(crate) fn collider() -> Collider {
@@ -228,7 +233,7 @@ fn head_home(pursuit: &mut SpitterPursuit, motion: &mut GroundMovement, position
         pursuit.home.translation.y = position.y;
     } else {
         pursuit.phase = SpitterPhase::Returning;
-        motion.destination = Some(pursuit.home.translation);
+        motion.homeward = Some(pursuit.home.translation);
     }
 }
 
@@ -398,7 +403,7 @@ fn plan_spitter_actions(
             motion.destination = Some(waypoint.unwrap_or(point));
         } else if !near_home {
             pursuit.phase = SpitterPhase::Returning;
-            motion.destination = Some(pursuit.home.translation);
+            motion.homeward = Some(pursuit.home.translation);
         } else {
             pursuit.phase = SpitterPhase::Waiting;
             pursuit.home.translation.y = position.y;

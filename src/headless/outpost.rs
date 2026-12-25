@@ -228,11 +228,12 @@ fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {
 
 pub(super) use crate::headless_harness::place_player;
 
+pub(super) const GATE_FACE_Z: f32 = 26.65;
+
 #[test]
 fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
     use bevy::input::ButtonState::{Pressed, Released};
 
-    const GATE_FACE_Z: f32 = 26.65;
     const GATE_STOP_Z: f32 = GATE_FACE_Z - crate::player::PLUTONIAN_COLLIDER_RADIUS_M;
     let mut app = playing_game();
     place_player(&mut app, Vec3::new(-30.0, 0.2, 23.0));

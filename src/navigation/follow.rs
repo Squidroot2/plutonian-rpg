@@ -107,6 +107,39 @@ impl PathFollower {
         self.wait_s = 0.0;
     }
 
+    /// Where an actor whose origin is `ground_offset` above the floor heads next:
+    /// the next corner of the path to `goal`,
+    /// or `goal` itself at the path's end or with no route.
+    /// Both points are origins, and the answer is one too.
+    ///
+    /// Call as for [`Self::follow`].
+    pub(crate) fn next_point(
+        &mut self,
+        navigation: &Navigation,
+        area: Area,
+        position: Vec3,
+        goal: Vec3,
+        ground_offset: f32,
+        delta_s: f32,
+    ) -> Vec3 {
+        let offset = Vec3::Y * ground_offset;
+        self.follow(navigation, area, position - offset, goal - offset, delta_s)
+            .ok()
+            .flatten()
+            .map_or(goal, |corner| corner + offset)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn size(&self) -> AgentSize {
+        self.size
+    }
+
+    /// Whether a path is held.
+    #[cfg(test)]
+    pub(crate) fn is_following(&self) -> bool {
+        self.plan.is_some()
+    }
+
     /// The corner to set as the movement destination, or `None` on arrival.
     ///
     /// Call once per movement tick while the actor is walking.

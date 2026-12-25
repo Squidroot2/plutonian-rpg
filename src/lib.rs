@@ -344,6 +344,11 @@ fn add_game_plugins(
         .add_plugins(skills::SkillsPlugin)
         .add_plugins(appearance::AppearancePlugin)
         .add_plugins(inn_cellar::InnCellarPlugin);
+    if !settings_smoke {
+        app.insert_resource(navigation::NavigationMeshes::with_disk_cache(
+            navigation::player_cache_dir(),
+        ));
+    }
 }
 
 #[derive(Clone, Copy)]
