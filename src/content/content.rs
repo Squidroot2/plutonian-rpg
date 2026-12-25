@@ -440,7 +440,7 @@ pub(crate) fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf)
     })
 }
 
-pub(super) fn validate_catalogs(
+pub(crate) fn validate_catalogs(
     items: &Items,
     enemies: &Enemies,
     placements: &Placements,

@@ -10,7 +10,7 @@ pub(crate) struct Snapshot {
     /// The profession chosen at creation, if the run started through it.
     pub(crate) background: Option<BackgroundId>,
     pub(crate) journal: SavedJournal,
-    pub(super) inventory: Inventory,
+    pub(crate) inventory: Inventory,
     pub(super) equipment: Equipment,
     pub(super) chests: ChestStorage,
     pub(super) weapon_rack: WeaponRackStorage,

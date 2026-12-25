@@ -12,45 +12,14 @@ use crate::{
     ui::sleep_allocation::{AllocationControl, SleepAllocation},
     world::{Area, transfer::Transfer},
 };
-use bevy::{
-    asset::{AssetApp, AssetPlugin, io::AssetSourceBuilder},
-    gltf::GltfPlugin,
-    image::ImagePlugin,
-    mesh::MeshPlugin,
-    prelude::*,
-    time::TimeUpdateStrategy,
-    transform::TransformPlugin,
-    world_serialization::WorldSerializationPlugin,
-};
+use bevy::prelude::*;
 
-pub(crate) const STEP: Duration = Duration::from_millis(20);
+pub use crate::test_app::{app, step_until};
 
 /// The player name a headless session spawns with unless the caller set
 /// `NewPlayerName` first. Only `load_session` fills this in; the real
 /// title-screen flow keeps its empty default until a name is entered.
 pub(crate) const DEFAULT_PLAYER_NAME: &str = "Smoke";
-
-pub fn app() -> App {
-    let mut app = App::new();
-    let (assets, data) = crate::paths::desktop_roots();
-    app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
-    app.add_plugins((
-        MinimalPlugins,
-        TransformPlugin,
-        AssetPlugin {
-            file_path: assets.into(),
-            ..default()
-        },
-        ImagePlugin::default(),
-        MeshPlugin,
-        WorldSerializationPlugin,
-        GltfPlugin::default(),
-        bevy::input::InputPlugin,
-        bevy::animation::AnimationPlugin,
-    ))
-    .insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
-    app
-}
 
 pub(crate) fn game() -> App {
     let mut app = app();
@@ -167,17 +136,6 @@ pub(crate) fn load_session(app: &mut App) {
         );
         state == crate::GameState::Playing
     });
-}
-
-pub fn step_until(app: &mut App, budget: usize, mut condition: impl FnMut(&mut World) -> bool) {
-    for _ in 0..budget {
-        app.update();
-        if condition(app.world_mut()) {
-            return;
-        }
-        std::thread::yield_now();
-    }
-    panic!("condition did not hold within {budget} steps");
 }
 
 /// A ready collider or new player Area alone does not mean input has unlocked.

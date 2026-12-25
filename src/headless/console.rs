@@ -1,7 +1,5 @@
-use super::{
-    hud,
-    plugin::{configuration, register_systems},
-    skills::SkillOverrides,
+use crate::ui::console::test_api::{
+    Readout, SkillOverrides, Watches, configuration, register_systems,
 };
 use crate::{GameState, player::MovementTuning, player_menu::PlayerMenu};
 use crate::{
@@ -131,7 +129,7 @@ fn trial_changes_preserve_balance_and_watches_survive_resuming() {
     tap_key(&mut app, KeyCode::Backquote, "`");
     let world = app.world_mut();
     let text = world
-        .query_filtered::<&Text, With<hud::Readout>>()
+        .query_filtered::<&Text, With<Readout>>()
         .single(world)
         .expect("live watches");
     assert!(text.contains("FREE") && text.contains("Custom"));
@@ -156,7 +154,7 @@ fn trial_changes_preserve_balance_and_watches_survive_resuming() {
         .set(GameState::Title);
     app.update();
     assert!(!app.world().resource::<MovementTuning>().is_active());
-    assert!(!app.world().resource::<hud::Watches>().movement);
+    assert!(!app.world().resource::<Watches>().movement);
 }
 
 #[test]

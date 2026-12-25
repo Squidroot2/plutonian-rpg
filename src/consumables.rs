@@ -248,7 +248,7 @@ fn try_start_drink(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         attributes::{AttributeId, AttributesPlugin},
@@ -256,14 +256,15 @@ mod tests {
         combat::{CombatPlugin, HealthRecovery, Hit},
         content::{ContentId, test_items},
         equipment::{Equipment, EquipmentSlot},
-        headless::step_until,
         inventory::{InventoryNotice, SelectConsumable},
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         player_menu::MenuTab,
         powers::{CastCycle, KnownPowers, PowersPlugin},
         ranged::{RangedPhase, RangedPlugin},
-        test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
-        ui::consumable_hud::{ConsumableHudPlugin, displayed_consumable},
+        test_app::{
+            base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor,
+            step_until,
+        },
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
     use std::time::Duration;
@@ -271,7 +272,7 @@ mod tests {
     const STEP: Duration = Duration::from_millis(50);
     const HEAL: ContentId = ContentId::new("heal");
 
-    fn consumables_test_app() -> (App, Entity) {
+    pub(crate) fn consumables_test_app_with(configure: impl FnOnce(&mut App)) -> (App, Entity) {
         let mut app = base_app(STEP);
         app.insert_resource(crate::world::WorldLayout::SmokeArena)
             .init_resource::<Dialogue>()
@@ -289,7 +290,6 @@ mod tests {
                 RangedPlugin,
                 PowersPlugin,
                 ConsumablesPlugin,
-                ConsumableHudPlugin,
             ))
             .add_observer(crate::inventory::select_consumable)
             .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
@@ -301,11 +301,16 @@ mod tests {
                     .before(crate::combat::CombatSystems::Resolve)
                     .run_if(resource_exists::<Items>),
             );
+        configure(&mut app);
         spawn_primary_window(&mut app);
         spawn_static_floor(&mut app);
         let player = spawn_player(&mut app);
         finish_app(&mut app, 3);
         (app, player)
+    }
+
+    fn consumables_test_app() -> (App, Entity) {
+        consumables_test_app_with(|_| {})
     }
 
     fn potion_heal(app: &App) -> f64 {
@@ -321,7 +326,7 @@ mod tests {
             .expect("the healing potion must carry a use duration")
     }
 
-    fn equip_potion(app: &mut App, count: u32) {
+    pub(crate) fn equip_potion(app: &mut App, count: u32) {
         assert!(app.world_mut().actor_data_mut::<Inventory>().add(
             ItemKind::HealingPotion,
             count,
@@ -341,7 +346,7 @@ mod tests {
         known.set_active(Some(HEAL)).expect("power is learned");
     }
 
-    fn potion_count(app: &App) -> u32 {
+    pub(crate) fn potion_count(app: &App) -> u32 {
         app.world()
             .actor_data::<Inventory>()
             .count(ItemKind::HealingPotion)
@@ -384,12 +389,12 @@ mod tests {
         buttons.clear_just_pressed(button);
     }
 
-    fn start_drink(app: &mut App) {
+    pub(crate) fn start_drink(app: &mut App) {
         press_key(app, KeyCode::KeyF);
         assert!(app.world().actor_data::<DrinkCycle>().is_drinking());
     }
 
-    fn finish_drink(app: &mut App) {
+    pub(crate) fn finish_drink(app: &mut App) {
         step_until(app, 60, |world| {
             !world.actor_data::<DrinkCycle>().is_drinking()
         });
@@ -437,37 +442,6 @@ mod tests {
             health(&app),
             wounded + strength,
             "health rises by the catalog heal on completion"
-        );
-    }
-
-    #[test]
-    fn completed_drink_updates_the_consumable_hud_in_the_same_frame() {
-        let (mut app, _) = consumables_test_app();
-        equip_potion(&mut app, 1);
-        app.update();
-        assert_eq!(
-            displayed_consumable(app.world_mut()),
-            Some((ItemKind::HealingPotion, 1, true))
-        );
-
-        start_drink(&mut app);
-        app.update();
-        assert_eq!(
-            displayed_consumable(app.world_mut()),
-            Some((ItemKind::HealingPotion, 1, true)),
-            "starting a drink does not spend the count the HUD shows"
-        );
-
-        // `finish_drink` steps until the drink ends and returns right
-        // after that update, with no further frame run: the PreUpdate
-        // spend and the Update HUD refresh of that same frame must
-        // already show the emptied, greyed icon.
-        finish_drink(&mut app);
-        assert_eq!(potion_count(&app), 0);
-        assert_eq!(
-            displayed_consumable(app.world_mut()),
-            Some((ItemKind::HealingPotion, 0, false)),
-            "the completion frame already shows zero, greyed"
         );
     }
 

@@ -852,21 +852,16 @@ fn clear_shots(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         attributes::AttributeId,
         content::{ContentId, test_items, test_skills},
         dialogue::Dialogue,
         inventory::InventoryNotice,
+        player_menu::MenuTab,
         skills::SkillRanks,
         test_app::{base_app, finish_app},
-    };
-    use crate::{
-        player_menu::MenuTab,
-        ui::ranged_hud::{
-            RangedHudPlugin, RangedSlotKind, displayed_pouch_label, displayed_slot_label,
-        },
     };
     use std::time::Duration;
 
@@ -874,7 +869,7 @@ mod tests {
         test_app_with(|_| {})
     }
 
-    fn test_app_with(configure: impl FnOnce(&mut App)) -> App {
+    pub(crate) fn test_app_with(configure: impl FnOnce(&mut App)) -> App {
         let mut app = base_app(Duration::from_millis(20));
         app.init_resource::<Dialogue>()
             .init_resource::<Keybinds>()
@@ -917,7 +912,12 @@ mod tests {
         }
     }
 
-    fn spawn_shooter(app: &mut App, ranks: AttributeRanks, item: ItemKind, loaded: u32) -> Entity {
+    pub(crate) fn spawn_shooter(
+        app: &mut App,
+        ranks: AttributeRanks,
+        item: ItemKind,
+        loaded: u32,
+    ) -> Entity {
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
         assert!(bag.deposit(item, loaded.max(1), loaded, test_items()));
@@ -984,25 +984,25 @@ mod tests {
             .id()
     }
 
-    fn press_attack(app: &mut App) {
+    pub(crate) fn press_attack(app: &mut App) {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
     }
 
-    fn clear_attack(app: &mut App) {
+    pub(crate) fn clear_attack(app: &mut App) {
         let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         buttons.release(MouseButton::Left);
         buttons.clear_just_pressed(MouseButton::Left);
     }
 
-    fn press_aim(app: &mut App) {
+    pub(crate) fn press_aim(app: &mut App) {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Right);
     }
 
-    fn clear_aim(app: &mut App) {
+    pub(crate) fn clear_aim(app: &mut App) {
         let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         buttons.release(MouseButton::Right);
         buttons.clear_just_pressed(MouseButton::Right);
@@ -1066,7 +1066,7 @@ mod tests {
     /// Spawn two pistols, one per hand. The second equip routes to the off
     /// hand because the main hand already holds a one-handed weapon.
     /// Loaded copies are drawn first, so a (1, 0) split loads the main hand.
-    fn spawn_dual_pistols(
+    pub(crate) fn spawn_dual_pistols(
         app: &mut App,
         ranks: AttributeRanks,
         main_loaded: u32,
@@ -1180,7 +1180,7 @@ mod tests {
             .fold(0.0, f32::max)
     }
 
-    fn is_loaded(app: &App, player: Entity, slot: EquipmentSlot) -> bool {
+    pub(crate) fn is_loaded(app: &App, player: Entity, slot: EquipmentSlot) -> bool {
         app.world()
             .get::<Equipment>(player)
             .expect("player gear")
@@ -1199,78 +1199,11 @@ mod tests {
         query.iter(app.world()).count()
     }
 
-    fn pouch_count(app: &App, player: Entity) -> u32 {
+    pub(crate) fn pouch_count(app: &App, player: Entity) -> u32 {
         app.world()
             .get::<Inventory>(player)
             .expect("player bag")
             .count(ItemKind::MethanePouch)
-    }
-
-    #[test]
-    fn menu_chamber_actions_take_time_and_conserve_pouches_for_the_selected_hand() {
-        let mut app = test_app_with(|app| {
-            let mut menu = PlayerMenu::default();
-            menu.show(MenuTab::Inventory);
-            app.insert_resource(menu).add_plugins(RangedHudPlugin);
-        });
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::ScatterPistol,
-            0,
-        );
-        let mut bag = app.world().get::<Inventory>(player).expect("bag").clone();
-        assert!(bag.deposit(ItemKind::ScatterPistol, 1, 1, test_items()));
-        let mut equipment = app
-            .world()
-            .get::<Equipment>(player)
-            .expect("equipment")
-            .clone();
-        assert_eq!(
-            equipment.equip_in(
-                &mut bag,
-                EquipmentSlot::OffHand,
-                ItemKind::ScatterPistol,
-                5,
-                5,
-                test_items(),
-            ),
-            Ok(true)
-        );
-        app.world_mut().entity_mut(player).insert((bag, equipment));
-        let target = ChamberTarget::Equipped(ItemKind::ScatterPistol, EquipmentSlot::MainHand);
-        for stance in [WeaponStance::Drawn, WeaponStance::Holstered] {
-            app.world_mut().entity_mut(player).insert(stance);
-            for (action, loaded, remaining) in [
-                (ChamberAction::Load, true, 2),
-                (ChamberAction::Unload, false, 3),
-            ] {
-                let before = pouch_count(&app, player);
-                app.world_mut().trigger(HandleChamber { target, action });
-                app.world_mut().trigger(HandleChamber { target, action });
-                app.update();
-                assert_ne!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
-                assert_eq!(pouch_count(&app, player), before);
-                assert_eq!(is_loaded(&app, player, EquipmentSlot::MainHand), !loaded);
-                advance_until_idle(&mut app, player, Hand::Main);
-                assert_eq!(pouch_count(&app, player), remaining);
-                assert_eq!(is_loaded(&app, player, EquipmentSlot::MainHand), loaded);
-                assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
-                app.insert_resource(PlayerMenu::default());
-                app.update();
-                assert_eq!(
-                    displayed_pouch_label(app.world_mut()),
-                    Some(format!("Pouches: {remaining}"))
-                );
-                assert_eq!(
-                    displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(Hand::Main)),
-                    Some(if loaded { "Loaded" } else { "Empty" })
-                );
-                app.world_mut()
-                    .resource_mut::<PlayerMenu>()
-                    .show(MenuTab::Inventory);
-            }
-        }
     }
 
     #[test]
@@ -2080,68 +2013,6 @@ mod tests {
     }
 
     #[test]
-    fn ranged_hud_tracks_each_hand_through_fire_reload_and_unequip() {
-        let mut app = test_app_with(|app| {
-            app.init_asset::<AudioSource>()
-                .init_resource::<PlayerMenu>()
-                .add_plugins(RangedHudPlugin);
-        });
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let player = spawn_dual_pistols(&mut app, AttributeRanks::default(), 1, 0);
-        app.update();
-        assert_hud_status(&mut app, Hand::Main, Some("Loaded"));
-        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
-
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
-
-        press_aim(&mut app);
-        app.update();
-        clear_aim(&mut app);
-        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
-        assert_hud_status(&mut app, Hand::Off, Some("Reloading"));
-
-        *app.world_mut()
-            .get_mut::<WeaponStance>(player)
-            .expect("player stance") = WeaponStance::Holstered;
-        app.update();
-        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
-        *app.world_mut()
-            .get_mut::<WeaponStance>(player)
-            .expect("player stance") = WeaponStance::Drawn;
-        press_aim(&mut app);
-        app.update();
-        clear_aim(&mut app);
-        for _ in 0..85 {
-            app.update();
-        }
-        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
-        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
-
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(MenuTab::Equipment);
-        app.update();
-        assert_hud_status(&mut app, Hand::Main, None);
-        assert_hud_status(&mut app, Hand::Off, None);
-        app.world_mut()
-            .trigger(crate::equipment::UnequipRequest(EquipmentSlot::MainHand));
-        app.insert_resource(PlayerMenu::default());
-        app.update();
-        assert_hud_status(&mut app, Hand::Main, None);
-        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
-    }
-
-    fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
-        let state = displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(hand));
-        assert_eq!(state, expected, "{hand:?} HUD state");
-    }
-
-    #[test]
     fn pistol_paired_with_melee_hip_fires_without_aim() {
         let mut app = test_app();
         app.world_mut()
@@ -2302,7 +2173,7 @@ mod tests {
         clear_reload(app);
     }
 
-    fn phase_of(app: &App, player: Entity, hand: Hand) -> RangedPhase {
+    pub(crate) fn phase_of(app: &App, player: Entity, hand: Hand) -> RangedPhase {
         app.world()
             .get::<RangedCycle>(player)
             .expect("ranged cycle")
@@ -2350,7 +2221,7 @@ mod tests {
         }
     }
 
-    fn advance_until_idle(app: &mut App, player: Entity, hand: Hand) {
+    pub(crate) fn advance_until_idle(app: &mut App, player: Entity, hand: Hand) {
         let mut ticks = 0;
         while phase_of(app, player, hand) != RangedPhase::Idle {
             app.update();

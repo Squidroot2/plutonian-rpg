@@ -164,8 +164,8 @@ mod tests {
     use crate::{
         appearance::{AppearancePlugin, bind_actor_appearance},
         content::NpcAppearance,
-        headless_harness as headless,
         loading::{PendingScene, scene_ready},
+        test_app,
     };
     use bevy::{
         mesh::skinning::{InfluenceIterator, JointAabb},
@@ -173,13 +173,13 @@ mod tests {
     };
 
     fn app_with_character() -> (App, Handle<Gltf>) {
-        let mut app = headless::app();
+        let mut app = test_app::app();
         app.init_asset::<StandardMaterial>()
             .add_plugins(AppearancePlugin);
         app.finish();
         app.cleanup();
         let character: Handle<Gltf> = app.world().resource::<AssetServer>().load(CHARACTER_MODEL);
-        headless::step_until(&mut app, 10_000, |world| {
+        test_app::step_until(&mut app, 10_000, |world| {
             world
                 .resource::<AssetServer>()
                 .is_loaded_with_dependencies(&character)
@@ -241,7 +241,7 @@ mod tests {
             })
             .collect();
         let all: Vec<Entity> = visuals.iter().map(|&(_, visual)| visual).collect();
-        headless::step_until(&mut app, 100, |world| {
+        test_app::step_until(&mut app, 100, |world| {
             all.iter()
                 .all(|&visual| world.get::<PendingScene>(visual).is_none())
         });

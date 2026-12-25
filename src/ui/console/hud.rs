@@ -8,13 +8,13 @@ use bevy::prelude::*;
 use std::fmt::Write;
 
 #[derive(Resource, Default)]
-pub(super) struct Watches {
+pub(crate) struct Watches {
     pub position: bool,
     pub movement: bool,
 }
 
 #[derive(Component)]
-pub(super) struct Readout;
+pub(crate) struct Readout;
 
 pub(super) fn spawn(mut commands: Commands, watches: Res<Watches>) {
     if !watches.position && !watches.movement {

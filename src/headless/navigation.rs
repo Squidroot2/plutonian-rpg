@@ -414,3 +414,72 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         "regenerated cache file must replace the truncated stub ({repaired_len} bytes)"
     );
 }
+
+/// Replace collider input with `triangles`, standing in for terrain the generator cannot use.
+fn feed_generator(app: &mut App, triangles: bevy_rerecast::rerecast::TriMesh) {
+    use bevy_rerecast::{NavmeshApp as _, NavmeshSettings};
+
+    app.world_mut().resource_mut::<NavigationMeshes>().isolate();
+    app.set_navmesh_backend(move |_: In<NavmeshSettings>| triangles.clone());
+}
+
+/// Far too steep to walk on.
+/// The generator panics on input narrower than a few body widths, so this is large.
+fn unwalkable_triangle() -> bevy_rerecast::rerecast::TriMesh {
+    use bevy_rerecast::rerecast::{AreaType, TriMesh};
+
+    TriMesh {
+        vertices: vec![Vec3A::ZERO, Vec3A::X * 4.0, Vec3A::new(0.0, 16.0, 4.0)],
+        indices: vec![UVec3::new(0, 1, 2)],
+        area_types: vec![AreaType::NOT_WALKABLE],
+    }
+}
+
+fn title_game() -> App {
+    use crate::GameState;
+
+    let mut app = crate::headless_harness::game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    app
+}
+
+#[test]
+fn a_generation_error_or_empty_mesh_fails_loading() {
+    use crate::{GameState, loading::LoadStatus, world::WorldLayout};
+    use bevy_rerecast::rerecast::TriMesh;
+
+    for (case, triangles) in [
+        ("generator error", TriMesh::default()),
+        ("empty mesh", unwalkable_triangle()),
+    ] {
+        let mut app = title_game();
+        feed_generator(&mut app, triangles);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        step_until(&mut app, 100_000, |world| {
+            let state = *world.resource::<State<GameState>>().get();
+            assert_ne!(state, GameState::Playing, "{case}");
+            state == GameState::Failed
+        });
+        let error = app.world().resource::<LoadStatus>().error.clone();
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|text| text.contains("navigation")),
+            "{case}: {error:?}"
+        );
+        // A failed mesh is not kept, so a later build asks again.
+        assert_eq!(
+            app.world().resource::<NavigationMeshes>().archipelago(
+                WorldLayout::Campaign,
+                Area::Surface,
+                AgentSize::Humanoid
+            ),
+            None,
+            "{case}"
+        );
+    }
+}

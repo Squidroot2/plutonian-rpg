@@ -70,7 +70,7 @@ mod spitter_roach;
 mod statuses;
 mod storage;
 mod terrain;
-#[cfg(test)]
+#[cfg(any(test, feature = "headless"))]
 pub(crate) mod test_app;
 mod trading;
 /// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.

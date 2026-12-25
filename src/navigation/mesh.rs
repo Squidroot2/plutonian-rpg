@@ -111,7 +111,7 @@ impl NavigationMeshes {
         }
     }
 
-    pub(super) fn archipelago(
+    pub(crate) fn archipelago(
         &self,
         layout: WorldLayout,
         area: Area,

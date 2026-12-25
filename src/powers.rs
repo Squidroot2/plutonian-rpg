@@ -588,13 +588,15 @@ mod tests {
             StatusUnit, test_conditional_modifier, test_powers, test_requirement, test_statuses,
         },
         equipment::{Equipment, EquipmentSlot},
-        headless::step_until,
         inventory::{Inventory, InventoryNotice},
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         ranged::{RangedPhase, RangedPlugin, RangedShot},
         skills::{SkillContext, SkillModifiers, SkillRanks},
         statuses::{StatusRejection, StatusSourceKey, StatusesPlugin},
-        test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
+        test_app::{
+            base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor,
+            step_until,
+        },
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
     use avian3d::prelude::{Collider, RigidBody};

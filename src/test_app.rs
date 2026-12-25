@@ -7,12 +7,22 @@
 
 use std::time::Duration;
 
+#[cfg(test)]
 use avian3d::prelude::*;
 use bevy::{
-    asset::AssetPlugin, mesh::MeshPlugin, prelude::*, state::app::StatesPlugin,
-    time::TimeUpdateStrategy, transform::TransformPlugin, window::PrimaryWindow,
+    asset::{AssetPlugin, io::AssetSourceBuilder},
+    gltf::GltfPlugin,
+    image::ImagePlugin,
+    mesh::MeshPlugin,
+    prelude::*,
+    time::TimeUpdateStrategy,
+    transform::TransformPlugin,
+    world_serialization::WorldSerializationPlugin,
 };
+#[cfg(test)]
+use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
 
+#[cfg(test)]
 use crate::{
     GameState,
     combat::{ActorDefeated, ConfirmedHit, Hit},
@@ -22,6 +32,44 @@ use crate::{
     save::RunSave,
     statuses::{ActorStatuses, StatusProfile},
 };
+
+pub(crate) const STEP: Duration = Duration::from_millis(20);
+
+/// Minimal headless `App` wired to the desktop `assets/` and `data/` roots,
+/// without registering the full game plugins.
+pub fn app() -> App {
+    let mut app = App::new();
+    let (assets, data) = crate::paths::desktop_roots();
+    app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
+    app.add_plugins((
+        MinimalPlugins,
+        TransformPlugin,
+        AssetPlugin {
+            file_path: assets.into(),
+            ..default()
+        },
+        ImagePlugin::default(),
+        MeshPlugin,
+        WorldSerializationPlugin,
+        GltfPlugin::default(),
+        bevy::input::InputPlugin,
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
+    app
+}
+
+/// Advance `app` up to `budget` frames until `condition` holds, panicking otherwise.
+pub fn step_until(app: &mut App, budget: usize, mut condition: impl FnMut(&mut World) -> bool) {
+    for _ in 0..budget {
+        app.update();
+        if condition(app.world_mut()) {
+            return;
+        }
+        std::thread::yield_now();
+    }
+    panic!("condition did not hold within {budget} steps");
+}
 
 /// Build the staged headless `App` skeleton shared by `Player` + `PhysicsPlugins` unit tests.
 ///
@@ -38,6 +86,7 @@ use crate::{
 /// `Image` assets are registered up front so UI plugins that load `ImageNode` sprites through
 /// `AssetServer` do not add defensive `init_asset::<Image>()` calls of their own.
 /// Production apps own `Assets<Image>` via `DefaultPlugins` or `ImagePlugin`.
+#[cfg(test)]
 pub(crate) fn base_app(step: Duration) -> App {
     let mut app = App::new();
     app.insert_resource(test_items().clone());
@@ -65,6 +114,7 @@ pub(crate) fn base_app(step: Duration) -> App {
 /// `Items` for the starter stock) and the combat `Messages` it clears.
 /// The caller adds its own feature plugins; UI-owned state resets through
 /// the plugins' `SessionReset` observers when those plugins are present.
+#[cfg(test)]
 pub(crate) fn add_session_reset_resources(app: &mut App) {
     app.insert_resource(test_items().clone())
         .insert_resource(test_placements().clone())
@@ -78,6 +128,7 @@ pub(crate) fn add_session_reset_resources(app: &mut App) {
 ///
 /// Call this only after all feature plugins, resources, systems, and initial entities have
 /// been added to `app`.
+#[cfg(test)]
 pub(crate) fn finish_app(app: &mut App, warmup_updates: usize) {
     app.finish();
     app.cleanup();
@@ -87,6 +138,7 @@ pub(crate) fn finish_app(app: &mut App, warmup_updates: usize) {
 }
 
 /// Spawn a focused primary window for input systems that gate on window focus.
+#[cfg(test)]
 pub(crate) fn spawn_primary_window(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
@@ -100,6 +152,7 @@ pub(crate) fn spawn_primary_window(app: &mut App) -> Entity {
 }
 
 /// Spawn a static 20m x 0.2m x 20m floor slab with its top surface at `y = 0.0`.
+#[cfg(test)]
 pub(crate) fn spawn_static_floor(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
@@ -112,6 +165,7 @@ pub(crate) fn spawn_static_floor(app: &mut App) -> Entity {
 
 /// Spawn a kinematic `Player` with `CustomPositionIntegration` and the standard capsule
 /// collider resting on the `y = 0.0` floor (`y = 0.905`).
+#[cfg(test)]
 pub(crate) fn spawn_player(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((

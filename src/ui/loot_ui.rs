@@ -225,3 +225,157 @@ fn click(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::combat::Dead;
+    use crate::interaction::{CorpseLoot, InteractionTarget, Nearby};
+    use crate::inventory::Pickup;
+    use crate::player::PlayerWorldExt as _;
+    use crate::world::Area;
+
+    #[test]
+    fn loot_panel_transfers_stacks_and_fades_only_after_the_last_stack() {
+        use crate::{
+            combat::LootedCorpseFade, interaction::pointer_click, ui::loot_ui::LootAction,
+        };
+
+        let mut app = crate::interaction::tests::interaction_app_with(|app| {
+            app.add_plugins(LootUiPlugin);
+        });
+        crate::test_app::finish_app(&mut app, 3);
+        let click = |app: &mut App, action| {
+            let world = app.world_mut();
+            let button = world
+                .query::<(Entity, &LootAction)>()
+                .iter(world)
+                .find(|(_, current)| **current == action)
+                .expect("loot action")
+                .0;
+            world.trigger(pointer_click(button));
+        };
+
+        let empty_corpse = app
+            .world_mut()
+            .spawn((
+                Dead,
+                Name::new("Empty corpse"),
+                Transform::from_xyz(0.0, 0.0, -2.0),
+                CorpseLoot::empty(Area::Surface),
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world().resource::<Nearby>().0.is_none(),
+            "zero-stack corpse must not offer an interaction prompt"
+        );
+        app.world_mut().despawn(empty_corpse);
+
+        let corpse = app
+            .world_mut()
+            .spawn((
+                Dead,
+                Name::new("Multi-stack corpse"),
+                Transform::from_xyz(0.0, 0.0, -2.0),
+                CorpseLoot {
+                    stacks: vec![
+                        Pickup {
+                            item: ItemKind::WormMeat,
+                            quantity: 2,
+                        },
+                        Pickup {
+                            item: ItemKind::RoachMeat,
+                            quantity: 1,
+                        },
+                    ],
+                    area: Area::Surface,
+                },
+            ))
+            .id();
+
+        crate::interaction::tests::press_interact(&mut app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Looting
+        );
+        click(&mut app, LootAction::Close);
+        app.update();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            0
+        );
+
+        // A full stack must leave the loot available for a later attempt.
+        crate::interaction::tests::press_interact(&mut app);
+        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+            ItemKind::WormMeat,
+            u32::MAX,
+            crate::content::test_items()
+        ));
+        click(&mut app, LootAction::Take(0));
+        assert!(
+            !app.world()
+                .get::<CorpseLoot>(corpse)
+                .expect("loot")
+                .is_empty()
+        );
+        assert!(
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .remove(ItemKind::WormMeat, u32::MAX)
+        );
+
+        // Taking the first stack leaves the corpse lootable and not fading.
+        click(&mut app, LootAction::Take(0));
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            2
+        );
+        assert!(
+            app.world().get::<LootedCorpseFade>(corpse).is_none(),
+            "corpse with remaining loot must not start fading"
+        );
+        click(&mut app, LootAction::Close);
+        app.update();
+
+        crate::interaction::tests::press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((corpse, InteractionTarget::Corpse)),
+            "closing with remaining loot must leave the corpse lootable"
+        );
+        click(&mut app, LootAction::Take(0));
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::RoachMeat),
+            1
+        );
+        assert!(
+            app.world()
+                .get::<CorpseLoot>(corpse)
+                .expect("corpse remains")
+                .is_empty()
+        );
+        assert!(
+            app.world().get::<LootedCorpseFade>(corpse).is_some(),
+            "taking the last stack must start the fade"
+        );
+        click(&mut app, LootAction::Close);
+        app.update();
+        crate::interaction::tests::press_interact(&mut app);
+        assert!(app.world().resource::<Nearby>().0.is_none());
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::RoachMeat),
+            1
+        );
+    }
+}
