@@ -3,8 +3,6 @@ name: Smoke
 on:
   schedule:
     - cron: '0 7 * * *'
-  release:
-    types: [published]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -37,7 +35,7 @@ jobs:
       result: ${{ steps.report.outputs.result }}
     steps:
       - name: Validate requested revision
-        if: github.event_name == 'workflow_call'
+        if: inputs.ref != ''
         env:
           REQUESTED_REF: ${{ inputs.ref }}
         run: |
@@ -47,19 +45,18 @@ jobs:
           fi
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_call' && inputs.ref || '' }}
+          ref: ${{ inputs.ref || '' }}
           lfs: true
           persist-credentials: false
       - name: Record tested revision
         id: revision
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REQUESTED_REF: ${{ inputs.ref }}
+          REQUESTED_REF: ${{ inputs.ref || '' }}
         run: |
           tested_sha="$(git rev-parse HEAD)"
           echo "tested_sha=${tested_sha}" >> "$GITHUB_OUTPUT"
           echo "Tested revision: ${tested_sha}"
-          if [[ "$EVENT_NAME" == workflow_call && "$REQUESTED_REF" =~ ^[0-9a-fA-F]{40}$ && "${tested_sha,,}" != "${REQUESTED_REF,,}" ]]; then
+          if [[ -n "$REQUESTED_REF" && "$REQUESTED_REF" =~ ^[0-9a-fA-F]{40}$ && "${tested_sha,,}" != "${REQUESTED_REF,,}" ]]; then
             echo "Checked out revision ${tested_sha} does not match requested ${REQUESTED_REF}" >&2
             exit 1
           fi
@@ -157,7 +154,7 @@ jobs:
         if: always()
         env:
           TESTED_SHA: ${{ steps.revision.outputs.tested_sha }}
-          REQUESTED_REF: ${{ github.event_name == 'workflow_call' && inputs.ref || '' }}
+          REQUESTED_REF: ${{ inputs.ref || '' }}
           ARENA: ${{ steps.arena.outcome }}
           WORLD: ${{ steps.world.outcome }}
           NEMI: ${{ steps.nemi.outcome }}

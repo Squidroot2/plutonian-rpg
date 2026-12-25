@@ -187,7 +187,7 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      # Desktop smoke scenarios run on the nightly/release workflow; see smoke.yml.
+      # Desktop smoke scenarios run on the nightly/release candidate workflow; see smoke.yml and release.yml.
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets --all-features
 

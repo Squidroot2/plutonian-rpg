@@ -25,3 +25,20 @@ the latest published release baseline (including pre-releases, ignoring drafts a
 and the save header comparison against `src/save/save.rs`.
 `verify-pr` checks merged PR identity (same repository, bot author, `release/prepare-v<version>` branch,
 and `release/request.json` added or modified).
+
+## Candidate build and draft release
+
+Merging a verified release PR into `master` triggers the **Release Candidate** workflow
+(`.github/workflows/release.yml`), pinned to the PR merge commit.
+It verifies PR identity, passing **Rust CI**, the version/baseline/save-format policy,
+assets, and gameplay catalogs,
+then builds and verifies both native archives (`scripts/package_game.py`) in parallel with
+the full desktop smoke suite (`.github/workflows/smoke.yml`).
+
+Only when every gate passes does the final job create the `vX.Y.Z` tag
+and a draft GitHub Release with both archives, SHA-256 checksums, and generated notes
+(`scripts/release/release_notes.py`).
+Draft publication stays manual.
+To retry or resume an interrupted release, run **Release Candidate** via `workflow_dispatch`
+from `master` with the merged PR number;
+existing draft notes are preserved and already-uploaded matching assets are skipped.

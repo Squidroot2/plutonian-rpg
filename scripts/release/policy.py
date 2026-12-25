@@ -685,6 +685,74 @@ def parse_save_header_version(save_rs_text: str) -> int:
     return version
 
 
+def archive_name_for_platform(version: SemVer | str, platform: str) -> str:
+    """Return the versioned portable archive filename for 'linux' or 'windows'."""
+    suffix = '.tar.gz' if platform == 'linux' else '.zip'
+    return f'the-plutonian-{version}-{platform}-x86_64{suffix}'
+
+
+def expected_release_asset_names(version: SemVer | str) -> tuple[str, ...]:
+    """Return both archive filenames and their SHA-256 sidecar filenames."""
+    linux = archive_name_for_platform(version, 'linux')
+    windows = archive_name_for_platform(version, 'windows')
+    return (linux, f'{linux}.sha256', windows, f'{windows}.sha256')
+
+
+def run_gh(args: Sequence[str]) -> str:
+    result = subprocess.run(
+        ['gh', *args],
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or f'exit code {result.returncode}'
+        raise ReleasePolicyError(f'gh {" ".join(args)} failed: {detail}')
+    return result.stdout
+
+
+def run_gh_json(args: Sequence[str]) -> Any:
+    try:
+        raw = run_gh(args)
+    except ReleasePolicyError as error:
+        raise ReleasePolicyError(f'GitHub API lookup failed: {error}') from error
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ReleasePolicyError(f'GitHub API returned invalid JSON: {error}') from error
+
+
+def flatten_paginated_payload(payload: Any) -> list[Any]:
+    """Flatten `gh api --paginate --slurp` responses (list of lists) into a single list."""
+    if isinstance(payload, list) and payload and all(isinstance(page, list) for page in payload):
+        flattened: list[Any] = []
+        for page in payload:
+            flattened.extend(page)
+        return flattened
+    if isinstance(payload, list):
+        return payload
+    raise ReleasePolicyError('Expected a JSON array from GitHub API response.')
+
+
+def resolve_sha(repo_root: Path, ref: str) -> str:
+    result = subprocess.run(
+        ['git', 'rev-parse', f'{ref}^{{commit}}'],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f'exit code {result.returncode}'
+        raise ReleasePolicyError(f'Could not resolve git ref {ref!r}: {detail}')
+    sha = result.stdout.strip()
+    if not _SHA_RE.fullmatch(sha):
+        raise ReleasePolicyError(f'Resolved ref {ref!r} to invalid SHA {sha!r}.')
+    return sha
+
+
 def read_git_file(repo_root: Path, ref: str, posix_path: str) -> str:
     result = subprocess.run(
         ['git', 'show', f'{ref}:{posix_path}'],

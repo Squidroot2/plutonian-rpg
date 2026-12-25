@@ -1,0 +1,343 @@
+name: Release Candidate
+
+run-name: "Release Candidate (${{ github.event_name == 'workflow_dispatch' && format('PR #{0}', inputs.pr_number) || github.event.pull_request.head.ref }})"
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Merged release preparation PR number to verify or resume
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+
+jobs:
+  verify_candidate:
+    name: Verify release candidate
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.merged == true &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == 'github-actions[bot]' &&
+       startsWith(github.event.pull_request.head.ref, 'release/prepare-v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+      candidate_sha: ${{ steps.gate.outputs.candidate_sha }}
+      pr_number: ${{ steps.gate.outputs.pr_number }}
+    steps:
+      - name: Fetch merged PR metadata
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid PR number: ${PR_NUMBER}" >&2
+            exit 1
+          fi
+          mkdir -p /tmp/release-meta
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" > /tmp/release-meta/pr.json
+          gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" |
+            python3 -c 'import json, sys; pages = json.load(sys.stdin); json.dump([item for p in pages for item in p], sys.stdout)' \
+            > /tmp/release-meta/files.json
+          merge_sha="$(python3 -c 'import json; d = json.load(open("/tmp/release-meta/pr.json")); print(d.get("merge_commit_sha") or "")')"
+          head_sha="$(python3 -c 'import json; d = json.load(open("/tmp/release-meta/pr.json")); print((d.get("head") or {}).get("sha") or "")')"
+          merged="$(python3 -c 'import json; d = json.load(open("/tmp/release-meta/pr.json")); print("true" if d.get("merged") is True else "false")')"
+          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=${merge_sha}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${head_sha}" >> "$GITHUB_OUTPUT"
+          echo "merged=${merged}" >> "$GITHUB_OUTPUT"
+          if [[ "$merged" != 'true' || ! "$merge_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "PR #${PR_NUMBER} is not a merged release PR." >&2
+            exit 1
+          fi
+
+      - name: Check out pinned merge commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.merge_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          lfs: true
+          persist-credentials: false
+
+      - name: Verify release PR identity
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/prepare_release.py verify-pr \
+            --pr-json /tmp/release-meta/pr.json \
+            --files-json /tmp/release-meta/files.json \
+            --request-file release/request.json \
+            --repo "$REPO"
+
+      - name: Verify normal PR CI passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/publish_draft.py verify-ci \
+            --repo "$REPO" \
+            --head-sha "$HEAD_SHA"
+
+      - name: Revalidate version, baseline, and save format
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ steps.pr.outputs.merge_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/prepare_release.py validate \
+            --candidate-ref "$CANDIDATE_SHA" \
+            --repo "$REPO"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg \
+            build-essential pkg-config libx11-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
+
+      - name: Install Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check assets
+        run: cargo run --locked -p plutonian-assets
+
+      - name: Validate gameplay catalogs
+        run: cargo run --locked -p plutonian-validate
+
+      - name: Record verified candidate gate
+        id: gate
+        env:
+          CANDIDATE_SHA: ${{ steps.pr.outputs.merge_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "candidate_sha=${CANDIDATE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+
+  package_linux:
+    name: Package Linux archive
+    needs: verify_candidate
+    if: needs.verify_candidate.result == 'success' && needs.verify_candidate.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pinned candidate commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify_candidate.outputs.candidate_sha }}
+          lfs: true
+          persist-credentials: false
+
+      - name: Install Linux dependencies and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg \
+            build-essential pkg-config libx11-dev libwayland-dev libxkbcommon-dev libasound2-dev \
+            xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools libxkbcommon-x11-0 \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
+
+      - name: Probe software Vulkan adapter
+        run: |
+          vulkaninfo --summary 2>&1 | tee /tmp/vulkan-summary.txt
+          if ! grep -qi llvmpipe /tmp/vulkan-summary.txt; then
+            echo 'No llvmpipe Vulkan device found' >&2
+            exit 1
+          fi
+
+      - name: Install Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build, package, and verify Linux player archive
+        env:
+          WGPU_BACKEND: vulkan
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
+        run: |
+          set -euo pipefail
+          unset WAYLAND_DISPLAY
+          xvfb-run -a -s '-screen 0 1280x800x24' python3 scripts/package_game.py
+
+      - name: Upload Linux release archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: |
+            target/dist/the-plutonian-*-linux-x86_64.tar.gz
+            target/dist/the-plutonian-*-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  package_windows:
+    name: Package Windows archive
+    needs: verify_candidate
+    if: needs.verify_candidate.result == 'success' && needs.verify_candidate.outputs.should_release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pinned candidate commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify_candidate.outputs.candidate_sha }}
+          lfs: true
+          persist-credentials: false
+
+      - name: Set up Python 3.12+
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install FFmpeg for music generation
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Install Rust 1.100.0 MSVC
+        run: |
+          rustup toolchain install 1.100.0-x86_64-pc-windows-msvc --profile minimal
+          rustup default 1.100.0-x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust
+
+      - name: Build, package, and verify Windows player archive
+        run: python scripts/package_game.py
+
+      - name: Upload Windows release archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            target/dist/the-plutonian-*-windows-x86_64.zip
+            target/dist/the-plutonian-*-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    name: Full desktop smoke suite
+    needs: verify_candidate
+    if: needs.verify_candidate.result == 'success' && needs.verify_candidate.outputs.should_release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      ref: ${{ needs.verify_candidate.outputs.candidate_sha }}
+
+  draft_release:
+    name: Tag and create draft release
+    needs: [verify_candidate, package_linux, package_windows, smoke]
+    if: >-
+      needs.verify_candidate.result == 'success' &&
+      needs.verify_candidate.outputs.should_release == 'true' &&
+      needs.package_linux.result == 'success' &&
+      needs.package_windows.result == 'success' &&
+      needs.smoke.result == 'success' &&
+      needs.smoke.outputs.result == 'success' &&
+      needs.smoke.outputs.tested_sha == needs.verify_candidate.outputs.candidate_sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Check out pinned candidate commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify_candidate.outputs.candidate_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          lfs: true
+          persist-credentials: false
+
+      - name: Revalidate baseline before tagging or drafting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ needs.verify_candidate.outputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/prepare_release.py validate \
+            --candidate-ref "$CANDIDATE_SHA" \
+            --repo "$REPO"
+
+      - name: Download verified Linux archive
+        uses: actions/download-artifact@v7
+        with:
+          name: release-linux
+          path: dist
+
+      - name: Download verified Windows archive
+        uses: actions/download-artifact@v7
+        with:
+          name: release-windows
+          path: dist
+
+      - name: Verify archives and SHA-256 checksums
+        run: |
+          set -euo pipefail
+          python3 scripts/release/publish_draft.py verify-artifacts \
+            --request-file release/request.json \
+            --dist-dir dist
+
+      - name: Generate categorized release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ needs.verify_candidate.outputs.candidate_sha }}
+          PR_NUMBER: ${{ needs.verify_candidate.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/release_notes.py generate \
+            --request-file release/request.json \
+            --candidate-ref "$CANDIDATE_SHA" \
+            --repo "$REPO" \
+            --exclude-pr "$PR_NUMBER" \
+            --out /tmp/release-notes.md
+
+      - name: Create tag and draft release (or resume safely)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ needs.verify_candidate.outputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/publish_draft.py publish-draft \
+            --repo "$REPO" \
+            --request-file release/request.json \
+            --dist-dir dist \
+            --notes-file /tmp/release-notes.md \
+            --candidate-sha "$CANDIDATE_SHA"
