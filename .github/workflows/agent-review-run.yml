@@ -6,9 +6,6 @@ on:
       pr_number:
         required: true
         type: string
-    secrets:
-      OPENCODE_API_KEY:
-        required: false
 
 permissions: {}
 
@@ -30,7 +27,54 @@ jobs:
     outputs:
       comment_id: ${{ steps.start.outputs.comment_id }}
       head_sha: ${{ steps.start.outputs.head_sha }}
+      secret_name: ${{ steps.model.outputs.secret_name }}
     steps:
+      - name: Resolve provider API key secret name
+        id: model
+        run: |
+          set -euo pipefail
+          if [ -z "$REVIEW_MODEL" ]; then
+            echo 'Set the REVIEW_MODEL Actions variable to provider/model or provider/model#variant.' >&2
+            exit 1
+          fi
+          if [[ "$REVIEW_MODEL" != */* ]]; then
+            echo "REVIEW_MODEL ('$REVIEW_MODEL') must be in provider/model or provider/model#variant form." >&2
+            exit 1
+          fi
+          provider="${REVIEW_MODEL%%/*}"
+          model="${REVIEW_MODEL#*/}"
+          if [ -z "$provider" ] || [ -z "$model" ]; then
+            echo "REVIEW_MODEL ('$REVIEW_MODEL') must be in provider/model or provider/model#variant form." >&2
+            exit 1
+          fi
+          case "$provider" in
+            opencode | opencode-go)
+              secret_name='OPENCODE_API_KEY'
+              ;;
+            *)
+              normalized="$(printf '%s' "$provider" | tr '[:lower:]' '[:upper:]' | sed -E 's/[^A-Z0-9]+/_/g; s/^_+//; s/_+$//')"
+              secret_name="${normalized}_API_KEY"
+              ;;
+          esac
+          if [[ ! "$secret_name" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            echo "Cannot derive a valid API key secret name from REVIEW_MODEL provider '$provider' (got '$secret_name')." >&2
+            exit 1
+          fi
+          echo "Resolved REVIEW_MODEL provider '$provider' to Actions secret '$secret_name'."
+          echo "secret_name=$secret_name" >> "$GITHUB_OUTPUT"
+
+      # Check presence only; the start job never receives the secret value.
+      - name: Verify provider API key secret is configured
+        env:
+          REVIEW_API_KEY_NAME: ${{ steps.model.outputs.secret_name }}
+          REVIEW_API_KEY_PRESENT: ${{ secrets[steps.model.outputs.secret_name] != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$REVIEW_API_KEY_PRESENT" != 'true' ]; then
+            echo "Store the model provider API key in the $REVIEW_API_KEY_NAME Actions secret." >&2
+            exit 1
+          fi
+
       - name: Post the running notice for an open PR
         id: start
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -236,18 +280,17 @@ jobs:
       # credentials in its environment and the job grant is read-only.
       - name: Run review with OpenCode
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          REVIEW_API_KEY_NAME: ${{ needs.start.outputs.secret_name }}
+          REVIEW_API_KEY: ${{ secrets[needs.start.outputs.secret_name] }}
         run: |
           set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN
-          if [ -z "$REVIEW_MODEL" ]; then
-            echo 'Set the REVIEW_MODEL Actions variable to provider/model or provider/model#variant.' >&2
+          if [ -z "$REVIEW_API_KEY" ]; then
+            echo "Store the model provider API key in the $REVIEW_API_KEY_NAME Actions secret." >&2
             exit 1
           fi
-          if [ -z "$OPENCODE_API_KEY" ]; then
-            echo 'Store the model provider API key in the OPENCODE_API_KEY Actions secret.' >&2
-            exit 1
-          fi
+          export "$REVIEW_API_KEY_NAME=$REVIEW_API_KEY"
+          unset REVIEW_API_KEY REVIEW_API_KEY_NAME
           opencode --standalone run \
             --model "$REVIEW_MODEL" \
             --agent pr-review \

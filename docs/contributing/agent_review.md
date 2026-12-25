@@ -8,9 +8,15 @@ It never approves, requests changes, or gates merging.
 Configure these repository Actions settings:
 
 - Variable `REVIEW_MODEL` — model in `provider/model` or `provider/model#variant` form (Settings → Secrets and variables → Actions → Variables).
-- Secret `OPENCODE_API_KEY` — API key for that provider (Settings → Secrets and variables → Actions → Secrets).
+- Provider API key secret (Settings → Secrets and variables → Actions → Secrets) — resolved from the `provider` prefix of `REVIEW_MODEL`:
+  - `opencode/...` and `opencode-go/...` use `OPENCODE_API_KEY`.
+  - Any other provider uses `<PROVIDER>_API_KEY`, uppercased with runs of non-alphanumeric characters replaced by `_` and leading/trailing `_` trimmed (for example, `openrouter/...` uses `OPENROUTER_API_KEY`).
 
-Changing the model requires updating only `REVIEW_MODEL` (and `OPENCODE_API_KEY` if the provider changes).
+To switch to a new single-key provider without editing the workflow,
+add its `<PROVIDER>_API_KEY` secret and update `REVIEW_MODEL`.
+Only the selected provider's secret is passed to the OpenCode review step.
+If that secret is missing,
+the run fails before creating or updating the bot comment and logs the expected secret name.
 
 ## Request a review
 

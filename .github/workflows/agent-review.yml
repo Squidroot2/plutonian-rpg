@@ -81,5 +81,4 @@ jobs:
     uses: ./.github/workflows/agent-review-run.yml
     with:
       pr_number: ${{ needs.authorize.outputs.pr_number }}
-    secrets:
-      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+    secrets: inherit
