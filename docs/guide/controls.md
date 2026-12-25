@@ -5,6 +5,7 @@ run `cargo run --locked -- --windowed` to open it in a window.
 Open **Settings** from the title screen or pause menu to adjust **Display** (mode, FPS counter, VSync, anti-aliasing, bloom, directional shadows, SSAO), **Gameplay** (auto-track new quests, tutorials), **Sound** (Master, Music, Effects), and **Controls** (mouse sensitivity and primary/secondary keybinds).
 All gameplay actions accept keyboard keys or mouse buttons;
 menu controls and shortcuts are keyboard-only.
+**Restore defaults** asks for confirmation (defaulting to **Cancel**) before resetting all keybinds.
 Changes apply immediately and persist in your config file.
 
 | Control | Action |

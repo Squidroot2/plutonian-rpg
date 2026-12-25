@@ -37,6 +37,7 @@ enum View {
     Controls,
     Keybinds,
     KeybindsLastRow,
+    ResetConfirm,
 }
 
 impl View {
@@ -49,6 +50,7 @@ impl View {
             Self::Controls => "settings-controls",
             Self::Keybinds => "settings-keybinds",
             Self::KeybindsLastRow => "settings-keybinds-last-row",
+            Self::ResetConfirm => "settings-reset-confirm",
         }
     }
 
@@ -63,6 +65,11 @@ impl View {
             Self::Keybinds | Self::KeybindsLastRow => &[
                 (Action::OpenControls, Section::Controls),
                 (Action::Keybinds, Section::Keybinds),
+            ],
+            Self::ResetConfirm => &[
+                (Action::OpenControls, Section::Controls),
+                (Action::Keybinds, Section::Keybinds),
+                (Action::ResetBindings, Section::ResetConfirm),
             ],
         }
     }
@@ -97,7 +104,7 @@ impl Shot {
 
 /// Keybinds keeps its scroll position between visits,
 /// so both shots of its top come before either shot of its last row.
-const SHOTS: [Shot; 14] = [
+const SHOTS: [Shot; 16] = [
     Shot::normal(View::Categories),
     Shot::normal(View::Display),
     Shot::normal(View::Gameplay),
@@ -112,6 +119,8 @@ const SHOTS: [Shot; 14] = [
     Shot::compact(View::Keybinds),
     Shot::compact(View::KeybindsLastRow),
     Shot::normal(View::KeybindsLastRow),
+    Shot::normal(View::ResetConfirm),
+    Shot::compact(View::ResetConfirm),
 ];
 
 /// Progress through [`SHOTS`]; the first field is always the shot index.
@@ -303,8 +312,12 @@ fn close(drive: &mut Drive, shot: usize, frames_left: u8) -> Result<Step, String
     let frames_left = frames_left
         .checked_sub(1)
         .ok_or_else(|| format!("{}: Settings did not close", SHOTS[shot].name()))?;
-    activate(drive, Action::Back)
-        .ok_or_else(|| format!("{}: no Back button is shown", SHOTS[shot].name()))?;
+    // The confirmation prompt has no Back button: Cancel returns to the
+    // list first, and the next frames back out of it.
+    if activate(drive, Action::Back).is_none() {
+        activate(drive, Action::CancelResetBindings)
+            .ok_or_else(|| format!("{}: no Back button is shown", SHOTS[shot].name()))?;
+    }
     Ok(Step::Close { shot, frames_left })
 }
 

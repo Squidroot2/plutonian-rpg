@@ -25,7 +25,8 @@ with an existing binding), and unknown top-level tables are ignored and preserve
 so settings from other builds are never silently destroyed.
 
 Changes made in the Settings menu apply live immediately without restarting
-(including audio gain recomputed from original source levels, graphics toggles, and keybinds).
+(including audio gain recomputed from original source levels, graphics toggles, and keybinds);
+restoring default keybinds asks for confirmation before changing bindings or rewriting the file.
 Rewrites are synchronous and atomic (written to a temporary file and renamed),
 never deferred to exit, so a crash cannot lose a setting change.
 Continuous sliders write on keyboard step, click, or drag release rather than on every drag frame.
