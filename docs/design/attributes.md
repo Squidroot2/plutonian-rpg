@@ -395,6 +395,12 @@ key.
 and the sleep allocation screen can build
 their rows from the definitions and automatically include new attributes.
 
+The `attributes` module holds no presentation:
+the Character tab, its subtabs, and the skill tree
+belong to `CharacterUiPlugin`
+in [`src/ui/character_ui.rs`](../../src/ui/character_ui.rs),
+which reads ranks and derived effects and never writes them.
+
 Attach the following components to the player root entity, alongside
 `Player` and `WeaponAttack`.
 

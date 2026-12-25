@@ -608,7 +608,7 @@ so runtime playback and Vellik reaction in #771 can share the same named data.
 | `PetVellik` | 0–54 (2.250 s) | Starts in relaxed holstered `Idle` with `root` and legs stationary, leans in and turns the head while lifting the right hand without windup to meet the Vellik's lowered shield head at frame 15 (`0.625 s`), gently strokes across the front below the amber sensory slit and forked crown through frame 27 (`1.125 s`) and back to frame 39 (`1.625 s`), then withdraws and recovers to exact `Idle` at frame 54 (`2.250 s`). |
 
 - **Player ground stance relative to Vellik**: `(0.0, 0.0, 2.25)` m in Vellik-local coordinates,
-  clearing the parked Vellik collider (`Z = 1.55 m`) and `PLAYER_COLLIDER_RADIUS` (`0.32 m`) by `0.38 m`
+  clearing the parked Vellik collider (`Z = 1.55 m`) and `PLUTONIAN_COLLIDER_RADIUS_M` (`0.32 m`) by `0.38 m`
   and leaving over `0.30 m` between the leaning player head and a forward-leaning `Vellik Crown`.
 - **Player facing relative to Vellik**: `(0.0, 0.0, -1.0)` (facing straight toward the Vellik's head).
 - **Hand contact point relative to Vellik**: `(0.0, 1.24, 1.52)` m on the front face of `Lowered shield head`,
@@ -672,7 +672,7 @@ Per frame and in a summary, the script reports:
   measured on evaluated deformed meshes with `BVHTree` (negative means penetration);
 - actor foot grounding (`min Z`) and the horizontal clearance of the feet outside
   the optional `--collider <wx,wy,wz>` box (centered at `(0, wy/2, 0)` in Bevy coordinates),
-  expanded by `--actor-radius` (default `0.32` m, the `PLAYER_COLLIDER_RADIUS` in [`src/player/movement.rs`](../../src/player/movement.rs));
+  expanded by `--actor-radius` (default `0.32` m, the `PLUTONIAN_COLLIDER_RADIUS_M` in [`src/player/movement.rs`](../../src/player/movement.rs));
 - the maximum bone scale, so arm stretch above `1.0` is visible;
 - the start and end pose difference against `--ref-action <clip>:<frame>` (for example `Idle:1`).
 

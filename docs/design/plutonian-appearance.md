@@ -31,6 +31,16 @@ If they are confused, change the combination first.
 The new person needs neither a rig nor a full-body export.
 Their clothing and weapons still come from gameplay equipment.
 
+## One collision radius
+
+Every Plutonian has the same collision radius,
+[`PLUTONIAN_COLLIDER_RADIUS_M`](../../src/player/movement.rs),
+and the [`Humanoid` navigation mesh](navigation.md#size-classes) is generated for it,
+so a path never runs closer to a wall than the walker fits.
+It is not derived from appearance scale or build and not authored per person:
+looks can change without changing what a doorway admits or what a weapon hits.
+Each actor keeps its own collider height.
+
 ## From catalog to visible actor
 
 1. Extend [NPC validation](../../src/content/npcs.rs) to reject unknown keys,
@@ -88,6 +98,12 @@ Restore the same growth after the helmet leaves,
 including when equipment changes during loading.
 Keep at most one growth child and none for the absent style.
 Never hide the whole head or remove a helmet to make a profile legible.
+
+A profile names its growth in the catalog, as in `growth: Some(swept_fan)`.
+[The appearance binder](../../src/appearance.rs) mounts it and lists the cleared helmet pairs;
+that list is empty until a pair has been checked in motion.
+
+![Nemi's low cluster from the front and rear](images/head-growth-mounted.jpg)
 
 ## Build choice and proof
 

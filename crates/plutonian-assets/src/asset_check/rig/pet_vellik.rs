@@ -11,7 +11,7 @@ use plutonian_rpg::runtime::{
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
     equipment::{HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
-    player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLAYER_COLLIDER_RADIUS, WEAPON_ARM_BONES},
+    player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLUTONIAN_COLLIDER_RADIUS_M, WEAPON_ARM_BONES},
 };
 use std::collections::BTreeMap;
 
@@ -112,7 +112,7 @@ fn check_contract(failures: &mut Failures) {
         CHARACTER_MODEL,
         "PET_VELLIK.stance_offset_m must lie on the ground plane",
     );
-    let min_stance_z = VELLIK_COLLIDER_SIZE.z * 0.5 + PLAYER_COLLIDER_RADIUS;
+    let min_stance_z = VELLIK_COLLIDER_SIZE.z * 0.5 + PLUTONIAN_COLLIDER_RADIUS_M;
     failures.require(
         PET_VELLIK.stance_offset_m.z > min_stance_z,
         CHARACTER_MODEL,

@@ -13,11 +13,16 @@ use crate::{
     crossing::{GATE_CENTER, village::Homebound},
     guard::OutpostSecurity,
     headless_harness::{place_player, save_at_checkpoint_bed, step_until},
+    navigation::AgentSize,
     nemi::{self, FleeState},
+    player::Player,
     save::RunSave,
     world::{Area, WorldLayout},
 };
+use avian3d::prelude::*;
 use bevy::prelude::*;
+use std::collections::BTreeSet;
+use strum::VariantArray;
 
 const SETTLE_BUDGET: usize = 10_000;
 const RETURN_BUDGET: usize = 4_000;
@@ -147,6 +152,41 @@ fn walk_until_away_from(app: &mut App, actor: Entity, start: Vec3, distance: f32
     step_until(app, RETURN_BUDGET, |world| {
         position(world, actor).distance(start) > distance
     });
+}
+
+/// Radius of an upright actor capsule in world units,
+/// so a scaled actor transform would show up.
+fn capsule_radius_m(collider: &Collider) -> f32 {
+    let shape = collider.shape_scaled();
+    // Villagers raise their capsule inside a compound.
+    let shape = shape
+        .as_compound()
+        .map_or(&**shape, |compound| &*compound.shapes()[0].1.0);
+    shape.as_capsule().expect("a Plutonian is a capsule").radius
+}
+
+#[test]
+fn every_spawned_plutonian_shares_the_humanoid_mesh_radius() {
+    let mut app = settled_village();
+    let world = app.world_mut();
+    let mut actors =
+        world.query_filtered::<(&Collider, Option<&NpcId>), Or<(With<Player>, With<NpcId>)>>();
+    let mut seen = BTreeSet::new();
+    for (collider, id) in actors.iter(world) {
+        let radius = capsule_radius_m(collider);
+        assert!(
+            (radius - AgentSize::Humanoid.radius_m()).abs() < f32::EPSILON,
+            "{id:?}: {radius} m"
+        );
+        seen.insert(id.copied());
+    }
+    let everyone = NpcId::VARIANTS
+        .iter()
+        .copied()
+        .map(Some)
+        .chain([None])
+        .collect();
+    assert_eq!(seen, everyone, "the player and every NPC has a collider");
 }
 
 #[test]

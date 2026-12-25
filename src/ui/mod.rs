@@ -1,3 +1,4 @@
+pub(crate) mod character_ui;
 pub(crate) mod compass;
 pub(crate) mod console;
 pub(crate) mod consumable_hud;

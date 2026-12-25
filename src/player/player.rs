@@ -22,8 +22,8 @@ use crate::{
 };
 use bevy::prelude::*;
 
-pub use super::movement::PLAYER_COLLIDER_RADIUS;
 use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
+pub use super::movement::PLUTONIAN_COLLIDER_RADIUS_M;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
@@ -1445,7 +1445,7 @@ mod tests {
             for _ in 0..120 {
                 tick(&mut app, 1);
                 let z = transform(&app, player).translation.z;
-                if z <= WALL_FACE_Z + PLAYER_COLLIDER_RADIUS + 0.02 {
+                if z <= WALL_FACE_Z + PLUTONIAN_COLLIDER_RADIUS_M + 0.02 {
                     hit_wall = true;
                     break;
                 }

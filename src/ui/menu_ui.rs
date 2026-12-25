@@ -5,7 +5,7 @@ use crate::{
     controls::{Binding, Control, Keybinds},
     experience::ExperienceUpdates,
     player_menu::{MenuTab, PlayerMenu},
-    ui::{inventory_ui, map_ui, powers_ui, quest_ui, text_style},
+    ui::{character_ui, inventory_ui, map_ui, powers_ui, quest_ui, text_style},
 };
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
@@ -86,19 +86,11 @@ const PLAYER_MENU_MAX_HEIGHT_PX: f32 = 820.0;
 impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
-            .init_resource::<crate::attributes::CharacterSubtab>()
-            .init_resource::<crate::attributes::SkillTreeOpen>()
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
                     .after(crate::pause::PauseInputSystems)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
-            )
-            .add_systems(
-                Update,
-                crate::attributes::navigate_character
-                    .after(crate::ui::orbit_ui::navigate_orbit_views)
-                    .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(
                 Update,
@@ -310,9 +302,7 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
                                 MenuTab::Quest => quest_ui::spawn(page),
                                 MenuTab::Inventory => inventory_ui::spawn(page),
                                 MenuTab::Equipment => inventory_ui::spawn_equipment(page),
-                                MenuTab::Character => {
-                                    crate::attributes::spawn_character(page, bindings)
-                                }
+                                MenuTab::Character => character_ui::spawn_character(page, bindings),
                                 MenuTab::Powers => powers_ui::spawn(page),
                                 MenuTab::Map => map_ui::spawn(page),
                             });
@@ -387,7 +377,7 @@ fn scroll(
     menu: Res<PlayerMenu>,
     wheel: Res<AccumulatedMouseScroll>,
     inventory: Option<Res<inventory_ui::InventoryUiState>>,
-    skill_tree: Option<Res<crate::attributes::SkillTreeOpen>>,
+    skill_tree: Option<Res<character_ui::SkillTreeOpen>>,
     mut panes: Query<(
         &ScrollPane,
         &ComputedNode,

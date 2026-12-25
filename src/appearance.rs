@@ -8,21 +8,54 @@
 //! colour, and assigns the clone to the matching instance meshes. Cloning
 //! from the source — never mutating a shared asset — is what keeps one
 //! person's tint from recolouring a neighbour or the player.
+//!
+//! A profile may also name a crystalline head growth: one rigid child of
+//! the animated head bone, hidden while a helmet is worn. It is anatomy,
+//! so it has no equipment slot, stats, loot, or saved state.
 use crate::{
     body_build,
-    content::{NpcAppearance, SurfaceRole},
+    combat::CombatSystems,
+    content::{GrowthStyle, NpcAppearance, SurfaceRole},
+    equipment::{Equipment, EquipmentSlot, HEAD_BONE, equipment_bones, sync_worn},
+    inventory::ItemKind,
+    loading::{GameAssets, PendingScene, scene_ready},
 };
 use bevy::{
-    gltf::GltfMaterialName, mesh::morph::MorphWeights, prelude::*,
-    world_serialization::WorldInstanceReady,
+    ecs::system::SystemParam, gltf::Gltf, gltf::GltfMaterialName, mesh::morph::MorphWeights,
+    prelude::*, world_serialization::WorldInstanceReady,
 };
+
+/// Helmet and growth pairs checked together in motion and cleared to show
+/// at once. Every pair absent from this list conflicts.
+const CLEARED_HELMET_PAIRS: &[(GrowthStyle, ItemKind)] = &[];
 
 pub(crate) struct AppearancePlugin;
 
 impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AppearanceTintCache>();
+        app.init_resource::<AppearanceTintCache>()
+            .add_observer(bind_growth_mount)
+            .add_systems(
+                Update,
+                sync_growths.after(CombatSystems::Detect).before(sync_worn),
+            );
     }
+}
+
+/// Marks a character's head bone with the visual child whose profile it
+/// serves, and tracks the one growth mounted there.
+#[derive(Component)]
+struct GrowthMount {
+    visual: Entity,
+    growth: Option<Entity>,
+}
+
+/// The mounted growth model.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct HeadGrowth {
+    visual: Entity,
+    pub(crate) style: GrowthStyle,
+    tint: Option<[f32; 3]>,
 }
 
 /// Immutable tinted variants cached by source handle and resolved tint for
@@ -46,43 +79,177 @@ struct AppearanceVariant {
 pub(crate) fn bind_actor_appearance(
     ready: On<WorldInstanceReady>,
     appearances: Query<&NpcAppearance>,
-    hierarchy: Query<&Children>,
-    mut parts: Query<(&GltfMaterialName, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut tints: SceneTints,
     mut morphs: Query<&mut MorphWeights>,
     meshes: Res<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut cache: ResMut<AppearanceTintCache>,
 ) {
     let Ok(appearance) = appearances.get(ready.entity) else {
         return;
     };
     body_build::apply(
         appearance.build(),
-        hierarchy.iter_descendants(ready.entity),
+        tints.hierarchy.iter_descendants(ready.entity),
         &mut morphs,
         &meshes,
     );
-    if !appearance.has_tints() {
+    tints.apply(ready.entity, appearance);
+}
+
+/// The same tint rule for a growth, whose scene is ready on its own.
+fn bind_growth_tint(
+    ready: On<WorldInstanceReady>,
+    growths: Query<&HeadGrowth>,
+    appearances: Query<&NpcAppearance>,
+    mut tints: SceneTints,
+) {
+    if let Ok(growth) = growths.get(ready.entity)
+        && let Ok(appearance) = appearances.get(growth.visual)
+    {
+        tints.apply(ready.entity, appearance);
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct SceneTints<'w, 's> {
+    hierarchy: Query<'w, 's, &'static Children>,
+    parts: Query<
+        'w,
+        's,
+        (
+            &'static GltfMaterialName,
+            &'static mut MeshMaterial3d<StandardMaterial>,
+        ),
+    >,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    cache: ResMut<'w, AppearanceTintCache>,
+}
+
+impl SceneTints<'_, '_> {
+    fn apply(&mut self, scene: Entity, appearance: &NpcAppearance) {
+        if !appearance.has_tints() {
+            return;
+        }
+        let mut targets = Vec::new();
+        for child in self.hierarchy.iter_descendants(scene) {
+            let Ok((name, material)) = self.parts.get_mut(child) else {
+                continue;
+            };
+            let Some(role) = SurfaceRole::from_material_name(&name.0) else {
+                continue;
+            };
+            let Some(tint) = appearance.tint(role) else {
+                continue;
+            };
+            targets.push((child, tint, material.0.clone()));
+        }
+        let assignments = tinted_assignments(&targets, &mut self.materials, &mut self.cache);
+        for (entity, variant) in assignments {
+            if let Ok((_, mut material)) = self.parts.get_mut(entity) {
+                material.0 = variant;
+            }
+        }
+    }
+}
+
+/// Mark the head bone of a ready character scene, and mount its growth in
+/// the same flush, so Area readiness counts the growth scene before the
+/// character stops being pending.
+fn bind_growth_mount(
+    ready: On<WorldInstanceReady>,
+    appearances: Query<(), With<NpcAppearance>>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    mut commands: Commands,
+) {
+    if !appearances.contains(ready.entity) {
         return;
     }
-    let mut targets = Vec::new();
-    for child in hierarchy.iter_descendants(ready.entity) {
-        let Ok((name, material)) = parts.get_mut(child) else {
+    let Some(&head) = equipment_bones(ready.entity, &children, &names).get(HEAD_BONE) else {
+        return;
+    };
+    commands.entity(head).insert_if_new(GrowthMount {
+        visual: ready.entity,
+        growth: None,
+    });
+    commands.run_system_cached(sync_growths);
+}
+
+/// Reconcile each mounted growth with its profile and its actor's helmet,
+/// when the mount is new or either of those changes.
+/// A change only triggers it: the result comes from current state, so late
+/// readiness and restored kit land on the same single child.
+fn sync_growths(
+    mut commands: Commands,
+    assets: Option<Res<GameAssets>>,
+    gltfs: Res<Assets<Gltf>>,
+    visuals: Query<(Ref<NpcAppearance>, &ChildOf)>,
+    actors: Query<Ref<Equipment>>,
+    mut mounts: Query<(Entity, &mut GrowthMount)>,
+    growths: Query<(&HeadGrowth, &Visibility)>,
+) {
+    let Some(assets) = assets else {
+        return;
+    };
+    for (head, mut mount) in &mut mounts {
+        let Ok((appearance, actor)) = visuals.get(mount.visual) else {
             continue;
         };
-        let Some(role) = SurfaceRole::from_material_name(&name.0) else {
+        let equipment = actors.get(actor.parent()).ok();
+        let kit_changed = equipment.as_ref().is_some_and(|kit| kit.is_changed());
+        if !mount.is_added() && !appearance.is_changed() && !kit_changed {
             continue;
-        };
-        let Some(tint) = appearance.tint(role) else {
-            continue;
-        };
-        targets.push((child, tint, material.0.clone()));
-    }
-    let assignments = tinted_assignments(&targets, &mut materials, &mut cache);
-    for (entity, variant) in assignments {
-        if let Ok((_, mut material)) = parts.get_mut(entity) {
-            material.0 = variant;
         }
+        let desired = appearance.growth().map(|style| HeadGrowth {
+            visual: mount.visual,
+            style,
+            tint: appearance.tint(SurfaceRole::Growth),
+        });
+        let helmet = equipment.and_then(|kit| kit.get(EquipmentSlot::Helmet));
+        let visibility = desired.map_or(Visibility::Inherited, |growth| {
+            growth_visibility(growth.style, helmet)
+        });
+        let existing = mount
+            .growth
+            .and_then(|entity| growths.get(entity).ok().map(|found| (entity, found)));
+        if let Some((entity, (&growth, &shown))) = existing {
+            if Some(growth) == desired {
+                if shown != visibility {
+                    commands.entity(entity).insert(visibility);
+                }
+                continue;
+            }
+            commands.entity(entity).despawn();
+        }
+        let spawned = desired.map(|growth| {
+            let scene = gltfs
+                .get(&assets.growths[&growth.style])
+                .expect("referenced growth models must remain loaded after asset validation")
+                .scenes[0]
+                .clone();
+            commands
+                .spawn((
+                    Name::new(format!("Head growth {}", growth.style.key())),
+                    growth,
+                    PendingScene,
+                    WorldAssetRoot(scene),
+                    Transform::default(),
+                    visibility,
+                    ChildOf(head),
+                ))
+                .observe(scene_ready)
+                .observe(bind_growth_tint)
+                .id()
+        });
+        if mount.growth != spawned {
+            mount.growth = spawned;
+        }
+    }
+}
+
+fn growth_visibility(style: GrowthStyle, helmet: Option<ItemKind>) -> Visibility {
+    match helmet {
+        Some(helmet) if !CLEARED_HELMET_PAIRS.contains(&(style, helmet)) => Visibility::Hidden,
+        _ => Visibility::Inherited,
     }
 }
 
