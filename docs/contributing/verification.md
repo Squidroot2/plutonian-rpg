@@ -144,3 +144,4 @@ python scripts/package_game.py --verify-only
 
 `package_game.py` builds the release binary, packages tracked runtime assets and generated music into a versioned archive plus `.sha256` under `target/dist/`, verifies checksums and files, and launches the extracted binary from an unrelated temp directory until title readiness (90 s timeout).
 Use `--verify-only` to re-verify without rebuilding.
+For releasing and sharing those archives, see [releasing.md](releasing.md) and [playtest-builds.md](../guide/playtest-builds.md).
