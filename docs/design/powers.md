@@ -1,350 +1,106 @@
 # Powers
 
-Plutonians have latent natural abilities.
-Studying a manual focuses the mind
-enough to use one;
-these abilities are called Powers,
-and they draw on a resource
-named Uumma.
-This design establishes the system:
-the Focus attribute,
-the Uumma pool,
-the casting cycle,
-learning Powers from manuals,
-and the one-active-Power rule.
-Two example Powers —
-a target-self Heal
-and a projectile Crystal Bolt —
-pin the system's shape,
-the way the methane musket
-and the scatter pistol pinned
-the ranged weapon system.
-More Powers are expected;
-the system is designed for them,
-and these two are its proof.
+Plutonians have latent natural abilities called Powers.
+Studying a manual focuses the mind enough to use one,
+drawing on a personal resource named Uumma.
+The system is built to support an expanding set of Powers,
+anchored by two foundational examples: Heal and Crystal Bolt.
 
 ## Focus
 
 Focus is the sixth attribute,
-governing Powers the way Strength
-governs melee and Marksmanship
-governs ranged weapons.
-Its derived effects use the existing
-attributes' formulas
-(see `attributes.md`):
+governing Powers the way Strength governs melee
+and Marksmanship governs ranged weapons.
+It uses the same derivation families as the other attributes
+(see [attributes.md](attributes.md)):
 
-- Maximum Uumma follows the pool
-  curve health and stamina use.
-- Uumma recovery is a percentage
-  of maximum per second —
-  the slowest of the three pools,
-  because Powers are the strongest
-  verb a character has.
-- Power strength follows the damage
-  multiplier curve shared
-  with weapons.
+- Maximum Uumma follows the shared pool curve.
+- Uumma recovery scales as a percentage of maximum per second,
+  recovering more slowly than health or stamina
+  because Powers are a character's strongest verbs.
+- Power strength follows the shared weapon damage-multiplier curve.
 
-The formulas and constants live
-with the other derivations
-in `src/attributes.rs`.
-
-Each Power also has a minimum Focus,
-checked when casting,
-the way gear checks minimum Strength
-when equipping.
-A character can learn a Power
-they cannot yet cast,
-as they can carry gear
-they cannot yet equip.
+Each Power also requires a minimum Focus to cast,
+parallel to minimum Strength on gear.
+Characters may learn a Power before meeting its minimum Focus,
+just as they may carry equipment they cannot yet wield.
 
 ## Uumma
 
-Uumma is a real-time pool:
-casting spends it,
-and it recovers continuously
-at the rate above.
-It is deliberately **not**
-a per-day resource.
+Uumma is a real-time pool that spends on cast and recovers continuously.
+It is deliberately not a per-day resource:
+natural health recovery (see [combat.md](combat.md)) already restores health between fights,
+so a daily budget would guard a resource that is free out of combat
+while refusing Powers in the middle of a fight where they belong.
+Instead, Uumma governs mid-fight burst pacing —
+how many Powers a caster can spend before falling back on weapons and positioning.
 
-Like health,
-Uumma recovery pauses
-after a confirmed hit on the player,
-for the same post-hit wait,
+Like health, Uumma recovery pauses briefly after a confirmed hit on the player,
 restarting on each new hit.
-At high Focus
-an unpaused pool would refill
-fast enough to cast almost
-continuously while fighting,
-and since damage does not interrupt casting,
-the post-hit wait is the only economic pressure
-a hit applies to a caster:
-burst brought into a fight is unaffected,
-while refilling it requires the same disengagement
-health does.
-
-The deciding reason is what
-already heals the player.
-Natural health recovery
-(see `combat.md`) restores health
-for free once hits stop landing,
-so between fights, health scarcity
-does not exist to be managed.
-A per-day Power budget would guard
-a resource that is already free,
-and in a fight its effect would be
-a hard refusal at exactly the moment
-Powers are meant for.
-Powers are mid-fight tools:
-recovery owns the pauses
-between fights,
-and the pool's job is burst pacing
-inside one —
-how many Powers, how soon,
-before the pool runs dry
-and the character fights on
-with weapons and positioning
-while it refills.
-
-Current Uumma is not saved.
-A loaded character starts
-with a full pool,
-as they start with full health
-and stamina at a checkpoint.
+Because taking damage does not interrupt casting,
+this post-hit wait is the economic pressure a hit applies to a caster:
+bringing burst into a fight is unaffected,
+but refilling the pool requires disengaging just as health recovery does.
+Current Uumma is not saved; loading a checkpoint restores a full pool.
 
 ## Build identity
 
-Casting works with weapons drawn.
-There is no stance requirement,
-no holstering, and no penalty
-for holding a weapon.
-Build identity comes from attribute investment
-and the [perks](skill-trees.md) a player chooses.
-Holding a staff grants no casting bonus on its own.
+Casting works with weapons drawn, with no holstering or weapon penalty;
+holding a staff grants no intrinsic casting bonus on its own.
+Build identity comes from zero-sum attribute investment
+and chosen [perks](skill-trees.md).
+Because Uumma recovery scales with pool size,
+Focus raises casting tempo alongside capacity and power strength,
+turning an occasional opener into a sustained rotation at high ranks.
+Minimum Focus reserves stronger Powers for specialists,
+while hybrid builds naturally trade peak output for versatility.
 
-- Attribute points are scarce
-  and zero-sum — points per level
-  into one shared pool
-  (see `attributes.md`
-  and `experience.md`).
-  A point in Focus is a point
-  not in Strength or Marksmanship.
-- Recovery is a percentage
-  of the pool, so investment raises
-  casting *tempo* as well as
-  pool size and strength:
-  at low Focus a Crystal Bolt
-  is an occasional opener;
-  at high Focus it is a rotation.
-- Minimum Focus keeps the strongest
-  Powers specialist-only.
-  The two example Powers have
-  the lowest minimum — they are
-  the basics any character may
-  dabble in.
+## Casting and targeting
 
-A hybrid build — Focus split
-with Strength or Marksmanship —
-is a legitimate outcome
-of the same arithmetic:
-good at both, peak at neither.
-The level cap and points per level
-are the tuning levers if
-convergence ever weakens
-these trade-offs.
-They are named here
-and deliberately not pulled
-by this design.
+All Powers share one casting cycle parameterized by their definition:
 
-## Casting
+- Starting a cast requires meeting minimum Focus
+  and affording the effective Uumma cost after active perk or status modifiers.
+  The quoted cost is held for the duration of the cast
+  and spent only when the cast completes.
+- Agility scales cast time through the same weapon-speed derivation
+  used for swings and reloads, buying faster burst and shorter exposure
+  without increasing Uumma recovery.
+- Dodging cancels a cast with nothing spent and preserves next-cast charges.
+  Taking damage does not interrupt casting.
+- Walking is permitted while casting, but sprinting is suppressed;
+  casting is mutually exclusive with aiming, reloading, and attacking,
+  with no input buffering.
 
-One shared casting cycle,
-parameterized by the active Power's
-definition, the way the firing cycle
-is parameterized by a weapon's profile.
+A Power's definition chooses its targeting:
 
-- The Cast control (a Gameplay
-  control; default Q) casts
-  the active Power.
-  Q needs no negotiation with Drop:
-  Drop is a Menu-category binding,
-  consulted while menus are open,
-  and Cast is consulted in play —
-  the categories are separate
-  contexts for the same key.
-- Use the effective Uumma cost after any perk or status modifiers
-  for the displayed price and the check to start casting.
-  Keep that price for the duration of the cast.
-  A discount never waives minimum Focus.
-- On completion of the cast time,
-  the Power's effect happens
-  and its Uumma cost is paid —
-  a next-cast discount is consumed with that payment.
-  Cancellation preserves the charge
-  (see the [Battlemage example](skill-trees.md#a-possible-staff-interaction)).
-- Cast time is divided by
-  the Agility weapon-speed
-  derivation (see `attributes.md`) —
-  the same derived value that scales
-  weapon swings and reloads.
-  Uumma recovery is not affected.
-  The division is deliberate:
-  the pool governs sustained casting,
-  so Agility buys burst speed
-  and a shorter cast exposure,
-  never sustained output.
-- Dodging cancels the cast
-  with nothing spent.
-  Taking damage does not interrupt.
-- Walking while casting is allowed;
-  sprinting is not.
-  Casting is mutually exclusive
-  with aiming, reloading,
-  and attacking.
-- With insufficient Uumma,
-  Q starts no cast.
-  Pressing Q during another action
-  is ignored; there is no
-  input buffering.
+- **Self** Powers apply directly to the caster;
+  healing bypasses combat damage resolution.
+- **Projectile** Powers launch toward the camera centre
+  (requiring no aim mode) and resolve through the shared combat hit pipeline,
+  respecting flat defense and resetting the target's health-recovery wait.
+  There is no separate magic-defense stat.
 
-## Targeting and effects
+## Learning and active selection
 
-A Power's definition states
-its targeting and its effect.
+Powers are learned by reading manual items from the inventory,
+which consumes the manual unless the Power is already known.
+Learning never swaps the currently active Power.
+The player selects exactly one active Power from the character sheet's Powers tab
+as a pre-fight commitment, so casting in combat always has a predictable result.
 
-- **Self** Powers apply to
-  the caster directly.
-  Healing does not pass through
-  the damage resolution —
-  it is not a hit.
-- **Projectile** Powers fire
-  a projectile toward the camera's
-  centre — the aim reference
-  that always exists, with no
-  aim mode required — and resolve
-  through the shared combat
-  resolution on contact,
-  as weapon projectiles do.
-  Flat defense reduces a Power's
-  damage like any other hit,
-  and a landed Power restarts
-  the target's health-recovery wait,
-  like any confirmed hit.
-  There is no magic-specific
-  defense rule.
+## Foundational Powers
 
-## The two example Powers
+- **Heal** (self): restores a flat amount scaled by Focus rather than maximum health,
+  ensuring Vitality cannot substitute for Focus.
+  Tuned so a starting pool supports a couple of casts before needing recovery.
+- **Crystal Bolt** (projectile): a slower, visible crystalline projectile
+  launched slightly right of centre so the caster's silhouette does not obscure it,
+  giving casters a readable mid-range attack that shares the ranged projectile path.
 
-**Heal** (self):
-its strength, cost, cast time,
-and minimum Focus live in its
-definition (see Implementation
-notes).
-Strength is a flat amount scaled
-by the Focus multiplier —
-not a percentage of maximum health.
-A percentage would scale
-off Vitality instead,
-making Focus decorative
-for the Power that introduces it.
-At the starting values the pool
-holds a couple of full heals,
-with another after a short
-recovery.
+## Implementation
 
-**Crystal Bolt** (projectile):
-its damage, cost, cast time,
-and minimum Focus live in its
-definition (see Implementation
-notes).
-The bolt flies more slowly than a musket shot
-so the player can follow it from release to impact.
-It releases to the caster's right
-so their silhouette does not hide the launch in the follow camera.
-Its luminous, faceted silhouette uses the planet's crystal as its visual reference.
-
-## Learning Powers
-
-Powers are learned from manuals.
-A manual is an inventory item;
-reading it teaches its Power
-and consumes the manual.
-If the Power is already known,
-reading is refused with a notice
-and the manual is not consumed.
-Learning does not change
-the active Power.
-The first pass places a manual
-for each example Power somewhere
-early and reachable;
-their placement is content work
-for the implementation,
-not part of this design.
-Shops, loot, and quest rewards
-are future sources on
-the same mechanism.
-
-## Interface
-
-- A **Powers tab** on the character
-  sheet lists the character's known
-  Powers with their cost, strength,
-  and minimum Focus.
-  Selecting one makes it the active
-  Power; exactly one is active
-  at a time.
-  The selection is a pre-fight
-  commitment, like a drawn weapon:
-  it is made in menus, so what Q
-  will do in a fight never
-  surprises the player.
-- The HUD shows the Uumma pool
-  and a square icon for the active Power
-  to the left of the bottom pool-bar stack
-  (matching Cast's default Q position
-  to the left of forward movement).
-  Each Power has its own faceted glyph;
-  the icon stays visible at full Uumma
-  when the pool bars fade out,
-  and greys out whenever current Uumma
-  is below the active Power's effective cost.
-- The Character tab shows Focus
-  like every other attribute,
-  and Cast appears in the keybind
-  settings as a normal control.
-
-## Save impact
-
-One save version bump covers
-the system: Focus ranks
-(the sixth attribute),
-known Powers,
-and the active Power.
-Current Uumma is not saved
-(see above).
-No migration, per the standing
-save rule.
-
-## Implementation notes
-
-- Power definitions are data,
-  in the content-catalog style
-  of the weapon and enemy catalogs:
-  name, targeting, strength
-  or damage, cost, cast time,
-  minimum Focus, and projectile
-  values where they apply.
-- The casting cycle is one state
-  machine over the active Power's
-  definition.
-  Spending and effects are applied
-  through observers, following
-  the shared-state rule the ranged
-  cycle established.
-- Heal adds to the caster's Health
-  up to its maximum, outside
-  the damage resolution.
-- The bolt reuses the ranged
-  projectile path and the shared
-  resolver.
-  It is not a second
-  projectile system.
+Focus derivations live alongside the other attributes in
+[`src/attributes.rs`](../../src/attributes.rs).
+Power definitions live in the power catalog under `data/powers/`,
+and casting reuses the shared ranged projectile and combat hit resolution.
