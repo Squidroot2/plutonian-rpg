@@ -70,8 +70,6 @@ use crate::{
     statuses::{ActorStatuses, ConfirmedStatusEvent, StatusEventLog},
     storage::{ChestStorage, WeaponRackStorage},
     trading::{ActiveMerchant, Merchant, SavedMerchant, Scrip, ShopUnlocks},
-    ui::inventory_ui::InventoryUiState,
-    ui::quest_ui::{QuestSelection, QuestSubtab},
     world::{Area, AreaInstance, AreaMember, SessionEntity},
 };
 use avian3d::prelude::Collider;

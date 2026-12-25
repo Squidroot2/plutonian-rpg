@@ -96,6 +96,9 @@ and player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src/ran
 
 On entering `Loading`, session reset runs before loading checks
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
+Session reset triggers `SessionReset` synchronously,
+so UI plugins reset the per-session state they own
+before it returns, with no frame showing the previous session's UI state.
 Once assets and catalogs are ready, `SpawnWorld` creates the player at the checkpoint bed's arrival pose
 and builds that bed's Area (the Surface for a fresh run).
 Each Area dispatches `SpawnAreaContent` to the feature observers that populate it.

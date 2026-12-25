@@ -8,6 +8,7 @@ use crate::{
     level::Level,
     player::{CharacterProgress, Player},
     player_menu::{MenuTab, PlayerMenu},
+    save::SessionReset,
     skills::SkillRanks,
     ui::{
         menu_ui::{
@@ -28,6 +29,7 @@ impl Plugin for CharacterUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CharacterSubtab>()
             .init_resource::<SkillTreeOpen>()
+            .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (
@@ -220,6 +222,11 @@ fn navigate_character(
             scroll.0.y = (current + step).max(0.0);
         }
     }
+}
+
+/// A replaced session starts on the Attributes subtab.
+fn reset_on_session_reset(_reset: On<SessionReset>, mut subtab: ResMut<CharacterSubtab>) {
+    subtab.set_if_neq(CharacterSubtab::default());
 }
 
 /// The Character tab always opens on the Attributes subtab, and leaving it

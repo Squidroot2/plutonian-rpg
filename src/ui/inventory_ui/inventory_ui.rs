@@ -17,6 +17,7 @@ use crate::{
     },
     player::{Player, PlayerRead},
     player_menu::{MenuTab, PlayerMenu},
+    save::SessionReset,
     ui::{
         menu_ui::{self, BUTTON, DISABLED, SELECTED, column, scroll_pane, set_display},
         text_style as font,
@@ -46,12 +47,12 @@ pub(crate) struct MarksmanshipWarning;
 #[derive(Component)]
 pub(crate) struct MarksmanshipWarningClose;
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, PartialEq)]
 pub struct InventoryUiState {
-    pub(super) selected: Option<InventoryRow>,
+    pub(crate) selected: Option<InventoryRow>,
     pub(crate) quantity: String,
     equip_slot: Option<PickerSlot>,
-    drop_open: bool,
+    pub(crate) drop_open: bool,
     pub(super) popup: Option<item_popup::PopupSelection>,
     editing: bool,
     replace: bool,
@@ -282,6 +283,7 @@ impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
         item_popup::register(app);
         app.init_resource::<InventoryUiState>()
+            .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (
@@ -306,6 +308,11 @@ impl Plugin for InventoryUiPlugin {
                     .after(menu_ui::close),
             );
     }
+}
+
+/// A replaced session starts with no inventory selection or prompt.
+fn reset_on_session_reset(_reset: On<SessionReset>, mut ui: ResMut<InventoryUiState>) {
+    ui.set_if_neq(InventoryUiState::default());
 }
 
 fn action_button(parent: &mut ChildSpawnerCommands, kind: InventoryAction, label: impl Bundle) {

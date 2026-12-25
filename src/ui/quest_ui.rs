@@ -8,6 +8,7 @@ use crate::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
         QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
+    save::SessionReset,
     ui::{
         menu_ui::{
             BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, scroll_pane,
@@ -20,8 +21,8 @@ use strum::VariantArray;
 
 pub(crate) struct QuestUiPlugin;
 
-#[derive(Resource, Default)]
-pub(crate) struct QuestSelection(Option<String>);
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct QuestSelection(pub(crate) Option<String>);
 
 impl QuestSelection {
     #[cfg(feature = "smoke")]
@@ -112,6 +113,7 @@ impl Plugin for QuestUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<QuestSelection>()
             .init_resource::<QuestSubtab>()
+            .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (reset_on_open, cycle_subtab, sync, refresh_quest_counts)
@@ -157,6 +159,16 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
             panes.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
         });
     });
+}
+
+/// A replaced session starts with no quest selection or subtab carried over.
+fn reset_on_session_reset(
+    _reset: On<SessionReset>,
+    mut selection: ResMut<QuestSelection>,
+    mut subtab: ResMut<QuestSubtab>,
+) {
+    selection.set_if_neq(QuestSelection::default());
+    subtab.set_if_neq(QuestSubtab::default());
 }
 
 /// The quest log always opens on the Active subtab.
