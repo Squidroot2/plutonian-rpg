@@ -1023,6 +1023,9 @@ pub fn configure_scene_lighting(
             if let Some(proximity) = proximity {
                 fixture.insert(proximity);
             }
+            if name.as_str().split('.').next() == Some("Inn door lamp") {
+                fixture.insert(super::lighting::InnDoorway);
+            }
             match spec {
                 FixtureLightSpec::Point(light) => {
                     fixture.insert(light);
@@ -1326,6 +1329,16 @@ mod tests {
         assert_eq!(
             world.get::<InnFixtureProximity>(guest_strip),
             Some(&InnFixtureProximity::Interior)
+        );
+        assert!(
+            world
+                .get::<crate::world::lighting::InnDoorway>(door_lamp)
+                .is_some()
+        );
+        assert!(
+            world
+                .get::<crate::world::lighting::InnDoorway>(pane)
+                .is_none()
         );
         assert!(world.get::<InnFixtureProximity>(waystone).is_none());
 

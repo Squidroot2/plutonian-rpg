@@ -38,7 +38,7 @@ Keep these accents concentrated so they act as landmarks without washing out nea
 
 Vary ambient fill, distance fog, color grading, and bloom subtly by Area, Surface region,
 and shelter exposure so each space keeps its own mood:
-amber shelter in the Crossing Inn,
+amber shelter in the Crossing Inn (building across its doorway while the approach is lit by its fixtures),
 silver-blue ice along open trails and Nivalis (where warmth comes from fixtures rather than a screen-wide shift),
 teal fungi against violet shadow in Hushcap Caverns,
 crisp cyan lines in the Old Relay,
