@@ -427,6 +427,8 @@ fn plan_charger_actions(
 ) {
     let delta = time.delta_secs();
     let target = player.single().ok();
+    let shared_target_ground =
+        target.map(|(_, transform)| enemy::target_ground(&crowd, &spatial, transform.translation));
     for (entity, mut pursuit, mut transform, mut motion, collider, mut path) in &mut chargers {
         motion.destination = None;
         motion.face_target = None;
@@ -516,7 +518,8 @@ fn plan_charger_actions(
             position.xz().distance(pursuit.home.translation.xz()) < enemy::HOME_ARRIVAL_RADIUS;
         if sees_player && (pursuit.phase != ChargerPhase::Returning || near_home) {
             pursuit.phase = ChargerPhase::Pursuing;
-            let target_ground = enemy::ground_under(&spatial, &crowd.sight, target_pos);
+            let target_ground = shared_target_ground
+                .expect("a living player is present when the Charger sees them");
             pursuit.last_seen = Some(target_ground);
             if to_target.with_y(0.0).length() <= charge.range {
                 begin_brace(&mut pursuit, &mut transform, position, target_pos);
@@ -533,53 +536,82 @@ fn plan_charger_actions(
                 &spatial,
                 &mut motion,
                 path.as_deref_mut(),
+                enemy::TargetPassing::Compute,
             ));
             continue;
         }
-        let search_state = match pursuit.phase {
-            ChargerPhase::Searching {
-                last_seen,
-                remaining,
-            } if !has_sight => Some((last_seen, remaining)),
-            ChargerPhase::Pursuing if !has_sight => pursuit
-                .last_seen
-                .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
-            _ => None,
-        };
-        if let Some((last_seen, remaining)) = search_state
-            && let enemy::SearchStep::Continue {
-                remaining,
-                destination,
-            } = enemy::step_search(
-                entity,
-                position,
-                pursuit.home.translation,
-                enemy::LEASH,
-                last_seen,
-                remaining,
-                delta,
-                &navigation,
-                &crowd,
-                &spatial,
-                &motion,
-                path.as_deref_mut(),
-            )
-        {
-            pursuit.phase = ChargerPhase::Searching {
-                last_seen,
-                remaining,
-            };
-            motion.destination = Some(destination);
-            motion.path_active = true;
-            continue;
-        }
-        if matches!(pursuit.phase, ChargerPhase::Searching { .. })
-            && let Some(path) = path.as_deref_mut()
-        {
-            path.clear();
-        }
-        head_home(&mut pursuit, &mut motion, position);
+        search_charger(
+            entity,
+            position,
+            has_sight,
+            delta,
+            &navigation,
+            &crowd,
+            &spatial,
+            &mut pursuit,
+            &mut motion,
+            path.as_deref_mut(),
+        );
     }
+}
+
+/// Search toward the last seen position while sight is broken, or head home
+/// when the search gives up, times out, or never started.
+fn search_charger(
+    entity: Entity,
+    position: Vec3,
+    has_sight: bool,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    pursuit: &mut ChargerPursuit,
+    motion: &mut GroundMovement,
+    mut path: Option<&mut enemy::ReturnPath>,
+) {
+    let search_state = match pursuit.phase {
+        ChargerPhase::Searching {
+            last_seen,
+            remaining,
+        } if !has_sight => Some((last_seen, remaining)),
+        ChargerPhase::Pursuing if !has_sight => pursuit
+            .last_seen
+            .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
+        _ => None,
+    };
+    if let Some((last_seen, remaining)) = search_state
+        && let enemy::SearchStep::Continue {
+            remaining,
+            destination,
+        } = enemy::step_search(
+            entity,
+            position,
+            pursuit.home.translation,
+            enemy::LEASH,
+            last_seen,
+            remaining,
+            delta,
+            navigation,
+            crowd,
+            spatial,
+            motion,
+            path.as_deref_mut(),
+        )
+    {
+        pursuit.phase = ChargerPhase::Searching {
+            last_seen,
+            remaining,
+        };
+        motion.destination = Some(destination);
+        motion.path_active = true;
+        return;
+    }
+    if matches!(pursuit.phase, ChargerPhase::Searching { .. })
+        && let Some(path) = path
+    {
+        path.clear();
+    }
+    head_home(pursuit, motion, position);
 }
 
 fn pose_chargers(

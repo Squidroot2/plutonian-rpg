@@ -70,7 +70,7 @@ A searching enemy still counts as a combat threat in [`src/combat/engagement.rs`
 and search state is transient and never saved in bed checkpoints.
 
 Reaching the last seen position without seeing the player,
-running out of search time (`SEARCH_SECONDS`, currently 4 seconds),
+running out of search time (`SEARCH_SECONDS`),
 exceeding the leash for either the enemy or the last seen position,
 or finding no route sends the enemy home.
 Once returning, the existing arrive-first rule applies:

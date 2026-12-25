@@ -232,16 +232,13 @@ fn hostile_guard_paths_around_building_to_reach_player() {
         .resource::<Messages<ConfirmedHit>>()
         .get_cursor_current();
     let mut reached = false;
-    for _ in 0..2_000 {
-        app.update();
-        let guards_hit = cursor
-            .read(app.world().resource::<Messages<ConfirmedHit>>())
-            .any(|hit| hit.target == player && app.world().get::<GuardPost>(hit.source).is_some());
-        if guards_hit {
-            reached = true;
-            break;
-        }
-    }
+    step_until(&mut app, 2_000, |world| {
+        reached = reached
+            || cursor
+                .read(world.resource::<Messages<ConfirmedHit>>())
+                .any(|hit| hit.target == player && world.get::<GuardPost>(hit.source).is_some());
+        reached
+    });
     assert!(
         reached,
         "a hostile guard must path around the building walls to strike the player"

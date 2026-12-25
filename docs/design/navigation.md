@@ -72,7 +72,7 @@ as wide and tall as the biggest of them,
 rather than one each:
 the narrower species only take a slightly longer way round
 where they might have squeezed through.
-The [Broodmother](enemies.md#returning-home) has no class.
+The [Broodmother](enemies.md#corner-chasing-and-returning-home) has no class.
 
 ## Dynamic blockers
 

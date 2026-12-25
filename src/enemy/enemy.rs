@@ -1,6 +1,6 @@
 use super::{
-    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, follow_return_paths, ground_under,
-    pursue_destination, ranged, snapshot_crowd, step_search,
+    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, TargetPassing, follow_return_paths,
+    pursue_destination, ranged, snapshot_crowd, step_search, target_ground,
 };
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
@@ -1034,6 +1034,7 @@ fn plan_actions(
     };
     let delta = time.delta_secs();
     let target = player_transform.translation;
+    let shared_target_ground = target_ground(&crowd, &spatial, target);
     for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut enemies {
         motion.destination = None;
         motion.face_target = None;
@@ -1091,8 +1092,7 @@ fn plan_actions(
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;
-            let target_ground = ground_under(&spatial, &crowd.sight, target);
-            pursuit.last_seen = Some(target_ground);
+            pursuit.last_seen = Some(shared_target_ground);
             let BiteApproach::Advance { waypoint } =
                 crowd.bite_approach(entity, position, target, bite, pursuit.chamber, |point| {
                     motion.can_pass(&spatial, &crowd.sight, position, point)
@@ -1118,13 +1118,14 @@ fn plan_actions(
                     entity,
                     position,
                     target,
-                    target_ground,
+                    shared_target_ground,
                     delta,
                     &navigation,
                     &crowd,
                     &spatial,
                     &mut motion,
                     path.as_deref_mut(),
+                    TargetPassing::Reuse(waypoint),
                 ));
             }
             continue;

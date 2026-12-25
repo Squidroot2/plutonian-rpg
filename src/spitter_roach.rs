@@ -307,6 +307,8 @@ fn plan_spitter_actions(
 ) {
     let delta = time.delta_secs();
     let target = player.single().ok();
+    let shared_target_ground =
+        target.map(|(_, transform)| enemy::target_ground(&crowd, &spatial, transform.translation));
     for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut spitters {
         motion.destination = None;
         let position = transform.translation;
@@ -383,7 +385,10 @@ fn plan_spitter_actions(
         let sees_player = enemy_within_leash && target_within_leash && has_sight;
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
         if sees_player && (pursuit.phase != SpitterPhase::Returning || near_home) {
-            pursuit.last_seen = Some(enemy::ground_under(&spatial, &crowd.sight, target_pos));
+            pursuit.last_seen = Some(
+                shared_target_ground
+                    .expect("a living player is present when the Spitter sees them"),
+            );
             let point = firing_point(position, target_pos, config.preferred_range);
             // Crowded inside the firing band, the Spitter backs away toward
             // `point` — unless the way back is blocked, leaving it cornered
@@ -414,54 +419,82 @@ fn plan_spitter_actions(
             motion.destination = Some(waypoint.unwrap_or(point));
             continue;
         }
-        let search_state = if !has_sight {
-            match pursuit.phase {
-                SpitterPhase::Searching {
-                    last_seen,
-                    remaining,
-                } => Some((last_seen, remaining)),
-                SpitterPhase::Repositioning => pursuit
-                    .last_seen
-                    .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        if let Some((last_seen, remaining)) = search_state
-            && let enemy::SearchStep::Continue {
-                remaining,
-                destination,
-            } = enemy::step_search(
-                entity,
-                position,
-                pursuit.home.translation,
-                LEASH,
-                last_seen,
-                remaining,
-                delta,
-                &navigation,
-                &crowd,
-                &spatial,
-                &motion,
-                path.as_deref_mut(),
-            )
-        {
-            pursuit.phase = SpitterPhase::Searching {
-                last_seen,
-                remaining,
-            };
-            motion.destination = Some(destination);
-            motion.path_active = true;
-            continue;
-        }
-        if matches!(pursuit.phase, SpitterPhase::Searching { .. })
-            && let Some(path) = path.as_deref_mut()
-        {
-            path.clear();
-        }
-        head_home(&mut pursuit, &mut motion, position);
+        search_spitter(
+            entity,
+            position,
+            has_sight,
+            delta,
+            &navigation,
+            &crowd,
+            &spatial,
+            &mut pursuit,
+            &mut motion,
+            path.as_deref_mut(),
+        );
     }
+}
+
+/// Search toward the last seen position while sight is broken, or head home
+/// when the search gives up, times out, or never started.
+fn search_spitter(
+    entity: Entity,
+    position: Vec3,
+    has_sight: bool,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    pursuit: &mut SpitterPursuit,
+    motion: &mut GroundMovement,
+    mut path: Option<&mut enemy::ReturnPath>,
+) {
+    let search_state = if !has_sight {
+        match pursuit.phase {
+            SpitterPhase::Searching {
+                last_seen,
+                remaining,
+            } => Some((last_seen, remaining)),
+            SpitterPhase::Repositioning => pursuit
+                .last_seen
+                .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if let Some((last_seen, remaining)) = search_state
+        && let enemy::SearchStep::Continue {
+            remaining,
+            destination,
+        } = enemy::step_search(
+            entity,
+            position,
+            pursuit.home.translation,
+            LEASH,
+            last_seen,
+            remaining,
+            delta,
+            navigation,
+            crowd,
+            spatial,
+            motion,
+            path.as_deref_mut(),
+        )
+    {
+        pursuit.phase = SpitterPhase::Searching {
+            last_seen,
+            remaining,
+        };
+        motion.destination = Some(destination);
+        motion.path_active = true;
+        return;
+    }
+    if matches!(pursuit.phase, SpitterPhase::Searching { .. })
+        && let Some(path) = path
+    {
+        path.clear();
+    }
+    head_home(pursuit, motion, position);
 }
 
 fn pose_spitters(

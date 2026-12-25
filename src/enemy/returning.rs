@@ -95,6 +95,16 @@ pub(crate) fn ground_under(
     player_origin.with_y(y)
 }
 
+/// Whether the crowd-passing waypoint toward the target was already computed
+/// for this enemy this tick (by the melee planner's bite approach), in which
+/// case it can be reused when the destination remains the target itself.
+pub(crate) enum TargetPassing {
+    /// Reuse this `passing_waypoint` result for the target.
+    Reuse(Option<Vec3>),
+    /// Compute the passing waypoint for the chosen destination inside.
+    Compute,
+}
+
 /// Choose the movement destination toward a visible target: direct (with
 /// crowd passing) when the body corridor is unobstructed, or the next
 /// navigation corner (with crowd passing) when a wall grazes the straight line.
@@ -109,6 +119,7 @@ pub(crate) fn pursue_destination(
     spatial: &SpatialQuery,
     motion: &mut GroundMovement,
     path: Option<&mut ReturnPath>,
+    passing: TargetPassing,
 ) -> Vec3 {
     let next_target = if let Some(path) = path
         && !clear_corridor(
@@ -132,11 +143,15 @@ pub(crate) fn pursue_destination(
     } else {
         target
     };
-    crowd
-        .passing_waypoint(entity, next_target, None, |point| {
+    let waypoint = match passing {
+        // The bite approach already scanned bodies toward the target; reuse
+        // that result when the destination is still the target itself.
+        TargetPassing::Reuse(waypoint) if next_target == target => waypoint,
+        _ => crowd.passing_waypoint(entity, next_target, None, |point| {
             motion.can_pass(spatial, &crowd.sight, position, point)
-        })
-        .unwrap_or(next_target)
+        }),
+    };
+    waypoint.unwrap_or(next_target)
 }
 
 /// Outcome of one fixed tick searching toward a hidden player's last seen position.
@@ -692,15 +707,20 @@ pub(crate) mod tests {
             phase::<MeleePursuit>(world, actor).phase == MeleePhase::Pursuing
         });
 
-        // Move both the roach and the hidden player beyond the 10 m leash.
-        place(&mut app, actor, Vec3::new(0.0, roach::GROUND_OFFSET, 2.0));
-        place(&mut app, player, Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0));
-        app.update();
-        assert_eq!(
-            phase::<MeleePursuit>(app.world(), actor).phase,
-            MeleePhase::Returning,
-            "exceeding the leash sends the enemy straight home"
-        );
+        // Break sight behind the wall, then move the searching roach itself
+        // beyond the 10 m leash (`step_search` checks the enemy position
+        // against the leash before walking another step).
+        place(&mut app, player, Vec3::new(0.0, PLAYER_GROUND_OFFSET, 1.0));
+        step_until(&mut app, 100, |world| {
+            matches!(
+                phase::<MeleePursuit>(world, actor).phase,
+                MeleePhase::Searching { .. }
+            )
+        });
+        place(&mut app, actor, Vec3::new(8.0, roach::GROUND_OFFSET, -2.0));
+        step_until(&mut app, 100, |world| {
+            phase::<MeleePursuit>(world, actor).phase == MeleePhase::Returning
+        });
         step_until(&mut app, RETURN_BUDGET, |world| {
             phase::<MeleePursuit>(world, actor).phase == MeleePhase::Waiting
         });

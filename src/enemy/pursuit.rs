@@ -9,6 +9,9 @@ use bevy::{ecs::entity::EntityHashMap, prelude::*};
 pub(crate) struct PursuitCrowd {
     bodies: EntityHashMap<Body>,
     pub(crate) sight: SpatialQueryFilter,
+    /// Ground under the player, probed once per tick by [`snapshot_crowd`] so
+    /// every planner reuses the same value instead of raycasting per enemy.
+    pub(crate) target_ground: Option<Vec3>,
 }
 
 struct Body {
@@ -20,12 +23,17 @@ struct Body {
 
 pub(crate) fn snapshot_crowd(
     mut crowd: ResMut<PursuitCrowd>,
+    spatial: SpatialQuery,
     enemies: Query<(Entity, &Transform, &Collider), (With<Enemy>, Without<Dead>)>,
-    player: Query<Entity, With<Player>>,
+    player: Query<(Entity, &Transform), With<Player>>,
 ) {
     crowd.bodies.clear();
     crowd.sight.excluded_entities.clear();
-    crowd.sight.excluded_entities.extend(player.iter());
+    let mut target = None;
+    for (entity, transform) in &player {
+        crowd.sight.excluded_entities.insert(entity);
+        target = Some(transform.translation);
+    }
     for (entity, transform, collider) in &enemies {
         // Local X is lateral for every pursuer. Turning must not change passing clearance.
         let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
@@ -41,6 +49,16 @@ pub(crate) fn snapshot_crowd(
         );
         crowd.sight.excluded_entities.insert(entity);
     }
+    crowd.target_ground =
+        target.map(|position| super::ground_under(&spatial, &crowd.sight, position));
+}
+
+/// Player ground for this tick: the value [`snapshot_crowd`] probed once, or a
+/// direct probe for harnesses that run a planner without the snapshot.
+pub(crate) fn target_ground(crowd: &PursuitCrowd, spatial: &SpatialQuery, target: Vec3) -> Vec3 {
+    crowd
+        .target_ground
+        .unwrap_or_else(|| super::ground_under(spatial, &crowd.sight, target))
 }
 
 pub(crate) enum BiteApproach {
@@ -192,7 +210,7 @@ mod tests {
 
     #[test]
     fn new_enemy_colliders_participate_without_species_registration() {
-        let mut app = App::new();
+        let mut app = crate::test_app::base_app(std::time::Duration::from_millis(20));
         app.init_resource::<PursuitCrowd>()
             .add_systems(Update, snapshot_crowd);
         let actor = app
@@ -212,6 +230,8 @@ mod tests {
             min_xz: Vec2::ZERO,
             max_xz: Vec2::splat(5.0),
         };
+        app.finish();
+        app.cleanup();
         let pass = |app: &mut App| {
             app.update();
             app.world().resource::<PursuitCrowd>().passing_waypoint(

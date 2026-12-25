@@ -248,6 +248,7 @@ fn plan_guard_actions(
         return;
     };
     let delta = time.delta_secs();
+    let shared_target_ground = enemy::target_ground(&crowd, &spatial, target.translation);
     for (
         entity,
         post,
@@ -303,18 +304,18 @@ fn plan_guard_actions(
             pose.rotation = facing;
             action.ready = Some(hand);
         } else {
-            let target_ground = enemy::ground_under(&spatial, &crowd.sight, target.translation);
             movement.destination = Some(enemy::pursue_destination(
                 entity,
                 pose.translation,
                 target.translation,
-                target_ground,
+                shared_target_ground,
                 delta,
                 &navigation,
                 &crowd,
                 &spatial,
                 &mut movement,
                 path.as_deref_mut(),
+                enemy::TargetPassing::Compute,
             ));
         }
     }
