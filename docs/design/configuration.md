@@ -214,8 +214,11 @@ an unknown control name, or a binding string naming no key or mouse button.
 
 When a binding changes through the settings UI,
 a successful `Keybinds::assign` from the capture flow,
-clearing either slot with Delete, or Reset Bindings,
+clearing either slot with Delete, or a confirmed Reset Bindings,
 the file is rewritten immediately with the full current `[keybinds]` table.
+Choosing Reset Bindings only opens a confirmation prompt
+and rewrites nothing;
+the file is rewritten once the reset is confirmed in the prompt.
 The write is synchronous, never deferred to exit,
 so a crash right after a rebind cannot lose it.
 The volume and mouse sensitivity sliders write on each keyboard step, click and drag release,

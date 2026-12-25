@@ -726,7 +726,8 @@ cargo run --locked --bin plutonian-shots --features smoke -- --settings --out /t
 
 This writes `settings-categories.png`, `settings-display.png`, `settings-gameplay.png`,
 `settings-sound.png`, `settings-controls.png`, `settings-keybinds.png`,
-and `settings-keybinds-last-row.png` (the list scrolled to its focused last row),
+`settings-keybinds-last-row.png` (the list scrolled to its focused last row),
+and `settings-reset-confirm.png` (the Restore defaults confirmation prompt),
 each with a `-compact.png` counterpart.
 The run opens Settings from the title screen, so it loads no game world,
 and it reaches each page through the menu's own buttons.

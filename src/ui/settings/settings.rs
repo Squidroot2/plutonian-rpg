@@ -116,6 +116,10 @@ pub(crate) struct SettingsMenu {
     open: bool,
     page: Section,
     capture: Option<(Control, KeybindSlot)>,
+    /// Whether the Restore defaults confirmation prompt is showing in
+    /// place of the Keybinds list. The prompt changes no bindings until
+    /// it is confirmed.
+    confirming_reset: bool,
     notice: String,
 }
 
@@ -132,6 +136,8 @@ impl SettingsMenu {
     pub(super) fn active_section(&self) -> Section {
         if self.capture.is_some() {
             Section::Capture
+        } else if self.confirming_reset {
+            Section::ResetConfirm
         } else {
             self.page
         }
@@ -166,6 +172,7 @@ pub(crate) enum Section {
     Controls,
     Keybinds,
     Capture,
+    ResetConfirm,
 }
 
 impl Section {
@@ -176,7 +183,7 @@ impl Section {
             Self::Gameplay => "Gameplay",
             Self::Sound => "Sound",
             Self::Controls => "Controls",
-            Self::Keybinds | Self::Capture => "Keybinds",
+            Self::Keybinds | Self::Capture | Self::ResetConfirm => "Keybinds",
         }
     }
 
@@ -187,7 +194,7 @@ impl Section {
             Self::Sound => Some(Action::OpenSound),
             Self::Controls => Some(Action::OpenControls),
             Self::Keybinds => Some(Action::Keybinds),
-            Self::Categories | Self::Capture => None,
+            Self::Categories | Self::Capture | Self::ResetConfirm => None,
         }
     }
 }
@@ -248,6 +255,8 @@ pub(crate) enum Action {
     Keybinds,
     Rebind(Control, KeybindSlot),
     ResetBindings,
+    CancelResetBindings,
+    ConfirmResetBindings,
     Back,
 }
 
@@ -307,6 +316,10 @@ fn page_targets(section: Section) -> Vec<SelectionTarget> {
         ],
         Section::Keybinds => keybind_targets(),
         Section::Capture => Vec::new(),
+        Section::ResetConfirm => vec![
+            SelectionTarget::Action(Action::CancelResetBindings),
+            SelectionTarget::Action(Action::ConfirmResetBindings),
+        ],
     }
 }
 
@@ -592,6 +605,7 @@ fn setup(mut commands: Commands) {
             spawn_controls_section(panel);
             spawn_keybinds_section(panel);
             spawn_capture_section(panel);
+            spawn_reset_confirm_section(panel);
         });
 }
 
@@ -790,6 +804,31 @@ fn spawn_capture_section(panel: &mut ChildSpawnerCommands) {
                 Text::new("Delete to clear · Esc to cancel"),
                 ui::text_style(16.0),
             ));
+        });
+}
+
+/// The Restore defaults confirmation prompt, shown in place of the
+/// Keybinds list under the same title, like the capture prompt. Cancel
+/// comes first so a second Menu Action press cannot confirm by accident.
+fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((Section::ResetConfirm, section_layout()))
+        .with_children(|menu| {
+            menu.spawn((
+                Text::new(
+                    "Restore all keybinds to their defaults? \
+                     Your current bindings will be lost.",
+                ),
+                ui::text_style(18.0),
+                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                Node {
+                    width: percent(100),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            spawn_button(menu, Action::CancelResetBindings, percent(100));
+            spawn_button(menu, Action::ConfirmResetBindings, percent(100));
         });
 }
 
@@ -1054,6 +1093,11 @@ fn navigate(
 ) {
     if !settings.is_open() {
         *was_open = false;
+        // Closing Settings discards an open prompt rather than leaving
+        // it armed for the next visit.
+        if settings.confirming_reset {
+            settings.confirming_reset = false;
+        }
         return;
     }
     if !*was_open {
@@ -1110,6 +1154,15 @@ fn navigate(
                 }
             }
         }
+        return;
+    }
+    // Esc closes only the confirmation prompt, returning to the list
+    // with Restore defaults selected, like Esc cancelling a capture.
+    // Other input falls through to the shared page navigation below,
+    // which moves between and activates the prompt's two buttons.
+    if settings.confirming_reset && keys.just_pressed(KeyCode::Escape) {
+        settings.confirming_reset = false;
+        selection.0 = SelectionTarget::Action(Action::ResetBindings);
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -1267,6 +1320,10 @@ fn activate(
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
+        Action::Back if settings.confirming_reset => {
+            settings.confirming_reset = false;
+            selection.0 = SelectionTarget::Action(Action::ResetBindings);
+        }
         Action::Back if settings.page == Section::Keybinds => {
             settings.page = Section::Controls;
             selection.0 = SelectionTarget::Action(Action::Keybinds);
@@ -1275,7 +1332,10 @@ fn activate(
             settings.page = Section::Categories;
             selection.0 = SelectionTarget::Action(restored);
         }
-        Action::Back => settings.open = false,
+        Action::Back => {
+            settings.open = false;
+            settings.confirming_reset = false;
+        }
         Action::OpenDisplay => open_page(settings, selection, Section::Display),
         Action::OpenGameplay => open_page(settings, selection, Section::Gameplay),
         Action::OpenSound => open_page(settings, selection, Section::Sound),
@@ -1287,7 +1347,21 @@ fn activate(
             selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
             settings.notice.clear();
         }
-        Action::ResetBindings => reset_bindings(bindings, config),
+        // Choosing Restore defaults only opens the prompt, with Cancel
+        // selected, so no single press can lose every custom binding.
+        Action::ResetBindings => {
+            settings.confirming_reset = true;
+            selection.0 = SelectionTarget::Action(Action::CancelResetBindings);
+        }
+        Action::CancelResetBindings => {
+            settings.confirming_reset = false;
+            selection.0 = SelectionTarget::Action(Action::ResetBindings);
+        }
+        Action::ConfirmResetBindings => {
+            reset_bindings(bindings, config);
+            settings.confirming_reset = false;
+            selection.0 = SelectionTarget::Action(Action::ResetBindings);
+        }
         Action::ToggleVsync => {
             vsync.0 = !vsync.0;
             config.save_vsync(vsync.0);
@@ -1543,7 +1617,8 @@ fn refresh_labels(
                     .get_secondary(control)
                     .map(|binding| binding.label())
                     .unwrap_or_else(|| "None".into()),
-                Action::ResetBindings => "Restore defaults".into(),
+                Action::ResetBindings | Action::ConfirmResetBindings => "Restore defaults".into(),
+                Action::CancelResetBindings => "Cancel".into(),
                 Action::Back => "Back (Esc)".into(),
             };
             text.set_if_neq(Text::new(title));
@@ -2652,11 +2727,42 @@ mod tests {
             });
             app.update();
         };
+        let custom = *app.world().resource::<Keybinds>();
         click(app, reset);
+        assert!(
+            app.world().resource::<SettingsMenu>().confirming_reset,
+            "clicking Restore defaults opens its confirmation prompt"
+        );
+        assert_eq!(
+            selected(app),
+            SelectionTarget::Action(Action::CancelResetBindings),
+            "the prompt opens with Cancel selected"
+        );
+        assert_eq!(
+            *app.world().resource::<Keybinds>(),
+            custom,
+            "opening the prompt changes no binding"
+        );
+        assert_eq!(
+            keybinds_scroll_y(app, pane),
+            scrolled,
+            "opening the prompt leaves the list where it is"
+        );
+        let confirm = action_button_entity(app, Action::ConfirmResetBindings);
+        click(app, confirm);
         assert_eq!(
             *app.world().resource::<Keybinds>(),
             Keybinds::default(),
-            "clicking Restore defaults resets every binding"
+            "confirming in the prompt resets every binding"
+        );
+        assert!(
+            !app.world().resource::<SettingsMenu>().confirming_reset,
+            "confirming closes the prompt"
+        );
+        assert_eq!(
+            selected(app),
+            SelectionTarget::Action(Action::ResetBindings),
+            "confirming restores Restore defaults selection"
         );
         assert!(
             app.world().resource::<SettingsMenu>().is_keybinds_open(),
@@ -2665,7 +2771,7 @@ mod tests {
         assert_eq!(
             keybinds_scroll_y(app, pane),
             scrolled,
-            "clicking Restore defaults leaves the list where it is"
+            "confirming Restore defaults leaves the list where it is"
         );
 
         click(app, back);
@@ -3345,7 +3451,7 @@ mod tests {
     }
 
     #[test]
-    fn rebind_and_reset_persist_to_the_config_file() {
+    fn rebind_persists_to_the_config_file() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
             .insert_state(GameState::Paused)
@@ -3407,14 +3513,212 @@ mod tests {
                 .get(Control::Holster),
             Some(Binding::Key(KeyCode::KeyT))
         );
+    }
 
-        // Resetting restores defaults in memory and on disk.
+    /// Rebinds two controls away from their defaults and saves the file,
+    /// as a player who already customized their bindings would have.
+    fn customize_keybinds(app: &mut App) {
+        let config = app.world().resource::<ConfigFile>().clone();
+        let mut bindings = app.world_mut().resource_mut::<Keybinds>();
+        bindings
+            .assign(
+                Control::Jump,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::KeyT),
+            )
+            .expect("an unused key");
+        bindings
+            .assign(
+                Control::Holster,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::KeyY),
+            )
+            .expect("an unused key");
+        config.save(&bindings);
+    }
+
+    fn assert_bindings_unchanged(app: &App, dir: &IsolatedConfigDir, custom: &Keybinds) {
+        assert_eq!(
+            *app.world().resource::<Keybinds>(),
+            *custom,
+            "live bindings unchanged"
+        );
+        assert_eq!(
+            config::load_keybinds(Some(&dir.file())),
+            *custom,
+            "saved bindings unchanged"
+        );
+    }
+
+    /// The prompt is open with Cancel selected, nothing has changed,
+    /// and Keybinds is still the open page behind it.
+    fn assert_reset_prompt_open(app: &App, dir: &IsolatedConfigDir, custom: &Keybinds) {
+        assert!(
+            app.world().resource::<SettingsMenu>().confirming_reset,
+            "the confirmation prompt is open"
+        );
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CancelResetBindings),
+            "Cancel is selected when the prompt opens"
+        );
+        assert_bindings_unchanged(app, dir, custom);
+        assert!(
+            app.world().resource::<SettingsMenu>().is_keybinds_open(),
+            "Keybinds is still the open page"
+        );
+    }
+
+    /// The prompt is closed, selection is back on Restore defaults
+    /// below the list, and bindings match `expected` live and on disk.
+    fn assert_reset_prompt_closed(app: &App, dir: &IsolatedConfigDir, expected: &Keybinds) {
+        assert!(
+            !app.world().resource::<SettingsMenu>().confirming_reset,
+            "the confirmation prompt is closed"
+        );
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ResetBindings),
+            "selection is back on Restore defaults"
+        );
+        assert_bindings_unchanged(app, dir, expected);
+        assert!(
+            app.world().resource::<SettingsMenu>().is_keybinds_open(),
+            "Keybinds is still the open page"
+        );
+    }
+
+    /// Choosing Restore defaults asks first: Cancel or Esc leaves every
+    /// binding untouched, confirming resets them live and on disk, by
+    /// keyboard and by mouse, through the menu a player uses.
+    #[test]
+    fn restore_defaults_asks_for_confirmation_before_resetting_bindings() {
+        let dir = IsolatedConfigDir::new("restore_defaults_confirm");
+        let mut app = title_settings_app(&dir);
+        let bindings = |app: &App| *app.world().resource::<Keybinds>();
+        let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
+        let prompt_open = |app: &App| app.world().resource::<SettingsMenu>().confirming_reset;
+
+        customize_keybinds(&mut app);
+        let custom = bindings(&app);
+        assert_bindings_unchanged(&app, &dir, &custom);
         {
-            let mut bindings = app.world_mut().resource_mut::<Keybinds>();
-            reset_bindings(&mut bindings, &config);
+            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
+            menu.page = Section::Keybinds;
         }
-        assert_eq!(*app.world().resource::<Keybinds>(), Keybinds::default());
-        assert_eq!(config::load_keybinds(Some(&path)), Keybinds::default());
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ResetBindings);
+        app.update();
+
+        // Keyboard: a second Menu Action activates the pre-selected
+        // Cancel, so pressing Menu Action twice changes nothing.
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_closed(&app, &dir, &custom);
+
+        // Keyboard: Menu Down and Menu Up move only between the prompt
+        // buttons, and Esc closes only the prompt.
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        press_key(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            selected(&app),
+            SelectionTarget::Action(Action::ConfirmResetBindings),
+            "Menu Down reaches Restore defaults in the prompt"
+        );
+        assert_bindings_unchanged(&app, &dir, &custom);
+        press_key(&mut app, KeyCode::KeyW);
+        assert_eq!(
+            selected(&app),
+            SelectionTarget::Action(Action::CancelResetBindings),
+            "Menu Up returns to Cancel in the prompt"
+        );
+        press_key(&mut app, KeyCode::Escape);
+        assert_reset_prompt_closed(&app, &dir, &custom);
+
+        // Closing Settings discards an open prompt instead of leaving
+        // it armed for the next visit.
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        app.world_mut().resource_mut::<SettingsMenu>().open = false;
+        app.update();
+        assert!(
+            !prompt_open(&app),
+            "closing Settings discards the open prompt"
+        );
+        assert_bindings_unchanged(&app, &dir, &custom);
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        {
+            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
+            menu.page = Section::Keybinds;
+        }
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ResetBindings);
+        app.update();
+
+        // Mouse: the prompt opens with Cancel selected, the list behind
+        // it cannot be hovered or clicked, and Cancel returns unchanged.
+        click_settings_action(&mut app, Action::ResetBindings, PointerButton::Primary);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        let back = keybinds_footer_button(&mut app, Action::Back);
+        app.world_mut()
+            .entity_mut(back)
+            .get_mut::<ComputedNode>()
+            .expect("footer button layout")
+            .size = Vec2::splat(20.0);
+        menu_ui::move_pointer(&mut app, back);
+        app.update();
+        assert_eq!(
+            selected(&app),
+            SelectionTarget::Action(Action::CancelResetBindings),
+            "hovering the list behind the prompt selects nothing"
+        );
+        click_settings_action(
+            &mut app,
+            Action::Rebind(Control::Jump, KeybindSlot::Primary),
+            PointerButton::Primary,
+        );
+        assert_reset_prompt_open(&app, &dir, &custom);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().capture,
+            None,
+            "clicking a binding behind the prompt starts no capture"
+        );
+        click_settings_action(
+            &mut app,
+            Action::CancelResetBindings,
+            PointerButton::Primary,
+        );
+        assert_reset_prompt_closed(&app, &dir, &custom);
+
+        // Keyboard confirm: navigation alone changes nothing, Menu
+        // Action on Restore defaults resets live and saved bindings.
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        press_key(&mut app, KeyCode::KeyS);
+        assert_bindings_unchanged(&app, &dir, &custom);
+        press_key(&mut app, KeyCode::Enter);
+        assert_reset_prompt_closed(&app, &dir, &Keybinds::default());
+
+        // Mouse confirm: customize again, then confirm with a click and
+        // find the defaults still there after a relaunch.
+        customize_keybinds(&mut app);
+        let custom = bindings(&app);
+        click_settings_action(&mut app, Action::ResetBindings, PointerButton::Primary);
+        assert_reset_prompt_open(&app, &dir, &custom);
+        click_settings_action(
+            &mut app,
+            Action::ConfirmResetBindings,
+            PointerButton::Primary,
+        );
+        assert_reset_prompt_closed(&app, &dir, &Keybinds::default());
+        let relaunched = title_settings_app(&dir);
+        assert_eq!(
+            bindings(&relaunched),
+            Keybinds::default(),
+            "the confirmed reset survives a relaunch"
+        );
     }
 
     fn press_key(app: &mut App, key: KeyCode) {
