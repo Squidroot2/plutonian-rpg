@@ -1,6 +1,6 @@
 use super::items::ConsumableEffect;
-use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 pub(crate) use super::test_support::variant_items;
+use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 use super::*;
 
 /// Every `NoticeId` variant as a RON notice entry, so a minimal dialogue
@@ -138,7 +138,10 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
             "instant_remedy",
         ),
     ] {
-        let file = append_entry(include_str!("../../../../data/items/catalog.item.ron"), entry);
+        let file = append_entry(
+            include_str!("../../../../data/items/catalog.item.ron"),
+            entry,
+        );
         let invalid: Items = ron::from_str(&file).expect("invalid consumable parses");
         let error = invalid
             .validate()
@@ -158,7 +161,10 @@ fn carried_weight_saturates_for_large_authored_weights() {
     let entry = RELAY_PIKE
         .replace("weight_hg: 51", &format!("weight_hg: {pike_hg}"))
         .replace("profile: Spear", "profile: Shortsword");
-    let file = append_entry(include_str!("../../../../data/items/catalog.item.ron"), &entry);
+    let file = append_entry(
+        include_str!("../../../../data/items/catalog.item.ron"),
+        &entry,
+    );
     let items: Items = ron::from_str(&file).expect("large item weights parse");
     items.validate().expect("large item weights validate");
     let pike = ItemKind::parse("relay_pike").expect("fixture item ID");
@@ -318,8 +324,11 @@ fn healing_potion_is_crafted_at_a_station_from_mycelium() {
 
 #[test]
 fn full_catalog_selection_includes_optional_catalogs() {
-    let catalogs = load_catalogs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"), CatalogSelection::ALL)
-        .expect("shipped data root validates");
+    let catalogs = load_catalogs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"),
+        CatalogSelection::ALL,
+    )
+    .expect("shipped data root validates");
     assert!(catalogs.locations.is_some());
     assert!(catalogs.statuses.is_some());
     assert!(catalogs.dialogue.is_some());

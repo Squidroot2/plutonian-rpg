@@ -857,7 +857,8 @@ pub(crate) fn joint_night(
 ///
 /// Tests build a current-version binary from this source, so editing
 /// the JSON changes what the tests inspect.
-pub(crate) const INSPECTOR_JSON: &str = include_str!("../../../../../tests/fixtures/inspector.json");
+pub(crate) const INSPECTOR_JSON: &str =
+    include_str!("../../../../../tests/fixtures/inspector.json");
 
 pub(crate) struct SeededSleepStatuses {
     player: ActorStatuses,

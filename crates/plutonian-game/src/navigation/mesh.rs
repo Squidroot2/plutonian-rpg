@@ -111,12 +111,7 @@ impl NavigationMeshes {
         }
     }
 
-    pub fn archipelago(
-        &self,
-        layout: WorldLayout,
-        area: Area,
-        size: AgentSize,
-    ) -> Option<Entity> {
+    pub fn archipelago(&self, layout: WorldLayout, area: Area, size: AgentSize) -> Option<Entity> {
         match self.entries.get(&MeshKey { layout, area })? {
             Entry::Generating { .. } => None,
             Entry::Built(classes) => classes

@@ -114,8 +114,9 @@ impl PowerDefinition {
 pub fn test_powers() -> &'static Powers {
     static POWERS: std::sync::OnceLock<Powers> = std::sync::OnceLock::new();
     POWERS.get_or_init(|| {
-        let powers: Powers = ron::from_str(include_str!("../../../../data/powers/catalog.power.ron"))
-            .expect("bundled power catalog");
+        let powers: Powers =
+            ron::from_str(include_str!("../../../../data/powers/catalog.power.ron"))
+                .expect("bundled power catalog");
         powers.validate().expect("bundled power catalog is valid");
         powers
     })

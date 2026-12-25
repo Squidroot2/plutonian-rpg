@@ -18,25 +18,33 @@ pub use npcs::{AppearancePiece, NpcAppearance, NpcId, Npcs};
 pub use npcs::{
     BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole,
 };
-pub use placements::{CollectedPickups, PlacedPickup, Placements};
-pub use placements::InnInfestationRoster;
 #[allow(
     unused_imports,
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
 )]
 pub(crate) use placements::EncounterGroup;
+pub use placements::InnInfestationRoster;
+pub use placements::{CollectedPickups, PlacedPickup, Placements};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};
-pub use skills::{ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank, Skills};
 pub(crate) use skills::{MIN_MODIFIER_PERCENT, ModifierGroupDefinition};
+pub use skills::{
+    ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
+    Skills,
+};
+pub(crate) use statuses::weapon_attack_kind;
 #[allow(
     unused_imports,
     reason = "status catalog types are consumed by runtime status application in #900"
 )]
-pub use statuses::{ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses};
-pub(crate) use statuses::{weapon_attack_kind};
+pub use statuses::{
+    ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
+    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses,
+};
 
 use crate::{GameState, loading::LoadStatus};
 use bevy::{
@@ -585,9 +593,7 @@ pub use enemies::test_enemies;
 pub use items::test_items;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use placements::{
-    test_consequential_placements, test_placements, test_relocated_guard_post,
-};
+pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
 #[cfg(any(test, feature = "test-support"))]
 pub use powers::test_powers;
 #[cfg(any(test, feature = "test-support"))]

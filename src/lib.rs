@@ -1,21 +1,22 @@
-pub(crate) use plutonian_game::{
-    GameState, appearance, attributes, audio_mix, blocking, camera, cave, combat, combat_audio,
-    combat_feedback, config, consumables, content, controls, crafting, crossing, dialogue, dungeon,
-    enemy, equipment, experience, food, footing_drill, guard, inn_cellar, interaction, inventory,
-    level, loading, music, navigation, nemi, paths, pause, player, player_menu, powers,
-    practice_dummy, quest, ranged, save, skills, statuses, storage, trading, weapon, world, worm,
-    worm_nest,
-};
-#[cfg(any(test, feature = "smoke"))]
-pub(crate) use plutonian_game::{charger_roach, spitter_roach, terrain};
 #[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::broodmother;
-#[cfg(test)]
-pub(crate) use plutonian_game::{centiworm, gullet_moth, hushcap, roach, sawjaw};
-#[cfg(any(test, feature = "smoke", feature = "headless"))]
+#[cfg(feature = "smoke")]
+pub(crate) use plutonian_game::pause;
+#[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::test_app;
 /// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
 pub use plutonian_game::travel;
+pub(crate) use plutonian_game::{
+    GameState, appearance, attributes, audio_mix, blocking, camera, cave, combat, combat_audio,
+    combat_feedback, config, consumables, content, crafting, crossing, dialogue, dungeon, enemy,
+    equipment, experience, footing_drill, guard, inn_cellar, interaction, inventory, level,
+    loading, music, navigation, nemi, paths, player, powers, practice_dummy, quest, ranged, save,
+    skills, statuses, storage, trading, weapon, world, worm, worm_nest,
+};
+#[cfg(test)]
+pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, roach, sawjaw};
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) use plutonian_game::{charger_roach, controls, player_menu, spitter_roach, terrain};
 #[cfg(any(test, feature = "headless"))]
 pub mod golden_capture;
 #[cfg(test)]
@@ -34,9 +35,9 @@ pub mod shots;
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
-mod ui;
 use bevy::window::{PresentMode, WindowMode};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
+pub(crate) use plutonian_ui as ui;
 
 /// Process options needed to construct the game application.
 pub struct Options {
@@ -236,7 +237,9 @@ fn add_game_plugins(
         .add_plugins(blocking::BlockingPlugin)
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,
-            ui::title::TitlePlugin,
+            ui::title::TitlePlugin {
+                game_version: env!("CARGO_PKG_VERSION"),
+            },
             audio_mix::AudioMixPlugin,
             music::MusicPlugin,
             ui::GameUiPlugin,

@@ -623,11 +623,7 @@ impl Npcs {
         })
     }
 
-    pub fn loadout(
-        &self,
-        id: NpcId,
-        items: &Items,
-    ) -> (AttributeRanks, Inventory, Equipment) {
+    pub fn loadout(&self, id: NpcId, items: &Items) -> (AttributeRanks, Inventory, Equipment) {
         self.try_loadout(id, items)
             .expect("NPC loadouts must be validated during boot")
     }
@@ -647,8 +643,8 @@ impl Npcs {
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_npcs() -> Npcs {
-    let npcs: Npcs =
-        ron::from_str(include_str!("../../../../data/npcs/catalog.npc.ron")).expect("NPC catalog parses");
+    let npcs: Npcs = ron::from_str(include_str!("../../../../data/npcs/catalog.npc.ron"))
+        .expect("NPC catalog parses");
     npcs.validate(super::test_items())
         .expect("NPC loadouts validate");
     npcs

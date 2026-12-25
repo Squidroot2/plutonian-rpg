@@ -55,7 +55,7 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
 - **Equipment and pickups**: store worn equipment in its attachment frame (`spine` for body armor, `head` for helmets, `spear_grip` / `musket_grip` / wrist sockets for weapons, matching holster sockets on `spine` for stowed gear).
   `--export` writes the bone-local `_worn.glb` and centers a base-origin pickup export from the same source.
   Recheck fit after changing the character rig.
-- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `src/content/npcs.rs`.
+- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/npcs.rs`.
   Leave keys at zero, never animate them, and keep feet, hands, cuffs, and the head unshaped.
   After editing a build or body armor, verify landmarks and armor clearance read-only:
 
@@ -72,7 +72,7 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
   ```
 
 - **Scoured ice**: `firmament.py` bakes base color, normal, and gloss maps plus `Ice tint` vertex colors (cut into 2 m planar cells so collision is unaffected).
-  At runtime, [relief.rs](../../src/world/relief.rs) generates mipmaps for normal-mapped materials.
+  At runtime, [relief.rs](../../crates/plutonian-game/src/world/relief.rs) generates mipmaps for normal-mapped materials.
 
 ## Polar environment maps
 
@@ -83,14 +83,14 @@ python -m pip install numpy==2.5.5 pillow==13.0.0
 python scripts/polar_light.py
 ```
 
-[polar_light.py](../../scripts/polar_light.py) reads the embedded Polar night PNG from `outpost.glb`, computes cosine-weighted diffuse irradiance and GGX-filtered specular mips (sRGB RGBA8 faces in `+X, -X, +Y, -Y, +Z, -Z` order), and writes byte streams embedded at compile time by [sky.rs](../../src/world/sky.rs).
+[polar_light.py](../../scripts/polar_light.py) reads the embedded Polar night PNG from `outpost.glb`, computes cosine-weighted diffuse irradiance and GGX-filtered specular mips (sRGB RGBA8 faces in `+X, -X, +Y, -Y, +Z, -Z` order), and writes byte streams embedded at compile time by [sky.rs](../../crates/plutonian-game/src/world/sky.rs).
 Rebuild the game to pick up a new bake.
 
 ## Adding a named Plutonian
 
 A new person needs no new art:
 
-1. Add their `NpcId` in `src/content/npcs.rs`.
+1. Add their `NpcId` in `crates/plutonian-game/src/content/npcs.rs`.
 2. Add a `data/npcs/catalog.npc.ron` entry combining existing `scale`, `build`, `growth`, `marking`, and `tints` values from the registries beside `NpcId` (omit fields for neutral defaults; prefer a cue a helmet cannot hide if they wear one).
 3. Run the [recognition review](verification.md#recognition-review) to stage every catalogued person and compare against their nearest lookalike.
 

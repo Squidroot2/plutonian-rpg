@@ -144,8 +144,7 @@ pub struct SessionEntity;
 #[derive(Resource)]
 pub struct SmokeRun(pub Instant);
 
-pub const ARENA_BOULDER_SITES: [Vec3; 2] =
-    [Vec3::new(2.5, 0.0, -2.0), Vec3::new(2.5, 0.0, 2.0)];
+pub const ARENA_BOULDER_SITES: [Vec3; 2] = [Vec3::new(2.5, 0.0, -2.0), Vec3::new(2.5, 0.0, 2.0)];
 
 /// Loot placed around the smoke arena, as (item, x, z) triples.
 pub(crate) const ARENA_LOOT: [(ItemKind, f32, f32); 14] = [

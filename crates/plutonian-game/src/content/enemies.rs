@@ -353,8 +353,9 @@ impl EnemyDefinition {
 pub fn test_enemies() -> &'static Enemies {
     static ENEMIES: std::sync::OnceLock<Enemies> = std::sync::OnceLock::new();
     ENEMIES.get_or_init(|| {
-        let enemies: Enemies = ron::from_str(include_str!("../../../../data/enemies/catalog.enemy.ron"))
-            .expect("shipped enemy catalog must parse");
+        let enemies: Enemies =
+            ron::from_str(include_str!("../../../../data/enemies/catalog.enemy.ron"))
+                .expect("shipped enemy catalog must parse");
         enemies
             .validate(super::test_items())
             .expect("shipped enemies must validate");

@@ -221,13 +221,7 @@ impl Inventory {
     }
 
     /// Store `quantity` units, `loaded` of which are loaded ranged copies.
-    pub fn deposit(
-        &mut self,
-        item: ItemKind,
-        quantity: u32,
-        loaded: u32,
-        items: &Items,
-    ) -> bool {
+    pub fn deposit(&mut self, item: ItemKind, quantity: u32, loaded: u32, items: &Items) -> bool {
         if items.require(item).is_err()
             || loaded > quantity
             || (loaded != 0 && items[item].ranged().is_none())
@@ -272,11 +266,7 @@ impl Inventory {
     }
 
     /// Take from exactly this entry. A partially taken stack retains its key.
-    pub fn take_entry(
-        &mut self,
-        key: InventoryKey,
-        quantity: u32,
-    ) -> Option<InventoryEntry> {
+    pub fn take_entry(&mut self, key: InventoryKey, quantity: u32) -> Option<InventoryEntry> {
         let index = self.index_of(key)?;
         let mut taken = self.entries[index];
         let remaining = taken.quantity().checked_sub(quantity)?;

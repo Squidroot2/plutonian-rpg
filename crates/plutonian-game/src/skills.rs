@@ -316,11 +316,7 @@ pub(crate) fn stranded_skills_after_removal(
 
 /// Learned perks connected in `before` that are still learned but cut off
 /// from the centre in `after`, in stable-ID order.
-pub fn newly_stranded(
-    catalog: &Skills,
-    before: &SkillRanks,
-    after: &SkillRanks,
-) -> Vec<ContentId> {
+pub fn newly_stranded(catalog: &Skills, before: &SkillRanks, after: &SkillRanks) -> Vec<ContentId> {
     let was_reached = reachable_learned(catalog, before);
     let reached = reachable_learned(catalog, after);
     after

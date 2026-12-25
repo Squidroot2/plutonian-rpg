@@ -87,7 +87,9 @@ def run_checks(binary: Path) -> list[str]:
 
 def main() -> int:
     target_version = parse_header_version(SAVE_RS.read_text(encoding='utf-8'))
-    print(f'Current save format version in crates/plutonian-game/src/save/save.rs: v{target_version}')
+    print(
+        f'Current save format version in crates/plutonian-game/src/save/save.rs: v{target_version}'
+    )
 
     binary = build_binary()
 

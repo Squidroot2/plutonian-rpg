@@ -101,6 +101,6 @@ as a pre-fight commitment, so casting in combat always has a predictable result.
 ## Implementation
 
 Focus derivations live alongside the other attributes in
-[`src/attributes.rs`](../../src/attributes.rs).
+[`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).
 Power definitions live in the power catalog under `data/powers/`,
 and casting reuses the shared ranged projectile and combat hit resolution.

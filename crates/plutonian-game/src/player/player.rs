@@ -1,6 +1,9 @@
 use super::{animation, petting, progression};
-pub use petting::{Petting};
-pub(crate) use petting::{advance_petting, caravan_parked_and_ready, clear_petting, pet_approach_allowed, resolve_pet_stance};
+pub use petting::Petting;
+pub(crate) use petting::{
+    advance_petting, caravan_parked_and_ready, clear_petting, pet_approach_allowed,
+    resolve_pet_stance,
+};
 pub use progression::{CharacterProgress, SavedProgress};
 
 use crate::{
@@ -24,9 +27,14 @@ use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
 pub use super::movement::PLUTONIAN_COLLIDER_RADIUS_M;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
-pub use super::movement::{DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_GROUND_OFFSET, Pace, Stamina, TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, input};
-pub(crate) use super::movement::{PLAYER_COLLIDER_LENGTH, SPRINT_STAMINA_PER_SECOND, face_camera, movement};
+pub use super::movement::{
+    DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_GROUND_OFFSET, Pace, Stamina,
+    TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, input,
+};
 use super::movement::{FootstepCadence, footsteps};
+pub(crate) use super::movement::{
+    PLAYER_COLLIDER_LENGTH, SPRINT_STAMINA_PER_SECOND, face_camera, movement,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use super::movement::{WALK_SPEED, in_recovery_bounds};
 pub use animation::{
@@ -34,13 +42,13 @@ pub use animation::{
     WEAPON_ARM_BONES, directional_walk_clips, profile_clips,
 };
 pub use animation::{ActorVisual, AnimationLibrary, NpcGait, bind_actor_animation};
-pub(crate) use animation::{add_weapon_animation_masks, grip_profile};
 #[cfg(any(test, feature = "test-support"))]
 pub use animation::{Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP};
 pub use animation::{
     PetVellikContract, ProfileClips, WEAPON_MASK_REFERENCE, WeaponPoseMask, add_weapon_mask_groups,
     overlay_mask,
 };
+pub(crate) use animation::{add_weapon_animation_masks, grip_profile};
 use animation::{animate, freeze, resume};
 
 pub struct PlayerPlugin;

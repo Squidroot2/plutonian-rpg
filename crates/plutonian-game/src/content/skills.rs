@@ -596,8 +596,9 @@ impl Skills {
 pub fn test_skills() -> &'static Skills {
     static SKILLS: std::sync::OnceLock<Skills> = std::sync::OnceLock::new();
     SKILLS.get_or_init(|| {
-        let skills: Skills = ron::from_str(include_str!("../../../../data/skills/catalog.skill.ron"))
-            .expect("bundled skill catalog parses");
+        let skills: Skills =
+            ron::from_str(include_str!("../../../../data/skills/catalog.skill.ron"))
+                .expect("bundled skill catalog parses");
         skills.validate().expect("bundled skill catalog is valid");
         skills
     })

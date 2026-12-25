@@ -85,11 +85,7 @@ pub(crate) fn buy_price(base_value: u32, charm: PriceMultiplier) -> u64 {
 }
 
 /// Buy and sell unit prices for `item`, or `None` when the item is not tradable.
-pub fn item_prices(
-    items: &Items,
-    item: ItemKind,
-    charm: PriceMultiplier,
-) -> Option<TradePrices> {
+pub fn item_prices(items: &Items, item: ItemKind, charm: PriceMultiplier) -> Option<TradePrices> {
     let base_value = items[item].base_value()?;
     Some(TradePrices {
         buy: buy_price(base_value, charm),

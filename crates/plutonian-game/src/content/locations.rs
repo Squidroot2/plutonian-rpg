@@ -404,9 +404,10 @@ mod tests {
 
     #[test]
     fn shipped_locations_validate_and_reject_duplicates_and_invalid_radius() {
-        let mut catalog: Locations =
-            ron::from_str(include_str!("../../../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let mut catalog: Locations = ron::from_str(include_str!(
+            "../../../../data/locations/catalog.location.ron"
+        ))
+        .expect("shipped location catalog parses");
         catalog
             .validate()
             .expect("shipped location catalog validates");
@@ -541,9 +542,10 @@ mod tests {
 
     #[test]
     fn shipped_catalog_regions_resolve_from_their_authored_bounds() {
-        let catalog: Locations =
-            ron::from_str(include_str!("../../../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let catalog: Locations = ron::from_str(include_str!(
+            "../../../../data/locations/catalog.location.ron"
+        ))
+        .expect("shipped location catalog parses");
 
         for region in &catalog.regions {
             let xz = match &region.bounds {
@@ -590,9 +592,10 @@ mod tests {
 
     #[test]
     fn region_cache_matches_linear_scan_across_shipped_regions_and_boundaries() {
-        let catalog: Locations =
-            ron::from_str(include_str!("../../../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let catalog: Locations = ron::from_str(include_str!(
+            "../../../../data/locations/catalog.location.ron"
+        ))
+        .expect("shipped location catalog parses");
         let mut cache = RegionCache::default();
 
         for area in [Area::Surface, Area::OldRelay, Area::WormNest] {

@@ -44,6 +44,7 @@ pub(super) fn model_paths(
     let sources = [
         "src",
         "crates/plutonian-game/src",
+        "crates/plutonian-ui/src",
         "crates/plutonian-assets/src/asset_check",
     ];
     for dir in sources {

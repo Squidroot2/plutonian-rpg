@@ -82,4 +82,4 @@ so humanoid enemies can adopt the same stance later without a refactor.
 
 Shield stats live in the item catalog (`data/items/catalog.item.ron`).
 Blocking stance transitions, stamina cost, guard-break stagger,
-and movement speed constants live in [`src/blocking.rs`](../../src/blocking.rs).
+and movement speed constants live in [`crates/plutonian-game/src/blocking.rs`](../../crates/plutonian-game/src/blocking.rs).

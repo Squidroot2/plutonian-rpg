@@ -79,8 +79,7 @@ pub const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
 pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 const TOVAN_PURSE: u64 = 300;
 /// Shared caravan-villager body size for colliders and settled poses.
-pub const VILLAGER_BODY_SIZE: Vec3 =
-    Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLIDER_RADIUS_M);
+pub const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLIDER_RADIUS_M);
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {

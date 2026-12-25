@@ -971,10 +971,7 @@ pub struct AttributeAllocationDraft {
 impl AttributeAllocationDraft {
     /// Start an attribute-only draft from confirmed ranks and the full
     /// projected attribute budget for this rest.
-    pub fn new(
-        starting: AttributeRanks,
-        available_points: u32,
-    ) -> Result<Self, AllocationError> {
+    pub fn new(starting: AttributeRanks, available_points: u32) -> Result<Self, AllocationError> {
         validate_rank_bounds(&starting)?;
         Ok(Self {
             starting,
@@ -1155,11 +1152,7 @@ impl AttributeAllocationDraft {
         Ok(())
     }
 
-    pub fn can_buy_skill(
-        &self,
-        catalog: &Skills,
-        skill: ContentId,
-    ) -> Result<(), AllocationError> {
+    pub fn can_buy_skill(&self, catalog: &Skills, skill: ContentId) -> Result<(), AllocationError> {
         let gate = next_rank_gate(
             catalog,
             &self.proposed_skills(),
@@ -1247,11 +1240,7 @@ impl AttributeAllocationDraft {
 
     /// Spend one skill point on the next rank of `skill`. Consumes no
     /// attribute points and leaves both tabs unchanged if blocked.
-    pub fn buy_skill(
-        &mut self,
-        catalog: &Skills,
-        skill: ContentId,
-    ) -> Result<(), AllocationError> {
+    pub fn buy_skill(&mut self, catalog: &Skills, skill: ContentId) -> Result<(), AllocationError> {
         self.can_buy_skill(catalog, skill)?;
         let entry = self.skill_increases.entry(skill).or_insert(0);
         *entry += 1;

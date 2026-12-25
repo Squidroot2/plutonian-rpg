@@ -720,7 +720,8 @@ fn animation_node(
 
 #[cfg(test)]
 fn shipped_quest_catalog() -> QuestCatalog {
-    ron::from_str(include_str!("../../../data/quests/catalog.quest.ron")).expect("shipped quest catalog")
+    ron::from_str(include_str!("../../../data/quests/catalog.quest.ron"))
+        .expect("shipped quest catalog")
 }
 
 #[cfg(test)]

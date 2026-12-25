@@ -5276,6 +5276,7 @@ dependencies = [
  "bevy_egui",
  "bevy_rerecast",
  "plutonian-game",
+ "plutonian-ui",
  "ron",
  "serde_json",
  "strum",
@@ -5289,6 +5290,20 @@ dependencies = [
  "plutonian-game",
  "schemars",
  "serde_json",
+]
+
+[[package]]
+name = "plutonian-ui"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "az",
+ "bevy",
+ "bevy_console",
+ "bevy_egui",
+ "plutonian-game",
+ "ron",
+ "strum",
 ]
 
 [[package]]

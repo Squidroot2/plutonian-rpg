@@ -73,9 +73,9 @@ Stamina neither drains nor recovers while airborne.
 ## Implementation
 
 Gait selection, airborne steering, and speed constants live in
-[`src/player/movement.rs`](../../src/player/movement.rs).
+[`crates/plutonian-game/src/player/movement.rs`](../../crates/plutonian-game/src/player/movement.rs).
 Stamina, carry limits, and jump/dodge costs live in
-[`src/attributes.rs`](../../src/attributes.rs).
+[`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).
 See [shields.md](shields.md), [ranged-weapons.md](ranged-weapons.md),
 [powers.md](powers.md), and [consumables.md](consumables.md)
 for stance-specific movement limits.

@@ -16,7 +16,7 @@ typically pushing some attributes above baseline and others below.
 The player starts at level 1 with zero unspent points.
 Each level gained grants attribute points to a shared pool
 (separately from [skill points](skill-trees.md);
-exact awards live in `src/player/progression.rs`).
+exact awards live in `crates/plutonian-game/src/player/progression.rs`).
 One point raises one attribute by one rank.
 See [Experience and Leveling](experience.md) for XP sources and level pacing.
 
@@ -51,7 +51,7 @@ while **Sleep and Save** writes them into the checkpoint and commits them live a
 
 ## The seven attributes
 
-Exact formulas and constants live in `src/attributes.rs`.
+Exact formulas and constants live in `crates/plutonian-game/src/attributes.rs`.
 Each attribute serves a distinct mechanical role:
 
 - **Vitality** governs survivability:
@@ -106,7 +106,7 @@ is returned safely to the backpack.
 
 ## High-level implementation
 
-Attribute definitions, stable save keys, and pure derivation functions live in `src/attributes.rs`
+Attribute definitions, stable save keys, and pure derivation functions live in `crates/plutonian-game/src/attributes.rs`
 so gameplay systems, UI previews, and checkpoint serialization share one source of truth.
 Actor progression and confirmed ranks are stored per actor,
 and derived capabilities resynchronize whenever confirmed ranks change.

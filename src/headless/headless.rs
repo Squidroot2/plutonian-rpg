@@ -63,6 +63,23 @@ fn explicit_new_player_name_survives_load_session_and_a_checkpoint_reload_restor
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
     });
+    let labels: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&Text, With<crate::ui::title::VersionLabel>>()
+        .iter(app.world())
+        .map(|text| text.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        labels.len(),
+        1,
+        "exactly one title version label: {labels:?}"
+    );
+    assert!(
+        labels[0].contains(env!("CARGO_PKG_VERSION")),
+        "title screen shows root package version {}, got: {}",
+        env!("CARGO_PKG_VERSION"),
+        labels[0]
+    );
     app.world_mut().resource_mut::<NewPlayerName>().0 = "Explicit Name".into();
     load_session(&mut app);
     assert_eq!(

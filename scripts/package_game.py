@@ -75,7 +75,7 @@ def launch(binary, cwd):
     env = os.environ.copy()
     for key in ('BEVY_ASSET_ROOT', 'CARGO_MANIFEST_DIR'):
         env.pop(key, None)
-    env['RUST_LOG'] = 'warn,plutonian_rpg=info,plutonian_game=info'
+    env['RUST_LOG'] = 'warn,plutonian_rpg=info,plutonian_game=info,plutonian_ui=info'
     args = [binary, '--windowed', '--save-dir', cwd / 'saves', '--config-dir', cwd / 'config']
     log = cwd / 'player.log'
     with (

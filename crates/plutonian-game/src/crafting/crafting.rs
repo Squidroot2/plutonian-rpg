@@ -49,12 +49,7 @@ pub struct StationAccess<'w, 's> {
 }
 
 impl StationAccess<'_, '_> {
-    pub fn reachable(
-        &self,
-        player: Entity,
-        area: Area,
-        position: Vec3,
-    ) -> Option<RecipeStation> {
+    pub fn reachable(&self, player: Entity, area: Area, position: Vec3) -> Option<RecipeStation> {
         let station = self.active.0?;
         let (&kind, transform) = self.stations.get(station).ok()?;
         let origin = position + Vec3::Y * INTERACT_HEIGHT;
@@ -138,10 +133,7 @@ fn craft(
 /// stay finite and payable even under a maximum-saving modifier, and the
 /// shared recipe definition is never rewritten. Actors without modifiers
 /// pay the catalog quantity.
-pub fn effective_ingredient_quantity(
-    quantity: u32,
-    modifiers: Option<&SkillModifiers>,
-) -> u32 {
+pub fn effective_ingredient_quantity(quantity: u32, modifiers: Option<&SkillModifiers>) -> u32 {
     let factor = modifiers.map_or(1.0, |modifiers| {
         modifiers.unconditional_multiplier(SkillModifierTarget::CraftingCost)
     });

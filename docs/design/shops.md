@@ -68,6 +68,6 @@ the loss is permanent for that run.
 ## Implementation
 
 Pricing curves, trade rules, and restock constants live in
-[`src/trading.rs`](../../src/trading.rs).
+[`crates/plutonian-game/src/trading.rs`](../../crates/plutonian-game/src/trading.rs).
 Item base values live in `data/items/catalog.item.ron`,
 and merchant inventories and purses live in the merchant catalog.

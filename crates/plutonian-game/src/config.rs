@@ -447,10 +447,7 @@ pub(crate) fn config_path() -> Option<PathBuf> {
 /// Pick the config file for this run: a unique temporary file for smoke
 /// runs, the override directory when one is given, else the normal path.
 /// Smoke runs stay isolated from the player's real configuration.
-pub fn select_config_file(
-    smoke: bool,
-    override_directory: Option<PathBuf>,
-) -> Option<PathBuf> {
+pub fn select_config_file(smoke: bool, override_directory: Option<PathBuf>) -> Option<PathBuf> {
     if smoke {
         return Some(
             std::env::temp_dir()

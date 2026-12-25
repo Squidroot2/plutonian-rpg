@@ -1,4 +1,6 @@
-use super::test_support::{choose_topic, interaction_app_with, leave_modal, press_interact, press_key};
+use super::test_support::{
+    choose_topic, interaction_app_with, leave_modal, press_interact, press_key,
+};
 use super::*;
 use crate::{
     GameState,

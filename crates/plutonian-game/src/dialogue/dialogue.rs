@@ -832,8 +832,10 @@ fn handle_topics(
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_catalog() -> DialogueCatalog {
-    ron::from_str(include_str!("../../../../data/dialogue/catalog.dialogue.ron"))
-        .expect("the shipped dialogue catalogue must parse")
+    ron::from_str(include_str!(
+        "../../../../data/dialogue/catalog.dialogue.ron"
+    ))
+    .expect("the shipped dialogue catalogue must parse")
 }
 
 /// Choose a shipped topic as its open conversation would.
