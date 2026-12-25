@@ -38,7 +38,16 @@ so a pack fans out instead of stacking in a single file.
 Another enemy crossing line of sight does not break pursuit,
 though terrain still blocks sight and bodies still block movement and strikes.
 
-When pursuit ends, returning ground enemies and guards follow a [navigation mesh](navigation.md) path
+When a pursuing ground enemy loses sight behind terrain within its leash,
+it follows its [navigation mesh](navigation.md) path to the player's last seen position
+rather than giving up immediately or tracking the hidden player live.
+Attacks still require sight and contact checks,
+and search state counts as active combat while remaining transient and unsaved.
+Reaching the last seen position without sight, running out of search time,
+exceeding the leash, or having no route sends the enemy home.
+The Broodmother, flyers, and rooted Hushcaps do not search around corners.
+
+When pursuit or search ends, returning ground enemies and guards follow a [navigation mesh](navigation.md) path
 sized to their body class so walls and ledges never trap them permanently.
 Returning enemies ignore the player until they reach home,
 preventing infinite kiting without getting stuck.

@@ -1,20 +1,29 @@
-//! Walking ground enemies and guards home along the navigation mesh.
+//! Walking ground enemies and guards along the navigation mesh —
+//! when returning home, searching to a last seen position, or chasing around cover.
 //!
-//! Planners only say where home is, in [`GroundMovement::homeward`].
-//! One system turns that into the next corner to walk to
-//! and drops the path on any tick without it,
-//! so reacquiring, attacking, arriving and dying all clear it.
+//! Planners name home in [`GroundMovement::homeward`] or step a search/chase
+//! directly via [`ReturnPath::step_toward_ground`] (marking [`GroundMovement::path_active`]).
+//! [`follow_return_paths`] turns `homeward` into the next corner (with crowd passing)
+//! and drops the path on any tick that uses neither,
+//! so reacquiring with clear sight, attacking, arriving, and dying all clear it.
 
-use super::GroundMovement;
+use super::{GroundMovement, PursuitCrowd};
 use crate::{
     combat::Dead,
-    navigation::{AgentSize, Navigation, PathFollower},
+    navigation::{AgentSize, Navigation, PathError, PathFollower},
+    player::PLAYER_GROUND_OFFSET,
+    terrain::walkable_height,
     world::Area,
 };
+use avian3d::prelude::*;
 use bevy::prelude::*;
 
-/// The way home of one ground actor.
-/// An actor without one heads straight home.
+/// Downward probe range used to find walkable ground beneath a player when
+/// recording their last seen position (covers a mid-jump player).
+const TARGET_GROUND_PROBE_M: f32 = 3.0;
+
+/// The navigation path follower of one ground actor.
+/// An actor without one heads straight to its goal and does not search around cover.
 #[derive(Component)]
 pub(crate) struct ReturnPath {
     area: Area,
@@ -28,12 +37,190 @@ impl ReturnPath {
             follower: PathFollower::new(size),
         }
     }
+
+    /// Follow a navigation path to `goal_ground` (on the floor), returning the
+    /// next corner at the actor's origin height (`ground_offset` above the floor),
+    /// `Ok(None)` on arrival, or `Err(PathError)` when no route exists.
+    pub(crate) fn step_toward_ground(
+        &mut self,
+        navigation: &Navigation,
+        position: Vec3,
+        goal_ground: Vec3,
+        ground_offset: f32,
+        delta: f32,
+    ) -> Result<Option<Vec3>, PathError> {
+        let offset = Vec3::Y * ground_offset;
+        self.follower
+            .follow(navigation, self.area, position - offset, goal_ground, delta)
+            .map(|corner| corner.map(|point| point + offset))
+    }
+
+    /// Forget any held path so the next query plans immediately.
+    pub(crate) fn clear(&mut self) {
+        self.follower.clear();
+    }
+
+    pub(crate) fn radius_m(&self) -> f32 {
+        self.follower.size().radius_m()
+    }
+}
+
+/// Whether an actor of `radius` has an unobstructed straight corridor from
+/// `from` to `to` (checked with center and lateral-edge rays).
+pub(crate) fn clear_corridor(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    from: Vec3,
+    to: Vec3,
+    radius: f32,
+) -> bool {
+    let delta = (to - from).with_y(0.0);
+    let Some(forward) = delta.try_normalize() else {
+        return true;
+    };
+    let right = Vec3::new(-forward.z, 0.0, forward.x) * radius;
+    super::clear_path(spatial, filter, from, to)
+        && super::clear_path(spatial, filter, from + right, to + right)
+        && super::clear_path(spatial, filter, from - right, to - right)
+}
+
+/// Floor position under a player's origin, resilient to jumps and slopes.
+pub(crate) fn ground_under(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    player_origin: Vec3,
+) -> Vec3 {
+    let y = walkable_height(spatial, filter, player_origin, TARGET_GROUND_PROBE_M, 0.0)
+        .unwrap_or(player_origin.y - PLAYER_GROUND_OFFSET);
+    player_origin.with_y(y)
+}
+
+/// Whether the crowd-passing waypoint toward the target was already computed
+/// for this enemy this tick (by the melee planner's bite approach), in which
+/// case it can be reused when the destination remains the target itself.
+pub(crate) enum TargetPassing {
+    /// Reuse this `passing_waypoint` result for the target.
+    Reuse(Option<Vec3>),
+    /// Compute the passing waypoint for the chosen destination inside.
+    Compute,
+}
+
+/// Choose the movement destination toward a visible target: direct (with
+/// crowd passing) when the body corridor is unobstructed, or the next
+/// navigation corner (with crowd passing) when a wall grazes the straight line.
+pub(crate) fn pursue_destination(
+    entity: Entity,
+    position: Vec3,
+    target: Vec3,
+    target_ground: Vec3,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    motion: &mut GroundMovement,
+    path: Option<&mut ReturnPath>,
+    passing: TargetPassing,
+) -> Vec3 {
+    let next_target = if let Some(path) = path
+        && !clear_corridor(
+            spatial,
+            &crowd.sight,
+            position + Vec3::Y * super::SIGHT_ORIGIN_HEIGHT,
+            target,
+            path.radius_m(),
+        ) {
+        motion.path_active = true;
+        path.step_toward_ground(
+            navigation,
+            position,
+            target_ground,
+            motion.ground_offset,
+            delta,
+        )
+        .ok()
+        .flatten()
+        .unwrap_or(target)
+    } else {
+        target
+    };
+    let waypoint = match passing {
+        // The bite approach already scanned bodies toward the target; reuse
+        // that result when the destination is still the target itself.
+        TargetPassing::Reuse(waypoint) if next_target == target => waypoint,
+        _ => crowd.passing_waypoint(entity, next_target, None, |point| {
+            motion.can_pass(spatial, &crowd.sight, position, point)
+        }),
+    };
+    waypoint.unwrap_or(next_target)
+}
+
+/// Outcome of one fixed tick searching toward a hidden player's last seen position.
+pub(crate) enum SearchStep {
+    /// Keep searching with the updated timer and crowd-adjusted next corner.
+    Continue { remaining: f32, destination: Vec3 },
+    /// Arrived without seeing the player, timed out, out of leash, or no route.
+    GiveUp,
+}
+
+/// Advance a ground enemy's search toward `last_seen_ground` along its
+/// navigation path, applying crowd passing to the next corner.
+pub(crate) fn step_search(
+    entity: Entity,
+    position: Vec3,
+    home: Vec3,
+    leash_radius: f32,
+    last_seen_ground: Vec3,
+    remaining: f32,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    motion: &GroundMovement,
+    path: Option<&mut ReturnPath>,
+) -> SearchStep {
+    let next_remaining = remaining - delta;
+    if next_remaining <= 0.0
+        || position.xz().distance(home.xz()) >= leash_radius
+        || last_seen_ground.xz().distance(home.xz()) >= leash_radius
+    {
+        if let Some(path) = path {
+            path.clear();
+        }
+        return SearchStep::GiveUp;
+    }
+    let Some(path) = path else {
+        return SearchStep::GiveUp;
+    };
+    match path.step_toward_ground(
+        navigation,
+        position,
+        last_seen_ground,
+        motion.ground_offset,
+        delta,
+    ) {
+        Ok(Some(corner)) => {
+            let waypoint = crowd.passing_waypoint(entity, corner, None, |point| {
+                motion.can_pass(spatial, &crowd.sight, position, point)
+            });
+            SearchStep::Continue {
+                remaining: next_remaining,
+                destination: waypoint.unwrap_or(corner),
+            }
+        }
+        Ok(None) | Err(_) => {
+            path.clear();
+            SearchStep::GiveUp
+        }
+    }
 }
 
 pub(crate) fn follow_return_paths(
     time: Res<Time<Fixed>>,
     navigation: Navigation,
+    crowd: Res<PursuitCrowd>,
+    spatial: SpatialQuery,
     mut actors: Query<(
+        Entity,
         &Transform,
         &mut GroundMovement,
         Option<&mut ReturnPath>,
@@ -41,8 +228,9 @@ pub(crate) fn follow_return_paths(
     )>,
 ) {
     let delta = time.delta_secs();
-    for (transform, mut motion, path, dead) in &mut actors {
+    for (entity, transform, mut motion, path, dead) in &mut actors {
         let home = motion.homeward.take().filter(|_| !dead);
+        let active = std::mem::take(&mut motion.path_active) && !dead;
         let Some(mut path) = path else {
             if let Some(home) = home {
                 motion.destination = Some(home);
@@ -50,18 +238,24 @@ pub(crate) fn follow_return_paths(
             continue;
         };
         let Some(home) = home else {
-            path.follower.clear();
+            if !active {
+                path.clear();
+            }
             continue;
         };
         let area = path.area;
-        motion.destination = Some(path.follower.next_point(
+        let corner = path.follower.next_point(
             &navigation,
             area,
             transform.translation,
             home,
             motion.ground_offset,
             delta,
-        ));
+        );
+        let waypoint = crowd.passing_waypoint(entity, corner, None, |point| {
+            motion.can_pass(&spatial, &crowd.sight, transform.translation, point)
+        });
+        motion.destination = Some(waypoint.unwrap_or(corner));
     }
 }
 
@@ -83,7 +277,6 @@ pub(crate) mod tests {
         test_app::finish_app,
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };
-    use avian3d::prelude::*;
 
     /// How far from the wall each side of it the actor and its home stand.
     pub(crate) const FROM_WALL_M: f32 = 3.0;
@@ -153,6 +346,9 @@ pub(crate) mod tests {
         ground_offset: f32,
         waiting: fn(&World, Entity) -> bool,
         engaged: fn(&World, Entity) -> bool,
+        searching: fn(&World, Entity) -> bool,
+        returning: fn(&World, Entity) -> bool,
+        attacking: fn(&World, Entity) -> bool,
     }
 
     fn spawn_roach(commands: &mut Commands, home: Transform) -> Entity {
@@ -212,6 +408,21 @@ pub(crate) mod tests {
                     MeleePhase::Waiting | MeleePhase::Returning
                 )
             },
+            searching: |world, actor| {
+                matches!(
+                    phase::<MeleePursuit>(world, actor).phase,
+                    MeleePhase::Searching { .. }
+                )
+            },
+            returning: |world, actor| {
+                phase::<MeleePursuit>(world, actor).phase == MeleePhase::Returning
+            },
+            attacking: |world, actor| {
+                matches!(
+                    phase::<MeleePursuit>(world, actor).phase,
+                    MeleePhase::Windup(_) | MeleePhase::Recovery(_)
+                )
+            },
         },
         Species {
             name: "charger",
@@ -226,6 +437,21 @@ pub(crate) mod tests {
                     ChargerPhase::Waiting | ChargerPhase::Returning
                 )
             },
+            searching: |world, actor| {
+                matches!(
+                    phase::<ChargerPursuit>(world, actor).phase,
+                    ChargerPhase::Searching { .. }
+                )
+            },
+            returning: |world, actor| {
+                phase::<ChargerPursuit>(world, actor).phase == ChargerPhase::Returning
+            },
+            attacking: |world, actor| {
+                matches!(
+                    phase::<ChargerPursuit>(world, actor).phase,
+                    ChargerPhase::Brace(_) | ChargerPhase::Rush { .. }
+                )
+            },
         },
         Species {
             name: "spitter",
@@ -238,6 +464,21 @@ pub(crate) mod tests {
                 !matches!(
                     phase::<SpitterPursuit>(world, actor).phase,
                     SpitterPhase::Waiting | SpitterPhase::Returning
+                )
+            },
+            searching: |world, actor| {
+                matches!(
+                    phase::<SpitterPursuit>(world, actor).phase,
+                    SpitterPhase::Searching { .. }
+                )
+            },
+            returning: |world, actor| {
+                phase::<SpitterPursuit>(world, actor).phase == SpitterPhase::Returning
+            },
+            attacking: |world, actor| {
+                matches!(
+                    phase::<SpitterPursuit>(world, actor).phase,
+                    SpitterPhase::Windup { .. }
                 )
             },
         },
@@ -300,5 +541,248 @@ pub(crate) mod tests {
             });
             step_until(&mut app, 100, |world| !following(world, actor));
         }
+    }
+
+    #[test]
+    fn enemies_round_a_wall_to_last_seen_without_attacking_hidden_then_attack_on_sight() {
+        use crate::combat::CombatState;
+
+        for species in SPECIES {
+            let name = species.name;
+            let mut app = walled_app(Vec3::ZERO, |_| {});
+            // Wall spans x = -5..5 at z = 0. Home sits south of the wall;
+            // the corner at (6.0, 0.0) is visible from home and opens onto the far side.
+            let home = Vec3::new(2.0, species.ground_offset, -4.0);
+            let corner = Vec3::new(6.0, PLAYER_GROUND_OFFSET, 0.0);
+            let behind_wall = Vec3::new(3.2, PLAYER_GROUND_OFFSET, 1.4);
+            let player = app
+                .world_mut()
+                .spawn((
+                    Player::default(),
+                    Health::new(500.0),
+                    Transform::from_translation(corner),
+                ))
+                .id();
+            let actor = (species.spawn)(
+                &mut app.world_mut().commands(),
+                Transform::from_translation(home),
+            );
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            step_until(&mut app, 100, |world| (species.engaged)(world, actor));
+
+            // Step behind the wall and stop. The enemy must search without
+            // starting any attack while the player is hidden, then reacquire
+            // after rounding the corner and attack.
+            place(&mut app, player, behind_wall);
+            let mut saw_searching = false;
+            let mut saw_attack = false;
+            let mut max_x = f32::NEG_INFINITY;
+            for _ in 0..RETURN_BUDGET {
+                app.update();
+                let world = app.world();
+                max_x = max_x.max(
+                    world
+                        .get::<Transform>(actor)
+                        .expect("actor pose")
+                        .translation
+                        .x,
+                );
+                if (species.searching)(world, actor) {
+                    saw_searching = true;
+                    assert_eq!(
+                        *world.resource::<CombatState>(),
+                        CombatState::Engaged,
+                        "{name}: searching enemy counts as a combat threat"
+                    );
+                    assert!(
+                        !(species.attacking)(world, actor),
+                        "{name}: must not start an attack while searching"
+                    );
+                }
+                if (species.attacking)(world, actor) {
+                    saw_attack = true;
+                    break;
+                }
+            }
+            assert!(saw_searching, "{name}: must search on losing sight");
+            assert!(
+                saw_attack,
+                "{name}: must round the wall, regain sight, and attack"
+            );
+            assert!(
+                max_x > 5.0,
+                "{name}: must have rounded the east edge of the wall (max_x={max_x})"
+            );
+        }
+    }
+
+    #[test]
+    fn enemies_reach_last_seen_give_up_and_return_home_when_player_leaves() {
+        use crate::combat::CombatState;
+
+        for species in SPECIES {
+            let name = species.name;
+            let mut app = walled_app(Vec3::ZERO, |_| {});
+            let home = Vec3::new(3.0, species.ground_offset, -2.5);
+            let corner = Vec3::new(6.0, PLAYER_GROUND_OFFSET, 0.0);
+            let escaped = Vec3::new(-4.0, PLAYER_GROUND_OFFSET, 6.0);
+            let player = app
+                .world_mut()
+                .spawn((
+                    Player::default(),
+                    Health::new(500.0),
+                    Transform::from_translation(corner),
+                ))
+                .id();
+            let actor = (species.spawn)(
+                &mut app.world_mut().commands(),
+                Transform::from_translation(home),
+            );
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            step_until(&mut app, 100, |world| (species.engaged)(world, actor));
+
+            place(&mut app, player, escaped);
+            let mut saw_searching = false;
+            let mut closest_to_corner = f32::INFINITY;
+            let mut saw_returning = false;
+            for _ in 0..RETURN_BUDGET {
+                app.update();
+                let world = app.world();
+                let pos = world.get::<Transform>(actor).expect("pose").translation;
+                if (species.searching)(world, actor) {
+                    saw_searching = true;
+                    closest_to_corner = closest_to_corner.min(pos.xz().distance(corner.xz()));
+                    assert!(
+                        !(species.attacking)(world, actor),
+                        "{name}: must not attack while player is hidden"
+                    );
+                }
+                if (species.returning)(world, actor) {
+                    saw_returning = true;
+                    assert_eq!(
+                        *world.resource::<CombatState>(),
+                        CombatState::Clear,
+                        "{name}: returning enemy clears combat state"
+                    );
+                    break;
+                }
+            }
+            assert!(saw_searching, "{name}: must search to last seen");
+            assert!(
+                closest_to_corner < 1.0,
+                "{name}: must reach last seen before giving up, closest {closest_to_corner}"
+            );
+            assert!(saw_returning, "{name}: must give up and return home");
+            step_until(&mut app, RETURN_BUDGET, |world| {
+                (species.waiting)(world, actor)
+            });
+            assert!(flat_distance(&app, actor, home) < 0.3, "{name}: is home");
+        }
+    }
+
+    #[test]
+    fn breaking_sight_beyond_leash_sends_enemy_home() {
+        let mut app = walled_app(Vec3::ZERO, |_| {});
+        let home = Vec3::new(0.0, roach::GROUND_OFFSET, -8.5);
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(500.0),
+                Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, -4.0),
+            ))
+            .id();
+        let actor = spawn_roach(
+            &mut app.world_mut().commands(),
+            Transform::from_translation(home),
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        step_until(&mut app, 100, |world| {
+            phase::<MeleePursuit>(world, actor).phase == MeleePhase::Pursuing
+        });
+
+        // Break sight behind the wall, then move the searching roach itself
+        // beyond the 10 m leash (`step_search` checks the enemy position
+        // against the leash before walking another step).
+        place(&mut app, player, Vec3::new(0.0, PLAYER_GROUND_OFFSET, 1.0));
+        step_until(&mut app, 100, |world| {
+            matches!(
+                phase::<MeleePursuit>(world, actor).phase,
+                MeleePhase::Searching { .. }
+            )
+        });
+        place(&mut app, actor, Vec3::new(8.0, roach::GROUND_OFFSET, -2.0));
+        step_until(&mut app, 100, |world| {
+            phase::<MeleePursuit>(world, actor).phase == MeleePhase::Returning
+        });
+        step_until(&mut app, RETURN_BUDGET, |world| {
+            phase::<MeleePursuit>(world, actor).phase == MeleePhase::Waiting
+        });
+        assert!(flat_distance(&app, actor, home) < 0.3);
+    }
+
+    #[test]
+    fn two_enemies_chase_around_one_corner_without_blocking_each_other() {
+        use crate::combat::ConfirmedHit;
+
+        let mut app = walled_app(Vec3::ZERO, |_| {});
+        let corner = Vec3::new(6.0, PLAYER_GROUND_OFFSET, 0.0);
+        let behind_wall = Vec3::new(3.2, PLAYER_GROUND_OFFSET, 1.6);
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(500.0),
+                Transform::from_translation(corner),
+            ))
+            .id();
+        let lead = spawn_roach(
+            &mut app.world_mut().commands(),
+            Transform::from_xyz(3.2, roach::GROUND_OFFSET, -2.2),
+        );
+        let trailer = spawn_roach(
+            &mut app.world_mut().commands(),
+            Transform::from_xyz(2.0, roach::GROUND_OFFSET, -3.2),
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        step_until(&mut app, 100, |world| {
+            [lead, trailer]
+                .into_iter()
+                .all(|actor| phase::<MeleePursuit>(world, actor).phase == MeleePhase::Pursuing)
+        });
+
+        place(&mut app, player, behind_wall);
+        let mut cursor = app
+            .world()
+            .resource::<Messages<ConfirmedHit>>()
+            .get_cursor_current();
+        let mut attackers = std::collections::HashSet::new();
+        for _ in 0..RETURN_BUDGET {
+            app.update();
+            for hit in cursor.read(app.world().resource::<Messages<ConfirmedHit>>()) {
+                if hit.target == player {
+                    attackers.insert(hit.source);
+                }
+            }
+            if attackers.contains(&lead) && attackers.contains(&trailer) {
+                break;
+            }
+        }
+        assert!(
+            attackers.contains(&lead) && attackers.contains(&trailer),
+            "both pursuers must round the corner and land a hit, got {attackers:?}; lead={:?} {:?}, trailer={:?} {:?}",
+            app.world().get::<Transform>(lead).map(|t| t.translation),
+            phase::<MeleePursuit>(app.world(), lead).phase,
+            app.world().get::<Transform>(trailer).map(|t| t.translation),
+            phase::<MeleePursuit>(app.world(), trailer).phase,
+        );
     }
 }

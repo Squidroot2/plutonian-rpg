@@ -1264,6 +1264,12 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     assert_keeper_bag_keyless(app.world(), keeper);
 
     // Plain sleep does not sweep the keeper's corpse.
+    // Teleporting away from the worm nest return ledge leaves alerted surface
+    // worms searching briefly; let combat clear before interacting with the cot.
+    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    step_until(&mut app, 300, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+    });
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),

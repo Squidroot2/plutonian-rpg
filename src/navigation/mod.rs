@@ -19,7 +19,5 @@ pub(crate) use disk::player_cache_dir;
 pub(crate) use follow::PathFollower;
 pub(crate) use mesh::NavigationMeshes;
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
-pub(crate) use query::Navigation;
-#[cfg(test)]
-pub(crate) use query::PathError;
+pub(crate) use query::{Navigation, PathError};
 pub(crate) use size::AgentSize;

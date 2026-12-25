@@ -17,7 +17,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
-    navigation::AgentSize,
+    navigation::{AgentSize, Navigation},
     nemi::Nemi,
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
@@ -113,6 +113,7 @@ struct GuardAction {
     chase_speed: f32,
     next_hand: Hand,
     ready: Option<Hand>,
+    chasing: bool,
 }
 
 fn spawn_guards(
@@ -187,6 +188,7 @@ fn spawn_guards(
                         chase_speed,
                         next_hand: Hand::Main,
                         ready: None,
+                        chasing: false,
                     },
                     HitReaction::new(enemy::HIT_REACTION_SECONDS),
                     RemoveColliderOnDeath,
@@ -219,10 +221,12 @@ fn spawn_guards(
 
 fn plan_guard_actions(
     crowd: Res<enemy::PursuitCrowd>,
+    time: Res<Time<Fixed>>,
     items: Res<Items>,
     placements: Res<Placements>,
     security: Res<OutpostSecurity>,
     spatial: SpatialQuery,
+    navigation: Navigation,
     players: Query<(Entity, &Transform), (With<Player>, Without<GuardPost>, Without<Dead>)>,
     mut guards: Query<
         (
@@ -235,6 +239,7 @@ fn plan_guard_actions(
             &Equipment,
             &Inventory,
             &CarryLimits,
+            Option<&mut enemy::ReturnPath>,
         ),
         (Without<Player>, Without<Dead>),
     >,
@@ -242,14 +247,32 @@ fn plan_guard_actions(
     let Ok((player, target)) = players.single() else {
         return;
     };
-    for (entity, post, mut pose, mut movement, mut action, attack, equipment, bag, limits) in
-        &mut guards
+    let delta = time.delta_secs();
+    let shared_target_ground = enemy::target_ground(&crowd, &spatial, target.translation);
+    for (
+        entity,
+        post,
+        mut pose,
+        mut movement,
+        mut action,
+        attack,
+        equipment,
+        bag,
+        limits,
+        mut path,
+    ) in &mut guards
     {
         movement.destination = None;
         movement.speed =
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.ready = None;
         if !security.defends(target.translation) {
+            if action.chasing {
+                action.chasing = false;
+                if let Some(path) = path.as_deref_mut() {
+                    path.clear();
+                }
+            }
             let home = placements.guard_post(*post).home();
             if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
                 // Posts are authored on the floor, a ground offset below the guard's origin.
@@ -258,6 +281,12 @@ fn plan_guard_actions(
                 pose.set_if_neq(pose.with_rotation(home.rotation));
             }
             continue;
+        }
+        if !action.chasing {
+            action.chasing = true;
+            if let Some(path) = path.as_deref_mut() {
+                path.clear();
+            }
         }
         if attack.active() {
             continue;
@@ -275,13 +304,19 @@ fn plan_guard_actions(
             pose.rotation = facing;
             action.ready = Some(hand);
         } else {
-            movement.destination = Some(
-                crowd
-                    .passing_waypoint(entity, target.translation, None, |point| {
-                        movement.can_pass(&spatial, &crowd.sight, pose.translation, point)
-                    })
-                    .unwrap_or(target.translation),
-            );
+            movement.destination = Some(enemy::pursue_destination(
+                entity,
+                pose.translation,
+                target.translation,
+                shared_target_ground,
+                delta,
+                &navigation,
+                &crowd,
+                &spatial,
+                &mut movement,
+                path.as_deref_mut(),
+                enemy::TargetPassing::Compute,
+            ));
         }
     }
 }
@@ -485,6 +520,7 @@ mod tests {
                     chase_speed: 5.5,
                     next_hand: Hand::Main,
                     ready: None,
+                    chasing: false,
                 },
                 CorpseLoot {
                     stacks: vec![Pickup {
@@ -587,6 +623,7 @@ mod tests {
                     chase_speed: 5.5,
                     next_hand: Hand::Main,
                     ready: None,
+                    chasing: false,
                 },
             ))
             .id();
