@@ -198,9 +198,7 @@ def ensure_tag_available(
 ) -> None:
     """Reject a target tag that already exists as a git tag or GitHub release."""
     if target_tag in set(existing_tags):
-        raise ReleasePolicyError(
-            f'Tag {target_tag} already exists in git. Choose a newer version.'
-        )
+        raise ReleasePolicyError(f'Tag {target_tag} already exists in git. Choose a newer version.')
     if not isinstance(releases, list):
         raise ReleasePolicyError('GitHub releases response must be a JSON array.')
     for item in releases:
@@ -279,9 +277,7 @@ def check_save_compatibility(
     if baseline is None:
         return False
     if baseline_save_format is None:
-        raise ReleasePolicyError(
-            f'Missing baseline save format version for {baseline.tag_name}.'
-        )
+        raise ReleasePolicyError(f'Missing baseline save format version for {baseline.tag_name}.')
     if baseline_save_format == candidate_save_format:
         return False
 
@@ -382,7 +378,7 @@ def parse_request(text: str) -> ReleaseRequest:
     version = parse_semver(version_raw)
 
     tag = data.get('tag')
-    if tag != version.tag:
+    if not isinstance(tag, str) or tag != version.tag:
         raise ReleasePolicyError(
             f'release/request.json tag {tag!r} does not match version {version.tag!r}.'
         )
@@ -770,8 +766,7 @@ def verify_release_pr_identity(
         )
 
     touched_request = any(
-        entry.get('filename') == REQUEST_POSIX
-        and entry.get('status') in {'added', 'modified'}
+        entry.get('filename') == REQUEST_POSIX and entry.get('status') in {'added', 'modified'}
         for entry in changed_files
         if isinstance(entry, Mapping)
     )
