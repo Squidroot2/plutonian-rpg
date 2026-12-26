@@ -66,7 +66,7 @@ or explore the surface worm nest and its subterranean burrow to the west at any 
 
 After reading the archive survey log inside the Old Relay,
 clearing the Hushcap threat in South Basin opens the southwest gate and brings the crossing caravan back to Nivalis.
-Follow the road past the overlook to reach Ilo's camp — whose lit tent holds a free travelers' cot, crafting station, and methane ice seam —
+Follow the road past the overlook to reach Ilo's camp — a lit tent with a free travelers' cot inside, a crafting station outside, and a methane ice seam behind it —
 and continue on to [the Crossing Inn](../images/crossing-inn.png),
 where clearing the infestation unlocks another Surface checkpoint bed.
 
