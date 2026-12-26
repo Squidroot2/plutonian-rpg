@@ -28,7 +28,6 @@ worried that he has not checked in.
 
 He is old, meticulous, and embarrassed to need help.
 He has counted his lamps every night for years, and that count is the one thing he trusts.
-He is never comic relief.
 
 He lives in a small patched tent in the first wide basin, before the Sawjaw cave.
 Its cloth glows amber from the lamp inside, making it the first warm shape after the turn.
