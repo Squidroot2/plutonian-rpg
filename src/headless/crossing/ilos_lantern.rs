@@ -381,6 +381,11 @@ fn assert_lantern_persists_across_saves(app: &mut App) {
 fn sawjaw_behaves_identically_with_lantern_on_and_off() {
     fn run_probe(lit: bool) -> (bool, usize, Vec3) {
         let mut app = playing_game();
+        // One fixed tick per frame: otherwise the leftover fixed-step time from asset
+        // loading decides which frame gets a second tick, shifting `woke_tick` by one.
+        app.world_mut()
+            .resource_mut::<Time<Fixed>>()
+            .set_timestep(crate::test_app::STEP);
         let items = app.world().resource::<Items>().clone();
         assert!(app.world_mut().actor_data_mut::<Inventory>().add(
             ItemKind::IlosLantern,
@@ -397,8 +402,11 @@ fn sawjaw_behaves_identically_with_lantern_on_and_off() {
         app.update();
         if lit {
             tap_key(&mut app, KeyCode::KeyT, "t");
+        } else {
+            // `tap_key` spends two frames, one for the press and one for the release.
+            app.update();
+            app.update();
         }
-        // Advance both runs by the same number of frames so `Time<Fixed>` stays aligned.
         for _ in 0..10 {
             app.update();
         }
