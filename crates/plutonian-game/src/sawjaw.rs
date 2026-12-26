@@ -99,7 +99,8 @@ const CORPSE_DROP_GRAVITY_MPS2: f32 = 24.0;
 
 /// How long a pursuing Sawjaw keeps chasing after losing sight while the player stays inside its chamber.
 pub const SIGHT_LOSS_GRACE_S: f32 = 1.5;
-const FLIGHT_CLEARANCE_RADIUS_M: f32 = WING_SHOULDER_OFFSET_X_M + WING_SHOULDER_RADIUS_M + 0.06;
+/// Reserve the full wingbeat on straight paths and detours around rock columns.
+const FLIGHT_CLEARANCE_RADIUS_M: f32 = 1.5;
 const FLIGHT_CLEARANCE_HEIGHT_M: f32 = TORSO_RADIUS_M * 2.0;
 const DETOUR_CELL_SIZE_M: f32 = 0.75;
 const DETOUR_MAX_GRID_AXIS: usize = 64;
@@ -1480,19 +1481,18 @@ fn move_sawjaws(
 
         let moved_pos = if horizontal_velocity.length_squared() > 0.0 {
             let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-            let output = mover.move_and_slide(
+            let slid = enemy::slide_enemy(
+                &mover,
                 collider,
                 position,
                 transform.rotation,
                 horizontal_velocity,
-                time.delta(),
-                &MoveAndSlideConfig::default(),
+                delta,
                 &filter,
-                |_| MoveAndSlideHitResponse::Accept,
             );
             // The entrance is wider than the high flight box. Descend before
             // leaving it, then use the chamber walls and actual terrain collisions.
-            clamp_xz(output.position, flight.active_bounds(position))
+            clamp_xz(slid, flight.active_bounds(position))
         } else {
             position
         };

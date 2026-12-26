@@ -13,6 +13,12 @@ use bevy::{
     render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection},
 };
 
+const FLATS_REGION_ID: ContentId = ContentId::new("listening_flats");
+/// Includes the roofed approaches and both bends outside the wake chambers.
+const SAWJAW_VAULT: Rect = Rect {
+    min: Vec2::new(-35.0, 185.0),
+    max: Vec2::new(90.0, 216.0),
+};
 const HUSHCAP_REGION_ID: ContentId = ContentId::new("hushcap_caverns");
 const NIVALIS_REGION_ID: ContentId = ContentId::new("nivalis");
 const INN_LOCATION_ID: ContentId = ContentId::new("inn");
@@ -47,6 +53,7 @@ pub enum LightingProfileId {
     InnInterior,
     SurfaceTrail,
     SurfaceCavern,
+    SawjawCave,
     HushcapCaverns,
     OldRelay,
     WormNest,
@@ -152,6 +159,7 @@ pub fn lighting_preset(id: LightingProfileId) -> LocationLighting {
         | LightingProfileId::InnInterior
         | LightingProfileId::SmokeArena => surface_preset(id),
         LightingProfileId::SurfaceCavern
+        | LightingProfileId::SawjawCave
         | LightingProfileId::HushcapCaverns
         | LightingProfileId::OldRelay
         | LightingProfileId::WormNest
@@ -205,6 +213,13 @@ fn surface_preset(id: LightingProfileId) -> LocationLighting {
 
 fn underground_preset(id: LightingProfileId) -> LocationLighting {
     match id {
+        LightingProfileId::SawjawCave => LocationLighting {
+            ambient_brightness: 24.0,
+            fog_color: Color::srgb(0.018, 0.026, 0.045).to_linear(),
+            fog_start_m: 9.0,
+            fog_end_m: 48.0,
+            ..underground_preset(LightingProfileId::SurfaceCavern)
+        },
         LightingProfileId::SurfaceCavern => LocationLighting {
             ambient_color: Color::srgb(0.48, 0.58, 0.74).to_linear(),
             ambient_brightness: 80.0,
@@ -368,6 +383,8 @@ pub(crate) fn resolve_lighting_profile(
             }
             if sky_exposed {
                 LightingProfileId::SurfaceTrail
+            } else if region_id == Some(FLATS_REGION_ID) && SAWJAW_VAULT.contains(position.xz()) {
+                LightingProfileId::SawjawCave
             } else {
                 LightingProfileId::SurfaceCavern
             }
@@ -898,7 +915,7 @@ mod tests {
                 LightingProfileId::SurfaceTrail,
             ),
             (
-                "surface cavern such as bat cave",
+                "Sawjaw cave",
                 Area::Surface,
                 Vec3::new(-18.0, -1.46, 200.0),
                 false,
@@ -906,7 +923,7 @@ mod tests {
                 Some(ContentId::new("listening_flats")),
                 inn,
                 None,
-                LightingProfileId::SurfaceCavern,
+                LightingProfileId::SawjawCave,
             ),
         ];
 

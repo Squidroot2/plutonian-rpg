@@ -611,7 +611,11 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
         // would discard that grounding. Recovery and corpses take the
         // exact captured pose instead.
         let checkpoint = state.checkpoint_encounters.contains(&id);
-        let keep_fresh_pose = mode == LiveRestoreMode::Reentry && !actor.dead && !checkpoint;
+        // Living Sawjaws resume roosting even when the checkpoint was made
+        // in another area. Their old hold may no longer exist.
+        let keep_fresh_pose = mode == LiveRestoreMode::Reentry
+            && !actor.dead
+            && (!checkpoint || world.get::<SawjawFlight>(entity).is_some());
         let corpse_drop = if actor.dead {
             match &record.corpse_drop {
                 Some(saved) => Some(saved.to_drop()),

@@ -16,17 +16,29 @@ MODELS = [
     'vellik',
     'crossing_wagon',
 ]
-CAVE_RIM = [
-    (-35, 195),
-    (-27, 195),
-    (-21, 189),
-    (-10, 188),
-    (-5, 193),
-    (-4, 206),
-    (-10, 212),
-    (-21, 211),
-    (-27, 205),
-    (-35, 205),
+# Eastward sections (x, north wall, south wall, crown). Offset throats
+# screen each colony from the previous room. Floor and vault share the rim.
+CAVE_SECTIONS = [
+    (-35, 195, 205, 5.6),
+    (-27, 195, 205, 5),
+    (-21, 189, 211, 9),
+    (-11, 188, 210, 10),
+    (-6, 190, 203, 8),
+    (0, 202, 209, 5),
+    (7, 202, 209, 5),
+    (13, 193, 215, 7.6),
+    (25, 192, 216, 7.2),
+    (38, 193, 215, 7.6),
+    (44, 194, 207, 6),
+    (50, 188, 195, 5),
+    (57, 188, 195, 5),
+    (63, 187, 211, 11),
+    (75, 185, 214, 14),
+    (85, 188, 211, 12),
+    (90, 194, 206, 8),
+]
+CAVE_RIM = [(x, north) for x, north, _, _ in CAVE_SECTIONS] + [
+    (x, south) for x, _, south, _ in reversed(CAVE_SECTIONS)
 ]
 RIM = [
     (-25, 26.8),
@@ -225,24 +237,17 @@ def bat_cave(basalt, ice, frost, pale):
     # Closed rock vault. Each cross section overlaps both cliff faces, including
     # the setback above the vertical wall. The shelf floor runs under it intact.
     vertices, faces, indices = [], [], []
-    for x, north, south, crown, peak in [
-        (-35, 193, 207, 5.6, 15),
-        (-31, 193, 207, 4.8, 19),
-        (-27, 193, 207, 5.7, 17),
-        (-21, 187, 213, 8.9, 22),
-        (-15, 186, 214, 9.7, 19),
-        (-9, 186, 214, 8.6, 23),
-        (-3, 190, 209, 7.8, 16),
-    ]:
+    for x, north, south, crown in CAVE_SECTIONS:
+        middle = (north + south) / 2
         profile = [
-            (north, 1.1),
-            (north + 3, crown - 1.8),
-            (199, crown),
-            (south - 3.5, crown - 1.3),
-            (south, 1.4),
-            (south, 12),
-            (202, peak),
-            (north, 13),
+            (north - 2, 1.1),
+            (north + 1, crown - 1.8),
+            (middle, crown),
+            (south - 1, crown - 1.3),
+            (south + 2, 1.4),
+            (south + 2, 15),
+            (middle + 1, crown + 11),
+            (north - 2, 14),
         ]
         start = len(vertices)
         width = len(profile)
@@ -257,12 +262,43 @@ def bat_cave(basalt, ice, frost, pale):
     perimeter.mesh('Flats solid Bat cave vault', vertices, faces, [basalt, ice, frost], indices)
 
     # Flat undersides give the hooked feet a stable contact plane.
-    for x, z in [(-19, 196), (-13, 203), (-10, 196)]:
-        cone('Flats solid Roost', (x, -z, 8.5), 1.05, 5, basalt, top=2.8)
-        cone('Roost mineral band', (x, -z, 6.22), 1.15, 0.12, pale, top=1.19)
-        ico('Roost glow', (x - 1.15, -z, 6.2), (0.22, 0.33, 0.18), pale, 1)
+    for hold, anchors in [
+        (6, [(-19, 196)]),
+        (5.4, [(17, 201), (26, 207), (35, 201)]),
+        (9, [(67, 197), (75, 193), (76, 206), (83, 200)]),
+    ]:
+        for x, z in anchors:
+            cone('Flats solid Roost', (x, -z, hold + 2.75), 1.05, 5.5, basalt, top=2.8)
 
-    for x, z in [(-35, 195.6), (-32, 204.5), (-25, 194), (-20, 209), (-7, 202), (-14, 190)]:
+    for x, z in [(21, 209), (31, 199)]:
+        cone('Flats solid Gallery column', (x, -z, 3), 1.65, 10, basalt, top=1.1)
+        cone('Flats solid Column fan', (x, -z, 6), 1.1, 3, ice, top=3.1)
+
+    skin = material('Cast wing skin', (0.37, 0.21, 0.18))
+    rng = random.Random(1070)
+    for _ in range(54):
+        x, z = rng.uniform(65, 84), rng.uniform(192, 207)
+        wing = perimeter.mesh(
+            'Shed membrane',
+            [
+                (0, 0, 0),
+                (0.23, 0.065, 0.12),
+                (0.78, 0, 0.09),
+                (0.46, 0.02, -0.08),
+                (0.31, 0, -0.28),
+            ],
+            [(0, 1, 3), (1, 2, 3), (0, 3, 4)],
+            [skin],
+        )
+        wing.location = (x, -z, FLOOR + 0.018)
+        wing.rotation_euler.z = rng.uniform(0, math.tau)
+
+    dim = material('Gallery mineral', (0.08, 0.28, 0.4), emission=0.65)
+    for x, z, glow, glass in [
+        (-32, 204, 'Cave spar glow', pale),
+        (-20, 209, 'Cave spar glow', pale),
+        (26, 214, 'Gallery spar glow', dim),
+    ]:
         for offset, height in [(-0.45, 1.3), (0, 2.6), (0.51, 1.8)]:
             shard = cone(
                 'Flats solid Cave spar',
@@ -273,7 +309,7 @@ def bat_cave(basalt, ice, frost, pale):
                 top=0.15,
             )
             shard.rotation_euler.y = offset * 0.65
-        ico('Cave spar glow', (x, -z, FLOOR + 2.75), (0.18, 0.2, 0.49), pale, 1)
+        ico(glow, (x, -z, FLOOR + 2.75), (0.18, 0.2, 0.49), glass, 1)
 
 
 def road_normal(road, index):

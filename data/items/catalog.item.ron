@@ -361,11 +361,11 @@
     (
         id: "gullet_membrane",
         name: "Gullet membrane",
-        description: "Leathery, frost-rimmed wing membrane shed by a gullet moth.",
+        description: "Leathery, frost-rimmed wing membrane shed by a gullet moth or Sawjaw.",
         weight_hg: 6,
         pickup_model: "models/gullet_membrane.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
-        base_value: Some(26),
+        base_value: Some(14),
         kind: Material,
     ),
     (

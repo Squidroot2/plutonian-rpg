@@ -1158,14 +1158,14 @@ fn plan_actions(
     }
 }
 
-/// Slide a ground enemy's collider along `velocity` for `delta` seconds.
+/// Slide an enemy's collider along `velocity` for `delta` seconds.
 ///
 /// Mirrors `MoveAndSlide::move_and_slide`, except `Dir3::new` normalizes the
 /// sweep-hit normal instead of asserting it is unit-length: Parry's compound-vs-
-/// compound shape cast can return a slightly non-unit normal when multi-sphere
-/// worms graze each other, which triggers Avian 0.8's debug `Dir3::new_unchecked`
+/// compound shape cast can return a slightly non-unit normal when compound
+/// enemy colliders graze each other, which triggers Avian 0.8's debug `Dir3::new_unchecked`
 /// assertion.
-fn slide_ground_enemy(
+pub(crate) fn slide_enemy(
     mover: &MoveAndSlide,
     collider: &Collider,
     start: Vec3,
@@ -1277,7 +1277,7 @@ pub(crate) fn move_ground_enemies(
             continue;
         }
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-        let slid = slide_ground_enemy(
+        let slid = slide_enemy(
             &mover,
             collider,
             position,

@@ -122,6 +122,13 @@ A waking Sawjaw, its windup, and its swoop stay readable without a lantern,
 and the floor stays visible enough to dodge across.
 The cave has its own lighting mood, darker than other Surface caverns.
 
+![Three amber Sawjaw heads among the gallery columns](images/bat-cave.jpg)
+
+Compare the [mouth](images/bat-cave-mouth.jpg) with the [deep roost](images/bat-cave-deep.jpg),
+and the [raised wings during windup](images/bat-cave-windup.jpg) with the [low swoop](images/bat-cave-swoop.jpg).
+The same attack is visible between the [gallery columns](images/bat-cave-gallery-attack.jpg)
+and in the [unlit roost](images/bat-cave-deep-attack.jpg).
+
 ### Colony rewards
 
 A larger colony that renews must not become the best repeatable income in the game.

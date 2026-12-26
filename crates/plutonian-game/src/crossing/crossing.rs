@@ -29,6 +29,8 @@ use bevy::{gltf::Gltf, prelude::*};
 
 pub(crate) const FLATS_FAR_WALL_Z: f32 = 532.0;
 pub(crate) const WEST_RECOVERY_X: f32 = -135.0;
+/// Beyond the back wall of the deep Sawjaw roost.
+pub(crate) const EAST_RECOVERY_X: f32 = 95.0;
 pub const GATE_CENTER: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 pub const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
 pub const FLATS_MODEL: &str = "models/listening_flats.glb";
