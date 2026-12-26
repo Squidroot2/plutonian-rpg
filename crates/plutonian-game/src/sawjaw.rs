@@ -14,7 +14,7 @@ use crate::{
 use avian3d::prelude::*;
 use az::SaturatingAs;
 use bevy::prelude::*;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{cmp::Reverse, collections::BinaryHeap, sync::LazyLock};
 
 /// Sawjaw model and runtime animation contract for #658, #659, and #660:
 /// - **Root & ceiling foot anchor (Bevy Y-up, `+Z` forward):** model origin `(0, 0, 0)` sits at
@@ -109,6 +109,7 @@ const DETOUR_REPLAN_INTERVAL_S: f32 = 0.35;
 const DETOUR_STALL_SECONDS: f32 = 0.5;
 const DETOUR_PROGRESS_M: f32 = 0.15;
 const DETOUR_CLOSE_GOAL_M: f32 = 2.0;
+const ALTITUDE_PROBE_EPSILON_M: f32 = 0.1;
 
 #[derive(Component)]
 pub struct Sawjaw;
@@ -129,6 +130,92 @@ pub struct SawjawBounds {
 impl SawjawBounds {
     pub(crate) fn clamp_altitude(self, y: f32) -> f32 {
         y.clamp(self.min_y, self.max_y)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ProbeAltitudes {
+    primary_y: f32,
+    secondary_y: Option<f32>,
+}
+
+impl ProbeAltitudes {
+    fn single(y: f32) -> Self {
+        Self {
+            primary_y: y,
+            secondary_y: None,
+        }
+    }
+
+    fn between(travel_y: f32, start_y: f32) -> Self {
+        Self {
+            primary_y: travel_y,
+            secondary_y: ((travel_y - start_y).abs() > ALTITUDE_PROBE_EPSILON_M).then_some(start_y),
+        }
+    }
+
+    fn corridor_clear(
+        self,
+        spatial: &SpatialQuery,
+        filter: &SpatialQueryFilter,
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
+        clear_flight_corridor(spatial, filter, from.with_y(self.primary_y), to)
+            && self
+                .secondary_y
+                .is_none_or(|y| clear_flight_corridor(spatial, filter, from.with_y(y), to))
+    }
+
+    fn cell_clear(
+        self,
+        spatial: &SpatialQuery,
+        shape: &Collider,
+        center_xz: Vec2,
+        filter: &SpatialQueryFilter,
+    ) -> bool {
+        shape_is_clear(
+            spatial,
+            shape,
+            Vec3::new(center_xz.x, self.primary_y, center_xz.y),
+            filter,
+        ) && self.secondary_y.is_none_or(|y| {
+            shape_is_clear(
+                spatial,
+                shape,
+                Vec3::new(center_xz.x, y, center_xz.y),
+                filter,
+            )
+        })
+    }
+}
+
+/// Reusable A\* workspace stored in a system `Local` so detour replans do not
+/// allocate temporary buffers on the fixed update path after warmup.
+#[derive(Default)]
+struct DetourScratch {
+    passable: Vec<Option<bool>>,
+    g_score: Vec<f32>,
+    closed: Vec<bool>,
+    came_from: Vec<Option<usize>>,
+    open: BinaryHeap<Reverse<(u32, usize)>>,
+    raw: Vec<Vec3>,
+    points: Vec<Vec3>,
+}
+
+impl DetourScratch {
+    fn prepare(&mut self, count: usize) {
+        self.passable.clear();
+        self.passable.resize(count, None);
+        self.g_score.clear();
+        self.g_score.resize(count, f32::INFINITY);
+        self.closed.clear();
+        self.closed.resize(count, false);
+        self.came_from.clear();
+        self.came_from.resize(count, None);
+        self.open.clear();
+        self.raw.clear();
+        self.points.clear();
     }
 }
 
@@ -158,19 +245,26 @@ impl FlightPath {
         &mut self,
         spatial: &SpatialQuery,
         filter: &SpatialQueryFilter,
+        scratch: &mut DetourScratch,
         position: Vec3,
         goal: Vec3,
         bounds: ChamberBounds,
-        fallback_bounds: Option<ChamberBounds>,
+        altitudes: ProbeAltitudes,
+        fallback: Option<(ChamberBounds, ProbeAltitudes)>,
         delta: f32,
         allow_near_goal: bool,
     ) -> Option<(Vec3, bool)> {
         self.replan_wait_s = (self.replan_wait_s - delta).max(0.0);
-        if clear_flight_corridor(spatial, filter, position, goal.with_y(position.y)) {
+        if altitudes.corridor_clear(spatial, filter, position, goal) {
             self.clear();
             return Some((goal, false));
         }
 
+        let active_altitudes = if self.used_fallback {
+            fallback.map_or(altitudes, |(_, fb_altitudes)| fb_altitudes)
+        } else {
+            altitudes
+        };
         while self.next < self.waypoints.len() {
             let waypoint = self.waypoints[self.next];
             if position.xz().distance(waypoint.xz()) <= DETOUR_WAYPOINT_REACHED_M {
@@ -180,11 +274,11 @@ impl FlightPath {
                 continue;
             }
             if self.next + 1 < self.waypoints.len()
-                && clear_flight_corridor(
+                && active_altitudes.corridor_clear(
                     spatial,
                     filter,
                     position,
-                    self.waypoints[self.next + 1].with_y(position.y),
+                    self.waypoints[self.next + 1],
                 )
             {
                 self.next += 1;
@@ -217,15 +311,30 @@ impl FlightPath {
             self.closest_m = f32::INFINITY;
             self.stalled_s = 0.0;
             self.used_fallback = false;
-            if let Some(path) =
-                plan_chamber_detour(spatial, filter, position, goal, bounds, allow_near_goal)
+            if plan_chamber_detour(
+                spatial,
+                filter,
+                scratch,
+                position,
+                goal,
+                bounds,
+                altitudes,
+                allow_near_goal,
+                &mut self.waypoints,
+            ) {
+            } else if let Some((fb_bounds, fb_altitudes)) = fallback
+                && plan_chamber_detour(
+                    spatial,
+                    filter,
+                    scratch,
+                    position,
+                    goal,
+                    fb_bounds,
+                    fb_altitudes,
+                    allow_near_goal,
+                    &mut self.waypoints,
+                )
             {
-                self.waypoints = path;
-            } else if let Some(fallback) = fallback_bounds
-                && let Some(path) =
-                    plan_chamber_detour(spatial, filter, position, goal, fallback, allow_near_goal)
-            {
-                self.waypoints = path;
                 self.used_fallback = true;
             } else {
                 self.waypoints.clear();
@@ -476,8 +585,24 @@ fn clamp_xz(point: Vec3, bounds: ChamberBounds) -> Vec3 {
     )
 }
 
-fn clearance_collider() -> Collider {
-    Collider::cylinder(FLIGHT_CLEARANCE_RADIUS_M, FLIGHT_CLEARANCE_HEIGHT_M)
+fn clearance_collider() -> &'static Collider {
+    static SHAPE: LazyLock<Collider> =
+        LazyLock::new(|| Collider::cylinder(FLIGHT_CLEARANCE_RADIUS_M, FLIGHT_CLEARANCE_HEIGHT_M));
+    &SHAPE
+}
+
+fn shape_is_clear(
+    spatial: &SpatialQuery,
+    shape: &Collider,
+    center: Vec3,
+    filter: &SpatialQueryFilter,
+) -> bool {
+    let mut clear = true;
+    spatial.shape_intersections_callback(shape, center, Quat::IDENTITY, filter, |_| {
+        clear = false;
+        false
+    });
+    clear
 }
 
 fn clear_flight_corridor(
@@ -494,10 +619,9 @@ fn clear_flight_corridor(
     let Ok(direction) = Dir3::new(delta) else {
         return true;
     };
-    let shape = clearance_collider();
     spatial
         .cast_shape(
-            &shape,
+            clearance_collider(),
             from,
             Quat::IDENTITY,
             direction,
@@ -512,13 +636,12 @@ struct DetourGrid {
     step: Vec2,
     cols: usize,
     rows: usize,
-    probe_y: f32,
+    altitudes: ProbeAltitudes,
     start_cell: usize,
-    passable: Vec<Option<bool>>,
 }
 
 impl DetourGrid {
-    fn new(bounds: ChamberBounds, probe_y: f32, start: Vec2) -> Option<Self> {
+    fn new(bounds: ChamberBounds, altitudes: ProbeAltitudes, start: Vec2) -> Option<Self> {
         let size = bounds.max_xz - bounds.min_xz;
         if size.x <= 0.0 || size.y <= 0.0 {
             return None;
@@ -538,9 +661,8 @@ impl DetourGrid {
             step: Vec2::new(size.x / cols_f, size.y / rows_f),
             cols,
             rows,
-            probe_y,
+            altitudes,
             start_cell: 0,
-            passable: vec![None; cols * rows],
         };
         grid.start_cell = grid.cell_index(start);
         Some(grid)
@@ -558,19 +680,19 @@ impl DetourGrid {
         row * self.cols + col
     }
 
-    fn cell_center(&self, index: usize) -> Vec3 {
+    fn cell_center_xz(&self, index: usize) -> Vec2 {
         let col = u16::try_from(index % self.cols).expect("grid column capped");
         let row = u16::try_from(index / self.cols).expect("grid row capped");
-        Vec3::new(
+        Vec2::new(
             self.min_xz.x + (f32::from(col) + 0.5) * self.step.x,
-            self.probe_y,
             self.min_xz.y + (f32::from(row) + 0.5) * self.step.y,
         )
     }
 
     fn is_passable(
-        &mut self,
+        &self,
         index: usize,
+        passable: &mut [Option<bool>],
         shape: &Collider,
         spatial: &SpatialQuery,
         filter: &SpatialQueryFilter,
@@ -578,14 +700,13 @@ impl DetourGrid {
         if index == self.start_cell {
             return true;
         }
-        if let Some(cached) = self.passable[index] {
+        if let Some(cached) = passable[index] {
             return cached;
         }
-        let center = self.cell_center(index);
-        let clear = spatial
-            .shape_intersections(shape, center, Quat::IDENTITY, filter)
-            .is_empty();
-        self.passable[index] = Some(clear);
+        let clear = self
+            .altitudes
+            .cell_clear(spatial, shape, self.cell_center_xz(index), filter);
+        passable[index] = Some(clear);
         clear
     }
 }
@@ -593,80 +714,57 @@ impl DetourGrid {
 fn plan_chamber_detour(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
     start: Vec3,
     goal: Vec3,
     bounds: ChamberBounds,
+    altitudes: ProbeAltitudes,
     allow_near_goal: bool,
-) -> Option<Vec<Vec3>> {
-    let mut grid = DetourGrid::new(bounds, start.y, start.xz())?;
+    out: &mut Vec<Vec3>,
+) -> bool {
+    let Some(grid) = DetourGrid::new(bounds, altitudes, start.xz()) else {
+        return false;
+    };
     let goal_cell = grid.cell_index(goal.xz());
     let goal_xz = goal.xz();
-    let count = grid.cols * grid.rows;
-    let mut g_score = vec![f32::INFINITY; count];
-    let mut came_from = vec![None::<usize>; count];
-    let mut open = BinaryHeap::new();
+    scratch.prepare(grid.cols * grid.rows);
     let shape = clearance_collider();
 
-    g_score[grid.start_cell] = 0.0;
-    let start_h = grid.cell_center(grid.start_cell).xz().distance(goal_xz);
-    open.push(Reverse((start_h.to_bits(), grid.start_cell)));
+    scratch.g_score[grid.start_cell] = 0.0;
+    let start_h = grid.cell_center_xz(grid.start_cell).distance(goal_xz);
+    scratch
+        .open
+        .push(Reverse((start_h.to_bits(), grid.start_cell)));
 
     let mut best_cell = grid.start_cell;
     let mut best_dist = start_h;
     let mut reached_goal = false;
 
-    while let Some(Reverse((_, current))) = open.pop() {
+    while let Some(Reverse((_, current))) = scratch.open.pop() {
+        if scratch.closed[current] {
+            continue;
+        }
+        scratch.closed[current] = true;
         if current == goal_cell {
             reached_goal = true;
             break;
         }
-        let current_center = grid.cell_center(current).xz();
+        let current_center = grid.cell_center_xz(current);
         let current_dist = current_center.distance(goal_xz);
         if current_dist < best_dist {
             best_dist = current_dist;
             best_cell = current;
         }
-        let col = isize::try_from(current % grid.cols).expect("grid column capped");
-        let row = isize::try_from(current / grid.cols).expect("grid row capped");
-        let cols = isize::try_from(grid.cols).expect("grid width capped");
-        let rows = isize::try_from(grid.rows).expect("grid height capped");
-        for (dc, dr) in [
-            (-1_isize, 0_isize),
-            (1, 0),
-            (0, -1),
-            (0, 1),
-            (-1, -1),
-            (1, -1),
-            (-1, 1),
-            (1, 1),
-        ] {
-            let nc = col + dc;
-            let nr = row + dr;
-            if nc < 0 || nc >= cols || nr < 0 || nr >= rows {
-                continue;
-            }
-            let neighbor = usize::try_from(nr * cols + nc).expect("non-negative cell index");
-            if !grid.is_passable(neighbor, &shape, spatial, filter) {
-                continue;
-            }
-            if dc != 0 && dr != 0 {
-                let adj_x = usize::try_from(row * cols + nc).expect("non-negative cell index");
-                let adj_z = usize::try_from(nr * cols + col).expect("non-negative cell index");
-                if !grid.is_passable(adj_x, &shape, spatial, filter)
-                    || !grid.is_passable(adj_z, &shape, spatial, filter)
-                {
-                    continue;
-                }
-            }
-            let neighbor_center = grid.cell_center(neighbor).xz();
-            let tentative_g = g_score[current] + current_center.distance(neighbor_center);
-            if tentative_g < g_score[neighbor] {
-                came_from[neighbor] = Some(current);
-                g_score[neighbor] = tentative_g;
-                let f = tentative_g + neighbor_center.distance(goal_xz);
-                open.push(Reverse((f.to_bits(), neighbor)));
-            }
-        }
+        expand_detour_neighbors(
+            &grid,
+            current,
+            current_center,
+            goal_xz,
+            scratch,
+            shape,
+            spatial,
+            filter,
+        );
     }
 
     let end_cell = if reached_goal {
@@ -674,46 +772,106 @@ fn plan_chamber_detour(
     } else if allow_near_goal && best_cell != grid.start_cell && best_dist <= DETOUR_CLOSE_GOAL_M {
         best_cell
     } else {
-        return None;
+        return false;
     };
 
-    let mut raw = Vec::new();
     let mut cursor = end_cell;
     while cursor != grid.start_cell {
-        raw.push(grid.cell_center(cursor).with_y(goal.y));
-        cursor = came_from[cursor]?;
+        let center = grid.cell_center_xz(cursor);
+        scratch.raw.push(Vec3::new(center.x, goal.y, center.y));
+        let Some(prev) = scratch.came_from[cursor] else {
+            return false;
+        };
+        cursor = prev;
     }
-    raw.reverse();
+    scratch.raw.reverse();
     if reached_goal {
-        raw.push(goal);
+        scratch.raw.push(goal);
     }
-    Some(smooth_detour(spatial, filter, start, &raw))
+    smooth_detour(spatial, filter, scratch, start, altitudes, out);
+    true
+}
+
+fn expand_detour_neighbors(
+    grid: &DetourGrid,
+    current: usize,
+    current_center: Vec2,
+    goal_xz: Vec2,
+    scratch: &mut DetourScratch,
+    shape: &Collider,
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+) {
+    let col = isize::try_from(current % grid.cols).expect("grid column capped");
+    let row = isize::try_from(current / grid.cols).expect("grid row capped");
+    let cols = isize::try_from(grid.cols).expect("grid width capped");
+    let rows = isize::try_from(grid.rows).expect("grid height capped");
+    for (dc, dr) in [
+        (-1_isize, 0_isize),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ] {
+        let nc = col + dc;
+        let nr = row + dr;
+        if nc < 0 || nc >= cols || nr < 0 || nr >= rows {
+            continue;
+        }
+        let neighbor = usize::try_from(nr * cols + nc).expect("non-negative cell index");
+        if scratch.closed[neighbor]
+            || !grid.is_passable(neighbor, &mut scratch.passable, shape, spatial, filter)
+        {
+            continue;
+        }
+        if dc != 0 && dr != 0 {
+            let adj_x = usize::try_from(row * cols + nc).expect("non-negative cell index");
+            let adj_z = usize::try_from(nr * cols + col).expect("non-negative cell index");
+            if !grid.is_passable(adj_x, &mut scratch.passable, shape, spatial, filter)
+                || !grid.is_passable(adj_z, &mut scratch.passable, shape, spatial, filter)
+            {
+                continue;
+            }
+        }
+        let neighbor_center = grid.cell_center_xz(neighbor);
+        let tentative_g = scratch.g_score[current] + current_center.distance(neighbor_center);
+        if tentative_g < scratch.g_score[neighbor] {
+            scratch.came_from[neighbor] = Some(current);
+            scratch.g_score[neighbor] = tentative_g;
+            let f = tentative_g + neighbor_center.distance(goal_xz);
+            scratch.open.push(Reverse((f.to_bits(), neighbor)));
+        }
+    }
 }
 
 fn smooth_detour(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
     start: Vec3,
-    waypoints: &[Vec3],
-) -> Vec<Vec3> {
-    if waypoints.is_empty() {
-        return Vec::new();
+    altitudes: ProbeAltitudes,
+    out: &mut Vec<Vec3>,
+) {
+    out.clear();
+    if scratch.raw.is_empty() {
+        return;
     }
-    let mut points = Vec::with_capacity(waypoints.len() + 1);
-    points.push(start);
-    points.extend_from_slice(waypoints);
-    let mut smoothed = Vec::new();
+    scratch.points.clear();
+    scratch.points.push(start);
+    scratch.points.extend_from_slice(&scratch.raw);
     let mut i = 0;
-    while i + 1 < points.len() {
-        let from = points[i];
-        let next_i = ((i + 1)..points.len())
+    while i + 1 < scratch.points.len() {
+        let from = scratch.points[i];
+        let next_i = ((i + 1)..scratch.points.len())
             .rev()
-            .find(|&j| clear_flight_corridor(spatial, filter, from, points[j].with_y(from.y)))
+            .find(|&j| altitudes.corridor_clear(spatial, filter, from, scratch.points[j]))
             .unwrap_or(i + 1);
-        smoothed.push(points[next_i]);
+        out.push(scratch.points[next_i]);
         i = next_i;
     }
-    smoothed
 }
 
 fn hover_bob(time_s: f32, phase_offset: f32, amplitude: f32) -> f32 {
@@ -856,6 +1014,7 @@ fn plan_sawjaw_actions(
     >,
     mut hits: MessageWriter<Hit>,
     crowd: Res<enemy::PursuitCrowd>,
+    mut detour_scratch: Local<DetourScratch>,
 ) {
     let delta = time.delta_secs();
     let player = player.single().ok();
@@ -884,6 +1043,7 @@ fn plan_sawjaw_actions(
                 delta,
                 &spatial,
                 &crowd.sight,
+                &mut detour_scratch,
                 &mut flight,
             );
             continue;
@@ -896,6 +1056,7 @@ fn plan_sawjaw_actions(
                 delta,
                 &spatial,
                 &crowd.sight,
+                &mut detour_scratch,
                 &mut flight,
             );
             continue;
@@ -933,7 +1094,14 @@ fn plan_sawjaw_actions(
                 }
             }
             SawjawPhase::Returning => {
-                disengage_sawjaw(position, delta, &spatial, &crowd.sight, &mut flight);
+                disengage_sawjaw(
+                    position,
+                    delta,
+                    &spatial,
+                    &crowd.sight,
+                    &mut detour_scratch,
+                    &mut flight,
+                );
             }
             SawjawPhase::Pursuing => {
                 plan_sawjaw_pursuit(
@@ -945,6 +1113,7 @@ fn plan_sawjaw_actions(
                     sees_player,
                     &spatial,
                     &crowd,
+                    &mut detour_scratch,
                     &mut flight,
                     &mut transform,
                 );
@@ -981,17 +1150,18 @@ fn plan_sawjaw_pursuit(
     sees_player: bool,
     spatial: &SpatialQuery,
     crowd: &enemy::PursuitCrowd,
+    scratch: &mut DetourScratch,
     flight: &mut SawjawFlight,
     transform: &mut Transform,
 ) {
     if !sees_player {
         flight.sight_lost_s += delta;
         let Some(last_seen) = flight.last_seen else {
-            disengage_sawjaw(position, delta, spatial, &crowd.sight, flight);
+            disengage_sawjaw(position, delta, spatial, &crowd.sight, scratch, flight);
             return;
         };
         if flight.sight_lost_s >= SIGHT_LOSS_GRACE_S {
-            disengage_sawjaw(position, delta, spatial, &crowd.sight, flight);
+            disengage_sawjaw(position, delta, spatial, &crowd.sight, scratch, flight);
             return;
         }
         let goal = clamp_xz(
@@ -1001,14 +1171,17 @@ fn plan_sawjaw_pursuit(
         flight.target_y = goal.y;
         if position.xz().distance(goal.xz()) > enemy::HOME_ARRIVAL_RADIUS {
             let active = flight.active_bounds(position);
+            let altitudes = ProbeAltitudes::between(goal.y, position.y);
             let steered = flight
                 .flight_path
                 .steer(
                     spatial,
                     &crowd.sight,
+                    scratch,
                     position,
                     goal,
                     active,
+                    altitudes,
                     None,
                     delta,
                     true,
@@ -1047,13 +1220,14 @@ fn plan_sawjaw_pursuit(
         flight.bounds,
     );
     flight.target_y = weave.y;
+    let altitudes = ProbeAltitudes::between(weave.y, position.y);
     if let Some(pass) = waypoint {
         flight.flight_path.clear();
         flight.destination = Some(pass.with_y(weave.y));
-    } else if clear_flight_corridor(spatial, &crowd.sight, position, weave.with_y(position.y)) {
+    } else if altitudes.corridor_clear(spatial, &crowd.sight, position, weave) {
         flight.flight_path.clear();
         flight.destination = Some(weave);
-    } else if clear_flight_corridor(spatial, &crowd.sight, position, target.with_y(position.y)) {
+    } else if altitudes.corridor_clear(spatial, &crowd.sight, position, target) {
         flight.flight_path.clear();
         flight.destination = Some(target.with_y(weave.y));
     } else {
@@ -1064,9 +1238,11 @@ fn plan_sawjaw_pursuit(
             .steer(
                 spatial,
                 &crowd.sight,
+                scratch,
                 position,
                 goal,
                 active,
+                altitudes,
                 None,
                 delta,
                 true,
@@ -1121,6 +1297,7 @@ fn disengage_sawjaw(
     delta: f32,
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
     flight: &mut SawjawFlight,
 ) {
     if flight.phase == SawjawPhase::Roosting {
@@ -1139,27 +1316,33 @@ fn disengage_sawjaw(
         flight.flight_path.clear();
     } else {
         let active = flight.active_bounds(position);
-        let fallback = (active != flight.bounds.chamber).then_some(flight.bounds.chamber);
+        let low_y = flight.hover_y(HOVER_OFFSET_M);
+        // Stay below the sloping roof until back under the roosts, or descend
+        // into chamber height when routing around a column outside flight_xz.
+        let normal_y = if flight.bounds.flight_xz.contains(position.xz()) {
+            return_point.y
+        } else {
+            low_y
+        };
+        let altitudes = ProbeAltitudes::between(normal_y, position.y);
+        let fallback = (active != flight.bounds.chamber)
+            .then_some((flight.bounds.chamber, ProbeAltitudes::single(low_y)));
         let (destination, used_fallback) = flight
             .flight_path
             .steer(
                 spatial,
                 filter,
+                scratch,
                 position,
                 return_point,
                 active,
+                altitudes,
                 fallback,
                 delta,
                 false,
             )
             .unwrap_or((return_point, false));
-        // Stay below the sloping roof until back under the roosts, or descend
-        // into chamber height when routing around a column outside flight_xz.
-        flight.target_y = if !used_fallback && flight.bounds.flight_xz.contains(position.xz()) {
-            return_point.y
-        } else {
-            flight.hover_y(HOVER_OFFSET_M)
-        };
+        flight.target_y = if !used_fallback { normal_y } else { low_y };
         flight.destination = Some(destination.with_y(flight.target_y));
     }
 }
@@ -2220,20 +2403,27 @@ mod tests {
     #[test]
     fn returning_sawjaw_routes_around_column_from_far_side() {
         let bounds = test_bounds();
-        for (name, column_size, column_pos, anchor_xz, start_xz) in [
+        for (name, column_size, column_pos, anchor_xz, start_pos) in [
             (
                 "centered column",
                 Vec3::new(2.4, 6.0, 2.4),
                 Vec3::new(0.0, 3.0, 0.0),
                 Vec2::new(0.0, -3.5),
-                Vec2::new(0.0, 3.5),
+                Vec3::new(0.0, TEST_FLOOR_Y + HOVER_OFFSET_M, 3.5),
             ),
             (
                 "wall-hugging column",
                 Vec3::new(3.6, 6.0, 2.4),
                 Vec3::new(2.4, 3.0, 0.0),
                 Vec2::new(2.4, -3.5),
-                Vec2::new(2.4, 3.5),
+                Vec3::new(2.4, TEST_FLOOR_Y + HOVER_OFFSET_M, 3.5),
+            ),
+            (
+                "low boulder below high start",
+                Vec3::new(2.4, 2.2, 2.4),
+                Vec3::new(0.0, 1.1, 3.0),
+                Vec2::new(0.0, -3.5),
+                Vec3::new(0.0, 4.0, 6.0),
             ),
         ] {
             let mut app = test_app();
@@ -2259,8 +2449,7 @@ mod tests {
             }
             {
                 let mut entity = app.world_mut().entity_mut(bat);
-                entity.get_mut::<Transform>().expect("bat").translation =
-                    Vec3::new(start_xz.x, TEST_FLOOR_Y + HOVER_OFFSET_M, start_xz.y);
+                entity.get_mut::<Transform>().expect("bat").translation = start_pos;
                 entity.get_mut::<SawjawFlight>().expect("flight").phase = SawjawPhase::Pursuing;
             }
             advance_until(&mut app, 400, |world| {

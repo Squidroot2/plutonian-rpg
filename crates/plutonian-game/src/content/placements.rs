@@ -524,23 +524,29 @@ impl Placements {
                     "Encounter {id} must use an archetype that can spawn outside a guard post"
                 ));
             }
+            if !Vec3::from_array(entry.position).is_finite() || !entry.yaw_degrees.is_finite() {
+                return Err(format!(
+                    "Encounter {id} has a non-finite position or rotation"
+                ));
+            }
             if enemy.archetype() == EnemyArchetype::Sawjaw {
                 let Some(chamber_id) = entry.chamber else {
                     return Err(format!("Sawjaw encounter {id} is missing a chamber"));
                 };
-                if self.sawjaw_chamber(chamber_id).is_none() {
+                let Some(chamber) = self.sawjaw_chamber(chamber_id) else {
                     return Err(format!(
                         "Sawjaw encounter {id} references unknown chamber {chamber_id}"
+                    ));
+                };
+                let position_xz = Vec2::new(entry.position[0], entry.position[2]);
+                if !chamber.bounds().chamber.contains(position_xz) {
+                    return Err(format!(
+                        "Sawjaw encounter {id} position {position_xz} lies outside chamber {chamber_id}"
                     ));
                 }
             } else if let Some(chamber_id) = entry.chamber {
                 return Err(format!(
                     "Encounter {id} sets chamber {chamber_id}, which is only valid for Sawjaw encounters"
-                ));
-            }
-            if !Vec3::from_array(entry.position).is_finite() || !entry.yaw_degrees.is_finite() {
-                return Err(format!(
-                    "Encounter {id} has a non-finite position or rotation"
                 ));
             }
         }

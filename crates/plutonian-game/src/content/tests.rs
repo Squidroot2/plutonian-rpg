@@ -962,7 +962,7 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
 
 #[test]
 fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
-    let cases: [(&str, fn(&mut Placements), &[&str]); 10] = [
+    let cases: [(&str, fn(&mut Placements), &[&str]); 11] = [
         (
             "sawjaw missing chamber",
             |placements| {
@@ -986,6 +986,19 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
                     .chamber = Some(ContentId::new("missing_chamber"));
             },
             &["bat_cave_west_sawjaw", "missing_chamber"],
+        ),
+        (
+            "sawjaw position outside chamber",
+            |placements| {
+                let min_x = placements.sawjaw_chambers()[0].chamber.min[0];
+                placements
+                    .encounters_mut()
+                    .iter_mut()
+                    .find(|entry| entry.id == ContentId::new("bat_cave_west_sawjaw"))
+                    .expect("west sawjaw")
+                    .position[0] = min_x - 5.0;
+            },
+            &["bat_cave_west_sawjaw", "outside chamber", "bat_cave"],
         ),
         (
             "non-sawjaw sets chamber",
