@@ -989,6 +989,7 @@ fn fixture_spec(
                 "Abbey lamp" => (amber, 52_000.0, 10.5),
                 "Abbey spire lamp" => (amber, 60_000.0, 14.0),
                 "Clan focus shard" => (violet, 12_000.0, 7.0),
+                "Ilo tent lamp" => (amber, 42_000.0, 16.0),
                 hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
                     (amber, 31_000.0, 5.0)
                 }
