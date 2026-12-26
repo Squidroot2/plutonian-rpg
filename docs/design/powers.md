@@ -109,3 +109,5 @@ Focus derivations live alongside the other attributes in
 [`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).
 Power definitions live in the power catalog under `data/powers/`,
 and casting reuses the shared ranged projectile and combat hit resolution.
+Hostile Clan casters share this same catalog, casting cycle, and post-hit Uumma recovery pause
+(see [The Clan](clan.md)).

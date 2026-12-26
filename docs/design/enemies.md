@@ -30,6 +30,9 @@ through movement, durability, and attack telegraphs:
   if killed mid-air or roosting, its corpse settles onto reachable ground.
 
 Exact health, XP, loot, speeds, ranges, and timings live in `data/enemies/catalog.enemy.ron`.
+Hostile Uumma-wielding Plutonian archetypes — **Clan Casters** and **Clan Hunters** —
+build on the shared Plutonian rig, navigation mesh, and [Power](powers.md) systems rather than creature models
+(see [The Clan](clan.md)).
 
 ## Shared pursuit, return, and readability
 
