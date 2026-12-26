@@ -63,7 +63,8 @@ so every expedition yields distinct, competing ingredients without inflating the
   serving as the tension cord and tripwire that separates placed **traps** from thrown bombs.
 - **Centiworm chitin and gullet membrane:**
   existing creature materials gain competing crafting roles —
-  **centiworm chitin** from the [Worm Nest](worm-nest.md) forms the spiked jaws of **Jaw Traps**,
+  **centiworm chitin** from the [Worm Nest](worm-nest.md) and the **Tholin Burrow** near the Trapper's camp
+  ([snare-site.md](snare-site.md)) forms the spiked jaws of **Jaw Traps**,
   while **gullet membrane** from Sawjaws and Gullet Moths pairs with frost crystal in **Frost Bombs**
   alongside its role in waystone batteries.
 
