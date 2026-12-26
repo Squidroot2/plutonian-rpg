@@ -89,6 +89,10 @@ pub fn format_tip_text(request: &TipRequest, bindings: &Keybinds) -> String {
             Some(key) => format!("Press {key} to jump."),
             None => "Press to jump (Jump unbound — set in Settings).".into(),
         },
+        (_, [Control::Lantern]) => match label(Control::Lantern) {
+            Some(key) => format!("Press {key} to toggle the lantern."),
+            None => "Toggle lantern is unbound — set in Settings.".into(),
+        },
         (_, [Control::Sprint, Control::Jump]) => {
             format_sprint_jump(label(Control::Sprint), label(Control::Jump))
         }

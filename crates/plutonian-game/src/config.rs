@@ -515,6 +515,7 @@ fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
         Control::Character,
         Control::Powers,
         Control::UseConsumable,
+        Control::Lantern,
     ] {
         if !table.contains_key(control.config_key())
             && let Some(default) = bindings.get(control)
@@ -790,6 +791,22 @@ mod tests {
             bindings.get(Control::UseConsumable),
             Some(Binding::Key(KeyCode::KeyF)),
             "a menu-context F does not conflict with the gameplay default"
+        );
+
+        // The Lantern default yields to an existing gameplay T, but not a menu T.
+        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyT'")
+            .expect("an existing forward binding loads");
+        assert_eq!(
+            bindings.get(Control::Forward),
+            Some(Binding::Key(KeyCode::KeyT))
+        );
+        assert_eq!(bindings.get(Control::Lantern), None);
+        let bindings =
+            parse_keybinds("[keybinds]\nmenu_up = 'KeyT'").expect("an existing menu binding loads");
+        assert_eq!(
+            bindings.get(Control::Lantern),
+            Some(Binding::Key(KeyCode::KeyT)),
+            "a menu-context T does not conflict with the gameplay default"
         );
     }
 
