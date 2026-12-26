@@ -1,5 +1,6 @@
 mod arbitrary;
 mod cast;
+mod checkpoint;
 mod crafting;
 mod creation;
 mod dialogue;
