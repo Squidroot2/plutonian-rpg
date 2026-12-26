@@ -73,6 +73,36 @@ const FIXTURES: &[PickupFixture] = &[
         approaches: &[Vec2::new(1.2, 0.0), Vec2::new(0.0, 1.2)],
         protected: &[],
     },
+    PickupFixture {
+        id: ContentId::new("hushcap_caverns_frost_crystal_first"),
+        item: ItemKind::FrostCrystal,
+        approaches: &[
+            Vec2::new(1.2, 0.0),
+            Vec2::new(-1.2, 0.0),
+            Vec2::new(0.0, 1.2),
+        ],
+        protected: &[],
+    },
+    PickupFixture {
+        id: ContentId::new("bat_cave_frost_crystal_north"),
+        item: ItemKind::FrostCrystal,
+        approaches: &[
+            Vec2::new(1.2, 0.0),
+            Vec2::new(-1.2, 0.0),
+            Vec2::new(0.0, 1.2),
+        ],
+        protected: &[],
+    },
+    PickupFixture {
+        id: ContentId::new("north_ridge_frost_crystal_west"),
+        item: ItemKind::FrostCrystal,
+        approaches: &[
+            Vec2::new(1.2, 0.0),
+            Vec2::new(-1.2, 0.0),
+            Vec2::new(0.0, 1.2),
+        ],
+        protected: &[],
+    },
 ];
 
 #[test]

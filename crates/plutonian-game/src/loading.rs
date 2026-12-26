@@ -88,6 +88,7 @@ pub struct GameAssets {
     crystal_bolt: Handle<Gltf>,
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
+    pub outcrops: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
@@ -119,6 +120,7 @@ impl GameAssets {
                 .flat_map(|(visual, collision)| [visual, collision])
                 .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
                 .chain(self.pickups.values())
+                .chain(self.outcrops.values())
                 .chain(self.enemies.values())
                 .chain([&self.character, &self.core, &self.dummy])
                 .chain(self.worn.values())
@@ -157,6 +159,11 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
+            outcrops: items
+                .ids()
+                .filter(|&item| items[item].outcrop_model().is_some())
+                .map(|item| (item, pickup_handle.clone()))
+                .collect(),
             worn: items
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
@@ -182,6 +189,7 @@ impl GameAssets {
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
             .chain(self.enemies.values())
             .chain(self.pickups.values())
+            .chain(self.outcrops.values())
             .chain(self.worn.values())
     }
 }
@@ -323,6 +331,14 @@ fn load(
             .ids()
             .filter(|&item| item != ItemKind::BeaconCore)
             .map(|item| (item, server.load(items[item].pickup_model.clone())))
+            .collect(),
+        outcrops: items
+            .ids()
+            .filter_map(|item| {
+                items[item]
+                    .outcrop_model()
+                    .map(|path| (item, server.load(path.to_owned())))
+            })
             .collect(),
         worn: items
             .gear_ids()

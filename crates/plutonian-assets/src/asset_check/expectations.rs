@@ -200,6 +200,7 @@ pub(super) const GATE_CHILDREN: usize = 7;
 pub(super) const GATE_BACK_Z_M: f32 = -0.74;
 pub(super) const VELLIK_LEG_PREFIX: &str = "Vellik Leg ";
 pub(super) const WAGON_WHEELS: usize = 4;
+pub(super) const OUTCROP_MAX_SIZE_M: bevy::math::Vec3 = bevy::math::Vec3::new(1.5, 1.2, 1.5);
 
 pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::WormMeat, POSITION_TOLERANCE_M),
@@ -208,6 +209,9 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::RoachMeat, POSITION_TOLERANCE_M),
     (ItemKind::Mycelium, 0.08),
     (ItemKind::Tuber, POSITION_TOLERANCE_M),
+    (ItemKind::TholinResin, POSITION_TOLERANCE_M),
+    (ItemKind::FrostCrystal, POSITION_TOLERANCE_M),
+    (ItemKind::BasaltCord, POSITION_TOLERANCE_M),
 ];
 
 pub(super) const LEGS: [&str; 2] = ["leg-1", "leg1"];

@@ -1,0 +1,9 @@
+#![enable(implicit_some)]
+
+(
+    model: "tholin_resin",
+    pickup_model: "tholin_resin",
+    shots: {
+        "pickup": (mount: Ground),
+    },
+)
