@@ -1,5 +1,8 @@
 use super::{Catalog, ContentId, Powers, positive};
-use crate::equipment::{Handedness, WeaponKind};
+use crate::{
+    attributes::PowerStrengthMultiplier,
+    equipment::{Handedness, WeaponKind},
+};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,17 +23,29 @@ pub enum StatusQuantity {
     MeleeReach,
     RangedDamage,
     RangedSpread,
+    /// Defense subtracted from each incoming hit, on top of worn gear.
+    Defense,
+    /// Health restored per second of active gameplay time.
+    HealthRegeneration,
 }
 
 impl StatusQuantity {
-    /// Capability a recipient must support for this quantity to take effect.
-    pub(crate) fn required_capability(self) -> ActorCapability {
+    /// Capability a recipient must support for this quantity to take effect,
+    /// or `None` when every living actor can carry it.
+    pub(crate) fn required_capability(self) -> Option<ActorCapability> {
         match self {
-            Self::MovementSpeed => ActorCapability::Movement,
-            Self::PowerCost => ActorCapability::Casting,
-            Self::MeleeDamage | Self::MeleeReach => ActorCapability::MeleeAttack,
-            Self::RangedDamage | Self::RangedSpread => ActorCapability::RangedAttack,
+            Self::MovementSpeed => Some(ActorCapability::Movement),
+            Self::PowerCost => Some(ActorCapability::Casting),
+            Self::MeleeDamage | Self::MeleeReach => Some(ActorCapability::MeleeAttack),
+            Self::RangedDamage | Self::RangedSpread => Some(ActorCapability::RangedAttack),
+            Self::Defense | Self::HealthRegeneration => None,
         }
+    }
+
+    /// Whether only elapsed time can end an effect on this quantity,
+    /// because no action spends its uses.
+    fn needs_duration(self) -> bool {
+        matches!(self, Self::Defense | Self::HealthRegeneration)
     }
 }
 
@@ -112,6 +127,15 @@ impl StatusGroupDefinition {
         {
             return Err(format!(
                 "status group {} cannot combine Flat units with Multiplicative policy",
+                self.id
+            ));
+        }
+        // Regeneration has no baseline to scale, and harm belongs to the hit pipeline.
+        if self.quantity == StatusQuantity::HealthRegeneration
+            && (self.unit, self.direction) != (StatusUnit::Flat, StatusDirection::Increase)
+        {
+            return Err(format!(
+                "status group {} targets HealthRegeneration and must be a Flat Increase",
                 self.id
             ));
         }
@@ -247,7 +271,20 @@ impl StatusDefinition {
         self.validate_strength(group)?;
         self.validate_trigger(powers)?;
         self.validate_eligibility(group)?;
+        if group.quantity.needs_duration() && self.duration_s.is_none() {
+            return Err(format!(
+                "group {} targets {:?}, so duration_s is required",
+                group.id, group.quantity
+            ));
+        }
         self.validate_lifetime()
+    }
+
+    /// This definition with its strength multiplied by the granting caster's Power strength.
+    pub(crate) fn scaled_by(&self, multiplier: PowerStrengthMultiplier) -> Self {
+        let mut scaled = self.clone();
+        scaled.strength.amount = multiplier.scale_amount(self.strength.amount);
+        scaled
     }
 
     fn validate_strength(&self, group: &StatusGroupDefinition) -> Result<(), String> {
@@ -301,8 +338,9 @@ impl StatusDefinition {
                 return Err(format!("repeats required capability {capability:?}"));
             }
         }
-        let needed = group.quantity.required_capability();
-        if !seen_capabilities.contains(&needed) {
+        if let Some(needed) = group.quantity.required_capability()
+            && !seen_capabilities.contains(&needed)
+        {
             return Err(format!(
                 "group {} targets {:?}, so required_capabilities must include {:?}",
                 group.id, group.quantity, needed
@@ -758,6 +796,22 @@ mod tests {
                 },
                 "exceeds max_magnitude",
             ),
+            (
+                "percent health regeneration",
+                |group| {
+                    group.quantity = StatusQuantity::HealthRegeneration;
+                    group.direction = StatusDirection::Increase;
+                },
+                "Flat Increase",
+            ),
+            (
+                "draining health regeneration",
+                |group| {
+                    group.quantity = StatusQuantity::HealthRegeneration;
+                    group.unit = StatusUnit::Flat;
+                },
+                "Flat Increase",
+            ),
         ];
 
         for (name, mutate, expected) in cases {
@@ -955,6 +1009,35 @@ mod tests {
             ),
         ];
         assert_invalid_status_cases(&cases);
+    }
+
+    #[test]
+    fn rejects_a_ward_or_regeneration_that_no_action_could_end() {
+        for quantity in [StatusQuantity::Defense, StatusQuantity::HealthRegeneration] {
+            let mut group = sample_group(
+                "g",
+                StatusCombinationPolicy::Strongest,
+                StatusReapplicationPolicy::Replace,
+            );
+            group.quantity = quantity;
+            group.unit = StatusUnit::Flat;
+            group.direction = StatusDirection::Increase;
+            let mut status = sample_status("s", "g");
+            status.strength.unit = StatusUnit::Flat;
+            status.strength.direction = StatusDirection::Increase;
+            single_catalog(group, status.clone())
+                .validate(test_powers())
+                .expect("a timed status validates");
+            status.duration_s = None;
+            status.uses = Some(1);
+            assert!(
+                single_catalog(group, status)
+                    .validate(test_powers())
+                    .expect_err("uses alone never end it")
+                    .contains("duration_s"),
+                "{quantity:?}"
+            );
+        }
     }
 
     #[test]

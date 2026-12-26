@@ -44,6 +44,12 @@ const POWER_SHORTAGE_TEXT_COLOR: Color = Color::srgba(0.62, 0.66, 0.70, 0.75);
 /// Canonical mapping from stable Power content ID to its HUD icon asset path.
 const POWER_ICONS: &[(ContentId, &str)] = &[
     (ContentId::new("heal"), "ui/power_heal.png"),
+    (
+        ContentId::new("crystalline_ward"),
+        "ui/power_crystalline_ward.png",
+    ),
+    (ContentId::new("second_wind"), "ui/power_second_wind.png"),
+    (ContentId::new("mending"), "ui/power_mending.png"),
     (ContentId::new("crystal_bolt"), "ui/power_crystal_bolt.png"),
 ];
 
