@@ -36,8 +36,11 @@ Stationary actors such as the [Broodmother](enemies.md) need no class.
 
 Only static Area terrain enters the mesh.
 Actors, corpses, gates, and doors are excluded
-because regenerating around moving blockers costs more than it gains;
-physical collision stops walkers until the way clears.
+because regenerating around moving blockers costs more than it gains.
+Physical collision stops walkers until the way clears,
+except route-walking NPCs ([`npc_route.rs`](../../crates/plutonian-game/src/npc_route.rs)),
+which steer around a blocking actor ahead (including a stationary player)
+using a terrain- and width-checked flank waypoint.
 
 ## Readiness and caching
 

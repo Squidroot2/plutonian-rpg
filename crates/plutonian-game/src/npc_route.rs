@@ -8,8 +8,8 @@ use crate::{
     enemy::{self, GroundMovement, clear_path},
     navigation::{AgentSize, Navigation, PathFollower},
     nemi::{self, FleeState},
-    player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Player},
-    terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
+    player::{NpcGait, Player},
+    terrain::{ground_heading, walkable_height},
     world::Area,
 };
 use avian3d::prelude::*;
@@ -138,7 +138,7 @@ impl Plugin for NpcRoutePlugin {
     }
 }
 
-struct Blocker {
+pub(crate) struct Blocker {
     entity: Entity,
     position: Vec3,
     half_width: f32,
@@ -172,6 +172,7 @@ pub(crate) fn walk_routes(
         (Entity, &Transform, &Collider),
         (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
     >,
+    mut actor_blockers: Local<Vec<Blocker>>,
     mut walkers: Query<
         (
             Entity,
@@ -185,11 +186,16 @@ pub(crate) fn walk_routes(
         Without<Dead>,
     >,
 ) {
+    if walkers.is_empty() {
+        return;
+    }
     let delta = time.delta_secs();
-    let actor_blockers: Vec<Blocker> = blockers
-        .iter()
-        .map(|(entity, transform, collider)| Blocker::from_actor(entity, transform, collider))
-        .collect();
+    actor_blockers.clear();
+    actor_blockers.extend(
+        blockers
+            .iter()
+            .map(|(entity, transform, collider)| Blocker::from_actor(entity, transform, collider)),
+    );
     let terrain_filter = SpatialQueryFilter::from_excluded_entities(
         actor_blockers
             .iter()
@@ -198,17 +204,19 @@ pub(crate) fn walk_routes(
     );
 
     for (entity, id, pose, collider, mut route, mut movement, flee) in &mut walkers {
-        movement.destination = None;
-        movement.face_target = None;
+        let mut destination = None;
+        let mut face_target = None;
         if !flee.is_none_or(FleeState::can_talk) {
             // Fleeing can end anywhere, so plan afresh once calm.
             route.path.clear();
+            set_route_targets(&mut movement, destination, face_target);
             continue;
         }
         if let Some(remaining) = route.pause_remaining {
             if remaining > delta {
                 route.pause_remaining = Some(remaining - delta);
-                movement.face_target = Some(pose.translation + route.stops[route.index].facing);
+                face_target = Some(pose.translation + route.stops[route.index].facing);
+                set_route_targets(&mut movement, destination, face_target);
                 continue;
             }
             route.advance_stop();
@@ -222,7 +230,8 @@ pub(crate) fn walk_routes(
                 && stop_occupied(&self_body, stop.position, &actor_blockers));
         if reached_stop {
             route.begin_pause();
-            movement.face_target = Some(pose.translation + stop.facing);
+            face_target = Some(pose.translation + stop.facing);
+            set_route_targets(&mut movement, destination, face_target);
             continue;
         }
 
@@ -239,18 +248,33 @@ pub(crate) fn walk_routes(
         let goal = route
             .goal
             .unwrap_or_else(|| Vec3::new(stop.position.x, pose.translation.y, stop.position.y));
-        let Some(corner) = next_corner(&navigation, id, &mut route, pose, goal, delta) else {
-            continue;
-        };
-        let destination = passing_waypoint(
-            &self_body,
-            corner,
-            &actor_blockers,
-            &spatial,
-            &terrain_filter,
-        )
-        .unwrap_or(corner);
-        movement.destination = Some(destination);
+        if let Some(corner) = next_corner(&navigation, id, &mut route, pose, goal, delta) {
+            destination = Some(
+                passing_waypoint(
+                    &self_body,
+                    corner,
+                    &movement,
+                    &actor_blockers,
+                    &spatial,
+                    &terrain_filter,
+                )
+                .unwrap_or(corner),
+            );
+        }
+        set_route_targets(&mut movement, destination, face_target);
+    }
+}
+
+fn set_route_targets(
+    movement: &mut GroundMovement,
+    destination: Option<Vec3>,
+    face_target: Option<Vec3>,
+) {
+    if movement.destination != destination {
+        movement.destination = destination;
+    }
+    if movement.face_target != face_target {
+        movement.face_target = face_target;
     }
 }
 
@@ -296,6 +320,7 @@ fn next_corner(
 fn passing_waypoint(
     actor: &Blocker,
     corner: Vec3,
+    movement: &GroundMovement,
     blockers: &[Blocker],
     spatial: &SpatialQuery,
     terrain: &SpatialQueryFilter,
@@ -333,56 +358,43 @@ fn passing_waypoint(
     } else {
         right
     };
-    let forward_bias = (ahead - PASS_FORWARD_BIAS_START_M).clamp(0.0, PASS_FORWARD_BIAS_MAX_M);
+    let forward_bias = (ahead - PASS_FORWARD_BIAS_START_M)
+        .clamp(0.0, PASS_FORWARD_BIAS_MAX_M)
+        .max(-ahead);
     let lateral_distance = clearance + PASS_FLANK_EXTRA_M;
 
     for side in [preferred_side, -preferred_side] {
         let flank_xz = blocker.position.xz() + forward * forward_bias + side * lateral_distance;
         let candidate = Vec3::new(flank_xz.x, actor.position.y, flank_xz.y);
-        if can_step_to(spatial, terrain, actor.position, candidate) {
+        if can_step_to(spatial, terrain, actor, movement, candidate) {
             return Some(candidate);
         }
     }
     None
 }
 
-/// Check chest-height horizontal clearance and walkable floor support between `from` and `to`.
-fn can_step_to(spatial: &SpatialQuery, terrain: &SpatialQueryFilter, from: Vec3, to: Vec3) -> bool {
+/// Check chest-height horizontal clearance for the walker's body width and walkable floor
+/// support between `actor.position` and `to`.
+fn can_step_to(
+    spatial: &SpatialQuery,
+    terrain: &SpatialQueryFilter,
+    actor: &Blocker,
+    movement: &GroundMovement,
+    to: Vec3,
+) -> bool {
+    let from = actor.position;
     let delta = (to - from).with_y(0.0);
-    let Ok((direction, length)) = Dir3::new_and_length(delta) else {
+    let Ok((direction, _)) = Dir3::new_and_length(delta) else {
         return true;
     };
     let lift = Vec3::Y * CHEST_RAY_HEIGHT_M;
-    let right = Vec3::new(-direction.z, 0.0, direction.x) * PLUTONIAN_COLLIDER_RADIUS_M;
+    let right = Vec3::new(-direction.z, 0.0, direction.x) * actor.half_width;
     let from_chest = from + lift;
     let to_chest = from_chest + delta;
-    if !clear_path(spatial, terrain, from_chest, to_chest)
-        || !clear_path(spatial, terrain, from_chest + right, to_chest + right)
-        || !clear_path(spatial, terrain, from_chest - right, to_chest - right)
-    {
-        return false;
-    }
-    let mut remaining = length;
-    let mut point = from;
-    while remaining > 0.0 {
-        let step = remaining.min(MAX_GROUND_STEP);
-        point += *direction * step;
-        let Some(y) = walkable_height(
-            spatial,
-            terrain,
-            point + Vec3::Y * MAX_GROUND_STEP,
-            2.0 * MAX_GROUND_STEP + 0.5,
-            0.0,
-        ) else {
-            return false;
-        };
-        if (y - point.y).abs() > MAX_GROUND_STEP {
-            return false;
-        }
-        point.y = y;
-        remaining -= step;
-    }
-    true
+    clear_path(spatial, terrain, from_chest, to_chest)
+        && clear_path(spatial, terrain, from_chest + right, to_chest + right)
+        && clear_path(spatial, terrain, from_chest - right, to_chest - right)
+        && movement.has_ground_support(spatial, terrain, from, to)
 }
 
 fn face_route_speaker_in_dialogue(
@@ -403,9 +415,10 @@ fn face_route_speaker_in_dialogue(
     let Ok((mut transform, mut movement, mut gait)) = speakers.get_mut(*speaker) else {
         return;
     };
-    movement.destination = None;
-    movement.face_target = None;
-    movement.moving = false;
+    set_route_targets(&mut movement, None, None);
+    if movement.moving {
+        movement.moving = false;
+    }
     gait.set_if_neq(NpcGait::Idle);
     let toward = (player.translation - transform.translation).with_y(0.0);
     if toward.length_squared() > 1e-4 {
@@ -437,7 +450,7 @@ mod tests {
         dialogue::{DialogueCatalog, Speaker},
         enemy::EnemyPlugin,
         navigation::NavigationPlugin,
-        player::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET},
+        player::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
         test_app::{base_app, finish_app, step_until},
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };

@@ -424,31 +424,40 @@ fn lift_gate(
 /// route if he dies so a corpse never moves.
 fn sync_ilo_route(
     journal: Res<QuestJournal>,
-    mut speakers: Query<(
+    added_speakers: Query<(), Added<NpcId>>,
+    new_deaths: Query<(), (With<NpcId>, Added<Dead>)>,
+    speakers: Query<(
         Entity,
         &NpcId,
         Has<NpcRoute>,
-        Option<&mut GroundMovement>,
+        Has<GroundMovement>,
         Has<Dead>,
     )>,
     mut commands: Commands,
 ) {
+    if !journal.is_changed() && added_speakers.is_empty() && new_deaths.is_empty() {
+        return;
+    }
     let lit = journal.is_complete(WAYSTONE_REPAIR);
-    for (entity, &id, has_route, movement, dead) in &mut speakers {
+    for (entity, &id, has_route, has_movement, dead) in &speakers {
         if id != NpcId::Ilo {
             continue;
         }
         if dead {
             if has_route {
-                commands.entity(entity).remove::<NpcRoute>();
-                if let Some(mut movement) = movement {
-                    movement.destination = None;
-                    movement.face_target = None;
-                    movement.moving = false;
-                }
+                commands
+                    .entity(entity)
+                    .remove::<NpcRoute>()
+                    .queue(|mut entity: EntityWorldMut| {
+                        if let Some(mut movement) = entity.get_mut::<GroundMovement>() {
+                            movement.destination = None;
+                            movement.face_target = None;
+                            movement.moving = false;
+                        }
+                    });
             }
         } else if lit && !has_route {
-            if movement.is_none() {
+            if !has_movement {
                 commands.entity(entity).insert(village::travel());
             }
             commands.entity(entity).insert(ilo_rounds());
