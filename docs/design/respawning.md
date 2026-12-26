@@ -38,12 +38,15 @@ wounded disposable enemies reset,
 and disposable corpses and unlooted drops are swept clean.
 Living consequential actors heal in place without moving or losing contribution credit.
 
-## Renewing plants
+## Renewing plants and material outcrops
 
 Authored pickups can opt into renewing alongside their area.
 Gathered food plants, such as the tubers in South Basin,
-regrow on area renewal so food never becomes finite,
+and world material outcrops, such as frost crystal seams and tholin vents,
+regrow or reform on area renewal so food and field crafting stay sustainable,
 while one-time loot like manuals and stored weapons stays collected permanently.
+Items with a distinct outcrop model render as that outcrop at renewing placements
+and as their loose pickup model when dropped or placed as one-time loot.
 
 ## Level falloff and anti-farming
 

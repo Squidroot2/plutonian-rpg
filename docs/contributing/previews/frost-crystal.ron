@@ -1,0 +1,9 @@
+#![enable(implicit_some)]
+
+(
+    model: "frost_crystal",
+    pickup_model: "frost_crystal",
+    shots: {
+        "pickup": (mount: Ground),
+    },
+)

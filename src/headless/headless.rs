@@ -969,6 +969,153 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
 }
 
 #[test]
+fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_one_time_loot() {
+    use bevy::gltf::Gltf;
+
+    let max_sleeps =
+        usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
+    let directory = std::env::temp_dir().join(format!(
+        "plutonian-frost-crystal-test-{}",
+        std::process::id()
+    ));
+    let mut app = playing_game();
+    let world = app.world_mut();
+    world.insert_resource(crate::save::SaveSlot::open(Some(directory.clone())));
+
+    let seams: Vec<_> = placed_pickups(world)
+        .into_iter()
+        .filter(|(_, stack, _)| stack.item == ItemKind::FrostCrystal)
+        .map(|(placement, _, _)| placement.id)
+        .collect();
+    assert!(
+        !seams.is_empty(),
+        "shipped world must place frost crystal seams"
+    );
+    let expected_seam_count = u32::try_from(seams.len()).expect("seam counts fit in u32");
+    let one_time_id = crate::content::ContentId::new("core_trail_reinforced_helmet");
+
+    let assert_seam_scenes = |world: &mut World| {
+        let (pickup_scene, outcrop_scene) = {
+            let assets = world.resource::<crate::loading::GameAssets>();
+            let gltfs = world.resource::<Assets<Gltf>>();
+            (
+                crate::inventory::pickup_scene(assets, gltfs, ItemKind::FrostCrystal),
+                gltfs
+                    .get(&assets.outcrops[&ItemKind::FrostCrystal])
+                    .expect("frost crystal outcrop glTF loaded")
+                    .scenes[0]
+                    .clone(),
+            )
+        };
+        assert_ne!(
+            pickup_scene, outcrop_scene,
+            "frost crystal outcrop scene must differ from loose pickup scene"
+        );
+        let mut query =
+            world.query::<(&PlacedPickup, &bevy::world_serialization::WorldAssetRoot)>();
+        for id in &seams {
+            let (_, root) = query
+                .iter(world)
+                .find(|(placed, _)| placed.id == *id)
+                .unwrap_or_else(|| panic!("{id} must be spawned"));
+            assert_eq!(
+                root.0, outcrop_scene,
+                "{id} must render with its outcrop scene"
+            );
+        }
+    };
+    assert_seam_scenes(world);
+
+    for id in &seams {
+        gather_pickup(&mut app, *id, 1.2);
+    }
+    gather_pickup(&mut app, one_time_id, 1.2);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::FrostCrystal),
+        expected_seam_count
+    );
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::ReinforcedHelmet),
+        1
+    );
+
+    // Move back to the tent and let alerted cave/ridge enemies drop combat before saving.
+    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    step_until(&mut app, 300, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+    });
+    save_at_checkpoint_bed(&mut app);
+    let saved_collected = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save")
+        .collected_pickups
+        .clone();
+    assert!(
+        seams.iter().all(|id| saved_collected.contains(id))
+            && saved_collected.contains(&one_time_id),
+        "checkpoint must record gathered seams and one-time loot"
+    );
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    let world = app.world_mut();
+    assert!(
+        placed_pickups(world)
+            .into_iter()
+            .all(|(placement, ..)| !seams.contains(&placement.id) && placement.id != one_time_id),
+        "gathered seams and one-time loot must stay collected across checkpoint reload"
+    );
+
+    let player = world.player_entity();
+    let worm = encounter(
+        world,
+        EncounterId::Added(crate::content::ContentId::new("near_trail_worm")),
+    );
+    world.write_message(Hit {
+        source: player,
+        target: worm,
+        damage: u16::MAX,
+        contact: None,
+    });
+    app.update();
+
+    let mut sleeps = 0;
+    while placed_pickups(app.world_mut())
+        .into_iter()
+        .all(|(placement, ..)| !seams.contains(&placement.id))
+    {
+        assert!(sleeps < max_sleeps, "frost crystal seams must renew");
+        save_at_checkpoint_bed(&mut app);
+        sleeps += 1;
+    }
+    assert_seam_scenes(app.world_mut());
+    let collected = &app.world().resource::<crate::content::CollectedPickups>().0;
+    assert!(seams.iter().all(|id| !collected.contains(id)) && collected.contains(&one_time_id));
+    assert!(
+        placed_pickups(app.world_mut())
+            .into_iter()
+            .all(|(placement, ..)| placement.id != one_time_id)
+    );
+    gather_pickup(&mut app, seams[0], 1.2);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::FrostCrystal),
+        expected_seam_count + 1
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn authored_pickups_rest_on_walkable_ground() {
     let mut app = playing_game();
     assert_authored_pickups_grounded(app.world_mut());
