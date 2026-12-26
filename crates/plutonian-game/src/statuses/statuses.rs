@@ -43,6 +43,21 @@ impl StatusProfile {
     pub(crate) fn has_capability(&self, capability: ActorCapability) -> bool {
         self.capabilities.contains(&capability)
     }
+
+    /// Why this actor can never carry `definition`, or `None` when it can.
+    pub(crate) fn ineligibility(&self, definition: &StatusDefinition) -> Option<StatusRejection> {
+        if !definition.eligible_actors.contains(&self.kind) {
+            Some(StatusRejection::IneligibleActor)
+        } else if !definition
+            .required_capabilities
+            .iter()
+            .all(|&capability| self.has_capability(capability))
+        {
+            Some(StatusRejection::MissingCapability)
+        } else {
+            None
+        }
+    }
 }
 
 /// Identifies the origin of a status grant on a recipient.
@@ -831,13 +846,12 @@ pub enum ConfirmedEventFacts {
 }
 
 impl ConfirmedEventFacts {
-    /// The Power strength that scales a grant.
-    /// Only the cast Power's own status scales with its caster;
-    /// other statuses the cast triggers keep their authored strength.
-    fn grant_scale(&self, candidate: &StatusGrantCandidate) -> Option<PowerStrengthMultiplier> {
+    /// The Power strength that scales a cast's grant.
+    /// Statuses granted by hits keep their authored strength.
+    fn grant_scale(&self) -> Option<PowerStrengthMultiplier> {
         match *self {
-            Self::Cast { power_id, strength } if candidate.grant_id == power_id => Some(strength),
-            Self::Cast { .. } | Self::Hit { .. } | Self::PowerHit { .. } => None,
+            Self::Cast { strength, .. } => Some(strength),
+            Self::Hit { .. } | Self::PowerHit { .. } => None,
         }
     }
 }
@@ -1273,27 +1287,13 @@ pub(crate) fn apply_confirmed_event(
             });
             continue;
         }
-        if !definition.eligible_actors.contains(&profile.kind) {
-            outcomes.push(StatusApplicationOutcome::Rejected {
-                key,
-                reason: StatusRejection::IneligibleActor,
-            });
-            continue;
-        }
-        if !definition
-            .required_capabilities
-            .iter()
-            .all(|cap| profile.has_capability(*cap))
-        {
-            outcomes.push(StatusApplicationOutcome::Rejected {
-                key,
-                reason: StatusRejection::MissingCapability,
-            });
+        if let Some(reason) = profile.ineligibility(definition) {
+            outcomes.push(StatusApplicationOutcome::Rejected { key, reason });
             continue;
         }
         let scaled = event
             .facts
-            .grant_scale(&candidate)
+            .grant_scale()
             .map(|multiplier| definition.scaled_by(multiplier));
         match statuses.admit(scaled.as_ref().unwrap_or(definition), group, key) {
             Ok(instance_id) => outcomes.push(StatusApplicationOutcome::Admitted {

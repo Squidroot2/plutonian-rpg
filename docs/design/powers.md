@@ -174,7 +174,7 @@ Hostile Clan casters share this same catalog, casting cycle, and post-hit Uumma 
 A non-player caster is spawned with `caster_components`
 in [`crates/plutonian-game/src/powers.rs`](../../crates/plutonian-game/src/powers.rs),
 and its AI triggers `RequestCast` where the player presses the cast control.
-It also needs actor statuses to cast a status-granting Power;
+It also needs actor statuses and a matching status profile to cast a status-granting Power;
 without them the cast is refused rather than paid for nothing.
 Its `CastCycle` reports the progress and whether the cast is offensive or defensive,
 for presentation to read.

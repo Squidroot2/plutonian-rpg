@@ -48,7 +48,8 @@ impl Powers {
         Ok(())
     }
 
-    /// Every status a Power grants must exist and be granted by that Power's cast or hits.
+    /// Every status a Power grants must exist and be granted by that Power's cast or hits,
+    /// and every status those events grant must belong to a Power, or nothing would ever grant it.
     pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             let Some((status, trigger)) = entry.targeting.granted_status() else {
@@ -72,6 +73,26 @@ impl Powers {
                 return Err(format!(
                     "{} entry {id}: status {status} is conditioned on another Power",
                     Self::PATH
+                ));
+            }
+        }
+        for definition in &statuses.statuses {
+            let from_power = matches!(
+                definition.trigger,
+                StatusTriggerEvent::ConfirmedCast | StatusTriggerEvent::ConfirmedPowerHit
+            );
+            let granted = self.0.values().any(|power| {
+                power
+                    .targeting
+                    .granted_status()
+                    .is_some_and(|(status, _)| status == definition.id)
+            });
+            if from_power && !granted {
+                return Err(format!(
+                    "{} entry {}: no Power grants this {:?} status",
+                    Statuses::PATH,
+                    definition.id,
+                    definition.trigger
                 ));
             }
         }
@@ -221,6 +242,32 @@ mod tests {
         .expect("test Power parses")
     }
 
+    /// The shipped status catalog cut down to `id`, or to nothing if it is unknown.
+    fn only_status(id: &str) -> Statuses {
+        let mut statuses = test_statuses().clone();
+        statuses
+            .statuses
+            .retain(|status| status.id == ContentId::new(id));
+        statuses
+    }
+
+    #[test]
+    fn rejects_a_power_status_that_no_power_grants() {
+        let powers = catalog("SelfHeal(strength: 1)");
+        for (status, valid) in [
+            ("crystalline_ward", false),
+            ("rime_bolt_slow", false),
+            // Weapon hits need no Power.
+            ("timed_movement_slow", true),
+        ] {
+            assert_eq!(
+                powers.validate_statuses(&only_status(status)).is_ok(),
+                valid,
+                "{status}"
+            );
+        }
+    }
+
     #[test]
     fn rejects_pulses_that_cannot_strike_and_statuses_the_power_cannot_grant() {
         for targeting in [
@@ -252,7 +299,7 @@ mod tests {
                 let powers = catalog(&targeting);
                 powers.validate().expect("the Power itself is valid");
                 assert_eq!(
-                    powers.validate_statuses(test_statuses()).is_ok(),
+                    powers.validate_statuses(&only_status(status)).is_ok(),
                     valid,
                     "{targeting}"
                 );
@@ -273,13 +320,9 @@ mod tests {
             ),
         ] {
             for (required, valid) in [("test", true), ("heal", false)] {
-                let mut statuses = test_statuses().clone();
-                statuses
-                    .statuses
-                    .iter_mut()
-                    .find(|entry| entry.id == ContentId::new(status))
-                    .expect("shipped status")
-                    .conditions = vec![StatusEventCondition::Power(ContentId::new(required))];
+                let mut statuses = only_status(status);
+                statuses.statuses[0].conditions =
+                    vec![StatusEventCondition::Power(ContentId::new(required))];
                 assert_eq!(
                     catalog(targeting).validate_statuses(&statuses).is_ok(),
                     valid,

@@ -816,7 +816,13 @@ mod tests {
         let powers = test_powers();
         for id in powers.ids() {
             let targeting = powers.get(id).expect("listed Power").targeting;
-            if !matches!(targeting, PowerTargeting::SelfHeal { .. }) {
+            let inward = matches!(
+                targeting,
+                PowerTargeting::SelfHeal { .. }
+                    | PowerTargeting::SelfStamina { .. }
+                    | PowerTargeting::SelfStatus { .. }
+            );
+            if !inward {
                 assert!(POWER_MODELS.iter().any(|&(power, _)| power == id), "{id}");
             }
         }
