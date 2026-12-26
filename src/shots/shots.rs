@@ -1,6 +1,6 @@
 use super::{
-    arbitrary, cast, crafting, creation, dialogue, inn_cellar, map, orbit, power_cavern, quest_hud,
-    relay, roster, settings, sleep_allocation, worm_nest,
+    arbitrary, cast, checkpoint, crafting, creation, dialogue, inn_cellar, map, orbit,
+    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, worm_nest,
 };
 
 use crate::{
@@ -47,7 +47,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -65,7 +65,8 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --cre
     --dialogue Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
-        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
+        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges), player=<shown|hidden> (default shown; hidden also hides everything worn or carried).\n\
+    --save <fixture.json>  Start --view runs from a save in the `plutonian-save inspect --json` format instead of a new game. The fixture is not modified.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -113,6 +114,7 @@ struct ShotOptions {
     out_dir: PathBuf,
     suite: ShotSuite,
     views: Vec<arbitrary::ArbitraryView>,
+    save: Option<PathBuf>,
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
@@ -180,6 +182,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         out_dir,
         suite,
         views,
+        save,
     }) = parse_args(args)?
     else {
         println!("{USAGE}");
@@ -269,11 +272,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 .before(crate::pause::PauseInputSystems),
         );
     }
-    let _checkpoint = if suite == ShotSuite::Map {
-        Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
-    } else {
-        None
-    };
+    let _checkpoint = stage_checkpoint(&mut app, suite, save)?;
     app.add_plugins(SmokeInputPlugin)
         .insert_resource(OutputDir(out_dir))
         .insert_resource(arbitrary::ArbitraryViews(views))
@@ -287,6 +286,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             drive_title
                 .after(InputSystems)
                 .before(TitleInput)
+                .run_if(not(resource_exists::<checkpoint::StartFromCheckpoint>))
                 .run_if(in_state(GameState::Title)),
         )
         .add_systems(
@@ -336,10 +336,34 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     Ok(app.run())
 }
 
+/// Stages the fixture a run loads, and arranges for a `--view` run to start from it.
+fn stage_checkpoint(
+    app: &mut App,
+    suite: ShotSuite,
+    save: Option<PathBuf>,
+) -> Result<Option<checkpoint::CheckpointFile>, String> {
+    let fixture = match suite {
+        ShotSuite::Map => Some(map::relay_fixture()),
+        _ => save.clone(),
+    };
+    let staged = fixture
+        .map(|fixture| checkpoint::stage(app.world().resource::<SaveSlot>(), &fixture))
+        .transpose()?;
+    if let Some(save) = save {
+        app.insert_resource(checkpoint::StartFromCheckpoint(save))
+            .add_systems(
+                PreUpdate,
+                checkpoint::load_from_title.run_if(in_state(GameState::Title)),
+            );
+    }
+    Ok(staged)
+}
+
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut suite = ShotSuite::default();
     let mut views: Vec<arbitrary::ArbitraryView> = Vec::new();
+    let mut save: Option<PathBuf> = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
@@ -410,6 +434,15 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 ));
             }
             views.push(view);
+        } else if arg == "--save" {
+            if save.is_some() {
+                return Err(format!("--save may be given only once\n{USAGE}"));
+            }
+            let value = args
+                .next()
+                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
+                .ok_or_else(|| format!("--save requires a fixture path\n{USAGE}"))?;
+            save = Some(PathBuf::from(value));
         } else if arg == "--out" {
             let value = args
                 .next()
@@ -423,12 +456,16 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             ));
         }
     }
+    if save.is_some() && suite != ShotSuite::Arbitrary {
+        return Err(format!("--save requires --view\n{USAGE}"));
+    }
     out_dir
         .map(|out_dir| {
             Some(ShotOptions {
                 out_dir,
                 suite,
                 views,
+                save,
             })
         })
         .ok_or_else(|| format!("--out is required\n{USAGE}"))
@@ -1134,6 +1171,35 @@ mod tests {
                     "{flag} with {other}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn save_takes_one_path_and_needs_a_view() {
+        let parse = |args: &[&str]| parse_args(args.iter().map(OsString::from));
+        let view = "file=a.png;spot=0,0;bearing=0";
+        for (args, expected) in [
+            (vec!["--view", view], None),
+            (vec!["--save", "bed.json", "--view", view], Some("bed.json")),
+            (vec!["--view", view, "--save", "bed.json"], Some("bed.json")),
+        ] {
+            let args = [args, vec!["--out", "shots"]].concat();
+            let options = parse(&args)
+                .expect("a valid run")
+                .expect("not a help request");
+            assert_eq!(options.save, expected.map(PathBuf::from), "{args:?}");
+        }
+        for args in [
+            vec!["--save", "bed.json"],
+            vec!["--save", "bed.json", "--map"],
+            vec!["--view", view, "--save"],
+            vec!["--view", view, "--save", ""],
+            vec!["--view", view, "--save", "a.json", "--save", "b.json"],
+        ] {
+            let args = [vec!["--out", "shots"], args].concat();
+            let error = parse(&args).expect_err("--save is rejected");
+            assert!(error.contains("--save"), "{error}");
+            assert!(error.contains(USAGE), "{error}");
         }
     }
 
