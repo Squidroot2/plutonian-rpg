@@ -128,16 +128,16 @@ Whether the Fellow lives or dies,
 the missing Fellow quest **completes only when the player reports back to the Master**:
 
 - **If the Fellow lives:**
-  he tells the player he overheard his Clan captors talking about **exploring a nearby methane mine**.
+  he tells the player he overheard his Clan captors talking about working a distant **[methane mine](methane-mine.md)**.
   Reporting to the Master completes the missing Fellow quest
   and launches the next main quest with that concrete methane mine lead in the journal.
 - **If the Fellow dies** (during the fight, at the player's hand, or before reaching safety):
   the main thread does not break.
   Returning to the Master completes the missing Fellow quest with a somber report,
   and only then does the next quest begin —
-  with the Master able to advise only to **look for Clan activity nearby**.
+  with the Master able to advise only to **look for Clan activity out on the ice**.
   The consequence of losing the Fellow is **less direction**:
-  the player must find the Clan's activity and the methane mine through exploration
+  the player must find the Clan's activity and the [methane mine](methane-mine.md) through exploration
   rather than following a named lead.
 
 ### Debriefing the auditor
