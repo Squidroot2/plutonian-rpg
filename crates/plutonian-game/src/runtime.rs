@@ -10,6 +10,9 @@ pub mod charger_roach {
 pub mod spitter_roach {
     pub use crate::spitter_roach::{MODEL, RECOVERY_CLIP};
 }
+pub mod clara_abbey {
+    pub use crate::clara_abbey::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL};
+}
 pub mod content {
     pub use crate::content::{
         BodyBuild, Catalog, CatalogSelection, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,

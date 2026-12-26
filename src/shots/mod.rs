@@ -1,6 +1,7 @@
 mod arbitrary;
 mod cast;
 mod checkpoint;
+mod clara_abbey;
 mod crafting;
 mod creation;
 mod dialogue;

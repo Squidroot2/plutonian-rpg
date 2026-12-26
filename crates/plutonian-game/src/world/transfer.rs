@@ -243,10 +243,16 @@ impl Transfer {
         }
     }
 
-    pub(crate) fn request_fall(&mut self, layout: WorldLayout) {
+    /// Recover a fall out of `area` on the Surface: outside the Clara pass for
+    /// the high ice, whose way back is a long road, and at the start otherwise.
+    pub(crate) fn request_fall(&mut self, layout: WorldLayout, area: Area) {
         self.request(Arrival {
             area: Area::Surface,
-            probe: layout.start(),
+            probe: if area == Area::ClaraAbbey {
+                crate::clara_abbey::surface_return_probe()
+            } else {
+                layout.start()
+            },
             yaw: None,
             notice: NoticeId::AreaFallRecoveryUnavailable,
             portal: None,

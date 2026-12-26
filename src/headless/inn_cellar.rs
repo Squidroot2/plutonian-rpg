@@ -127,7 +127,7 @@ fn assert_anchors_and_recovery_bounds(
     for (label, local, expected_y, is_enemy) in anchors {
         let world_pos = ORIGIN + local;
         assert!(
-            in_recovery_bounds(WorldLayout::Campaign, world_pos + Vec3::Y),
+            in_recovery_bounds(WorldLayout::Campaign, Area::InnCellar, world_pos + Vec3::Y),
             "{label} anchor {world_pos} must stay inside Campaign recovery bounds"
         );
         let probe = world_pos + Vec3::Y * 2.4;
@@ -298,7 +298,7 @@ fn hud_region_label(app: &mut App) -> String {
         .clone()
 }
 
-fn earned_xp(world: &World) -> u64 {
+pub(super) fn earned_xp(world: &World) -> u64 {
     crate::experience::test_support::earned(
         world.actor_data::<Experience>(),
         world.actor_data::<CharacterProgress>(),

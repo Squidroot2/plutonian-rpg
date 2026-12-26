@@ -574,6 +574,10 @@
             text: "WAYSTONE\n\nYour pack cannot hold any more scrap. The spent cell stays in its housing.",
         ),
         (
+            id: clara_pass_obstructed,
+            text: "The far side of the pass is obstructed.",
+        ),
+        (
             id: quest_main_thread_broken,
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),

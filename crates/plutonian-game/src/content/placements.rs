@@ -47,7 +47,7 @@ pub struct PickupPlacement {
     pub(crate) position: [f32; 3],
     pub(crate) stack: Pickup,
     /// Whether a gathered pickup returns when its area renews.
-    /// Plants and other gathered food sources renew; one-time loot does not.
+    /// Plants and material outcrops renew; one-time loot does not.
     #[serde(default)]
     pub(crate) renews: bool,
 }
@@ -301,7 +301,7 @@ impl Placements {
                 Area::InnCellar => {
                     cellar.insert(entry.id);
                 }
-                Area::OldRelay | Area::WormNest => return None,
+                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => return None,
             }
         }
         let storeroom = storeroom?;
@@ -339,7 +339,7 @@ impl Placements {
         self.pickups.iter()
     }
 
-    /// The pickups that return when `area` renews, such as gathered plants.
+    /// The pickups that return when `area` renews, such as gathered plants and outcrops.
     pub(crate) fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
         self.pickups
             .iter()
@@ -613,7 +613,7 @@ impl Placements {
                     }
                     cellar_count += 1;
                 }
-                Area::OldRelay | Area::WormNest => {
+                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => {
                     return Err(format!(
                         "Inn infestation encounter {id} cannot belong to {:?}",
                         entry.area

@@ -58,6 +58,8 @@ pub enum LightingProfileId {
     OldRelay,
     WormNest,
     InnCellar,
+    HighIce,
+    AbbeyInterior,
     SmokeArena,
 }
 
@@ -158,6 +160,7 @@ pub fn lighting_preset(id: LightingProfileId) -> LocationLighting {
         | LightingProfileId::InnThreshold
         | LightingProfileId::InnInterior
         | LightingProfileId::SmokeArena => surface_preset(id),
+        LightingProfileId::HighIce | LightingProfileId::AbbeyInterior => abbey_preset(id),
         LightingProfileId::SurfaceCavern
         | LightingProfileId::SawjawCave
         | LightingProfileId::HushcapCaverns
@@ -207,6 +210,41 @@ fn surface_preset(id: LightingProfileId) -> LocationLighting {
             fog_end_m: 142.0,
             color_grading: LightingColorGrading::IDENTITY,
             bloom_scale: 1.0,
+        },
+    }
+}
+
+/// The high ice is thinner, colder and clearer than the Flats, so the abbey's
+/// spire reads from the far end of the ridge. Its rooms are lit low and warm.
+fn abbey_preset(id: LightingProfileId) -> LocationLighting {
+    match id {
+        LightingProfileId::AbbeyInterior => LocationLighting {
+            ambient_color: Color::srgb(0.88, 0.74, 0.62).to_linear(),
+            ambient_brightness: 135.0,
+            fog_color: Color::srgb(0.058, 0.050, 0.056).to_linear(),
+            fog_start_m: 24.0,
+            fog_end_m: 130.0,
+            color_grading: LightingColorGrading {
+                exposure: 0.03,
+                temperature: 0.030,
+                tint: 0.004,
+                post_saturation: 0.98,
+            },
+            bloom_scale: 1.08,
+        },
+        _ => LocationLighting {
+            ambient_color: Color::srgb(0.54, 0.68, 0.92).to_linear(),
+            ambient_brightness: 84.0,
+            fog_color: Color::srgb(0.050, 0.078, 0.140).to_linear(),
+            fog_start_m: 26.0,
+            fog_end_m: 270.0,
+            color_grading: LightingColorGrading {
+                temperature: -0.055,
+                tint: -0.006,
+                post_saturation: 0.95,
+                ..LightingColorGrading::IDENTITY
+            },
+            bloom_scale: 1.10,
         },
     }
 }
@@ -365,6 +403,8 @@ pub(crate) fn resolve_lighting_profile(
         Area::OldRelay => LightingProfileId::OldRelay,
         Area::WormNest => LightingProfileId::WormNest,
         Area::InnCellar => LightingProfileId::InnCellar,
+        Area::ClaraAbbey if sky_exposed => LightingProfileId::HighIce,
+        Area::ClaraAbbey => LightingProfileId::AbbeyInterior,
         Area::Surface => {
             if region_id == Some(HUSHCAP_REGION_ID) {
                 return LightingProfileId::HushcapCaverns;
@@ -540,9 +580,9 @@ fn sync_lighting(
         return;
     }
 
-    let on_campaign_surface =
-        *world.layout == WorldLayout::Campaign && player.area == Area::Surface;
-    let sky_exposed = on_campaign_surface
+    let campaign = *world.layout == WorldLayout::Campaign;
+    let open_sky = campaign && player.area.under_open_sky();
+    let sky_exposed = open_sky
         && sky::is_sky_exposed(
             true,
             pose.translation,
@@ -570,7 +610,7 @@ fn sync_lighting(
             .find(|location| location.id == INN_LOCATION_ID)
             .map(|location| (Vec3::from_array(location.position), location.radius_m))
     });
-    let near_inn_fixture = on_campaign_surface
+    let near_inn_fixture = (campaign && player.area == Area::Surface)
         .then(|| nearest_inn_fixture(pose.translation, &world.inn_fixtures))
         .flatten();
 
@@ -649,7 +689,7 @@ fn sync_lighting(
     apply_camera_lighting(
         &mut commands,
         view,
-        on_campaign_surface,
+        open_sky,
         &world.sky,
         &world.global_ambient,
         next_current,
@@ -693,7 +733,7 @@ fn nearest_inn_fixture(
 fn apply_camera_lighting(
     commands: &mut Commands,
     view: Entity,
-    on_campaign_surface: bool,
+    open_sky: bool,
     sky: &sky::PolarSky,
     global_ambient: &GlobalAmbientLight,
     lighting: LocationLighting,
@@ -705,8 +745,8 @@ fn apply_camera_lighting(
     bloom_scale: &mut ResMut<LocationBloomScale>,
 ) {
     let mut camera = commands.entity(view);
-    if on_campaign_surface {
-        // Keep the environment map component resident across Surface doorways so Bevy never
+    if open_sky {
+        // Keep the environment map component resident across doorways so Bevy never
         // recompiles material pipelines on the first step out of a shelter (#873).
         let intensity = sky::SKY_INTENSITY * sky_fraction;
         if current_sky.is_none_or(|light| light.intensity != intensity) {
@@ -816,6 +856,28 @@ mod tests {
                 inn,
                 Some(InnFixtureProximity::Interior),
                 LightingProfileId::InnCellar,
+            ),
+            (
+                "clara abbey ridge under open sky",
+                Area::ClaraAbbey,
+                Vec3::ZERO,
+                true,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                None,
+                LightingProfileId::HighIce,
+            ),
+            (
+                "clara abbey rooms ignore the inn's shelter",
+                Area::ClaraAbbey,
+                Vec3::new(-109.0, 15.0, 501.0),
+                false,
+                WorldLayout::Campaign,
+                None,
+                inn,
+                None,
+                LightingProfileId::AbbeyInterior,
             ),
             (
                 "hushcap caverns wins even with mouth skylight",

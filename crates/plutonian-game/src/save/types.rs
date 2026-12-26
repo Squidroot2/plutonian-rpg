@@ -14,6 +14,10 @@ pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
 /// bed whose saves resolve to the guest room.
 pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 
+/// The stable authored identity of Clara Abbey's travelers' guest bed,
+/// which is open from arrival and asks for no quest or favor.
+pub const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
+
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
 /// without exposing a new save point in the shipped world.
 #[cfg(any(test, feature = "test-support"))]
@@ -43,6 +47,12 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         return Some(CheckpointOrigin {
             area: Area::Surface,
             arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
+        });
+    }
+    if bed == CLARA_ABBEY_BED {
+        return Some(CheckpointOrigin {
+            area: Area::ClaraAbbey,
+            arrival: crate::clara_abbey::guest_bed_arrival(),
         });
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -266,6 +276,7 @@ pub(super) struct SavedWorld {
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
     pub(super) inn_cellar_last_kill: Option<u32>,
+    pub(super) clara_abbey_last_kill: Option<u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 

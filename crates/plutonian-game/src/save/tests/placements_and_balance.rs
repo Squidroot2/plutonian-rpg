@@ -181,3 +181,67 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
             .is_empty()
     );
 }
+
+#[test]
+fn frontier_materials_stack_weigh_trade_and_persist_across_checkpoints() {
+    use crate::{attributes::PriceMultiplier, trading::item_prices};
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let items = test_items();
+    let materials = [
+        ItemKind::TholinResin,
+        ItemKind::FrostCrystal,
+        ItemKind::BasaltCord,
+    ];
+    let charm = *world
+        .get::<PriceMultiplier>(player)
+        .expect("player charm multiplier");
+    let stock: BTreeMap<_, _> = materials.into_iter().map(|kind| (kind, 4)).collect();
+    let merchant_id = ContentId::new("tovan");
+    let mut merchant = Merchant::new(merchant_id, stock, 500);
+    let mut bag = Inventory::default();
+    let mut scrip = Scrip(500);
+    let mut expected_weight = 0_u64;
+
+    for kind in materials {
+        let prices = item_prices(items, kind, charm).expect("material must be tradable");
+        assert!(prices.sell >= 1 && prices.buy > prices.sell);
+        let start_scrip = scrip.get();
+        let start_purse = merchant.purse();
+        merchant
+            .buy(kind, 2, items, charm, 0, &mut bag, &mut scrip)
+            .expect("buying frontier material succeeds");
+        assert_eq!(scrip.get(), start_scrip - prices.buy * 2);
+        assert_eq!(merchant.purse(), start_purse + prices.buy * 2);
+        assert_eq!(merchant.stock_of(kind), 2);
+        merchant
+            .sell(kind, 1, items, charm, 0, &mut bag, &mut scrip)
+            .expect("selling frontier material succeeds");
+        assert_eq!(scrip.get(), start_scrip - prices.buy * 2 + prices.sell);
+        assert_eq!(merchant.purse(), start_purse + prices.buy * 2 - prices.sell);
+        assert_eq!(merchant.stock_of(kind), 3);
+        assert!(bag.add(kind, 2, items));
+        assert_eq!(bag.count(kind), 3);
+        expected_weight += items[kind].stack_weight_hg(3);
+    }
+
+    assert_eq!(
+        bag.entries().count(),
+        materials.len(),
+        "each material must stack into one inventory entry"
+    );
+    let equipment = Equipment::default();
+    assert_eq!(bag.carried_weight_hg(&equipment, items), expected_weight);
+
+    world.entity_mut(player).insert((bag, scrip));
+    interact_with(&mut world, bed);
+    let saved = read_save(&dir.path()).expect("read frontier material checkpoint");
+    for kind in materials {
+        assert_eq!(
+            saved.inventory.count(kind),
+            3,
+            "{kind} stack must persist across checkpoint"
+        );
+    }
+}

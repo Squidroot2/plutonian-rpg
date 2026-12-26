@@ -24,11 +24,19 @@ Wayfinding relies on visible landmarks rather than quest markers:
 
 - **The Order's trail markers** — stacked fired-stone cairns and wind-hung crystal chimes —
   guide travelers up the ridge toward the silhouette of Clara Abbey.
+  Three more cairns lead from the Crossing Inn to the pass itself.
 - **The Fellow's trail** branches off from the abbey toward a colder outer shelf,
   marked by calm field notes and small cairns that end in signs of a struggle near the Clan's hunting camp.
 - **Discoverable Locations and Regions** follow [locations.md](locations.md),
   giving Clara Abbey and the Clan hunting camp their own map pins and compass headings once found,
   with a fallback Area display name and bounded HUD Regions for the ridge and outer shelf.
+
+The pass is open from the player's first visit to the inn,
+and a fall from the high ice recovers outside the pass rather than at Nivalis.
+
+![The pass behind the inn, the ridge trail, the abbey forecourt, and the Clan hunting camp](images/clara-abbey-trail.jpg)
+
+![The abbey courtyard, central hall, scriptorium, and guest room](images/clara-abbey-rooms.jpg)
 
 ## Clara Abbey
 

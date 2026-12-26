@@ -62,6 +62,7 @@ pub(super) fn model_paths(
         for id in items.ids() {
             let item = &items[id];
             paths.insert(item.pickup_model.clone());
+            paths.extend(item.outcrop_model().map(str::to_owned));
             paths.extend(item.worn_model().map(str::to_owned));
         }
     }
@@ -184,6 +185,21 @@ pub(super) fn check_pickups(
         if let Some((worn_path, worn)) = worn.and_then(|path| Some((path, models.get(path)?))) {
             check_equipment_pair((path, model), (worn_path, worn), failures);
         }
+    }
+    for id in items.ids() {
+        let Some(outcrop_path) = items[id].outcrop_model() else {
+            continue;
+        };
+        let Some(outcrop_model) = models.get(outcrop_path) else {
+            continue;
+        };
+        check_pickup_bounds(
+            outcrop_path,
+            outcrop_model,
+            OUTCROP_MAX_SIZE_M,
+            POSITION_TOLERANCE_M,
+            failures,
+        );
     }
 }
 

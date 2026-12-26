@@ -23,10 +23,12 @@ import broodmother
 import builds
 import carapace_shield
 import centiworm
+import clara_abbey
 import crossing
 import facets
 import firmament
 import fists
+import frontier_materials
 import growths
 import gullet_moth
 import inn_cellar
@@ -3305,6 +3307,10 @@ def build_markings():
         save_export(name)
 
 
+def build_frontier_materials():
+    frontier_materials.build_all(reset)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3484,6 +3490,20 @@ def build_inn_cellar():
     save_export('inn_cellar_collision')
 
 
+def build_clara_abbey():
+    for name, builder in (
+        ('clara_abbey', clara_abbey.build),
+        ('clara_pass', clara_abbey.build_pass),
+    ):
+        reset()
+        solids = builder()
+        save_export(name)
+        for obj in list(bpy.context.scene.objects):
+            if obj.name not in solids:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        save_export(f'{name}_collision')
+
+
 @dataclass(frozen=True)
 class AssetEntry:
     """One registry row: command wiring and the assets it builds or exports."""
@@ -3635,6 +3655,14 @@ ASSET_REGISTRY = (
         rebuild_order=25,
     ),
     AssetEntry(
+        '--clara-abbey',
+        ('clara_abbey', 'clara_abbey_collision', 'clara_pass', 'clara_pass_collision'),
+        build_clara_abbey,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
+    ),
+    AssetEntry(
         '--listening-flats',
         ('listening_flats', 'listening_flats_collision'),
         build_listening_flats,
@@ -3747,6 +3775,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=35,
         rebuild_order=29,
+    ),
+    AssetEntry(
+        '--frontier-materials',
+        frontier_materials.NAMES,
+        build_frontier_materials,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
     ),
     AssetEntry(
         '--powers',

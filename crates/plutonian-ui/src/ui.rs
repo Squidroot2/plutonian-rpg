@@ -1270,6 +1270,8 @@ fn refresh_prompt(
                         }
                         DungeonTarget::InnCellarEntrance => "Open the cellar hatch".into(),
                         DungeonTarget::InnCellarExit => "Climb to the storeroom".into(),
+                        DungeonTarget::ClaraPassEntrance => "Take the high pass".into(),
+                        DungeonTarget::ClaraPassExit => "Return to the Flats".into(),
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
                         }

@@ -74,6 +74,7 @@ pub enum NoticeId {
     InnCellarHatchObstructed,
     WaystoneHousingEmpty,
     WaystoneScrapFull,
+    ClaraPassObstructed,
     QuestMainThreadBroken,
 }
 
@@ -101,6 +102,7 @@ impl NoticeId {
             Self::InnCellarHatchObstructed => "inn_cellar_hatch_obstructed",
             Self::WaystoneHousingEmpty => "waystone_housing_empty",
             Self::WaystoneScrapFull => "waystone_scrap_full",
+            Self::ClaraPassObstructed => "clara_pass_obstructed",
             Self::QuestMainThreadBroken => "quest_main_thread_broken",
         }
     }

@@ -118,7 +118,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ## Documentation screenshots and recognition review
 
 `plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
-Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
+Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--clara-abbey`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --help
