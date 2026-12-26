@@ -674,6 +674,7 @@ pub(crate) fn spawn_variant(
     area: Area,
     id: EncounterId,
     class: EncounterClass,
+    sawjaw_chamber: Option<&crate::content::SawjawChamber>,
 ) -> Entity {
     let entity = match definition.archetype() {
         EnemyArchetype::Worm => {
@@ -686,7 +687,18 @@ pub(crate) fn spawn_variant(
             crate::gullet_moth::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Sawjaw => {
-            crate::sawjaw::spawn(commands, visuals, definition, home, area, class)
+            let chamber =
+                sawjaw_chamber.expect("validated Sawjaw placement must supply its chamber");
+            crate::sawjaw::spawn_with_bounds(
+                commands,
+                visuals,
+                definition,
+                home,
+                area,
+                class,
+                chamber.floor_y(),
+                chamber.bounds(),
+            )
         }
         EnemyArchetype::Broodmother => {
             crate::broodmother::spawn(commands, visuals, definition, home, area, class)

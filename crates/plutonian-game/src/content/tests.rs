@@ -959,3 +959,141 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
         .join("\n");
     assert_inn_placement_rejected(&cellar_only, &["Surface storeroom roach"]);
 }
+
+#[test]
+fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
+    let cases: [(&str, fn(&mut Placements), &[&str]); 11] = [
+        (
+            "sawjaw missing chamber",
+            |placements| {
+                placements
+                    .encounters_mut()
+                    .iter_mut()
+                    .find(|entry| entry.id == ContentId::new("bat_cave_west_sawjaw"))
+                    .expect("west sawjaw")
+                    .chamber = None;
+            },
+            &["bat_cave_west_sawjaw", "missing a chamber"],
+        ),
+        (
+            "sawjaw unknown chamber",
+            |placements| {
+                placements
+                    .encounters_mut()
+                    .iter_mut()
+                    .find(|entry| entry.id == ContentId::new("bat_cave_west_sawjaw"))
+                    .expect("west sawjaw")
+                    .chamber = Some(ContentId::new("missing_chamber"));
+            },
+            &["bat_cave_west_sawjaw", "missing_chamber"],
+        ),
+        (
+            "sawjaw position outside chamber",
+            |placements| {
+                let min_x = placements.sawjaw_chambers()[0].chamber.min[0];
+                placements
+                    .encounters_mut()
+                    .iter_mut()
+                    .find(|entry| entry.id == ContentId::new("bat_cave_west_sawjaw"))
+                    .expect("west sawjaw")
+                    .position[0] = min_x - 5.0;
+            },
+            &["bat_cave_west_sawjaw", "outside chamber", "bat_cave"],
+        ),
+        (
+            "non-sawjaw sets chamber",
+            |placements| {
+                placements
+                    .encounters_mut()
+                    .iter_mut()
+                    .find(|entry| entry.id == ContentId::new("near_trail_worm"))
+                    .expect("near trail worm")
+                    .chamber = Some(ContentId::new("bat_cave"));
+            },
+            &["near_trail_worm", "only valid for Sawjaw"],
+        ),
+        (
+            "duplicate chamber id",
+            |placements| {
+                let duplicate = placements.sawjaw_chambers()[0];
+                placements.sawjaw_chambers_mut().push(duplicate);
+            },
+            &["bat_cave", "Duplicate Sawjaw chamber"],
+        ),
+        (
+            "inverted chamber footprint",
+            |placements| {
+                let entry = &mut placements.sawjaw_chambers_mut()[0];
+                entry.chamber.min[0] = entry.chamber.max[0];
+            },
+            &["bat_cave", "chamber.min < chamber.max"],
+        ),
+        (
+            "inverted flight footprint",
+            |placements| {
+                let entry = &mut placements.sawjaw_chambers_mut()[0];
+                entry.flight_xz.min[1] = entry.flight_xz.max[1];
+            },
+            &["bat_cave", "flight_xz.min < flight_xz.max"],
+        ),
+        (
+            "flight_xz outside chamber",
+            |placements| {
+                let entry = &mut placements.sawjaw_chambers_mut()[0];
+                entry.flight_xz.max[0] = entry.chamber.max[0] + 1.0;
+            },
+            &["bat_cave", "within chamber"],
+        ),
+        (
+            "floor_y not below min_y",
+            |placements| {
+                let entry = &mut placements.sawjaw_chambers_mut()[0];
+                entry.floor_y = entry.min_y;
+            },
+            &["bat_cave", "floor_y < min_y < max_y"],
+        ),
+        (
+            "min_y not below max_y",
+            |placements| {
+                let entry = &mut placements.sawjaw_chambers_mut()[0];
+                entry.min_y = entry.max_y;
+            },
+            &["bat_cave", "floor_y < min_y < max_y"],
+        ),
+        (
+            "non-finite bound",
+            |placements| {
+                placements.sawjaw_chambers_mut()[0].max_y = f32::NAN;
+            },
+            &["bat_cave", "non-finite"],
+        ),
+    ];
+
+    for (name, mutate, expected) in cases {
+        let mut placements = test_placements().clone();
+        mutate(&mut placements);
+        let error = validate_catalogs(
+            test_items(),
+            test_enemies(),
+            &placements,
+            &test_npcs(),
+            test_powers(),
+            test_recipes(),
+            &test_backgrounds(),
+            test_skills(),
+            test_statuses(),
+        )
+        .expect_err(&format!("{name}: validation must fail"));
+        assert!(
+            error.contains(Placements::PATH),
+            "{name}: expected {} in {error}",
+            Placements::PATH
+        );
+        for needle in expected {
+            assert!(
+                error.contains(needle),
+                "{name}: expected {needle:?} in {error}"
+            );
+        }
+    }
+}

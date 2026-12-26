@@ -212,6 +212,55 @@ fn rejects_a_status_catalog_with_invalid_group_reference() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn rejects_sawjaw_placements_with_missing_or_unknown_chamber() {
+    let root = std::env::temp_dir().join(format!(
+        "plutonian-validate-sawjaw-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ));
+    copy_data(&root);
+    let placements = root.join("world/catalog.placement.ron");
+    let original = fs::read_to_string(&placements).expect("read fixture placements");
+    for (case, replacement, needle) in [
+        ("missing chamber", "", "missing a chamber"),
+        (
+            "unknown chamber",
+            ", chamber: Some(\"missing_chamber\")",
+            "missing_chamber",
+        ),
+    ] {
+        let broken = original
+            .lines()
+            .map(|line| {
+                if line.contains("\"bat_cave_west_sawjaw\"") {
+                    line.replacen(", chamber: Some(\"bat_cave\")", replacement, 1)
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_ne!(original, broken, "{case}: fixture must contain west sawjaw");
+        fs::write(&placements, broken).expect("write broken placements fixture");
+        let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+            .arg("--data-root")
+            .arg(&root)
+            .output()
+            .expect("run validator");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{case}: {stderr}");
+        for expected in [
+            "world/catalog.placement.ron",
+            "bat_cave_west_sawjaw",
+            needle,
+        ] {
+            assert!(stderr.contains(expected), "{case}: {stderr}");
+        }
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn copy_data(root: &Path) {
     // Every catalog the loader validates up to and including the skill
     // graph, plus dialogue and quests for a fully valid root.

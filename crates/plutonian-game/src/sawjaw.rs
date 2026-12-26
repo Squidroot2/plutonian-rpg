@@ -12,7 +12,9 @@ use crate::{
     world::Area,
 };
 use avian3d::prelude::*;
+use az::SaturatingAs;
 use bevy::prelude::*;
+use std::{cmp::Reverse, collections::BinaryHeap, sync::LazyLock};
 
 /// Sawjaw model and runtime animation contract for #658, #659, and #660:
 /// - **Root & ceiling foot anchor (Bevy Y-up, `+Z` forward):** model origin `(0, 0, 0)` sits at
@@ -95,14 +97,19 @@ const CORPSE_DROP_MIN_S: f32 = 0.35;
 const CORPSE_DROP_MAX_S: f32 = 0.72;
 const CORPSE_DROP_GRAVITY_MPS2: f32 = 24.0;
 
-// Listening Flats Bat Cave measurements (docs/contributing/blender_workflow.md).
-const BAT_CAVE_FLOOR_Y: f32 = -1.46;
-const BAT_CAVE_CHAMBER_MIN_XZ: Vec2 = Vec2::new(-27.0, 188.0);
-const BAT_CAVE_CHAMBER_MAX_XZ: Vec2 = Vec2::new(-4.0, 212.0);
-const BAT_CAVE_FLIGHT_MIN_XZ: Vec2 = Vec2::new(-20.0, 195.0);
-const BAT_CAVE_FLIGHT_MAX_XZ: Vec2 = Vec2::new(-10.0, 205.0);
-const BAT_CAVE_FLIGHT_MIN_Y: f32 = -0.9;
-const BAT_CAVE_FLIGHT_MAX_Y: f32 = 4.7;
+/// How long a pursuing Sawjaw keeps chasing after losing sight while the player stays inside its chamber.
+pub const SIGHT_LOSS_GRACE_S: f32 = 1.5;
+const FLIGHT_CLEARANCE_RADIUS_M: f32 = WING_SHOULDER_OFFSET_X_M + WING_SHOULDER_RADIUS_M + 0.06;
+const FLIGHT_CLEARANCE_HEIGHT_M: f32 = TORSO_RADIUS_M * 2.0;
+const DETOUR_CELL_SIZE_M: f32 = 0.75;
+const DETOUR_MAX_GRID_AXIS: usize = 64;
+const DETOUR_WAYPOINT_REACHED_M: f32 = 0.45;
+const DETOUR_GOAL_MOVED_M: f32 = 0.6;
+const DETOUR_REPLAN_INTERVAL_S: f32 = 0.35;
+const DETOUR_STALL_SECONDS: f32 = 0.5;
+const DETOUR_PROGRESS_M: f32 = 0.15;
+const DETOUR_CLOSE_GOAL_M: f32 = 2.0;
+const ALTITUDE_PROBE_EPSILON_M: f32 = 0.1;
 
 #[derive(Component)]
 pub struct Sawjaw;
@@ -121,23 +128,222 @@ pub struct SawjawBounds {
 }
 
 impl SawjawBounds {
-    pub const fn bat_cave() -> Self {
+    pub(crate) fn clamp_altitude(self, y: f32) -> f32 {
+        y.clamp(self.min_y, self.max_y)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ProbeAltitudes {
+    primary_y: f32,
+    secondary_y: Option<f32>,
+}
+
+impl ProbeAltitudes {
+    fn single(y: f32) -> Self {
         Self {
-            chamber: ChamberBounds {
-                min_xz: BAT_CAVE_CHAMBER_MIN_XZ,
-                max_xz: BAT_CAVE_CHAMBER_MAX_XZ,
-            },
-            flight_xz: ChamberBounds {
-                min_xz: BAT_CAVE_FLIGHT_MIN_XZ,
-                max_xz: BAT_CAVE_FLIGHT_MAX_XZ,
-            },
-            min_y: BAT_CAVE_FLIGHT_MIN_Y,
-            max_y: BAT_CAVE_FLIGHT_MAX_Y,
+            primary_y: y,
+            secondary_y: None,
         }
     }
 
-    pub(crate) fn clamp_altitude(self, y: f32) -> f32 {
-        y.clamp(self.min_y, self.max_y)
+    fn between(travel_y: f32, start_y: f32) -> Self {
+        Self {
+            primary_y: travel_y,
+            secondary_y: ((travel_y - start_y).abs() > ALTITUDE_PROBE_EPSILON_M).then_some(start_y),
+        }
+    }
+
+    fn corridor_clear(
+        self,
+        spatial: &SpatialQuery,
+        filter: &SpatialQueryFilter,
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
+        clear_flight_corridor(spatial, filter, from.with_y(self.primary_y), to)
+            && self
+                .secondary_y
+                .is_none_or(|y| clear_flight_corridor(spatial, filter, from.with_y(y), to))
+    }
+
+    fn cell_clear(
+        self,
+        spatial: &SpatialQuery,
+        shape: &Collider,
+        center_xz: Vec2,
+        filter: &SpatialQueryFilter,
+    ) -> bool {
+        shape_is_clear(
+            spatial,
+            shape,
+            Vec3::new(center_xz.x, self.primary_y, center_xz.y),
+            filter,
+        ) && self.secondary_y.is_none_or(|y| {
+            shape_is_clear(
+                spatial,
+                shape,
+                Vec3::new(center_xz.x, y, center_xz.y),
+                filter,
+            )
+        })
+    }
+}
+
+/// Reusable A\* workspace stored in a system `Local` so detour replans do not
+/// allocate temporary buffers on the fixed update path after warmup.
+#[derive(Default)]
+struct DetourScratch {
+    passable: Vec<Option<bool>>,
+    g_score: Vec<f32>,
+    closed: Vec<bool>,
+    came_from: Vec<Option<usize>>,
+    open: BinaryHeap<Reverse<(u32, usize)>>,
+    raw: Vec<Vec3>,
+    points: Vec<Vec3>,
+}
+
+impl DetourScratch {
+    fn prepare(&mut self, count: usize) {
+        self.passable.clear();
+        self.passable.resize(count, None);
+        self.g_score.clear();
+        self.g_score.resize(count, f32::INFINITY);
+        self.closed.clear();
+        self.closed.resize(count, false);
+        self.came_from.clear();
+        self.came_from.resize(count, None);
+        self.open.clear();
+        self.raw.clear();
+        self.points.clear();
+    }
+}
+
+#[derive(Default)]
+struct FlightPath {
+    waypoints: Vec<Vec3>,
+    next: usize,
+    goal: Option<Vec2>,
+    replan_wait_s: f32,
+    closest_m: f32,
+    stalled_s: f32,
+    used_fallback: bool,
+}
+
+impl FlightPath {
+    fn clear(&mut self) {
+        self.waypoints.clear();
+        self.next = 0;
+        self.goal = None;
+        self.replan_wait_s = 0.0;
+        self.closest_m = f32::INFINITY;
+        self.stalled_s = 0.0;
+        self.used_fallback = false;
+    }
+
+    fn steer(
+        &mut self,
+        spatial: &SpatialQuery,
+        filter: &SpatialQueryFilter,
+        scratch: &mut DetourScratch,
+        position: Vec3,
+        goal: Vec3,
+        bounds: ChamberBounds,
+        altitudes: ProbeAltitudes,
+        fallback: Option<(ChamberBounds, ProbeAltitudes)>,
+        delta: f32,
+        allow_near_goal: bool,
+    ) -> Option<(Vec3, bool)> {
+        self.replan_wait_s = (self.replan_wait_s - delta).max(0.0);
+        if altitudes.corridor_clear(spatial, filter, position, goal) {
+            self.clear();
+            return Some((goal, false));
+        }
+
+        let active_altitudes = if self.used_fallback {
+            fallback.map_or(altitudes, |(_, fb_altitudes)| fb_altitudes)
+        } else {
+            altitudes
+        };
+        while self.next < self.waypoints.len() {
+            let waypoint = self.waypoints[self.next];
+            if position.xz().distance(waypoint.xz()) <= DETOUR_WAYPOINT_REACHED_M {
+                self.next += 1;
+                self.closest_m = f32::INFINITY;
+                self.stalled_s = 0.0;
+                continue;
+            }
+            if self.next + 1 < self.waypoints.len()
+                && active_altitudes.corridor_clear(
+                    spatial,
+                    filter,
+                    position,
+                    self.waypoints[self.next + 1],
+                )
+            {
+                self.next += 1;
+                self.closest_m = f32::INFINITY;
+                self.stalled_s = 0.0;
+                continue;
+            }
+            break;
+        }
+
+        if let Some(current) = self.waypoints.get(self.next) {
+            let distance = position.xz().distance(current.xz());
+            if distance + DETOUR_PROGRESS_M < self.closest_m {
+                self.closest_m = distance;
+                self.stalled_s = 0.0;
+            } else {
+                self.stalled_s += delta;
+            }
+        }
+
+        let goal_moved = self
+            .goal
+            .is_some_and(|saved| saved.distance(goal.xz()) > DETOUR_GOAL_MOVED_M);
+        let stalled = self.stalled_s >= DETOUR_STALL_SECONDS;
+        let outdated = self.next >= self.waypoints.len() || goal_moved || stalled;
+        if self.goal.is_none() || (outdated && self.replan_wait_s <= 0.0) {
+            self.replan_wait_s = DETOUR_REPLAN_INTERVAL_S;
+            self.goal = Some(goal.xz());
+            self.next = 0;
+            self.closest_m = f32::INFINITY;
+            self.stalled_s = 0.0;
+            self.used_fallback = false;
+            if plan_chamber_detour(
+                spatial,
+                filter,
+                scratch,
+                position,
+                goal,
+                bounds,
+                altitudes,
+                allow_near_goal,
+                &mut self.waypoints,
+            ) {
+            } else if let Some((fb_bounds, fb_altitudes)) = fallback
+                && plan_chamber_detour(
+                    spatial,
+                    filter,
+                    scratch,
+                    position,
+                    goal,
+                    fb_bounds,
+                    fb_altitudes,
+                    allow_near_goal,
+                    &mut self.waypoints,
+                )
+            {
+                self.used_fallback = true;
+            } else {
+                self.waypoints.clear();
+            }
+        }
+        self.waypoints
+            .get(self.next)
+            .copied()
+            .map(|point| (point.with_y(goal.y), self.used_fallback))
     }
 }
 
@@ -171,6 +377,9 @@ pub struct SawjawFlight {
     target_y: f32,
     lunge_velocity: Option<Vec3>,
     ascending_to_roost: bool,
+    last_seen: Option<Vec3>,
+    sight_lost_s: f32,
+    flight_path: FlightPath,
 }
 
 impl SawjawFlight {
@@ -197,6 +406,9 @@ impl SawjawFlight {
             target_y: roost_home.translation.y,
             lunge_velocity: None,
             ascending_to_roost: false,
+            last_seen: None,
+            sight_lost_s: 0.0,
+            flight_path: FlightPath::default(),
         }
     }
 
@@ -224,6 +436,30 @@ impl SawjawFlight {
         self.destination = None;
         self.lunge_velocity = None;
         self.ascending_to_roost = false;
+        self.sight_lost_s = 0.0;
+        self.flight_path.clear();
+    }
+
+    fn begin_return(&mut self) {
+        if self.phase != SawjawPhase::Returning {
+            self.flight_path.clear();
+        }
+        self.phase = SawjawPhase::Returning;
+        self.last_seen = None;
+        self.sight_lost_s = 0.0;
+        self.lunge_velocity = None;
+    }
+
+    fn active_bounds(&self, position: Vec3) -> ChamberBounds {
+        // The entrance is wider than the high flight box. Descend before
+        // leaving it, then use the chamber walls and actual terrain collisions.
+        if position.y > self.hover_y(REAR_UP_OFFSET_M)
+            && self.bounds.flight_xz.contains(position.xz())
+        {
+            self.bounds.flight_xz
+        } else {
+            self.bounds.chamber
+        }
     }
 
     fn release_clear_y(&self) -> f32 {
@@ -299,29 +535,6 @@ pub(crate) fn collider() -> Collider {
     ])
 }
 
-/// Spawn a Sawjaw hanging from the authored ceiling foot anchor in `home.translation`.
-///
-/// Subtracts [`ROOST_FOOT_ANCHOR_OFFSET`] to position the roosting model root.
-pub(crate) fn spawn(
-    commands: &mut Commands,
-    visuals: &EnemyVisuals,
-    definition: &EnemyDefinition,
-    home: Transform,
-    area: Area,
-    class: enemy::EncounterClass,
-) -> Entity {
-    spawn_with_bounds(
-        commands,
-        visuals,
-        definition,
-        home,
-        area,
-        class,
-        BAT_CAVE_FLOOR_Y,
-        SawjawBounds::bat_cave(),
-    )
-}
-
 /// Spawn a Sawjaw hanging from the authored ceiling foot anchor in `ceiling_anchor.translation`
 /// with explicit chamber bounds and initial floor reference.
 ///
@@ -370,6 +583,295 @@ fn clamp_xz(point: Vec3, bounds: ChamberBounds) -> Vec3 {
         point.y,
         point.z.clamp(bounds.min_xz.y, bounds.max_xz.y),
     )
+}
+
+fn clearance_collider() -> &'static Collider {
+    static SHAPE: LazyLock<Collider> =
+        LazyLock::new(|| Collider::cylinder(FLIGHT_CLEARANCE_RADIUS_M, FLIGHT_CLEARANCE_HEIGHT_M));
+    &SHAPE
+}
+
+fn shape_is_clear(
+    spatial: &SpatialQuery,
+    shape: &Collider,
+    center: Vec3,
+    filter: &SpatialQueryFilter,
+) -> bool {
+    let mut clear = true;
+    spatial.shape_intersections_callback(shape, center, Quat::IDENTITY, filter, |_| {
+        clear = false;
+        false
+    });
+    clear
+}
+
+fn clear_flight_corridor(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    from: Vec3,
+    to: Vec3,
+) -> bool {
+    let delta = (to - from).with_y(0.0);
+    let distance = delta.length();
+    if distance <= f32::EPSILON {
+        return true;
+    }
+    let Ok(direction) = Dir3::new(delta) else {
+        return true;
+    };
+    spatial
+        .cast_shape(
+            clearance_collider(),
+            from,
+            Quat::IDENTITY,
+            direction,
+            &ShapeCastConfig::from_max_distance(distance),
+            filter,
+        )
+        .is_none()
+}
+
+struct DetourGrid {
+    min_xz: Vec2,
+    step: Vec2,
+    cols: usize,
+    rows: usize,
+    altitudes: ProbeAltitudes,
+    start_cell: usize,
+}
+
+impl DetourGrid {
+    fn new(bounds: ChamberBounds, altitudes: ProbeAltitudes, start: Vec2) -> Option<Self> {
+        let size = bounds.max_xz - bounds.min_xz;
+        if size.x <= 0.0 || size.y <= 0.0 {
+            return None;
+        }
+        let cols = (size.x / DETOUR_CELL_SIZE_M)
+            .ceil()
+            .saturating_as::<usize>()
+            .clamp(1, DETOUR_MAX_GRID_AXIS);
+        let rows = (size.y / DETOUR_CELL_SIZE_M)
+            .ceil()
+            .saturating_as::<usize>()
+            .clamp(1, DETOUR_MAX_GRID_AXIS);
+        let cols_f = f32::from(u16::try_from(cols).expect("grid width capped"));
+        let rows_f = f32::from(u16::try_from(rows).expect("grid height capped"));
+        let mut grid = Self {
+            min_xz: bounds.min_xz,
+            step: Vec2::new(size.x / cols_f, size.y / rows_f),
+            cols,
+            rows,
+            altitudes,
+            start_cell: 0,
+        };
+        grid.start_cell = grid.cell_index(start);
+        Some(grid)
+    }
+
+    fn cell_index(&self, point: Vec2) -> usize {
+        let col = ((point.x - self.min_xz.x) / self.step.x)
+            .floor()
+            .saturating_as::<usize>()
+            .min(self.cols - 1);
+        let row = ((point.y - self.min_xz.y) / self.step.y)
+            .floor()
+            .saturating_as::<usize>()
+            .min(self.rows - 1);
+        row * self.cols + col
+    }
+
+    fn cell_center_xz(&self, index: usize) -> Vec2 {
+        let col = u16::try_from(index % self.cols).expect("grid column capped");
+        let row = u16::try_from(index / self.cols).expect("grid row capped");
+        Vec2::new(
+            self.min_xz.x + (f32::from(col) + 0.5) * self.step.x,
+            self.min_xz.y + (f32::from(row) + 0.5) * self.step.y,
+        )
+    }
+
+    fn is_passable(
+        &self,
+        index: usize,
+        passable: &mut [Option<bool>],
+        shape: &Collider,
+        spatial: &SpatialQuery,
+        filter: &SpatialQueryFilter,
+    ) -> bool {
+        if index == self.start_cell {
+            return true;
+        }
+        if let Some(cached) = passable[index] {
+            return cached;
+        }
+        let clear = self
+            .altitudes
+            .cell_clear(spatial, shape, self.cell_center_xz(index), filter);
+        passable[index] = Some(clear);
+        clear
+    }
+}
+
+fn plan_chamber_detour(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
+    start: Vec3,
+    goal: Vec3,
+    bounds: ChamberBounds,
+    altitudes: ProbeAltitudes,
+    allow_near_goal: bool,
+    out: &mut Vec<Vec3>,
+) -> bool {
+    let Some(grid) = DetourGrid::new(bounds, altitudes, start.xz()) else {
+        return false;
+    };
+    let goal_cell = grid.cell_index(goal.xz());
+    let goal_xz = goal.xz();
+    scratch.prepare(grid.cols * grid.rows);
+    let shape = clearance_collider();
+
+    scratch.g_score[grid.start_cell] = 0.0;
+    let start_h = grid.cell_center_xz(grid.start_cell).distance(goal_xz);
+    scratch
+        .open
+        .push(Reverse((start_h.to_bits(), grid.start_cell)));
+
+    let mut best_cell = grid.start_cell;
+    let mut best_dist = start_h;
+    let mut reached_goal = false;
+
+    while let Some(Reverse((_, current))) = scratch.open.pop() {
+        if scratch.closed[current] {
+            continue;
+        }
+        scratch.closed[current] = true;
+        if current == goal_cell {
+            reached_goal = true;
+            break;
+        }
+        let current_center = grid.cell_center_xz(current);
+        let current_dist = current_center.distance(goal_xz);
+        if current_dist < best_dist {
+            best_dist = current_dist;
+            best_cell = current;
+        }
+        expand_detour_neighbors(
+            &grid,
+            current,
+            current_center,
+            goal_xz,
+            scratch,
+            shape,
+            spatial,
+            filter,
+        );
+    }
+
+    let end_cell = if reached_goal {
+        goal_cell
+    } else if allow_near_goal && best_cell != grid.start_cell && best_dist <= DETOUR_CLOSE_GOAL_M {
+        best_cell
+    } else {
+        return false;
+    };
+
+    let mut cursor = end_cell;
+    while cursor != grid.start_cell {
+        let center = grid.cell_center_xz(cursor);
+        scratch.raw.push(Vec3::new(center.x, goal.y, center.y));
+        let Some(prev) = scratch.came_from[cursor] else {
+            return false;
+        };
+        cursor = prev;
+    }
+    scratch.raw.reverse();
+    if reached_goal {
+        scratch.raw.push(goal);
+    }
+    smooth_detour(spatial, filter, scratch, start, altitudes, out);
+    true
+}
+
+fn expand_detour_neighbors(
+    grid: &DetourGrid,
+    current: usize,
+    current_center: Vec2,
+    goal_xz: Vec2,
+    scratch: &mut DetourScratch,
+    shape: &Collider,
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+) {
+    let col = isize::try_from(current % grid.cols).expect("grid column capped");
+    let row = isize::try_from(current / grid.cols).expect("grid row capped");
+    let cols = isize::try_from(grid.cols).expect("grid width capped");
+    let rows = isize::try_from(grid.rows).expect("grid height capped");
+    for (dc, dr) in [
+        (-1_isize, 0_isize),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ] {
+        let nc = col + dc;
+        let nr = row + dr;
+        if nc < 0 || nc >= cols || nr < 0 || nr >= rows {
+            continue;
+        }
+        let neighbor = usize::try_from(nr * cols + nc).expect("non-negative cell index");
+        if scratch.closed[neighbor]
+            || !grid.is_passable(neighbor, &mut scratch.passable, shape, spatial, filter)
+        {
+            continue;
+        }
+        if dc != 0 && dr != 0 {
+            let adj_x = usize::try_from(row * cols + nc).expect("non-negative cell index");
+            let adj_z = usize::try_from(nr * cols + col).expect("non-negative cell index");
+            if !grid.is_passable(adj_x, &mut scratch.passable, shape, spatial, filter)
+                || !grid.is_passable(adj_z, &mut scratch.passable, shape, spatial, filter)
+            {
+                continue;
+            }
+        }
+        let neighbor_center = grid.cell_center_xz(neighbor);
+        let tentative_g = scratch.g_score[current] + current_center.distance(neighbor_center);
+        if tentative_g < scratch.g_score[neighbor] {
+            scratch.came_from[neighbor] = Some(current);
+            scratch.g_score[neighbor] = tentative_g;
+            let f = tentative_g + neighbor_center.distance(goal_xz);
+            scratch.open.push(Reverse((f.to_bits(), neighbor)));
+        }
+    }
+}
+
+fn smooth_detour(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
+    start: Vec3,
+    altitudes: ProbeAltitudes,
+    out: &mut Vec<Vec3>,
+) {
+    out.clear();
+    if scratch.raw.is_empty() {
+        return;
+    }
+    scratch.points.clear();
+    scratch.points.push(start);
+    scratch.points.extend_from_slice(&scratch.raw);
+    let mut i = 0;
+    while i + 1 < scratch.points.len() {
+        let from = scratch.points[i];
+        let next_i = ((i + 1)..scratch.points.len())
+            .rev()
+            .find(|&j| altitudes.corridor_clear(spatial, filter, from, scratch.points[j]))
+            .unwrap_or(i + 1);
+        out.push(scratch.points[next_i]);
+        i = next_i;
+    }
 }
 
 fn hover_bob(time_s: f32, phase_offset: f32, amplitude: f32) -> f32 {
@@ -512,6 +1014,7 @@ fn plan_sawjaw_actions(
     >,
     mut hits: MessageWriter<Hit>,
     crowd: Res<enemy::PursuitCrowd>,
+    mut detour_scratch: Local<DetourScratch>,
 ) {
     let delta = time.delta_secs();
     let player = player.single().ok();
@@ -523,19 +1026,49 @@ fn plan_sawjaw_actions(
             flight.ascending_to_roost = false;
         }
 
-        if step_release(delta, player, &mut flight) {
+        if step_release(
+            delta,
+            player,
+            transform.translation,
+            &spatial,
+            &crowd.sight,
+            &mut flight,
+        ) {
             continue;
         }
 
         let Some((player_entity, player_transform)) = player else {
-            disengage_sawjaw(transform.translation, &mut flight);
+            disengage_sawjaw(
+                transform.translation,
+                delta,
+                &spatial,
+                &crowd.sight,
+                &mut detour_scratch,
+                &mut flight,
+            );
             continue;
         };
         let target = player_transform.translation;
         let in_chamber = flight.bounds.chamber.contains(target.xz());
         if !in_chamber {
-            disengage_sawjaw(transform.translation, &mut flight);
+            disengage_sawjaw(
+                transform.translation,
+                delta,
+                &spatial,
+                &crowd.sight,
+                &mut detour_scratch,
+                &mut flight,
+            );
             continue;
+        }
+
+        let position = transform.translation;
+        let to_target = target - position;
+        let sees_player =
+            sawjaw_sees_player(&spatial, &crowd.sight, position, target, flight.sight_range);
+        if sees_player {
+            flight.last_seen = Some(target);
+            flight.sight_lost_s = 0.0;
         }
 
         let sight = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
@@ -553,58 +1086,37 @@ fn plan_sawjaw_actions(
             continue;
         }
 
-        let position = transform.translation;
-        let to_target = target - position;
-        let sees_player = to_target.length_squared() < flight.sight_range * flight.sight_range
-            && enemy::clear_path(
-                &spatial,
-                &crowd.sight,
-                position + Vec3::Y * SIGHT_ORIGIN_HEIGHT_M,
-                target,
-            );
-
         match flight.phase {
             SawjawPhase::Roosting => {
                 if sees_player {
                     flight.begin_release();
+                    flight.last_seen = Some(target);
                 }
             }
             SawjawPhase::Returning => {
-                disengage_sawjaw(position, &mut flight);
+                disengage_sawjaw(
+                    position,
+                    delta,
+                    &spatial,
+                    &crowd.sight,
+                    &mut detour_scratch,
+                    &mut flight,
+                );
             }
             SawjawPhase::Pursuing => {
-                if !sees_player {
-                    disengage_sawjaw(position, &mut flight);
-                    continue;
-                }
-                let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+                plan_sawjaw_pursuit(
+                    delta,
                     entity,
                     position,
                     target,
-                    flight.bite,
-                    Some(flight.bounds.chamber),
-                    |_| true,
-                ) else {
-                    let locked_heading = ground_heading(to_target);
-                    transform.rotation = locked_heading;
-                    flight.phase = SawjawPhase::Windup {
-                        remaining: flight.bite.windup,
-                        locked_heading,
-                    };
-                    flight.target_y = flight.hover_y(REAR_UP_OFFSET_M);
-                    continue;
-                };
-                let dest = combat_weave_target(
-                    position,
-                    target,
-                    flight.floor_y,
-                    flight.weave_time_s,
-                    flight.phase_offset,
-                    flight.bite.range,
-                    flight.bounds,
+                    to_target,
+                    sees_player,
+                    &spatial,
+                    &crowd,
+                    &mut detour_scratch,
+                    &mut flight,
+                    &mut transform,
                 );
-                flight.target_y = dest.y;
-                flight.destination = Some(waypoint.unwrap_or(dest).with_y(dest.y));
             }
             SawjawPhase::Releasing { .. }
             | SawjawPhase::Windup { .. }
@@ -613,14 +1125,153 @@ fn plan_sawjaw_actions(
     }
 }
 
+fn sawjaw_sees_player(
+    spatial: &SpatialQuery,
+    sight: &SpatialQueryFilter,
+    position: Vec3,
+    target: Vec3,
+    sight_range: f32,
+) -> bool {
+    (target - position).length_squared() < sight_range * sight_range
+        && enemy::clear_path(
+            spatial,
+            sight,
+            position + Vec3::Y * SIGHT_ORIGIN_HEIGHT_M,
+            target,
+        )
+}
+
+fn plan_sawjaw_pursuit(
+    delta: f32,
+    entity: Entity,
+    position: Vec3,
+    target: Vec3,
+    to_target: Vec3,
+    sees_player: bool,
+    spatial: &SpatialQuery,
+    crowd: &enemy::PursuitCrowd,
+    scratch: &mut DetourScratch,
+    flight: &mut SawjawFlight,
+    transform: &mut Transform,
+) {
+    if !sees_player {
+        flight.sight_lost_s += delta;
+        let Some(last_seen) = flight.last_seen else {
+            disengage_sawjaw(position, delta, spatial, &crowd.sight, scratch, flight);
+            return;
+        };
+        if flight.sight_lost_s >= SIGHT_LOSS_GRACE_S {
+            disengage_sawjaw(position, delta, spatial, &crowd.sight, scratch, flight);
+            return;
+        }
+        let goal = clamp_xz(
+            last_seen.with_y(flight.hover_y(HOVER_OFFSET_M)),
+            flight.bounds.chamber,
+        );
+        flight.target_y = goal.y;
+        if position.xz().distance(goal.xz()) > enemy::HOME_ARRIVAL_RADIUS {
+            let active = flight.active_bounds(position);
+            let altitudes = ProbeAltitudes::between(goal.y, position.y);
+            let steered = flight
+                .flight_path
+                .steer(
+                    spatial,
+                    &crowd.sight,
+                    scratch,
+                    position,
+                    goal,
+                    active,
+                    altitudes,
+                    None,
+                    delta,
+                    true,
+                )
+                .map_or(goal, |(point, _)| point);
+            flight.destination = Some(steered.with_y(goal.y));
+        }
+        return;
+    }
+
+    let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+        entity,
+        position,
+        target,
+        flight.bite,
+        Some(flight.bounds.chamber),
+        |point| enemy::clear_path(spatial, &crowd.sight, position, point.with_y(position.y)),
+    ) else {
+        let locked_heading = ground_heading(to_target);
+        transform.rotation = locked_heading;
+        flight.flight_path.clear();
+        flight.phase = SawjawPhase::Windup {
+            remaining: flight.bite.windup,
+            locked_heading,
+        };
+        flight.target_y = flight.hover_y(REAR_UP_OFFSET_M);
+        return;
+    };
+    let weave = combat_weave_target(
+        position,
+        target,
+        flight.floor_y,
+        flight.weave_time_s,
+        flight.phase_offset,
+        flight.bite.range,
+        flight.bounds,
+    );
+    flight.target_y = weave.y;
+    let altitudes = ProbeAltitudes::between(weave.y, position.y);
+    if let Some(pass) = waypoint {
+        flight.flight_path.clear();
+        flight.destination = Some(pass.with_y(weave.y));
+    } else if altitudes.corridor_clear(spatial, &crowd.sight, position, weave) {
+        flight.flight_path.clear();
+        flight.destination = Some(weave);
+    } else if altitudes.corridor_clear(spatial, &crowd.sight, position, target) {
+        flight.flight_path.clear();
+        flight.destination = Some(target.with_y(weave.y));
+    } else {
+        let goal = clamp_xz(target.with_y(weave.y), flight.bounds.chamber);
+        let active = flight.active_bounds(position);
+        let steered = flight
+            .flight_path
+            .steer(
+                spatial,
+                &crowd.sight,
+                scratch,
+                position,
+                goal,
+                active,
+                altitudes,
+                None,
+                delta,
+                true,
+            )
+            .map_or(goal, |(point, _)| point);
+        flight.destination = Some(steered.with_y(weave.y));
+    }
+}
+
 fn step_release(
     delta: f32,
     player: Option<(Entity, &Transform)>,
+    position: Vec3,
+    spatial: &SpatialQuery,
+    sight: &SpatialQueryFilter,
     flight: &mut SawjawFlight,
 ) -> bool {
     let SawjawPhase::Releasing { remaining } = flight.phase else {
         return false;
     };
+    if let Some((_, player_transform)) = player {
+        let target = player_transform.translation;
+        if flight.bounds.chamber.contains(target.xz())
+            && sawjaw_sees_player(spatial, sight, position, target, flight.sight_range)
+        {
+            flight.last_seen = Some(target);
+            flight.sight_lost_s = 0.0;
+        }
+    }
     let next = (remaining - delta).max(0.0);
     flight.target_y = release_altitude(flight.home.translation.y, flight.release_clear_y(), next);
     if next <= 0.0 {
@@ -641,11 +1292,18 @@ fn step_release(
     true
 }
 
-fn disengage_sawjaw(position: Vec3, flight: &mut SawjawFlight) {
+fn disengage_sawjaw(
+    position: Vec3,
+    delta: f32,
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    scratch: &mut DetourScratch,
+    flight: &mut SawjawFlight,
+) {
     if flight.phase == SawjawPhase::Roosting {
         return;
     }
-    flight.phase = SawjawPhase::Returning;
+    flight.begin_return();
     let return_point = clamp_xz(
         flight.home.translation.with_y(flight.bounds.max_y),
         flight.bounds.flight_xz,
@@ -655,25 +1313,48 @@ fn disengage_sawjaw(position: Vec3, flight: &mut SawjawFlight) {
     {
         flight.ascending_to_roost = true;
         flight.target_y = flight.home.translation.y;
+        flight.flight_path.clear();
     } else {
-        // Stay below the sloping roof until back under the roosts.
-        flight.target_y = if flight.bounds.flight_xz.contains(position.xz()) {
+        let active = flight.active_bounds(position);
+        let low_y = flight.hover_y(HOVER_OFFSET_M);
+        // Stay below the sloping roof until back under the roosts, or descend
+        // into chamber height when routing around a column outside flight_xz.
+        let normal_y = if flight.bounds.flight_xz.contains(position.xz()) {
             return_point.y
         } else {
-            flight.hover_y(HOVER_OFFSET_M)
+            low_y
         };
-        flight.destination = Some(return_point);
+        let altitudes = ProbeAltitudes::between(normal_y, position.y);
+        let fallback = (active != flight.bounds.chamber)
+            .then_some((flight.bounds.chamber, ProbeAltitudes::single(low_y)));
+        let (destination, used_fallback) = flight
+            .flight_path
+            .steer(
+                spatial,
+                filter,
+                scratch,
+                position,
+                return_point,
+                active,
+                altitudes,
+                fallback,
+                delta,
+                false,
+            )
+            .unwrap_or((return_point, false));
+        flight.target_y = if !used_fallback { normal_y } else { low_y };
+        flight.destination = Some(destination.with_y(flight.target_y));
     }
 }
 
 fn cancel_sawjaws_on_player_death(
-    mut bats: Query<(&Transform, &mut SawjawFlight, &mut EnemyPose), (With<Sawjaw>, Without<Dead>)>,
+    mut bats: Query<(&mut SawjawFlight, &mut EnemyPose), (With<Sawjaw>, Without<Dead>)>,
 ) {
-    for (transform, mut flight, mut pose) in &mut bats {
+    for (mut flight, mut pose) in &mut bats {
         if flight.phase == SawjawPhase::Roosting {
             pose.set_if_neq(EnemyPose::Idle);
         } else {
-            disengage_sawjaw(transform.translation, &mut flight);
+            flight.begin_return();
             pose.set_if_neq(EnemyPose::Moving);
         }
     }
@@ -811,14 +1492,7 @@ fn move_sawjaws(
             );
             // The entrance is wider than the high flight box. Descend before
             // leaving it, then use the chamber walls and actual terrain collisions.
-            let bounds = if position.y > flight.hover_y(REAR_UP_OFFSET_M)
-                && flight.bounds.flight_xz.contains(position.xz())
-            {
-                flight.bounds.flight_xz
-            } else {
-                flight.bounds.chamber
-            };
-            clamp_xz(output.position, bounds)
+            clamp_xz(output.position, flight.active_bounds(position))
         } else {
             position
         };
@@ -1351,18 +2025,465 @@ mod tests {
             true
         });
 
-        // Introduce an interior pillar blocking sight while player remains in chamber.
+        // Introduce a full-width wall blocking sight while the player remains in chamber.
         app.world_mut().spawn((
             RigidBody::Static,
-            Collider::cuboid(10.0, 8.0, 0.5),
+            Collider::cuboid(18.0, 8.0, 0.5),
             Transform::from_xyz(0.0, 3.0, 6.0),
         ));
-        advance_until(&mut app, 20, |world| {
+        for _ in 0..3 {
+            app.update();
+        }
+        let fixed_step = app
+            .world()
+            .resource::<Time<Fixed>>()
+            .timestep()
+            .as_secs_f32();
+        let grace_ticks = (SIGHT_LOSS_GRACE_S / fixed_step)
+            .ceil()
+            .saturating_as::<usize>();
+        for _ in 0..(grace_ticks / 2) {
+            app.update();
+            assert_eq!(
+                sawjaw_phase(app.world(), bat),
+                SawjawPhase::Pursuing,
+                "brief sight loss inside the chamber must keep pursuing"
+            );
+        }
+        advance_until(&mut app, grace_ticks + 10, |world| {
             sawjaw_phase(world, bat) == SawjawPhase::Returning
         });
         advance_until(&mut app, 300, |world| {
             sawjaw_phase(world, bat) == SawjawPhase::Roosting
         });
+    }
+
+    fn setup_two_chamber_app() -> (App, Entity, (Entity, SawjawBounds), (Entity, SawjawBounds)) {
+        use crate::content::{ContentId, Placements, test_items, test_npcs};
+
+        let placements: Placements = ron::from_str(
+            r#"(
+                starter_stock: [
+                    (chest: Lamp, stacks: []),
+                    (chest: Supply, stacks: []),
+                    (chest: Gear, stacks: []),
+                ],
+                pickups: [],
+                sawjaw_chambers: [
+                    (
+                        id: "west_chamber",
+                        chamber: (min: (-16.0, -8.0), max: (-0.5, 8.0)),
+                        flight_xz: (min: (-12.0, -5.0), max: (-2.0, 5.0)),
+                        min_y: 0.55,
+                        max_y: 4.7,
+                        floor_y: 0.0,
+                    ),
+                    (
+                        id: "east_chamber",
+                        chamber: (min: (0.5, -8.0), max: (16.0, 8.0)),
+                        flight_xz: (min: (2.0, -5.0), max: (12.0, 5.0)),
+                        min_y: 0.55,
+                        max_y: 4.7,
+                        floor_y: 0.0,
+                    ),
+                ],
+                encounters: [
+                    (id: "west_bat", enemy: "sawjaw", area: Surface, position: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
+                    (id: "east_bat", enemy: "sawjaw", area: Surface, position: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
+                ],
+                guard_posts: [
+                    (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
+                    (id: "guard_east", npc: "orren", position: (-4.0, 0.0, -11.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
+                ],
+            )"#,
+        )
+        .expect("two-chamber fixture parses");
+        placements
+            .validate(test_items(), test_enemies(), &test_npcs())
+            .expect("two-chamber fixture validates");
+
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(40.0, 0.4, 30.0),
+            Transform::from_xyz(0.0, TEST_FLOOR_Y - 0.2, 0.0),
+        ));
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(40.0, 0.4, 30.0),
+            Transform::from_xyz(0.0, TEST_CEILING_Y + 0.2, 0.0),
+        ));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(200.0),
+                Transform::from_xyz(0.0, TEST_PLAYER_Y, 12.0),
+            ))
+            .id();
+        let visuals = EnemyVisuals::test_stub(&MODEL);
+        let mut spawned = Vec::new();
+        for entry in placements.encounters() {
+            let chamber = placements
+                .sawjaw_chamber(entry.chamber.expect("sawjaw chamber"))
+                .expect("validated chamber");
+            let definition = test_enemies().get(entry.enemy).expect("shipped sawjaw");
+            let entity = enemy::spawn_variant(
+                &mut app.world_mut().commands(),
+                &visuals,
+                definition,
+                Transform::from_translation(Vec3::from_array(entry.position)),
+                entry.area,
+                crate::save::EncounterId::Added(entry.id),
+                enemy::EncounterClass::Disposable,
+                Some(chamber),
+            );
+            spawned.push((entry.id, entity, chamber.bounds()));
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let find = |name: &str| {
+            spawned
+                .iter()
+                .copied()
+                .find_map(|(id, entity, bounds)| {
+                    (id == ContentId::new(name)).then_some((entity, bounds))
+                })
+                .expect("fixture bat")
+        };
+        (app, player, find("west_bat"), find("east_bat"))
+    }
+
+    #[test]
+    fn adjacent_chambers_isolate_waking_fighting_hits_and_leaving() {
+        let (mut app, player, (west_bat, west_bounds), (east_bat, east_bounds)) =
+            setup_two_chamber_app();
+        let east_home = *app.world().get::<Transform>(east_bat).expect("east home");
+        let east_full = app
+            .world()
+            .get::<Health>(east_bat)
+            .expect("east health")
+            .current();
+        let west_home = *app.world().get::<Transform>(west_bat).expect("west home");
+
+        let assert_roosting_untouched = |world: &World, bat: Entity, home: Transform, hp: f64| {
+            assert_eq!(sawjaw_phase(world, bat), SawjawPhase::Roosting);
+            assert_eq!(sawjaw_pose(world, bat), EnemyPose::Idle);
+            assert!(
+                world
+                    .get::<Transform>(bat)
+                    .expect("transform")
+                    .translation
+                    .distance(home.translation)
+                    < 0.01
+            );
+            assert_eq!(world.get::<Health>(bat).expect("health").current(), hp);
+        };
+
+        // Enter west chamber, fight, hit west bat, approach the shared border, and leave.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(-6.0, TEST_PLAYER_Y, 3.0);
+        advance_until(&mut app, 80, |world| {
+            assert_roosting_untouched(world, east_bat, east_home, east_full);
+            sawjaw_phase(world, west_bat) == SawjawPhase::Pursuing
+        });
+        advance_until(&mut app, 240, |world| {
+            assert_roosting_untouched(world, east_bat, east_home, east_full);
+            let pos = world
+                .get::<Transform>(west_bat)
+                .expect("west pos")
+                .translation;
+            assert!(
+                west_bounds.chamber.contains(pos.xz()),
+                "west escaped: {pos}"
+            );
+            matches!(sawjaw_phase(world, west_bat), SawjawPhase::Recovery(_))
+        });
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: west_bat,
+            damage: 5,
+            contact: None,
+        });
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(-0.6, TEST_PLAYER_Y, 0.0);
+        for _ in 0..40 {
+            app.update();
+            let world = app.world();
+            assert_roosting_untouched(world, east_bat, east_home, east_full);
+            let pos = world
+                .get::<Transform>(west_bat)
+                .expect("west pos")
+                .translation;
+            assert!(
+                west_bounds.chamber.contains(pos.xz()),
+                "west escaped near shared border: {pos}"
+            );
+        }
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 12.0);
+        advance_until(&mut app, 360, |world| {
+            assert_roosting_untouched(world, east_bat, east_home, east_full);
+            sawjaw_phase(world, west_bat) == SawjawPhase::Roosting
+        });
+
+        // A direct hit on east wakes only east, and east returns inside its own chamber.
+        let west_hp = app
+            .world()
+            .get::<Health>(west_bat)
+            .expect("west hp")
+            .current();
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: east_bat,
+            damage: 5,
+            contact: None,
+        });
+        app.update();
+        assert!(matches!(
+            sawjaw_phase(app.world(), east_bat),
+            SawjawPhase::Releasing { .. }
+        ));
+        assert_roosting_untouched(app.world(), west_bat, west_home, west_hp);
+        advance_until(&mut app, 120, |world| {
+            assert_roosting_untouched(world, west_bat, west_home, west_hp);
+            let pos = world
+                .get::<Transform>(east_bat)
+                .expect("east pos")
+                .translation;
+            assert!(
+                east_bounds.chamber.contains(pos.xz()),
+                "east escaped: {pos}"
+            );
+            sawjaw_phase(world, east_bat) == SawjawPhase::Roosting
+        });
+    }
+
+    #[test]
+    fn sawjaw_pursues_through_brief_sight_loss_around_column_attacks_and_roosts() {
+        use crate::combat::CombatState;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        spawn_test_chamber(&mut app);
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(2.2, 6.0, 2.2),
+            Transform::from_xyz(0.0, 3.0, 0.0),
+        ));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(200.0),
+                Transform::from_xyz(0.0, TEST_PLAYER_Y, 12.0),
+            ))
+            .id();
+        let anchor = Vec3::new(0.0, TEST_CEILING_Y, -3.5);
+        let roost_home = roost_root_from_anchor(anchor);
+        let bat = spawn_chamber_sawjaw(&mut app, anchor);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        // Wake the bat with clear sight past the east face of the column.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(3.5, TEST_PLAYER_Y, 1.0);
+        advance_until(&mut app, 80, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Pursuing
+        });
+
+        // Duck behind the column so line of sight breaks while staying inside the chamber.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 3.0);
+        let can_see = |app: &mut App| {
+            app.world_mut()
+                .run_system_once(
+                    move |spatial: SpatialQuery,
+                          crowd: Res<enemy::PursuitCrowd>,
+                          transforms: Query<&Transform>| {
+                        let pos = transforms.get(bat).expect("bat").translation;
+                        let target = transforms.get(player).expect("player").translation;
+                        sawjaw_sees_player(
+                            &spatial,
+                            &crowd.sight,
+                            pos,
+                            target,
+                            CHAMBER_SIGHT_RANGE_M,
+                        )
+                    },
+                )
+                .expect("sight check")
+        };
+        assert!(
+            !can_see(&mut app),
+            "column must block sight from the roost side"
+        );
+
+        let mut saw_blind_pursuit = false;
+        let mut regained_sight = false;
+        for _ in 0..240 {
+            app.update();
+            let phase = sawjaw_phase(app.world(), bat);
+            let sight_lost = app
+                .world()
+                .get::<SawjawFlight>(bat)
+                .expect("flight")
+                .sight_lost_s;
+            let visible = can_see(&mut app);
+            if !visible && !regained_sight {
+                assert_eq!(
+                    phase,
+                    SawjawPhase::Pursuing,
+                    "bat must hold pursuit around the column instead of disengaging or attacking blind"
+                );
+                assert_eq!(*app.world().resource::<CombatState>(), CombatState::Engaged);
+                if sight_lost > 0.0 {
+                    saw_blind_pursuit = true;
+                }
+            } else if visible && saw_blind_pursuit {
+                regained_sight = true;
+                break;
+            }
+        }
+        assert!(saw_blind_pursuit, "must pursue while sight is blocked");
+        assert!(regained_sight, "must round the column and regain sight");
+
+        let health_before = app.world().get::<Health>(player).expect("health").current();
+        advance_until(&mut app, 240, |world| {
+            matches!(sawjaw_phase(world, bat), SawjawPhase::Windup { .. })
+        });
+        advance_until(&mut app, 80, |world| {
+            matches!(sawjaw_phase(world, bat), SawjawPhase::Recovery(_))
+        });
+        assert!(
+            app.world().get::<Health>(player).expect("health").current() < health_before,
+            "regained pursuit must complete a bite attack"
+        );
+
+        // Leave the chamber from behind the column; the bat must route back around it and roost.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 12.0);
+        advance_until(&mut app, 10, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Returning
+        });
+        advance_until(&mut app, 360, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Roosting
+        });
+        assert_eq!(sawjaw_pose(app.world(), bat), EnemyPose::Idle);
+        assert!(
+            app.world()
+                .get::<Transform>(bat)
+                .expect("bat transform")
+                .translation
+                .distance(roost_home)
+                < 0.05
+        );
+    }
+
+    #[test]
+    fn returning_sawjaw_routes_around_column_from_far_side() {
+        let bounds = test_bounds();
+        for (name, column_size, column_pos, anchor_xz, start_pos) in [
+            (
+                "centered column",
+                Vec3::new(2.4, 6.0, 2.4),
+                Vec3::new(0.0, 3.0, 0.0),
+                Vec2::new(0.0, -3.5),
+                Vec3::new(0.0, TEST_FLOOR_Y + HOVER_OFFSET_M, 3.5),
+            ),
+            (
+                "wall-hugging column",
+                Vec3::new(3.6, 6.0, 2.4),
+                Vec3::new(2.4, 3.0, 0.0),
+                Vec2::new(2.4, -3.5),
+                Vec3::new(2.4, TEST_FLOOR_Y + HOVER_OFFSET_M, 3.5),
+            ),
+            (
+                "low boulder below high start",
+                Vec3::new(2.4, 2.2, 2.4),
+                Vec3::new(0.0, 1.1, 3.0),
+                Vec2::new(0.0, -3.5),
+                Vec3::new(0.0, 4.0, 6.0),
+            ),
+        ] {
+            let mut app = test_app();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            spawn_test_chamber(&mut app);
+            app.world_mut().spawn((
+                RigidBody::Static,
+                Collider::cuboid(column_size.x, column_size.y, column_size.z),
+                Transform::from_translation(column_pos),
+            ));
+            app.world_mut().spawn((
+                Player::default(),
+                Health::new(200.0),
+                Transform::from_xyz(0.0, TEST_PLAYER_Y, 12.0),
+            ));
+            let anchor = Vec3::new(anchor_xz.x, TEST_CEILING_Y, anchor_xz.y);
+            let roost_home = roost_root_from_anchor(anchor);
+            let bat = spawn_chamber_sawjaw(&mut app, anchor);
+            for _ in 0..3 {
+                app.update();
+            }
+            {
+                let mut entity = app.world_mut().entity_mut(bat);
+                entity.get_mut::<Transform>().expect("bat").translation = start_pos;
+                entity.get_mut::<SawjawFlight>().expect("flight").phase = SawjawPhase::Pursuing;
+            }
+            advance_until(&mut app, 400, |world| {
+                let pos = world
+                    .get::<Transform>(bat)
+                    .expect("bat transform")
+                    .translation;
+                assert!(
+                    bounds.chamber.contains(pos.xz()),
+                    "{name}: escaped chamber at {pos}"
+                );
+                let flight = world.get::<SawjawFlight>(bat).expect("flight");
+                let upper_y = if flight.ascending_to_roost || flight.phase == SawjawPhase::Roosting
+                {
+                    roost_home.y.max(bounds.max_y)
+                } else {
+                    bounds.max_y
+                };
+                assert!(
+                    (bounds.min_y..=upper_y).contains(&pos.y),
+                    "{name}: left altitude bounds at {pos}"
+                );
+                flight.phase == SawjawPhase::Roosting
+            });
+            let final_pos = app
+                .world()
+                .get::<Transform>(bat)
+                .expect("bat transform")
+                .translation;
+            assert!(
+                final_pos.distance(roost_home) < 0.05,
+                "{name}: stopped at {final_pos} instead of {roost_home}"
+            );
+        }
     }
 
     #[test]

@@ -25,7 +25,8 @@ through movement, durability, and attack telegraphs:
 - **Sawjaw:** a ceiling-roosting beetle-bat that hangs upside down until a living player is visible inside its chamber or lands a hit.
   It drops from its ceiling hold, weaves into low melee hover,
   and delivers a locked-heading swoop lunge before hovering in recovery.
-  When the chamber empties, it climbs back to its ceiling hold;
+  While the player stays in its chamber, it keeps pursuing through brief breaks in sight.
+  When the chamber empties or pursuit ends, it routes around obstacles in its flight space back to its ceiling hold;
   if killed mid-air or roosting, its corpse settles onto reachable ground.
 
 Exact health, XP, loot, speeds, ranges, and timings live in `data/enemies/catalog.enemy.ron`.
@@ -45,7 +46,8 @@ Attacks still require sight and contact checks,
 and search state counts as active combat while remaining transient and unsaved.
 Reaching the last seen position without sight, running out of search time,
 exceeding the leash, or having no route sends the enemy home.
-The Broodmother, flyers, and rooted Hushcaps do not search around corners.
+The Broodmother, Gullet Moths, and rooted Hushcaps do not search around corners;
+pursuing Sawjaws hold pursuit through brief breaks in sight inside their chamber rather than resetting behind cover.
 
 When pursuit or search ends, returning ground enemies and guards follow a [navigation mesh](navigation.md) path
 sized to their body class so walls and ledges never trap them permanently.

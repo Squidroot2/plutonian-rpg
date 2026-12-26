@@ -22,6 +22,8 @@ pub struct Placements {
     encounters: Vec<PlacedEncounter>,
     #[serde(default)]
     guard_posts: Vec<GuardPostPlacement>,
+    #[serde(default)]
+    sawjaw_chambers: Vec<SawjawChamber>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -110,6 +112,65 @@ impl InnInfestationRoster {
     }
 }
 
+/// Horizontal axis-aligned footprint used to author Sawjaw chamber bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChamberFootprint {
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+}
+
+impl ChamberFootprint {
+    pub fn to_bounds(self) -> enemy::ChamberBounds {
+        enemy::ChamberBounds {
+            min_xz: Vec2::from_array(self.min),
+            max_xz: Vec2::from_array(self.max),
+        }
+    }
+
+    fn is_finite(self) -> bool {
+        Vec2::from_array(self.min).is_finite() && Vec2::from_array(self.max).is_finite()
+    }
+
+    fn is_ordered(self) -> bool {
+        self.min[0] < self.max[0] && self.min[1] < self.max[1]
+    }
+
+    fn contains_footprint(self, inner: Self) -> bool {
+        inner.min[0] >= self.min[0]
+            && inner.max[0] <= self.max[0]
+            && inner.min[1] >= self.min[1]
+            && inner.max[1] <= self.max[1]
+    }
+}
+
+/// Named Sawjaw encounter chamber authored in `data/world/catalog.placement.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SawjawChamber {
+    pub id: ContentId,
+    pub chamber: ChamberFootprint,
+    pub flight_xz: ChamberFootprint,
+    pub min_y: f32,
+    pub max_y: f32,
+    pub floor_y: f32,
+}
+
+impl SawjawChamber {
+    pub fn bounds(&self) -> crate::sawjaw::SawjawBounds {
+        crate::sawjaw::SawjawBounds {
+            chamber: self.chamber.to_bounds(),
+            flight_xz: self.flight_xz.to_bounds(),
+            min_y: self.min_y,
+            max_y: self.max_y,
+        }
+    }
+
+    pub const fn floor_y(&self) -> f32 {
+        self.floor_y
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedEncounter {
@@ -127,6 +188,10 @@ pub struct PlacedEncounter {
     /// directly from the placement catalog.
     #[serde(default)]
     pub(crate) group: Option<EncounterGroup>,
+    /// Named Sawjaw chamber from `sawjaw_chambers`; required for Sawjaw
+    /// placements and disallowed for other archetypes.
+    #[serde(default)]
+    pub chamber: Option<ContentId>,
 }
 
 impl PlacedEncounter {
@@ -188,6 +253,24 @@ impl Catalog for Placements {
 impl Placements {
     pub fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
+    }
+
+    pub fn sawjaw_chambers(&self) -> &[SawjawChamber] {
+        &self.sawjaw_chambers
+    }
+
+    pub fn sawjaw_chamber(&self, id: ContentId) -> Option<&SawjawChamber> {
+        self.sawjaw_chambers.iter().find(|entry| entry.id == id)
+    }
+
+    #[cfg(test)]
+    pub(super) fn encounters_mut(&mut self) -> &mut Vec<PlacedEncounter> {
+        &mut self.encounters
+    }
+
+    #[cfg(test)]
+    pub(super) fn sawjaw_chambers_mut(&mut self) -> &mut Vec<SawjawChamber> {
+        &mut self.sawjaw_chambers
     }
 
     #[allow(
@@ -271,9 +354,52 @@ impl Placements {
     ) -> Result<(), String> {
         let mut encounter_ids = BTreeSet::new();
         self.stock(items)
-            .and_then(|_| self.validate_guard_posts(items, npcs, &mut encounter_ids))
+            .and_then(|_| self.validate_sawjaw_chambers())
+            .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
+    }
+
+    fn validate_sawjaw_chambers(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for entry in &self.sawjaw_chambers {
+            if !ids.insert(entry.id) {
+                return Err(format!("Duplicate Sawjaw chamber ID {}", entry.id));
+            }
+            if !entry.chamber.is_finite()
+                || !entry.flight_xz.is_finite()
+                || !entry.min_y.is_finite()
+                || !entry.max_y.is_finite()
+                || !entry.floor_y.is_finite()
+            {
+                return Err(format!("Sawjaw chamber {} has non-finite bounds", entry.id));
+            }
+            if !entry.chamber.is_ordered() {
+                return Err(format!(
+                    "Sawjaw chamber {} must have chamber.min < chamber.max",
+                    entry.id
+                ));
+            }
+            if !entry.flight_xz.is_ordered() {
+                return Err(format!(
+                    "Sawjaw chamber {} must have flight_xz.min < flight_xz.max",
+                    entry.id
+                ));
+            }
+            if !entry.chamber.contains_footprint(entry.flight_xz) {
+                return Err(format!(
+                    "Sawjaw chamber {} flight_xz must lie within chamber",
+                    entry.id
+                ));
+            }
+            if entry.floor_y >= entry.min_y || entry.min_y >= entry.max_y {
+                return Err(format!(
+                    "Sawjaw chamber {} must satisfy floor_y < min_y < max_y",
+                    entry.id
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn stock(&self, items: &Items) -> Result<ChestStorage, String> {
@@ -403,6 +529,26 @@ impl Placements {
                     "Encounter {id} has a non-finite position or rotation"
                 ));
             }
+            if enemy.archetype() == EnemyArchetype::Sawjaw {
+                let Some(chamber_id) = entry.chamber else {
+                    return Err(format!("Sawjaw encounter {id} is missing a chamber"));
+                };
+                let Some(chamber) = self.sawjaw_chamber(chamber_id) else {
+                    return Err(format!(
+                        "Sawjaw encounter {id} references unknown chamber {chamber_id}"
+                    ));
+                };
+                let position_xz = Vec2::new(entry.position[0], entry.position[2]);
+                if !chamber.bounds().chamber.contains(position_xz) {
+                    return Err(format!(
+                        "Sawjaw encounter {id} position {position_xz} lies outside chamber {chamber_id}"
+                    ));
+                }
+            } else if let Some(chamber_id) = entry.chamber {
+                return Err(format!(
+                    "Encounter {id} sets chamber {chamber_id}, which is only valid for Sawjaw encounters"
+                ));
+            }
         }
         self.validate_inn_infestation(enemies)?;
         let mut pickups = BTreeSet::new();
@@ -521,6 +667,11 @@ pub(crate) fn renew_encounters(
                 commands.entity(entity).despawn();
             }
             let definition = enemies.get(entry.enemy).expect("validated encounter enemy");
+            let sawjaw_chamber = entry.chamber.map(|id| {
+                placements
+                    .sawjaw_chamber(id)
+                    .expect("validated Sawjaw encounter must reference an authored chamber")
+            });
             let home = Transform::from_translation(entry.position.into())
                 .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
             let entity = enemy::spawn_variant(
@@ -531,6 +682,7 @@ pub(crate) fn renew_encounters(
                 entry.area,
                 id,
                 entry.class(),
+                sawjaw_chamber,
             );
             commands.entity(entity).insert(enemy::RenewedEncounter);
         }
@@ -558,6 +710,11 @@ pub(super) fn spawn_encounters(
         let definition = enemies
             .get(entry.enemy)
             .expect("placed encounters must reference validated enemies");
+        let sawjaw_chamber = entry.chamber.map(|id| {
+            placements
+                .sawjaw_chamber(id)
+                .expect("validated Sawjaw encounter must reference an authored chamber")
+        });
         enemy::spawn_variant(
             &mut commands,
             &visuals,
@@ -566,6 +723,7 @@ pub(super) fn spawn_encounters(
             entry.area,
             EncounterId::Added(entry.id),
             entry.class(),
+            sawjaw_chamber,
         );
     }
 }
