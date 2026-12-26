@@ -110,10 +110,11 @@ and carries the established debrief rhythm forward.
 ## Joining the order
 
 Alongside the main quest, Focus-oriented characters can pursue an optional side questline
-at the monastery to join the mystic order.
-Through a series of trials reflecting the order's ranks
-(**Novice**, **Fellow**, **Elder**, and **Master**),
-the player earns standing in the order and learns new [Powers](powers.md) along the way.
+at Clara Abbey to join **The Order of The Creator** (see [The Order of The Creator](mystic-order.md)).
+Clara Abbey's two Elders run parallel ladders of small **Novice** lesson quests —
+one teaching inward self-targeting [Powers](powers.md) and the other teaching outward-targeting Powers —
+handing out Power manuals that require training Focus to study and complete.
+Higher **Fellow** and **Elder** Focus tiers remain open for later chapters.
 
 ## Beyond the monastery
 
