@@ -222,7 +222,7 @@ pub enum SurfaceRole {
     /// The bright luminous parts of the body.
     Phosphor,
     Eyes,
-    /// Bands on the sensory horns and crown scales on the forehead.
+    /// Bands on the sensory horns and scales on the back of the crown.
     Nacre,
     Cloak,
     /// The primary facets of a head growth.

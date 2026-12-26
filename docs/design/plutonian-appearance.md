@@ -54,7 +54,7 @@ A profile layers four independent visual traits:
   keeping the light as strong as authored
   so a dark colour never costs a person their glow.
   Eye light must stay readable against every skin in lamplight and darkness.
-  The nacre bands on the sensory horns and the scales on the forehead share one colour
+  The nacre bands on the sensory horns and the scales on the back of the crown share one colour
   and keep a softer glow so the eyes stand out.
 
 A changed profile updates a live character in place, without respawning its body,
