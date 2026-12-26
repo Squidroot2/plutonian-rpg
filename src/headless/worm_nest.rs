@@ -1214,7 +1214,11 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         BROODMOTHER_ANCHOR_LOCAL,
     ] {
         assert!(
-            in_recovery_bounds(WorldLayout::Campaign, ORIGIN + local + Vec3::Y),
+            in_recovery_bounds(
+                WorldLayout::Campaign,
+                Area::WormNest,
+                ORIGIN + local + Vec3::Y
+            ),
             "interior point {local} must sit inside Outpost recovery bounds"
         );
     }
@@ -2964,7 +2968,7 @@ fn assert_interior_route_and_clearances(
     for (label, local) in anchors {
         let world_pos = ORIGIN + local;
         assert!(
-            in_recovery_bounds(layout, world_pos),
+            in_recovery_bounds(layout, Area::WormNest, world_pos),
             "{label} at {world_pos} must remain within Outpost fall recovery bounds"
         );
         let probe = world_pos + Vec3::Y * 2.0;

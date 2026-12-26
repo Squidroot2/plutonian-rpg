@@ -27,7 +27,7 @@ any character can develop in any direction from there.
 After you confirm your profession,
 the loading screen stays up until the world is ready to explore.
 
-Rest at an eligible bed (your tent cot in Nivalis, or the Crossing Inn guest bed once earned) using Interact (E by default) when you are not in combat:
+Rest at an eligible bed (your tent cot in Nivalis, the Crossing Inn guest bed once earned, or the travelers' guest bed at Clara Abbey) using Interact (E by default) when you are not in combat:
 
 - **Sleep** advances the day and heals every living character and creature without saving.
 - **Sleep and Save** does the same and writes a bed checkpoint.
@@ -72,6 +72,11 @@ where clearing the infestation unlocks a second Surface checkpoint bed.
 Some of the waystones on the road to the inn have gone dark, and you can repair them.
 Use Interact on a dead waystone to pull its spent cell, which gives you scrap,
 then use Interact again with a battery in your backpack to light it for good.
+
+Behind the inn, stacked stone cairns lead south to a pass onto the high ice.
+Follow the cairns and the crystal chimes up the ridge to Clara Abbey,
+where the guest bed is free to any traveler.
+A fainter trail runs east from the abbey forecourt to an outer shelf.
 
 ![The three bedrooms across the inn's common room](../images/inn-common-room.png)
 

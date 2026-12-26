@@ -7,7 +7,7 @@
 //! Area.
 
 use super::{
-    Area, SessionEntity, SpawnAreaContent, WorldLayout,
+    SessionEntity, SpawnAreaContent, WorldLayout,
     lighting::{LightingProfileId, LightingState},
 };
 use crate::{GameState, player::Player};
@@ -372,7 +372,7 @@ fn spawn_wind(
     assets: Option<Res<AmbientAssets>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::Surface || *layout != WorldLayout::Campaign {
+    if !event.area.under_open_sky() || *layout != WorldLayout::Campaign {
         return;
     }
     let Some(ice) = assets
@@ -513,10 +513,11 @@ fn advance_clock(time: Res<Time>, mut clock: ResMut<AmbientClock>) {
 fn wind_exposure(profile: LightingProfileId) -> f32 {
     const SETTLEMENT: f32 = 0.5;
     match profile {
-        LightingProfileId::SurfaceTrail => 1.0,
+        LightingProfileId::SurfaceTrail | LightingProfileId::HighIce => 1.0,
         LightingProfileId::NivalisCourtyard | LightingProfileId::InnThreshold => SETTLEMENT,
         LightingProfileId::NivalisShelter
         | LightingProfileId::InnInterior
+        | LightingProfileId::AbbeyInterior
         | LightingProfileId::SurfaceCavern
         | LightingProfileId::SawjawCave
         | LightingProfileId::HushcapCaverns

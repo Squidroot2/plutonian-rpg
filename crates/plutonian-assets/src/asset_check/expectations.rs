@@ -1,6 +1,7 @@
 //! Authored export requirements without a gameplay counterpart.
 
 use plutonian_game::runtime::{
+    clara_abbey::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL},
     content::ItemKind,
     crossing::FLATS_MODEL,
     inn_cellar::INN_CELLAR_MODEL,
@@ -181,6 +182,28 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Inn cellar solid Vault cover west",
             "Inn cellar solid Vault cover east",
         ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: CLARA_ABBEY_MODEL,
+        bodies: &[
+            "Abbey solid High ice",
+            "Abbey solid Pass fins",
+            "Abbey solid Order cairns",
+            "Abbey solid House walls",
+            "Abbey solid House floors",
+            "Abbey solid House roofs",
+            "Abbey solid Furnishings",
+            "Abbey solid Guest bed",
+            "Abbey solid Fellow cairns",
+            "Abbey solid Field note stands",
+            "Abbey solid Clan rigs",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: CLARA_PASS_MODEL,
+        bodies: &["Pass solid Pass fins"],
         homes: &[],
     },
 ];

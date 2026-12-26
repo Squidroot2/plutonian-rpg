@@ -63,8 +63,10 @@ this anchor is not saved and clears on sleep, since the next outing begins at a 
 
 Separate Areas cannot be projected meaningfully onto the Surface sheet,
 so the map tab displays the Surface as the main sheet
-and gives other Areas — such as interior Areas like the Old Relay
-and outlying regions like [Clara Abbey](monastery.md) — their own panels on the same tab.
+and gives other Areas their own place on the same tab.
+Outlying regions like [Clara Abbey](monastery.md) get a sheet of their own beside it,
+which appears with the first discovery there so the map never gives the place away.
+Interior Areas like the Old Relay are listed by name.
 The map tab also displays the current date in the six-day Plutonian week,
 derived from the same day counter used by sleep and checkpoints.
 

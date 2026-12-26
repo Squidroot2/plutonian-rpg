@@ -42,7 +42,9 @@ amber shelter in the Crossing Inn (building across its doorway while the approac
 silver-blue ice along open trails and Nivalis (where warmth comes from fixtures rather than a screen-wide shift),
 teal fungi against violet shadow in Hushcap Caverns,
 crisp cyan lines in the Old Relay,
-and deep blue darkness with concentrated brood amber in the Worm Nest.
+deep blue darkness with concentrated brood amber in the Worm Nest,
+and thin, clear, colder air on the high ice around Clara Abbey,
+where the spire reads from far down the ridge and low amber fills its rooms.
 Blend atmosphere smoothly across walkable boundaries
 and snap immediately during an Area transfer so no stale fog leaks across loads.
 Use short contact shadows to ground boots and props in dim or flat light.
@@ -63,7 +65,8 @@ Judge colors under actual in-game lighting rather than a neutral modeling viewpo
 The sky draws the eye beyond the settlement:
 stretches of near-black space between narrow green aurora curtains and a broken violet dust lane,
 with bright stars and a distinct, cratered Charon catching the same light as the cliffs.
-The sky stays clear of terrain fog and leaves with the Surface when the player goes underground.
+The same sky hangs over every open-sky Area, the high ice around Clara Abbey as well as the Surface.
+It stays clear of terrain fog and is gone when the player goes underground.
 Use [filtered light from the panorama](../contributing/blender_workflow.md#polar-environment-maps)
 to give exposed ice and armor a broad reflection outdoors,
 dropping that contribution under solid roofs and in caves so shelter feels enclosed.

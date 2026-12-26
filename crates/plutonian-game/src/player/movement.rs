@@ -878,7 +878,7 @@ pub(crate) fn movement(
         let pre_launch_grounded = player.grounded;
         if player.grounded
             && player.area != crate::world::Area::Surface
-            && in_recovery_bounds(*layout, transform.translation)
+            && in_recovery_bounds(*layout, player.area, transform.translation)
         {
             player.interior_ground = Some(*transform);
         }
@@ -970,11 +970,11 @@ pub(crate) fn movement(
         // Follow the slope this tick without carrying its upward motion as jump velocity.
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
-        if !in_recovery_bounds(*layout, transform.translation) {
+        if !in_recovery_bounds(*layout, player.area, transform.translation) {
             if player.area == crate::world::Area::Surface {
                 player.respawn(&mut dodge, &mut transform, layout.start());
             } else if let Some(transfer) = &mut transfer {
-                transfer.request_fall(*layout);
+                transfer.request_fall(*layout, player.area);
             }
         } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
             if player.movement_direction == Vec2::ZERO {
@@ -1034,7 +1034,17 @@ fn tick_movement_factor(
     )
 }
 
-pub fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool {
+/// Whether a position is still inside `area`, rather than fallen out of it.
+pub fn in_recovery_bounds(
+    layout: WorldLayout,
+    area: crate::world::Area,
+    translation: Vec3,
+) -> bool {
+    if area == crate::world::Area::ClaraAbbey {
+        return translation.y >= WORLD_MIN_Y
+            && crate::clara_abbey::RECOVERY_X.contains(&translation.x)
+            && crate::clara_abbey::RECOVERY_Z.contains(&translation.z);
+    }
     translation.y >= WORLD_MIN_Y
         && layout.recovery_x().contains(&translation.x)
         && translation.z <= layout.recovery_max_z()

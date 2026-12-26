@@ -45,7 +45,13 @@ pub(super) fn instance_of(world: &mut World, area: Area) -> Entity {
         .expect("the Area is built")
 }
 
-fn route(world: &mut World, area: Area, size: AgentSize, start: Vec3, goal: Vec3) -> Vec<Vec3> {
+pub(super) fn route(
+    world: &mut World,
+    area: Area,
+    size: AgentSize,
+    start: Vec3,
+    goal: Vec3,
+) -> Vec<Vec3> {
     let corners = world
         .run_system_once(move |navigation: Navigation| {
             navigation.find_path(area, size, start, goal)

@@ -348,7 +348,9 @@ impl CandidateItem<'_, '_> {
                 | DungeonTarget::WormNestEntrance
                 | DungeonTarget::WormNestExit
                 | DungeonTarget::InnCellarEntrance
-                | DungeonTarget::InnCellarExit => HATCH_INTERACTION_OFFSET,
+                | DungeonTarget::InnCellarExit
+                | DungeonTarget::ClaraPassEntrance
+                | DungeonTarget::ClaraPassExit => HATCH_INTERACTION_OFFSET,
                 _ => 0.0,
             };
             (InteractionTarget::Dungeon(dungeon), height)

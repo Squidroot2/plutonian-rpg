@@ -8,6 +8,7 @@ pub mod camera;
 pub mod cave;
 pub mod centiworm;
 pub mod charger_roach;
+pub mod clara_abbey;
 pub mod combat;
 pub mod combat_audio;
 pub mod combat_feedback;
