@@ -35,6 +35,9 @@ use bevy::{
 };
 use strum::VariantArray;
 
+/// Listening Flats basin floor height (`FLOOR` in `scripts/blender/crossing.py`).
+pub(super) const FLATS_FLOOR: f32 = -1.46;
+
 const EARLY_HUSHCAP: &str = "cave_gallery_far_hushcap";
 const ELIGIBLE: [&str; 5] = [
     "cave_first_west_hushcap",

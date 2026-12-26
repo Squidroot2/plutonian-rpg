@@ -2,6 +2,7 @@ use super::super::{
     playing_game,
     transfer::{power_relay, use_dungeon, wait_for_transfer},
 };
+use super::FLATS_FLOOR;
 use crate::{
     content::ContentId,
     crossing::{REPAIRABLE_WAYSTONES, RepairableWaystone, WaystoneRepairs, WaystoneState},
@@ -20,7 +21,6 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
-const FLATS_FLOOR: f32 = -1.46;
 const WORKING_GLASS: &str = "Crossing waystone glass";
 
 /// Glass node entity, position, surface material and light range by node name.
@@ -78,7 +78,7 @@ fn cell_visible(world: &mut World, id: ContentId) -> bool {
 }
 
 /// Stand on the road side of a waystone and report the step it offers.
-fn approach(app: &mut App, id: ContentId) -> Option<WaystoneState> {
+pub(super) fn approach(app: &mut App, id: ContentId) -> Option<WaystoneState> {
     const REACH_M: f32 = 1.4;
     let (entity, at, ..) = dead_glass(app.world_mut(), id);
     let ground = Vec3::new(at.x, FLATS_FLOOR + PLAYER_GROUND_OFFSET, at.z);
@@ -90,7 +90,7 @@ fn approach(app: &mut App, id: ContentId) -> Option<WaystoneState> {
     }
 }
 
-fn state(app: &App, id: ContentId) -> WaystoneState {
+pub(super) fn state(app: &App, id: ContentId) -> WaystoneState {
     app.world().resource::<WaystoneRepairs>().state(id)
 }
 
@@ -98,7 +98,7 @@ fn carried(app: &App, item: ItemKind) -> u32 {
     app.world().actor_data::<Inventory>().count(item)
 }
 
-fn interact(app: &mut App) {
+pub(super) fn interact(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     app.update();
 }
