@@ -56,8 +56,12 @@ so [checkpoints](saves.md) save it under the same semantic keys
 and a save naming an unknown or invalid trait is unreadable.
 NPC looks are never saved.
 On spawn, area re-entry, or checkpoint restoration,
-an NPC's visual child is rebuilt from its catalog profile and the player's from their saved one,
-then reconciled against restored equipment.
+an NPC's visual child is rebuilt from its catalog profile
+and reconciled against its restored equipment.
+The player's visual child is built the same way whenever a session starts:
+from the checkpoint's profile when one exists,
+and otherwise from the look chosen for the new run,
+including when death restarts a run that was never saved.
 Every growth and marking loads with the game, whether or not an NPC wears it.
 
 Profiles are verified visually using the

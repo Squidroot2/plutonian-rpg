@@ -56,7 +56,9 @@ guard hostility, and pending contribution credit.
 
 Transient state — UI, input, dialogue, camera orbit, active status effects,
 and current health/stamina/Uumma — is not saved;
-restored living actors load at full pools and visuals rebuild from catalogs.
+restored living actors load at full pools.
+NPC visuals rebuild from their catalog profiles,
+and the player's from the [look](plutonian-appearance.md) saved with their identity.
 
 While the player is in one Area, the run keeps in-memory live records
 for absent Areas (exact actor health, poses, loot, merchants, pickups, and route progress).

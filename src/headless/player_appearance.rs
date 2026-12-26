@@ -1,25 +1,26 @@
 //! The player's chosen look, from character creation through a loaded save.
 use super::{
     crossing::{assert_profile_pieces, descendants},
-    power_relay, use_dungeon, wait_for_transfer,
+    power_relay, trigger_mouse_click, use_dungeon, wait_for_transfer,
 };
 use crate::{
     GameState,
-    combat::Hit,
+    combat::{Health, Hit},
     content::{
         AppearanceChoices, BodyBuild, GrowthStyle, ItemKind, MarkingStyle, Npcs,
         PlutonianAppearance, SurfaceRole,
     },
     dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot},
-    headless_harness::{game, load_session, save_at_checkpoint_bed, step_until},
+    headless_harness::{game, load_session, place_player, save_at_checkpoint_bed, step_until},
     player::{
         ActorVisual, NewAppearance, PLAYER_APPEARANCE_SCALE, PlayerAppearance, PlayerWorldExt,
     },
     save::{RunSave, SaveSlot},
+    weapon::{WeaponAttack, WeaponStance},
     world::Area,
 };
-use avian3d::prelude::Collider;
+use avian3d::prelude::{Collider, RigidBody};
 use bevy::{gltf::GltfMaterialName, mesh::morph::MorphWeights, prelude::*};
 use std::collections::BTreeMap;
 
@@ -181,6 +182,74 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
     assert_wears(&app, &look, "loaded save");
 }
 
+/// The farthest distance, in probe steps, at which a real spear thrust hits
+/// a wall. The step is finer than the scale range would move any reach that
+/// followed the visual.
+fn thrust_reach(app: &mut App) -> u8 {
+    const NEAREST_STEP: u8 = 10;
+    const FARTHEST_STEP: u8 = 60;
+    // Open ground on the Listening Flats, with nothing but the wall in front.
+    place_player(app, Vec3::new(-40.0, 3.0, 60.0));
+    let mut equipment = Equipment::default();
+    equipment
+        .slots
+        .insert(EquipmentSlot::MainHand, ItemKind::FieldSpear);
+    app.world_mut()
+        .set_player_data((equipment, WeaponStance::Drawn));
+    app.update();
+    assert!(
+        thrust_hits_wall(app, NEAREST_STEP) && !thrust_hits_wall(app, FARTHEST_STEP),
+        "the probe range must bracket the spear's reach"
+    );
+    let (mut hit, mut miss) = (NEAREST_STEP, FARTHEST_STEP);
+    while miss - hit > 1 {
+        let middle = u8::midpoint(hit, miss);
+        if thrust_hits_wall(app, middle) {
+            hit = middle;
+        } else {
+            miss = middle;
+        }
+    }
+    hit
+}
+
+fn thrust_hits_wall(app: &mut App, step: u8) -> bool {
+    const STEP_M: f32 = 0.1;
+    const WALL_SIZE_M: Vec3 = Vec3::new(3.0, 3.0, 0.02);
+    const WALL_HEALTH: f64 = 1_000.0;
+    let pose = *app.world().actor_data::<Transform>();
+    let wall = app
+        .world_mut()
+        .spawn((
+            Health::new(WALL_HEALTH),
+            RigidBody::Static,
+            Collider::cuboid(WALL_SIZE_M.x, WALL_SIZE_M.y, WALL_SIZE_M.z),
+            Transform::from_translation(
+                pose.translation + pose.rotation * Vec3::Z * f32::from(step) * STEP_M,
+            )
+            .with_rotation(pose.rotation),
+        ))
+        .id();
+    app.update();
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(
+        app.world().actor_data::<WeaponAttack>().active(),
+        "the thrust starts"
+    );
+    step_until(app, 150, |world| {
+        !world.actor_data::<WeaponAttack>().active()
+    });
+    app.update();
+    let hit = app
+        .world()
+        .get::<Health>(wall)
+        .expect("the wall outlasts one thrust")
+        .current()
+        < WALL_HEALTH;
+    app.world_mut().despawn(wall);
+    hit
+}
+
 #[test]
 fn the_default_look_is_neutral_and_scale_never_reaches_the_actor() {
     let mut app = title();
@@ -188,7 +257,6 @@ fn the_default_look_is_neutral_and_scale_never_reaches_the_actor() {
     let neutral = PlayerAppearance::default();
     assert_eq!(neutral.profile(), &PlutonianAppearance::default());
     assert_wears(&app, &neutral, "no choice made");
-    // Movement and attacks read only the actor's own pose and collider.
     let body = |app: &App| {
         let world = app.world();
         let player = world.player_entity();
@@ -207,6 +275,7 @@ fn the_default_look_is_neutral_and_scale_never_reaches_the_actor() {
         )
     };
     let expected = body(&app);
+    let reach = thrust_reach(&mut app);
     for scale in [
         *PLAYER_APPEARANCE_SCALE.start(),
         *PLAYER_APPEARANCE_SCALE.end(),
@@ -215,5 +284,6 @@ fn the_default_look_is_neutral_and_scale_never_reaches_the_actor() {
         load_session(&mut app);
         assert_wears(&app, &look, "scaled");
         assert_eq!(body(&app), expected, "scale {scale}");
+        assert_eq!(thrust_reach(&mut app), reach, "reach at scale {scale}");
     }
 }

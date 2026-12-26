@@ -298,7 +298,7 @@ fn invalid_looks(fixture: &serde_json::Value) -> Vec<(serde_json::Value, &'stati
         .remove("appearance");
     vec![
         (missing_look, "appearance"),
-        (with_look("scale", json!(1.5)), "appearance scale"),
+        (with_look("scale", json!(0.0)), "appearance scale"),
         (
             with_look("build", json!("bogus")),
             "Unknown body build bogus",
