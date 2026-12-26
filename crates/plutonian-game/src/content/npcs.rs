@@ -1,4 +1,7 @@
-use super::{Catalog, Items};
+use super::{
+    AppearanceChoices, AppearancePiece, BodyBuild, Catalog, GrowthStyle, Items, MarkingStyle,
+    PlutonianAppearance, SurfaceRole,
+};
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
     equipment::{Equipment, EquipmentSlot},
@@ -6,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 use strum::VariantArray;
 
 #[derive(
@@ -144,214 +147,7 @@ struct Gear {
 /// Bounds on the uniform visual scale a profile may author. The range is
 /// deliberately wider than the current roster so retuning a person stays a
 /// catalog change, while absurd values still fail validation at boot.
-const MIN_APPEARANCE_SCALE: f32 = 0.5;
-const MAX_APPEARANCE_SCALE: f32 = 2.0;
-
-/// Canonical exported material name for the primary tintable facets on
-/// every crystalline head growth. Catalog entries and saves never name a
-/// material directly.
-pub const GROWTH_FACET_MATERIAL: &str = "Crystalline growth";
-
-/// Stable semantic key for a reusable crystalline head growth mounted on
-/// the shared Plutonian `head` bone. Paths and mesh details stay private
-/// to this registry.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray)]
-#[serde(rename_all = "snake_case")]
-pub enum GrowthStyle {
-    LowCluster,
-    SweptFan,
-    TallCrest,
-    SplitCrown,
-    AsymmetricRidge,
-    NarrowFan,
-    BroadFan,
-}
-
-impl GrowthStyle {
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::LowCluster => "low_cluster",
-            Self::SweptFan => "swept_fan",
-            Self::TallCrest => "tall_crest",
-            Self::SplitCrown => "split_crown",
-            Self::AsymmetricRidge => "asymmetric_ridge",
-            Self::NarrowFan => "narrow_fan",
-            Self::BroadFan => "broad_fan",
-        }
-    }
-
-    pub const fn model_path(self) -> &'static str {
-        match self {
-            Self::LowCluster => "models/growth_low_cluster.glb",
-            Self::SweptFan => "models/growth_swept_fan.glb",
-            Self::TallCrest => "models/growth_tall_crest.glb",
-            Self::SplitCrown => "models/growth_split_crown.glb",
-            Self::AsymmetricRidge => "models/growth_asymmetric_ridge.glb",
-            Self::NarrowFan => "models/growth_narrow_fan.glb",
-            Self::BroadFan => "models/growth_broad_fan.glb",
-        }
-    }
-}
-
-/// Canonical exported material name for the primary tintable surface on
-/// every body marking.
-pub const MARKING_MATERIAL: &str = "Identity marking";
-
-/// Stable semantic key for a reusable piece of identifying dress on the
-/// shared `spine` bone, worn over body armour. It tells people apart when
-/// a helmet hides their growth, and has no slot, stats or loot.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray)]
-#[serde(rename_all = "snake_case")]
-pub enum MarkingStyle {
-    ShoulderBand,
-    CentreStripe,
-    HighCollar,
-    TorsoWrap,
-}
-
-impl MarkingStyle {
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::ShoulderBand => "shoulder_band",
-            Self::CentreStripe => "centre_stripe",
-            Self::HighCollar => "high_collar",
-            Self::TorsoWrap => "torso_wrap",
-        }
-    }
-
-    pub const fn model_path(self) -> &'static str {
-        match self {
-            Self::ShoulderBand => "models/marking_shoulder_band.glb",
-            Self::CentreStripe => "models/marking_centre_stripe.glb",
-            Self::HighCollar => "models/marking_high_collar.glb",
-            Self::TorsoWrap => "models/marking_torso_wrap.glb",
-        }
-    }
-}
-
-/// One rigid model a profile mounts on the shared rig.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum AppearancePiece {
-    Growth(GrowthStyle),
-    Marking(MarkingStyle),
-}
-
-impl AppearancePiece {
-    #[cfg(test)]
-    pub(crate) fn all() -> impl Iterator<Item = Self> {
-        GrowthStyle::ALL
-            .iter()
-            .copied()
-            .map(Self::Growth)
-            .chain(MarkingStyle::ALL.iter().copied().map(Self::Marking))
-    }
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Growth(style) => style.key(),
-            Self::Marking(style) => style.key(),
-        }
-    }
-
-    pub(crate) const fn model_path(self) -> &'static str {
-        match self {
-            Self::Growth(style) => style.model_path(),
-            Self::Marking(style) => style.model_path(),
-        }
-    }
-
-    pub(crate) const fn surface_role(self) -> SurfaceRole {
-        match self {
-            Self::Growth(_) => SurfaceRole::Growth,
-            Self::Marking(_) => SurfaceRole::Marking,
-        }
-    }
-}
-
-/// Stable semantic key for the volume of one person's body. The recipe
-/// behind a key is private to the build registry, so replacing morph
-/// targets with another method leaves catalog entries alone.
-#[derive(
-    Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum BodyBuild {
-    /// The authored body, worn by the player and by any omitted profile.
-    #[default]
-    Neutral,
-    Broad,
-    Slim,
-}
-
-impl BodyBuild {
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Neutral => "neutral",
-            Self::Broad => "broad",
-            Self::Slim => "slim",
-        }
-    }
-
-    /// Exported morph targets on the shared body, with their weights.
-    pub const fn morph_recipe(self) -> &'static [(&'static str, f32)] {
-        match self {
-            Self::Neutral => &[],
-            Self::Broad => &[("Broad", 1.0)],
-            Self::Slim => &[("Slim", 1.0)],
-        }
-    }
-
-    /// This build's weight for one exported target; unlisted targets rest.
-    pub(crate) fn morph_weight(self, target: &str) -> f32 {
-        self.morph_recipe()
-            .iter()
-            .find(|(name, _)| *name == target)
-            .map_or(0.0, |&(_, weight)| weight)
-    }
-}
-
-/// A stable semantic surface role a profile may tint. The registry mapping
-/// from role to exported material name is private to this module; catalog
-/// entries and saves never name a material directly.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
-#[serde(rename_all = "snake_case")]
-pub enum SurfaceRole {
-    Cloak,
-    /// The primary facets of a head growth.
-    Growth,
-    /// The primary surface of a body marking.
-    Marking,
-}
-
-impl SurfaceRole {
-    pub const ALL: [Self; 3] = [Self::Cloak, Self::Growth, Self::Marking];
-
-    /// Whether the surface is part of the character export,
-    /// rather than of a separately mounted model.
-    pub const fn on_character(self) -> bool {
-        matches!(self, Self::Cloak)
-    }
-
-    pub const fn material_name(self) -> &'static str {
-        match self {
-            Self::Cloak => "Woven basalt cloak",
-            Self::Growth => GROWTH_FACET_MATERIAL,
-            Self::Marking => MARKING_MATERIAL,
-        }
-    }
-
-    pub(crate) fn from_material_name(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|role| role.material_name() == name)
-    }
-}
+const APPEARANCE_SCALE: RangeInclusive<f32> = 0.5..=2.0;
 
 /// One authored tint of a [`SurfaceRole`] surface, as sRGB channels in
 /// `0.0..=1.0`.
@@ -363,7 +159,7 @@ struct SurfaceTint {
 }
 
 /// The authored presentation of one NPC, validated into an
-/// [`NpcAppearance`]. An omitted field keeps the neutral default: native
+/// [`PlutonianAppearance`]. An omitted field keeps the neutral default: native
 /// scale, the authored body, no growth or marking, and the original materials.
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -388,103 +184,23 @@ impl Default for Appearance {
 }
 
 impl Appearance {
-    fn build(&self) -> Result<NpcAppearance, String> {
-        if !self.scale.is_finite()
-            || !(MIN_APPEARANCE_SCALE..=MAX_APPEARANCE_SCALE).contains(&self.scale)
-        {
-            return Err(format!(
-                "appearance scale {} must be finite and in {MIN_APPEARANCE_SCALE}..={MAX_APPEARANCE_SCALE}",
-                self.scale
-            ));
-        }
+    fn build(&self) -> Result<PlutonianAppearance, String> {
         let mut tints = BTreeMap::new();
         for tint in &self.tints {
-            for channel in tint.color {
-                if !channel.is_finite() || !(0.0..=1.0).contains(&channel) {
-                    return Err(format!(
-                        "appearance tint {:?} colour channel {channel} must be finite and in 0.0..=1.0",
-                        tint.role
-                    ));
-                }
-            }
             if tints.insert(tint.role, tint.color).is_some() {
                 return Err(format!("duplicate appearance tint for {:?}", tint.role));
             }
         }
-        Ok(NpcAppearance {
-            scale: self.scale,
-            growth: self.growth,
-            marking: self.marking,
-            build: self.build,
-            tints,
-        })
-    }
-}
-
-/// The resolved presentation bound to one actor's visual child. Visual
-/// scale is applied once, to that child, at spawn; the build and tints are
-/// applied by the shared appearance binder when the scene becomes ready.
-/// None are saved: restoration respawns the visual from the catalog profile.
-#[derive(Component, Clone, Debug, PartialEq)]
-pub struct NpcAppearance {
-    scale: f32,
-    growth: Option<GrowthStyle>,
-    marking: Option<MarkingStyle>,
-    build: BodyBuild,
-    tints: BTreeMap<SurfaceRole, [f32; 3]>,
-}
-
-impl Default for NpcAppearance {
-    /// The neutral profile: native scale, body, and materials. The player,
-    /// and any NPC whose catalog entry omits an appearance, wears
-    /// this.
-    fn default() -> Self {
-        Self {
-            scale: 1.0,
-            growth: None,
-            marking: None,
-            build: BodyBuild::default(),
-            tints: BTreeMap::new(),
-        }
-    }
-}
-
-impl NpcAppearance {
-    pub fn scale(&self) -> f32 {
-        self.scale
-    }
-
-    pub fn growth(&self) -> Option<AppearancePiece> {
-        self.growth.map(AppearancePiece::Growth)
-    }
-
-    pub fn marking(&self) -> Option<AppearancePiece> {
-        self.marking.map(AppearancePiece::Marking)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_tint(&mut self, role: SurfaceRole, color: [f32; 3]) {
-        self.tints.insert(role, color);
-    }
-
-    pub(crate) fn build(&self) -> BodyBuild {
-        self.build
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_build(build: BodyBuild) -> Self {
-        Self {
-            build,
-            ..Self::default()
-        }
-    }
-
-    pub fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {
-        self.tints.get(&role).copied()
-    }
-
-    pub(crate) fn has_tints(&self) -> bool {
-        !self.tints.is_empty()
+        PlutonianAppearance::new(
+            AppearanceChoices {
+                scale: self.scale,
+                build: self.build,
+                growth: self.growth,
+                marking: self.marking,
+                tints,
+            },
+            APPEARANCE_SCALE,
+        )
     }
 }
 
@@ -598,7 +314,7 @@ impl Npcs {
     /// profile when the catalog has no entry for them. Profiles are keyed
     /// by [`NpcId`] alone: spawn order, area, and restoration never alter
     /// the result.
-    pub fn appearance(&self, id: NpcId) -> NpcAppearance {
+    pub fn appearance(&self, id: NpcId) -> PlutonianAppearance {
         self.0
             .iter()
             .find(|entry| entry.id == id)
@@ -621,6 +337,14 @@ impl Npcs {
                 .chain(marking)
                 .map(|piece| (entry.id, piece))
         })
+    }
+
+    /// Give everybody the neutral profile, so no growth or marking is referenced.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn clear_appearances(&mut self) {
+        for entry in &mut self.0 {
+            entry.appearance = Appearance::default();
+        }
     }
 
     pub fn loadout(&self, id: NpcId, items: &Items) -> (AttributeRanks, Inventory, Equipment) {
@@ -733,11 +457,11 @@ mod tests {
             ("an infinite scale", Box::new(|a| a.scale = f32::INFINITY)),
             (
                 "a scale above the supported range",
-                Box::new(|a| a.scale = MAX_APPEARANCE_SCALE + 1.0),
+                Box::new(|a| a.scale = APPEARANCE_SCALE.end() + 1.0),
             ),
             (
                 "a scale below the supported range",
-                Box::new(|a| a.scale = MIN_APPEARANCE_SCALE / 2.0),
+                Box::new(|a| a.scale = APPEARANCE_SCALE.start() / 2.0),
             ),
             (
                 "a colour channel below zero",
@@ -835,7 +559,7 @@ mod tests {
         // empty fixture catalog so retuning the shipped entries cannot
         // break the default contract.
         let neutral = Npcs(Vec::new()).appearance(NpcId::Sella);
-        assert_eq!(neutral, NpcAppearance::default());
+        assert_eq!(neutral, PlutonianAppearance::default());
         assert_eq!(neutral.scale(), 1.0);
         assert!(!neutral.has_tints());
     }

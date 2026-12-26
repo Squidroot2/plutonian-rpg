@@ -13,7 +13,7 @@ use crate::{
         RangedDamageMultiplier,
     },
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
-    content::Items,
+    content::{AppearanceChoices, Items, PlutonianAppearance},
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
@@ -133,7 +133,32 @@ pub struct NewPlayerName(pub String);
 #[derive(Resource, Default)]
 pub struct NewBackground(pub Option<crate::content::BackgroundId>);
 
+/// Visual scales a player may choose: the spread of the authored roster,
+/// tighter than the NPC catalog allows because the camera and collider are
+/// tuned for the neutral body.
+pub const PLAYER_APPEARANCE_SCALE: std::ops::RangeInclusive<f32> = 0.88..=1.12;
+
+/// The player's validated look for this run, saved with their identity.
+/// The visual child carries its own copy for the shared appearance binder.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct PlayerAppearance(PlutonianAppearance);
+
+impl PlayerAppearance {
+    pub fn new(choices: AppearanceChoices) -> Result<Self, String> {
+        PlutonianAppearance::new(choices, PLAYER_APPEARANCE_SCALE).map(Self)
+    }
+
+    pub fn profile(&self) -> &PlutonianAppearance {
+        &self.0
+    }
+}
+
+/// The look chosen for the run being created, neutral until one is chosen.
+#[derive(Resource, Default)]
+pub struct NewAppearance(pub PlayerAppearance);
+
 #[derive(Component, Default)]
+#[require(PlayerAppearance)]
 #[require(Dodge, Health = Health::new(AttributeRanks::default().effects().health), Defense, crate::combat::HitProtection = crate::combat::HitProtection::new(PLAYER_HIT_PROTECTION_SECONDS))]
 #[require(HealthRecovery = HealthRecovery::character(AttributeRanks::default().effects().health_per_second))]
 #[require(

@@ -4,8 +4,8 @@ use crate::{
     camera::Orbit,
     config::DirectionalShadowQuality,
     content::{
-        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcAppearance, NpcId, Npcs,
-        Powers, Recipes, Skills,
+        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes,
+        Skills,
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
@@ -242,6 +242,7 @@ fn spawn_world(
     run: Res<RunSave>,
     new_name: Res<crate::player::NewPlayerName>,
     new_background: Res<crate::player::NewBackground>,
+    new_appearance: Res<crate::player::NewAppearance>,
     items: Res<Items>,
     powers: Res<Powers>,
     recipes: Res<Recipes>,
@@ -361,6 +362,7 @@ fn spawn_world(
         known_recipes,
         discovered_locations,
         background,
+        checkpoint.map_or_else(|| new_appearance.0.clone(), |save| save.appearance.clone()),
     );
     commands.queue(move |world: &mut World| super::build_startup_area(world, origin.area));
 }
@@ -481,6 +483,7 @@ fn spawn_player(
     known_recipes: crate::crafting::KnownRecipes,
     discovered_locations: crate::experience::DiscoveredLocations,
     background: Option<BackgroundId>,
+    look: crate::player::PlayerAppearance,
 ) {
     let character = gltfs
         .get(&assets.character)
@@ -533,10 +536,10 @@ fn spawn_player(
     if let Some(id) = background {
         player.insert(id);
     }
-    // The player is the neutral reference every profile is measured
-    // against: native scale and the original materials, bound through the
-    // same appearance path as the NPCs.
-    let appearance = NpcAppearance::default();
+    // Bound through the same appearance path as the NPCs. As with them,
+    // scale lives on the visual child only.
+    let appearance = look.profile().clone();
+    player.insert(look);
     player.with_children(|parent| {
         parent
             .spawn((

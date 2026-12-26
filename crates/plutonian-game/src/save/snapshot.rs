@@ -9,6 +9,7 @@ pub struct Snapshot {
     pub checkpoint_bed: ContentId,
     /// The profession chosen at creation, if the run started through it.
     pub(crate) background: Option<BackgroundId>,
+    pub(crate) appearance: crate::player::PlayerAppearance,
     pub journal: SavedJournal,
     pub inventory: Inventory,
     pub(super) equipment: Equipment,

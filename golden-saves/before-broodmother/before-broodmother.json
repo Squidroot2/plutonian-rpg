@@ -1,4 +1,11 @@
 {
+  "appearance": {
+    "build": "neutral",
+    "growth": null,
+    "marking": null,
+    "scale": 1.0,
+    "tints": {}
+  },
   "background": "guard",
   "cavern_defeats": [],
   "checkpoint_bed": "starting_tent_bed",
@@ -756,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 48,
+  "format_version": 49,
   "inventory": {
     "entries": [],
     "next_key": 1

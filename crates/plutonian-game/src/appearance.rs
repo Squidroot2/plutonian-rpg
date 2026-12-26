@@ -2,7 +2,7 @@
 //!
 //! Every character visual child (the player's, Nemi's, the guards', the
 //! stationed speakers', and the caravan villagers') carries a resolved
-//! [`NpcAppearance`]. When its scene becomes ready, this binder sets the
+//! [`PlutonianAppearance`]. When its scene becomes ready, this binder sets the
 //! instance's own weights for the profile's body build, then clones the
 //! source material for each requested surface role, changes only the base
 //! colour, and assigns the clone to the matching instance meshes. Cloning
@@ -16,7 +16,7 @@
 use crate::{
     body_build,
     combat::CombatSystems,
-    content::{AppearancePiece, GrowthStyle, NpcAppearance, SurfaceRole},
+    content::{AppearancePiece, GrowthStyle, PlutonianAppearance, SurfaceRole},
     equipment::{Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, equipment_bones, sync_worn},
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready},
@@ -45,11 +45,11 @@ impl Plugin for AppearancePlugin {
 
 /// The bones that carry a profile's pieces, with the piece each one takes.
 const PIECE_MOUNTS: [(&str, PieceChoice); 2] = [
-    (HEAD_BONE, NpcAppearance::growth),
-    (SPINE_BONE, NpcAppearance::marking),
+    (HEAD_BONE, PlutonianAppearance::growth),
+    (SPINE_BONE, PlutonianAppearance::marking),
 ];
 
-type PieceChoice = fn(&NpcAppearance) -> Option<AppearancePiece>;
+type PieceChoice = fn(&PlutonianAppearance) -> Option<AppearancePiece>;
 
 /// Marks a character's bone with the visual child whose profile it
 /// serves, and tracks the one piece mounted there.
@@ -82,13 +82,13 @@ struct AppearanceVariant {
     variant: Handle<StandardMaterial>,
 }
 
-/// Bind the visual child's [`NpcAppearance`] build and tints onto its ready
+/// Bind the visual child's [`PlutonianAppearance`] build and tints onto its ready
 /// scene instance, alongside sole contact, animation, and equipment.
 /// Visuals without the component keep the neutral body, and profiles with
 /// no tints keep their original materials untouched.
 pub fn bind_actor_appearance(
     ready: On<WorldInstanceReady>,
-    appearances: Query<&NpcAppearance>,
+    appearances: Query<&PlutonianAppearance>,
     mut tints: SceneTints,
     mut morphs: Query<&mut MorphWeights>,
     meshes: Res<Assets<Mesh>>,
@@ -109,7 +109,7 @@ pub fn bind_actor_appearance(
 fn bind_piece_tint(
     ready: On<WorldInstanceReady>,
     pieces: Query<&MountedPiece>,
-    appearances: Query<&NpcAppearance>,
+    appearances: Query<&PlutonianAppearance>,
     mut tints: SceneTints,
 ) {
     if let Ok(mounted) = pieces.get(ready.entity)
@@ -135,7 +135,7 @@ pub struct SceneTints<'w, 's> {
 }
 
 impl SceneTints<'_, '_> {
-    fn apply(&mut self, scene: Entity, appearance: &NpcAppearance) {
+    fn apply(&mut self, scene: Entity, appearance: &PlutonianAppearance) {
         if !appearance.has_tints() {
             return;
         }
@@ -166,7 +166,7 @@ impl SceneTints<'_, '_> {
 /// character stops being pending.
 fn bind_piece_mounts(
     ready: On<WorldInstanceReady>,
-    appearances: Query<(), With<NpcAppearance>>,
+    appearances: Query<(), With<PlutonianAppearance>>,
     children: Query<&Children>,
     names: Query<&Name>,
     mut commands: Commands,
@@ -195,7 +195,7 @@ fn sync_pieces(
     mut commands: Commands,
     assets: Option<Res<GameAssets>>,
     gltfs: Res<Assets<Gltf>>,
-    visuals: Query<(Ref<NpcAppearance>, &ChildOf)>,
+    visuals: Query<(Ref<PlutonianAppearance>, &ChildOf)>,
     actors: Query<Ref<Equipment>>,
     mut mounts: Query<(Entity, &mut PieceMount)>,
     pieces: Query<(&MountedPiece, &Visibility)>,

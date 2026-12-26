@@ -46,7 +46,7 @@ so live morning state and saved checkpoints always agree:
 ## What persists, what resets, and absent Areas
 
 Checkpoints persist durable run state by stable content IDs:
-checkpoint bed, player identity and background, quest journal and tracked list,
+checkpoint bed, player identity, look, and background, quest journal and tracked list,
 progression ranks and unspent pools, learned Powers and recipes,
 inventory, equipment, individual ranged weapon chamber states, chests, weapon rack,
 scrip, dungeon state, world day and respawn timers, merchant state,

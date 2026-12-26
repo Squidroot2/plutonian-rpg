@@ -88,7 +88,7 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
-    /// The growths and markings the NPC catalog references.
+    /// Every registered growth and marking, since a player may choose any.
     pub(crate) appearance_pieces: BTreeMap<AppearancePiece, Handle<Gltf>>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
@@ -273,7 +273,6 @@ pub struct LoadStatus {
 }
 fn load(
     items: Res<Items>,
-    npcs: Res<Npcs>,
     mut commands: Commands,
     server: Res<AssetServer>,
     layout: Res<WorldLayout>,
@@ -341,9 +340,8 @@ fn load(
                 )
             })
             .collect(),
-        appearance_pieces: npcs
-            .appearance_pieces()
-            .map(|(_, piece)| (piece, server.load(piece.model_path())))
+        appearance_pieces: AppearancePiece::all()
+            .map(|piece| (piece, server.load(piece.model_path())))
             .collect(),
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
@@ -425,7 +423,7 @@ fn check(
             status.error = Some(format!("Could not load game audio: {error}"));
         }
     }
-    // Last, so a broken piece names its profile rather than only its file.
+    // Last, so a broken piece names itself and its profile, not only its file.
     if let Some(error) = piece_error(&npcs, |piece| {
         piece_problem(&assets.appearance_pieces[&piece], &server, &gltfs)
     }) {
@@ -544,13 +542,17 @@ fn piece_problem(
     .then(|| "the model is missing its scene".to_owned())
 }
 
-/// The first broken growth or marking reference, naming the profile and the asset.
+/// The first broken growth or marking, naming the asset and an NPC wearing it, if any.
 fn piece_error(npcs: &Npcs, problem: impl Fn(AppearancePiece) -> Option<String>) -> Option<String> {
-    npcs.appearance_pieces().find_map(|(id, piece)| {
+    AppearancePiece::all().find_map(|piece| {
         problem(piece).map(|reason| {
+            let wearer = npcs
+                .appearance_pieces()
+                .find(|&(_, worn)| worn == piece)
+                .map(|(id, _)| format!("NPC {} ", id.key()))
+                .unwrap_or_default();
             format!(
-                "NPC {} appearance {}: could not load {}: {reason}",
-                id.key(),
+                "{wearer}appearance {}: could not load {}: {reason}",
                 piece.key(),
                 piece.model_path()
             )
@@ -560,18 +562,23 @@ fn piece_error(npcs: &Npcs, problem: impl Fn(AppearancePiece) -> Option<String>)
 
 #[cfg(test)]
 #[test]
-fn a_broken_appearance_reference_is_reported_with_its_profile_and_asset() {
-    let npcs = crate::content::test_npcs();
-    let (id, broken) = npcs
+fn a_broken_appearance_model_is_reported_with_its_asset_and_any_wearer() {
+    let worn = crate::content::test_npcs();
+    let mut unworn = worn.clone();
+    unworn.clear_appearances();
+    let (id, broken) = worn
         .appearance_pieces()
         .next()
         .expect("the catalog authors a piece");
-    let error = piece_error(&npcs, |piece| {
-        (piece == broken).then(|| "missing".to_owned())
-    })
-    .expect("a broken reference is an error");
-    assert!(error.contains(id.key()) && error.contains(broken.model_path()));
-    assert_eq!(piece_error(&npcs, |_| None), None);
+    let report = |npcs: &Npcs| {
+        piece_error(npcs, |piece| {
+            (piece == broken).then(|| "missing".to_owned())
+        })
+        .expect("a broken model is an error")
+    };
+    assert!(report(&worn).contains(id.key()) && report(&worn).contains(broken.model_path()));
+    assert!(!report(&unworn).contains("NPC") && report(&unworn).contains(broken.model_path()));
+    assert_eq!(piece_error(&worn, |_| None), None);
 }
 
 fn prepare_animations(

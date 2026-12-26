@@ -99,6 +99,7 @@ impl Plugin for TitlePlugin {
             .init_resource::<NameEntry>()
             .init_resource::<plutonian_game::player::NewPlayerName>()
             .init_resource::<plutonian_game::player::NewBackground>()
+            .init_resource::<plutonian_game::player::NewAppearance>()
             .init_resource::<LoadStatus>()
             .add_systems(OnEnter(GameState::Loading), show_loading_screen)
             .add_systems(

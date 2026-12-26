@@ -15,6 +15,7 @@ mod navigation;
 mod outpost;
 mod perimeter;
 mod pickup_reachability;
+mod player_appearance;
 mod progression;
 mod relay;
 #[cfg(feature = "schedule-shuffle")]

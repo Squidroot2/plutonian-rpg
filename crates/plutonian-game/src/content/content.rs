@@ -1,5 +1,6 @@
 use super::{
-    backgrounds, enemies, items, locations, npcs, placements, powers, recipes, skills, statuses,
+    backgrounds, enemies, items, locations, npcs, placements, plutonian_appearance, powers,
+    recipes, skills, statuses,
 };
 
 pub use backgrounds::{BackgroundId, Backgrounds};
@@ -14,10 +15,7 @@ pub use locations::{
 pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
-pub use npcs::{AppearancePiece, NpcAppearance, NpcId, Npcs};
-pub use npcs::{
-    BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole,
-};
+pub use npcs::{NpcId, Npcs};
 #[allow(
     unused_imports,
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
@@ -26,6 +24,10 @@ pub(crate) use placements::EncounterGroup;
 pub use placements::InnInfestationRoster;
 pub use placements::{CollectedPickups, PlacedPickup, Placements};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
+pub use plutonian_appearance::{
+    AppearanceChoices, AppearancePiece, BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle,
+    MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, SurfaceRole,
+};
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};

@@ -1,12 +1,14 @@
-# Recognising Plutonians
+# Plutonian Appearance
 
 Players should recognise named Plutonians approaching or walking away
 at normal third-person distance, even in dim light and without nameplates.
 Each person needs a distinctive silhouette and a second cue
 that stays readable in their usual kit,
 within the broad facets and restrained palette of the [art direction](art-style.md).
-The player serves as the neutral reference for one shared body,
-one skeleton, and one animation library.
+A neutral body is the reference every look is measured against,
+with one shared body, one skeleton, and one animation library.
+The player may choose their own look from the same traits as everyone else,
+and wears the neutral one until they do.
 
 ## Shared body and collision
 
@@ -19,11 +21,17 @@ rather than a new rig or full-body export.
 
 ## Profile layers
 
+Player and NPC looks share one profile, validation, and binding path,
+so a trait added for one is available to the other.
 Each NPC's look is authored under its stable `NpcId`
 in the [NPC catalog](../../data/npcs/catalog.npc.ron),
 using semantic keys rather than asset paths or mesh indices.
-Omitted fields inherit the neutral player body and default materials.
-Identity never depends on spawn order, area, or random selection.
+Omitted fields inherit the neutral body and default materials.
+NPC profiles come only from the catalog, and identity never depends on spawn order, area, or random selection.
+
+The player's profile comes from choices made for a new run.
+Their height stays within a tighter range than the catalog permits,
+because the camera and collider are tuned for the neutral body.
 
 A profile layers four independent visual traits:
 
@@ -43,10 +51,14 @@ A profile layers four independent visual traits:
 
 ## Persistence and review
 
-No appearance state is stored in saves.
+The player's profile is part of their identity,
+so [checkpoints](saves.md) save it under the same semantic keys
+and a save naming an unknown or invalid trait is unreadable.
+NPC looks are never saved.
 On spawn, area re-entry, or checkpoint restoration,
-the actor's visual child is rebuilt from its catalog profile
-and reconciled against its restored equipment.
+an NPC's visual child is rebuilt from its catalog profile and the player's from their saved one,
+then reconciled against restored equipment.
+Every growth and marking loads with the game, whether or not an NPC wears it.
 
 Profiles are verified visually using the
 [recognition review](../contributing/verification.md#recognition-review)
@@ -55,7 +67,10 @@ in both lamplight and darkness.
 
 ## Implementation
 
-Profile data lives in [`data/npcs/catalog.npc.ron`](../../data/npcs/catalog.npc.ron).
+The shared profile and its style registries live in
+[`crates/plutonian-game/src/content/plutonian_appearance.rs`](../../crates/plutonian-game/src/content/plutonian_appearance.rs),
+and the player's choice in [`crates/plutonian-game/src/player/player.rs`](../../crates/plutonian-game/src/player/player.rs).
+NPC profile data lives in [`data/npcs/catalog.npc.ron`](../../data/npcs/catalog.npc.ron).
 [`crates/plutonian-game/src/appearance.rs`](../../crates/plutonian-game/src/appearance.rs) binds profiles, growths, markings,
 helmet suppression, and role tints,
 while [`crates/plutonian-game/src/body_build.rs`](../../crates/plutonian-game/src/body_build.rs) applies morph-target build weights
