@@ -407,40 +407,54 @@ def ilo_camp(basalt, ice, frost, bronze):
     # Groundsheet inside the tent footprint.
     part('Ilo tent groundsheet', 0.0, 0.012, 0.0, 4.5, 0.024, 4.7, groundsheet)
 
-    # Tent walls (width 4.8 m, depth 5.0 m, shoulder 1.95 m, ridge 3.05 m).
-    # North (-Z) face holds a 2.1 m wide doorway facing the basin entrance.
-    solid('tent west wall', -2.35, 0.975, 0.0, 0.14, 1.95, 5.0, lit_cloth)
-    solid('tent east wall', 2.35, 0.975, 0.0, 0.14, 1.95, 5.0, lit_cloth)
-    solid('tent south wall', 0.0, 0.975, 2.45, 4.84, 1.95, 0.14, lit_cloth)
+    # Tent walls (width 4.8 m, depth 5.0 m, eave 2.02 m tucked into roof slab, ridge 3.08 m).
+    # North (-Z) face holds a 2.1 m x 2.22 m doorway facing the basin entrance, closed up to the roof.
+    solid('tent west wall', -2.35, 1.01, 0.0, 0.14, 2.02, 5.0, lit_cloth)
+    solid('tent east wall', 2.35, 1.01, 0.0, 0.14, 2.02, 5.0, lit_cloth)
+    solid('tent south wall', 0.0, 1.01, 2.45, 4.84, 2.02, 0.14, lit_cloth)
+
+    def wall_slab(name, profile, z0, z1):
+        """Extrude a closed 2D (x, y) polygon along camp-local Z from z0 to z1."""
+        count = len(profile)
+        verts = [(cx + x, FLOOR + y, cz + z) for z in (z0, z1) for x, y in profile]
+        faces = [
+            tuple(range(count)),
+            tuple(reversed(range(count, 2 * count))),
+            *((i, i + count, (i + 1) % count + count, (i + 1) % count) for i in range(count)),
+        ]
+        return perimeter.mesh(name, verts, faces, [lit_cloth])
+
+    # North wall jambs extend continuously up to the pitched roof underside (zero gap above eaves).
+    wall_slab(
+        'Flats solid Ilo tent north west jamb',
+        [(-2.42, 0.0), (-1.05, 0.0), (-1.05, 2.60), (-2.42, 1.98)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent north east jamb',
+        [(1.05, 0.0), (2.42, 0.0), (2.42, 1.98), (1.05, 2.60)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent north gable',
+        [(-1.05, 2.22), (1.05, 2.22), (1.05, 2.60), (0.0, 3.08), (-1.05, 2.60)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent south gable',
+        [(-2.42, 1.95), (2.42, 1.95), (0.0, 3.08)],
+        2.38,
+        2.52,
+    )
     for side, label in [(-1, 'west'), (1, 'east')]:
-        solid(f'tent north {label} jamb', side * 1.72, 0.975, -2.45, 1.36, 1.95, 0.14, lit_cloth)
         # Tied-back doorway flap framing the entrance.
         flap = part(
             f'Ilo tent flap {label}', side * 1.08, 1.08, -2.62, 0.34, 2.05, 0.08, patch_cloth
         )
         flap.rotation_euler.z = side * 0.42
-
-    # Gable triangles at south (full back) and north (lintel above 2.25 m doorway).
-    for label, z0, z1, base_y, half_w in [
-        ('south gable', 2.38, 2.52, 1.95, 2.42),
-        ('north gable', -2.52, -2.38, 2.22, 1.85),
-    ]:
-        verts = [
-            (cx - half_w, FLOOR + base_y, cz + z0),
-            (cx + half_w, FLOOR + base_y, cz + z0),
-            (cx, FLOOR + 3.06, cz + z0),
-            (cx - half_w, FLOOR + base_y, cz + z1),
-            (cx + half_w, FLOOR + base_y, cz + z1),
-            (cx, FLOOR + 3.06, cz + z1),
-        ]
-        faces = [
-            (0, 1, 2),
-            (5, 4, 3),
-            (0, 3, 4, 1),
-            (1, 4, 5, 2),
-            (2, 5, 3, 0),
-        ]
-        perimeter.mesh('Flats solid Ilo tent ' + label, verts, faces, [lit_cloth])
 
     # Two pitched roof slopes with slight overhang past the north doorway.
     sloped_panel(
@@ -454,7 +468,7 @@ def ilo_camp(basalt, ice, frost, bronze):
     part('Ilo tent ridge pole', 0.0, 3.13, -0.04, 0.12, 0.12, 5.45, alloy)
     for side in (-1, 1):
         part('Ilo tent eave rail', side * 2.46, 1.94, -0.04, 0.08, 0.09, 5.40, alloy)
-        part('Ilo tent door post', side * 1.05, 1.10, -2.48, 0.09, 2.20, 0.09, alloy)
+        part('Ilo tent door post', side * 1.05, 1.11, -2.48, 0.09, 2.22, 0.09, alloy)
         for z in (-2.45, -0.82, 0.82, 2.45):
             part(
                 'Ilo tent wall rib',
