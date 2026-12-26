@@ -20,10 +20,11 @@ It uses the same derivation families as the other attributes
   because Powers are a character's strongest verbs.
 - Power strength follows the shared weapon damage-multiplier curve.
 
-Each Power also requires a minimum Focus to cast,
+Each Power also requires a minimum permanent Focus to study and cast,
 parallel to minimum Strength on gear.
-Characters may learn a Power before meeting its minimum Focus,
-just as they may carry equipment they cannot yet wield.
+Characters may carry a Power manual before meeting its minimum Focus,
+just as they may carry equipment they cannot yet wield,
+and study the manual once their confirmed Focus reaches the requirement.
 
 ## Uumma
 
@@ -74,24 +75,30 @@ All Powers share one casting cycle parameterized by their definition:
 
 A Power's definition chooses its targeting:
 
-- **Self** Powers apply directly to the caster;
-  healing bypasses combat damage resolution.
+- **Self** Powers apply directly to the caster —
+  such as direct healing, stamina restoration, or temporary [status effects](status-effects.md) —
+  bypassing combat damage resolution.
 - **Projectile** Powers launch toward the camera centre
   (requiring no aim mode) and resolve through the shared combat hit pipeline,
-  respecting flat defense and resetting the target's health-recovery wait.
+  respecting flat defense, resetting the target's health-recovery wait,
+  and optionally applying a confirmed [status effect](status-effects.md) on hit.
   There is no separate magic-defense stat.
+- **Outward pulse** Powers radiate a short-range burst around the caster,
+  resolving hits and any attached status effects against nearby targets through the shared combat pipeline.
 
 ## Learning and active selection
 
-Powers are learned by reading manual items from the inventory,
-which consumes the manual unless the Power is already known.
-Learning never swaps the currently active Power.
+Powers are learned by reading manual items from the inventory.
+Reading a manual requires meeting the Power's permanent minimum Focus;
+if Focus is too low, reading refuses cleanly without consuming the manual so the player can return after training.
+Otherwise reading consumes the manual unless the Power is already known,
+and learning never swaps the currently active Power.
 The player selects exactly one active Power from the character sheet's Powers tab
 as a pre-fight commitment, so casting in combat always has a predictable result.
 
 While foundational manuals can be found in the world,
-deeper study and additional Powers are tied to the mystic order
-and the optional Focus trials at its monastery
+deeper study and additional Powers are tied to [The Order of The Creator](mystic-order.md)
+and the optional Novice Focus lessons at Clara Abbey
 (see [Story](Story.md) and [Lore](Lore.md)).
 
 ## Foundational Powers

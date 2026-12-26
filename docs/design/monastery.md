@@ -8,7 +8,7 @@ the abbey's **Master**, hoping The Order knows something about the strange light
 This document settles the monastery's geography, roster, shelter rules,
 and the missing Fellow main quest described in [Story](Story.md) and [Lore](Lore.md).
 Hostile Clan combat behavior and Uumma casting are described in [The Clan](clan.md),
-while The Order's optional Focus trials and new [Powers](powers.md) are designed separately.
+and The Order's optional Focus lessons and new [Powers](powers.md) are described in [The Order of The Creator](mystic-order.md).
 
 ## Geography, route, and Area boundary
 
@@ -55,8 +55,9 @@ Clara Abbey is home to **seven named Plutonians**,
 enough for **The Order of The Creator** to feel like a real institution across all four ranks:
 
 - **1 Master:** head of the house, the auditor's counterpart, and anchor of the main quest here.
-- **2 Elders:** senior teachers who tend the study and scriptorium
-  and serve as mentors for The Order's optional Focus side questline.
+- **2 Elders:** senior teachers who tend the study and scriptorium —
+  one teaching inward self-targeting Powers and one teaching outward-targeting Powers
+  across The Order's Novice Focus lessons (see [The Order of The Creator](mystic-order.md)).
 - **3 Fellows:**
   - **1 missing Fellow**, who walked out onto the ice to investigate a strange light and never returned.
   - **2 resident Fellows**, engaged in the abbey's everyday scholarly and practical work.
