@@ -31,6 +31,10 @@ impl Recipes {
         self.0.get(&id)
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &Recipe> {
+        self.0.values()
+    }
+
     pub fn insert_fixture(&mut self, recipe: Recipe) {
         assert!(
             self.0.insert(recipe.id, recipe).is_none(),

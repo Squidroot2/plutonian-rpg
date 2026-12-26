@@ -486,6 +486,27 @@
                 ),
             ],
         ),
+        (
+            id: ilo,
+            name: "Ilo",
+            topics: [
+                (
+                    id: "who_he_is",
+                    label: "Who are you?",
+                    reply: Text("Ilo. I keep the waystones between the overlook turn and the Crossing Inn, same as Nemi keeps the beacon at Nivalis. Somebody has to walk the line, scrape the frost off the glass, and keep count of what stays lit."),
+                ),
+                (
+                    id: "the_road",
+                    label: "How does this road work?",
+                    reply: Text("Stay on the packed track between the waystones. Past this basin the road skirts a cave cut into the east wall, then winds south over open ice until the inn's lights come into view. The track itself stays quiet; trouble keeps to the side ground."),
+                ),
+                (
+                    id: "the_cot",
+                    label: "Is the cot inside free to use?",
+                    reply: Text("Always. The first survey lamps promised shelter and someone waiting, and I keep the cot made up for whoever the road brings in. Nobody has used it in a long time, so you are welcome to it — no favour owed, and no need to ask."),
+                ),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs are NoticeId variants authored as their snake_case keys.
@@ -572,6 +593,10 @@
         (
             id: waystone_scrap_full,
             text: "WAYSTONE\n\nYour pack cannot hold any more scrap. The spent cell stays in its housing.",
+        ),
+        (
+            id: ilo_count_book,
+            text: "ILO'S COUNT BOOK\n\nPage after page of narrow columns in the same neat hand, dated across years of Plutonian weeks.\n\nEach night carries the same three tallies: lamps checked, lamps lit, and guests bedded. Long runs of identical figures sit beside dry margin notes — a cracked pane seated, a housing scraped free of rime, a cell changed before a hard freeze.\n\nToward the back, the lit count steps down one lamp at a time as housings go dark. The guest column stays at zero.",
         ),
         (
             id: quest_main_thread_broken,

@@ -51,7 +51,7 @@
         name: "Methane ice",
         description: "Frozen methane chipped from deep seams. Used to fill methane pouches.",
         weight_hg: 10,
-        pickup_model: "models/scrap.glb",
+        pickup_model: "models/methane_ice.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
         base_value: Some(10),
         kind: Material,

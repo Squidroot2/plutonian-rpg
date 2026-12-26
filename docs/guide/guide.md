@@ -27,7 +27,7 @@ any character can develop in any direction from there.
 After you confirm your profession,
 the loading screen stays up until the world is ready to explore.
 
-Rest at an eligible bed (your tent cot in Nivalis, or the Crossing Inn guest bed once earned) using Interact (E by default) when you are not in combat:
+Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, or the Crossing Inn guest bed once earned) using Interact (E by default) when you are not in combat:
 
 - **Sleep** advances the day and heals every living character and creature without saving.
 - **Sleep and Save** does the same and writes a bed checkpoint.
@@ -66,8 +66,9 @@ or explore the surface worm nest and its subterranean burrow to the west at any 
 
 After reading the archive survey log inside the Old Relay,
 clearing the Hushcap threat in South Basin opens the southwest gate and brings the crossing caravan back to Nivalis.
-Follow the road past the overlook to reach [the Crossing Inn](../images/crossing-inn.png),
-where clearing the infestation unlocks a second Surface checkpoint bed.
+Follow the road past the overlook to reach Ilo's camp — whose lit tent holds a free travelers' cot, crafting station, and methane ice seam —
+and continue on to [the Crossing Inn](../images/crossing-inn.png),
+where clearing the infestation unlocks another Surface checkpoint bed.
 
 Some of the waystones on the road to the inn have gone dark, and you can repair them.
 Use Interact on a dead waystone to pull its spent cell, which gives you scrap,

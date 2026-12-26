@@ -22,7 +22,9 @@ use plutonian_game::{
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
-    interaction::{InteractionSystems, InteractionTarget, Nearby, SkillInspect, Target},
+    interaction::{
+        InteractionSystems, InteractionTarget, Nearby, ReadableNotice, SkillInspect, Target,
+    },
     loading::LoadStatus,
     pause::PauseInputSystems,
     player::{Player, Stamina},
@@ -1172,7 +1174,11 @@ fn refresh_prompt(
     dialogue: Res<Dialogue>,
     nearby: Res<Nearby>,
     catalog: Res<DialogueCatalog>,
-    (speakers, inspects): (Query<&Speaker>, Query<&SkillInspect>),
+    (speakers, inspects, readables): (
+        Query<&Speaker>,
+        Query<&SkillInspect>,
+        Query<&ReadableNotice>,
+    ),
     inventory: Query<&plutonian_game::inventory::Inventory, With<Player>>,
     bindings: Res<Keybinds>,
     log: Res<PlayerMenu>,
@@ -1257,6 +1263,9 @@ fn refresh_prompt(
                     InteractionTarget::Inspect => inspects
                         .get(entity)
                         .map_or_else(|_| "Inspect site".into(), |site| site.label.into()),
+                    InteractionTarget::Read => readables
+                        .get(entity)
+                        .map_or_else(|_| "Read".into(), |item| item.label.into()),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Hatch if !quest.beacon_powered() => {
                             "Inspect the sealed hatch".into()

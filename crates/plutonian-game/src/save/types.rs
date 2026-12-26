@@ -14,6 +14,10 @@ pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
 /// bed whose saves resolve to the guest room.
 pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 
+/// The stable authored identity of the travelers' cot in Ilo's camp,
+/// open from the start without any quest.
+pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
+
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
 /// without exposing a new save point in the shipped world.
 #[cfg(any(test, feature = "test-support"))]
@@ -43,6 +47,14 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         return Some(CheckpointOrigin {
             area: Area::Surface,
             arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
+        });
+    }
+    if bed == ILO_CAMP_BED {
+        // Derive the arrival from the authored cot so the two move together:
+        // the safe pose sits in the tent aisle just east of the cot.
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
         });
     }
     #[cfg(any(test, feature = "test-support"))]

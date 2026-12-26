@@ -1036,7 +1036,7 @@ pub(super) fn restore_actors(
     for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
         &mut stationed_speakers
     {
-        if matches!(id, NpcId::Auditor | NpcId::Innkeeper)
+        if matches!(id, NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo)
             && let Some(saved) = save.npcs.get(&id)
             && !saved.use_inn_post(id)
         {
