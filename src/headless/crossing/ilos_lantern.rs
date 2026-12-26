@@ -19,7 +19,12 @@ use crate::{
     save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
     storage::{ChestId, ChestStorage},
     trading::item_prices,
-    ui::storage_ui::{StorageAction, StorageRow, StorageSide, TransferAmount},
+    ui::{
+        lantern_tips::LANTERN_TIP_ID,
+        settings::TutorialsEnabled,
+        storage_ui::{StorageAction, StorageRow, StorageSide, TransferAmount},
+        tutorial::TutorialTips,
+    },
 };
 use bevy::prelude::*;
 
@@ -577,4 +582,93 @@ fn telling_ilo_works_before_or_after_repair_quest_and_death_blocks_nothing() {
         assert!(app.world().actor_data::<LanternState>().lit);
         assert!(!active_lantern_lights(app.world_mut()).is_empty());
     }
+}
+
+#[test]
+fn lantern_tutorial_tip_returns_on_reload_only_if_never_lit_and_respects_tutorials_toggle() {
+    let mut app = playing_game();
+    let items = app.world().resource::<Items>().clone();
+    assert!(
+        app.world_mut()
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::IlosLantern, 1, &items)
+    );
+    assert!(
+        app.world_mut()
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Battery, 1, &items)
+    );
+    app.update();
+
+    // With tutorials disabled, restoring the lantern shows no tip.
+    app.world_mut().resource_mut::<TutorialsEnabled>().0 = false;
+    app.update();
+    app.world_mut().trigger(RestoreLantern);
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id),
+        None,
+        "lantern tip must not appear when tutorials are disabled"
+    );
+
+    // Re-enabling tutorials makes the tip appear because the lantern is still unlit.
+    app.world_mut().resource_mut::<TutorialsEnabled>().0 = true;
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id),
+        Some(LANTERN_TIP_ID),
+        "lantern tip must appear once tutorials are enabled for an unlit restored lantern"
+    );
+
+    // Save and reload before ever lighting the lantern: tip returns.
+    sleep_through_menu(
+        &mut app,
+        cot_approach(),
+        "cot save with restored unlit lantern",
+        SleepMenuChoice::SleepAndSave,
+    );
+    load_session(&mut app);
+    app.update();
+    assert!(
+        !app.world().actor_data::<LanternState>().ever_lit,
+        "lantern must still be never-lit after reload"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id),
+        Some(LANTERN_TIP_ID),
+        "lantern tip must return after reload when never lit"
+    );
+
+    // Light the lantern, save, and reload: tip does not return.
+    tap_key(&mut app, KeyCode::KeyT, "t");
+    app.update();
+    assert!(app.world().actor_data::<LanternState>().ever_lit);
+    sleep_through_menu(
+        &mut app,
+        cot_approach(),
+        "cot save after lighting lantern",
+        SleepMenuChoice::SleepAndSave,
+    );
+    load_session(&mut app);
+    app.update();
+    assert!(app.world().actor_data::<LanternState>().ever_lit);
+    assert_eq!(
+        app.world()
+            .resource::<TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id),
+        None,
+        "lantern tip must not return after reload once ever lit"
+    );
 }
