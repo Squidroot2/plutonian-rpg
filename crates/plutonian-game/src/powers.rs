@@ -2115,9 +2115,8 @@ mod tests {
     }
 
     #[test]
-    fn frost_pulse_strikes_and_slows_only_foes_it_reaches() {
+    fn frost_pulse_strikes_and_slows_everyone_it_reaches() {
         let (mut app, player) = powers_test_app();
-        app.init_resource::<crate::guard::OutpostSecurity>();
         let pulse = ready_power(&mut app, player, FROST_PULSE);
         let PowerTargeting::OutwardPulse { radius_m, .. } = pulse.targeting else {
             panic!("Frost Pulse is an outward pulse");
@@ -2125,7 +2124,7 @@ mod tests {
         let ahead = spawn_foe(&mut app, radius_m * 0.6);
         let behind = spawn_foe(&mut app, -radius_m * 0.6);
         let distant = spawn_foe(&mut app, radius_m + 1.0);
-        // Within reach, but nobody the player means to harm.
+        // Friends in reach are struck like anyone else.
         let civilian = spawn_foe(&mut app, 0.0);
         app.world_mut()
             .entity_mut(civilian)
@@ -2155,14 +2154,18 @@ mod tests {
 
         let expected = expected_damage(&app, &pulse);
         let slowed = 1.0 - f64::from(slow_of(&app, &pulse).strength.amount) / 100.0;
-        for foe in [ahead, behind] {
-            assert_eq!(missing_health(&app, foe), expected, "flat defense applies");
-            assert!((speed_factor(&app, foe) - slowed).abs() < 1e-6);
-        }
-        for (spared, why) in [
-            (distant, "out of range"),
+        for (struck, who) in [
+            (ahead, "a foe ahead"),
+            (behind, "a foe behind"),
             (civilian, "a civilian"),
             (guard, "a peaceful guard"),
+        ] {
+            assert_eq!(missing_health(&app, struck), expected, "{who}");
+            assert!((speed_factor(&app, struck) - slowed).abs() < 1e-6, "{who}");
+        }
+        for (spared, why) in [
+            (player, "the caster"),
+            (distant, "out of range"),
             (sheltered, "behind cover"),
         ] {
             assert_eq!(missing_health(&app, spared), 0.0, "{why}");
@@ -2174,20 +2177,10 @@ mod tests {
             expected,
             "recovery wait restarted"
         );
-
-        app.world_mut()
-            .resource_mut::<crate::guard::OutpostSecurity>()
-            .hostile = true;
-        cast_and_land(&mut app);
-        assert_eq!(
-            missing_health(&app, guard),
-            expected,
-            "a hostile guard is a foe"
-        );
     }
 
     #[test]
-    fn caster_pulse_harms_only_the_player() {
+    fn caster_pulse_harms_the_player_and_its_allies_but_not_itself() {
         let (mut app, player, caster, target) = duel(FROST_PULSE);
         let pulse = definition(&app, FROST_PULSE);
         let ranks = AttributeRanks::default().with_rank(AttributeId::Focus, pulse.min_focus);
@@ -2213,7 +2206,8 @@ mod tests {
 
         assert!(health_of(&app, player) < before);
         assert!(speed_factor(&app, player) < 1.0);
-        assert_eq!(missing_health(&app, ally), 0.0);
+        assert!(missing_health(&app, ally) > 0.0);
+        assert_eq!(missing_health(&app, caster), 0.0);
     }
 
     #[test]

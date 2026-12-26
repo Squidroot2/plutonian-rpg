@@ -86,10 +86,11 @@ A Power's definition chooses its targeting:
   and optionally applying a confirmed [status effect](status-effects.md) on hit.
   There is no separate magic-defense stat.
 - **Outward pulse** Powers radiate a short-range burst around the caster,
-  resolving hits and any attached status effects against nearby targets through the shared combat pipeline.
-  Nobody aims a pulse, so the player's spares civilians and peaceful guards,
-  a non-player caster's harms only the player,
-  and terrain between the caster and a target is cover.
+  resolving hits and any attached status effects through the shared combat pipeline.
+  A pulse strikes everyone in reach except its caster, friend and foe alike:
+  the player's can wound civilians and turn guards hostile,
+  and a non-player caster's can wound its allies.
+  Terrain between the caster and a target is cover.
 
 ## Learning and active selection
 
@@ -123,7 +124,7 @@ The Order's Outward Elder teaches three Powers across the Novice Focus band
 (see [The Order of The Creator](mystic-order.md)):
 
 - **Frost Pulse** (outward pulse): a ring of white frost sweeps out to exactly the pulse's reach,
-  damaging and briefly slowing the foes inside it.
+  damaging and briefly slowing everyone inside it but the caster.
 - **Rime Bolt** (projectile): a pale, spiked burr of frost that hits lightly
   but slows its target for longer.
 - **Crystal Lance** (projectile): a violet spear that flies faster and hits harder than Crystal Bolt,

@@ -7,12 +7,10 @@ use avian3d::prelude::{Collider, ColliderOf, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 
 use crate::{
-    combat::{Contact, Dead, Hit, PowerHit, TrainingTarget},
+    combat::{Contact, Dead, Health, Hit, PowerHit, TrainingTarget},
     content::ContentId,
-    enemy::Enemy,
-    guard::{GuardPost, OutpostSecurity},
-    player::{PLAYER_GROUND_OFFSET, Player},
-    powers::{PowerCaster, PowerVisuals},
+    player::PLAYER_GROUND_OFFSET,
+    powers::PowerVisuals,
     world::{Area, AreaTerrain, SessionEntity},
 };
 
@@ -64,38 +62,21 @@ pub(crate) fn register(app: &mut App) {
         );
 }
 
-/// Hit everything the burst reaches that the caster means to harm.
+/// Hit every living thing the burst reaches except its caster, friend or foe.
 ///
-/// Nobody aims a pulse, so the player's spares bystanders:
-/// civilians always, and outpost guards until they turn hostile.
-/// A [`PowerCaster`]'s harms only the player, as its projectiles do.
+/// Struck guards and civilians react as they would to any other hit.
 /// Terrain between the caster and a target is cover.
 fn strike_targets(
     pulse: On<PulseReleased>,
     spatial: SpatialQuery,
-    security: Option<Res<OutpostSecurity>>,
-    players: Query<(), (With<Player>, Without<Dead>)>,
-    foes: Query<
-        Has<GuardPost>,
-        (
-            Or<(With<Enemy>, With<PowerCaster>, With<TrainingTarget>)>,
-            Without<Dead>,
-        ),
+    targets: Query<
+        (&Collider, &Transform),
+        (Or<(With<Health>, With<TrainingTarget>)>, Without<Dead>),
     >,
-    bodies: Query<(&Collider, &Transform)>,
     terrain: Query<(), With<AreaTerrain>>,
     owners: Query<&ColliderOf>,
     mut hits: MessageWriter<PowerHit>,
 ) {
-    let from_player = players.contains(pulse.caster);
-    let guards_hostile = security.is_some_and(|security| security.hostile);
-    let is_foe = |target: Entity| {
-        if from_player {
-            foes.get(target).is_ok_and(|guard| !guard || guards_hostile)
-        } else {
-            players.contains(target)
-        }
-    };
     let covered = |point: Vec3| {
         let delta = point - pulse.origin;
         Dir3::new(delta).is_ok_and(|direction| {
@@ -118,10 +99,7 @@ fn strike_targets(
         &SpatialQueryFilter::from_excluded_entities([pulse.caster]),
     );
     for target in reached {
-        if !is_foe(target) {
-            continue;
-        }
-        let Ok((collider, pose)) = bodies.get(target) else {
+        let Ok((collider, pose)) = targets.get(target) else {
             continue;
         };
         let (position, _) =

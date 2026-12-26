@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, StatusTriggerEvent, Statuses, positive};
+use super::{Catalog, ContentId, StatusEventCondition, StatusTriggerEvent, Statuses, positive};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -48,7 +48,7 @@ impl Powers {
         Ok(())
     }
 
-    /// Every on-hit status a Power names must exist and be granted by Power hits.
+    /// Every on-hit status a Power names must exist and be granted by that Power's hits.
     pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             let Some(status) = entry.targeting.on_hit_status() else {
@@ -63,6 +63,14 @@ impl Powers {
             if definition.trigger != StatusTriggerEvent::ConfirmedPowerHit {
                 return Err(format!(
                     "{} entry {id}: status {status} must use the ConfirmedPowerHit trigger",
+                    Self::PATH
+                ));
+            }
+            if definition.conditions.iter().any(|condition| {
+                matches!(condition, StatusEventCondition::Power(required) if *required != id)
+            }) {
+                return Err(format!(
+                    "{} entry {id}: status {status} is conditioned on another Power",
                     Self::PATH
                 ));
             }
@@ -96,7 +104,7 @@ pub enum PowerTargeting {
         #[serde(default)]
         on_hit_status: Option<ContentId>,
     },
-    /// A burst that strikes every foe within `radius_m` of the caster.
+    /// A burst that strikes everyone else within `radius_m` of the caster.
     OutwardPulse {
         damage: u16,
         radius_m: f32,
@@ -218,6 +226,28 @@ mod tests {
                     "{targeting}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn rejects_an_on_hit_status_conditioned_on_another_power() {
+        const STATUS: ContentId = ContentId::new("rime_bolt_slow");
+        let powers = catalog(
+            "Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, on_hit_status: Some(\"rime_bolt_slow\"))",
+        );
+        for (required, valid) in [("test", true), ("rime_bolt", false)] {
+            let mut statuses = test_statuses().clone();
+            statuses
+                .statuses
+                .iter_mut()
+                .find(|status| status.id == STATUS)
+                .expect("shipped status")
+                .conditions = vec![StatusEventCondition::Power(ContentId::new(required))];
+            assert_eq!(
+                powers.validate_statuses(&statuses).is_ok(),
+                valid,
+                "{required}"
+            );
         }
     }
 }
