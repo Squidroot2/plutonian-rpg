@@ -112,7 +112,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ## Documentation screenshots and recognition review
 
 `plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
-Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`) and repeatable `--view` syntax:
+Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --help
@@ -130,6 +130,19 @@ cargo run --locked --bin plutonian-shots --features smoke -- --roster --out /tmp
 This stages every catalogued NPC in lamplit Nivalis and unlit Listening Flats, writing front/rear lineups (`roster-lineup-*.png`), shuffled single-person views (`roster-view-*.png`, with and without helmets), and `roster-key.csv`.
 Have a reviewer name every numbered view before opening the key;
 if two people are confused, adjust one profile against [plutonian-appearance.md](../design/plutonian-appearance.md) and repeat.
+
+### Swatch review
+
+After changing a player swatch or a tintable material, capture every swatch:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --swatches --out /tmp/plutonian-swatch-shots
+```
+
+This stages one lineup per surface role in the same two places, front and rear, as `swatches-<role>-<light>-<facing>.png`.
+Swatches stand left to right in registry order, starting with the authored colour.
+Check that each one is distinct from its neighbours and readable against the terrain in every view.
+
 To stitch multi-panel review sheets (such as cave or overlook sequences), combine PNGs with ImageMagick (`magick <inputs...> -append -quality 90 <out.jpg>`).
 
 ## Portable game archives

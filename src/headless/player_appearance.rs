@@ -13,6 +13,7 @@ use crate::{
     dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{game, load_session, place_player, save_at_checkpoint_bed, step_until},
+    loading::PendingScene,
     player::{
         ActorVisual, NewAppearance, PLAYER_APPEARANCE_SCALE, PlayerAppearance, PlayerWorldExt,
     },
@@ -45,6 +46,8 @@ fn custom_choices() -> AppearanceChoices {
         growth: Some(GrowthStyle::TallCrest),
         marking: Some(MarkingStyle::TorsoWrap),
         tints: BTreeMap::from([
+            (SurfaceRole::Skin, [0.375, 0.25, 0.5]),
+            (SurfaceRole::Phosphor, [1.0, 0.5, 0.25]),
             (SurfaceRole::Cloak, [0.5, 0.25, 0.125]),
             (SurfaceRole::Growth, [0.125, 0.5, 0.25]),
             (SurfaceRole::Marking, [0.25, 0.125, 0.5]),
@@ -52,50 +55,70 @@ fn custom_choices() -> AppearanceChoices {
     }
 }
 
-/// Every trait of `look` is visible on the player's one visual child.
-fn assert_wears(app: &App, look: &PlayerAppearance, when: &str) {
-    let world = app.world();
-    let player = world.player_entity();
-    let profile = look.profile();
-    assert_eq!(world.actor_data::<PlayerAppearance>(), look, "{when}");
-    assert_profile_pieces(world, player, profile, when);
-    let parts = descendants(world, player);
-    let visuals: Vec<Entity> = parts
-        .iter()
-        .copied()
+fn player_visual(world: &World) -> Entity {
+    let visuals: Vec<Entity> = descendants(world, world.player_entity())
+        .into_iter()
         .filter(|&part| world.get::<ActorVisual>(part).is_some())
         .collect();
     let [visual] = visuals.as_slice() else {
-        panic!("{when}: one player visual, found {visuals:?}");
+        panic!("one player visual, found {visuals:?}");
     };
+    *visual
+}
+
+/// The material on every named surface under `root`.
+fn surfaces(world: &World, root: Entity) -> BTreeMap<Entity, (&str, Handle<StandardMaterial>)> {
+    descendants(world, root)
+        .into_iter()
+        .filter_map(|part| {
+            let name = world.get::<GltfMaterialName>(part)?;
+            let material = world.get::<MeshMaterial3d<StandardMaterial>>(part)?;
+            Some((part, (name.0.as_str(), material.0.clone())))
+        })
+        .collect()
+}
+
+fn weights(world: &World, root: Entity) -> Vec<Vec<f32>> {
+    descendants(world, root)
+        .into_iter()
+        .filter_map(|part| Some(world.get::<MorphWeights>(part)?.weights().to_vec()))
+        .collect()
+}
+
+/// The player was given `look`, and shows it.
+fn assert_wears(app: &App, look: &PlayerAppearance, when: &str) {
+    assert_eq!(app.world().actor_data::<PlayerAppearance>(), look, "{when}");
+    assert_shows(app, look.profile(), when);
+}
+
+/// Every trait of `profile` is visible on the player's one visual child.
+fn assert_shows(app: &App, profile: &PlutonianAppearance, when: &str) {
+    let world = app.world();
+    let player = world.player_entity();
+    assert_profile_pieces(world, player, profile, when);
     assert_eq!(
-        world.get::<Transform>(*visual).expect("visual pose").scale,
+        world
+            .get::<Transform>(player_visual(world))
+            .expect("visual pose")
+            .scale,
         Vec3::splat(profile.scale()),
         "{when}: scale"
     );
-    let shaped = parts
-        .iter()
-        .filter_map(|&part| world.get::<MorphWeights>(part))
-        .any(|morph| morph.weights().iter().any(|&weight| weight > 0.0));
+    let shaped = weights(world, player)
+        .into_iter()
+        .flatten()
+        .any(|weight| weight > 0.0);
     assert_eq!(
         shaped,
         profile.choices().build != BodyBuild::Neutral,
         "{when}: build"
     );
     for (&role, &[red, green, blue]) in &profile.choices().tints {
-        let colours: Vec<Color> = parts
-            .iter()
-            .filter(|&&part| {
-                world
-                    .get::<GltfMaterialName>(part)
-                    .is_some_and(|name| name.0 == role.material_name())
-            })
-            .filter_map(|&part| world.get::<MeshMaterial3d<StandardMaterial>>(part))
-            .filter_map(|material| {
-                world
-                    .resource::<Assets<StandardMaterial>>()
-                    .get(&material.0)
-            })
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        let colours: Vec<Color> = surfaces(world, player)
+            .values()
+            .filter(|(name, _)| *name == role.material_name())
+            .filter_map(|(_, material)| materials.get(material))
             .map(|material| material.base_color)
             .collect();
         assert!(
@@ -180,6 +203,103 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
     choose(&mut app, AppearanceChoices::default());
     load_newest_save(&mut app);
     assert_wears(&app, &look, "loaded save");
+}
+
+/// Give the player's live visual another profile, and let any newly
+/// mounted piece load.
+fn change_live(app: &mut App, choices: AppearanceChoices, when: &str) {
+    let look = PlayerAppearance::new(choices).expect("a valid player look");
+    let visual = player_visual(app.world());
+    app.world_mut()
+        .entity_mut(visual)
+        .insert(look.profile().clone());
+    app.update();
+    step_until(app, 500, |world| {
+        let player = world.player_entity();
+        descendants(world, player)
+            .into_iter()
+            .all(|part| world.get::<PendingScene>(part).is_none())
+    });
+    assert_eq!(player_visual(app.world()), visual, "{when}: same scene");
+    assert_shows(app, look.profile(), when);
+}
+
+#[test]
+fn a_live_character_changes_looks_in_place_without_touching_anyone_else() {
+    let mut app = title();
+    load_session(&mut app);
+    let player = app.world().player_entity();
+    let neighbours: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, (With<PlutonianAppearance>, With<ActorVisual>)>()
+        .iter(app.world())
+        .filter(|&visual| visual != player_visual(app.world()))
+        .collect();
+    assert!(!neighbours.is_empty(), "somebody else is around");
+    let others = |app: &App| -> Vec<_> {
+        neighbours
+            .iter()
+            .map(|&visual| {
+                let worn: Vec<_> = surfaces(app.world(), visual)
+                    .into_iter()
+                    .map(|(part, (_, material))| (part, material))
+                    .collect();
+                (worn, weights(app.world(), visual))
+            })
+            .collect()
+    };
+    let untouched = others(&app);
+    let original: Vec<_> = surfaces(app.world(), player)
+        .into_iter()
+        .map(|(part, (_, material))| (part, material))
+        .collect();
+
+    let second = AppearanceChoices {
+        scale: *PLAYER_APPEARANCE_SCALE.start(),
+        build: BodyBuild::Slim,
+        growth: Some(GrowthStyle::SweptFan),
+        marking: Some(MarkingStyle::CentreStripe),
+        // The skin and cloak give their first tints up.
+        tints: BTreeMap::from([
+            (SurfaceRole::Phosphor, [0.5, 0.25, 1.0]),
+            (SurfaceRole::Growth, [0.5, 0.5, 0.25]),
+            (SurfaceRole::Marking, [0.25, 0.5, 0.5]),
+        ]),
+    };
+    let mut builds = Vec::new();
+    for (when, choices) in [
+        ("first look", custom_choices()),
+        ("second look", second),
+        ("neutral again", AppearanceChoices::default()),
+    ] {
+        change_live(&mut app, choices.clone(), when);
+        builds.push(weights(app.world(), player));
+        assert!(others(&app) == untouched, "{when}: somebody else changed");
+        for (part, material) in &original {
+            let (name, worn) = &surfaces(app.world(), player)[part];
+            let tinted = choices
+                .tints
+                .keys()
+                .any(|role| role.material_name() == *name);
+            assert_eq!(worn != material, tinted, "{when}: {name}");
+        }
+    }
+
+    assert_ne!(builds[0], builds[1], "each look has its own build");
+
+    // Every surface is present, so every swatch reaches one.
+    let mut choices = custom_choices();
+    let mut counts = Vec::new();
+    for _ in 0..3 {
+        for role in SurfaceRole::ALL {
+            for swatch in role.swatches() {
+                choices.paint(role, swatch);
+                change_live(&mut app, choices.clone(), swatch.key);
+            }
+        }
+        counts.push(app.world().resource::<Assets<StandardMaterial>>().len());
+    }
+    assert_eq!(counts[1..], [counts[0]; 2], "later passes add no material");
 }
 
 /// The farthest distance, in probe steps, at which a real spear thrust hits

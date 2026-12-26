@@ -2,12 +2,12 @@
 //!
 //! Every character visual child (the player's, Nemi's, the guards', the
 //! stationed speakers', and the caravan villagers') carries a resolved
-//! [`PlutonianAppearance`]. When its scene becomes ready, this binder sets the
-//! instance's own weights for the profile's body build, then clones the
-//! source material for each requested surface role, changes only the base
-//! colour, and assigns the clone to the matching instance meshes. Cloning
-//! from the source — never mutating a shared asset — is what keeps one
-//! person's tint from recolouring a neighbour or the player.
+//! [`PlutonianAppearance`]. When its scene becomes ready, and again whenever
+//! the profile changes, this binder sets the instance's own weights for the
+//! profile's body build, then gives each tinted surface role a recoloured
+//! clone of its source material and every other role the source itself.
+//! Cloning from the source — never mutating a shared asset — is what keeps
+//! one person's tint from recolouring a neighbour or the player.
 //!
 //! A profile may also name a crystalline head growth, hidden while a helmet
 //! is worn, and a body marking, worn over any armour. Each is one rigid
@@ -38,7 +38,10 @@ impl Plugin for AppearancePlugin {
             .add_observer(bind_piece_mounts)
             .add_systems(
                 Update,
-                sync_pieces.after(CombatSystems::Detect).before(sync_worn),
+                (
+                    refresh_appearances,
+                    sync_pieces.after(CombatSystems::Detect).before(sync_worn),
+                ),
             );
     }
 }
@@ -65,7 +68,6 @@ struct PieceMount {
 pub struct MountedPiece {
     visual: Entity,
     pub piece: AppearancePiece,
-    tint: Option<[f32; 3]>,
 }
 
 /// Immutable tinted variants cached by source handle and resolved tint for
@@ -84,8 +86,8 @@ struct AppearanceVariant {
 
 /// Bind the visual child's [`PlutonianAppearance`] build and tints onto its ready
 /// scene instance, alongside sole contact, animation, and equipment.
-/// Visuals without the component keep the neutral body, and profiles with
-/// no tints keep their original materials untouched.
+/// Visuals without the component keep the neutral body and their original
+/// materials.
 pub fn bind_actor_appearance(
     ready: On<WorldInstanceReady>,
     appearances: Query<&PlutonianAppearance>,
@@ -103,6 +105,34 @@ pub fn bind_actor_appearance(
         &meshes,
     );
     tints.apply(ready.entity, appearance);
+}
+
+/// Bring a visual back in line with its changed profile, in place. Mounted
+/// pieces are among its descendants, so they recolour here too; only another
+/// style replaces a piece, in [`sync_pieces`]. A scene still loading has no
+/// parts to change yet, and [`bind_actor_appearance`] finishes it.
+fn refresh_appearances(
+    mut changed: Query<
+        (Entity, &PlutonianAppearance, &mut Transform),
+        Changed<PlutonianAppearance>,
+    >,
+    mut tints: SceneTints,
+    mut morphs: Query<&mut MorphWeights>,
+    meshes: Res<Assets<Mesh>>,
+) {
+    for (visual, appearance, mut transform) in &mut changed {
+        let scale = Vec3::splat(appearance.scale());
+        if transform.scale != scale {
+            transform.scale = scale;
+        }
+        body_build::apply(
+            appearance.build(),
+            tints.hierarchy.iter_descendants(visual),
+            &mut morphs,
+            &meshes,
+        );
+        tints.apply(visual, appearance);
+    }
 }
 
 /// The same tint rule for a mounted piece, whose scene is ready on its own.
@@ -136,26 +166,20 @@ pub struct SceneTints<'w, 's> {
 
 impl SceneTints<'_, '_> {
     fn apply(&mut self, scene: Entity, appearance: &PlutonianAppearance) {
-        if !appearance.has_tints() {
-            return;
-        }
-        let mut targets = Vec::new();
         for child in self.hierarchy.iter_descendants(scene) {
-            let Ok((name, material)) = self.parts.get_mut(child) else {
+            let Ok((name, mut material)) = self.parts.get_mut(child) else {
                 continue;
             };
             let Some(role) = SurfaceRole::from_material_name(&name.0) else {
                 continue;
             };
-            let Some(tint) = appearance.tint(role) else {
-                continue;
-            };
-            targets.push((child, tint, material.0.clone()));
-        }
-        let assignments = tinted_assignments(&targets, &mut self.materials, &mut self.cache);
-        for (entity, variant) in assignments {
-            if let Ok((_, mut material)) = self.parts.get_mut(entity) {
-                material.0 = variant;
+            let resolved =
+                self.cache
+                    .resolve(&mut self.materials, &material.0, appearance.tint(role));
+            if let Some(resolved) = resolved
+                && material.0 != resolved
+            {
+                material.0 = resolved;
             }
         }
     }
@@ -215,7 +239,6 @@ fn sync_pieces(
         let desired = (mount.choose)(&appearance).map(|piece| MountedPiece {
             visual: mount.visual,
             piece,
-            tint: appearance.tint(piece.surface_role()),
         });
         let helmet = equipment.and_then(|kit| kit.get(EquipmentSlot::Helmet));
         let visibility = desired.map_or(Visibility::Inherited, |mounted| {
@@ -271,186 +294,129 @@ fn piece_visibility(piece: AppearancePiece, helmet: Option<ItemKind>) -> Visibil
     }
 }
 
-/// Resolve one tinted clone per target mesh, preserving every material
-/// property except the base colour. Targets already carrying a tint
-/// resolve from that clone by absolute colour assignment, so rebinding
-/// can never compound a tint.
-fn tinted_assignments(
-    targets: &[(Entity, [f32; 3], Handle<StandardMaterial>)],
-    materials: &mut Assets<StandardMaterial>,
-    cache: &mut AppearanceTintCache,
-) -> Vec<(Entity, Handle<StandardMaterial>)> {
-    let mut assignments = Vec::with_capacity(targets.len());
-    for (entity, tint, source) in targets {
-        let Some(variant) = tinted_variant(cache, materials, source, *tint) else {
-            continue;
+impl AppearanceTintCache {
+    /// The material a surface should wear in place of `current`: its source
+    /// when untinted, otherwise the one shared clone for that source and
+    /// tint. `current` may itself be a clone. Resolving from its source is
+    /// what lets a tint be removed, and keeps repeated tints from compounding.
+    ///
+    /// `None` means the source has unloaded, which leaves nothing to clone.
+    fn resolve(
+        &mut self,
+        materials: &mut Assets<StandardMaterial>,
+        current: &Handle<StandardMaterial>,
+        tint: Option<[f32; 3]>,
+    ) -> Option<Handle<StandardMaterial>> {
+        let source = self
+            .variants
+            .iter()
+            .find(|entry| entry.variant == *current)
+            .map_or(current, |entry| &entry.source)
+            .clone();
+        let Some(tint) = tint else {
+            return Some(source);
         };
-        assignments.push((*entity, variant));
+        let key = tint.map(f32::to_bits);
+        if let Some(entry) = self
+            .variants
+            .iter()
+            .find(|entry| entry.source == source && entry.tint == key)
+        {
+            return Some(entry.variant.clone());
+        }
+        let mut material = materials.get(&source)?.clone();
+        material.base_color = Color::srgb(tint[0], tint[1], tint[2]);
+        material.emissive = tinted_glow(material.emissive, material.base_color.into());
+        let variant = materials.add(material);
+        self.variants.push(AppearanceVariant {
+            source,
+            tint: key,
+            variant: variant.clone(),
+        });
+        Some(variant)
     }
-    assignments
 }
 
-fn tinted_variant(
-    cache: &mut AppearanceTintCache,
-    materials: &mut Assets<StandardMaterial>,
-    source: &Handle<StandardMaterial>,
-    tint: [f32; 3],
-) -> Option<Handle<StandardMaterial>> {
-    let key = tint.map(f32::to_bits);
-    // Always start from the true source. A repeated binding hands us the
-    // previously tinted variant: with the same tint it is already correct
-    // and is reused as-is; with another tint its origin is the source to
-    // clone, so the cache never grows variant-of-variant entries.
-    let mut origin = source.clone();
-    loop {
-        match cache.variants.iter().find(|entry| entry.variant == origin) {
-            Some(entry) if entry.tint == key => return Some(origin),
-            Some(entry) => origin = entry.source.clone(),
-            None => break,
-        }
+/// `glow` in the hue of `tint`, with its brightest channel as strong as
+/// before, so a dark tint does not dim it. A surface without a glow gains
+/// none, and black has no hue to glow in.
+fn tinted_glow(glow: LinearRgba, tint: LinearRgba) -> LinearRgba {
+    let peak = tint.red.max(tint.green).max(tint.blue);
+    if peak <= 0.0 {
+        return LinearRgba::BLACK.with_alpha(glow.alpha);
     }
-    if let Some(entry) = cache
-        .variants
-        .iter()
-        .find(|entry| entry.source == origin && entry.tint == key)
-    {
-        return Some(entry.variant.clone());
-    }
-    let mut variant = materials.get(&origin)?.clone();
-    variant.base_color = Color::srgb(tint[0], tint[1], tint[2]);
-    let handle = materials.add(variant);
-    cache.variants.push(AppearanceVariant {
-        source: origin,
-        tint: key,
-        variant: handle.clone(),
-    });
-    Some(handle)
+    let strength = glow.red.max(glow.green).max(glow.blue) / peak;
+    LinearRgba::new(
+        tint.red * strength,
+        tint.green * strength,
+        tint.blue * strength,
+        glow.alpha,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
-    #[test]
-    fn differently_tinted_instances_never_alter_one_another_the_source_or_the_player() {
-        let mut materials = Assets::<StandardMaterial>::default();
-        let source = materials.add(StandardMaterial {
+    const TINT: [f32; 3] = [0.42, 0.27, 0.18];
+    const OTHER_TINT: [f32; 3] = [0.22, 0.37, 0.37];
+
+    fn authored() -> StandardMaterial {
+        StandardMaterial {
             base_color: Color::srgb(0.07, 0.065, 0.095),
             perceptual_roughness: 0.37,
             metallic: 0.55,
-            emissive: LinearRgba::new(0.1, 0.2, 0.3, 1.0),
             ..default()
-        });
-        let mut world = World::new();
-        let first = world.spawn_empty().id();
-        let second = world.spawn_empty().id();
-        let respawned = world.spawn_empty().id();
-        let player_mesh = world.spawn_empty().id();
-        // Every character mesh starts on the one shared source material.
-        let mut meshes: BTreeMap<Entity, Handle<StandardMaterial>> = [
-            (first, source.clone()),
-            (second, source.clone()),
-            (respawned, source.clone()),
-            (player_mesh, source.clone()),
-        ]
-        .into_iter()
-        .collect();
+        }
+    }
 
-        let tint_a = [0.42, 0.27, 0.18];
-        let tint_b = [0.22, 0.37, 0.37];
+    #[test]
+    fn tints_clone_the_source_once_and_removing_one_returns_it() {
+        let mut materials = Assets::<StandardMaterial>::default();
         let mut cache = AppearanceTintCache::default();
-        let assignments = tinted_assignments(
-            &[
-                (first, tint_a, source.clone()),
-                (second, tint_b, source.clone()),
-            ],
-            &mut materials,
-            &mut cache,
-        );
-        for (entity, variant) in assignments {
-            meshes.insert(entity, variant);
+        let source = materials.add(authored());
+        let mut wear = |current: &Handle<StandardMaterial>, tint| {
+            cache
+                .resolve(&mut materials, current, tint)
+                .expect("the source is loaded")
+        };
+
+        assert_eq!(wear(&source, None), source);
+        let first = wear(&source, Some(TINT));
+        let second = wear(&source, Some(OTHER_TINT));
+        assert!(first != source && second != source && first != second);
+        // From any state, the same request lands on the same material.
+        for current in [&source, &first, &second] {
+            assert_eq!(wear(current, Some(TINT)), first);
+            assert_eq!(wear(current, Some(OTHER_TINT)), second);
+            assert_eq!(wear(current, None), source);
         }
 
-        let variant_a = meshes[&first].clone();
-        let variant_b = meshes[&second].clone();
-        assert_ne!(variant_a, source, "a tint owns its material clone");
-        assert_ne!(
-            variant_a, variant_b,
-            "different tints never share a variant"
-        );
-        for (variant, tint) in [(&variant_a, tint_a), (&variant_b, tint_b)] {
-            let material = materials.get(variant).expect("the tinted variant survives");
+        assert_eq!(materials.len(), 3, "one source and one clone per tint");
+        let original = materials.get(&source).expect("the source survives");
+        assert_eq!(original.base_color, authored().base_color);
+        for (variant, [red, green, blue]) in [(&first, TINT), (&second, OTHER_TINT)] {
+            let material = materials.get(variant).expect("the clone survives");
+            assert_eq!(material.base_color, Color::srgb(red, green, blue));
             assert_eq!(
-                material.base_color,
-                Color::srgb(tint[0], tint[1], tint[2]),
-                "only the intended colour changes"
+                material.perceptual_roughness,
+                authored().perceptual_roughness
             );
-            assert_eq!(
-                material.perceptual_roughness, 0.37,
-                "roughness is preserved"
-            );
-            assert_eq!(material.metallic, 0.55, "metallic is preserved");
-            assert_eq!(
-                material.emissive,
-                LinearRgba::new(0.1, 0.2, 0.3, 1.0),
-                "emissive is preserved"
-            );
+            assert_eq!(material.metallic, authored().metallic);
+            assert_eq!(material.emissive, authored().emissive);
         }
-        let original = materials
-            .get(&source)
-            .expect("the source material survives");
-        assert_eq!(original.base_color, Color::srgb(0.07, 0.065, 0.095));
-        assert_eq!(
-            meshes[&player_mesh], source,
-            "the neutral player keeps the untouched source material"
-        );
+    }
 
-        // Repeated spawning and repeated readiness reuse the cached variant
-        // for the same source and tint, in a fresh instance.
-        let respawned_assignments = tinted_assignments(
-            &[(respawned, tint_a, source.clone())],
-            &mut materials,
-            &mut cache,
-        );
-        assert_eq!(
-            respawned_assignments,
-            [(respawned, variant_a.clone())],
-            "a respawn with the same tint reuses the cached variant"
-        );
-
-        // Rebinding an already tinted mesh starts from the true source: the
-        // same tint reuses the variant as-is instead of cloning it again,
-        // and another tint resolves through the cached origin instead of
-        // cloning the clone.
-        let rebound = tinted_assignments(
-            &[(first, tint_a, variant_a.clone())],
-            &mut materials,
-            &mut cache,
-        );
-        assert_eq!(
-            rebound,
-            [(first, variant_a.clone())],
-            "rebinding with the same tint reuses the variant"
-        );
-        let retinted =
-            tinted_assignments(&[(first, tint_b, variant_a)], &mut materials, &mut cache);
-        assert_eq!(
-            retinted,
-            [(first, variant_b.clone())],
-            "rebinding with another tint resolves from the true source"
-        );
-        let retinted_material = materials
-            .get(&retinted[0].1)
-            .expect("the retinted variant survives");
-        assert_eq!(
-            retinted_material.base_color,
-            Color::srgb(tint_b[0], tint_b[1], tint_b[2]),
-            "rebinding never compounds a tint"
-        );
-        assert_eq!(
-            retinted_material.perceptual_roughness, 0.37,
-            "rebinding still preserves unrelated properties"
-        );
+    #[test]
+    fn a_tint_recolours_an_existing_glow_and_keeps_its_strength() {
+        let glow = LinearRgba::new(0.5, 2.5, 2.0, 1.0);
+        let hue = Color::srgb(TINT[0], TINT[1], TINT[2]).to_linear();
+        // The tint's strongest channel is red; the glow's is green.
+        let tinted = tinted_glow(glow, hue);
+        assert!((tinted.red - glow.green).abs() < 1e-5, "{tinted:?}");
+        assert!((tinted.green / tinted.red - hue.green / hue.red).abs() < 1e-5);
+        assert!((tinted.blue / tinted.red - hue.blue / hue.red).abs() < 1e-5);
+        assert_eq!(tinted_glow(LinearRgba::BLACK, hue), LinearRgba::BLACK);
+        assert_eq!(tinted_glow(glow, LinearRgba::BLACK), LinearRgba::BLACK);
     }
 }

@@ -130,13 +130,6 @@ impl AppearancePiece {
             Self::Marking(style) => style.model_path(),
         }
     }
-
-    pub(crate) const fn surface_role(self) -> SurfaceRole {
-        match self {
-            Self::Growth(_) => SurfaceRole::Growth,
-            Self::Marking(_) => SurfaceRole::Marking,
-        }
-    }
 }
 
 /// Stable semantic key for the volume of one person's body. The recipe
@@ -193,6 +186,9 @@ impl BodyBuild {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceRole {
+    Skin,
+    /// The bright luminous parts of the body.
+    Phosphor,
     Cloak,
     /// The primary facets of a head growth.
     Growth,
@@ -201,10 +197,18 @@ pub enum SurfaceRole {
 }
 
 impl SurfaceRole {
-    pub const ALL: [Self; 3] = [Self::Cloak, Self::Growth, Self::Marking];
+    pub const ALL: [Self; 5] = [
+        Self::Skin,
+        Self::Phosphor,
+        Self::Cloak,
+        Self::Growth,
+        Self::Marking,
+    ];
 
     pub const fn key(self) -> &'static str {
         match self {
+            Self::Skin => "skin",
+            Self::Phosphor => "phosphor",
             Self::Cloak => "cloak",
             Self::Growth => "growth",
             Self::Marking => "marking",
@@ -218,11 +222,13 @@ impl SurfaceRole {
     /// Whether the surface is part of the character export,
     /// rather than of a separately mounted model.
     pub const fn on_character(self) -> bool {
-        matches!(self, Self::Cloak)
+        matches!(self, Self::Skin | Self::Phosphor | Self::Cloak)
     }
 
     pub const fn material_name(self) -> &'static str {
         match self {
+            Self::Skin => "Obsidian blue skin",
+            Self::Phosphor => "Living phosphor",
             Self::Cloak => "Woven basalt cloak",
             Self::Growth => GROWTH_FACET_MATERIAL,
             Self::Marking => MARKING_MATERIAL,
@@ -262,9 +268,9 @@ impl Default for AppearanceChoices {
     }
 }
 
-/// The validated presentation bound to one actor's visual child. Visual
-/// scale is applied once, to that child, at spawn; the build and tints are
-/// applied by the shared appearance binder when the scene becomes ready.
+/// The validated presentation bound to one actor's visual child. The shared
+/// appearance binder applies it when the scene becomes ready, and again
+/// whenever it changes. Actors also spawn that child at the profile's scale.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct PlutonianAppearance(AppearanceChoices);
 
@@ -324,9 +330,5 @@ impl PlutonianAppearance {
 
     pub fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {
         self.0.tints.get(&role).copied()
-    }
-
-    pub(crate) fn has_tints(&self) -> bool {
-        !self.0.tints.is_empty()
     }
 }

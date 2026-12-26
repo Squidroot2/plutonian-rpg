@@ -47,7 +47,30 @@ A profile layers four independent visual traits:
   Both growths and markings carry a faint self-illumination below eye-light brightness
   so their outlines survive Pluto's dark terrain even when hue is lost.
 - **Role tints**: cloned per-role material tints applied from the original source material
-  so rebinding never compounds tints or alters neighbours.
+  so rebinding never compounds tints or alters neighbours,
+  and removing a tint restores the original material.
+  The roles are skin, phosphor, cloak, growth, and marking.
+  A surface that glows is tinted in both its base colour and its light,
+  keeping the light as strong as authored
+  so a dark colour never costs a person their glow.
+  Eyes and the nacre ridge keep their authored colours for everybody
+  until [#1062](https://github.com/Squidroot2/plutonian-rpg/issues/1062) opens them to choice.
+
+A changed profile updates a live character in place, without respawning its body,
+so a look can be previewed while it is being chosen.
+
+## Player swatches
+
+Players pick each role's colour from a small curated set rather than a free colour picker,
+so every choice stays within the [art direction](art-style.md)
+and readable against dark terrain.
+Each set opens with the authored colour, which is the absence of a tint,
+followed by colours drawn from the world's mineral grays, muted violets,
+cold sea greens, deep-ice blues, and restrained ambers.
+Phosphor swatches are the most saturated because they are light sources,
+and cyan remains the Plutonian default.
+Swatches have stable semantic keys for menus to list,
+while NPC tints stay free-form in the catalog.
 
 ## Persistence and review
 
@@ -68,12 +91,16 @@ Profiles are verified visually using the
 [recognition review](../contributing/verification.md#recognition-review)
 roster capture under game lighting, checking front and rear silhouettes
 in both lamplight and darkness.
+Player swatches have their own [swatch review](../contributing/verification.md#swatch-review)
+under the same conditions.
 
 ## Implementation
 
 The shared profile and its style registries live in
 [`crates/plutonian-game/src/content/plutonian_appearance.rs`](../../crates/plutonian-game/src/content/plutonian_appearance.rs),
 and the player's choice in [`crates/plutonian-game/src/player/player.rs`](../../crates/plutonian-game/src/player/player.rs).
+Player swatches live in
+[`crates/plutonian-game/src/content/appearance_swatches.rs`](../../crates/plutonian-game/src/content/appearance_swatches.rs).
 NPC profile data lives in [`data/npcs/catalog.npc.ron`](../../data/npcs/catalog.npc.ron).
 [`crates/plutonian-game/src/appearance.rs`](../../crates/plutonian-game/src/appearance.rs) binds profiles, growths, markings,
 helmet suppression, and role tints,

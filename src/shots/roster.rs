@@ -4,13 +4,16 @@
 //!
 //! Named lineups teach the roster. The solo views that follow are shuffled
 //! and label-free, and their answers go to a separate file.
-use super::{OutputDir, ShotStep, capture_to, fail, place_player};
+//!
+//! The swatch review stages its own people the same way.
+use super::{OutputDir, ShotStep, ShotSuite, capture_to, fail, place_player, swatches};
 use crate::{
     appearance::bind_actor_appearance,
-    content::{Items, NpcId, Npcs},
-    equipment::{EquipmentSlot, bind_equipment_attachments},
+    content::{Items, NpcId, Npcs, PlutonianAppearance},
+    equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     loading::{GameAssets, PendingScene, scene_ready},
     player::{ActorVisual, Dodge, NpcGait, Player, bind_actor_animation},
+    quest::{QuestAction, QuestJournal},
     terrain::ground_heading,
     weapon::{WeaponAttack, WeaponStance},
     world::Area,
@@ -36,15 +39,15 @@ const WALK_SPEED_MPS: f32 = 1.6;
 const SETTLE_FRAMES: u8 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Light {
+pub(super) enum Light {
     Lit,
     Dark,
 }
 
 impl Light {
-    const ALL: [Self; 2] = [Self::Lit, Self::Dark];
+    pub(super) const ALL: [Self; 2] = [Self::Lit, Self::Dark];
 
-    const fn key(self) -> &'static str {
+    pub(super) const fn key(self) -> &'static str {
         match self {
             Self::Lit => "lit",
             Self::Dark => "dark",
@@ -68,13 +71,13 @@ struct Subject {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Shot {
-    file: String,
+pub(super) struct Shot {
+    pub(super) file: String,
     /// Indices into the staged subjects, left to right.
-    subjects: Vec<usize>,
-    light: Light,
-    rear: bool,
-    walking: bool,
+    pub(super) subjects: Vec<usize>,
+    pub(super) light: Light,
+    pub(super) rear: bool,
+    pub(super) walking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +176,8 @@ fn answer_key(subjects: &[Subject], shots: &[Shot]) -> String {
 #[derive(SystemParam)]
 pub(super) struct RosterShotDrive<'w, 's> {
     step: ResMut<'w, ShotStep>,
+    suite: Res<'w, ShotSuite>,
+    journal: ResMut<'w, QuestJournal>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, crate::camera::Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -239,8 +244,8 @@ pub(super) fn drive(mut drive: RosterShotDrive, mut roster: Local<Roster>) {
     }
 }
 
-/// Clear the stage of residents, player and HUD, spawn the hidden stand-ins,
-/// and write the answers.
+/// Clear the stage of residents, player and HUD, and spawn the suite's
+/// hidden stand-ins.
 fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
     for entity in drive
         .residents
@@ -250,13 +255,36 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
     {
         drive.commands.entity(entity).insert(Visibility::Hidden);
     }
+    // Nemi greets a new arrival who leaves the tent, over the first lineups.
+    drive.journal.record(QuestAction::TalkedToNemi);
+    if *drive.suite == ShotSuite::Swatches {
+        let (looks, shots) = swatches::plan();
+        roster.shots = shots;
+        roster.actors = looks
+            .into_iter()
+            .map(|look| spawn_stand_in(drive, Equipment::default(), look))
+            .collect();
+        return Ok(());
+    }
+    stage_residents(drive, roster)
+}
+
+/// Everybody in the NPC catalog, with the answers written beside the views.
+fn stage_residents(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
     let subjects = subjects(|id| {
         let (_, _, kit) = drive.npcs.loadout(id, &drive.items);
         kit.get(EquipmentSlot::Helmet).is_some()
     });
     roster.actors = subjects
         .iter()
-        .map(|&subject| spawn_stand_in(drive, subject))
+        .map(|&subject| {
+            let (_, _, mut equipment) = drive.npcs.loadout(subject.id, &drive.items);
+            if subject.bareheaded {
+                equipment.slots.remove(&EquipmentSlot::Helmet);
+            }
+            let appearance = drive.npcs.appearance(subject.id);
+            spawn_stand_in(drive, equipment, appearance)
+        })
         .collect();
     let shuffle = RandomState::new();
     roster.shots = plan(&subjects, |index| shuffle.hash_one(index));
@@ -265,25 +293,23 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
         .map_err(|error| format!("Could not write {}: {error}", path.display()))
 }
 
-/// A presentation-only copy of one person: catalog kit and profile, without
-/// collision, health, dialogue or an identity other systems would act on.
-fn spawn_stand_in(drive: &mut RosterShotDrive, subject: Subject) -> Entity {
+/// A presentation-only person in this kit and profile, without collision, health, dialogue or an identity other systems would act on.
+fn spawn_stand_in(
+    drive: &mut RosterShotDrive,
+    equipment: Equipment,
+    appearance: PlutonianAppearance,
+) -> Entity {
     let scene = drive
         .models
         .get(&drive.assets.character)
         .expect("the loaded character rig must remain available")
         .scenes[0]
         .clone();
-    let (_, _, mut equipment) = drive.npcs.loadout(subject.id, &drive.items);
-    if subject.bareheaded {
-        equipment.slots.remove(&EquipmentSlot::Helmet);
-    }
     let stance = if equipment.get(EquipmentSlot::MainHand).is_some() {
         WeaponStance::Drawn
     } else {
         WeaponStance::Holstered
     };
-    let appearance = drive.npcs.appearance(subject.id);
     drive
         .commands
         .spawn((
