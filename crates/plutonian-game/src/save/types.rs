@@ -243,10 +243,21 @@ pub(crate) struct SavedNpc<I = ItemKind> {
 }
 
 impl<I> SavedNpc<I> {
-    /// An undisturbed keeper belongs at the authored counter even when the
-    /// inn moves. Preserve explicit poses for corpses and flee histories.
-    pub(super) fn use_inn_post(&self, id: NpcId) -> bool {
-        id == NpcId::Innkeeper && !self.actor.dead && self.flee == FleeState::civilian().snapshot()
+    /// Authored post to keep calm living keepers at on load: an undisturbed
+    /// innkeeper stays at the counter even if the inn moves, and Ilo restarts
+    /// his rounds from a valid spot on his route (camp) since route progress is
+    /// not saved. Preserve explicit poses for corpses and mid-flee states.
+    pub(super) fn authored_post(&self, id: NpcId) -> Option<Vec3> {
+        if self.actor.dead {
+            return None;
+        }
+        match id {
+            NpcId::Innkeeper if self.flee == FleeState::civilian().snapshot() => {
+                Some(crate::crossing::INNKEEPER_POST)
+            }
+            NpcId::Ilo if self.flee.is_calm() => Some(crate::crossing::ILO_POST),
+            _ => None,
+        }
     }
 
     pub(crate) fn restore(

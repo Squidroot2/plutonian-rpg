@@ -1231,7 +1231,15 @@ pub(crate) fn move_ground_enemies(
     catalog: Option<Res<Statuses>>,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
-    actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::FleeState>)>>,
+    actors: Query<
+        Entity,
+        Or<(
+            With<Player>,
+            With<Enemy>,
+            With<crate::nemi::FleeState>,
+            With<GroundMovement>,
+        )>,
+    >,
     mut enemies: Query<
         (
             Entity,

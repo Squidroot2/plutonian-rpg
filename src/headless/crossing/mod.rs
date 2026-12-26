@@ -3,6 +3,7 @@ mod crossing;
 mod flee_home;
 mod geometry;
 mod ilo_camp;
+mod ilo_rounds;
 mod inn;
 mod petting;
 mod walk_home;

@@ -19,10 +19,14 @@ pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{
     GameState,
+    combat::Dead,
+    content::NpcId,
     dialogue::NoticeId,
+    enemy::GroundMovement,
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
-    quest::{QuestAction, QuestJournal},
+    npc_route::{self, NpcRoute, RouteStop},
+    quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
     save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
     world::{Area, SessionEntity, SpawnAreaContent},
 };
@@ -47,6 +51,34 @@ pub const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
 /// Ilo's standing post outside his camp tent in the first wide basin.
 pub const ILO_POST: Vec3 = Vec3::new(-109.2, -1.46, 161.2);
 pub(crate) const ILO_FACING: Vec3 = Vec3::new(0.45, 0.0, -0.89);
+/// Seconds Ilo pauses at camp and at each nearby waystone on his rounds.
+pub const ILO_ROUNDS_PAUSE_SECONDS: f32 = 20.0;
+/// Road-side standing point beside the lit waystone north of Ilo's camp (`(-106.6, 132.5)`).
+pub const ILO_NORTH_WAYSTONE_STOP: Vec2 = Vec2::new(-105.3, 132.5);
+/// Road-side standing point beside `waystone_first_basin` south of Ilo's camp (`(-78.7, 179.3)`).
+pub const ILO_SOUTH_WAYSTONE_STOP: Vec2 = Vec2::new(-79.4, 180.4);
+
+/// Ilo's repeating route after the road is lit: camp, the north waystone,
+/// and the first-basin waystone south of camp, staying well clear of the cave.
+pub fn ilo_rounds() -> NpcRoute {
+    NpcRoute::starting_at(
+        Area::Surface,
+        vec![
+            RouteStop::new(ILO_POST.xz(), ILO_FACING, ILO_ROUNDS_PAUSE_SECONDS),
+            RouteStop::new(
+                ILO_NORTH_WAYSTONE_STOP,
+                Vec3::NEG_X,
+                ILO_ROUNDS_PAUSE_SECONDS,
+            ),
+            RouteStop::new(
+                ILO_SOUTH_WAYSTONE_STOP,
+                Vec3::new(0.7, 0.0, -1.1),
+                ILO_ROUNDS_PAUSE_SECONDS,
+            ),
+        ],
+        1,
+    )
+}
 /// Interaction anchor on the aisle edge of the travelers' cot inside Ilo's tent.
 pub(crate) const ILO_CAMP_BED_POS: Vec3 = Vec3::new(-112.45, -0.82, 165.4);
 /// Interaction anchor for Ilo's count book on the stand inside his tent.
@@ -190,6 +222,12 @@ impl Plugin for CrossingPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, village::movement_systems())
+            .add_systems(
+                FixedUpdate,
+                sync_ilo_route
+                    .before(npc_route::walk_routes)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 Update,
                 caravan::animate
@@ -379,5 +417,41 @@ fn lift_gate(
     {
         gate.elapsed = (gate.elapsed + time.delta_secs()).min(GATE_TRAVEL_SECONDS);
         pose.translation.y = gate.height();
+    }
+}
+
+/// Start Ilo's rounds once the waystone repair quest completes, and clear his
+/// route if he dies so a corpse never moves.
+fn sync_ilo_route(
+    journal: Res<QuestJournal>,
+    mut speakers: Query<(
+        Entity,
+        &NpcId,
+        Has<NpcRoute>,
+        Option<&mut GroundMovement>,
+        Has<Dead>,
+    )>,
+    mut commands: Commands,
+) {
+    let lit = journal.is_complete(WAYSTONE_REPAIR);
+    for (entity, &id, has_route, movement, dead) in &mut speakers {
+        if id != NpcId::Ilo {
+            continue;
+        }
+        if dead {
+            if has_route {
+                commands.entity(entity).remove::<NpcRoute>();
+                if let Some(mut movement) = movement {
+                    movement.destination = None;
+                    movement.face_target = None;
+                    movement.moving = false;
+                }
+            }
+        } else if lit && !has_route {
+            if movement.is_none() {
+                commands.entity(entity).insert(village::travel());
+            }
+            commands.entity(entity).insert(ilo_rounds());
+        }
     }
 }
