@@ -3209,8 +3209,44 @@ fn broodmother_xp_and_quest_xp(world: &World) -> (u64, u64) {
     (brood_xp, quest_xp)
 }
 
+/// Put the player on the cove's return ledge once no creature stands there.
+///
+/// Surface worms walking home cross it, and a player put down deep inside one
+/// stays pinned: Avian leaves such overlaps in place. Area transfers likewise
+/// refuse an occupied landing.
+fn place_player_on_return_ledge(app: &mut App) {
+    let ledge = SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
+    if creature_stands_at(app.world_mut(), ledge) {
+        step_until(app, 300, |world| !creature_stands_at(world, ledge));
+    }
+    super::outpost::place_player(app, ledge);
+}
+
+/// Whether a creature's body overlaps the player's capsule put down at `point`.
+fn creature_stands_at(world: &mut World, point: Vec3) -> bool {
+    world
+        .run_system_once(
+            move |player: Single<(Entity, &Collider), With<Player>>,
+                  spatial: SpatialQuery,
+                  colliders: Query<&ColliderOf>,
+                  living: Query<(), With<Health>>| {
+                let (entity, capsule) = *player;
+                let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+                spatial
+                    .shape_intersections(capsule, point, Quat::IDENTITY, &filter)
+                    .into_iter()
+                    .any(|hit| {
+                        colliders
+                            .get(hit)
+                            .is_ok_and(|collider| living.contains(collider.body))
+                    })
+            },
+        )
+        .expect("a placement probe needs the resident player and physics")
+}
+
 fn descend_into_worm_nest_from_cove(app: &mut App) {
-    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    place_player_on_return_ledge(app);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
@@ -3396,7 +3432,7 @@ fn assert_discovery_and_entry_progression(app: &mut App) {
             .expect("shipped worm_nest location")
             .xp,
     );
-    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    place_player_on_return_ledge(app);
     assert_eq!(earned_xp(app.world()), xp_before + pin_xp);
     assert_worm_nest_stage(app.world(), 0, &[]);
 
