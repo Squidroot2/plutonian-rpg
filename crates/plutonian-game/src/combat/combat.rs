@@ -79,8 +79,9 @@ pub(crate) struct HealthRecovery {
     points_per_second: f64,
 }
 
-/// The player's Focus-derived casting pool. Powers spend whole points and
-/// recovery lands fractionally, sharing [`HealthRecovery`]'s post-hit wait.
+/// A caster's Focus-derived casting pool. Powers spend whole points and
+/// recovery lands fractionally, sharing [`HealthRecovery`]'s post-hit wait,
+/// which the pool therefore needs on the same actor.
 #[derive(Component)]
 pub struct Uumma {
     pool: Pool,
