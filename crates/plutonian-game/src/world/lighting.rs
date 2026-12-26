@@ -61,6 +61,21 @@ pub enum LightingProfileId {
     SmokeArena,
 }
 
+impl LightingProfileId {
+    /// Whether this profile represents an enclosed dark cavern, cave, or cellar.
+    pub const fn is_dark(self) -> bool {
+        matches!(
+            self,
+            Self::SurfaceCavern
+                | Self::SawjawCave
+                | Self::HushcapCaverns
+                | Self::OldRelay
+                | Self::WormNest
+                | Self::InnCellar
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightingColorGrading {
     pub(crate) exposure: f32,

@@ -7,6 +7,7 @@ pub mod death_screen;
 pub mod dialogue_ui;
 pub mod footing_tips;
 pub mod inventory_ui;
+pub mod lantern_tips;
 pub mod level_up;
 pub mod loot_ui;
 pub mod map_ui;
