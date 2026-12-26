@@ -41,7 +41,7 @@ pub use animation::{
     ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PROFILE_CLIPS, SWORD_SLASH_CLIPS,
     WEAPON_ARM_BONES, directional_walk_clips, profile_clips,
 };
-pub use animation::{ActorVisual, AnimationLibrary, NpcGait, bind_actor_animation};
+pub use animation::{ActorVisual, AnimationLibrary, NpcGait, bind_actor_animation, idle_clip_name};
 #[cfg(any(test, feature = "test-support"))]
 pub use animation::{Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP};
 pub use animation::{

@@ -23,6 +23,7 @@ use crate::{
     interaction::{InteractionTarget, Nearby, Target},
     inventory::{DropRequest, Inventory, ItemKind, SelectConsumable},
     loading::LoadStatus,
+    loading::PendingScene,
     player::PlayerRead,
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
     player_menu::{MenuTab, PlayerMenu},
@@ -34,8 +35,12 @@ use crate::{
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::power_hud::PowerHudSlot,
     ui::quest_ui::{QuestRow, QuestSelection, QuestTrackToggle},
-    ui::title::TitleBackdrop,
     ui::title::profession::{ProfessionAction, ProfessionPicker},
+    ui::title::{
+        NameEntry, TitleBackdrop,
+        creation::{CharacterCreation, CreationAction, CreationButton, Row},
+        creation_preview::CreationVisual,
+    },
     ui::tutorial::{TipId, TipPriority, TipRequest, TutorialTips},
     ui::tutorial_popup::{TutorialPopupRow, TutorialPopupText},
     weapon::WeaponStance,
@@ -484,8 +489,129 @@ pub(crate) fn collect_gpu_passes(
 #[derive(Default)]
 struct TitleShots {
     title: Option<Entity>,
+    creation: Option<Entity>,
     name: Option<Entity>,
     profession: Option<Entity>,
+}
+
+/// The title driver's progress, kept in one local.
+#[derive(Default)]
+struct TitleDrive {
+    shots: TitleShots,
+    phase: u8,
+    /// When the screen being waited on became ready to capture.
+    ready_at: Option<Duration>,
+}
+
+/// How long a screen waits once ready, so the renderer can prepare its
+/// first pipelines before the capture.
+const SCREEN_SETTLE: Duration = Duration::from_millis(250);
+/// Smoke compiles pipelines in the background, and the skinned, morphing
+/// preview character takes longer than flat UI before it can draw.
+const PREVIEW_SETTLE: Duration = Duration::from_millis(1500);
+
+impl TitleDrive {
+    /// Whether `ready` has held for `delay`.
+    fn settled(&mut self, ready: bool, now: Duration, delay: Duration) -> bool {
+        if !ready {
+            self.ready_at = None;
+            return false;
+        }
+        let since = *self.ready_at.get_or_insert(now);
+        if now - since >= delay {
+            self.ready_at = None;
+            return true;
+        }
+        false
+    }
+}
+
+/// The character creation screen as the title driver sees it.
+#[derive(SystemParam)]
+struct CreationView<'w, 's> {
+    creation: Res<'w, CharacterCreation>,
+    entry: Res<'w, NameEntry>,
+    visuals: Query<'w, 's, Entity, With<CreationVisual>>,
+    children: Query<'w, 's, &'static Children>,
+    pending: Query<'w, 's, (), With<PendingScene>>,
+    controls: Query<'w, 's, (Entity, &'static CreationAction)>,
+    views: PreviewViews<'w, 's>,
+    world_camera: Query<'w, 's, Entity, With<crate::camera::FollowCamera>>,
+}
+
+impl CreationView<'_, '_> {
+    /// The preview shows its character with every piece loaded.
+    fn preview_ready(&self) -> bool {
+        self.visuals.single().is_ok_and(|visual| {
+            self.children.iter_descendants(visual).next().is_some()
+                && self
+                    .children
+                    .iter_descendants(visual)
+                    .all(|part| !self.pending.contains(part))
+        })
+    }
+
+    fn control(&self, wanted: CreationAction) -> Entity {
+        self.controls
+            .iter()
+            .find_map(|(entity, action)| (*action == wanted).then_some(entity))
+            .expect("the creation screen offers the control")
+    }
+}
+
+/// Character creation through real picking: wait for the preview, capture
+/// it, change the growth with its arrow, and confirm with the mouse.
+fn drive_creation(
+    drive: &mut TitleDrive,
+    view: &CreationView,
+    pointer: &mut ProfessionPointer,
+    commands: &mut SmokeCommands,
+    now: Duration,
+) {
+    let growth = view.control(CreationAction::Step(Row::Growth, 1));
+    let confirm = view.control(CreationAction::Press(CreationButton::Confirm));
+    let ready = view.creation.is_open() && view.preview_ready();
+    match drive.phase {
+        1 => {
+            if drive.settled(ready, now, PREVIEW_SETTLE) {
+                drive.shots.creation = Some(capture(commands, "character-creation"));
+                drive.phase = 2;
+            }
+        }
+        2 => {
+            assert_preview_visible(
+                &view.views,
+                view.world_camera.single().expect("the world camera exists"),
+            );
+            pointer.send(growth, PointerAction::Move { delta: Vec2::ZERO });
+            drive.phase = 3;
+        }
+        3 => {
+            pointer.send(growth, PointerAction::Press(PointerButton::Primary));
+            drive.phase = 4;
+        }
+        4 => {
+            pointer.send(growth, PointerAction::Release(PointerButton::Primary));
+            drive.phase = 5;
+        }
+        5 => {
+            assert!(
+                view.creation.draft().growth.is_some(),
+                "clicking the growth arrow chooses a growth"
+            );
+            pointer.send(confirm, PointerAction::Move { delta: Vec2::ZERO });
+            drive.phase = 6;
+        }
+        6 => {
+            pointer.send(confirm, PointerAction::Press(PointerButton::Primary));
+            drive.phase = 7;
+        }
+        7 => {
+            pointer.send(confirm, PointerAction::Release(PointerButton::Primary));
+            drive.phase = 8;
+        }
+        _ => {}
+    }
 }
 
 /// Drive both halves of a card through UI picking, including the child hit tests.
@@ -557,149 +683,148 @@ fn start_from_title(
     backgrounds: Res<Backgrounds>,
     smoke_background: Option<Res<SmokeBackground>>,
     time: Res<Time>,
-    mut ready_at: Local<Option<Duration>>,
-    mut shots: Local<TitleShots>,
-    mut name_ready_at: Local<Option<Duration>>,
+    mut drive: Local<TitleDrive>,
+    view: CreationView,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     mut pointer: ProfessionPointer<'_, '_>,
     mut keyboard: MessageWriter<ScriptedTextInput>,
-    mut phase: Local<u8>,
 ) {
     assert!(
         game_assets.is_none(),
         "the title screen must defer world loading"
     );
-    if let Some(entity) = shots.title {
-        if captures.get(entity).is_err() {
-            // Guard keeps all starting ranks at baseline for gameplay checks;
-            // the world scenario starts as a Mystic (see SmokeBackground).
-            let wanted = smoke_background
-                .as_deref()
-                .map_or(BackgroundId::Guard, |background| background.0);
-            let guard = backgrounds
-                .ordered()
-                .position(|id| id == wanted)
-                .expect("smoke background");
-            let window = pointer.window.0;
-            match *phase {
-                0 => {
-                    keys.press(KeyCode::Enter);
-                    *phase = 1;
-                }
-                1 => {
-                    keys.release(KeyCode::Enter);
-                    let ready_at = *name_ready_at.get_or_insert(time.elapsed());
-                    if time.elapsed() - ready_at >= Duration::from_millis(250) {
-                        shots.name = Some(capture(&mut commands, "name-entry"));
-                        *phase = 2;
-                    }
-                }
-                2 if shots
-                    .name
-                    .is_some_and(|entity| captures.get(entity).is_err()) =>
-                {
-                    keyboard.write(ScriptedTextInput::press(
-                        window,
-                        KeyCode::KeyS,
-                        Key::Character("Smoke".into()),
-                        Some("Smoke"),
-                    ));
-                    *phase = 3;
-                }
-                3 => {
-                    keyboard.write(ScriptedTextInput::press(
-                        window,
-                        KeyCode::Enter,
-                        Key::Enter,
-                        None,
-                    ));
-                    *phase = 4;
-                }
-                4 if profession.is_open() => {
-                    let ready = backgrounds.ordered().enumerate().all(|(index, _)| {
-                        let image = pointer
-                            .artwork
-                            .get(pointer.illustration(index))
-                            .expect("card image");
-                        assets.contains(&image.image)
-                    });
-                    if ready {
-                        pointer.send(
-                            pointer.illustration(1),
-                            PointerAction::Move { delta: Vec2::ZERO },
-                        );
-                        *phase = 5;
-                    }
-                }
-                5 => {
-                    assert_eq!(
-                        profession.selected(),
-                        1,
-                        "hovering artwork selects its card"
-                    );
-                    pointer.send_in_gap(PointerAction::Move { delta: Vec2::ZERO });
-                    *phase = 6;
-                }
-                6 => {
-                    assert_eq!(
-                        profession.selected(),
-                        0,
-                        "the nearer card previews in the gap"
-                    );
-                    pointer.send_in_gap(PointerAction::Press(PointerButton::Primary));
-                    *phase = 7;
-                }
-                7 => {
-                    pointer.send_in_gap(PointerAction::Release(PointerButton::Primary));
-                    *phase = 8;
-                }
-                8 => {
-                    assert!(profession.is_open(), "a gap click must not confirm a card");
-                    pointer.send(
-                        pointer.caption(guard),
-                        PointerAction::Move { delta: Vec2::ZERO },
-                    );
-                    *phase = 9;
-                }
-                9 => {
-                    assert_eq!(
-                        profession.selected(),
-                        guard,
-                        "hovering a caption selects its card"
-                    );
-                    shots.profession = Some(capture(&mut commands, "profession"));
-                    *phase = 10;
-                }
-                10 if shots
-                    .profession
-                    .is_some_and(|entity| captures.get(entity).is_err()) =>
-                {
-                    pointer.send(
-                        pointer.caption(guard),
-                        PointerAction::Press(PointerButton::Primary),
-                    );
-                    *phase = 11;
-                }
-                11 => {
-                    pointer.send(
-                        pointer.caption(guard),
-                        PointerAction::Release(PointerButton::Primary),
-                    );
-                    *phase = 12;
-                }
-                _ => {}
+    let now = time.elapsed();
+    let done = |shot: Option<Entity>| shot.is_some_and(|entity| captures.get(entity).is_err());
+    let Some(title) = drive.shots.title else {
+        let ready = backdrop
+            .single()
+            .is_ok_and(|node| assets.contains(&node.image));
+        if drive.settled(ready, now, SCREEN_SETTLE) {
+            drive.shots.title = Some(capture(&mut commands, "title"));
+        }
+        return;
+    };
+    if captures.get(title).is_ok() {
+        return;
+    }
+    // Guard keeps all starting ranks at baseline for gameplay checks;
+    // the world scenario starts as a Mystic (see SmokeBackground).
+    let wanted = smoke_background
+        .as_deref()
+        .map_or(BackgroundId::Guard, |background| background.0);
+    let guard = backgrounds
+        .ordered()
+        .position(|id| id == wanted)
+        .expect("smoke background");
+    let window = pointer.window.0;
+    match drive.phase {
+        0 => {
+            keys.press(KeyCode::Enter);
+            drive.phase = 1;
+        }
+        1 => {
+            keys.release(KeyCode::Enter);
+            drive_creation(&mut drive, &view, &mut pointer, &mut commands, now);
+        }
+        2 if done(drive.shots.creation) => {
+            drive_creation(&mut drive, &view, &mut pointer, &mut commands, now);
+        }
+        3..=7 => drive_creation(&mut drive, &view, &mut pointer, &mut commands, now),
+        8 => {
+            if drive.settled(view.entry.is_open(), now, SCREEN_SETTLE) {
+                drive.shots.name = Some(capture(&mut commands, "name-entry"));
+                drive.phase = 9;
             }
         }
-    } else if backdrop
-        .single()
-        .is_ok_and(|node| assets.contains(&node.image))
-    {
-        // Give the renderer time to prepare the first UI pipelines after loading the texture.
-        let ready_at = *ready_at.get_or_insert(time.elapsed());
-        if time.elapsed() - ready_at >= Duration::from_millis(250) {
-            shots.title = Some(capture(&mut commands, "title"));
+        9 if done(drive.shots.name) => {
+            keyboard.write(ScriptedTextInput::press(
+                window,
+                KeyCode::KeyS,
+                Key::Character("Smoke".into()),
+                Some("Smoke"),
+            ));
+            drive.phase = 10;
         }
+        10 => {
+            keyboard.write(ScriptedTextInput::press(
+                window,
+                KeyCode::Enter,
+                Key::Enter,
+                None,
+            ));
+            drive.phase = 11;
+        }
+        11 if profession.is_open() => {
+            let ready = backgrounds.ordered().enumerate().all(|(index, _)| {
+                let image = pointer
+                    .artwork
+                    .get(pointer.illustration(index))
+                    .expect("card image");
+                assets.contains(&image.image)
+            });
+            if ready {
+                pointer.send(
+                    pointer.illustration(1),
+                    PointerAction::Move { delta: Vec2::ZERO },
+                );
+                drive.phase = 12;
+            }
+        }
+        12 => {
+            assert_eq!(
+                profession.selected(),
+                1,
+                "hovering artwork selects its card"
+            );
+            pointer.send_in_gap(PointerAction::Move { delta: Vec2::ZERO });
+            drive.phase = 13;
+        }
+        13 => {
+            assert_eq!(
+                profession.selected(),
+                0,
+                "the nearer card previews in the gap"
+            );
+            pointer.send_in_gap(PointerAction::Press(PointerButton::Primary));
+            drive.phase = 14;
+        }
+        14 => {
+            pointer.send_in_gap(PointerAction::Release(PointerButton::Primary));
+            drive.phase = 15;
+        }
+        15 => {
+            assert!(profession.is_open(), "a gap click must not confirm a card");
+            pointer.send(
+                pointer.caption(guard),
+                PointerAction::Move { delta: Vec2::ZERO },
+            );
+            drive.phase = 16;
+        }
+        16 => {
+            assert_eq!(
+                profession.selected(),
+                guard,
+                "hovering a caption selects its card"
+            );
+            drive.shots.profession = Some(capture(&mut commands, "profession"));
+            drive.phase = 17;
+        }
+        17 if done(drive.shots.profession) => {
+            pointer.send(
+                pointer.caption(guard),
+                PointerAction::Press(PointerButton::Primary),
+            );
+            drive.phase = 18;
+        }
+        18 => {
+            pointer.send(
+                pointer.caption(guard),
+                PointerAction::Release(PointerButton::Primary),
+            );
+            drive.phase = 19;
+        }
+        _ => {}
     }
 }
 

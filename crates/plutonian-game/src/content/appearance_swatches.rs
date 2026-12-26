@@ -1,8 +1,33 @@
-//! The colours a player may choose for each tintable surface.
+//! The heights and colours a player may choose at character creation.
 //!
-//! Every set starts with the authored colour, so a chosen colour can always
-//! be given up. NPC catalog tints are not limited to these.
+//! Every colour set starts with the authored colour, so a chosen colour can
+//! always be given up. NPC catalog scales and tints are not limited to these.
 use super::plutonian_appearance::{AppearanceChoices, SurfaceRole};
+
+/// One named height a player may choose, as a uniform visual scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Height {
+    /// Stable semantic key.
+    pub key: &'static str,
+    /// The name shown to players.
+    pub name: &'static str,
+    pub scale: f32,
+}
+
+const fn height(key: &'static str, name: &'static str, scale: f32) -> Height {
+    Height { key, name, scale }
+}
+
+/// The heights offered to players, shortest first. They reach both ends of
+/// the player's scale range, so the difference between them stays visible,
+/// and the middle one is the native scale.
+pub const PLAYER_HEIGHTS: &[Height] = &[
+    height("short", "Short", 0.88),
+    height("below_average", "Below Average", 0.94),
+    height("average", "Average", 1.0),
+    height("above_average", "Above Average", 1.06),
+    height("tall", "Tall", 1.12),
+];
 
 /// One named colour a player may give a surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,8 +122,32 @@ impl AppearanceChoices {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::PlayerAppearance;
+    use crate::player::{PLAYER_APPEARANCE_SCALE, PlayerAppearance};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn heights_rise_across_the_whole_player_range_through_the_native_scale() {
+        let scales: Vec<f32> = PLAYER_HEIGHTS.iter().map(|height| height.scale).collect();
+        assert!(scales.is_sorted_by(|a, b| a < b), "{scales:?} rise");
+        assert_eq!(scales.first(), Some(PLAYER_APPEARANCE_SCALE.start()));
+        assert_eq!(scales.last(), Some(PLAYER_APPEARANCE_SCALE.end()));
+        assert!(scales.contains(&AppearanceChoices::default().scale));
+        for unique in [|height: &Height| height.key, |height: &Height| height.name] {
+            let labels: BTreeSet<_> = PLAYER_HEIGHTS.iter().map(unique).collect();
+            assert_eq!(
+                labels.len(),
+                PLAYER_HEIGHTS.len(),
+                "height labels are unique"
+            );
+        }
+        for height in PLAYER_HEIGHTS {
+            let choices = AppearanceChoices {
+                scale: height.scale,
+                ..AppearanceChoices::default()
+            };
+            PlayerAppearance::new(choices).expect("a player may be every height");
+        }
+    }
 
     #[test]
     fn every_role_offers_its_original_and_distinct_valid_colours() {

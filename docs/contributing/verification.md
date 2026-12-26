@@ -112,7 +112,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ## Documentation screenshots and recognition review
 
 `plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
-Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
+Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --help
@@ -130,6 +130,19 @@ cargo run --locked --bin plutonian-shots --features smoke -- --roster --out /tmp
 This stages every catalogued NPC in lamplit Nivalis and unlit Listening Flats, writing front/rear lineups (`roster-lineup-*.png`), shuffled single-person views (`roster-view-*.png`, with and without helmets), and `roster-key.csv`.
 Have a reviewer name every numbered view before opening the key;
 if two people are confused, adjust one profile against [plutonian-appearance.md](../design/plutonian-appearance.md) and repeat.
+
+### Character creation layout
+
+After changing the character creation screen, capture it at the usual size and two other window shapes:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --creation --out /tmp/plutonian-creation-shots
+```
+
+This dresses the preview in one fixed look and writes `character-creation.png` (1280×800),
+`character-creation-ultrawide.png`, and `character-creation-narrow.png`.
+Check that every row, swatch, and button stays readable and inside its panel,
+and that the whole character stays in frame.
 
 ### Swatch review
 

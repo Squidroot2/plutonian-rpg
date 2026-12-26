@@ -1,4 +1,8 @@
-use super::{backdrop, picker, profession};
+use super::{
+    backdrop,
+    creation::{self, CharacterCreation},
+    picker, profession,
+};
 
 use crate::{menu_ui, settings::SettingsMenu};
 use bevy::{
@@ -54,22 +58,46 @@ impl MenuAction {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct NameEntry {
+pub struct NameEntry {
     open: bool,
     text: String,
     error: bool,
+    /// Keys already down when the prompt opened, ignored until released,
+    /// so the key that confirmed the screen before it (Menu Action is E by
+    /// default) neither types into nor submits the prompt, even on repeat.
+    held: Vec<KeyCode>,
 }
 
 impl NameEntry {
-    #[cfg(test)]
-    pub(crate) fn is_open(&self) -> bool {
+    pub fn is_open(&self) -> bool {
         self.open
     }
 
-    pub(crate) fn reopen(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Show the prompt, keeping any name already typed.
+    pub(crate) fn open_after(&mut self, keys: &ButtonInput<KeyCode>) {
         self.open = true;
         self.error = false;
+        self.held = keys.get_pressed().copied().collect();
     }
+
+    /// Hide the prompt, keeping the name for a return trip.
+    fn close(&mut self) {
+        self.open = false;
+        self.error = false;
+        self.held.clear();
+    }
+}
+
+/// The name prompt's pointer buttons.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum NameButton {
+    Back,
+    Continue,
 }
 
 #[derive(Component)]
@@ -95,6 +123,7 @@ impl Plugin for TitlePlugin {
             .add_plugins(backdrop::TitleBackdropAmbiencePlugin)
             .add_plugins(picker::SavePickerPlugin)
             .add_plugins(profession::ProfessionPlugin)
+            .add_plugins(creation::CreationPlugin)
             .init_resource::<MenuSelection>()
             .init_resource::<NameEntry>()
             .init_resource::<plutonian_game::player::NewPlayerName>()
@@ -116,7 +145,8 @@ impl Plugin for TitlePlugin {
             )
             .add_systems(
                 Update,
-                (style_buttons, refresh_name_prompt).run_if(in_state(GameState::Title)),
+                (style_buttons, style_name_buttons, refresh_name_prompt)
+                    .run_if(in_state(GameState::Title)),
             );
     }
 }
@@ -196,8 +226,10 @@ fn setup(
     mut picker: ResMut<picker::SavePicker>,
     mut selection: ResMut<MenuSelection>,
     mut entry: ResMut<NameEntry>,
+    mut creation: ResMut<CharacterCreation>,
 ) {
     *entry = NameEntry::default();
+    *creation = CharacterCreation::default();
     *picker = picker::SavePicker::default();
     slot.refresh();
     *selection = MenuSelection::default();
@@ -373,7 +405,94 @@ fn spawn_name_screen(commands: &mut Commands) {
                 },
                 TextColor(Color::srgb(0.97, 0.67, 0.50)),
             ));
+            screen
+                .spawn(Node {
+                    column_gap: px(16),
+                    ..default()
+                })
+                .with_children(|buttons| {
+                    for (button, label) in [
+                        (NameButton::Back, "Back"),
+                        (NameButton::Continue, "Continue"),
+                    ] {
+                        buttons
+                            .spawn((
+                                button,
+                                Node {
+                                    padding: UiRect::axes(px(22), px(8)),
+                                    border: UiRect::all(px(1)),
+                                    border_radius: BorderRadius::all(px(3)),
+                                    ..default()
+                                },
+                                BackgroundColor(menu_ui::IDLE),
+                                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+                            ))
+                            .observe(name_click)
+                            .with_child((
+                                Text::new(label),
+                                TextFont {
+                                    font_size: 18.0.into(),
+                                    ..default()
+                                },
+                                TextColor(Color::WHITE),
+                                Pickable::IGNORE,
+                            ));
+                    }
+                });
         });
+}
+
+/// Accept the typed name and ask the profession, or flag it as invalid.
+fn submit_name(
+    entry: &mut NameEntry,
+    name: &mut plutonian_game::player::NewPlayerName,
+    profession: &mut ProfessionPicker,
+) {
+    let trimmed = entry.text.trim();
+    if plutonian_game::player::PlayerName::valid(trimmed) {
+        name.0 = trimmed.to_owned();
+        entry.close();
+        profession.open();
+    } else {
+        entry.error = true;
+    }
+}
+
+fn name_click(
+    event: On<PointerClick>,
+    buttons: Query<&NameButton>,
+    mut entry: ResMut<NameEntry>,
+    mut name: ResMut<plutonian_game::player::NewPlayerName>,
+    mut profession: ResMut<ProfessionPicker>,
+    mut creation: ResMut<CharacterCreation>,
+) {
+    if !entry.open || event.button != PointerButton::Primary {
+        return;
+    }
+    match buttons.get(event.entity) {
+        Ok(NameButton::Back) => {
+            entry.close();
+            creation.reopen();
+        }
+        Ok(NameButton::Continue) => submit_name(&mut entry, &mut name, &mut profession),
+        Err(_) => {}
+    }
+}
+
+fn style_name_buttons(
+    mut buttons: Query<(&PickingInteraction, &mut BorderColor), With<NameButton>>,
+) {
+    for (interaction, mut border) in &mut buttons {
+        let hovered = matches!(
+            interaction,
+            PickingInteraction::Hovered | PickingInteraction::Pressed
+        );
+        border.set_if_neq(BorderColor::all(if hovered {
+            menu_ui::MENU_SELECTED_BORDER
+        } else {
+            menu_ui::MENU_IDLE_BORDER
+        }));
+    }
 }
 
 fn spawn_backdrop(
@@ -423,6 +542,7 @@ fn navigate(
     mut input: MessageReader<KeyboardInput>,
     mut picker: ResMut<picker::SavePicker>,
     mut profession: ResMut<ProfessionPicker>,
+    mut creation: ResMut<CharacterCreation>,
     backgrounds: Option<Res<Backgrounds>>,
 ) {
     if picker.open {
@@ -430,13 +550,17 @@ fn navigate(
         return;
     }
     if entry.open {
+        if entry.held.iter().any(|&key| !keys.pressed(key)) {
+            entry.held.retain(|&key| keys.pressed(key));
+        }
         for event in input.read() {
-            if event.state != ButtonState::Pressed {
+            if event.state != ButtonState::Pressed || entry.held.contains(&event.key_code) {
                 continue;
             }
             match &event.logical_key {
                 Key::Escape => {
-                    *entry = NameEntry::default();
+                    entry.close();
+                    creation.reopen();
                     break;
                 }
                 Key::Backspace => {
@@ -447,14 +571,7 @@ fn navigate(
                 // this screen is text entry with no keybind consumers,
                 // and Menu Action's default primary (E) must remain typable.
                 Key::Enter if !event.repeat => {
-                    let trimmed = entry.text.trim();
-                    if plutonian_game::player::PlayerName::valid(trimmed) {
-                        name.0 = trimmed.to_owned();
-                        entry.open = false;
-                        profession.open();
-                    } else {
-                        entry.error = true;
-                    }
+                    submit_name(&mut entry, &mut name, &mut profession);
                     break;
                 }
                 Key::Character(_) | Key::Space => {
@@ -474,6 +591,11 @@ fn navigate(
                 _ => {}
             }
         }
+        return;
+    }
+    if creation.is_open() {
+        creation::handle_keys(&bindings, &keys, creation);
+        input.clear();
         return;
     }
     if profession.is_open() {
@@ -505,7 +627,7 @@ fn navigate(
             &slot,
             &mut settings,
             &mut exit,
-            &mut entry,
+            (&mut entry, &mut creation),
             &mut picker,
         );
     }
@@ -539,9 +661,11 @@ fn click(
     mut entry: ResMut<NameEntry>,
     mut picker: ResMut<picker::SavePicker>,
     profession: Res<ProfessionPicker>,
+    mut creation: ResMut<CharacterCreation>,
 ) {
     if !picker.open
         && !entry.open
+        && !creation.is_open()
         && !profession.is_open()
         && *state.get() == GameState::Title
         && !settings.is_open()
@@ -554,7 +678,7 @@ fn click(
             &slot,
             &mut settings,
             &mut exit,
-            &mut entry,
+            (&mut entry, &mut creation),
             &mut picker,
         );
     }
@@ -565,15 +689,14 @@ fn activate(
     slot: &SaveSlot,
     settings: &mut SettingsMenu,
     exit: &mut MessageWriter<AppExit>,
-    entry: &mut NameEntry,
+    (entry, creation): (&mut NameEntry, &mut CharacterCreation),
     picker: &mut picker::SavePicker,
 ) {
     match action {
+        // A new game starts from the neutral look and an empty name.
         MenuAction::Start => {
-            *entry = NameEntry {
-                open: true,
-                ..default()
-            };
+            *entry = NameEntry::default();
+            creation.start();
         }
         MenuAction::Load if slot.available() => picker.open(),
         MenuAction::Load => {}

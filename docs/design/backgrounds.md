@@ -2,7 +2,7 @@
 
 ## Past-tense philosophy
 
-At character creation, after entering a name,
+At character creation, after choosing a look and entering a name,
 the game asks **“What was your profession?”**
 The question is deliberately past tense:
 a background represents who the character *was*, not a class that constrains what they become.

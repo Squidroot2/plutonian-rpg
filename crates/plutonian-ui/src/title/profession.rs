@@ -128,6 +128,7 @@ fn process(
     mut run: ResMut<RunSave>,
     mut slot: ResMut<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) {
     // Check before taking so an idle picker never marks the resource changed.
     if picker.pending.is_none() {
@@ -159,7 +160,7 @@ fn process(
         }
         ProfessionAction::Back => {
             picker.open = false;
-            entry.reopen();
+            entry.open_after(&keys);
         }
     }
 }
@@ -480,6 +481,7 @@ mod tests {
             });
         app.update();
         press(&mut app, KeyCode::Enter);
+        crate::title::creation::confirm_for_test(&mut app);
         let window = app.world_mut().spawn_empty().id();
         for (key_code, logical_key, text) in [
             (

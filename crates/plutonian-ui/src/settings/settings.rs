@@ -3889,7 +3889,7 @@ mod tests {
     fn fps_overlay_remains_visible_on_name_entry_and_game_over() {
         let mut name_entry_app = overlay_app(cfg!(feature = "diagnostics"));
         let mut name_entry = crate::title::NameEntry::default();
-        name_entry.reopen();
+        name_entry.open_after(&ButtonInput::default());
         name_entry_app.world_mut().insert_resource(name_entry);
         name_entry_app.update();
         let (_, visibility) = overlay_text_and_visibility(&mut name_entry_app);

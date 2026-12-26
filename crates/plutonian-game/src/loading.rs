@@ -1,5 +1,6 @@
 use crate::{
     GameState,
+    appearance::AppearanceModels,
     content::{AppearancePiece, Items, Npcs, Recipes, Skills},
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
@@ -88,16 +89,17 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
-    /// Every registered growth and marking, since a player may choose any.
-    pub(crate) appearance_pieces: BTreeMap<AppearancePiece, Handle<Gltf>>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
     pub unequip_sound: Handle<AudioSource>,
 }
 impl GameAssets {
+    /// Whether every model `area` spawns has loaded with a scene, including
+    /// the appearance pieces any of its characters may wear.
     pub(crate) fn area_assets_ready(
         &self,
         area: Area,
+        pieces: &AppearanceModels,
         server: &AssetServer,
         models: &Assets<Gltf>,
     ) -> bool {
@@ -120,7 +122,7 @@ impl GameAssets {
                 .chain(self.enemies.values())
                 .chain([&self.character, &self.core, &self.dummy])
                 .chain(self.worn.values())
-                .chain(self.appearance_pieces.values())
+                .chain(pieces.handles())
                 .all(|handle| {
                     server.is_loaded_with_dependencies(handle.id())
                         && models
@@ -159,9 +161,6 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
-            appearance_pieces: AppearancePiece::all()
-                .map(|piece| (piece, pickup_handle.clone()))
-                .collect(),
             footstep_sound: Handle::default(),
             equip_sound: Handle::default(),
             unequip_sound: Handle::default(),
@@ -184,7 +183,6 @@ impl GameAssets {
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.worn.values())
-            .chain(self.appearance_pieces.values())
     }
 }
 
@@ -340,9 +338,6 @@ fn load(
                 )
             })
             .collect(),
-        appearance_pieces: AppearancePiece::all()
-            .map(|piece| (piece, server.load(piece.model_path())))
-            .collect(),
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),
@@ -378,7 +373,7 @@ fn journal_for_run(
 fn check(
     mut commands: Commands,
     server: Res<AssetServer>,
-    assets: Res<GameAssets>,
+    (assets, pieces): (Res<GameAssets>, Res<AppearanceModels>),
     (gltfs, gltf_meshes, mut meshes): (
         Res<Assets<Gltf>>,
         Res<Assets<GltfMesh>>,
@@ -401,7 +396,7 @@ fn check(
     if started.elapsed().as_secs() > LOADING_TIMEOUT_SECONDS {
         status.error = Some("Timed out while loading or preparing the world".into());
     }
-    let mut handles = assets.model_handles();
+    let mut handles = assets.model_handles().chain(pieces.handles());
     for handle in handles.clone() {
         if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
             status.error = Some(format!("Could not load game assets: {error}"));
@@ -425,7 +420,7 @@ fn check(
     }
     // Last, so a broken piece names itself and its profile, not only its file.
     if let Some(error) = piece_error(&npcs, |piece| {
-        piece_problem(&assets.appearance_pieces[&piece], &server, &gltfs)
+        piece_problem(pieces.get(piece), &server, &gltfs)
     }) {
         status.error = Some(error);
     }

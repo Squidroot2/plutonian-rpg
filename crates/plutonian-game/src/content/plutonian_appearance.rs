@@ -46,6 +46,19 @@ impl GrowthStyle {
         Self::ALL.iter().copied().find(|style| style.key() == key)
     }
 
+    /// The name shown to players.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::LowCluster => "Low Cluster",
+            Self::SweptFan => "Swept Fan",
+            Self::TallCrest => "Tall Crest",
+            Self::SplitCrown => "Split Crown",
+            Self::AsymmetricRidge => "Asymmetric Ridge",
+            Self::NarrowFan => "Narrow Fan",
+            Self::BroadFan => "Broad Fan",
+        }
+    }
+
     pub const fn model_path(self) -> &'static str {
         match self {
             Self::LowCluster => "models/growth_low_cluster.glb",
@@ -89,6 +102,16 @@ impl MarkingStyle {
 
     pub(crate) fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|style| style.key() == key)
+    }
+
+    /// The name shown to players.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::ShoulderBand => "Shoulder Band",
+            Self::CentreStripe => "Centre Stripe",
+            Self::HighCollar => "High Collar",
+            Self::TorsoWrap => "Torso Wrap",
+        }
     }
 
     pub const fn model_path(self) -> &'static str {
@@ -160,6 +183,15 @@ impl BodyBuild {
 
     pub(crate) fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|build| build.key() == key)
+    }
+
+    /// The name shown to players.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Neutral => "Average",
+            Self::Broad => "Broad",
+            Self::Slim => "Slim",
+        }
     }
 
     /// Exported morph targets on the shared body, with their weights.

@@ -11,6 +11,7 @@ pub mod level_up;
 pub mod loot_ui;
 pub mod map_ui;
 pub mod menu_ui;
+mod model_stage;
 pub mod orbit_ui;
 pub mod power_hud;
 mod powers_ui;
