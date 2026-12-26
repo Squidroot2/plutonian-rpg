@@ -579,14 +579,23 @@ fn check_colony_holds(
     placements: Res<Placements>,
     bats: Query<Entity, With<crate::sawjaw::Sawjaw>>,
 ) {
-    use crate::sawjaw::{ROOST_FOOT_ANCHOR_OFFSET, SawjawBounds};
+    use crate::sawjaw::ROOST_FOOT_ANCHOR_OFFSET;
 
-    let anchors: Vec<Vec3> = placements
+    let anchors: Vec<(Vec3, crate::sawjaw::SawjawBounds)> = placements
         .encounters()
         .filter(|entry| {
             entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
         })
-        .map(|entry| Vec3::from_array(entry.position))
+        .map(|entry| {
+            let chamber_id = entry
+                .chamber
+                .expect("shipped Sawjaw placement must name a chamber");
+            let bounds = placements
+                .sawjaw_chamber(chamber_id)
+                .expect("shipped Sawjaw chamber must exist")
+                .bounds();
+            (Vec3::from_array(entry.position), bounds)
+        })
         .collect();
     assert!(
         anchors.len() > 1,
@@ -594,8 +603,8 @@ fn check_colony_holds(
         anchors.len()
     );
     // Check every pair rather than relying on catalog order.
-    for (index, first) in anchors.iter().enumerate() {
-        for second in &anchors[index + 1..] {
+    for (index, (first, _)) in anchors.iter().enumerate() {
+        for (second, _) in &anchors[index + 1..] {
             assert!(
                 first.distance(*second) > SAWJAW_WINGSPAN_M,
                 "anchors {first} and {second} are closer than a wingspan"
@@ -603,22 +612,16 @@ fn check_colony_holds(
         }
     }
 
-    let bounds = SawjawBounds::bat_cave();
-    let lowest_hold = anchors
-        .iter()
-        .map(|anchor| anchor.y)
-        .fold(f32::INFINITY, f32::min);
-    assert!(
-        bounds.max_y < lowest_hold - 0.69,
-        "the flight ceiling must reserve the wingbeat band below every hold"
-    );
-    assert!(
-        bounds.min_y > FLATS_FLOOR + 0.30,
-        "the flight floor must reserve the wingbeat band above the landing floor"
-    );
-
     let filter = SpatialQueryFilter::from_excluded_entities(bats.iter());
-    for anchor in &anchors {
+    for (anchor, bounds) in &anchors {
+        assert!(
+            bounds.max_y < anchor.y - 0.69,
+            "the flight ceiling must reserve the wingbeat band below hold {anchor}"
+        );
+        assert!(
+            bounds.min_y > FLATS_FLOOR + 0.30,
+            "the flight floor must reserve the wingbeat band above the landing floor"
+        );
         assert!(
             bounds.chamber.contains(anchor.xz()),
             "anchor {anchor} must lie inside the wake chamber"

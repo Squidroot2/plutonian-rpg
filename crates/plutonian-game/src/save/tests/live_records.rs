@@ -2,11 +2,14 @@ use super::common::*;
 
 #[test]
 fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
-    use crate::sawjaw::{CORPSE_GROUND_OFFSET, Sawjaw, SawjawBounds, SawjawFlight};
+    use crate::sawjaw::{CORPSE_GROUND_OFFSET, Sawjaw, SawjawFlight};
 
     let mut world = World::new();
     world.init_resource::<LiveAreaRecords>();
-    let floor_y = -1.46;
+    let chamber = crate::content::test_placements()
+        .sawjaw_chamber(ContentId::new("bat_cave"))
+        .expect("shipped bat_cave chamber");
+    let floor_y = chamber.floor_y();
     let bite = crate::content::test_enemies()
         .get(crate::content::EnemyArchetype::Sawjaw.id())
         .expect("shipped sawjaw")
@@ -14,7 +17,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
         .bite;
     let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
     let make_flight =
-        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, SawjawBounds::bat_cave());
+        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, chamber.bounds());
 
     let falling_id = EncounterId::Added(ContentId::new("sawjaw_falling"));
     let hanging_id = EncounterId::Added(ContentId::new("sawjaw_hanging"));
