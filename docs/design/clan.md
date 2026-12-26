@@ -1,8 +1,9 @@
 # The Clan
 
 **The Clan** is an old faction of Plutonians who wield [Uumma](powers.md) powers as the mystics do,
-but pursue power rather than wisdom (see [Lore](Lore.md) and [Story](Story.md)).
-Their split with The Order of The Creator is older than surviving records,
+but reject belief in The Creator and pursue power rather than wisdom (see [Lore](Lore.md) and [Story](Story.md)).
+Guided by ruthless rational self-interest and the conviction that the strong should dominate the weak,
+their split with The Order of The Creator is older than surviving records,
 and they now hunt the strange lights on the ice in the belief that catching one will yield great power.
 
 The Clan introduces the game's first hostile Uumma-wielding Plutonian encounters.
@@ -64,6 +65,9 @@ Story hunting camps and future open-ice patrols follow clear engagement and pers
   the hunting camp holding the missing Fellow does not attack blindly on sight.
   Approaching opens a brief confrontation with the Clan leader so high-Charm builds can talk him
   into releasing the Fellow peacefully (see [Clara Abbey](monastery.md)).
+  Because the Clan operates on cold rational self-interest rather than mercy,
+  persuasion works by making the pragmatic case — a captive who knows nothing is dead weight not worth the fight —
+  rather than appealing to compassion.
   Refusing to leave, declining or failing persuasion, or attacking any camp member turns the whole camp permanently hostile.
   A peacefully persuaded camp stays non-hostile across Area transfers and bed checkpoints unless later attacked.
   Non-story Clan patrols encountered deeper on the ice may engage on sight under ordinary hostility rules.
@@ -84,6 +88,8 @@ outpost villagers, and Gelida guards under [plutonian-appearance.md](plutonian-a
   but stripped down, asymmetrical, or layered with rugged plates, wraps, and practical hunting straps.
   Harsher charcoal, dark mineral, and warm amber or ochre accents separate them cleanly
   from Clara Abbey's quiet pale tones and Gelida's patrol kit in both lamplight and darkness.
+  Their visual language carries no occult or Earth-religious iconography —
+  just as The Order carries none — relying instead on stark, utilitarian martial dress.
 - **Failed light-hunting rigs:**
   around hunting camps stand cold, empty crystal snares and jury-rigged focus pylons aimed toward the horizon,
   communicating without exposition that the Clan is actively trying — and so far failing — to trap a strange light.

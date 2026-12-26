@@ -84,11 +84,15 @@ standing beyond the Crossing Inn.
 ## The Clan
 
 **The Clan** is an old faction of Plutonians who wield Uumma powers as the mystics do,
-but pursue power rather than wisdom.
-Their history alongside the mystic order is murky:
+but pursue power rather than wisdom (see [The Clan](clan.md)).
+Their history alongside The Order is murky:
 both descend from old traditions of Uumma,
 and it is unclear who broke off from whom.
 
+Unlike The Order, the Clan rejects belief in The Creator.
+Its members live by ruthless rational self-interest
+and hold that the strong should dominate the weak —
+treating restraint toward strangers as weakness whenever taking what they want serves their power.
 The Clan hunts the strange lights on the ice,
 believing that catching one will allow them to draw out its great power.
 So far, they have not caught one.
