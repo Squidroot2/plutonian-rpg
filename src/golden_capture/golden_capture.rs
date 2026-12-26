@@ -1,5 +1,3 @@
-//! Scripted headless golden-save capture scenarios.
-
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -42,10 +40,16 @@ struct Scenario {
     run: fn(&Path) -> Result<(), String>,
 }
 
-const SCENARIOS: &[Scenario] = &[Scenario {
-    name: "after-broodmother",
-    run: capture_after_broodmother,
-}];
+const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "after-broodmother",
+        run: capture_after_broodmother,
+    },
+    Scenario {
+        name: "after-inn-cellar",
+        run: super::after_inn_cellar::capture_after_inn_cellar,
+    },
+];
 
 /// Return all registered headless capture scenario names.
 #[must_use]
@@ -61,7 +65,7 @@ pub fn default_output_path(scenario: &str) -> PathBuf {
         .join(format!("{scenario}.json"))
 }
 
-/// Run a named headless scenario, save at the tent bed, and write the inspected JSON fixture.
+/// Run a named headless scenario, save at a checkpoint bed, and write the inspected JSON fixture.
 pub fn capture(scenario_name: &str, output: Option<&Path>) -> Result<PathBuf, String> {
     let scenario = SCENARIOS
         .iter()
@@ -247,7 +251,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
+pub(super) fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
     let budget_seconds = crate::enemy::SEARCH_SECONDS + COMBAT_CLEAR_MARGIN_SECONDS;
     let max_steps = (budget_seconds / crate::test_app::STEP.as_secs_f32())
         .ceil()
@@ -265,7 +269,7 @@ fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
     ))
 }
 
-fn defeat_with_hit(app: &mut App, target: Entity) {
+pub(super) fn defeat_with_hit(app: &mut App, target: Entity) {
     let attacker = app.world().player_entity();
     app.world_mut().write_message(Hit {
         source: attacker,

@@ -4,7 +4,7 @@ use plutonian_rpg::golden_capture;
 
 const USAGE: &str = "Usage: plutonian-golden-capture <scenario> [--output <path>]\n\
      \n\
-     Run a scripted headless scenario, save at the tent bed, and write the\n\
+     Run a scripted headless scenario, save at a checkpoint bed, and write the\n\
      inspected JSON fixture to golden-saves/<scenario>/<scenario>.json (or --output).\n\
      Use --list to print available scenarios.";
 

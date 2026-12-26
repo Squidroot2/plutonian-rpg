@@ -1,0 +1,1079 @@
+{
+  "appearance": {
+    "build": "neutral",
+    "growth": null,
+    "marking": null,
+    "scale": 1.0,
+    "tints": {}
+  },
+  "background": "guard",
+  "cavern_defeats": [
+    "cave_first_east_hushcap",
+    "cave_first_west_hushcap",
+    "cave_split_east_hushcap",
+    "cave_split_far_hushcap",
+    "cave_split_west_hushcap"
+  ],
+  "checkpoint_bed": "crossing_inn_bed",
+  "chests": {
+    "Gear": {
+      "entries": [
+        {
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          },
+          "item": "field_helmet",
+          "key": 1
+        }
+      ],
+      "next_key": 2
+    },
+    "Lamp": {
+      "entries": [
+        {
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          },
+          "item": "battery",
+          "key": 1
+        },
+        {
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          },
+          "item": "methane_pouch",
+          "key": 2
+        }
+      ],
+      "next_key": 3
+    },
+    "Supply": {
+      "entries": [
+        {
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          },
+          "item": "scrap",
+          "key": 1
+        },
+        {
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          },
+          "item": "field_armor",
+          "key": 2
+        },
+        {
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          },
+          "item": "scatter_pistol",
+          "key": 3
+        }
+      ],
+      "next_key": 4
+    }
+  },
+  "collected_pickups": [],
+  "corpse_loot": {
+    "inn_cellar_entry_east_roach": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_entry_west_roach": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_fin_east_spitter": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_fin_west_spitter": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_lane_charger": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_vault_charger": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_vault_roach": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_cellar_vault_spitter": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ],
+    "inn_storeroom_roach": [
+      {
+        "item": "roach_meat",
+        "quantity": 1
+      }
+    ]
+  },
+  "discovered_locations": [
+    "hushcap_caverns",
+    "inn",
+    "nivalis",
+    "old_relay",
+    "overlook"
+  ],
+  "dungeons": {
+    "old_relay": {
+      "gate": "Open"
+    }
+  },
+  "encounters": {
+    "bat_cave_center_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -13.0,
+          5.260000228881836,
+          203.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_east_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -10.0,
+          5.260000228881836,
+          196.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_west_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -19.0,
+          5.260000228881836,
+          196.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_first_east_hushcap": {
+      "actor": {
+        "dead": true,
+        "position": [
+          22.299999237060547,
+          -5.5,
+          109.5999984741211
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_first_west_hushcap": {
+      "actor": {
+        "dead": true,
+        "position": [
+          8.800000190734863,
+          -5.5,
+          104.30000305175781
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_first_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          12.800000190734863,
+          -4.940000057220459,
+          111.19999694824219
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_east_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          21.299999237060547,
+          -5.5,
+          146.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_far_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          15.0,
+          -5.5,
+          156.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          8.800000190734863,
+          -5.179999828338623,
+          153.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_west_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          5.599999904632568,
+          -5.5,
+          146.39999389648438
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_east_hushcap": {
+      "actor": {
+        "dead": true,
+        "position": [
+          19.799999237060547,
+          -5.5,
+          125.30000305175781
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_far_hushcap": {
+      "actor": {
+        "dead": true,
+        "position": [
+          10.699999809265137,
+          -5.5,
+          134.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          19.5,
+          -5.179999828338623,
+          132.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_west_hushcap": {
+      "actor": {
+        "dead": true,
+        "position": [
+          3.5,
+          -5.5,
+          123.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          5.0,
+          -4.940000057220459,
+          131.60000610351562
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cavern_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.4000000953674316,
+          1.230149745941162,
+          -110.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "far_trail_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -29.0,
+          1.0351347923278809,
+          -97.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "guard_east": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -4.21999979019165,
+          0.09348845481872559,
+          -11.229999542236328
+        ],
+        "rotation": [
+          0.0,
+          0.5969305634498596,
+          0.0,
+          0.8022929430007935
+        ]
+      }
+    },
+    "guard_west": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -4.21999979019165,
+          0.05658578872680664,
+          -8.770000457763672
+        ],
+        "rotation": [
+          0.0,
+          0.5969305634498596,
+          0.0,
+          0.8022929430007935
+        ]
+      }
+    },
+    "inn_cellar_entry_east_roach": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -90.9000015258789,
+          -10.880000114440918,
+          502.20001220703125
+        ],
+        "rotation": [
+          0.0,
+          -0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "inn_cellar_entry_west_roach": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -94.0999984741211,
+          -10.880000114440918,
+          502.20001220703125
+        ],
+        "rotation": [
+          0.0,
+          0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "inn_cellar_fin_east_spitter": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -90.0999984741211,
+          -10.880000114440918,
+          486.0
+        ],
+        "rotation": [
+          0.0,
+          -0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "inn_cellar_fin_west_spitter": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -94.5,
+          -10.880000114440918,
+          483.6000061035156
+        ],
+        "rotation": [
+          0.0,
+          0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "inn_cellar_lane_charger": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -92.5,
+          -10.859999656677246,
+          495.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "inn_cellar_vault_charger": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -97.0,
+          -10.859999656677246,
+          476.5
+        ],
+        "rotation": [
+          0.0,
+          0.1736481636762619,
+          0.0,
+          0.9848077297210693
+        ]
+      }
+    },
+    "inn_cellar_vault_roach": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -92.5,
+          -10.880000114440918,
+          476.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "inn_cellar_vault_spitter": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -88.0,
+          -10.880000114440918,
+          476.0
+        ],
+        "rotation": [
+          0.0,
+          -0.1736481636762619,
+          0.0,
+          0.9848077297210693
+        ]
+      }
+    },
+    "inn_storeroom_roach": {
+      "actor": {
+        "dead": true,
+        "position": [
+          -90.80000305175781,
+          -1.1399999856948853,
+          506.79998779296875
+        ],
+        "rotation": [
+          0.0,
+          0.9063078165054321,
+          0.0,
+          -0.42261824011802673
+        ]
+      }
+    },
+    "near_trail_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          27.0,
+          0.09006410837173462,
+          -34.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "relay_archive_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.200000047683716,
+          -10.0,
+          -34.0
+        ],
+        "rotation": [
+          0.0,
+          0.7180648446083069,
+          0.0,
+          -0.695976197719574
+        ]
+      }
+    },
+    "relay_junction_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          0.04658406227827072,
+          -9.4399995803833,
+          -20.18507194519043
+        ],
+        "rotation": [
+          0.0,
+          0.737622857093811,
+          0.0,
+          -0.6752129793167114
+        ]
+      }
+    },
+    "relay_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          8.562332153320312,
+          -9.680000305175781,
+          -18.891712188720703
+        ],
+        "rotation": [
+          0.0,
+          0.37598130106925964,
+          0.0,
+          0.9266272187232971
+        ]
+      }
+    },
+    "worm_nest_1": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -36.5,
+          0.5025950074195862,
+          -61.5
+        ],
+        "rotation": [
+          0.0,
+          0.30070579051971436,
+          0.0,
+          0.9537168741226196
+        ]
+      }
+    },
+    "worm_nest_10": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -53.5,
+          0.5400977730751038,
+          -64.0
+        ],
+        "rotation": [
+          0.0,
+          0.9396926164627075,
+          0.0,
+          0.342020183801651
+        ]
+      }
+    },
+    "worm_nest_2": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -38.0,
+          0.5776005387306213,
+          -66.5
+        ],
+        "rotation": [
+          0.0,
+          0.6087614297866821,
+          0.0,
+          0.7933533191680908
+        ]
+      }
+    },
+    "worm_nest_3": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -40.5,
+          0.5250964760780334,
+          -63.0
+        ],
+        "rotation": [
+          0.0,
+          -0.3826834559440613,
+          0.0,
+          0.9238795042037964
+        ]
+      }
+    },
+    "worm_nest_4": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -42.5,
+          0.607603132724762,
+          -68.5
+        ],
+        "rotation": [
+          0.0,
+          0.866025447845459,
+          0.0,
+          0.4999999701976776
+        ]
+      }
+    },
+    "worm_nest_5": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -45.5,
+          0.5250964760780334,
+          -63.0
+        ],
+        "rotation": [
+          0.0,
+          0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "worm_nest_6": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -46.5,
+          0.6376052498817444,
+          -70.5
+        ],
+        "rotation": [
+          0.0,
+          0.9659258127212524,
+          0.0,
+          -0.2588190734386444
+        ]
+      }
+    },
+    "worm_nest_7": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -50.5,
+          0.5100956559181213,
+          -62.0
+        ],
+        "rotation": [
+          0.0,
+          0.46174857020378113,
+          0.0,
+          0.8870108127593994
+        ]
+      }
+    },
+    "worm_nest_8": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -51.5,
+          0.5926018357276917,
+          -67.5
+        ],
+        "rotation": [
+          0.0,
+          0.7372773289680481,
+          0.0,
+          0.6755902171134949
+        ]
+      }
+    },
+    "worm_nest_9": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -53.5,
+          0.6601069569587708,
+          -72.0
+        ],
+        "rotation": [
+          0.0,
+          0.843391478061676,
+          0.0,
+          -0.5372995734214783
+        ]
+      }
+    }
+  },
+  "equipment": {
+    "loaded": [],
+    "slots": {
+      "Body": "guard_armor",
+      "Helmet": "guard_helmet",
+      "MainHand": "halberd"
+    }
+  },
+  "equipped_consumable": null,
+  "experience": {
+    "encounter_contributions": [],
+    "npc_contributions": [],
+    "player": 283
+  },
+  "format_version": 49,
+  "inventory": {
+    "entries": [
+      {
+        "contents": {
+          "Individual": {
+            "loaded": false
+          }
+        },
+        "item": "cellar_key",
+        "key": 5
+      }
+    ],
+    "next_key": 6
+  },
+  "journal": {
+    "occurred": [
+      "TalkedToNemi",
+      "RecoveredCore",
+      "ReturnedCore",
+      "EnteredRelay",
+      "OpenedArchiveGate",
+      "ReadSurveyLog",
+      "ReturnedThroughRelayHatch",
+      "ReportedArchiveHushcap",
+      "DefeatedFiveCavernHushcaps",
+      "DiscoveredOverlook",
+      "RestedAtBed",
+      "SpokeToAuditor",
+      "DiscoveredInn",
+      "DebriefedAuditor",
+      "AuditorAtInn",
+      "ReportedCavernHushcaps",
+      "AcceptedGreetCaravan",
+      "ReceivedCellarKey",
+      "AskedAboutInfestation",
+      "AcceptedInnInfestation",
+      "DefeatedInnStoreroomRoach",
+      "ClearedInnCellarRoaches",
+      "ReportedInnInfestation"
+    ],
+    "progress": {
+      "auditor_meeting": {
+        "completed": [
+          "speak_with_traveler"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "contain_the_hushcaps": {
+        "completed": [
+          "report_hushcap",
+          "defeat_hushcaps",
+          "report_hushcaps"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "greet_the_caravan": {
+        "completed": [],
+        "crafted": 0,
+        "outcome": {
+          "Active": "greet_isera"
+        }
+      },
+      "inn_debrief": {
+        "completed": [
+          "find_inn",
+          "meet_at_inn",
+          "debrief_auditor"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "inn_infestation": {
+        "completed": [
+          "clear_storeroom",
+          "clear_cellar",
+          "report_keeper"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "last_light": {
+        "completed": [
+          "meet_nemi",
+          "recover_core",
+          "return_core"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "old_relay": {
+        "completed": [
+          "power_hatch",
+          "enter_relay",
+          "open_gate",
+          "read_log"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "rest_before_the_relay": {
+        "completed": [
+          "sleep_at_cot"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      }
+    },
+    "tracked": [
+      "greet_the_caravan"
+    ]
+  },
+  "meal": null,
+  "merchants": {},
+  "npcs": {
+    "auditor": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -109.0,
+          -1.4600000381469727,
+          514.0
+        ],
+        "rotation": [
+          0.0,
+          1.0,
+          0.0,
+          -4.371138828673793e-8
+        ]
+      },
+      "corpse_loot": [],
+      "flee": {
+        "behavior": "Peaceful",
+        "home": [
+          -109.0,
+          -1.4600000381469727,
+          514.0
+        ]
+      }
+    },
+    "innkeeper": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -105.0,
+          -1.4600000381469727,
+          507.0
+        ],
+        "rotation": [
+          0.0,
+          1.0,
+          0.0,
+          -4.371138828673793e-8
+        ]
+      },
+      "corpse_loot": [],
+      "flee": {
+        "behavior": "Peaceful",
+        "home": null
+      }
+    },
+    "nemi": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.0,
+          -0.046971678733825684,
+          -2.200000047683716
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "corpse_loot": [],
+      "flee": {
+        "behavior": "Peaceful",
+        "home": null
+      }
+    }
+  },
+  "pickups": [],
+  "player_name": "Inn Guest",
+  "powers": {
+    "active": "heal",
+    "known": [
+      "heal"
+    ]
+  },
+  "progression": {
+    "progress": {
+      "granted_skill_points": 0,
+      "level": 6,
+      "skill_unspent": 3,
+      "unspent": 15
+    },
+    "ranks": {
+      "agility": 10,
+      "charm": 10,
+      "endurance": 10,
+      "focus": 10,
+      "marksmanship": 10,
+      "strength": 10,
+      "vitality": 10
+    },
+    "skills": {}
+  },
+  "recipes": [],
+  "scrip": 75,
+  "weapon_rack": {
+    "loaded": [
+      false,
+      false
+    ],
+    "slots": [
+      null,
+      null
+    ]
+  },
+  "world": {
+    "auditor_meeting_day": 0,
+    "day": 2,
+    "guards_hostile": false,
+    "inn_cellar_last_kill": null,
+    "relay_last_kill": null,
+    "surface_last_kill": 0,
+    "tovan_shop_unlocked": false,
+    "worm_nest_last_kill": null
+  }
+}
