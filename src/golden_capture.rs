@@ -30,7 +30,12 @@ use crate::{
         INTERIOR_EXIT_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
     },
 };
+use az::CheckedAs;
 use bevy::prelude::*;
+
+/// Margin beyond `SEARCH_SECONDS` for losing sight, transitioning phases, and
+/// updating `CombatState` after the search timer expires.
+const COMBAT_CLEAR_MARGIN_SECONDS: f32 = 2.0;
 
 struct Scenario {
     name: &'static str,
@@ -214,9 +219,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     // Exiting the Worm Nest lands on the surface return ledge inside the burrow
     // worms' aggro range; teleporting away leaves them searching for up to
     // SEARCH_SECONDS, so wait for combat to clear before sleeping.
-    step_until(&mut app, 300, |world| {
-        *world.resource::<CombatState>() == CombatState::Clear
-    });
+    wait_for_combat_clear(&mut app)?;
     for night in 1..=crate::save::RESPAWN_DAYS {
         if *app.world().resource::<CombatState>() == CombatState::Engaged {
             return Err(format!(
@@ -242,6 +245,24 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         return Err("bed save did not record a checkpoint".to_owned());
     }
     Ok(())
+}
+
+fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
+    let budget_seconds = crate::enemy::SEARCH_SECONDS + COMBAT_CLEAR_MARGIN_SECONDS;
+    let max_steps = (budget_seconds / crate::test_app::STEP.as_secs_f32())
+        .ceil()
+        .checked_as::<usize>()
+        .ok_or_else(|| format!("invalid combat-clear step budget for {budget_seconds}s"))?;
+    for _ in 0..max_steps {
+        app.update();
+        if *app.world().resource::<CombatState>() == CombatState::Clear {
+            return Ok(());
+        }
+        std::thread::yield_now();
+    }
+    Err(format!(
+        "combat did not clear within {budget_seconds:.1}s ({max_steps} steps)"
+    ))
 }
 
 fn defeat_with_hit(app: &mut App, target: Entity) {

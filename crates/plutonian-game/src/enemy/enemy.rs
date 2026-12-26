@@ -32,7 +32,7 @@ pub(crate) const SIGHT_RANGE: f32 = 7.0;
 pub const LEASH: f32 = 10.0;
 /// How long a pursuing ground enemy searches toward the player's last seen
 /// position before giving up and returning home.
-pub(crate) const SEARCH_SECONDS: f32 = 4.0;
+pub const SEARCH_SECONDS: f32 = 4.0;
 const GLOW_INTENSITY: f32 = 280.0;
 const HIT_GLOW_INTENSITY: f32 = 3500.0;
 pub(crate) const HIT_REACTION_SECONDS: f32 = 0.16;
