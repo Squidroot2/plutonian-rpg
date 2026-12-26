@@ -344,6 +344,7 @@ fn assemble_bed_snapshot(
             relay_last_kill: next_clock.relay_last_kill,
             worm_nest_last_kill: next_clock.worm_nest_last_kill,
             inn_cellar_last_kill: next_clock.inn_cellar_last_kill,
+            clara_abbey_last_kill: next_clock.clara_abbey_last_kill,
             auditor_meeting_day: next_clock.auditor_meeting_day,
         },
         collected_pickups: collected_pickups_after_renewal(collected, placements, due),

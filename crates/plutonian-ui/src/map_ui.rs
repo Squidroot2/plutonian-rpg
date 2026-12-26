@@ -1,5 +1,5 @@
 use super::{compass_plane, menu_ui, styled_text, text_style};
-use bevy::prelude::*;
+use bevy::{ecs::entity::EntityHashMap, prelude::*};
 use plutonian_game::player_menu::{MenuTab, PlayerMenu};
 use plutonian_game::{
     content::{LandmarkKind, LocationDefinition, Locations},
@@ -29,8 +29,29 @@ pub struct DateText;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeekdayChip(pub Weekday);
 
-#[derive(Component)]
-pub(super) struct SurfaceSheet;
+/// The drawing surface of one Area's chart.
+#[derive(Component, Clone, Copy)]
+pub(super) struct MapSheet(Area);
+
+/// The titled panel around a [`MapSheet`].
+#[derive(Component, Clone, Copy)]
+pub(super) struct SheetPanel(Area);
+
+/// Areas broad enough to chart. Every other Area is listed by name in the sidebar.
+const CHARTED: [(Area, &str, SheetWidth); 2] = [
+    (Area::Surface, "SURFACE SHEET", SheetWidth::Fill),
+    (Area::ClaraAbbey, "CLARA ABBEY", SheetWidth::Fixed(270.0)),
+];
+
+#[derive(Clone, Copy)]
+enum SheetWidth {
+    Fill,
+    Fixed(f32),
+}
+
+fn is_charted(area: Area) -> bool {
+    CHARTED.iter().any(|&(charted, ..)| charted == area)
+}
 
 #[derive(Component)]
 pub(super) struct InteriorPins;
@@ -50,29 +71,19 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
         BorderColor::all(RULE),
     ))
     .with_children(|panel| {
-        panel
-            .spawn((
-                Node {
-                    padding: UiRect::axes(px(12), px(6)),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-                BackgroundColor(menu_ui::BUTTON),
-            ))
-            .with_children(|header| {
-                header.spawn((Text::new("SURFACE SHEET"), text_style(14.0)));
-                header.spawn((Text::new("N"), text_style(14.0)));
-            });
         spawn_calendar(panel);
-        panel.spawn((
-            SurfaceSheet,
-            Node {
+        panel
+            .spawn(Node {
                 flex_grow: 1.0,
                 min_height: px(0),
-                overflow: Overflow::clip(),
+                column_gap: px(1),
                 ..default()
-            },
-        ));
+            })
+            .with_children(|row| {
+                for (area, title, width) in CHARTED {
+                    spawn_sheet(row, area, title, width);
+                }
+            });
         panel.spawn((
             LastDiscoveredText,
             Text::default(),
@@ -107,6 +118,45 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
             sidebar.spawn((Text::new("INTERIOR"), text_style(14.0)));
             sidebar.spawn((InteriorPins, menu_ui::column()));
         });
+}
+
+fn spawn_sheet(row: &mut ChildSpawnerCommands, area: Area, title: &str, width: SheetWidth) {
+    let node = match width {
+        SheetWidth::Fill => Node {
+            flex_grow: 1.0,
+            min_width: px(0),
+            ..menu_ui::column()
+        },
+        SheetWidth::Fixed(width) => Node {
+            width: px(width),
+            flex_shrink: 0.0,
+            ..menu_ui::column()
+        },
+    };
+    row.spawn((SheetPanel(area), node)).with_children(|panel| {
+        panel
+            .spawn((
+                Node {
+                    padding: UiRect::axes(px(12), px(6)),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+                BackgroundColor(menu_ui::BUTTON),
+            ))
+            .with_children(|header| {
+                header.spawn((Text::new(title), text_style(14.0)));
+                header.spawn((Text::new("N"), text_style(14.0)));
+            });
+        panel.spawn((
+            MapSheet(area),
+            Node {
+                flex_grow: 1.0,
+                min_height: px(0),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ));
+    });
 }
 
 fn spawn_calendar(panel: &mut ChildSpawnerCommands) {
@@ -204,7 +254,8 @@ pub(super) fn refresh(
     clock: Res<RespawnClock>,
     locations: Option<Res<Locations>>,
     player: Query<(Ref<DiscoveredLocations>, Ref<LastDiscovery>), With<Player>>,
-    sheet: Single<(Entity, &ComputedNode), With<SurfaceSheet>>,
+    sheets: Query<(Entity, &MapSheet, &ComputedNode)>,
+    mut panels: Query<(&SheetPanel, &mut Node)>,
     interior: Single<Entity, With<InteriorPins>>,
     mut date_text: Single<&mut Text, (With<DateText>, Without<LastDiscoveredText>)>,
     mut weekdays: Query<(
@@ -215,7 +266,7 @@ pub(super) fn refresh(
     )>,
     mut labels: Query<&mut TextColor>,
     mut last_text: Single<&mut Text, (With<LastDiscoveredText>, Without<DateText>)>,
-    mut last_size: Local<Vec2>,
+    mut drawn_sizes: Local<EntityHashMap<Vec2>>,
     mut commands: Commands,
 ) {
     if menu.is_changed() || clock.is_changed() {
@@ -227,17 +278,32 @@ pub(super) fn refresh(
     let Ok((discovered, last)) = player.single() else {
         return;
     };
-    let (entity, computed) = *sheet;
-    let size = computed.size() * computed.inverse_scale_factor();
     let changed = menu.is_changed() || locations.is_changed() || discovered.is_changed();
-    if (changed || size != *last_size) && size.cmpgt(Vec2::ZERO).all() {
-        *last_size = size;
-        commands
-            .entity(entity)
-            .despawn_children()
-            .with_children(|sheet| spawn_surface(sheet, size, &locations, &discovered));
+    for (entity, sheet, computed) in &sheets {
+        let size = computed.size() * computed.inverse_scale_factor();
+        if !size.cmpgt(Vec2::ZERO).all() {
+            // A sheet in a hidden panel has no size and misses changes, so it
+            // must be redrawn when it comes back, even at its old size.
+            drawn_sizes.remove(&entity);
+        } else if changed || drawn_sizes.get(&entity) != Some(&size) {
+            drawn_sizes.insert(entity, size);
+            commands
+                .entity(entity)
+                .despawn_children()
+                .with_children(|marks| draw_sheet(marks, sheet.0, size, &locations, &discovered));
+        }
     }
     if changed {
+        // An outlying Area gets its panel with its first discovery, so the map
+        // never gives away a place the player has not found.
+        for (panel, mut node) in &mut panels {
+            let found = panel.0 == Area::Surface
+                || known_locations(&locations, &discovered).any(|known| known.area == panel.0);
+            let display = if found { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+        }
         commands
             .entity(*interior)
             .despawn_children()
@@ -263,17 +329,18 @@ struct Projection {
 }
 
 impl Projection {
-    fn new(locations: &Locations, size: Vec2) -> Self {
-        // Include known and unknown surface points so discoveries never shift the sheet.
+    fn new(locations: &Locations, area: Area, size: Vec2) -> Self {
+        // Include known and unknown points so discoveries never shift the sheet.
         let points = locations
             .landmarks
             .iter()
+            .filter(|landmark| landmark.area == area)
             .flat_map(|landmark| landmark.kind.points())
             .chain(
                 locations
                     .locations
                     .iter()
-                    .filter(|location| location.area == Area::Surface)
+                    .filter(|location| location.area == area)
                     .map(|location| &location.position),
             );
         let (min, max) = points.map(|&point| Self::plane(point.into())).fold(
@@ -369,14 +436,15 @@ fn spawn_key_row(parent: &mut ChildSpawnerCommands, glyph: Glyph, label: &str) {
         });
 }
 
-fn spawn_surface(
+fn draw_sheet(
     sheet: &mut ChildSpawnerCommands,
+    area: Area,
     size: Vec2,
     locations: &Locations,
     discovered: &DiscoveredLocations,
 ) {
-    let projection = Projection::new(locations, size);
-    for landmark in &locations.landmarks {
+    let projection = Projection::new(locations, area, size);
+    for landmark in locations.landmarks.iter().filter(|mark| mark.area == area) {
         match &landmark.kind {
             LandmarkKind::Beacon(point) => Glyph::Beacon.mark(sheet, projection.project(*point)),
             LandmarkKind::Hatch(point) => Glyph::Hatch.mark(sheet, projection.project(*point)),
@@ -397,7 +465,7 @@ fn spawn_surface(
             }
         }
     }
-    for location in known_locations(locations, discovered).filter(|l| l.area == Area::Surface) {
+    for location in known_locations(locations, discovered).filter(|l| l.area == area) {
         let position = projection.project(location.position);
         Glyph::Pin.mark(sheet, position);
         let on_right = position.x + LABEL_GAP_PX + LABEL_WIDTH_PX <= size.x;
@@ -425,7 +493,7 @@ fn spawn_interiors(
     discovered: &DiscoveredLocations,
 ) {
     let mut entries = known_locations(locations, discovered)
-        .filter(|location| location.area != Area::Surface)
+        .filter(|location| !is_charted(location.area))
         .peekable();
     if entries.peek().is_none() {
         panel.spawn((Text::new("No discoveries"), text_style(14.0)));
@@ -457,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_point_due_compass_north_projects_above_the_reference_point() {
-        let sheet = Projection::new(&catalog(), Vec2::new(640.0, 400.0));
+        let sheet = Projection::new(&catalog(), Area::Surface, Vec2::new(640.0, 400.0));
         let reference = Vec3::new(9.0, 2.0, 14.0);
         let north_yaw = 0.0;
         let north = reference + orbit_forward(north_yaw) * 20.0;
@@ -484,13 +552,19 @@ mod tests {
         // Interior coordinates must not affect the surface scale even after discovery.
         relay.position = [900.0, 0.0, -500.0];
         let relay = relay.clone();
+        let abbey = locations
+            .locations
+            .iter()
+            .find(|location| location.area == Area::ClaraAbbey)
+            .expect("an outlying location")
+            .clone();
         let size = Vec2::new(500.0, 400.0);
-        let before = Projection::new(&locations, size).project(surface.position);
+        let before = Projection::new(&locations, Area::Surface, size).project(surface.position);
         locations
             .locations
             .retain(|location| location.id != relay.id);
         assert_eq!(
-            Projection::new(&locations, size).project(surface.position),
+            Projection::new(&locations, Area::Surface, size).project(surface.position),
             before
         );
         locations.locations.push(relay.clone());
@@ -503,34 +577,43 @@ mod tests {
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
         let player = world.spawn(Player::default()).id();
-        let sheet = world
-            .spawn((
-                SurfaceSheet,
-                ComputedNode {
-                    size,
-                    inverse_scale_factor: 1.0,
-                    ..default()
-                },
-            ))
+        let [sheet, high_ice] = [Area::Surface, Area::ClaraAbbey].map(|area| {
+            let computed = ComputedNode {
+                size,
+                inverse_scale_factor: 1.0,
+                ..default()
+            };
+            world.spawn((MapSheet(area), computed)).id()
+        });
+        let panel = world
+            .spawn((SheetPanel(Area::ClaraAbbey), Node::default()))
             .id();
         let interior = world.spawn(InteriorPins).id();
         let anchor = world.spawn((LastDiscoveredText, Text::default())).id();
         spawn_calendar_fixture(world);
         app.update();
         let world = app.world_mut();
-        assert_sheet(world, sheet, &[]);
+        assert_sheet(world, Area::Surface, sheet, &[]);
+        assert_eq!(panel_display(world, panel), Display::None);
         assert_eq!(text_in(world, interior), ["No discoveries"]);
+        // Layout gives everything inside a hidden panel no size.
+        resize(world, high_ice, Vec2::ZERO);
 
         let mut discovery = world
             .get_mut::<DiscoveredLocations>(player)
             .expect("player owns discovered places");
-        discovery.0.extend([surface.id, relay.id]);
+        discovery.0.extend([surface.id, relay.id, abbey.id]);
         world
             .entity_mut(player)
             .insert(LastDiscovery(Some(relay.id)));
         app.update();
+        // The panel only regains its old size on the next layout pass.
+        resize(app.world_mut(), high_ice, size);
+        app.update();
         let world = app.world_mut();
-        assert_sheet(world, sheet, &[&surface.name]);
+        assert_sheet(world, Area::Surface, sheet, &[&surface.name]);
+        assert_sheet(world, Area::ClaraAbbey, high_ice, &[&abbey.name]);
+        assert_eq!(panel_display(world, panel), Display::Flex);
         assert_eq!(text_in(world, interior), [relay.name.as_str()]);
         assert_eq!(glyphs_in(world, interior, Glyph::Pin), 1);
         assert_eq!(
@@ -543,16 +626,27 @@ mod tests {
         assert_eq!(text_in(app.world_mut(), interior), [relay.name.as_str()]);
     }
 
-    fn assert_sheet(world: &mut World, sheet: Entity, extra_names: &[&str]) {
+    fn resize(world: &mut World, sheet: Entity, size: Vec2) {
+        world
+            .get_mut::<ComputedNode>(sheet)
+            .expect("sheet layout")
+            .size = size;
+    }
+
+    fn panel_display(world: &World, panel: Entity) -> Display {
+        world.get::<Node>(panel).expect("sheet panel").display
+    }
+
+    fn assert_sheet(world: &mut World, area: Area, sheet: Entity, extra_names: &[&str]) {
         let locations = world.resource::<Locations>();
         let initially_discovered = DiscoveredLocations::default();
-        let start = known_locations(locations, &initially_discovered)
-            .next()
-            .expect("starting location");
-        let mut expected = vec![start.name.clone()];
+        let mut expected: Vec<_> = known_locations(locations, &initially_discovered)
+            .filter(|start| start.area == area)
+            .map(|start| start.name.clone())
+            .collect();
         expected.extend(extra_names.iter().map(|name| (*name).to_owned()));
         let mut marks = [0; 3];
-        for landmark in &locations.landmarks {
+        for landmark in locations.landmarks.iter().filter(|mark| mark.area == area) {
             match &landmark.kind {
                 LandmarkKind::Beacon(_) => marks[0] += 1,
                 LandmarkKind::Hatch(_) => marks[1] += 1,
@@ -568,7 +662,7 @@ mod tests {
         }
         assert_eq!(glyphs_in(world, sheet, Glyph::Pin), expected.len());
         assert_eq!(
-            world.get::<Children>(sheet).expect("surface marks").len(),
+            world.get::<Children>(sheet).expect("sheet marks").len(),
             marks.into_iter().sum::<usize>() + 2 * expected.len(),
             "only the mapped landmarks, discovered pins, and their labels are drawn"
         );

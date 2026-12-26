@@ -1,7 +1,9 @@
-use super::AreaTerrain;
+use super::{AreaTerrain, SessionEntity};
 use avian3d::prelude::*;
 use bevy::{
     asset::RenderAssetUsages,
+    ecs::system::SystemParam,
+    gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode},
     prelude::*,
     render::render_resource::{
         Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
@@ -49,6 +51,73 @@ fn cubemap(bytes: &[u8], size: u32, levels: u32) -> Image {
         ..default()
     });
     image
+}
+
+/// Hangs the outpost's authored panorama and moon over another Area,
+/// so a second open sky needs no second copy of their textures.
+#[derive(SystemParam)]
+pub(crate) struct NightSky<'w> {
+    server: Res<'w, AssetServer>,
+    nodes: Res<'w, Assets<GltfNode>>,
+    meshes: Res<'w, Assets<GltfMesh>>,
+}
+
+impl NightSky<'_> {
+    /// Charon stands this much farther out than over the outpost, and is as much
+    /// larger, so it keeps its place in the sky across a longer walk.
+    const MOON_REACH: f32 = 4.0;
+
+    /// Spawn the sky around `center`. The node names are the outpost's own, so
+    /// scene lighting and the aurora bind to them the same way.
+    pub(crate) fn spawn(
+        &self,
+        commands: &mut Commands,
+        models: &Assets<Gltf>,
+        outpost: &Handle<Gltf>,
+        center: Vec3,
+    ) {
+        for (name, reach) in [("Polar night", 1.0), ("Charon", Self::MOON_REACH)] {
+            let node = models
+                .get(outpost)
+                .and_then(|model| model.named_nodes.get(name))
+                .and_then(|node| self.nodes.get(node))
+                .unwrap_or_else(|| panic!("the outpost model is missing its {name} node"));
+            let mesh = node
+                .mesh
+                .as_ref()
+                .and_then(|mesh| self.meshes.get(mesh))
+                .unwrap_or_else(|| panic!("the outpost's {name} node is missing its mesh"));
+            commands
+                .spawn((
+                    SessionEntity,
+                    Name::new(name),
+                    Transform {
+                        translation: center + node.transform.translation * reach,
+                        rotation: node.transform.rotation,
+                        scale: node.transform.scale * reach,
+                    },
+                    Visibility::default(),
+                ))
+                .with_children(|body| {
+                    for primitive in &mesh.primitives {
+                        let material = primitive
+                            .material
+                            .as_ref()
+                            .and_then(|material| self.surface(material))
+                            .unwrap_or_else(|| panic!("the outpost's {name} has no material"));
+                        body.spawn((Mesh3d(primitive.mesh.clone()), MeshMaterial3d(material)));
+                    }
+                });
+        }
+    }
+
+    /// The renderer's material for an imported one, which the glTF loader keeps
+    /// beside it under a `/std` label.
+    fn surface(&self, material: &Handle<GltfMaterial>) -> Option<Handle<StandardMaterial>> {
+        let path = self.server.get_path(material.id())?;
+        let label = format!("{}/std", path.label()?);
+        self.server.get_handle(path.clone_owned().with_label(label))
+    }
 }
 
 /// Only authored terrain can shelter the player. Ignore moving actors,

@@ -1,6 +1,6 @@
 use super::{
-    arbitrary, cast, crafting, creation, dialogue, inn_cellar, map, orbit, power_cavern, quest_hud,
-    relay, roster, settings, sleep_allocation, worm_nest,
+    arbitrary, cast, clara_abbey, crafting, creation, dialogue, inn_cellar, map, orbit,
+    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, worm_nest,
 };
 
 use crate::{
@@ -47,13 +47,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --creation  Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
     --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
+    --clara-abbey Capture the pass, ridge, abbey rooms, Fellow's trail, hunting camp, and map panel.\n\
     --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --roster Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.\n\
@@ -95,6 +96,7 @@ pub(super) enum ShotSuite {
     Crafting,
     WormNest,
     InnCellar,
+    ClaraAbbey,
     Relay,
     PowerCavern,
     Roster,
@@ -162,6 +164,7 @@ pub(super) enum ShotStep {
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
+    ClaraAbbey(clara_abbey::Step),
     Relay(relay::Step),
     PowerCavern(power_cavern::Step),
     Roster(roster::Step),
@@ -192,24 +195,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     let mut app = App::new();
     add_desktop_rendering(
         &mut app,
-        Window {
-            title: "The Plutonian — Shots".into(),
-            resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
-            mode: WindowMode::Windowed,
-            resizable: false,
-            // Only the creation suite changes the window's shape.
-            resize_constraints: if suite == ShotSuite::Creation {
-                WindowResizeConstraints::default()
-            } else {
-                WindowResizeConstraints {
-                    min_width: 1280.0,
-                    min_height: 800.0,
-                    max_width: 1280.0,
-                    max_height: 800.0,
-                }
-            },
-            ..default()
-        },
+        capture_window(suite),
         RenderPlugin {
             synchronous_pipeline_compilation: true,
             ..default()
@@ -312,6 +298,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
                 inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
+                clara_abbey::drive.run_if(resource_equals(ShotSuite::ClaraAbbey)),
                 relay::drive.run_if(resource_equals(ShotSuite::Relay)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
                 roster::drive.run_if(|suite: Res<ShotSuite>| {
@@ -336,6 +323,28 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     Ok(app.run())
 }
 
+/// The fixed-size window every suite captures.
+fn capture_window(suite: ShotSuite) -> Window {
+    Window {
+        title: "The Plutonian — Shots".into(),
+        resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
+        mode: WindowMode::Windowed,
+        resizable: false,
+        // Only the creation suite changes the window's shape.
+        resize_constraints: if suite == ShotSuite::Creation {
+            WindowResizeConstraints::default()
+        } else {
+            WindowResizeConstraints {
+                min_width: 1280.0,
+                min_height: 800.0,
+                max_width: 1280.0,
+                max_height: 800.0,
+            }
+        },
+        ..default()
+    }
+}
+
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut suite = ShotSuite::default();
@@ -350,6 +359,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--creation"
             || arg == "--worm-nest"
             || arg == "--inn-cellar"
+            || arg == "--clara-abbey"
             || arg == "--relay"
             || arg == "--power-cavern"
             || arg == "--roster"
@@ -365,6 +375,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--cast") => ShotSuite::Cast,
                 Some("--worm-nest") => ShotSuite::WormNest,
                 Some("--inn-cellar") => ShotSuite::InnCellar,
+                Some("--clara-abbey") => ShotSuite::ClaraAbbey,
                 Some("--relay") => ShotSuite::Relay,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--roster") => ShotSuite::Roster,
@@ -511,6 +522,7 @@ fn drive_title(
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
                         | ShotSuite::InnCellar
+                        | ShotSuite::ClaraAbbey
                         | ShotSuite::Relay
                         | ShotSuite::PowerCavern
                         | ShotSuite::Roster
@@ -1111,6 +1123,7 @@ mod tests {
             ("--crafting", ShotSuite::Crafting),
             ("--worm-nest", ShotSuite::WormNest),
             ("--inn-cellar", ShotSuite::InnCellar),
+            ("--clara-abbey", ShotSuite::ClaraAbbey),
             ("--relay", ShotSuite::Relay),
             ("--power-cavern", ShotSuite::PowerCavern),
             ("--roster", ShotSuite::Roster),

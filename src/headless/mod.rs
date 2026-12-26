@@ -5,6 +5,7 @@ mod ambient;
 mod area_instances;
 mod cave;
 mod character_creation;
+mod clara_abbey;
 mod compass;
 mod console;
 mod content;

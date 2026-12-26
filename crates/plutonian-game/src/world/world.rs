@@ -118,11 +118,17 @@ pub enum Area {
     OldRelay,
     WormNest,
     InnCellar,
+    ClaraAbbey,
 }
 
 impl Area {
     /// Number of Areas, for per-Area tables indexed by `Area::VARIANTS` position.
     pub(crate) const COUNT: usize = Self::VARIANTS.len();
+
+    /// Whether this Area has the polar sky over it, outside its own roofs.
+    pub(crate) const fn under_open_sky(self) -> bool {
+        matches!(self, Self::Surface | Self::ClaraAbbey)
+    }
 
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub const fn hud_label(self) -> &'static str {
@@ -131,6 +137,7 @@ impl Area {
             Self::OldRelay => "THE OLD RELAY",
             Self::WormNest => "THE WORM NEST",
             Self::InnCellar => "THE INN CELLAR",
+            Self::ClaraAbbey => "CLARA ABBEY",
         }
     }
 }
@@ -687,7 +694,7 @@ fn spawn_beacon(
         ));
 }
 
-/// Marks the surface key light whose shadow configuration follows
+/// Marks the open-sky key light whose shadow configuration follows
 /// [`DirectionalShadowPreference`]. The aurora fill, local lights, and
 /// interior lights carry no marker and are never retuned by the preference.
 #[derive(Component)]
@@ -781,7 +788,8 @@ pub fn apply_directional_shadows(
     }
 }
 
-pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
+/// The key light and the aurora fill, shared by every Area under open sky.
+pub(crate) fn spawn_sky_lights(commands: &mut Commands) {
     // The key light spawns at the High defaults; the directional-shadows
     // preference is applied on the next frame by `apply_directional_shadows`,
     // which keeps this spawn helper shared with the art preview unchanged.
@@ -811,6 +819,10 @@ pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
         },
         Transform::from_xyz(-0.85, 0.18, -0.52).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+}
+
+pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
+    spawn_sky_lights(commands);
     for (position, color, intensity, range) in [
         (
             Vec3::new(-7.0, 3.0, 2.0),
@@ -883,6 +895,7 @@ fn fixture_spec(
     let half = mesh_size * 0.5;
     let cyan = Color::srgb(0.36, 0.93, 0.88);
     let amber = Color::srgb(1.0, 0.57, 0.24);
+    let violet = Color::srgb(0.56, 0.44, 1.0);
     let spec = match base {
         "Inn amber pane" => (
             FixtureLightSpec::Rect {
@@ -971,6 +984,11 @@ fn fixture_spec(
                 "Gallery spar glow" => (cyan, 8_000.0, 5.0),
                 "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
                 "Training trim watch lamp" => (amber, 24_000.0, 6.0),
+                "Abbey cairn ember" => (amber, 22_000.0, 7.0),
+                "Fellow cairn chip" => (cyan, 9_000.0, 5.0),
+                "Abbey lamp" => (amber, 52_000.0, 10.5),
+                "Abbey spire lamp" => (amber, 60_000.0, 14.0),
+                "Clan focus shard" => (violet, 12_000.0, 7.0),
                 hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
                     (amber, 31_000.0, 5.0)
                 }

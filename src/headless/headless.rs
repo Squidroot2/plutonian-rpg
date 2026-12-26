@@ -1128,6 +1128,15 @@ fn assert_pickup_on_area_ground(
             "{id} must rest on an Inn Cellar floor: grounded height {}",
             position.y
         ),
+        Area::ClaraAbbey => assert!(
+            (crate::clara_abbey::ORIGIN.y - FLOOR_TOLERANCE_M
+                ..=crate::clara_abbey::ORIGIN.y
+                    + crate::clara_abbey::HALL_LOCAL.y
+                    + FLOOR_TOLERANCE_M)
+                .contains(&position.y),
+            "{id} must rest between the pass and the abbey floor: grounded height {}",
+            position.y
+        ),
         Area::Surface => {
             // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
             if locations.hud_label(Area::Surface, position) == "HUSHCAP CAVERNS" {

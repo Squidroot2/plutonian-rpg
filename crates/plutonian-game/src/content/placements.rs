@@ -301,7 +301,7 @@ impl Placements {
                 Area::InnCellar => {
                     cellar.insert(entry.id);
                 }
-                Area::OldRelay | Area::WormNest => return None,
+                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => return None,
             }
         }
         let storeroom = storeroom?;
@@ -613,7 +613,7 @@ impl Placements {
                     }
                     cellar_count += 1;
                 }
-                Area::OldRelay | Area::WormNest => {
+                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => {
                     return Err(format!(
                         "Inn infestation encounter {id} cannot belong to {:?}",
                         entry.area

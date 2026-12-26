@@ -60,14 +60,20 @@ pub enum DungeonTarget {
     WormNestExit,
     InnCellarEntrance,
     InnCellarExit,
+    ClaraPassEntrance,
+    ClaraPassExit,
 }
 impl DungeonTarget {
     pub(crate) fn area(self) -> Area {
         match self {
-            Self::Hatch | Self::WormNestEntrance | Self::InnCellarEntrance => Area::Surface,
+            Self::Hatch
+            | Self::WormNestEntrance
+            | Self::InnCellarEntrance
+            | Self::ClaraPassEntrance => Area::Surface,
             Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
             Self::WormNestExit => Area::WormNest,
             Self::InnCellarExit => Area::InnCellar,
+            Self::ClaraPassExit => Area::ClaraAbbey,
         }
     }
 }
@@ -363,6 +369,7 @@ fn ground_surface_targets(
             DungeonTarget::Hatch
                 | DungeonTarget::WormNestEntrance
                 | DungeonTarget::InnCellarEntrance
+                | DungeonTarget::ClaraPassEntrance
         ) {
             continue;
         }
@@ -452,6 +459,18 @@ fn use_target(
             crate::inn_cellar::surface_return_probe(),
             0.0,
             crate::dialogue::NoticeId::InnCellarHatchObstructed,
+        ),
+        DungeonTarget::ClaraPassEntrance => (
+            Area::ClaraAbbey,
+            crate::clara_abbey::interior_landing_probe(),
+            std::f32::consts::PI,
+            NoticeId::ClaraPassObstructed,
+        ),
+        DungeonTarget::ClaraPassExit => (
+            Area::Surface,
+            crate::clara_abbey::surface_return_probe(),
+            0.0,
+            NoticeId::ClaraPassObstructed,
         ),
         DungeonTarget::Switch => {
             if progress.gate_open() {

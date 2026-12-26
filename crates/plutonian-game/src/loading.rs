@@ -82,6 +82,8 @@ pub struct GameAssets {
     pub south_basin: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub worm_nest_interior: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub inn_cellar: Option<(Handle<Gltf>, Handle<Gltf>)>,
+    pub clara_abbey: Option<(Handle<Gltf>, Handle<Gltf>)>,
+    pub clara_pass: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub(crate) crossing: Option<CrossingAssets>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
@@ -103,19 +105,20 @@ impl GameAssets {
         server: &AssetServer,
         models: &Assets<Gltf>,
     ) -> bool {
-        let terrain = match area {
-            Area::Surface => [self.outpost.as_ref(), self.south_basin.as_ref()],
-            Area::OldRelay => [self.relay.as_ref(), None],
-            Area::WormNest => [self.worm_nest_interior.as_ref(), None],
-            Area::InnCellar => [self.inn_cellar.as_ref(), None],
+        let terrain: &[&Option<(Handle<Gltf>, Handle<Gltf>)>] = match area {
+            Area::Surface => &[&self.outpost, &self.south_basin, &self.clara_pass],
+            Area::OldRelay => &[&self.relay],
+            Area::WormNest => &[&self.worm_nest_interior],
+            Area::InnCellar => &[&self.inn_cellar],
+            // The high ice hangs the outpost's sky.
+            Area::ClaraAbbey => &[&self.clara_abbey, &self.outpost],
         };
         let crossing = self.crossing.as_ref().filter(|_| area == Area::Surface);
-        let surface_ready = area != Area::Surface || (terrain[1].is_some() && crossing.is_some());
-        terrain[0].is_some()
-            && surface_ready
+        (area != Area::Surface || crossing.is_some())
+            && terrain.iter().all(|pair| pair.is_some())
             && terrain
-                .into_iter()
-                .flatten()
+                .iter()
+                .flat_map(|pair| pair.iter())
                 .flat_map(|(visual, collision)| [visual, collision])
                 .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
                 .chain(self.pickups.values())
@@ -148,6 +151,8 @@ impl GameAssets {
             south_basin: None,
             worm_nest_interior: None,
             inn_cellar: None,
+            clara_abbey: None,
+            clara_pass: None,
             crossing: None,
             core: Handle::default(),
             dummy: Handle::default(),
@@ -177,6 +182,8 @@ impl GameAssets {
                     .chain(self.south_basin.iter())
                     .chain(self.worm_nest_interior.iter())
                     .chain(self.inn_cellar.iter())
+                    .chain(self.clara_abbey.iter())
+                    .chain(self.clara_pass.iter())
                     .flat_map(|(visuals, collision)| [visuals, collision]),
             )
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
@@ -309,6 +316,18 @@ fn load(
             (
                 server.load(crate::inn_cellar::INN_CELLAR_MODEL),
                 server.load(crate::inn_cellar::INN_CELLAR_COLLISION_MODEL),
+            )
+        }),
+        clara_abbey: (*layout == WorldLayout::Campaign).then(|| {
+            (
+                server.load(crate::clara_abbey::CLARA_ABBEY_MODEL),
+                server.load(crate::clara_abbey::CLARA_ABBEY_COLLISION_MODEL),
+            )
+        }),
+        clara_pass: (*layout == WorldLayout::Campaign).then(|| {
+            (
+                server.load(crate::clara_abbey::CLARA_PASS_MODEL),
+                server.load(crate::clara_abbey::CLARA_PASS_COLLISION_MODEL),
             )
         }),
         crossing: (*layout == WorldLayout::Campaign).then(|| CrossingAssets::load(&server)),
