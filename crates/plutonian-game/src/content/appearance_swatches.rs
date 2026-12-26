@@ -72,6 +72,20 @@ const PHOSPHOR: &[Swatch] = &[
     swatch("amber", "Amber", [1.0, 0.66, 0.26]),
 ];
 
+const EYES: &[Swatch] = &[
+    original("pale_ice", "Pale Ice"),
+    swatch("amber", "Amber", [1.0, 0.65, 0.26]),
+    swatch("violet", "Violet", [0.76, 0.52, 1.0]),
+    swatch("sea_green", "Sea Green", [0.28, 1.0, 0.58]),
+];
+
+const NACRE: &[Swatch] = &[
+    original("sea_glass", "Sea Glass"),
+    swatch("amethyst", "Amethyst", [0.66, 0.42, 0.80]),
+    swatch("honey", "Honey", [0.86, 0.57, 0.28]),
+    swatch("frost", "Frost", [0.62, 0.80, 1.0]),
+];
+
 const CLOAK: &[Swatch] = &[
     original("woven_basalt", "Woven Basalt"),
     swatch("mineral_gray", "Mineral Gray", [0.56, 0.58, 0.60]),
@@ -102,6 +116,8 @@ impl SurfaceRole {
         match self {
             Self::Skin => SKIN,
             Self::Phosphor => PHOSPHOR,
+            Self::Eyes => EYES,
+            Self::Nacre => NACRE,
             Self::Cloak => CLOAK,
             Self::Growth => GROWTH,
             Self::Marking => MARKING,

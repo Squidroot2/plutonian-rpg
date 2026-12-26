@@ -48,6 +48,8 @@ fn custom_choices() -> AppearanceChoices {
         tints: BTreeMap::from([
             (SurfaceRole::Skin, [0.375, 0.25, 0.5]),
             (SurfaceRole::Phosphor, [1.0, 0.5, 0.25]),
+            (SurfaceRole::Eyes, [1.0, 0.75, 0.25]),
+            (SurfaceRole::Nacre, [0.75, 0.5, 1.0]),
             (SurfaceRole::Cloak, [0.5, 0.25, 0.125]),
             (SurfaceRole::Growth, [0.125, 0.5, 0.25]),
             (SurfaceRole::Marking, [0.25, 0.125, 0.5]),
@@ -67,7 +69,10 @@ fn player_visual(world: &World) -> Entity {
 }
 
 /// The material on every named surface under `root`.
-fn surfaces(world: &World, root: Entity) -> BTreeMap<Entity, (&str, Handle<StandardMaterial>)> {
+pub(super) fn surfaces(
+    world: &World,
+    root: Entity,
+) -> BTreeMap<Entity, (&str, Handle<StandardMaterial>)> {
     descendants(world, root)
         .into_iter()
         .filter_map(|part| {
@@ -161,7 +166,7 @@ fn die_and_restart(app: &mut App) {
     load_session(app);
 }
 
-fn load_newest_save(app: &mut App) {
+pub(super) fn load_newest_save(app: &mut App) {
     let directory = app
         .world()
         .resource::<SaveSlot>()
