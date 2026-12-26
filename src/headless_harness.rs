@@ -12,8 +12,7 @@ use crate::{
     ui::sleep_allocation::{AllocationControl, SleepAllocation},
     world::{Area, transfer::Transfer},
 };
-use avian3d::prelude::{Collider, ColliderOf, SpatialQuery, SpatialQueryFilter};
-use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use bevy::prelude::*;
 
 pub use crate::test_app::{app, step_until};
 
@@ -195,40 +194,10 @@ pub(crate) fn encounter(world: &mut World, wanted: EncounterId) -> Entity {
         .expect("shipped encounter must be spawned")
 }
 
-/// Teleport the player to `point` and wait until they stand there.
-///
-/// Lets any creature on the spot walk off it first, as Area transfers refuse
-/// an occupied landing: a player put down deep inside a body stays pinned.
 pub(crate) fn place_player(app: &mut App, point: Vec3) {
-    if creature_stands_at(app.world_mut(), point) {
-        step_until(app, 300, |world| !creature_stands_at(world, point));
-    }
     app.world_mut().actor_data_mut::<Transform>().translation = point;
     step_until(app, 100, |world| world.actor_data::<Player>().grounded);
     app.update();
-}
-
-/// Whether a creature's body overlaps the player's capsule put down at `point`.
-fn creature_stands_at(world: &mut World, point: Vec3) -> bool {
-    world
-        .run_system_once(
-            move |player: Single<(Entity, &Collider), With<Player>>,
-                  spatial: SpatialQuery,
-                  colliders: Query<&ColliderOf>,
-                  living: Query<(), With<crate::combat::Health>>| {
-                let (entity, capsule) = *player;
-                let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-                spatial
-                    .shape_intersections(capsule, point, Quat::IDENTITY, &filter)
-                    .into_iter()
-                    .any(|hit| {
-                        colliders
-                            .get(hit)
-                            .is_ok_and(|collider| living.contains(collider.body))
-                    })
-            },
-        )
-        .expect("a placement probe needs the resident player and physics")
 }
 
 /// The placed pickups currently in the world, as (placement, stack, position).
