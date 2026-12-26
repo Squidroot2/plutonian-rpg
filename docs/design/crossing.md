@@ -16,6 +16,8 @@ a cyan waystone climb to a cliff overlook above a long valley
 (with a walkable return flank after a low-gravity jump),
 a cliffside vault housing a roosting colony of Sawjaws (see [enemies.md](enemies.md)),
 and a succession of ice basins hiding the Crossing Inn until the final approach.
+The stretch from the overlook turn to the inn, its failing waystones, and their keeper
+are described in [The Waystone Road](waystone-road.md).
 
 ## The Crossing Inn and cellar
 
