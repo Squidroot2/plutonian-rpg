@@ -137,20 +137,87 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
     ),"#,
             "instant_remedy",
         ),
+        (
+            r#"(
+        id: "bad_outcrop_material",
+        name: "Bad outcrop material",
+        description: "A material pointing at a non-model outcrop path.",
+        weight_hg: 5,
+        pickup_model: "models/frost_crystal.glb",
+        outcrop_model: Some("textures/not_a_model.png"),
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: Material,
+    ),"#,
+            "bad_outcrop_material",
+        ),
     ] {
         let file = append_entry(
             include_str!("../../../../data/items/catalog.item.ron"),
             entry,
         );
-        let invalid: Items = ron::from_str(&file).expect("invalid consumable parses");
+        let invalid: Items = ron::from_str(&file).expect("invalid item entry parses");
         let error = invalid
             .validate()
-            .expect_err("invalid consumable must fail validation");
+            .expect_err("invalid item entry must fail validation");
         assert!(
             error.contains(Items::PATH) && error.contains(id),
             "unexpected error: {error}"
         );
     }
+}
+
+#[test]
+fn frontier_materials_load_as_tradable_outcrop_materials_and_validate_in_loot_tables() {
+    let items = test_items();
+    for (kind, expected_outcrop) in [
+        (
+            ItemKind::TholinResin,
+            Some("models/tholin_vent_outcrop.glb"),
+        ),
+        (
+            ItemKind::FrostCrystal,
+            Some("models/frost_crystal_seam.glb"),
+        ),
+        (ItemKind::BasaltCord, None),
+    ] {
+        let def = &items[kind];
+        assert!(def.stacks(), "{kind} must stack in inventory");
+        assert!(def.gear().is_none(), "{kind} must not be gear");
+        assert!(!def.is_quest_item(), "{kind} must not be a quest item");
+        assert!(def.weight_hg() > 0, "{kind} must carry positive weight");
+        assert!(def.base_value().is_some(), "{kind} must be tradable");
+        assert_eq!(def.outcrop_model(), expected_outcrop);
+        if let Some(outcrop) = expected_outcrop {
+            assert_ne!(
+                outcrop, def.pickup_model,
+                "{kind} outcrop must be distinct from its loose pickup"
+            );
+        }
+    }
+
+    // Confirms #1095 Clan caster loot tables can reference frost_crystal directly.
+    let caster_entry = r#"
+    (
+        id: "loot_probe_caster",
+        level: 3,
+        name: "Loot probe caster",
+        health: 40,
+        xp: 60,
+        loot: [(item: "frost_crystal", min: 1, max: 2, chance: 0.5)],
+        behavior: Roach(
+            speed_mps: 3.0,
+            bite: (range_m: 1.5, windup_seconds: 0.5, recovery_seconds: 0.9, damage: 10),
+        ),
+    ),
+"#;
+    let enemies: Enemies = ron::from_str(&append_entry(
+        include_str!("../../../../data/enemies/catalog.enemy.ron"),
+        caster_entry,
+    ))
+    .expect("enemy catalog with frost_crystal loot parses");
+    enemies
+        .validate(items)
+        .expect("frost_crystal must validate as enemy loot");
 }
 
 #[test]

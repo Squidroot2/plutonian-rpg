@@ -27,6 +27,7 @@ import crossing
 import facets
 import firmament
 import fists
+import frontier_materials
 import growths
 import gullet_moth
 import inn_cellar
@@ -3305,6 +3306,10 @@ def build_markings():
         save_export(name)
 
 
+def build_frontier_materials():
+    frontier_materials.build_all(reset)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3736,6 +3741,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=35,
         rebuild_order=29,
+    ),
+    AssetEntry(
+        '--frontier-materials',
+        frontier_materials.NAMES,
+        build_frontier_materials,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
     ),
     AssetEntry(
         '--powers',

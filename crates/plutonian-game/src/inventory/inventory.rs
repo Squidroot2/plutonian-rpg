@@ -344,23 +344,59 @@ fn spawn_authored_pickups(
         .pickups()
         .filter(|entry| entry.area == area && !collected.0.contains(&entry.id))
     {
-        let entity = spawn_pickup(
+        let entity = spawn_placed_pickup(
             items,
             commands,
             assets,
             gltfs,
-            placement.stack,
-            placement.area,
+            placement,
             placement.position.into(),
         );
-        commands.entity(entity).insert((
-            PlacedPickup {
-                id: placement.id,
-                area: placement.area,
-            },
-            NeedsPickupGrounding,
-        ));
+        commands.entity(entity).insert(NeedsPickupGrounding);
     }
+}
+
+fn spawn_placed_pickup(
+    items: &Items,
+    commands: &mut Commands,
+    assets: &GameAssets,
+    gltfs: &Assets<Gltf>,
+    placement: &crate::content::PickupPlacement,
+    position: Vec3,
+) -> Entity {
+    let entity = spawn_pickup_with_scene(
+        commands,
+        placement_scene(assets, gltfs, placement),
+        items[placement.stack.item].name().to_owned(),
+        placement.stack,
+        placement.area,
+        position,
+    );
+    commands.entity(entity).insert(PlacedPickup {
+        id: placement.id,
+        area: placement.area,
+    });
+    entity
+}
+
+/// The scene handle an authored placement spawns with: renewing placements use
+/// their item's outcrop model when one is defined, and fall back to the loose
+/// pickup model otherwise.
+pub fn placement_scene(
+    assets: &GameAssets,
+    gltfs: &Assets<Gltf>,
+    placement: &crate::content::PickupPlacement,
+) -> Handle<bevy::world_serialization::WorldAsset> {
+    if placement.renews
+        && let Some(outcrop) = assets.outcrops.get(&placement.stack.item)
+    {
+        return gltfs
+            .get(outcrop)
+            .expect("outcrop glTF assets must remain loaded after validation so renewing placements can be spawned")
+            .scenes[0]
+            .clone();
+    }
+    pickup_scene(assets, gltfs, placement.stack.item)
 }
 
 /// The scene handle a pickup of `item` spawns with.
@@ -484,23 +520,12 @@ pub(crate) fn renew_pickups(
             if !collected.0.remove(&placement.id) {
                 continue;
             }
-            let entity = spawn_pickup(
-                &items,
-                &mut commands,
-                &assets,
-                &gltfs,
-                placement.stack,
-                placement.area,
-                ground_position(
-                    &spatial,
-                    placement.position.into(),
-                    &SpatialQueryFilter::default(),
-                ),
+            let position = ground_position(
+                &spatial,
+                placement.position.into(),
+                &SpatialQueryFilter::default(),
             );
-            commands.entity(entity).insert(PlacedPickup {
-                id: placement.id,
-                area: placement.area,
-            });
+            spawn_placed_pickup(&items, &mut commands, &assets, &gltfs, placement, position);
         }
     }
 }
@@ -1113,5 +1138,108 @@ mod tests {
         assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
         assert!(bag.consume_core());
         assert!(!bag.consume_core());
+    }
+
+    #[test]
+    fn renewing_placements_use_outcrop_scenes_and_leave_one_time_loot_collected() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::world_serialization::WorldAsset;
+
+        let mut app = crate::test_app::base_app(std::time::Duration::from_millis(20));
+        app.init_asset::<Gltf>()
+            .init_asset::<WorldAsset>()
+            .init_resource::<Messages<crate::save::RenewArea>>()
+            .init_resource::<CollectedPickups>();
+        let items = test_items().clone();
+        let (pickup_scene_handle, outcrop_scene_handle) = {
+            let mut scenes = app.world_mut().resource_mut::<Assets<WorldAsset>>();
+            (
+                scenes.add(WorldAsset::new(World::new())),
+                scenes.add(WorldAsset::new(World::new())),
+            )
+        };
+        assert_ne!(pickup_scene_handle, outcrop_scene_handle);
+        let (pickup_gltf, outcrop_gltf) = {
+            let mut gltfs = app.world_mut().resource_mut::<Assets<Gltf>>();
+            let mut pickup = crate::loading::test_gltf();
+            pickup.scenes = vec![pickup_scene_handle.clone()];
+            let mut outcrop = crate::loading::test_gltf();
+            outcrop.scenes = vec![outcrop_scene_handle.clone()];
+            (gltfs.add(pickup), gltfs.add(outcrop))
+        };
+        let mut assets = GameAssets::test_stub(&items, pickup_gltf);
+        assets
+            .outcrops
+            .insert(ItemKind::TholinResin, outcrop_gltf.clone());
+        assets.outcrops.insert(ItemKind::FrostCrystal, outcrop_gltf);
+        let placements: Placements = ron::from_str(
+            r#"(
+                starter_stock: [
+                    (chest: Lamp, stacks: []),
+                    (chest: Supply, stacks: []),
+                    (chest: Gear, stacks: []),
+                ],
+                pickups: [
+                    (id: "renew_tholin", area: Surface, position: (0.0, 1.0, 0.0), stack: (item: "tholin_resin", quantity: 1), renews: true),
+                    (id: "renew_frost", area: Surface, position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
+                    (id: "once_frost", area: Surface, position: (4.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1)),
+                    (id: "renew_cord", area: Surface, position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
+                    (id: "once_scrap", area: Surface, position: (8.0, 1.0, 0.0), stack: (item: "scrap", quantity: 1)),
+                ],
+                encounters: [],
+            )"#,
+        )
+        .expect("placement fixture parses");
+
+        {
+            let gltfs = app.world().resource::<Assets<Gltf>>();
+            for (id, expected) in [
+                ("renew_tholin", &outcrop_scene_handle),
+                ("renew_frost", &outcrop_scene_handle),
+                ("once_frost", &pickup_scene_handle),
+                ("renew_cord", &pickup_scene_handle),
+                ("once_scrap", &pickup_scene_handle),
+            ] {
+                let placement = placements
+                    .pickups()
+                    .find(|entry| entry.id == ContentId::new(id))
+                    .expect("fixture placement exists");
+                assert_eq!(
+                    placement_scene(&assets, gltfs, placement),
+                    *expected,
+                    "{id} must select the expected scene"
+                );
+            }
+        }
+
+        let ids: Vec<_> = placements.pickups().map(|entry| entry.id).collect();
+        app.world_mut().resource_mut::<CollectedPickups>().0 = ids.into_iter().collect();
+        app.insert_resource(assets).insert_resource(placements);
+        app.finish();
+        app.cleanup();
+
+        app.world_mut()
+            .write_message(crate::save::RenewArea(Area::Surface));
+        app.world_mut()
+            .run_system_once(renew_pickups)
+            .expect("renew_pickups runs");
+        app.world_mut().flush();
+
+        let mut query = app.world_mut().query::<(&PlacedPickup, &WorldAssetRoot)>();
+        let spawned: std::collections::BTreeMap<_, _> = query
+            .iter(app.world())
+            .map(|(placed, root)| (placed.id, root.0.clone()))
+            .collect();
+        assert_eq!(
+            spawned,
+            std::collections::BTreeMap::from([
+                (ContentId::new("renew_tholin"), outcrop_scene_handle.clone()),
+                (ContentId::new("renew_frost"), outcrop_scene_handle),
+                (ContentId::new("renew_cord"), pickup_scene_handle),
+            ])
+        );
+        let collected = &app.world().resource::<CollectedPickups>().0;
+        assert!(collected.contains(&ContentId::new("once_frost")));
+        assert!(collected.contains(&ContentId::new("once_scrap")));
     }
 }

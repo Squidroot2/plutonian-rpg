@@ -46,8 +46,11 @@ impl ItemKind {
     pub const HealManual: Self = Self(ContentId::new("heal_manual"));
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
     pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
+    pub const TholinResin: Self = Self(ContentId::new("tholin_resin"));
+    pub const FrostCrystal: Self = Self(ContentId::new("frost_crystal"));
+    pub const BasaltCord: Self = Self(ContentId::new("basalt_cord"));
 
-    const REQUIRED: [Self; 25] = [
+    const REQUIRED: [Self; 28] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -73,6 +76,9 @@ impl ItemKind {
         Self::HealManual,
         Self::CrystalBoltManual,
         Self::HealingPotion,
+        Self::TholinResin,
+        Self::FrostCrystal,
+        Self::BasaltCord,
     ];
 
     pub fn parse(value: &str) -> Result<Self, String> {
@@ -200,6 +206,8 @@ pub struct ItemDefinition {
     description: String,
     weight_hg: u64,
     pub pickup_model: String,
+    #[serde(default)]
+    outcrop_model: Option<String>,
     pickup_size_m: [f32; 3],
     #[serde(default)]
     base_value: Option<u32>,
@@ -334,6 +342,11 @@ impl ItemDefinition {
     }
     pub fn pickup_size(&self) -> Vec3 {
         self.pickup_size_m.into()
+    }
+
+    /// World outcrop model displayed for renewing authored placements of this item.
+    pub fn outcrop_model(&self) -> Option<&str> {
+        self.outcrop_model.as_deref()
     }
 
     pub fn worn_model(&self) -> Option<&str> {
@@ -474,6 +487,9 @@ impl ItemDefinition {
             return Err("Name and description are required");
         }
         if !is_model_path(&self.pickup_model)
+            || self
+                .outcrop_model()
+                .is_some_and(|path| !is_model_path(path))
             || self.worn_model().is_some_and(|path| !is_model_path(path))
         {
             return Err("Model paths must be GLBs relative to assets/models");
