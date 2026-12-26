@@ -49,12 +49,13 @@ A profile layers four independent visual traits:
 - **Role tints**: cloned per-role material tints applied from the original source material
   so rebinding never compounds tints or alters neighbours,
   and removing a tint restores the original material.
-  The roles are skin, phosphor, cloak, growth, and marking.
+  The roles are skin, phosphor, eyes, nacre ridge, cloak, growth, and marking.
   A surface that glows is tinted in both its base colour and its light,
   keeping the light as strong as authored
   so a dark colour never costs a person their glow.
-  Eyes and the nacre ridge keep their authored colours for everybody
-  until [#1062](https://github.com/Squidroot2/plutonian-rpg/issues/1062) opens them to choice.
+  Eye light must stay readable against every skin in lamplight and darkness.
+  The nacre bands on the sensory horns and the scales on the forehead share one colour
+  and keep a softer glow so the eyes stand out.
 
 A changed profile updates a live character in place, without respawning its body,
 so a look can be previewed while it is being chosen.
@@ -119,7 +120,8 @@ Profiles are verified visually using the
 roster capture under game lighting, checking front and rear silhouettes
 in both lamplight and darkness.
 Player swatches have their own [swatch review](../contributing/verification.md#swatch-review)
-under the same conditions.
+under the same conditions,
+with eye and nacre colours checked against every skin.
 
 ## Implementation
 

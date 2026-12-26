@@ -32,11 +32,13 @@ pub enum Row {
 }
 
 /// Every row, top to bottom. Each colour follows the trait it belongs to.
-pub const ROWS: [Row; 10] = [
+pub const ROWS: [Row; 12] = [
     Row::Height,
     Row::Build,
     Row::Colour(SurfaceRole::Skin),
     Row::Colour(SurfaceRole::Phosphor),
+    Row::Colour(SurfaceRole::Eyes),
+    Row::Colour(SurfaceRole::Nacre),
     Row::Colour(SurfaceRole::Cloak),
     Row::Growth,
     Row::Colour(SurfaceRole::Growth),
@@ -52,6 +54,8 @@ impl Row {
             Self::Build => "Build",
             Self::Colour(SurfaceRole::Skin) => "Skin",
             Self::Colour(SurfaceRole::Phosphor) => "Phosphor",
+            Self::Colour(SurfaceRole::Eyes) => "Eyes",
+            Self::Colour(SurfaceRole::Nacre) => "Nacre ridge",
             Self::Colour(SurfaceRole::Cloak) => "Cloak",
             Self::Colour(SurfaceRole::Growth) => "Growth colour",
             Self::Colour(SurfaceRole::Marking) => "Marking colour",
@@ -545,11 +549,10 @@ mod tests {
             assert!(PLAYER_HEIGHTS.iter().any(|h| h.scale == choices.scale));
             for role in SurfaceRole::ALL {
                 let tint = choices.tints.get(&role).copied();
-                assert!(
-                    role.swatches().iter().any(|swatch| swatch.tint == tint),
-                    "{role:?} is an offered swatch"
-                );
-                if !Row::Colour(role).available(&choices) {
+                let swatches = role.swatches();
+                if Row::Colour(role).available(&choices) {
+                    assert_eq!(tint, swatches[pick(swatches.len())].tint, "{role:?}");
+                } else {
                     assert_eq!(tint, None, "{role:?} has no piece to colour");
                 }
             }

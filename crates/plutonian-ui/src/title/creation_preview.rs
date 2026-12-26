@@ -23,7 +23,7 @@ use bevy::{
 };
 use plutonian_game::{
     GameState,
-    appearance::{AppearanceModels, bind_actor_appearance},
+    appearance::{AppearanceModels, RefreshAppearance, bind_actor_appearance},
     body_build,
     content::PlutonianAppearance,
     loading::CHARACTER_MODEL,
@@ -118,7 +118,7 @@ pub(super) fn sync() -> impl IntoScheduleConfigs<bevy::ecs::system::ScheduleSyst
         track_models,
         prepare_models,
         show_character,
-        wear_draft,
+        wear_draft.before(RefreshAppearance),
         show_status,
     )
         .chain()

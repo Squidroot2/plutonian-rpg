@@ -153,6 +153,9 @@ cargo run --locked --bin plutonian-shots --features smoke -- --swatches --out /t
 ```
 
 This stages one lineup per surface role in the same two places, front and rear, as `swatches-<role>-<light>-<facing>.png`.
+Eyes and nacre repeat for every skin,
+with the skin key after the role in the filename.
+Check the eyes at gameplay distance in both lighting conditions.
 Swatches stand left to right in registry order, starting with the authored colour.
 Check that each one is distinct from its neighbours and readable against the terrain in every view.
 
