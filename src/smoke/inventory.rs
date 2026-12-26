@@ -361,13 +361,13 @@ pub(super) fn assert_preview_visible(views: &PreviewViews, world_camera: Entity)
     let mut previews = views
         .iter()
         .filter(|(target, _)| target.as_image().is_some());
-    let (_, preview) = previews.next().expect("popup needs a preview camera");
+    let (_, preview) = previews.next().expect("the screen needs a preview camera");
     assert!(
         previews.next().is_none(),
-        "the popup uses only one preview camera"
+        "the screen uses only one preview camera"
     );
     let meshes = preview.get(TypeId::of::<Mesh3d>());
-    assert!(!meshes.is_empty(), "the preview camera must see the pickup");
+    assert!(!meshes.is_empty(), "the preview camera must see its model");
     let (_, world) = views
         .get(world_camera)
         .expect("the world camera is available");

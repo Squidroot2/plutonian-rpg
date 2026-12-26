@@ -59,6 +59,29 @@ A profile layers four independent visual traits:
 A changed profile updates a live character in place, without respawning its body,
 so a look can be previewed while it is being chosen.
 
+## Character creation
+
+A new game begins with the look, before the name and the profession,
+so the player meets their character before naming it.
+The screen offers a few named heights spanning the player's range, every build, growth, and marking,
+"none" for a growth or marking, and the curated swatches for each colour.
+A growth or marking colour is unavailable while that piece is not worn,
+and a colour kept for a piece that is no longer chosen is dropped on confirmation.
+**Randomize** draws only from the offered choices, and **Reset** returns to the neutral look,
+so accepting the defaults gives exactly the neutral player.
+Backing out keeps the look and name one step at a time;
+only the title menu forgets them, so the next new game starts neutral.
+Loading a save never opens the screen, because the look is part of the saved identity.
+
+The preview is the real character idling on a turntable,
+dressed through the same binder as everyone in the world,
+so the preview and the world cannot drift apart.
+The camera frames the tallest choice rather than fitting each one, so heights compare.
+The profession is not chosen yet, so the preview wears no starting gear.
+The screen loads only the character and appearance models itself,
+leaving the rest of the game's assets to the loading screen,
+and its stage, camera, lights, and render target go when it closes.
+
 ## Player swatches
 
 Players pick each role's colour from a small curated set rather than a free colour picker,
@@ -85,7 +108,8 @@ The player's visual child is built the same way whenever a session starts:
 from the checkpoint's profile when one exists,
 and otherwise from the look chosen for the new run,
 including when death restarts a run that was never saved.
-Every growth and marking loads with the game, whether or not an NPC wears it.
+Every growth and marking loads with the game, whether or not an NPC wears it,
+and character creation loads them early for its preview.
 
 Profiles are verified visually using the
 [recognition review](../contributing/verification.md#recognition-review)
@@ -99,8 +123,11 @@ under the same conditions.
 The shared profile and its style registries live in
 [`crates/plutonian-game/src/content/plutonian_appearance.rs`](../../crates/plutonian-game/src/content/plutonian_appearance.rs),
 and the player's choice in [`crates/plutonian-game/src/player/player.rs`](../../crates/plutonian-game/src/player/player.rs).
-Player swatches live in
+Player heights and swatches live in
 [`crates/plutonian-game/src/content/appearance_swatches.rs`](../../crates/plutonian-game/src/content/appearance_swatches.rs).
+The character creation screen lives in
+[`crates/plutonian-ui/src/title/creation.rs`](../../crates/plutonian-ui/src/title/creation.rs),
+with its preview in [`creation_preview.rs`](../../crates/plutonian-ui/src/title/creation_preview.rs).
 NPC profile data lives in [`data/npcs/catalog.npc.ron`](../../data/npcs/catalog.npc.ron).
 [`crates/plutonian-game/src/appearance.rs`](../../crates/plutonian-game/src/appearance.rs) binds profiles, growths, markings,
 helmet suppression, and role tints,

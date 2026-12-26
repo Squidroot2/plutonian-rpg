@@ -5,7 +5,23 @@ and [Playtest Builds](playtest-builds.md) for downloading, verifying, and updati
 
 ## Starting and saving
 
-Choose **Start Game** on the title screen, enter a name, and pick a profession.
+Choose **Start Game** on the title screen, choose how you look, enter a name, and pick a profession.
+**Back** or Escape returns one step at a time,
+keeping your look and name until you reach the title menu.
+
+![Character creation, with the character previewed beside its traits](../images/character-creation.png)
+
+Character creation offers a height, a build, a head growth, and a marking,
+plus colours for your skin, phosphor, cloak, growth, and marking.
+A growth or marking colour is only available while you wear that piece.
+The preview shows each change at once:
+drag it, or use the **Turn** row, to turn the character.
+Use Menu Up/Down to move between rows, Menu Left/Right to change a row,
+and Menu Action to press a button; every row and button also works with the mouse.
+**Randomize** picks from the offered choices, **Reset** returns to the neutral look,
+and **Confirm** moves on to your name.
+Your look is fixed once the run begins.
+
 Your profession sets only your starting attribute ranks, gear, Powers, recipes, and scrip;
 any character can develop in any direction from there.
 After you confirm your profession,

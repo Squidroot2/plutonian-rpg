@@ -4,6 +4,7 @@
 mod ambient;
 mod area_instances;
 mod cave;
+mod character_creation;
 mod compass;
 mod console;
 mod content;

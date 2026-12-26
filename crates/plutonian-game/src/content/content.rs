@@ -3,7 +3,7 @@ use super::{
     plutonian_appearance, powers, recipes, skills, statuses,
 };
 
-pub use appearance_swatches::Swatch;
+pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;

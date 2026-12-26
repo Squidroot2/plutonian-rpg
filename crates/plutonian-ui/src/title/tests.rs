@@ -1,11 +1,17 @@
-use super::{TitlePlugin, picker::SavePicker, profession::ProfessionPicker};
+use super::{
+    MenuAction, NameButton, NameEntry, TitlePlugin,
+    creation::{CharacterCreation, CreationAction, CreationButton, Focus, Row, finished, step},
+    picker::SavePicker,
+    profession::{ProfessionAction, ProfessionPicker},
+};
 use crate::settings::SettingsMenu;
 use bevy::{asset::AssetPlugin, prelude::*, state::app::StatesPlugin};
 use plutonian_game::{
     GameState,
-    content::test_items,
+    content::{AppearanceChoices, SurfaceRole, test_items},
     inventory::{Inventory, ItemKind},
     player::PlayerWorldExt as _,
+    player::{NewAppearance, PlayerAppearance},
     quest::QuestJournal,
     save::{
         CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
@@ -73,6 +79,55 @@ fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
         .clone()
 }
 
+fn type_key(app: &mut App, window: Entity, key_code: KeyCode, text: &str, repeat: bool) {
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code,
+            logical_key: bevy::input::keyboard::Key::Character(text.into()),
+            state: bevy::input::ButtonState::Pressed,
+            text: Some(text.into()),
+            repeat,
+            window,
+        });
+    app.update();
+}
+
+/// Confirm character creation with Menu Action's E primary and keep E
+/// held as the name prompt opens: neither that press nor its auto-repeat
+/// may type into the prompt or submit it.
+fn confirm_creation_holding_e(app: &mut App, window: Entity) {
+    assert!(app.world().resource::<CharacterCreation>().is_open());
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset_all();
+    // Menu Up from the first row lands on Confirm.
+    keys.press(KeyCode::ArrowUp);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyE);
+    type_key(app, window, KeyCode::KeyE, "e", false);
+    for _ in 0..3 {
+        type_key(app, window, KeyCode::KeyE, "e", true);
+    }
+    let entry = app.world().resource::<NameEntry>();
+    assert!(!app.world().resource::<CharacterCreation>().is_open());
+    assert!(entry.is_open(), "confirming creation asks the name");
+    assert_eq!(entry.text(), "", "the confirming key types nothing");
+    assert!(
+        app.world()
+            .resource::<plutonian_game::player::NewPlayerName>()
+            .0
+            .is_empty()
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
+}
+
 /// Type a name on the title screen, then confirm the profession question.
 /// The fresh run starts on confirmation, clearing any loaded checkpoint.
 /// Menu Action's Enter secondary is cleared first,
@@ -88,6 +143,7 @@ fn submit_name_then_confirm_profession(app: &mut App) {
             plutonian_game::controls::KeybindSlot::Secondary,
         );
     let window = app.world_mut().spawn_empty().id();
+    confirm_creation_holding_e(app, window);
     let over_limit = "a".repeat(plutonian_game::player::MAX_PLAYER_NAME_CHARS + 1);
     for (key_code, logical_key, text) in [
         (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
@@ -303,4 +359,234 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
     assert_eq!(older.checkpoint_bed, STARTING_TENT_BED);
     assert_eq!(older.inventory.count(ItemKind::Battery), 3);
     assert_eq!(older.inventory.count(ItemKind::Scrap), 0);
+}
+
+/// A title screen with the catalogs the whole new-game flow reads.
+fn new_game_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+        .init_asset::<Image>()
+        .insert_state(GameState::Title)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<plutonian_game::controls::Keybinds>()
+        .init_resource::<SettingsMenu>()
+        .init_resource::<RunSave>()
+        .insert_resource(test_items().clone())
+        .insert_resource(plutonian_game::content::test_powers().clone())
+        .insert_resource(plutonian_game::content::test_backgrounds().clone())
+        .insert_resource(SaveSlot::open(None))
+        .add_plugins(TitlePlugin {
+            game_version: "0.0.0",
+        });
+    app.update();
+    app
+}
+
+/// Press and release one key between frames, as the menus read it.
+fn tap(app: &mut App, key: KeyCode) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(key);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+}
+
+fn send_text(app: &mut App, key_code: KeyCode, logical_key: bevy::input::keyboard::Key) {
+    let text = match &logical_key {
+        bevy::input::keyboard::Key::Character(text) => Some(text.clone()),
+        _ => None,
+    };
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code,
+            logical_key,
+            state: bevy::input::ButtonState::Pressed,
+            text,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    app.update();
+}
+
+fn type_name(app: &mut App, name: &str) {
+    send_text(
+        app,
+        KeyCode::KeyR,
+        bevy::input::keyboard::Key::Character(name.into()),
+    );
+}
+
+fn new_appearance(app: &App) -> PlayerAppearance {
+    app.world().resource::<NewAppearance>().0.clone()
+}
+
+fn creation(app: &App) -> &CharacterCreation {
+    app.world().resource::<CharacterCreation>()
+}
+
+/// Every step back keeps what its own step chose; only the title menu
+/// forgets, so the next Start Game begins neutral and nameless.
+#[test]
+fn backing_out_from_profession_keeps_each_step_until_the_title_resets_them() {
+    let mut app = new_game_app();
+    tap(&mut app, KeyCode::Enter);
+    assert!(
+        creation(&app).is_open(),
+        "Start Game opens character creation"
+    );
+    // Taller, then the next build, then the next skin colour.
+    tap(&mut app, KeyCode::ArrowRight);
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::ArrowRight);
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::ArrowRight);
+    let draft = creation(&app).draft().clone();
+    let mut expected = AppearanceChoices::default();
+    for row in [Row::Height, Row::Build, Row::Colour(SurfaceRole::Skin)] {
+        step(&mut expected, row, 1);
+    }
+    assert_eq!(draft, expected, "each change lands on its own row");
+    for _ in 0..3 {
+        tap(&mut app, KeyCode::ArrowUp);
+    }
+    assert_eq!(
+        creation(&app).focus(),
+        Focus::Button(CreationButton::Confirm)
+    );
+    tap(&mut app, KeyCode::Enter);
+    let chosen = PlayerAppearance::new(finished(&draft)).expect("a valid look");
+    assert_eq!(new_appearance(&app), chosen, "confirming writes the look");
+    type_name(&mut app, "Rowan");
+    send_text(&mut app, KeyCode::Enter, bevy::input::keyboard::Key::Enter);
+    assert!(app.world().resource::<ProfessionPicker>().is_open());
+
+    // Profession → name: the typed name is still there.
+    tap(&mut app, KeyCode::Escape);
+    let entry = app.world().resource::<NameEntry>();
+    assert!(entry.is_open() && entry.text() == "Rowan");
+    // Name → appearance: the look is still there, and so is the name.
+    send_text(
+        &mut app,
+        KeyCode::Escape,
+        bevy::input::keyboard::Key::Escape,
+    );
+    assert!(creation(&app).is_open());
+    assert_eq!(creation(&app).draft(), &draft);
+    assert_eq!(app.world().resource::<NameEntry>().text(), "Rowan");
+    // Forward again keeps both.
+    tap(&mut app, KeyCode::ArrowUp);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<NameEntry>().text(), "Rowan");
+    send_text(
+        &mut app,
+        KeyCode::Escape,
+        bevy::input::keyboard::Key::Escape,
+    );
+    // Appearance → title menu, then Start Game begins anew.
+    tap(&mut app, KeyCode::Escape);
+    assert!(!creation(&app).is_open());
+    assert!(!app.world().resource::<NameEntry>().is_open());
+    tap(&mut app, KeyCode::Enter);
+    assert!(creation(&app).is_open());
+    assert_eq!(creation(&app).draft(), &AppearanceChoices::default());
+    tap(&mut app, KeyCode::ArrowUp);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<NameEntry>().text(), "");
+    assert_eq!(
+        new_appearance(&app),
+        PlayerAppearance::default(),
+        "accepting the defaults gives the neutral player"
+    );
+}
+
+fn control(app: &mut App, wanted: CreationAction) -> Entity {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &CreationAction)>()
+        .iter(world)
+        .find_map(|(entity, action)| (*action == wanted).then_some(entity))
+        .unwrap_or_else(|| panic!("the screen offers {wanted:?}"))
+}
+
+fn click(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .trigger(plutonian_game::interaction::pointer_click(entity));
+    app.update();
+}
+
+fn click_action(app: &mut App, action: CreationAction) {
+    let entity = control(app, action);
+    click(app, entity);
+}
+
+fn find<C: Component + PartialEq>(app: &mut App, wanted: &C) -> Entity {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &C)>()
+        .iter(world)
+        .find_map(|(entity, component)| (component == wanted).then_some(entity))
+        .expect("the control exists")
+}
+
+#[test]
+fn a_new_game_completes_with_the_mouse_apart_from_typing_the_name() {
+    let mut app = new_game_app();
+    let start = find(&mut app, &MenuAction::Start);
+    click(&mut app, start);
+    let growth_colour = CreationAction::Paint(SurfaceRole::Growth, 1);
+    click_action(&mut app, growth_colour);
+    assert_eq!(
+        creation(&app).draft(),
+        &AppearanceChoices::default(),
+        "a growth colour is unavailable without a growth"
+    );
+    let mut expected = AppearanceChoices::default();
+    for (action, apply) in [
+        (CreationAction::Step(Row::Height, -1), Row::Height),
+        (CreationAction::Step(Row::Growth, 1), Row::Growth),
+        (CreationAction::Step(Row::Marking, -1), Row::Marking),
+    ] {
+        click_action(&mut app, action);
+        let CreationAction::Step(_, direction) = action else {
+            unreachable!("only steps are listed")
+        };
+        step(&mut expected, apply, direction);
+    }
+    for (role, index) in [(SurfaceRole::Cloak, 3), (SurfaceRole::Growth, 1)] {
+        click_action(&mut app, CreationAction::Paint(role, index));
+        expected.paint(role, &role.swatches()[index]);
+    }
+    assert_eq!(creation(&app).draft(), &expected);
+    click_action(&mut app, CreationAction::Press(CreationButton::Confirm));
+    type_name(&mut app, "Rowan");
+    let next = find(&mut app, &NameButton::Continue);
+    click(&mut app, next);
+    assert!(app.world().resource::<ProfessionPicker>().is_open());
+    let card = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ProfessionAction)>()
+            .iter(world)
+            .find_map(|(entity, action)| {
+                matches!(action, ProfessionAction::Confirm(0)).then_some(entity)
+            })
+            .expect("a profession card")
+    };
+    click(&mut app, card);
+    assert!(matches!(
+        *app.world().resource::<NextState<GameState>>(),
+        NextState::Pending(GameState::Loading)
+    ));
+    assert_eq!(
+        new_appearance(&app),
+        PlayerAppearance::new(expected).expect("a valid look")
+    );
+    assert_eq!(
+        app.world()
+            .resource::<plutonian_game::player::NewPlayerName>()
+            .0,
+        "Rowan"
+    );
 }

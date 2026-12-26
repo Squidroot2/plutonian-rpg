@@ -19,12 +19,13 @@ use crate::{
     content::{AppearancePiece, GrowthStyle, PlutonianAppearance, SurfaceRole},
     equipment::{Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, equipment_bones, sync_worn},
     inventory::ItemKind,
-    loading::{GameAssets, PendingScene, scene_ready},
+    loading::{PendingScene, scene_ready},
 };
 use bevy::{
     ecs::system::SystemParam, gltf::Gltf, gltf::GltfMaterialName, mesh::morph::MorphWeights,
     prelude::*, world_serialization::WorldInstanceReady,
 };
+use std::collections::BTreeMap;
 
 /// Helmet and growth pairs checked together in motion and cleared to show
 /// at once. Every pair absent from this list conflicts.
@@ -43,6 +44,46 @@ impl Plugin for AppearancePlugin {
                     sync_pieces.after(CombatSystems::Detect).before(sync_worn),
                 ),
             );
+    }
+}
+
+/// Every registered growth and marking model, since a player may choose any.
+///
+/// The binder mounts pieces from this resource, so a character outside the
+/// world (such as the character creation preview) can wear them before
+/// `GameAssets` exists. Loading inserts one for the run, and character
+/// creation inserts one earlier for its preview; both load the same paths,
+/// so the asset server shares one copy.
+#[derive(Resource, Clone)]
+pub struct AppearanceModels(BTreeMap<AppearancePiece, Handle<Gltf>>);
+
+impl AppearanceModels {
+    pub fn load(server: &AssetServer) -> Self {
+        Self(
+            AppearancePiece::all()
+                .map(|piece| (piece, server.load(piece.model_path())))
+                .collect(),
+        )
+    }
+
+    pub fn get(&self, piece: AppearancePiece) -> &Handle<Gltf> {
+        self.0
+            .get(&piece)
+            .expect("every registered appearance piece has a model handle")
+    }
+
+    pub fn handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
+        self.0.values()
+    }
+
+    /// Handles-only stub for headless tests, with every piece on `handle`.
+    #[cfg(test)]
+    pub(crate) fn test_stub(handle: &Handle<Gltf>) -> Self {
+        Self(
+            AppearancePiece::all()
+                .map(|piece| (piece, handle.clone()))
+                .collect(),
+        )
     }
 }
 
@@ -217,14 +258,14 @@ fn bind_piece_mounts(
 /// readiness and restored kit land on the same single child.
 fn sync_pieces(
     mut commands: Commands,
-    assets: Option<Res<GameAssets>>,
+    models: Option<Res<AppearanceModels>>,
     gltfs: Res<Assets<Gltf>>,
     visuals: Query<(Ref<PlutonianAppearance>, &ChildOf)>,
     actors: Query<Ref<Equipment>>,
     mut mounts: Query<(Entity, &mut PieceMount)>,
     pieces: Query<(&MountedPiece, &Visibility)>,
 ) {
-    let Some(assets) = assets else {
+    let Some(models) = models else {
         return;
     };
     for (bone, mut mount) in &mut mounts {
@@ -258,7 +299,7 @@ fn sync_pieces(
         }
         let spawned = desired.map(|mounted| {
             let scene = gltfs
-                .get(&assets.appearance_pieces[&mounted.piece])
+                .get(models.get(mounted.piece))
                 .expect("referenced appearance models must remain loaded after asset validation")
                 .scenes[0]
                 .clone();

@@ -20,6 +20,7 @@ avian3d = "0.8"
 bevy.workspace = true
 bevy_console = { version = "0.19", default-features = false }
 bevy_egui = { version = "0.43", default-features = false }
+fastrand = "2"
 strum = { version = "0.28", features = ["derive"] }
 
 [dev-dependencies]

@@ -104,7 +104,8 @@ fn animate_ambience(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::title::{MenuAction, MenuSelection, NameEntry, TitleBackdrop, title_test_app},
+        super::creation::CharacterCreation,
+        super::title::{MenuAction, MenuSelection, TitleBackdrop, title_test_app},
         *,
     };
     use bevy::input::{ButtonState, keyboard::Key, keyboard::KeyboardInput};
@@ -257,13 +258,14 @@ mod tests {
         app.world_mut().trigger(pointer_click(start_button));
         app.update();
         assert!(
-            app.world().resource::<NameEntry>().is_open(),
-            "clicking Start while the backdrop animates opens name entry"
+            app.world().resource::<CharacterCreation>().is_open(),
+            "clicking Start while the backdrop animates opens character creation"
         );
         assert_ne!(phase(app, overlay), phase_before_click);
         send_key(app, KeyCode::Escape, Key::Escape, ButtonState::Pressed);
         send_key(app, KeyCode::Escape, Key::Escape, ButtonState::Released);
-        assert!(!app.world().resource::<NameEntry>().is_open());
+        app.update();
+        assert!(!app.world().resource::<CharacterCreation>().is_open());
     }
 
     fn assert_full_cycle_wrap_phase(app: &mut App, overlay: Entity) {

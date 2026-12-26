@@ -25,7 +25,7 @@ use avian3d::prelude::{Collider, RigidBody};
 use bevy::{gltf::GltfMaterialName, mesh::morph::MorphWeights, prelude::*};
 use std::collections::BTreeMap;
 
-fn title() -> App {
+pub(super) fn title() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Title
@@ -86,7 +86,7 @@ fn weights(world: &World, root: Entity) -> Vec<Vec<f32>> {
 }
 
 /// The player was given `look`, and shows it.
-fn assert_wears(app: &App, look: &PlayerAppearance, when: &str) {
+pub(super) fn assert_wears(app: &App, look: &PlayerAppearance, when: &str) {
     assert_eq!(app.world().actor_data::<PlayerAppearance>(), look, "{when}");
     assert_shows(app, look.profile(), when);
 }
@@ -95,16 +95,25 @@ fn assert_wears(app: &App, look: &PlayerAppearance, when: &str) {
 fn assert_shows(app: &App, profile: &PlutonianAppearance, when: &str) {
     let world = app.world();
     let player = world.player_entity();
-    assert_profile_pieces(world, player, profile, when);
+    assert_shows_on(world, player, player_visual(world), profile, when);
+}
+
+/// Every trait of `profile` is visible under `root`, whose visual child is
+/// `visual`: its pieces, scale, build, and tints.
+pub(super) fn assert_shows_on(
+    world: &World,
+    root: Entity,
+    visual: Entity,
+    profile: &PlutonianAppearance,
+    when: &str,
+) {
+    assert_profile_pieces(world, root, profile, when);
     assert_eq!(
-        world
-            .get::<Transform>(player_visual(world))
-            .expect("visual pose")
-            .scale,
+        world.get::<Transform>(visual).expect("visual pose").scale,
         Vec3::splat(profile.scale()),
         "{when}: scale"
     );
-    let shaped = weights(world, player)
+    let shaped = weights(world, root)
         .into_iter()
         .flatten()
         .any(|weight| weight > 0.0);
@@ -115,7 +124,7 @@ fn assert_shows(app: &App, profile: &PlutonianAppearance, when: &str) {
     );
     for (&role, &[red, green, blue]) in &profile.choices().tints {
         let materials = world.resource::<Assets<StandardMaterial>>();
-        let colours: Vec<Color> = surfaces(world, player)
+        let colours: Vec<Color> = surfaces(world, root)
             .values()
             .filter(|(name, _)| *name == role.material_name())
             .filter_map(|(_, material)| materials.get(material))

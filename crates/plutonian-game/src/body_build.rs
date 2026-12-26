@@ -20,7 +20,7 @@ use strum::VariantArray;
 /// Check that every registered build resolves against the loaded character
 /// and widen its culling bounds to cover them all. Runs before world spawn,
 /// so a missing target fails loading instead of leaving a person neutral.
-pub(crate) fn prepare(
+pub fn prepare(
     character: &Gltf,
     gltf_meshes: &Assets<GltfMesh>,
     meshes: &mut Assets<Mesh>,

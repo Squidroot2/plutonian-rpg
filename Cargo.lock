@@ -5301,6 +5301,7 @@ dependencies = [
  "bevy",
  "bevy_console",
  "bevy_egui",
+ "fastrand",
  "plutonian-game",
  "ron",
  "strum",

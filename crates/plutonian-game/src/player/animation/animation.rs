@@ -192,6 +192,11 @@ pub enum Gait {
     WalkBackRight,
 }
 
+/// The name of the clip a Plutonian plays while standing still.
+pub fn idle_clip_name() -> &'static str {
+    CLIPS[usize::from(Gait::Idle)]
+}
+
 impl From<Gait> for usize {
     fn from(gait: Gait) -> Self {
         match gait {

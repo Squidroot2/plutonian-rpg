@@ -1,6 +1,6 @@
 use super::{
-    arbitrary, cast, crafting, dialogue, inn_cellar, map, orbit, power_cavern, quest_hud, relay,
-    roster, settings, sleep_allocation, worm_nest,
+    arbitrary, cast, crafting, creation, dialogue, inn_cellar, map, orbit, power_cavern, quest_hud,
+    relay, roster, settings, sleep_allocation, worm_nest,
 };
 
 use crate::{
@@ -47,10 +47,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
+    --creation  Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
     --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
     --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
@@ -98,6 +99,7 @@ pub(super) enum ShotSuite {
     PowerCavern,
     Roster,
     Swatches,
+    Creation,
     QuestHud,
     SleepAllocation,
     Orbit,
@@ -167,6 +169,7 @@ pub(super) enum ShotStep {
     SleepAllocation(sleep_allocation::Step),
     Orbit(orbit::Step),
     Settings(settings::Step),
+    Creation(creation::Step),
     Dialogue(dialogue::Step),
     Arbitrary(arbitrary::Step),
 }
@@ -194,11 +197,16 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
             mode: WindowMode::Windowed,
             resizable: false,
-            resize_constraints: WindowResizeConstraints {
-                min_width: 1280.0,
-                min_height: 800.0,
-                max_width: 1280.0,
-                max_height: 800.0,
+            // Only the creation suite changes the window's shape.
+            resize_constraints: if suite == ShotSuite::Creation {
+                WindowResizeConstraints::default()
+            } else {
+                WindowResizeConstraints {
+                    min_width: 1280.0,
+                    min_height: 800.0,
+                    max_width: 1280.0,
+                    max_height: 800.0,
+                }
             },
             ..default()
         },
@@ -283,6 +291,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         )
         .add_systems(
             PreUpdate,
+            creation::drive
+                .after(drive_title)
+                .before(TitleInput)
+                .run_if(in_state(GameState::Title)),
+        )
+        .add_systems(
+            PreUpdate,
             settings::drive
                 .after(InputSystems)
                 .before(TitleInput)
@@ -332,6 +347,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
         } else if arg == "--map"
             || arg == "--cast"
             || arg == "--crafting"
+            || arg == "--creation"
             || arg == "--worm-nest"
             || arg == "--inn-cellar"
             || arg == "--relay"
@@ -353,6 +369,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--roster") => ShotSuite::Roster,
                 Some("--swatches") => ShotSuite::Swatches,
+                Some("--creation") => ShotSuite::Creation,
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
                 Some("--orbit") => ShotSuite::Orbit,
@@ -485,6 +502,10 @@ fn drive_title(
                             ShotStep::WaitTitleCapture(entity)
                         }
                         ShotSuite::Settings => ShotStep::Settings(settings::Step::Open(0)),
+                        ShotSuite::Creation => {
+                            keys.press(KeyCode::Enter);
+                            ShotStep::Creation(creation::Step::START)
+                        }
                         ShotSuite::Map
                         | ShotSuite::Cast
                         | ShotSuite::Crafting
@@ -500,7 +521,7 @@ fn drive_title(
                         | ShotSuite::Dialogue
                         | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
-                            ShotStep::OpenNameEntry
+                            ShotStep::Creation(creation::Step::Accept)
                         }
                     };
                 }
@@ -509,7 +530,7 @@ fn drive_title(
         ShotStep::WaitTitleCapture(entity) => {
             if captures.get(entity).is_err() {
                 keys.press(KeyCode::Enter);
-                *step = ShotStep::OpenNameEntry;
+                *step = ShotStep::Creation(creation::Step::START);
             }
         }
         ShotStep::OpenNameEntry => {
@@ -1094,6 +1115,7 @@ mod tests {
             ("--power-cavern", ShotSuite::PowerCavern),
             ("--roster", ShotSuite::Roster),
             ("--swatches", ShotSuite::Swatches),
+            ("--creation", ShotSuite::Creation),
             ("--quest-hud", ShotSuite::QuestHud),
             ("--sleep-allocation", ShotSuite::SleepAllocation),
             ("--orbit", ShotSuite::Orbit),

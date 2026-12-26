@@ -1,5 +1,6 @@
 use crate::{
     GameState,
+    appearance::AppearanceModels,
     content::{AppearancePiece, Items, Npcs, Recipes, Skills},
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
@@ -88,8 +89,9 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
-    /// Every registered growth and marking, since a player may choose any.
-    pub(crate) appearance_pieces: BTreeMap<AppearancePiece, Handle<Gltf>>,
+    /// The same handles as the [`AppearanceModels`] resource loading inserts,
+    /// so Area readiness waits on them.
+    pub(crate) appearance_pieces: AppearanceModels,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
     pub unequip_sound: Handle<AudioSource>,
@@ -120,7 +122,7 @@ impl GameAssets {
                 .chain(self.enemies.values())
                 .chain([&self.character, &self.core, &self.dummy])
                 .chain(self.worn.values())
-                .chain(self.appearance_pieces.values())
+                .chain(self.appearance_pieces.handles())
                 .all(|handle| {
                     server.is_loaded_with_dependencies(handle.id())
                         && models
@@ -159,9 +161,7 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
-            appearance_pieces: AppearancePiece::all()
-                .map(|piece| (piece, pickup_handle.clone()))
-                .collect(),
+            appearance_pieces: AppearanceModels::test_stub(&pickup_handle),
             footstep_sound: Handle::default(),
             equip_sound: Handle::default(),
             unequip_sound: Handle::default(),
@@ -184,7 +184,7 @@ impl GameAssets {
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.worn.values())
-            .chain(self.appearance_pieces.values())
+            .chain(self.appearance_pieces.handles())
     }
 }
 
@@ -279,6 +279,8 @@ fn load(
     mut status: ResMut<LoadStatus>,
 ) {
     *status = LoadStatus::default();
+    let appearance_pieces = AppearanceModels::load(&server);
+    commands.insert_resource(appearance_pieces.clone());
     commands.insert_resource(GameAssets {
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
         dialogue: server.load("data://dialogue/catalog.dialogue.ron"),
@@ -340,9 +342,7 @@ fn load(
                 )
             })
             .collect(),
-        appearance_pieces: AppearancePiece::all()
-            .map(|piece| (piece, server.load(piece.model_path())))
-            .collect(),
+        appearance_pieces,
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),
@@ -425,7 +425,7 @@ fn check(
     }
     // Last, so a broken piece names itself and its profile, not only its file.
     if let Some(error) = piece_error(&npcs, |piece| {
-        piece_problem(&assets.appearance_pieces[&piece], &server, &gltfs)
+        piece_problem(assets.appearance_pieces.get(piece), &server, &gltfs)
     }) {
         status.error = Some(error);
     }
