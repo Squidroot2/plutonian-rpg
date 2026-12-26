@@ -27,7 +27,7 @@ pub use placements::{ChamberFootprint, CollectedPickups, PlacedPickup, Placement
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
     AppearanceChoices, AppearancePiece, BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle,
-    MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, SurfaceRole,
+    MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL, SurfaceRole,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;

@@ -406,7 +406,7 @@ mod tests {
         });
         let solos: Vec<_> = shots
             .iter()
-            .filter(|shot| shot.subjects.len() == 1)
+            .filter(|shot| shot.file.starts_with("roster-view-"))
             .collect();
         assert_eq!(solos[0].subjects, [subjects.len() - 1]);
         let conditions: BTreeSet<_> = solos

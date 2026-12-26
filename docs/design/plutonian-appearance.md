@@ -50,6 +50,8 @@ A profile layers four independent visual traits:
   so rebinding never compounds tints or alters neighbours,
   and removing a tint restores the original material.
   The roles are skin, phosphor, eyes, nacre ridge, cloak, growth, and marking.
+  The cloak tint also colours the main weave of worn robes,
+  which would otherwise hide it.
   A surface that glows is tinted in both its base colour and its light,
   keeping the light as strong as authored
   so a dark colour never costs a person their glow.

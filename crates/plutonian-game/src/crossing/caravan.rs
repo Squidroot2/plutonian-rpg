@@ -358,7 +358,7 @@ pub(super) fn spawn_stationed_speakers(
     }
 }
 
-fn spawn_stationed_speaker(
+pub(crate) fn spawn_stationed_speaker(
     commands: &mut Commands,
     npcs: &Npcs,
     items: &Items,

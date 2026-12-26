@@ -62,15 +62,24 @@ and the bed remains usable even if members of The Order die.
 Clara Abbey is home to **seven named Plutonians**,
 enough for **The Order of The Creator** to feel like a real institution across all four ranks:
 
-- **1 Master:** head of the house, the auditor's counterpart, and anchor of the main quest here.
+- **1 Master:** **Aumer**, head of the house, the auditor's counterpart, and anchor of the main quest here,
+  who receives visitors on the hall dais.
 - **2 Elders:** senior teachers who tend the study and scriptorium —
-  one teaching inward self-targeting Powers and one teaching outward-targeting Powers
+  **Ysolde** among the scriptorium desks, teaching inward self-targeting Powers,
+  and **Brannoc** in the quiet study, teaching outward-targeting Powers
   across The Order's Novice Focus lessons (see [The Order of The Creator](mystic-order.md)).
 - **3 Fellows:**
-  - **1 missing Fellow**, who walked out onto the ice to investigate a strange light and never returned.
-  - **2 resident Fellows**, engaged in the abbey's everyday scholarly and practical work.
-- **1 Novice:** the newest member of the house, tending the hearth and the travelers' guest room,
+  - **1 missing Fellow**, **Hollis**, who walked out onto the ice to investigate a strange light and never returned,
+    and is held at the Clan hunting camp.
+  - **2 resident Fellows**, **Cael** in the courtyard and **Maren** among the stores,
+    engaged in the abbey's everyday scholarly and practical work.
+- **1 Novice:** **Pim**, the newest member of the house, tending the hearth and the travelers' guest room,
   offering grounded everyday perspective and local bearings.
+
+All seven wear The Order's robes.
+Each can be spoken to about the house from the player's first visit,
+flees when struck and returns to their post,
+and stays dead once killed.
 
 Even within shared monastic dress,
 every member carries a distinct combination of scale, build, head growth, marking, and restrained cloak tint
@@ -78,6 +87,15 @@ under [plutonian-appearance.md](plutonian-appearance.md),
 verified through the recognition review in both lamplight and darkness.
 Exact profiles, equipment, and dialogue topics live in `data/npcs/catalog.npc.ron`
 and `data/dialogue/catalog.dialogue.ron`.
+
+In each recognition image below, front views are on the left and rear views on the right.
+The top row is four villagers with Aumer at the right end,
+the middle row is Ysolde, Brannoc, Cael, Maren, and Hollis,
+and Pim stands alone at the bottom.
+
+![The Order's members under lamplight, front and rear](images/clara-abbey-roster-lit.jpg)
+
+![The Order's members in darkness, front and rear](images/clara-abbey-roster-dark.jpg)
 
 ## The missing Fellow
 

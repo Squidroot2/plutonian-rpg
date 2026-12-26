@@ -6,6 +6,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
     equipment::{Equipment, EquipmentSlot},
     inventory::{Inventory, ItemKind, Pickup},
+    world::Area,
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -26,10 +27,28 @@ pub enum NpcId {
     Orla,
     Auditor,
     Innkeeper,
+    Aumer,
+    Ysolde,
+    Brannoc,
+    Cael,
+    Maren,
+    Hollis,
+    Pim,
 }
 
 impl NpcId {
     pub(crate) const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
+    /// The Order of The Creator's house: the Master, two Elders, two resident
+    /// Fellows, the missing Fellow (Hollis), and the Novice.
+    pub const CLARA_ABBEY: [Self; 7] = [
+        Self::Aumer,
+        Self::Ysolde,
+        Self::Brannoc,
+        Self::Cael,
+        Self::Maren,
+        Self::Hollis,
+        Self::Pim,
+    ];
 
     pub const fn key(self) -> &'static str {
         match self {
@@ -42,6 +61,13 @@ impl NpcId {
             Self::Orla => "orla",
             Self::Auditor => "auditor",
             Self::Innkeeper => "innkeeper",
+            Self::Aumer => "aumer",
+            Self::Ysolde => "ysolde",
+            Self::Brannoc => "brannoc",
+            Self::Cael => "cael",
+            Self::Maren => "maren",
+            Self::Hollis => "hollis",
+            Self::Pim => "pim",
         }
     }
 
@@ -56,6 +82,13 @@ impl NpcId {
             Self::Orla => "Orla",
             Self::Auditor => "Auditor",
             Self::Innkeeper => "Innkeeper",
+            Self::Aumer => "Master Aumer",
+            Self::Ysolde => "Elder Ysolde",
+            Self::Brannoc => "Elder Brannoc",
+            Self::Cael => "Fellow Cael",
+            Self::Maren => "Fellow Maren",
+            Self::Hollis => "Fellow Hollis",
+            Self::Pim => "Novice Pim",
         }
     }
 
@@ -63,9 +96,20 @@ impl NpcId {
         Self::VARIANTS.iter().copied().find(|id| id.key() == key)
     }
 
+    /// The Area this person lives in: where they spawn, speak, flee, and
+    /// keep their live record while it is absent.
+    pub(crate) fn area(self) -> Area {
+        if Self::CLARA_ABBEY.contains(&self) {
+            Area::ClaraAbbey
+        } else {
+            Area::Surface
+        }
+    }
+
     pub(crate) fn persists_in_checkpoint(self) -> bool {
         matches!(self, Self::Nemi | Self::Auditor | Self::Innkeeper)
             || Self::CARAVAN.contains(&self)
+            || Self::CLARA_ABBEY.contains(&self)
     }
 
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {
@@ -302,6 +346,7 @@ impl Npcs {
         ]
         .into_iter()
         .chain(NpcId::CARAVAN)
+        .chain(NpcId::CLARA_ABBEY)
         {
             if !seen.contains(&id) {
                 return Err(format!("{}: missing NPC {}", Self::PATH, id.key()));

@@ -486,6 +486,66 @@
                 ),
             ],
         ),
+        (
+            id: aumer,
+            name: "Master Aumer",
+            topics: [
+                (id: "the_order", label: "What is The Order of The Creator?", reply: Text("A house of people who ask what can be known by looking carefully. Whatever has being receives it from The Creator, who is good. We did not need a light on the ice to learn that. We learned it from ice, breath, and the fact that there is anything here at all.")),
+                (id: "the_ranks", label: "How is the house ordered?", reply: Text("Four ranks. A Novice learns to keep the house before he keeps his own counsel. A Fellow studies and works. An Elder teaches. The Master answers for all of them, which is less grand than it sounds. Mostly it means being the one woken.")),
+                (id: "evil", label: "Do you believe in evil?", reply: Text("I believe in wounds. A crack in a lamp bowl is real enough to spill the oil, yet it is nothing but the bowl failing to be whole where it should. We say evil is like that: a privation of good, not a second maker. That makes it no less worth mending.")),
+            ],
+        ),
+        (
+            id: ysolde,
+            name: "Elder Ysolde",
+            topics: [
+                (id: "study", label: "What do you teach here?", reply: Text("Attention, chiefly. The scriptorium holds slates on Uumma that other hands cut long ago, and every Novice wants the last chapter first. Uumma answers a settled mind better than a hungry one, so we begin with what is already inside you.")),
+                (id: "natural_religion", label: "What is natural religion?", reply: Text("What a person can reason toward without being told. Things change, and nothing gives itself what it does not have. Follow that far enough and you arrive at a source that lacks nothing. We call it The Creator. You may argue the steps. We would be disappointed if you did not.")),
+                (id: "slates", label: "What are all these slates?", reply: Text("Treatises, star counts, Focus manuals, and a great many stores ledgers that someone once filed as philosophy. Cold keeps them well. Careless hands do not.")),
+            ],
+        ),
+        (
+            id: brannoc,
+            name: "Elder Brannoc",
+            topics: [
+                (id: "study", label: "What do you do in this room?", reply: Text("Sit, mostly. Then I ask the others what they noticed while sitting. A Power that reaches outward is only as true as your sight of what it reaches for. Look first. Most people find that the harder lesson.")),
+                (id: "uumma", label: "What is Uumma, to your Order?", reply: Text("Something given, like breath. There are those on the ice who treat it as a thing to seize and pile up. We think a person who only gathers power ends by being gathered up in it. Wisdom asks what the power is for.")),
+                (id: "the_ranks", label: "What does an Elder do?", reply: Text("Teaches, and is corrected by the people he teaches. The second part was not mentioned when I accepted.")),
+            ],
+        ),
+        (
+            id: cael,
+            name: "Fellow Cael",
+            topics: [
+                (id: "daily_life", label: "What is a day like here?", reply: Text("Lamps first. Then study, then whatever has frozen that should not have, then study again. The chimes down the ridge need their cords checked whenever the wind has been bold.")),
+                (id: "trail_markers", label: "Who keeps the trail markers?", reply: Text("We do. A cairn is a fired stone set on a fired stone by someone who hopes you will arrive. The crystal chimes are for when you cannot see the cairn. Walk toward the sound and you will find us, or at least the last place we repaired.")),
+            ],
+        ),
+        (
+            id: maren,
+            name: "Fellow Maren",
+            topics: [
+                (id: "stores", label: "How does the house get by up here?", reply: Text("By counting. Oil, meal, lamp crystal, and patience, in that order. We make what we can and waste as little as we are able. A contemplative life still wants someone to see that the jars are sealed.")),
+                (id: "this_house", label: "Why build so far from everyone?", reply: Text("Quiet. Nivalis is warm and busy, and the inn is full of travelers telling the same fright three ways. Up here you can hear yourself think, which some weeks is not the comfort it sounds.")),
+            ],
+        ),
+        (
+            id: hollis,
+            name: "Fellow Hollis",
+            topics: [
+                (id: "the_order", label: "You wear the dress of The Order.", reply: Text("I am a Fellow of Clara Abbey. I study, I mend, and I ask more questions than is restful for the others. We hold that The Creator is good and gives being to all that is. Keeping hold of that is easier beside a hearth.")),
+                (id: "this_camp", label: "What is this place?", reply: Text("A Clan camp. They gather Uumma as if it were fuel, and they think everyone else does too, only more secretly. I would not linger where they can see you.")),
+            ],
+        ),
+        (
+            id: pim,
+            name: "Novice Pim",
+            topics: [
+                (id: "guest_bed", label: "May a traveler rest here?", reply: Text("The bed by the far wall is yours. No errand, no fee, and nobody asks where you have been until you have slept. That is older than any rule I have had to memorize.")),
+                (id: "daily_life", label: "What does a Novice do?", reply: Text("Hearth, bedding, oil, and listening. I am told the listening is the important one. I am told this while carrying oil.")),
+                (id: "bearings", label: "What should I know about the house?", reply: Text("The hall is where the Master receives people. Slates and desks are on the west side, with the study behind them. Stores and our cots are on the east. From the gate, the cairns lead back down the ridge to the pass and the inn.")),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs are NoticeId variants authored as their snake_case keys.

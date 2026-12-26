@@ -241,43 +241,53 @@ impl LiveAreaRecords {
             );
         }
         records.guards_hostile = save.world.guards_hostile;
-        if startup != Area::Surface {
-            // Named NPCs and merchants live on the Surface, so an interior
-            // startup seeds their checkpoint state as absent records for
-            // the first Surface build to restore, exactly as a departure
-            // capture would. The caravan's route state and the gate's
-            // elapsed lift are live-only and rebuild from authored content
-            // and the journal, as they do for a tent load.
-            let state = records.state_mut(Area::Surface);
-            for (&id, saved) in &save.npcs {
-                state.checkpoint_npcs.insert(id);
-                state.npcs.insert(
-                    id,
-                    LiveNpc {
-                        actor: LiveActor {
-                            position: if saved.use_inn_post(id) {
-                                crate::crossing::INNKEEPER_POST.to_array()
-                            } else {
-                                saved.actor.position
-                            },
-                            rotation: saved.actor.rotation,
-                            scale: Vec3::ONE.to_array(),
-                            health: 0.0,
-                            maximum: 0.0,
-                            dead: saved.actor.dead,
-                        },
-                        flee: saved.flee.clone(),
-                        corpse_loot: saved.corpse_loot.clone(),
-                        player_contributed: save.experience.npc_contributions.contains(&id),
-                        homebound: None,
-                    },
-                );
+        for (&id, saved) in &save.npcs {
+            if id.area() != startup {
+                let contributed = save.experience.npc_contributions.contains(&id);
+                records.seed_npc(id, saved, contributed);
             }
+        }
+        if startup != Area::Surface {
+            // Merchants live on the Surface, so an interior startup seeds
+            // their checkpoint state as absent records for the first
+            // Surface build to restore, exactly as a departure capture
+            // would. The caravan's route state and the gate's elapsed lift
+            // are live-only and rebuild from authored content and the
+            // journal, as they do for a tent load.
+            let state = records.state_mut(Area::Surface);
             for (&id, saved) in &save.merchants {
                 state.merchants.insert(id, Merchant::from_saved(id, saved));
             }
         }
         records
+    }
+
+    /// Seed an absent Area with one checkpoint NPC record for its first
+    /// build to restore.
+    fn seed_npc(&mut self, id: NpcId, saved: &SavedNpc, player_contributed: bool) {
+        let state = self.state_mut(id.area());
+        state.checkpoint_npcs.insert(id);
+        state.npcs.insert(
+            id,
+            LiveNpc {
+                actor: LiveActor {
+                    position: if saved.use_inn_post(id) {
+                        crate::crossing::INNKEEPER_POST.to_array()
+                    } else {
+                        saved.actor.position
+                    },
+                    rotation: saved.actor.rotation,
+                    scale: Vec3::ONE.to_array(),
+                    health: 0.0,
+                    maximum: 0.0,
+                    dead: saved.actor.dead,
+                },
+                flee: saved.flee.clone(),
+                corpse_loot: saved.corpse_loot.clone(),
+                player_contributed,
+                homebound: None,
+            },
+        );
     }
 
     /// Apply one sleep turnover to absent records: heal every living
@@ -435,12 +445,47 @@ fn heal_record(actor: &mut LiveActor) {
     }
 }
 
+/// Record the named NPCs who live in `area`. Travelling caravan villagers
+/// carry no flee state yet and rebuild from the convoy's route progress.
+fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState) {
+    let mut query = world.query::<(
+        &NpcId,
+        &Transform,
+        &Health,
+        Option<&FleeState>,
+        Has<Dead>,
+        Option<&ExperienceReward>,
+        Option<&Homebound>,
+        Option<&CorpseLoot>,
+    )>();
+    for (id, transform, health, flee, dead, reward, homebound, loot) in query.iter(world) {
+        if id.area() != area || (flee.is_none() && homebound.is_none()) {
+            continue;
+        }
+        state.npcs.insert(
+            *id,
+            LiveNpc {
+                actor: LiveActor::capture(transform, health, dead),
+                flee: flee.map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
+                corpse_loot: match loot {
+                    Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
+                    _ => Vec::new(),
+                },
+                player_contributed: reward.is_some_and(|reward| reward.player_contributed),
+                homebound: (!dead)
+                    .then_some(homebound)
+                    .flatten()
+                    .map(Homebound::snapshot),
+            },
+        );
+    }
+}
+
 /// Snapshot one resident Area into the live records and mark it absent.
 ///
 /// Only stable IDs are recorded; nothing here serializes entity IDs.
-/// Named NPCs, merchants, and the caravan live on the Surface, so their
-/// records are captured with that Area. Travelling caravan villagers
-/// carry no flee state yet and rebuild from the convoy's route progress.
+/// Named NPCs are captured with the Area they live in. Merchants and the
+/// caravan live on the Surface, so their records are captured with it.
 pub fn capture_area_records(world: &mut World, area: Area) {
     let mut state = LiveAreaState::default();
     {
@@ -481,41 +526,8 @@ pub fn capture_area_records(world: &mut World, area: Area) {
             }
         }
     }
+    capture_npc_records(world, area, &mut state);
     if area == Area::Surface {
-        let mut query = world.query::<(
-            &NpcId,
-            &Transform,
-            &Health,
-            Option<&FleeState>,
-            Has<Dead>,
-            Option<&ExperienceReward>,
-            Option<&Homebound>,
-            Option<&CorpseLoot>,
-        )>();
-        for (id, transform, health, flee, dead, reward, homebound, loot) in query.iter(world) {
-            // Travelling villagers have neither component and rebuild
-            // from the convoy's route progress instead.
-            if flee.is_none() && homebound.is_none() {
-                continue;
-            }
-            state.npcs.insert(
-                *id,
-                LiveNpc {
-                    actor: LiveActor::capture(transform, health, dead),
-                    flee: flee
-                        .map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
-                    corpse_loot: match loot {
-                        Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
-                        _ => Vec::new(),
-                    },
-                    player_contributed: reward.is_some_and(|reward| reward.player_contributed),
-                    homebound: (!dead)
-                        .then_some(homebound)
-                        .flatten()
-                        .map(Homebound::snapshot),
-                },
-            );
-        }
         let mut query = world.query::<&Merchant>();
         for merchant in query.iter(world) {
             state.merchants.insert(merchant.id(), merchant.clone());

@@ -2,6 +2,7 @@
 //! camp, and the travelers' guest bed.
 
 use super::{
+    crossing::{capsule_radius_m, descendants},
     navigation::{ground, instance_of, route},
     *,
 };
@@ -11,18 +12,19 @@ use crate::{
         CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
         PASS_MOUTH, PASS_RETURN,
     },
-    content::{ContentId, NpcId},
+    content::{ContentId, NpcId, ROBE_WEAVE_MATERIAL},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     experience::DiscoveredLocations,
     headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
     interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
-    player::PLAYER_GROUND_OFFSET,
+    nemi::FleeState,
+    player::{PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
     save::{CLARA_ABBEY_BED, RespawnClock, SaveSlot, checkpoint_origin},
     ui::compass::CompassPin,
     world::{AreaInstance, AreaMember},
 };
-use bevy::input::ButtonState;
+use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName, input::ButtonState};
 
 const LANDING_TOLERANCE_M: f32 = 0.15;
 
@@ -331,4 +333,197 @@ fn strike_down(app: &mut App, target: Entity) {
     });
     app.update();
     assert!(app.world().get::<Dead>(target).is_some());
+}
+
+fn member(world: &mut World, id: NpcId) -> Entity {
+    let found: Vec<Entity> = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .filter_map(|(entity, other)| (*other == id).then_some(entity))
+        .collect();
+    assert_eq!(found.len(), 1, "exactly one {id:?}");
+    found[0]
+}
+
+fn is_dead(app: &mut App, id: NpcId) -> bool {
+    let world = app.world_mut();
+    let entity = member(world, id);
+    world.get::<Dead>(entity).is_some()
+}
+
+fn assert_dead_members(app: &mut App, dead: &[NpcId]) {
+    for id in NpcId::CLARA_ABBEY {
+        assert_eq!(is_dead(app, id), dead.contains(&id), "{id:?}");
+    }
+}
+
+/// The colour of the main weave on the robes `person` wears.
+fn robe_color(world: &World, person: Entity) -> Color {
+    let material = descendants(world, person)
+        .into_iter()
+        .find(|&part| {
+            world
+                .get::<GltfMaterialName>(part)
+                .is_some_and(|name| name.0 == ROBE_WEAVE_MATERIAL)
+        })
+        .and_then(|part| world.get::<MeshMaterial3d<StandardMaterial>>(part))
+        .expect("every member wears robes");
+    world
+        .resource::<Assets<StandardMaterial>>()
+        .get(&material.0)
+        .expect("a bound material")
+        .base_color
+}
+
+/// The colliders a standing person at `feet` would be inside of, other than
+/// their own and the floor under them.
+fn obstructions(world: &mut World, own: Entity, feet: Vec3) -> Vec<Entity> {
+    let radius = PLUTONIAN_COLLIDER_RADIUS_M;
+    world
+        .run_system_once(move |spatial: SpatialQuery| {
+            spatial.shape_intersections(
+                &Collider::capsule(radius, 0.8),
+                feet + Vec3::Y * (radius + 0.6),
+                Quat::IDENTITY,
+                &SpatialQueryFilter::from_excluded_entities([own]),
+            )
+        })
+        .expect("the probe runs")
+}
+
+#[test]
+fn every_member_of_the_order_keeps_a_clear_walkable_post_and_speaks() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    let world = app.world_mut();
+    let instance = instance_of(world, Area::ClaraAbbey);
+    let landing = ground(world, instance, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
+    let mut robe_colors = Vec::new();
+    for id in NpcId::CLARA_ABBEY {
+        let world = app.world_mut();
+        let person = member(world, id);
+        let robe = robe_color(world, person);
+        assert!(
+            !robe_colors.contains(&robe),
+            "{id:?} wears a cloak tint of their own over the robes"
+        );
+        robe_colors.push(robe);
+        let pose = *world.get::<Transform>(person).expect("posed");
+        let radius = capsule_radius_m(world.get::<Collider>(person).expect("a body"));
+        assert!(
+            (radius - AgentSize::Humanoid.radius_m()).abs() < f32::EPSILON,
+            "{id:?} shares the humanoid mesh radius, not {radius} m"
+        );
+        let feet = ground(world, instance, pose.translation + Vec3::Y);
+        assert!(
+            feet.distance(pose.translation) < LANDING_TOLERANCE_M,
+            "{id:?} stands at {} over floor {feet}",
+            pose.translation
+        );
+        route(world, Area::ClaraAbbey, AgentSize::Humanoid, landing, feet);
+        let blocked = obstructions(world, person, pose.translation);
+        assert!(blocked.is_empty(), "{id:?} is inside {blocked:?}");
+
+        let front = pose.translation + pose.rotation * Vec3::Z * 1.3;
+        place_player(&mut app, front + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+        app.world_mut().resource_mut::<Orbit>().yaw =
+            (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((person, InteractionTarget::Talk)),
+            "{id:?}"
+        );
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        assert!(
+            app.world()
+                .resource::<Dialogue>()
+                .selected_topic()
+                .is_some()
+        );
+        tap_key(&mut app, KeyCode::Escape, "");
+        assert!(!app.world().resource::<Dialogue>().is_open(), "{id:?}");
+    }
+}
+
+#[test]
+fn a_struck_mystic_flees_over_the_abbey_mesh_and_returns_to_their_post() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    let person = member(app.world_mut(), NpcId::Cael);
+    let post = app
+        .world()
+        .get::<Transform>(person)
+        .expect("posed")
+        .translation;
+    place_player(
+        &mut app,
+        post + Vec3::new(1.5, PLAYER_GROUND_OFFSET + 0.05, 0.0),
+    );
+    let source = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source,
+        target: person,
+        damage: 1,
+        contact: None,
+    });
+    let at_post = move |world: &World| {
+        let pose = world.get::<Transform>(person).expect("posed").translation;
+        pose.xz().distance(post.xz())
+    };
+    step_until(&mut app, 500, |world| at_post(world) > 2.0);
+    place_player(
+        &mut app,
+        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
+    );
+    step_until(&mut app, 3_000, |world| {
+        at_post(world) < 0.5
+            && world
+                .get::<FleeState>(person)
+                .expect("a civilian")
+                .can_talk()
+    });
+}
+
+#[test]
+fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    assert_dead_members(&mut app, &[]);
+    for id in [NpcId::Aumer, NpcId::Hollis] {
+        let person = member(app.world_mut(), id);
+        strike_down(&mut app, person);
+    }
+    leave_high_ice(&mut app);
+    wait_for_transfer(&mut app, Area::Surface);
+    enter_high_ice(&mut app);
+    assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis]);
+    leave_high_ice(&mut app);
+    wait_for_transfer(&mut app, Area::Surface);
+
+    // A checkpoint outside the abbey carries the absent household.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload(&mut app);
+    enter_high_ice(&mut app);
+    assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis]);
+
+    // So does one made beside them, and a death after it rolls back.
+    let person = member(app.world_mut(), NpcId::Pim);
+    strike_down(&mut app, person);
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    sleep_through_menu(
+        &mut app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let person = member(app.world_mut(), NpcId::Maren);
+    strike_down(&mut app, person);
+    reload(&mut app);
+    assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis, NpcId::Pim]);
 }
