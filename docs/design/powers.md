@@ -89,6 +89,11 @@ Learning never swaps the currently active Power.
 The player selects exactly one active Power from the character sheet's Powers tab
 as a pre-fight commitment, so casting in combat always has a predictable result.
 
+While foundational manuals can be found in the world,
+deeper study and additional Powers are tied to the mystic order
+and the optional Focus trials at its monastery
+(see [Story](Story.md) and [Lore](Lore.md)).
+
 ## Foundational Powers
 
 - **Heal** (self): restores a flat amount scaled by Focus rather than maximum health,

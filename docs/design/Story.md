@@ -1,7 +1,7 @@
 # Story
 
 This is an intentionally incomplete outline of the main story,
-grounded in the events currently present in the game.
+covering both the events currently present in the game and the next planned arc.
 The setting's background is collected separately in [Lore](Lore.md).
 
 ## A light for the crossing
@@ -70,14 +70,54 @@ and he records the account beside the caravan's without explaining either away.
 He settles into his standing role as the Survey's handler in this country:
 whatever the player brings back from beyond the crossing goes first to that room.
 
-## Beyond the crossing
+## The mystic monastery
 
-The story beyond the inn debrief remains open.
-The strange sounds on the ice and the broader significance of the Relay
-stay unresolved, carried by an established rhythm:
+Open to following any lead on the strange lights,
+the auditor sends the player to his counterpart at a mystic monastery:
+the house's **Master**, whom the auditor believes may know something about what walks the Flats.
+The tension between the auditor and the mystics is pragmatism versus hopefulness.
+Grounded in natural religion,
+the mystics begin with a positive outlook on the lights,
+holding that everything with being receives its being from The Creator, who is good.
+The auditor has explored the world, seen many evils,
+and is unconvinced by metaphysical arguments that evil is merely privation.
+
+At the monastery, the player learns that a **Fellow** went out to investigate the light
+and never returned.
+The search for the missing Fellow is part of the main quest
+and remains open to every character regardless of background or Focus investment.
+Following the trail, the player finds the Fellow alive,
+held captive by **the Clan** — an old faction of Uumma-wielders
+who pursue power rather than wisdom.
+The Clan has been hunting the strange lights,
+believing that catching one will allow them to draw out its great power,
+though they have not caught one yet.
+They captured the Fellow to find out what the mystics know,
+only to learn he knew very little.
+Rescuing the Fellow and returning with that account to the Master and the auditor
+establishes the Clan as an active threat on the ice
+and carries the established debrief rhythm forward.
+
+## Joining the order
+
+Alongside the main quest, Focus-oriented characters can pursue an optional side questline
+at the monastery to join the mystic order.
+Through a series of trials reflecting the order's ranks
+(**Novice**, **Fellow**, **Elder**, and **Master**),
+the player earns standing in the order and learns new [Powers](powers.md) along the way.
+
+## Beyond the monastery
+
+The story beyond the Fellow's rescue and the Clan's introduction remains open.
+What the strange lights truly are,
+whether the Clan succeeds in catching one,
+the strange sounds on the ice,
+and the broader significance of the Relay stay unresolved,
+carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 
-The current sequence is authored in the
+The sequence through the inn debrief is currently authored in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
-[dialogue catalog](../../data/dialogue/catalog.dialogue.ron);
+[dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
+while the monastery chapter and the order's side questline are planned next;
 see [Quests](quests.md) for runtime behavior.
