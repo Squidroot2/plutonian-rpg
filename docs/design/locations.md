@@ -61,9 +61,10 @@ To help players orient during an outing without revealing live coordinates,
 the map names the last Location discovered on the current outing;
 this anchor is not saved and clears on sleep, since the next outing begins at a known bed.
 
-Interior Areas cannot be projected meaningfully onto the Surface sheet,
+Separate Areas cannot be projected meaningfully onto the Surface sheet,
 so the map tab displays the Surface as the main sheet
-and gives interior Areas like the Old Relay their own panels on the same tab.
+and gives other Areas — such as interior Areas like the Old Relay
+and outlying regions like [The High Cloister](monastery.md) — their own panels on the same tab.
 The map tab also displays the current date in the six-day Plutonian week,
 derived from the same day counter used by sleep and checkpoints.
 
