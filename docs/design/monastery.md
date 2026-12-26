@@ -7,8 +7,8 @@ the abbey's **Master**, hoping The Order knows something about the strange light
 
 This document settles the monastery's geography, roster, shelter rules,
 and the missing Fellow main quest described in [Story](Story.md) and [Lore](Lore.md).
-Hostile Clan combat behavior and Uumma casting are designed separately,
-as are The Order's optional Focus trials and new [Powers](powers.md).
+Hostile Clan combat behavior and Uumma casting are described in [The Clan](clan.md),
+while The Order's optional Focus trials and new [Powers](powers.md) are designed separately.
 
 ## Geography, route, and Area boundary
 
