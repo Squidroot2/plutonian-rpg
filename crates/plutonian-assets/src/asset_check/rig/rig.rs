@@ -16,6 +16,7 @@ use plutonian_game::runtime::{
         LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP,
         SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
     },
+    lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL},
     loading::CHARACTER_MODEL,
     player::{
         ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
@@ -142,6 +143,23 @@ pub(crate) fn check_weapons(
     check_staff_holster(model, worn(ItemKind::HushcapStaff), failures);
     check_weapon_holsters(model, items, models, failures);
     check_sword(model, worn(ItemKind::Shortsword), failures);
+    check_lantern_mount(model, models.get(LANTERN_WORN_MODEL), failures);
+}
+
+fn check_lantern_mount(model: &Model, worn: Option<&Model>, failures: &mut Failures) {
+    let Some(mount) = require_node(model, CHARACTER_MODEL, LANTERN_BELT_BONE, failures) else {
+        return;
+    };
+    let parents = parents(model, failures);
+    let spine = model.node_index(SPINE_BONE);
+    failures.require(
+        spine.is_some() && parents[mount] == spine,
+        CHARACTER_MODEL,
+        format!("{LANTERN_BELT_BONE} must be parented to {SPINE_BONE}"),
+    );
+    if let Some(lantern) = worn {
+        require_node(lantern, LANTERN_WORN_MODEL, LANTERN_GLASS_NODE, failures);
+    }
 }
 
 /// Character-space bounding envelope and arm clearance required for right-side rear holsters.

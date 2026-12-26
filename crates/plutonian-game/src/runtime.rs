@@ -41,6 +41,9 @@ pub mod inn_cellar {
 pub mod inventory {
     pub use crate::inventory::PICKUP_GROUND_CLEARANCE_M;
 }
+pub mod lantern {
+    pub use crate::lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL};
+}
 pub mod loading {
     pub use crate::loading::{
         CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene,

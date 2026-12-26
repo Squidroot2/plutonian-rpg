@@ -29,6 +29,7 @@ pub struct Snapshot {
     pub(super) world: SavedWorld,
     pub(crate) powers: KnownPowers,
     pub(crate) equipped_consumable: Option<ItemKind>,
+    pub lantern: crate::lantern::LanternState,
     pub recipes: crate::crafting::KnownRecipes,
     pub(crate) meal: Meal,
     pub discovered_locations: DiscoveredLocations,
@@ -191,6 +192,8 @@ impl Snapshot {
                 .auditor_meeting_day
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_entries()
+            && self.lantern.is_valid()
+            && self.lantern.owned == (self.inventory.count(ItemKind::IlosLantern) > 0)
             && self.journal.tracked_is_valid()
             && self.progression.is_valid()
             && self.meal.is_valid()
@@ -223,6 +226,7 @@ impl Snapshot {
                     && npc.corpse_loot.iter().all(|stack| {
                         stack.quantity > 0
                             && stack.item != ItemKind::BeaconCore
+                            && stack.item != ItemKind::IlosLantern
                             && (stack.item != ItemKind::CellarKey
                                 || (id == NpcId::Innkeeper && stack.quantity == 1))
                     })

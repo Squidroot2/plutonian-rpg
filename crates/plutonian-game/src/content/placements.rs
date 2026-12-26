@@ -552,6 +552,7 @@ impl Placements {
         }
         self.validate_inn_infestation(enemies)?;
         let mut pickups = BTreeSet::new();
+        let mut lantern_pickups = 0_usize;
         for entry in &self.pickups {
             let id = entry.id;
             if !pickups.insert(id) || !Vec3::from_array(entry.position).is_finite() {
@@ -559,9 +560,21 @@ impl Placements {
                     "Pickup {id} has a duplicate ID or non-finite position"
                 ));
             }
-            items
-                .validate_stack(entry.stack)
-                .map_err(|error| format!("Pickup {id}: {error}"))?;
+            if entry.stack.item == super::ItemKind::IlosLantern {
+                items
+                    .require(super::ItemKind::IlosLantern)
+                    .map_err(|error| format!("Pickup {id}: {error}"))?;
+                if entry.stack.quantity != 1 || entry.renews || lantern_pickups > 0 {
+                    return Err(format!(
+                        "Pickup {id}: Ilo's lantern must appear at most once as a non-renewing pickup of quantity 1"
+                    ));
+                }
+                lantern_pickups += 1;
+            } else {
+                items
+                    .validate_stack(entry.stack)
+                    .map_err(|error| format!("Pickup {id}: {error}"))?;
+            }
         }
         Ok(())
     }

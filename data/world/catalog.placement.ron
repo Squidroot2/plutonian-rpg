@@ -23,6 +23,7 @@
         (id: "ilo_camp_methane_ice_west", area: Surface, position: (-115.6, 0.5, 170.0), stack: (item: "methane_ice", quantity: 1), renews: true),
         (id: "ilo_camp_methane_ice_center", area: Surface, position: (-114.2, 0.5, 170.7), stack: (item: "methane_ice", quantity: 1), renews: true),
         (id: "ilo_camp_methane_ice_east", area: Surface, position: (-112.8, 0.5, 170.2), stack: (item: "methane_ice", quantity: 1), renews: true),
+        (id: "deep_roost_ilos_lantern", area: Surface, position: (74.5, 0.5, 199.5), stack: (item: "ilos_lantern", quantity: 1)),
         (id: "core_trail_reinforced_armor", area: Surface, position: (-3.0, 2.0, -115.0), stack: (item: "reinforced_armor", quantity: 1)),
         (id: "core_trail_reinforced_helmet", area: Surface, position: (3.0, 2.0, -120.0), stack: (item: "reinforced_helmet", quantity: 1)),
     ],

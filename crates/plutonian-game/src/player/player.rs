@@ -196,6 +196,7 @@ pub struct NewAppearance(pub PlayerAppearance);
     crate::experience::LastDiscovery,
     crate::powers::CastCycle,
     crate::consumables::DrinkCycle,
+    crate::lantern::LanternState,
     Petting,
     FootstepCadence,
     Inventory,

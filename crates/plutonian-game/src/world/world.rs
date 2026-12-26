@@ -355,11 +355,14 @@ fn spawn_world(
                     (start.inventory.clone(), start.equipment.clone())
                 })
             }),
-        known_powers,
-        crate::inventory::EquippedConsumable::from_checkpoint(
-            checkpoint.and_then(|save| save.equipped_consumable),
+        (
+            known_powers,
+            crate::inventory::EquippedConsumable::from_checkpoint(
+                checkpoint.and_then(|save| save.equipped_consumable),
+            ),
+            known_recipes,
+            checkpoint.map(|save| save.lantern).unwrap_or_default(),
         ),
-        known_recipes,
         discovered_locations,
         background,
         checkpoint.map_or_else(|| new_appearance.0.clone(), |save| save.appearance.clone()),
@@ -478,9 +481,12 @@ fn spawn_player(
     scrip: crate::trading::Scrip,
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
-    known_powers: crate::powers::KnownPowers,
-    equipped_consumable: crate::inventory::EquippedConsumable,
-    known_recipes: crate::crafting::KnownRecipes,
+    (known_powers, equipped_consumable, known_recipes, lantern): (
+        crate::powers::KnownPowers,
+        crate::inventory::EquippedConsumable,
+        crate::crafting::KnownRecipes,
+        crate::lantern::LanternState,
+    ),
     discovered_locations: crate::experience::DiscoveredLocations,
     background: Option<BackgroundId>,
     look: crate::player::PlayerAppearance,
@@ -515,7 +521,7 @@ fn spawn_player(
         experience,
         scrip,
         loadout,
-        (known_powers, equipped_consumable, known_recipes),
+        (known_powers, equipped_consumable, known_recipes, lantern),
         discovered_locations,
     ));
     player.insert((
@@ -553,6 +559,7 @@ fn spawn_player(
             .observe(super::sole_contact::bind)
             .observe(bind_actor_animation)
             .observe(bind_equipment_attachments)
+            .observe(crate::lantern::bind_lantern_attachment)
             .observe(bind_actor_appearance);
     });
 }

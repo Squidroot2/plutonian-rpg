@@ -30,6 +30,7 @@ pub mod hushcap;
 pub mod inn_cellar;
 pub mod interaction;
 pub mod inventory;
+pub mod lantern;
 pub mod level;
 pub mod loading;
 pub mod music;

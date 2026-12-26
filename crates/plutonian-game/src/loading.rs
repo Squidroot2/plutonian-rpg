@@ -89,6 +89,7 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
+    pub lantern_worn: Handle<Gltf>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
     pub unequip_sound: Handle<AudioSource>,
@@ -161,6 +162,7 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
+            lantern_worn: pickup_handle,
             footstep_sound: Handle::default(),
             equip_sound: Handle::default(),
             unequip_sound: Handle::default(),
@@ -168,21 +170,27 @@ impl GameAssets {
     }
 
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
-        [&self.character, &self.core, &self.dummy, &self.crystal_bolt]
-            .into_iter()
-            .chain(
-                self.outpost
-                    .iter()
-                    .chain(self.relay.iter())
-                    .chain(self.south_basin.iter())
-                    .chain(self.worm_nest_interior.iter())
-                    .chain(self.inn_cellar.iter())
-                    .flat_map(|(visuals, collision)| [visuals, collision]),
-            )
-            .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
-            .chain(self.enemies.values())
-            .chain(self.pickups.values())
-            .chain(self.worn.values())
+        [
+            &self.character,
+            &self.core,
+            &self.dummy,
+            &self.crystal_bolt,
+            &self.lantern_worn,
+        ]
+        .into_iter()
+        .chain(
+            self.outpost
+                .iter()
+                .chain(self.relay.iter())
+                .chain(self.south_basin.iter())
+                .chain(self.worm_nest_interior.iter())
+                .chain(self.inn_cellar.iter())
+                .flat_map(|(visuals, collision)| [visuals, collision]),
+        )
+        .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
+        .chain(self.enemies.values())
+        .chain(self.pickups.values())
+        .chain(self.worn.values())
     }
 }
 
@@ -338,6 +346,7 @@ fn load(
                 )
             })
             .collect(),
+        lantern_worn: server.load(crate::lantern::LANTERN_WORN_MODEL),
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),

@@ -192,27 +192,11 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         .map_err(|error| format!("Could not create {}: {error}", out_dir.display()))?;
     println!("Resolution: {SHOT_WIDTH}x{SHOT_HEIGHT}");
 
+    let uncapped = views.iter().any(|view| view.measure_frames > 0);
     let mut app = App::new();
     add_desktop_rendering(
         &mut app,
-        Window {
-            title: "The Plutonian — Shots".into(),
-            resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
-            mode: WindowMode::Windowed,
-            resizable: false,
-            // Only the creation suite changes the window's shape.
-            resize_constraints: if suite == ShotSuite::Creation {
-                WindowResizeConstraints::default()
-            } else {
-                WindowResizeConstraints {
-                    min_width: 1280.0,
-                    min_height: 800.0,
-                    max_width: 1280.0,
-                    max_height: 800.0,
-                }
-            },
-            ..default()
-        },
+        shots_window(suite, uncapped),
         RenderPlugin {
             synchronous_pipeline_compilation: true,
             ..default()
@@ -245,7 +229,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     if suite != ShotSuite::Documentation && suite != ShotSuite::QuestHud {
         crate::ui::settings::hide_fps_for_capture(&mut app);
     }
-    if suite == ShotSuite::Cast {
+    if suite == ShotSuite::Cast || uncapped {
         app.insert_resource(WinitSettings::continuous());
     }
     if suite == ShotSuite::Crafting {
@@ -357,6 +341,32 @@ fn stage_checkpoint(
             );
     }
     Ok(staged)
+}
+
+fn shots_window(suite: ShotSuite, uncapped: bool) -> Window {
+    Window {
+        title: "The Plutonian — Shots".into(),
+        resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
+        mode: WindowMode::Windowed,
+        present_mode: if uncapped {
+            bevy::window::PresentMode::AutoNoVsync
+        } else {
+            bevy::window::PresentMode::AutoVsync
+        },
+        resizable: false,
+        // Only the creation suite changes the window's shape.
+        resize_constraints: if suite == ShotSuite::Creation {
+            WindowResizeConstraints::default()
+        } else {
+            WindowResizeConstraints {
+                min_width: 1280.0,
+                min_height: 800.0,
+                max_width: 1280.0,
+                max_height: 800.0,
+            }
+        },
+        ..default()
+    }
 }
 
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {

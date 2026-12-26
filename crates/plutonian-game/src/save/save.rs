@@ -23,7 +23,7 @@ pub(crate) use types::{CheckpointOrigin, SavedExperience, SavedNpc, SavedPickup,
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x33\x00";
+pub(super) const HEADER: &[u8; 6] = b"PLUT\x34\x00";
 pub const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
