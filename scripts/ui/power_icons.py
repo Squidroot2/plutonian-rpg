@@ -3,6 +3,9 @@
 
 Produces transparent PNG sprites (4x the 38px logical HUD height, 152x152):
   - power_heal.png: faceted vitality cross inside an octagonal aperture
+  - power_crystalline_ward.png: faceted crystal shield
+  - power_second_wind.png: rising amber chevrons between wind streaks
+  - power_mending.png: small vitality cross inside a renewing ring
   - power_crystal_bolt.png: faceted crystal shard streaking diagonally
 
 Visual language mirrors scripts/ui/ranged_icons.py (faceted Plutonian geometry
@@ -30,6 +33,17 @@ HEAL_BRIGHT = '#72f5b8'
 HEAL_MID = '#2bc47d'
 HEAL_DARK = '#126641'
 HEAL_GLOW = '#52eb9e'
+
+# Crystalline Ward palette: pale violet crystal
+WARD_CORE = '#f6f2ff'
+WARD_BRIGHT = '#c9b8ff'
+WARD_MID = '#8a72e0'
+WARD_DEEP = '#45338c'
+
+# Second Wind palette: warm stamina amber
+WIND_CORE = '#fff8e0'
+WIND_BRIGHT = '#ffd166'
+WIND_MID = '#e09a2b'
 
 # Crystal Bolt palette: electric frost / crystalline cyan-azure
 BOLT_CORE = '#eefcff'
@@ -116,6 +130,88 @@ def power_heal() -> str:
     return svg_wrap(w, h, defs, body)
 
 
+def bloom(name: str, color: str) -> str:
+    """Radial glow that lifts an emblem off the dark HUD slot."""
+    return f"""
+    <radialGradient id="{name}" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="{color}" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="{color}" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="{color}" stop-opacity="0.0" />
+    </radialGradient>
+    """
+
+
+def power_crystalline_ward() -> str:
+    w = h = SIZE
+    cx = cy = SIZE // 2
+    body = f"""
+    <circle cx="{cx}" cy="{cy}" r="66" fill="url(#wardBloom)" />
+
+    {corner_brackets(w, h, WARD_MID, 0.9)}
+
+    <!-- Kite shield silhouette, split into four lit facets -->
+    <polygon points="76,22 122,40 116,90 76,132 36,90 30,40"
+             fill="{SLATE_RECESS}" fill-opacity="0.72"
+             stroke="{WARD_BRIGHT}" stroke-width="6" stroke-linejoin="miter" />
+    <polygon points="76,36 76,72 44,64 42,49" fill="{WARD_CORE}" />
+    <polygon points="76,36 110,49 108,64 76,72" fill="{WARD_BRIGHT}" />
+    <polygon points="44,64 76,72 76,114 48,85" fill="{WARD_MID}" />
+    <polygon points="108,64 104,85 76,114 76,72" fill="{WARD_DEEP}" />
+
+    <!-- Bright facet seams -->
+    <g stroke="{WARD_CORE}" stroke-width="3" fill="none" opacity="0.9">
+      <path d="M 76 36 L 76 114" />
+      <path d="M 44 64 L 76 72 L 108 64" />
+    </g>
+    """
+    return svg_wrap(w, h, bloom('wardBloom', WARD_MID), body)
+
+
+def power_second_wind() -> str:
+    w = h = SIZE
+    cx = cy = SIZE // 2
+    body = f"""
+    <circle cx="{cx}" cy="{cy}" r="66" fill="url(#windBloom)" />
+
+    {corner_brackets(w, h, WIND_MID, 0.9)}
+
+    <!-- Three chevrons rising and brightening toward the top -->
+    <polygon points="76,26 112,62 112,82 76,46 40,82 40,62" fill="{WIND_CORE}" />
+    <polygon points="76,56 112,92 112,110 76,74 40,110 40,92" fill="{WIND_BRIGHT}" />
+    <polygon points="76,84 106,114 106,128 76,98 46,128 46,114" fill="{WIND_MID}" />
+
+    <!-- Wind streaks climbing alongside -->
+    <g stroke="{WIND_BRIGHT}" stroke-width="5.5" stroke-linecap="square" opacity="0.75">
+      <line x1="26" y1="104" x2="26" y2="62" />
+      <line x1="126" y1="104" x2="126" y2="62" />
+    </g>
+    """
+    return svg_wrap(w, h, bloom('windBloom', WIND_MID), body)
+
+
+def power_mending() -> str:
+    w = h = SIZE
+    cx = cy = SIZE // 2
+    body = f"""
+    <circle cx="{cx}" cy="{cy}" r="66" fill="url(#mendBloom)" />
+
+    {corner_brackets(w, h, HEAL_MID, 0.9)}
+
+    <!-- Two arrowed arcs chase each other: healing that keeps coming -->
+    <g fill="none" stroke="{HEAL_BRIGHT}" stroke-width="8">
+      <path d="M 32 84 A 45 45 0 0 1 106 43" />
+      <path d="M 120 68 A 45 45 0 0 1 46 109" />
+    </g>
+    <polygon points="98,26 124,50 92,60" fill="{HEAL_CORE}" />
+    <polygon points="54,126 28,102 60,92" fill="{HEAL_CORE}" />
+
+    <!-- Vitality cross, smaller than Heal's -->
+    <polygon points="68,50 84,50 84,68 102,68 102,84 84,84 84,102 68,102 68,84 50,84 50,68 68,68"
+             fill="{HEAL_CORE}" stroke="{HEAL_MID}" stroke-width="3" stroke-linejoin="miter" />
+    """
+    return svg_wrap(w, h, bloom('mendBloom', HEAL_MID), body)
+
+
 def power_crystal_bolt() -> str:
     w = h = SIZE
     cx = cy = SIZE // 2
@@ -173,6 +269,9 @@ def power_crystal_bolt() -> str:
 
 ICONS = [
     ('power_heal.png', SIZE, SIZE, power_heal),
+    ('power_crystalline_ward.png', SIZE, SIZE, power_crystalline_ward),
+    ('power_second_wind.png', SIZE, SIZE, power_second_wind),
+    ('power_mending.png', SIZE, SIZE, power_mending),
     ('power_crystal_bolt.png', SIZE, SIZE, power_crystal_bolt),
 ]
 

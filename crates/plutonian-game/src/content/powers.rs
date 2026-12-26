@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, positive};
+use super::{Catalog, ContentId, StatusEventCondition, StatusTriggerEvent, Statuses, positive};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -47,6 +47,36 @@ impl Powers {
         }
         Ok(())
     }
+
+    /// Every status a Power grants must exist and be granted by that Power's cast.
+    pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
+        for (&id, entry) in &self.0 {
+            let PowerTargeting::SelfStatus { status } = entry.targeting else {
+                continue;
+            };
+            let Some(definition) = statuses.get(status) else {
+                return Err(format!(
+                    "{} entry {id}: references unknown status {status}",
+                    Self::PATH
+                ));
+            };
+            if definition.trigger != StatusTriggerEvent::ConfirmedCast {
+                return Err(format!(
+                    "{} entry {id}: status {status} must use the ConfirmedCast trigger",
+                    Self::PATH
+                ));
+            }
+            if definition.conditions.iter().any(|condition| {
+                matches!(condition, StatusEventCondition::Power(required) if *required != id)
+            }) {
+                return Err(format!(
+                    "{} entry {id}: status {status} is conditioned on another Power",
+                    Self::PATH
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -65,6 +95,13 @@ pub struct PowerDefinition {
 pub enum PowerTargeting {
     SelfHeal {
         strength: u16,
+    },
+    SelfStamina {
+        strength: u16,
+    },
+    /// Grants the caster a status whose strength scales with Power strength.
+    SelfStatus {
+        status: ContentId,
     },
     Projectile {
         damage: u16,
@@ -90,6 +127,13 @@ impl PowerDefinition {
                     return Err("Self-heal strength must be positive".into());
                 }
             }
+            PowerTargeting::SelfStamina { strength } => {
+                if strength == 0 {
+                    return Err("Self-stamina strength must be positive".into());
+                }
+            }
+            // The status catalog loads later; see `Powers::validate_statuses`.
+            PowerTargeting::SelfStatus { .. } => {}
             PowerTargeting::Projectile {
                 damage,
                 speed_mps,
@@ -120,4 +164,69 @@ pub fn test_powers() -> &'static Powers {
         powers.validate().expect("bundled power catalog is valid");
         powers
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::test_statuses;
+
+    #[test]
+    fn rejects_a_self_status_the_powers_own_cast_cannot_grant() {
+        const WARD: ContentId = ContentId::new("crystalline_ward");
+        let power = |status: &str| -> Powers {
+            ron::from_str(&format!(
+                r#"[(id: "test", name: "Test", targeting: SelfStatus(status: "{status}"), cost: 1, cast_s: 1.0, min_focus: 1)]"#
+            ))
+            .expect("test Power parses")
+        };
+        let conditioned_on = |required: &str| {
+            let mut statuses = test_statuses().clone();
+            statuses
+                .statuses
+                .iter_mut()
+                .find(|status| status.id == WARD)
+                .expect("shipped ward")
+                .conditions = vec![StatusEventCondition::Power(ContentId::new(required))];
+            statuses
+        };
+        for (case, status, statuses, valid) in [
+            (
+                "cast status",
+                "crystalline_ward",
+                test_statuses().clone(),
+                true,
+            ),
+            (
+                "unknown status",
+                "missing_status",
+                test_statuses().clone(),
+                false,
+            ),
+            (
+                "hit status",
+                "timed_movement_slow",
+                test_statuses().clone(),
+                false,
+            ),
+            (
+                "own condition",
+                "crystalline_ward",
+                conditioned_on("test"),
+                true,
+            ),
+            (
+                "other Power's condition",
+                "crystalline_ward",
+                conditioned_on("heal"),
+                false,
+            ),
+        ] {
+            assert_eq!(
+                power(status).validate_statuses(&statuses).is_ok(),
+                valid,
+                "{case}"
+            );
+        }
+    }
 }

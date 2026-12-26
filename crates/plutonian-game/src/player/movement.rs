@@ -532,6 +532,10 @@ impl Stamina {
         }
     }
 
+    pub(crate) fn recover(&mut self, amount: f64) {
+        self.pool.recover(amount);
+    }
+
     /// Spend `cost` if enough stamina remains; otherwise empty the pool and return `false`.
     pub(crate) fn spend_or_empty(&mut self, cost: f64) -> bool {
         if self.pool.current() >= cost {

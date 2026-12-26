@@ -1,6 +1,7 @@
 use super::{
     menu_ui::{BUTTON, SELECTED, button, menu_direction, scroll_pane, scroll_row_into_view},
     power_hud::{POWER_COST_DISPLAY_EPSILON, PowerAvailability, power_availability},
+    status_hud::format_strength,
     text_style,
 };
 use bevy::{prelude::*, ui::UiGlobalTransform};
@@ -146,7 +147,14 @@ pub(super) fn refresh(
                 let availability = power_availability(power, ranks.as_deref(), current_uumma, cost);
                 last_availability.push((row.0, availability, cost));
                 background.set_if_neq(row_background(active));
-                label.set_if_neq(row_text(power, *multiplier, cost, active, availability));
+                label.set_if_neq(row_text(
+                    power,
+                    *multiplier,
+                    catalog.as_deref(),
+                    cost,
+                    active,
+                    availability,
+                ));
             }
         }
         return;
@@ -180,7 +188,14 @@ pub(super) fn refresh(
                 .insert(row_background(active))
                 .observe(select)
                 .with_child((
-                    row_text(power, *multiplier, cost, active, availability),
+                    row_text(
+                        power,
+                        *multiplier,
+                        catalog.as_deref(),
+                        cost,
+                        active,
+                        availability,
+                    ),
                     text_style(17.0),
                     Pickable::IGNORE,
                 ));
@@ -191,16 +206,13 @@ pub(super) fn refresh(
 fn row_text(
     power: &PowerDefinition,
     multiplier: PowerStrengthMultiplier,
+    catalog: Option<&Statuses>,
     cost: f64,
     active: bool,
     availability: PowerAvailability,
 ) -> Text {
     let base_cost = f64::from(power.cost);
     let discounted = cost + POWER_COST_DISPLAY_EPSILON < base_cost;
-    let base = match power.targeting {
-        PowerTargeting::SelfHeal { strength } => strength,
-        PowerTargeting::Projectile { damage, .. } => damage,
-    };
     let name = &power.name;
     let status = if active { "  ·  Active" } else { "" };
     let state = match availability {
@@ -216,11 +228,41 @@ fn row_text(
     } else {
         format!("{cost}")
     };
-    let strength = multiplier.scale(base);
+    let strength = strength_label(power.targeting, multiplier, catalog);
     Text::new(format!(
         "{name}{status}{state}\nUumma cost: {cost_label}    Strength: {strength}    Minimum Focus: {}",
         power.min_focus,
     ))
+}
+
+/// What a cast does at the caster's current Power strength.
+fn strength_label(
+    targeting: PowerTargeting,
+    multiplier: PowerStrengthMultiplier,
+    catalog: Option<&Statuses>,
+) -> String {
+    match targeting {
+        PowerTargeting::SelfHeal { strength } | PowerTargeting::SelfStamina { strength } => {
+            multiplier.scale(strength).to_string()
+        }
+        PowerTargeting::Projectile { damage, .. } => multiplier.scale(damage).to_string(),
+        PowerTargeting::SelfStatus { status } => {
+            let granted = catalog.and_then(|catalog| {
+                let definition = catalog.get(status)?;
+                Some((definition, catalog.group(definition.group)?.quantity))
+            });
+            let Some((definition, quantity)) = granted else {
+                return "—".into();
+            };
+            let mut strength = definition.strength;
+            strength.amount = multiplier.scale_amount(strength.amount);
+            let strength = format_strength(strength, quantity);
+            match definition.duration_s {
+                Some(duration_s) => format!("{strength} for {duration_s}s"),
+                None => strength,
+            }
+        }
+    }
 }
 
 fn row_background(active: bool) -> BackgroundColor {
@@ -696,5 +738,20 @@ mod tests {
         assert_eq!(displayed_power(app.world_mut()), heal_ready);
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
+    }
+
+    #[test]
+    fn rows_describe_what_each_shipped_power_does_at_the_casters_strength() {
+        use plutonian_game::content::test_powers;
+
+        let multiplier = PowerStrengthMultiplier::default();
+        for id in test_powers().ids() {
+            let power = test_powers().get(id).expect("listed Power");
+            let label = strength_label(power.targeting, multiplier, Some(test_statuses()));
+            assert!(
+                label.contains(|c: char| c.is_ascii_digit()),
+                "{id}: {label}"
+            );
+        }
     }
 }
