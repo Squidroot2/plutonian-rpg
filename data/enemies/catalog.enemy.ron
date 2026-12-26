@@ -40,7 +40,7 @@
         level: 2,
         name: "Sawjaw",
         health: 30,
-        xp: 45,
+        xp: 30,
         loot: [(item: "gullet_membrane", min: 1, max: 1, chance: 1.0)],
         behavior: Sawjaw(
             speed_mps: 3.8,

@@ -170,7 +170,7 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
         Vec3::new(-37.0, -1.46, 200.0),
         LightingProfileId::SurfaceTrail,
         Vec3::new(-33.0, -1.46, 200.0),
-        LightingProfileId::SurfaceCavern,
+        LightingProfileId::SawjawCave,
         "flats <-> bat cave",
     );
     // Crossing Inn: trail preset until the porch canopy, position-based blend across the doorway.

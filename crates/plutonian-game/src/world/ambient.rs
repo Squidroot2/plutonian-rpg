@@ -518,6 +518,7 @@ fn wind_exposure(profile: LightingProfileId) -> f32 {
         LightingProfileId::NivalisShelter
         | LightingProfileId::InnInterior
         | LightingProfileId::SurfaceCavern
+        | LightingProfileId::SawjawCave
         | LightingProfileId::HushcapCaverns
         | LightingProfileId::OldRelay
         | LightingProfileId::WormNest

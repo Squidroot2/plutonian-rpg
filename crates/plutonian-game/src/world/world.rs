@@ -41,10 +41,10 @@ pub enum WorldLayout {
 
 impl WorldLayout {
     pub(crate) fn recovery_x(self) -> std::ops::RangeInclusive<f32> {
-        const EAST_RECOVERY_X: f32 = 55.0;
+        const ARENA_HALF_WIDTH: f32 = 55.0;
         match self {
-            Self::Campaign => crate::crossing::WEST_RECOVERY_X..=EAST_RECOVERY_X,
-            Self::SmokeArena => -EAST_RECOVERY_X..=EAST_RECOVERY_X,
+            Self::Campaign => crate::crossing::WEST_RECOVERY_X..=crate::crossing::EAST_RECOVERY_X,
+            Self::SmokeArena => -ARENA_HALF_WIDTH..=ARENA_HALF_WIDTH,
         }
     }
 
@@ -968,7 +968,7 @@ fn fixture_spec(
                 "Waystone lamp" => (cyan, 85_000.0, 7.0),
                 "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
                 "Cave spar glow" => (cyan, 54_000.0, 9.0),
-                "Roost glow" => (Color::srgb(0.56, 0.74, 1.0), 65_000.0, 10.0),
+                "Gallery spar glow" => (cyan, 8_000.0, 5.0),
                 "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
                 "Training trim watch lamp" => (amber, 24_000.0, 6.0),
                 hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {

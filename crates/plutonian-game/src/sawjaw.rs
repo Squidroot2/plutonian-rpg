@@ -1480,19 +1480,18 @@ fn move_sawjaws(
 
         let moved_pos = if horizontal_velocity.length_squared() > 0.0 {
             let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-            let output = mover.move_and_slide(
+            let slid = enemy::slide_enemy(
+                &mover,
                 collider,
                 position,
                 transform.rotation,
                 horizontal_velocity,
-                time.delta(),
-                &MoveAndSlideConfig::default(),
+                delta,
                 &filter,
-                |_| MoveAndSlideHitResponse::Accept,
             );
             // The entrance is wider than the high flight box. Descend before
             // leaving it, then use the chamber walls and actual terrain collisions.
-            clamp_xz(output.position, flight.active_bounds(position))
+            clamp_xz(slid, flight.active_bounds(position))
         } else {
             position
         };

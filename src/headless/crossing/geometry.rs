@@ -241,6 +241,23 @@ fn check_valley_sightlines(spatial: &SpatialQuery, filter: &SpatialQueryFilter) 
     }
 }
 
+const CAVE_ROUTE: [(f32, f32); 14] = [
+    (-53.0, 205.0),
+    (-35.0, 200.0),
+    (-12.0, 200.0),
+    (-6.0, 199.0),
+    (0.0, 205.5),
+    (7.0, 205.5),
+    (15.0, 204.0),
+    (38.0, 204.0),
+    (44.0, 200.0),
+    (50.0, 191.5),
+    (57.0, 191.5),
+    (63.0, 196.0),
+    (75.0, 200.0),
+    (87.0, 200.0),
+];
+
 #[test]
 fn bat_cave_opens_from_the_wagon_track_to_a_roofed_flight_chamber() {
     use bevy::ecs::system::RunSystemOnce;
@@ -256,11 +273,20 @@ fn bat_cave_opens_from_the_wagon_track_to_a_roofed_flight_chamber() {
         Vec3::new(track.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, track.1),
     );
     queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
-    // Sprint, as `sprint_to_waypoint` expects: entering the chamber wakes
-    // the colony, and a walking player cannot outrun the pursuing Sawjaws
-    // back to the road. The route itself stays a terrain traversal.
+    // Isolate traversal from combat damage. Turn around the pursuing
+    // colony on the open south side instead of running through its bodies.
+    app.world_mut()
+        .actor_data_mut::<crate::combat::Health>()
+        .god_mode = true;
     queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
-    for point in [(-35.0, 200.0), (-12.0, 200.0), (-35.0, 200.0), track] {
+    let turn = [(86.0, 206.0), (73.0, 208.0), (65.0, 202.0)];
+    for point in CAVE_ROUTE
+        .iter()
+        .copied()
+        .skip(1)
+        .chain(turn)
+        .chain(CAVE_ROUTE.iter().rev().copied().skip(2))
+    {
         sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
     }
 }
@@ -284,52 +310,43 @@ fn check_bat_cave(
         MAX_GROUND_STEP,
     );
 
-    // The flight box in the Blender workflow includes a landing under every
-    // root position. Expand it for the wingbeat and a turn against any wall.
-    let clearance = Collider::cuboid(13.0, 6.7, 13.0);
-    assert!(
-        spatial
-            .shape_intersections(
-                &clearance,
-                Vec3::new(-15.0, 2.15, 200.0),
-                Quat::IDENTITY,
-                &filter
-            )
-            .is_empty(),
-        "a solid intrudes into the Sawjaw flight volume"
+    check_route(
+        &spatial,
+        &filter,
+        capsule,
+        &CAVE_ROUTE,
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
     );
-    for x in -20_i16..=-10 {
-        let x = f32::from(x);
-        check_route(
-            &spatial,
-            &filter,
-            capsule,
-            &[(x, 195.0), (x, 205.0)],
-            FLATS_FLOOR,
-            MAX_GROUND_STEP,
-        );
-    }
-    for (x, z) in [(-19.0, 196.0), (-13.0, 203.0), (-10.0, 196.0)] {
-        let hold = spatial
-            .cast_ray(Vec3::new(x, 0.0, z), Dir3::Y, 10.0, true, &filter)
-            .expect("a hanging foot anchor needs a solid hold");
-        assert!(
-            (hold.distance - 6.0).abs() < 0.02 && hold.normal.y < -0.99,
-            "expected a level grip at ({x}, 6, {z})"
-        );
-    }
-    // The mapped rim probes both jambs and all chamber walls. Sweep the
-    // underside separately to catch a gap between the vault and either wall.
-    for x in -34_i16..=-10 {
-        for z in 196_i16..=204 {
-            let origin = Vec3::new(f32::from(x), 0.0, f32::from(z));
+    for [a, b] in CAVE_ROUTE[1..].array_windows::<2>() {
+        for point in segment_samples(Vec2::from(*a), Vec2::from(*b), 0.5) {
+            let origin = Vec3::new(point.x, 0.0, point.y);
             assert!(
                 spatial
-                    .cast_ray(origin, Dir3::Y, 11.0, true, &filter)
+                    .cast_ray(origin, Dir3::Y, 16.0, true, &filter)
                     .is_some(),
                 "open roof above {origin}"
             );
         }
+    }
+    // Both doglegs must occlude the next room at eye level.
+    for (from, to) in [
+        ((-16.0, 200.0), (25.0, 204.0)),
+        ((25.0, 204.0), (75.0, 200.0)),
+    ] {
+        let eye = Vec3::new(from.0, 0.0, from.1);
+        let delta = Vec3::new(to.0, 0.0, to.1) - eye;
+        assert!(
+            spatial
+                .cast_ray(
+                    eye,
+                    Dir3::new(delta).expect("distinct rooms"),
+                    delta.length(),
+                    true,
+                    &filter
+                )
+                .is_some()
+        );
     }
 }
 
@@ -562,16 +579,52 @@ fn assert_colony_roosting(world: &mut World, dead: &[&str]) {
     );
 }
 
-fn colony_awake(world: &mut World) -> bool {
+fn only_chamber_awake(world: &mut World, chamber: &str) -> bool {
     use crate::sawjaw::{SawjawFlight, SawjawPhase};
 
-    colony_anchors(world).iter().all(|(id, _)| {
-        let bats = colony_bat(world, *id);
-        bats.len() == 1
-            && world
-                .get::<SawjawFlight>(bats[0])
-                .is_some_and(|flight| flight.phase != SawjawPhase::Roosting)
-    })
+    let placements = world.resource::<Placements>();
+    let expected: Vec<_> = placements
+        .encounters()
+        .filter(|entry| entry.enemy.as_str() == "sawjaw")
+        .map(|entry| (entry.id, entry.chamber == Some(ContentId::new(chamber))))
+        .collect();
+    expected.iter().any(|(_, awake)| *awake)
+        && expected.into_iter().all(|(id, awake)| {
+            let bats = colony_bat(world, id);
+            bats.len() == 1
+                && world
+                    .get::<SawjawFlight>(bats[0])
+                    .is_some_and(|flight| (flight.phase != SawjawPhase::Roosting) == awake)
+        })
+}
+
+#[test]
+fn inner_chambers_wake_separately_and_return_around_cover() {
+    for (room, x, z) in [("bat_gallery", 25.0, 204.0), ("deep_roost", 75.0, 200.0)] {
+        let mut app = crate::headless::playing_game();
+        place_player(
+            &mut app,
+            Vec3::new(x, FLATS_FLOOR + PLAYER_GROUND_OFFSET, z),
+        );
+        step_until(&mut app, 120, |world| only_chamber_awake(world, room));
+        step_until(&mut app, 360, |world| {
+            world
+                .query::<&crate::sawjaw::SawjawFlight>()
+                .iter(world)
+                .any(|flight| matches!(flight.phase, crate::sawjaw::SawjawPhase::Windup { .. }))
+        });
+        place_player(
+            &mut app,
+            Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
+        );
+        step_until(&mut app, 900, |world| {
+            world
+                .query::<&crate::sawjaw::SawjawFlight>()
+                .iter(world)
+                .all(|flight| flight.phase == crate::sawjaw::SawjawPhase::Roosting)
+        });
+        assert_colony_roosting(app.world_mut(), &[]);
+    }
 }
 
 fn check_colony_holds(
@@ -581,7 +634,7 @@ fn check_colony_holds(
 ) {
     use crate::sawjaw::ROOST_FOOT_ANCHOR_OFFSET;
 
-    let anchors: Vec<(Vec3, crate::sawjaw::SawjawBounds)> = placements
+    let anchors: Vec<_> = placements
         .encounters()
         .filter(|entry| {
             entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
@@ -590,11 +643,10 @@ fn check_colony_holds(
             let chamber_id = entry
                 .chamber
                 .expect("shipped Sawjaw placement must name a chamber");
-            let bounds = placements
+            let chamber = placements
                 .sawjaw_chamber(chamber_id)
-                .expect("shipped Sawjaw chamber must exist")
-                .bounds();
-            (Vec3::from_array(entry.position), bounds)
+                .expect("shipped Sawjaw chamber must exist");
+            (Vec3::from_array(entry.position), chamber)
         })
         .collect();
     assert!(
@@ -613,7 +665,8 @@ fn check_colony_holds(
     }
 
     let filter = SpatialQueryFilter::from_excluded_entities(bats.iter());
-    for (anchor, bounds) in &anchors {
+    for (anchor, chamber) in &anchors {
+        let bounds = chamber.bounds();
         assert!(
             bounds.max_y < anchor.y - 0.69,
             "the flight ceiling must reserve the wingbeat band below hold {anchor}"
@@ -630,6 +683,26 @@ fn check_colony_holds(
             bounds.flight_xz.contains(anchor.xz()),
             "anchor {anchor} must lie inside the flight box so its bat can return"
         );
+        // Connect each launch point to a common clear lane through its room.
+        // The gallery columns can interrupt the box on either side of that lane.
+        let center = Vec2::from_array(chamber.flight_xz.min)
+            .midpoint(Vec2::from_array(chamber.flight_xz.max));
+        let height = bounds.max_y - bounds.min_y;
+        for (start, end) in [
+            (anchor.xz(), Vec2::new(anchor.x, center.y)),
+            (Vec2::new(anchor.x, center.y), center),
+        ] {
+            let size = (end - start).abs() + Vec2::splat(3.0);
+            let mid = (start + end) * 0.5;
+            let lane = Collider::cuboid(size.x, height + 1.0, size.y);
+            let at = Vec3::new(mid.x, bounds.min_y + height * 0.5 + 0.2, mid.y);
+            assert!(
+                spatial
+                    .shape_intersections(&lane, at, Quat::IDENTITY, &filter)
+                    .is_empty(),
+                "blocked wingbeat lane from {start} to {end}"
+            );
+        }
         let root = *anchor - ROOST_FOOT_ANCHOR_OFFSET;
         let hold = spatial
             .cast_ray(root, Dir3::Y, 2.5, true, &filter)
@@ -650,7 +723,7 @@ fn check_colony_holds(
 }
 
 #[test]
-fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
+fn bat_cave_mouth_wakes_alone_and_drops_catalog_loot() {
     use crate::{
         GameState,
         combat::{Dead, Health},
@@ -686,7 +759,7 @@ fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
     for point in [(-35.0, 200.0), (-16.0, 200.0)] {
         sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
     }
-    step_until(&mut app, 120, colony_awake);
+    step_until(&mut app, 120, |world| only_chamber_awake(world, "bat_cave"));
 
     let west = crate::headless_harness::encounter(
         app.world_mut(),
@@ -727,9 +800,6 @@ fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
         );
     }
 
-    // Heal before the walk out so the exit measures pursuit limits, not
-    // whether the test player survives the remaining colony.
-    app.world_mut().actor_data_mut::<Health>().restore();
     for point in [(-35.0, 200.0), (-53.0, 205.0)] {
         sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
     }
