@@ -16,11 +16,17 @@ cargo run --locked -p plutonian-validate                            # Gameplay c
 cargo run --locked -p plutonian-save -- schema                      # Save schema check
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
 cargo run --locked --bin plutonian-sim                              # Headless combat/travel balance report (`--help` for flags)
-ruff check scripts/ && ruff format --check scripts/                 # Python lint & format (configured in pyproject.toml)
+ruff check scripts/                                                 # Python lint, including Blender scripts
+ruff format --check scripts/                                        # Python formatting, including Blender scripts
 python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests
 pyright                                                             # Non-Blender Python type check (needs jsonschema)
 pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }'
 ```
+
+**Before pushing Python changes**, including edits under `scripts/blender/`,
+run both Ruff commands above.
+To match [CI](../../.github/workflows/ci.yml), install Ruff with `python3 -m pip install ruff==0.17.7`.
+If the formatting check fails, run `ruff format <changed-file.py>` and rerun both checks.
 
 Desktop smoke scenarios (see [desktop smoke setups](#desktop-smoke-setups)):
 
