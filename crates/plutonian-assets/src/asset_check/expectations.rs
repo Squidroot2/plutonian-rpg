@@ -98,6 +98,14 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Flats solid Inn room wall",
             "Flats solid Inn storeroom roof",
             "Flats solid Inn cellar hatch",
+            "Flats solid Ilo tent west wall",
+            "Flats solid Ilo tent east wall",
+            "Flats solid Ilo tent south wall",
+            "Flats solid Ilo tent west roof",
+            "Flats solid Ilo tent east roof",
+            "Flats solid Ilo cot frame",
+            "Flats solid Ilo ledger stand",
+            "Flats solid Methane seam bank 0",
             "Perimeter solid Listening Flats cliffs",
         ],
         homes: &[],
@@ -208,6 +216,7 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::RoachMeat, POSITION_TOLERANCE_M),
     (ItemKind::Mycelium, 0.08),
     (ItemKind::Tuber, POSITION_TOLERANCE_M),
+    (ItemKind::MethaneIce, POSITION_TOLERANCE_M),
 ];
 
 pub(super) const LEGS: [&str; 2] = ["leg-1", "leg1"];

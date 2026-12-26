@@ -5,6 +5,7 @@
         (id: "hushcap_caverns", name: "Hushcap Caverns", kind: Cave, position: (14.0, -1.83, 83.95), radius_m: 15.0, xp: 50),
         (id: "worm_nest", name: "The worm nest", kind: Nest, position: (-47.0, 0.0, -66.5), radius_m: 18.0, xp: 40),
         (id: "inn", name: "The crossing inn", kind: Settlement, position: (-109.0, -1.46, 501.0), radius_m: 16.0, xp: 35),
+        (id: "ilos_camp", name: "Ilo's camp", kind: Settlement, position: (-111.5, -1.46, 165.0), radius_m: 12.0, xp: 25),
         (id: "overlook", name: "The overlook", kind: Vista, position: (-117.0, 15.0, 69.5), radius_m: 4.0, xp: 25),
     ],
     landmarks: [

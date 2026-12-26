@@ -30,7 +30,7 @@ pub struct DateText;
 pub struct WeekdayChip(pub Weekday);
 
 #[derive(Component)]
-pub(super) struct SurfaceSheet;
+pub struct SurfaceSheet;
 
 #[derive(Component)]
 pub(super) struct InteriorPins;

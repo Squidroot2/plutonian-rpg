@@ -230,6 +230,7 @@ def flats():
     for x, z, repair_id in ROAD_WAYSTONES:
         waystone(x, z, basalt, pale, repair_id, bronze)
     bat_cave(basalt, ice, frost, pale)
+    ilo_camp(basalt, ice, frost, bronze)
     inn(basalt, frost, bronze)
     cairn(box, ico, basalt, bronze, pale)
     overlook(basalt, frost, box, bronze, pale)
@@ -344,6 +345,252 @@ def road_mesh(road, material, name='Polished wagon track', *, width=3.0):
             k = 2 * i
             faces.append((k - 2, k, k + 1, k - 1))
     perimeter.mesh(name, vertices, faces, [material])
+
+
+def ilo_camp(basalt, ice, frost, bronze):
+    """Build Ilo's small patched tent, cot, count book, and methane ice seam."""
+    cx, cz = -111.5, 165.0
+
+    def tinted_cloth(name, base, glow, strength, roughness=0.90):
+        mat = material(name, base, roughness=roughness)
+        bsdf = mat.node_tree.nodes.get('Principled BSDF')
+        bsdf.inputs['Emission Color'].default_value = (*glow, 1.0)
+        bsdf.inputs['Emission Strength'].default_value = strength
+        return mat
+
+    # Basalt-fibre cloth matching the caravan wagons, lit warm amber from within.
+    lit_cloth = tinted_cloth(
+        'Ilo tent lit cloth', (0.115, 0.148, 0.214), (0.92, 0.36, 0.06), 0.24, 0.88
+    )
+    patch_cloth = tinted_cloth(
+        'Ilo tent patch cloth', (0.145, 0.185, 0.245), (0.85, 0.32, 0.05), 0.04, 0.92
+    )
+    patch_dark = material('Ilo tent dark patch', (0.075, 0.095, 0.135), roughness=0.92)
+    seams = material('Ilo tent binding', (0.181, 0.235, 0.30), roughness=0.85)
+    alloy = material('Ilo tent alloy', (0.105, 0.183, 0.222), metal=0.55)
+    amber = material('Ilo tent amber glass', (1.0, 0.50, 0.14), emission=4.5)
+    linen = material('Ilo cot linen', (0.47, 0.48, 0.42))
+    quilt = material('Ilo cot quilt', (0.28, 0.17, 0.13), roughness=0.90)
+    leather = material('Ilo ledger cover', (0.18, 0.13, 0.10), roughness=0.80)
+    groundsheet = material('Ilo groundsheet', (0.075, 0.092, 0.125), roughness=0.94)
+
+    def part(name, x, y, z, width, height, depth, mat):
+        return block(box, name, (cx + x, FLOOR + y, cz + z), (width, height, depth), mat)
+
+    def solid(name, *args):
+        return part('Flats solid Ilo ' + name, *args)
+
+    def sloped_panel(name, x0, y0, x1, y1, z0, z1, thickness, mat):
+        """Extrude a sloped roof panel in Bevy local camp coordinates."""
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        nx, ny = -dy / length * thickness, dx / length * thickness
+        if ny < 0:
+            nx, ny = -nx, -ny
+        profile = [
+            (cx + x0, FLOOR + y0),
+            (cx + x1, FLOOR + y1),
+            (cx + x1 + nx, FLOOR + y1 + ny),
+            (cx + x0 + nx, FLOOR + y0 + ny),
+        ]
+        vertices = [(x, y, cz + z) for z in (z0, z1) for x, y in profile]
+        faces = [
+            (0, 1, 2, 3),
+            (7, 6, 5, 4),
+            (0, 4, 5, 1),
+            (1, 5, 6, 2),
+            (2, 6, 7, 3),
+            (3, 7, 4, 0),
+        ]
+        return perimeter.mesh(name, vertices, faces, [mat])
+
+    # Groundsheet inside the tent footprint.
+    part('Ilo tent groundsheet', 0.0, 0.012, 0.0, 4.5, 0.024, 4.7, groundsheet)
+
+    # Tent walls (width 4.8 m, depth 5.0 m, eave 2.02 m tucked into roof slab, ridge 3.08 m).
+    # North (-Z) face holds a 2.1 m x 2.22 m doorway facing the basin entrance, closed up to the roof.
+    solid('tent west wall', -2.35, 1.01, 0.0, 0.14, 2.02, 5.0, lit_cloth)
+    solid('tent east wall', 2.35, 1.01, 0.0, 0.14, 2.02, 5.0, lit_cloth)
+    solid('tent south wall', 0.0, 1.01, 2.45, 4.84, 2.02, 0.14, lit_cloth)
+
+    def wall_slab(name, profile, z0, z1):
+        """Extrude a closed 2D (x, y) polygon along camp-local Z from z0 to z1."""
+        count = len(profile)
+        verts = [(cx + x, FLOOR + y, cz + z) for z in (z0, z1) for x, y in profile]
+        faces = [
+            tuple(range(count)),
+            tuple(reversed(range(count, 2 * count))),
+            *((i, i + count, (i + 1) % count + count, (i + 1) % count) for i in range(count)),
+        ]
+        return perimeter.mesh(name, verts, faces, [lit_cloth])
+
+    # North wall jambs extend continuously up to the pitched roof underside (zero gap above eaves).
+    wall_slab(
+        'Flats solid Ilo tent north west jamb',
+        [(-2.42, 0.0), (-1.05, 0.0), (-1.05, 2.60), (-2.42, 1.98)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent north east jamb',
+        [(1.05, 0.0), (2.42, 0.0), (2.42, 1.98), (1.05, 2.60)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent north gable',
+        [(-1.05, 2.22), (1.05, 2.22), (1.05, 2.60), (0.0, 3.08), (-1.05, 2.60)],
+        -2.52,
+        -2.38,
+    )
+    wall_slab(
+        'Flats solid Ilo tent south gable',
+        [(-2.42, 1.95), (2.42, 1.95), (0.0, 3.08)],
+        2.38,
+        2.52,
+    )
+    for side, label in [(-1, 'west'), (1, 'east')]:
+        # Tied-back doorway flap framing the entrance.
+        flap = part(
+            f'Ilo tent flap {label}', side * 1.08, 1.08, -2.62, 0.34, 2.05, 0.08, patch_cloth
+        )
+        flap.rotation_euler.z = side * 0.42
+
+    # Two pitched roof slopes with slight overhang past the north doorway.
+    sloped_panel(
+        'Flats solid Ilo tent west roof', -2.52, 1.88, 0.0, 3.06, -2.72, 2.65, 0.11, lit_cloth
+    )
+    sloped_panel(
+        'Flats solid Ilo tent east roof', 0.0, 3.06, 2.52, 1.88, -2.72, 2.65, 0.11, lit_cloth
+    )
+
+    # Folded alloy ridge pole, eaves, and frame ribs.
+    part('Ilo tent ridge pole', 0.0, 3.13, -0.04, 0.12, 0.12, 5.45, alloy)
+    for side in (-1, 1):
+        part('Ilo tent eave rail', side * 2.46, 1.94, -0.04, 0.08, 0.09, 5.40, alloy)
+        part('Ilo tent door post', side * 1.05, 1.11, -2.48, 0.09, 2.22, 0.09, alloy)
+        for z in (-2.45, -0.82, 0.82, 2.45):
+            part(
+                'Ilo tent wall rib',
+                side * 2.42,
+                0.975,
+                z,
+                0.06,
+                1.96,
+                0.07,
+                alloy if abs(z) > 2 else seams,
+            )
+            start = Vector((cx + side * 2.48, -(cz + z), FLOOR + 1.95))
+            end = Vector((cx, -(cz + z), FLOOR + 3.12))
+            delta = end - start
+            rib = box(
+                'Ilo tent roof rib',
+                (start + end) * 0.5,
+                (0.06, 0.07, delta.length + 0.02),
+                alloy if abs(z) > 2 else seams,
+            )
+            rib.rotation_euler = delta.to_track_quat('Z', 'Y').to_euler()
+        # Guy lines and ground stakes along the sides.
+        for z in (-1.65, 1.65):
+            anchor = Vector((cx + side * 2.46, -(cz + z), FLOOR + 1.92))
+            peg = Vector((cx + side * 3.18, -(cz + z), FLOOR + 0.08))
+            delta = peg - anchor
+            cord = box(
+                'Ilo tent guy line', (anchor + peg) * 0.5, (0.025, 0.025, delta.length), seams
+            )
+            cord.rotation_euler = delta.to_track_quat('Z', 'Y').to_euler()
+            cone('Ilo tent stake', (peg.x, peg.y, FLOOR + 0.10), 0.055, 0.22, bronze, top=0.03)
+
+    # Stitched patches over the lit cloth so the tent reads as small and mended.
+    wall_patches = [
+        # (x, y, z, w, h, d, mat)
+        (2.435, 1.25, -1.35, 0.035, 0.72, 0.86, patch_cloth),
+        (2.435, 0.65, 1.10, 0.035, 0.64, 0.92, patch_dark),
+        (-2.435, 1.15, -0.40, 0.035, 0.78, 0.96, patch_dark),
+        (-2.435, 0.55, 1.55, 0.035, 0.58, 0.74, patch_cloth),
+        (-1.72, 1.18, -2.535, 0.74, 0.66, 0.035, patch_cloth),
+        (1.68, 0.72, -2.535, 0.68, 0.58, 0.035, patch_dark),
+        (-0.85, 1.20, 2.535, 0.92, 0.72, 0.035, patch_cloth),
+        (0.95, 0.68, 2.535, 0.84, 0.62, 0.035, patch_dark),
+    ]
+    for x, y, z, w, h, d, mat in wall_patches:
+        part('Ilo tent patch', x, y, z, w, h, d, mat)
+        # Binding strip along the upper edge of each patch.
+        part('Ilo tent patch seam', x, y + h * 0.5, z, w + 0.015, 0.04, d + 0.015, seams)
+
+    # Sloped roof patches on both pitches.
+    sloped_panel(
+        'Ilo tent roof patch east', 0.55, 2.90, 1.75, 2.34, -1.45, -0.35, 0.035, patch_dark
+    )
+    sloped_panel(
+        'Ilo tent roof patch east low', 1.15, 2.62, 2.20, 2.13, 0.55, 1.65, 0.035, patch_cloth
+    )
+    sloped_panel(
+        'Ilo tent roof patch west', -1.85, 2.29, -0.65, 2.85, -0.45, 0.95, 0.035, patch_cloth
+    )
+
+    # Interior hanging amber lamp (node name binds a PointLight in world.rs).
+    part('Ilo tent lamp hanger', 0.0, 2.78, 0.0, 0.05, 0.56, 0.05, alloy)
+    cone('Ilo tent lamp hood', (cx, -cz, FLOOR + 2.54), 0.24, 0.14, bronze, top=0.07)
+    part('Ilo tent lamp', 0.0, 2.34, 0.0, 0.26, 0.34, 0.26, amber)
+    cone('Ilo tent lamp base', (cx, -cz, FLOOR + 2.14), 0.12, 0.08, bronze, top=0.16)
+
+    # Travelers' cot along the west interior wall (world center x = -112.9, z = 165.4).
+    solid('cot frame', -1.40, 0.20, 0.40, 1.20, 0.40, 2.25, bronze)
+    solid('cot headboard', -1.40, 0.48, 1.50, 1.26, 0.96, 0.14, alloy)
+    part('Ilo cot mattress', -1.40, 0.46, 0.40, 1.14, 0.14, 2.18, linen)
+    part('Ilo cot pillow', -1.40, 0.60, 1.16, 0.92, 0.15, 0.42, linen)
+    part('Ilo cot quilt', -1.40, 0.55, 0.12, 1.18, 0.11, 1.62, quilt)
+    part('Ilo cot fold', -1.40, 0.61, -0.52, 1.18, 0.03, 0.16, seams)
+
+    # Count book on a low ledger stand along the east interior wall (world x = -109.85, z = 165.4).
+    solid('ledger stand', 1.65, 0.39, 0.40, 0.74, 0.78, 0.86, bronze)
+    part('Ilo ledger top', 1.65, 0.80, 0.40, 0.80, 0.06, 0.92, frost)
+    part('Ilo count book cover', 1.65, 0.85, 0.40, 0.42, 0.04, 0.56, leather)
+    part('Ilo count book pages', 1.65, 0.88, 0.40, 0.38, 0.035, 0.52, linen)
+    part('Ilo count book spine', 1.46, 0.865, 0.40, 0.05, 0.06, 0.57, bronze)
+    stylus = part('Ilo tally stylus', 1.68, 0.85, 0.76, 0.22, 0.025, 0.025, alloy)
+    stylus.rotation_euler.z = 0.28
+
+    # Methane ice seam outcrop behind the camp (south/southwest of the tent).
+    methane_crystal = material(
+        'Methane seam crystal', (0.50, 0.82, 0.92), emission=0.36, metal=0.10, roughness=0.22
+    )
+    methane_frost = material(
+        'Methane seam frost', (0.76, 0.92, 0.97), emission=0.45, roughness=0.18
+    )
+    for idx, (ox, oz, sx, sz, h, mat) in enumerate(
+        [
+            (-116.4, 172.2, 1.6, 1.2, 1.7, basalt),
+            (-114.4, 172.8, 2.2, 1.4, 2.3, basalt),
+            (-112.4, 172.3, 1.5, 1.1, 1.5, frost),
+            (-115.3, 172.1, 1.1, 0.9, 1.2, ice),
+        ]
+    ):
+        bank = ico(
+            f'Flats solid Methane seam bank {idx}',
+            (ox, -oz, FLOOR + h * 0.45),
+            (sx, sz, h * 0.65),
+            mat,
+            1,
+        )
+        bank.rotation_euler.z = idx * 0.6
+    # Exposed crystalline methane-ice veins along the north face of the seam.
+    veins = [
+        (-115.9, 171.2, 0.55, 0.22, 0.95, 0.06, (0.35, -0.25, 0.4), methane_crystal),
+        (-115.0, 171.6, 0.85, 0.26, 1.25, 0.07, (0.28, 0.18, -0.3), methane_frost),
+        (-114.1, 171.5, 0.72, 0.24, 1.10, 0.06, (0.42, -0.15, 0.8), methane_crystal),
+        (-113.3, 171.4, 0.52, 0.20, 0.85, 0.05, (0.32, 0.30, -0.5), methane_frost),
+        (-114.6, 172.0, 1.35, 0.22, 1.05, 0.05, (0.18, -0.22, 0.2), methane_crystal),
+    ]
+    for idx, (vx, vz, vy, rad, depth, top, rot, mat) in enumerate(veins):
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=6, radius1=rad, radius2=top, depth=depth, location=(vx, -vz, FLOOR + vy)
+        )
+        prism = bpy.context.object
+        prism.name = f'Methane seam vein {idx}'
+        prism.data.materials.append(mat)
+        prism.rotation_euler = rot
 
 
 def inn(basalt, frost, bronze):

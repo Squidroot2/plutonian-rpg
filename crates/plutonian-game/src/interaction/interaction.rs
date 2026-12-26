@@ -58,8 +58,17 @@ pub enum InteractionTarget {
     Bed,
     PetVellik,
     Inspect,
+    Read,
     /// The repair step a dead waystone offers in this state.
     Waystone(WaystoneState),
+}
+
+/// A readable world object (ledger, plaque, or book) that opens a catalog notice.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadableNotice {
+    pub area: Area,
+    pub label: &'static str,
+    pub notice: NoticeId,
 }
 
 /// An optional skill-gated inspection authored on an existing world
@@ -278,6 +287,7 @@ struct Candidate {
     checkpoint: Option<&'static CheckpointBed>,
     pettable: Has<TameVellik>,
     inspect: Option<&'static SkillInspect>,
+    readable: Option<&'static ReadableNotice>,
     waystone: Option<&'static RepairableWaystone>,
 }
 
@@ -323,6 +333,9 @@ impl CandidateItem<'_, '_> {
                 InteractionTarget::PetVellik,
                 world.transform_point(PET_VELLIK.contact_point_m),
             ));
+        }
+        if self.readable.is_some_and(|item| item.area == area) {
+            return Some((InteractionTarget::Read, self.transform.translation));
         }
         if let Some(waystone) = self.waystone {
             let state = waystones.state(waystone.0);
@@ -413,6 +426,7 @@ fn find_target(
             With<Bed>,
             With<TameVellik>,
             With<SkillInspect>,
+            With<ReadableNotice>,
             With<RepairableWaystone>,
         )>,
     >,
@@ -745,6 +759,11 @@ fn interact(
                     commands.entity(entity).remove::<SkillInspect>();
                 }
             }
+            InteractionTarget::Read if interact_pressed => {
+                if let Some(readable) = candidate.readable {
+                    dialogue.show_notice(&catalog, readable.notice);
+                }
+            }
             InteractionTarget::Talk => {
                 if let Ok((speaker, merchant)) = speakers.get(entity)
                     && let Some(profile) = catalog.profile(speaker.profile)
@@ -766,17 +785,7 @@ fn interact(
                 }
             }
             InteractionTarget::Quest(Target::Core) => {
-                if !quest.has_occurred(QuestAction::RecoveredCore)
-                    && inventory.add(ItemKind::BeaconCore, 1, &items)
-                {
-                    quest.record(QuestAction::RecoveredCore);
-                    let notice = if quest.expects(QuestAction::InstalledCore) {
-                        NoticeId::BeaconCoreRecoveredSolo
-                    } else if quest.expects(QuestAction::TalkedToNemi) {
-                        NoticeId::BeaconCoreRecoveredBeforeMeeting
-                    } else {
-                        NoticeId::BeaconCoreRecoveredAfterMeeting
-                    };
+                if let Some(notice) = recover_beacon_core(&mut quest, &mut inventory, &items) {
                     dialogue.show_notice(&catalog, notice);
                     finish_pickup(&mut commands, entity);
                 }
@@ -865,6 +874,26 @@ fn interact(
 fn finish_pickup(commands: &mut Commands, entity: Entity) {
     commands.entity(entity).despawn();
     commands.trigger(crate::combat_audio::ItemPickedUp);
+}
+
+fn recover_beacon_core(
+    quest: &mut QuestJournal,
+    inventory: &mut Inventory,
+    items: &crate::content::Items,
+) -> Option<NoticeId> {
+    if quest.has_occurred(QuestAction::RecoveredCore)
+        || !inventory.add(ItemKind::BeaconCore, 1, items)
+    {
+        return None;
+    }
+    quest.record(QuestAction::RecoveredCore);
+    Some(if quest.expects(QuestAction::InstalledCore) {
+        NoticeId::BeaconCoreRecoveredSolo
+    } else if quest.expects(QuestAction::TalkedToNemi) {
+        NoticeId::BeaconCoreRecoveredBeforeMeeting
+    } else {
+        NoticeId::BeaconCoreRecoveredAfterMeeting
+    })
 }
 
 pub(super) fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId {

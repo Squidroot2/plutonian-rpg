@@ -340,7 +340,7 @@ impl Placements {
     }
 
     /// The pickups that return when `area` renews, such as gathered plants.
-    pub(crate) fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
+    pub fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
         self.pickups
             .iter()
             .filter(move |entry| entry.renews && entry.area == area)

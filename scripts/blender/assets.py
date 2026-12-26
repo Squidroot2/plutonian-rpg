@@ -2615,6 +2615,45 @@ def tuber_plant():
     save_export('tuber_plant')
 
 
+def methane_ice():
+    """Build the base-origin frozen methane crystal cluster pickup."""
+    reset()
+    basalt = material('Seam basalt', (0.075, 0.095, 0.13), roughness=0.82)
+    crystal = material('Methane ice crystal', (0.50, 0.82, 0.92), 0.38, metal=0.10, roughness=0.22)
+    frost = material('Methane frost', (0.76, 0.92, 0.97), 0.48, roughness=0.18)
+
+    base = ico('Seam rock base', (0, 0, 0.055), (0.18, 0.16, 0.068), basalt, 1)
+    base.rotation_euler.z = 0.35
+
+    # Faceted hexagonal prisms jutting from the dark basalt matrix.
+    prisms = [
+        ((0.0, 0.01, 0.19), 0.078, 0.32, 0.022, (0.08, -0.06, 0.20), crystal),
+        ((-0.095, -0.04, 0.145), 0.060, 0.24, 0.018, (0.28, -0.34, 0.70), frost),
+        ((0.10, -0.03, 0.135), 0.058, 0.22, 0.016, (0.22, 0.38, -0.50), crystal),
+        ((0.02, 0.095, 0.13), 0.054, 0.21, 0.015, (-0.36, 0.12, 1.10), frost),
+        ((-0.06, 0.08, 0.10), 0.044, 0.16, 0.014, (-0.32, -0.38, 0.40), crystal),
+    ]
+    for index, (pos, radius, depth, top, rot, mat) in enumerate(prisms):
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=6, radius1=radius, radius2=top, depth=depth, location=pos
+        )
+        shard = finish(f'Methane prism {index}', mat, (1, 1, 1))
+        shard.rotation_euler = rot
+
+    for index, (x, y, z, s) in enumerate(
+        [
+            (-0.14, 0.02, 0.045, 0.042),
+            (0.13, 0.05, 0.042, 0.038),
+            (0.01, -0.12, 0.040, 0.040),
+        ]
+    ):
+        chip = ico(f'Methane chip {index}', (x, y, z), (s, s * 0.85, s * 0.65), frost, 1)
+        chip.rotation_euler.z = index * 0.9
+
+    center_on_ground()
+    save_export('methane_ice')
+
+
 def damaged_conduit(rib, etched, floor):
     # The torn end hangs from the last clamp, clear of the switch below.
     for y, length in ((9.45, 1.50), (12.05, 1.50)):
@@ -3646,6 +3685,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=23,
         rebuild_order=19,
+    ),
+    AssetEntry(
+        '--methane-ice',
+        ('methane_ice',),
+        methane_ice,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
     ),
     AssetEntry(
         '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False

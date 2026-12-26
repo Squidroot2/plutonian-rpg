@@ -971,6 +971,7 @@ fn fixture_spec(
                 "Gallery spar glow" => (cyan, 8_000.0, 5.0),
                 "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
                 "Training trim watch lamp" => (amber, 24_000.0, 6.0),
+                "Ilo tent lamp" => (amber, 42_000.0, 16.0),
                 hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
                     (amber, 31_000.0, 5.0)
                 }
