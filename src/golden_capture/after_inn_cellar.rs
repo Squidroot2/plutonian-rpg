@@ -12,6 +12,7 @@ use crate::{
     crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN, INNKEEPER_POST},
     dialogue::Dialogue,
     dungeon::{DungeonProgress, DungeonTarget, HATCH},
+    experience::DiscoveredLocations,
     headless_harness::{
         SleepMenuChoice, encounter, game, load_session, place_player, sleep_through_menu,
         step_until, tap_key, wait_for_playable_area,
@@ -99,6 +100,8 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
 /// *Contain the Hushcaps*: report the sighting, clear the caverns, report back.
 fn contain_the_hushcaps(app: &mut App) -> Result<(), String> {
     talk_to_nemi(app, "report_archive_hushcap")?;
+    // The Hushcaps stand past the cave mouth, so a real run discovers it first.
+    enter_hushcap_caverns(app)?;
     for id in CAVERN_HUSHCAPS {
         defeat_placed(app, ContentId::new(id));
     }
@@ -108,6 +111,21 @@ fn contain_the_hushcaps(app: &mut App) -> Result<(), String> {
             .has_occurred(QuestAction::DefeatedFiveCavernHushcaps)
     });
     talk_to_nemi(app, "report_cavern_hushcaps")
+}
+
+fn enter_hushcap_caverns(app: &mut App) -> Result<(), String> {
+    let mouth = location(app, "hushcap_caverns")?;
+    place_player(app, mouth + Vec3::Y * PLAYER_GROUND_OFFSET);
+    let discovered = app
+        .world_mut()
+        .query::<&DiscoveredLocations>()
+        .single(app.world())
+        .map_err(|error| format!("no player discoveries: {error}"))?;
+    if discovered.0.contains(&ContentId::new("hushcap_caverns")) {
+        Ok(())
+    } else {
+        Err("the Hushcap Caverns were not discovered".into())
+    }
 }
 
 /// *The Traveler on the Overlook*, then a night at the tent, which moves the
