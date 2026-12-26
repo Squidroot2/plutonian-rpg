@@ -87,6 +87,9 @@ A Power's definition chooses its targeting:
   There is no separate magic-defense stat.
 - **Outward pulse** Powers radiate a short-range burst around the caster,
   resolving hits and any attached status effects against nearby targets through the shared combat pipeline.
+  Nobody aims a pulse, so the player's spares civilians and peaceful guards,
+  a non-player caster's harms only the player,
+  and terrain between the caster and a target is cover.
 
 ## Learning and active selection
 
@@ -114,12 +117,34 @@ and the optional Novice Focus lessons at Clara Abbey
   so their own silhouette does not obscure it;
   a non-player caster releases it from the centre line.
 
+## Outward Novice Powers
+
+The Order's Outward Elder teaches three Powers across the Novice Focus band
+(see [The Order of The Creator](mystic-order.md)):
+
+- **Frost Pulse** (outward pulse): a ring of white frost sweeps out to exactly the pulse's reach,
+  damaging and briefly slowing the foes inside it.
+- **Rime Bolt** (projectile): a pale, spiked burr of frost that hits lightly
+  but slows its target for longer.
+- **Crystal Lance** (projectile): a violet spear that flies faster and hits harder than Crystal Bolt,
+  at a higher cost and a longer cast.
+
+Each keeps its own silhouette and color so the four offensive Powers stay distinct in dim light
+([side by side on the unlit Flats](images/outward-powers.jpg)).
+Both slows share the movement-slow stacking group with weapon-inflicted slows.
+
 ## Implementation
 
 Focus derivations live alongside the other attributes in
 [`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).
 Power definitions live in the power catalog under `data/powers/`,
 and casting reuses the shared ranged projectile and combat hit resolution.
+The outward burst lives in
+[`crates/plutonian-game/src/outward_pulse.rs`](../../crates/plutonian-game/src/outward_pulse.rs).
+A projectile or pulse may name an `on_hit_status`,
+which must use the `ConfirmedPowerHit` trigger in `data/statuses/catalog.status.ron`.
+Each outward Power also needs a scene in `POWER_MODELS`
+in [`crates/plutonian-game/src/loading.rs`](../../crates/plutonian-game/src/loading.rs).
 Hostile Clan casters share this same catalog, casting cycle, and post-hit Uumma recovery pause
 (see [The Clan](clan.md)).
 

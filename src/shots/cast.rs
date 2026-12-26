@@ -1,7 +1,13 @@
+//! Outward Power captures: the shared cast from windup to flight in lamplit Nivalis,
+//! then every outward Power side by side on the unlit Flats.
 use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, place_player};
 use crate::{
+    attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    content::ContentId,
+    combat::Uumma,
+    content::{ContentId, Powers},
+    dialogue::Dialogue,
+    outward_pulse::PulseBurst,
     player::{Dodge, Player},
     powers::{CastCycle, KnownPowers, SelectPower},
     ranged::RangedShot,
@@ -11,53 +17,180 @@ use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::Screenshot};
 use std::time::Duration;
 
-const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
 const CAST_KEY: KeyCode = KeyCode::KeyQ;
-const CAST_SPOT: Vec3 = Vec3::new(2.2, 4.0, -4.5);
-const LOOK_TARGET: Vec3 = Vec3::new(2.2, 0.0, 5.0);
-const CAMERA_PITCH: f32 = 0.02;
 const CAMERA_DISTANCE_M: f32 = 5.5;
 const WINDUP_FRACTION: f32 = 0.75;
 const RELEASE_AGE: Duration = FRAME_STEP;
-const IN_FLIGHT_AGE: Duration = Duration::from_millis(100);
+
+/// One staged cast and the moments of it worth capturing.
+struct Subject {
+    power: ContentId,
+    /// Where the caster stands, and what they face.
+    spot: Vec3,
+    look_target: Vec3,
+    camera_pitch: f32,
+    /// Swing the camera this far around the caster at release.
+    /// It cannot turn sooner, because a projectile flies where the camera looks.
+    release_turn: f32,
+    /// File names for the late windup and the frame of release.
+    windup: Option<&'static str>,
+    release: Option<&'static str>,
+    /// File name for the effect underway, `effect_age` after release.
+    effect: &'static str,
+    effect_age: Duration,
+}
+
+impl Subject {
+    const fn lamplit(power: &'static str) -> Self {
+        Self {
+            power: ContentId::new(power),
+            spot: Vec3::new(2.2, 4.0, -4.5),
+            look_target: Vec3::new(2.2, 0.0, 5.0),
+            camera_pitch: 0.02,
+            release_turn: 0.0,
+            windup: Some("cast-before-release.png"),
+            release: Some("cast-release.png"),
+            effect: "cast-in-flight.png",
+            effect_age: Duration::from_millis(100),
+        }
+    }
+
+    const fn unlit(
+        power: &'static str,
+        camera_pitch: f32,
+        release_turn: f32,
+        effect: &'static str,
+        effect_age: Duration,
+    ) -> Self {
+        Self {
+            power: ContentId::new(power),
+            spot: UNLIT_SPOT,
+            look_target: UNLIT_LOOK_TARGET,
+            camera_pitch,
+            release_turn,
+            windup: None,
+            release: None,
+            effect,
+            effect_age,
+        }
+    }
+}
+
+const UNLIT_SPOT: Vec3 = Vec3::new(-40.0, 3.0, 60.0);
+const UNLIT_LOOK_TARGET: Vec3 = Vec3::new(-40.0, 3.0, 50.0);
+const PROJECTILE_PITCH: f32 = 0.06;
+/// Shows a projectile's length, which the view along its flight hides.
+const PROFILE_TURN: f32 = 0.6;
+/// Looks down on the ring, so its whole reach is in frame.
+const PULSE_PITCH: f32 = 0.45;
+
+const SUBJECTS: [Subject; 5] = [
+    Subject::lamplit("crystal_bolt"),
+    Subject::unlit(
+        "crystal_bolt",
+        PROJECTILE_PITCH,
+        PROFILE_TURN,
+        "cast-dim-crystal-bolt.png",
+        Duration::from_millis(160),
+    ),
+    Subject::unlit(
+        "rime_bolt",
+        PROJECTILE_PITCH,
+        PROFILE_TURN,
+        "cast-dim-rime-bolt.png",
+        Duration::from_millis(160),
+    ),
+    Subject::unlit(
+        "crystal_lance",
+        PROJECTILE_PITCH,
+        PROFILE_TURN,
+        "cast-dim-crystal-lance.png",
+        Duration::from_millis(100),
+    ),
+    Subject::unlit(
+        "frost_pulse",
+        PULSE_PITCH,
+        0.0,
+        "cast-dim-frost-pulse.png",
+        Duration::from_millis(240),
+    ),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+pub(super) struct Step {
+    /// Index into [`SUBJECTS`].
+    subject: usize,
+    phase: Phase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Stage,
     Settle(u8),
     Windup,
-    WaitForBolt(Entity),
-    Flight {
-        bolt: Entity,
+    WaitForEffect {
+        windup: Option<Entity>,
+    },
+    Effect {
+        effect: Entity,
         spawned_at: Duration,
-        before_release: Entity,
+        windup: Option<Entity>,
         release: Option<Entity>,
     },
-    WaitForCaptures([Entity; 3]),
+    WaitForCaptures([Option<Entity>; 3]),
+}
+
+impl Step {
+    fn at(self, phase: Phase) -> ShotStep {
+        ShotStep::Cast(Self { phase, ..self })
+    }
 }
 
 pub(super) fn drive_input(
     mut step: ResMut<ShotStep>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
+    powers: Res<Powers>,
+    dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
     mut player: Single<(
         Entity,
         &mut Player,
         &mut Dodge,
         &mut Transform,
-        &KnownPowers,
+        &mut KnownPowers,
+        &mut AttributeRanks,
+        &mut Uumma,
     )>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (entity, player, dodge, transform, known) = &mut *player;
-    match *step {
-        ShotStep::WaitPlaying => {
-            keys.release(KeyCode::Enter);
-            if !known.knows(CRYSTAL_BOLT) {
-                fail(&mut exit, "Mystic does not know Crystal Bolt");
+    let (entity, player, dodge, transform, known, ranks, uumma) = &mut *player;
+    if *step == ShotStep::WaitPlaying {
+        keys.release(KeyCode::Enter);
+        // The strongest Powers outrank any starting background.
+        let mut focus = ranks.rank(AttributeId::Focus);
+        for subject in &SUBJECTS {
+            let Ok(power) = powers.get(subject.power) else {
+                fail(&mut exit, format_args!("No {} to capture", subject.power));
                 return;
-            }
+            };
+            focus = focus.max(power.min_focus);
+            known.learn(subject.power);
+        }
+        **ranks = ranks.clone().with_rank(AttributeId::Focus, focus);
+        *step = ShotStep::Cast(Step {
+            subject: 0,
+            phase: Phase::Stage,
+        });
+        return;
+    }
+    let ShotStep::Cast(current) = *step else {
+        return;
+    };
+    let subject = &SUBJECTS[current.subject];
+    match current.phase {
+        Phase::Stage => {
             place_player(
                 &spatial,
                 &SpatialQueryFilter::from_excluded_entities([*entity]),
@@ -66,113 +199,138 @@ pub(super) fn drive_input(
                 transform,
                 &mut orbit,
                 Area::Surface,
-                CAST_SPOT,
-                LOOK_TARGET,
-                CAMERA_PITCH,
+                subject.spot,
+                subject.look_target,
+                subject.camera_pitch,
                 CAMERA_DISTANCE_M,
             );
-            commands.trigger(SelectPower(CRYSTAL_BOLT));
-            *step = ShotStep::Cast(Step::Settle(SETTLE_FRAMES));
+            commands.trigger(SelectPower(subject.power));
+            *step = current.at(Phase::Settle(SETTLE_FRAMES));
         }
-        ShotStep::Cast(Step::Settle(remaining)) if remaining > 0 => {
-            *step = ShotStep::Cast(Step::Settle(remaining - 1));
+        // Nemi greets a player who leaves the tent, and nobody casts mid-talk.
+        Phase::Settle(_) if dialogue.is_open() => {
+            keys.press(KeyCode::Escape);
+            *step = current.at(Phase::Settle(SETTLE_FRAMES));
         }
-        ShotStep::Cast(Step::Settle(0))
-            if player.grounded && known.active() == Some(CRYSTAL_BOLT) =>
-        {
+        Phase::Settle(remaining) if remaining > 0 => {
+            keys.release(KeyCode::Escape);
+            *step = current.at(Phase::Settle(remaining - 1));
+        }
+        Phase::Settle(0) if player.grounded && known.active() == Some(subject.power) => {
+            let maximum = uumma.maximum();
+            uumma.recover(maximum);
             // Smoke settings use the default binding. Inject after Bevy's
             // InputSystems, before the normal cast system reads the button.
             keys.press(CAST_KEY);
-            *step = ShotStep::Cast(Step::Windup);
+            *step = current.at(Phase::Windup);
         }
-        ShotStep::Cast(_) => keys.release(CAST_KEY),
-        _ => {}
+        Phase::Effect { .. } => {
+            let delta = subject.look_target - subject.spot;
+            orbit.yaw = (-delta.x).atan2(-delta.z) + subject.release_turn;
+        }
+        _ => keys.release(CAST_KEY),
     }
 }
 
 pub(super) fn drive_captures(
     mut step: ResMut<ShotStep>,
     cycle: Single<&CastCycle, With<Player>>,
-    new_shots: Query<Entity, Added<RangedShot>>,
-    shots: Query<(), With<RangedShot>>,
+    new_effects: Query<Entity, Or<(Added<RangedShot>, Added<PulseBurst>)>>,
+    effects: Query<(), Or<(With<RangedShot>, With<PulseBurst>)>>,
     captures: Query<(), With<Screenshot>>,
     time: Res<Time>,
     out_dir: Res<OutputDir>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let ShotStep::Cast(phase) = *step else {
+    let ShotStep::Cast(current) = *step else {
         return;
     };
-    match phase {
-        Step::Windup => match &**cycle {
+    let subject = &SUBJECTS[current.subject];
+    let power = subject.power;
+    let mut capture = |name| capture_to(&mut commands, &out_dir.0, name);
+    match current.phase {
+        Phase::Windup => match &**cycle {
             CastCycle::Casting {
-                power: CRYSTAL_BOLT,
+                power: casting,
                 elapsed,
                 duration,
                 ..
-            } => {
-                let (elapsed, duration) = (*elapsed, *duration);
+            } if *casting == power => {
                 // Capture before the arms return to idle. If the next PreUpdate
                 // will release a short cast before we reach the target fraction,
                 // capture this frame while CastCycle is still Casting.
-                if elapsed >= duration * WINDUP_FRACTION
-                    || elapsed + FRAME_STEP.as_secs_f32() >= duration
+                if *elapsed >= duration * WINDUP_FRACTION
+                    || elapsed + FRAME_STEP.as_secs_f32() >= *duration
                 {
-                    let capture = capture_to(&mut commands, &out_dir.0, "cast-before-release.png");
-                    *step = ShotStep::Cast(Step::WaitForBolt(capture));
+                    *step = current.at(Phase::WaitForEffect {
+                        windup: subject.windup.map(capture),
+                    });
                 }
             }
             _ => fail(
                 &mut exit,
-                "Crystal Bolt was not casting at the windup capture",
+                format_args!("{power} was not casting at the windup capture"),
             ),
         },
-        Step::WaitForBolt(before_release) => {
-            if let Ok(bolt) = new_shots.single() {
-                *step = ShotStep::Cast(Step::Flight {
-                    bolt,
+        Phase::WaitForEffect { windup } => {
+            if let Ok(effect) = new_effects.single() {
+                *step = current.at(Phase::Effect {
+                    effect,
                     spawned_at: time.elapsed(),
-                    before_release,
+                    windup,
                     release: None,
                 });
             } else if !cycle.is_casting() {
-                fail(&mut exit, "Crystal Bolt was not in flight after release");
-            }
-        }
-        Step::Flight {
-            bolt,
-            spawned_at,
-            before_release,
-            release,
-        } => {
-            if !shots.contains(bolt) {
                 fail(
                     &mut exit,
-                    "Crystal Bolt vanished before the flight captures",
+                    format_args!("{power} threw nothing into the world on release"),
+                );
+            }
+        }
+        Phase::Effect {
+            effect,
+            spawned_at,
+            windup,
+            release,
+        } => {
+            if !effects.contains(effect) {
+                fail(
+                    &mut exit,
+                    format_args!("{power} vanished before its captures"),
                 );
                 return;
             }
-            // Request each render frame by projectile age. Earlier PNGs may
+            // Request each render frame by the effect's age. Earlier PNGs may
             // still be in readback when the next one is requested.
             let age = time.elapsed() - spawned_at;
-            let next = match release {
-                None if age >= RELEASE_AGE => Step::Flight {
-                    bolt,
-                    spawned_at,
-                    before_release,
-                    release: Some(capture_to(&mut commands, &out_dir.0, "cast-release.png")),
-                },
-                Some(release) if age >= IN_FLIGHT_AGE => {
-                    let flight = capture_to(&mut commands, &out_dir.0, "cast-in-flight.png");
-                    Step::WaitForCaptures([before_release, release, flight])
+            if let (Some(name), None) = (subject.release, release) {
+                if age >= RELEASE_AGE {
+                    *step = current.at(Phase::Effect {
+                        effect,
+                        spawned_at,
+                        windup,
+                        release: Some(capture(name)),
+                    });
                 }
-                _ => return,
-            };
-            *step = ShotStep::Cast(next);
+            } else if age >= subject.effect_age {
+                let effect = capture(subject.effect);
+                *step = current.at(Phase::WaitForCaptures([windup, release, Some(effect)]));
+            }
         }
-        Step::WaitForCaptures(pending) if pending.iter().all(|&id| !captures.contains(id)) => {
-            exit.write(AppExit::Success);
+        // Wait out the effect too, so it cannot stray into the next capture.
+        Phase::WaitForCaptures(pending)
+            if effects.is_empty() && !pending.iter().flatten().any(|&id| captures.contains(id)) =>
+        {
+            let next = current.subject + 1;
+            if next == SUBJECTS.len() {
+                exit.write(AppExit::Success);
+            } else {
+                *step = ShotStep::Cast(Step {
+                    subject: next,
+                    phase: Phase::Stage,
+                });
+            }
         }
         _ => {}
     }

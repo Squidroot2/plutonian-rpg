@@ -25,7 +25,7 @@ use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
 #[cfg(any(test, feature = "test-support"))]
 use crate::{
     GameState,
-    combat::{ActorDefeated, ConfirmedHit, Hit},
+    combat::{ActorDefeated, ConfirmedHit, Hit, PowerHit},
     content::{ActorCapability, ActorKind, test_items, test_placements, test_powers},
     inventory::InventoryNotice,
     player::{PLAYER_COLLIDER_LENGTH, PLUTONIAN_COLLIDER_RADIUS_M, Player},
@@ -120,6 +120,7 @@ pub fn add_session_reset_resources(app: &mut App) {
         .insert_resource(test_placements().clone())
         .init_resource::<RunSave>()
         .init_resource::<Messages<Hit>>()
+        .init_resource::<Messages<PowerHit>>()
         .init_resource::<Messages<ConfirmedHit>>()
         .init_resource::<Messages<ActorDefeated>>();
 }

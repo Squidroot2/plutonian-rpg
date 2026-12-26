@@ -19,6 +19,9 @@ BOLT = 'crystal_bolt'
 BOLT_FLASH = 'crystal_bolt_flash'
 BOLT_FLASH_CLIP = 'CrystalBoltFlash'
 BOLT_FLASH_FRAMES = 8
+RIME_BOLT = 'rime_bolt'
+CRYSTAL_LANCE = 'crystal_lance'
+FROST_PULSE = 'frost_pulse'
 
 # Hand targets in character meters (width, depth, height), then pitch, yaw, and roll in degrees.
 # Side -1 is right (casting/release hand); side +1 is left (gathering/counterbalance hand).
@@ -199,3 +202,115 @@ def crystal_bolt_flash():
         ],
     )
     bpy.context.scene.frame_set(0)
+
+
+def rime_materials():
+    """Pale hoarfrost, whiter and softer than Crystal Bolt's cyan cleavage."""
+    return (
+        material('Rime hollow', (0.20, 0.36, 0.62), emission=0.9),
+        material('Hoarfrost face', (0.80, 0.92, 1.0), emission=2.6),
+        material('Rime flank', (0.42, 0.62, 0.90), emission=1.5),
+    )
+
+
+def lance_materials():
+    """Violet-cored crystal, set apart from every cyan projectile."""
+    return (
+        material('Lance fracture', (0.16, 0.05, 0.42), emission=1.3),
+        material('Lance cleavage', (0.74, 0.52, 1.0), emission=3.4),
+        material('Lance flank', (0.36, 0.16, 0.86), emission=2.0),
+    )
+
+
+def aimed_sliver(name, base, direction, size, materials):
+    """A sliver with its heel at `base` and its tip along `direction`."""
+    direction = Vector(direction).normalized()
+    shard = sliver(name, (0, 0, 0), size, materials)
+    shard.rotation_euler = Vector((0, -1, 0)).rotation_difference(direction).to_euler()
+    shard.location = Vector(base) + direction * size[1] * 0.48
+    return shard
+
+
+def rime_bolt():
+    """A blunt burr of frost needles shedding flakes, broad where the bolt is slim."""
+    rime = rime_materials()
+    ico('Rime core', (0, -0.05, 0), (0.052, 0.066, 0.052), rime[1], subdivisions=1)
+    for index in range(6):
+        angle = index * math.tau / 6
+        radial = Vector((math.cos(angle), 0, math.sin(angle)))
+        aimed_sliver(
+            'Rime needle',
+            radial * 0.020 + Vector((0, -0.05, 0)),
+            radial + Vector((0, 0.55 if index % 2 else -0.35, 0)),
+            (0.040, 0.145 if index % 2 else 0.120, 0.040),
+            rime,
+        )
+    aimed_sliver('Rime point', (0, -0.06, 0), (0, -1, 0), (0.060, 0.17, 0.060), rime)
+    for angle, radius, back, size in [
+        (0.4, 0.030, 0.13, 0.024),
+        (2.5, 0.040, 0.19, 0.020),
+        (4.6, 0.034, 0.25, 0.016),
+        (1.5, 0.018, 0.31, 0.012),
+    ]:
+        flake = (math.cos(angle) * radius, back, math.sin(angle) * radius)
+        ico('Rime flake', flake, (size, size * 1.5, size), rime[2], subdivisions=1)
+
+
+def crystal_lance():
+    """A long, narrow spear of violet crystal with swept barbs behind its head."""
+    lance = lance_materials()
+    sliver('Lance head', (0, -0.36, 0), (0.092, 0.52, 0.092), lance)
+    sliver('Lance shaft', (0, 0.06, 0), (0.042, 0.78, 0.042), lance)
+    for index in range(4):
+        angle = index * math.tau / 4
+        radial = Vector((math.cos(angle), 0, math.sin(angle)))
+        aimed_sliver(
+            'Lance barb',
+            radial * 0.012 + Vector((0, -0.24, 0)),
+            radial * 0.42 + Vector((0, 1, 0)),
+            (0.030, 0.24, 0.030),
+            lance,
+        )
+
+
+def frost_pulse():
+    """A one-metre-radius ring of frost, scaled in game to the pulse's true reach."""
+    rime = rime_materials()
+    veil = material('Frost veil', (0.36, 0.66, 0.95), emission=1.4)
+    veil.surface_render_method = 'BLENDED'
+    veil.use_backface_culling = False
+    veil.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = 0.22
+
+    wall = cone('Frost veil', (0, 0, 0.060), 0.86, 0.12, veil, top=0.95)
+    bm = bmesh.new()
+    bm.from_mesh(wall.data)
+    caps = [face for face in bm.faces if len(face.verts) != 4]
+    bmesh.ops.delete(bm, geom=caps, context='FACES_ONLY')
+    bm.to_mesh(wall.data)
+    bm.free()
+    wall.data.update()
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_segments=28,
+        minor_segments=4,
+        major_radius=0.978,
+        minor_radius=0.016,
+        location=(0, 0, 0.030),
+    )
+    ring = bpy.context.object
+    ring.name = 'Frost ring'
+    ring.data.materials.append(rime[1])
+
+    count = 20
+    for index in range(count):
+        angle = index * math.tau / count + (0.07 if index % 3 else -0.05)
+        radial = Vector((math.cos(angle), math.sin(angle), 0))
+        tall = index % 2 == 0
+        length = 0.21 if tall else 0.13
+        aimed_sliver(
+            'Frost shard',
+            radial * (0.84 if tall else 0.88),
+            radial * 0.45 + Vector((0, 0, 1)),
+            (0.055, length, 0.055) if tall else (0.040, length, 0.040),
+            rime,
+        )

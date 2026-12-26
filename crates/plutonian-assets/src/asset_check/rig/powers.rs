@@ -1,4 +1,4 @@
-//! Power casting art checks: shared cast gesture, Heal glow, and Crystal Bolt.
+//! Power casting art checks: shared cast gesture, Heal glow, projectiles, and Frost Pulse.
 use crate::asset_check::expectations::POSITION_TOLERANCE_M;
 
 use super::super::{Failures, Model, check_duration};
@@ -7,7 +7,10 @@ use super::PoseTracks;
 use bevy::math::Vec3;
 use plutonian_game::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP},
-    loading::{CHARACTER_MODEL, CRYSTAL_BOLT_MODEL as BOLT},
+    loading::{
+        CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, CRYSTAL_LANCE_MODEL, FROST_PULSE_MODEL,
+        RIME_BOLT_MODEL,
+    },
     player::WEAPON_ARM_BONES,
     weapon::ATTACK_CLIP_FPS,
 };
@@ -25,9 +28,37 @@ const HEAL_GLOW: &str = "models/heal_glow.glb";
 const HEAL_GLOW_CLIP: &str = "HealGlow";
 const HEAL_GLOW_FRAMES: f32 = 18.0;
 
-const BOLT_MAX_EXTENTS_M: Vec3 = Vec3::new(0.20, 0.20, 0.65);
 const BOLT_CENTER_TOLERANCE_M: f32 = 0.02;
 const BOLT_MIN_TIP_Z_M: f32 = 0.15;
+
+/// A projectile model's named parts and the largest extents it may fill.
+struct Projectile {
+    path: &'static str,
+    parts: [&'static str; 2],
+    max_extents_m: Vec3,
+}
+
+const PROJECTILES: [Projectile; 3] = [
+    Projectile {
+        path: CRYSTAL_BOLT_MODEL,
+        parts: ["Crystal bolt", "Crystal wake"],
+        max_extents_m: Vec3::new(0.20, 0.20, 0.65),
+    },
+    Projectile {
+        path: RIME_BOLT_MODEL,
+        parts: ["Rime core", "Rime point"],
+        max_extents_m: Vec3::new(0.34, 0.34, 0.65),
+    },
+    Projectile {
+        path: CRYSTAL_LANCE_MODEL,
+        parts: ["Lance head", "Lance shaft"],
+        max_extents_m: Vec3::new(0.26, 0.26, 1.20),
+    },
+];
+
+/// The game scales the pulse by its reach, so its rim must sit at one metre.
+const PULSE_RIM_TOLERANCE_M: f32 = 0.04;
+const PULSE_GROUND_TOLERANCE_M: f32 = 0.05;
 
 const BOLT_FLASH: &str = "models/crystal_bolt_flash.glb";
 const BOLT_FLASH_CLIP: &str = "CrystalBoltFlash";
@@ -58,8 +89,13 @@ pub(super) fn check(character: &Model, models: &BTreeMap<String, Model>, failure
         &["FlashCore", "Sparks"],
         failures,
     );
-    if let Some(bolt) = models.get(BOLT) {
-        check_bolt(bolt, failures);
+    for projectile in &PROJECTILES {
+        if let Some(model) = models.get(projectile.path) {
+            check_projectile(projectile, model, failures);
+        }
+    }
+    if let Some(pulse) = models.get(FROST_PULSE_MODEL) {
+        check_pulse(pulse, failures);
     }
 }
 
@@ -156,28 +192,54 @@ fn check_effect(
     check_duration(path, model, clip_name, duration_s, failures);
 }
 
-fn check_bolt(bolt: &Model, failures: &mut Failures) {
-    require_node(bolt, BOLT, "Crystal bolt", failures);
-    require_node(bolt, BOLT, "Crystal wake", failures);
-    if let Ok(bounds) = world_bounds(bolt).inspect_err(|error| failures.add(BOLT, error)) {
+fn check_projectile(projectile: &Projectile, model: &Model, failures: &mut Failures) {
+    let path = projectile.path;
+    for part in projectile.parts {
+        require_node(model, path, part, failures);
+    }
+    if let Ok(bounds) = world_bounds(model).inspect_err(|error| failures.add(path, error)) {
         let min = Vec3::from_array(bounds.min);
         let max = Vec3::from_array(bounds.max);
         let size = max - min;
+        let limit = projectile.max_extents_m;
         failures.require(
-            size.cmple(BOLT_MAX_EXTENTS_M).all(),
-            BOLT,
-            format!("crystal bolt exceeds projectile bounds {BOLT_MAX_EXTENTS_M:?} ({size:?})"),
+            size.cmple(limit).all(),
+            path,
+            format!("exceeds projectile bounds {limit:?} ({size:?})"),
         );
         let center = (min + max) * 0.5;
         failures.require(
             center.x.abs() < BOLT_CENTER_TOLERANCE_M && center.y.abs() < BOLT_CENTER_TOLERANCE_M,
-            BOLT,
-            "crystal bolt must be centered on the flight axis",
+            path,
+            format!("must be centered on the flight axis ({center:?})"),
         );
         failures.require(
             max.z > BOLT_MIN_TIP_Z_M,
-            BOLT,
-            "crystal bolt tip must extend along +Z",
+            path,
+            "projectile tip must extend along +Z",
+        );
+    }
+}
+
+fn check_pulse(pulse: &Model, failures: &mut Failures) {
+    let path = FROST_PULSE_MODEL;
+    for part in ["Frost ring", "Frost veil", "Frost shard"] {
+        require_node(pulse, path, part, failures);
+    }
+    if let Ok(bounds) = world_bounds(pulse).inspect_err(|error| failures.add(path, error)) {
+        let [min_x, min_y, min_z] = bounds.min;
+        let [max_x, _, max_z] = bounds.max;
+        failures.require(
+            [-min_x, -min_z, max_x, max_z]
+                .into_iter()
+                .all(|rim| (rim - 1.0).abs() < PULSE_RIM_TOLERANCE_M),
+            path,
+            format!("pulse rim must sit at one metre ({bounds:?})"),
+        );
+        failures.require(
+            min_y.abs() < PULSE_GROUND_TOLERANCE_M,
+            path,
+            "pulse must rest on the ground",
         );
     }
 }

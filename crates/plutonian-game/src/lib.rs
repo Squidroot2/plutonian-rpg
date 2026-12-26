@@ -35,6 +35,7 @@ pub mod loading;
 pub mod music;
 pub mod navigation;
 pub mod nemi;
+pub mod outward_pulse;
 pub mod paths;
 pub mod pause;
 pub mod player;

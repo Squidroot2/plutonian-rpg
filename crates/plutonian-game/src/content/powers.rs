@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, positive};
+use super::{Catalog, ContentId, StatusTriggerEvent, Statuses, positive};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -47,6 +47,28 @@ impl Powers {
         }
         Ok(())
     }
+
+    /// Every on-hit status a Power names must exist and be granted by Power hits.
+    pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
+        for (&id, entry) in &self.0 {
+            let Some(status) = entry.targeting.on_hit_status() else {
+                continue;
+            };
+            let Some(definition) = statuses.get(status) else {
+                return Err(format!(
+                    "{} entry {id}: references unknown status {status}",
+                    Self::PATH
+                ));
+            };
+            if definition.trigger != StatusTriggerEvent::ConfirmedPowerHit {
+                return Err(format!(
+                    "{} entry {id}: status {status} must use the ConfirmedPowerHit trigger",
+                    Self::PATH
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -70,7 +92,30 @@ pub enum PowerTargeting {
         damage: u16,
         speed_mps: f32,
         travel_m: f32,
+        /// Status granted to a target the projectile lands on.
+        #[serde(default)]
+        on_hit_status: Option<ContentId>,
     },
+    /// A burst that strikes every foe within `radius_m` of the caster.
+    OutwardPulse {
+        damage: u16,
+        radius_m: f32,
+        /// Status granted to each struck target.
+        #[serde(default)]
+        on_hit_status: Option<ContentId>,
+    },
+}
+
+impl PowerTargeting {
+    /// The status this Power grants to whoever it hits, if any.
+    pub(crate) fn on_hit_status(self) -> Option<ContentId> {
+        match self {
+            Self::SelfHeal { .. } => None,
+            Self::Projectile { on_hit_status, .. } | Self::OutwardPulse { on_hit_status, .. } => {
+                on_hit_status
+            }
+        }
+    }
 }
 
 impl PowerDefinition {
@@ -94,6 +139,7 @@ impl PowerDefinition {
                 damage,
                 speed_mps,
                 travel_m,
+                ..
             } => {
                 if damage == 0 {
                     return Err("Projectile damage must be positive".into());
@@ -103,6 +149,16 @@ impl PowerDefinition {
                 }
                 if !positive(travel_m) {
                     return Err("Projectile range must be positive".into());
+                }
+            }
+            PowerTargeting::OutwardPulse {
+                damage, radius_m, ..
+            } => {
+                if damage == 0 {
+                    return Err("Pulse damage must be positive".into());
+                }
+                if !positive(radius_m) {
+                    return Err("Pulse radius must be positive".into());
                 }
             }
         }
@@ -120,4 +176,48 @@ pub fn test_powers() -> &'static Powers {
         powers.validate().expect("bundled power catalog is valid");
         powers
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::test_statuses;
+
+    fn catalog(targeting: &str) -> Powers {
+        ron::from_str(&format!(
+            r#"[(id: "test", name: "Test", targeting: {targeting}, cost: 1, cast_s: 1.0, min_focus: 1)]"#
+        ))
+        .expect("test Power parses")
+    }
+
+    #[test]
+    fn rejects_pulses_that_cannot_strike_and_statuses_a_power_hit_cannot_grant() {
+        for targeting in [
+            "OutwardPulse(damage: 0, radius_m: 3.0)",
+            "OutwardPulse(damage: 5, radius_m: 0.0)",
+            "OutwardPulse(damage: 5, radius_m: inf)",
+        ] {
+            assert!(catalog(targeting).validate().is_err(), "{targeting}");
+        }
+        for (status, valid) in [
+            ("rime_bolt_slow", true),
+            ("missing_status", false),
+            // Weapon hits grant this one.
+            ("timed_movement_slow", false),
+        ] {
+            let status = format!("on_hit_status: Some(\"{status}\")");
+            for targeting in [
+                format!("OutwardPulse(damage: 5, radius_m: 3.0, {status})"),
+                format!("Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, {status})"),
+            ] {
+                let powers = catalog(&targeting);
+                powers.validate().expect("the Power itself is valid");
+                assert_eq!(
+                    powers.validate_statuses(test_statuses()).is_ok(),
+                    valid,
+                    "{targeting}"
+                );
+            }
+        }
+    }
 }
