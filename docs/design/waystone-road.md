@@ -191,6 +191,7 @@ Terrain, the cave, and the camp belong to the Listening Flats model
 (see the [Blender workflow](../contributing/blender_workflow.md)).
 Quest, dialogue, recipe, item, enemy, location, and placement values live in their catalogs under `data/`.
 Dead waystones and their repair live in `crates/plutonian-game/src/crossing/waystones.rs`,
+Ilo's repeating rounds use the shared NPC route system in `crates/plutonian-game/src/npc_route.rs`,
 and `ROAD_WAYSTONES` in `scripts/blender/crossing.py` places both kinds.
 Sawjaw behavior lives in `crates/plutonian-game/src/sawjaw.rs`,
 and lighting moods live in `crates/plutonian-game/src/world/lighting.rs`.
