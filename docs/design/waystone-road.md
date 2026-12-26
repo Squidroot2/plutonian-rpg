@@ -165,6 +165,14 @@ while leaving distance and tall ceilings dark.
 - **It cannot be sold or lost.**
   There is only one.
 
+### Learning to use it
+
+A restored lantern stays dark until the player lights it,
+so the first use is his own action and the change around him is obvious.
+A [tutorial popup](tutorials.md) names the control once the lantern is restored and no fight is under way.
+If it is missed, it returns the next time the player is somewhere dark,
+and it stops for good once the lantern has been lit.
+
 ### Returning it
 
 The lantern is the player's from the moment he picks it up.
