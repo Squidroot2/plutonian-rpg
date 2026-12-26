@@ -56,14 +56,39 @@ settling the wider history of either.
 
 ## The Creator
 
-Though they have received no
-revelation, Plutonians worship
-**The Creator**, who is Eternal,
-Omnipotent, and Omniscient.
-The existence of The Creator
-was discovered by the mystics
-who spend their life pondering
-the foundations of reality.
+Though they have received no revelation,
+Plutonians worship **The Creator**,
+who is Eternal, Omnipotent, and Omniscient.
+The existence of The Creator was discovered by the mystics
+who spend their lives pondering the foundations of reality,
+forming a natural religion grounded in reason and contemplation rather than scripture.
+
+From those first principles,
+the mystics hold that everything with being receives its being from The Creator,
+who is good,
+and regard evil as a privation of good rather than an independent substance.
+That outlook gives them an initially hopeful disposition toward unfamiliar phenomena on the ice,
+a view that sits uneasily beside the pragmatism of travelers who have seen real evils out in the world.
+
+## The mystic order
+
+Mystics live in monasteries dedicated to sharpening the mind,
+pondering the foundations of reality,
+and cultivating [Uumma](powers.md) alongside wisdom.
+Within the order, members advance through four ranks:
+**Novice**, **Fellow**, **Elder**, and **Master**.
+
+## The Clan
+
+**The Clan** is an old faction of Plutonians who wield Uumma powers as the mystics do,
+but pursue power rather than wisdom.
+Their history alongside the mystic order is murky:
+both descend from old traditions of Uumma,
+and it is unclear who broke off from whom.
+
+The Clan hunts the strange lights on the ice,
+believing that catching one will allow them to draw out its great power.
+So far, they have not caught one.
 
 ## Beyond Nivalis
 
@@ -101,6 +126,7 @@ while the absolute day count continues upward across weeks.
 
 The wider history of Pluto and its people,
 the full story of the Relay,
-the source of the ice's strange sounds,
+the true nature of the strange lights and the ice's strange sounds,
+the original split between the mystic order and the Clan,
 and the war and the city of Gelida remain open.
-See [Story](Story.md) for the events the player can currently follow.
+See [Story](Story.md) for the events of the main narrative.
