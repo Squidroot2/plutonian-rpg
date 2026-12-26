@@ -98,7 +98,7 @@ impl KnownPowers {
 ///
 /// Spawn one with [`caster_components`].
 #[derive(Component, Clone, Copy, Debug)]
-#[require(CastCycle)]
+#[require(CastCycle, Transform)]
 pub struct PowerCaster {
     /// The Area that holds the caster, and therefore owns its projectiles.
     pub area: Area,
@@ -2232,11 +2232,19 @@ mod tests {
         set_uumma(&mut app, caster, 90.0);
         request(&mut app, caster, HEAL, Dir3::Z);
 
+        let delay = app
+            .world()
+            .get::<HealthRecovery>(caster)
+            .expect("recovery")
+            .delay();
+        // Most of the post-hit wait: long enough to finish the cast,
+        // and two of them outlast a wait that did not restart.
+        let most_of_wait = (delay * 4 / 5).as_millis() / STEP.as_millis();
+
         strike(&mut app, player, caster);
         assert!(is_casting(app.world(), caster), "damage does not interrupt");
         let paused = uumma_current(&app, caster);
-        // Four of the five seconds: still waiting, and the cast has finished.
-        for _ in 0..80 {
+        for _ in 0..most_of_wait {
             app.update();
         }
         assert!(!is_casting(app.world(), caster));
@@ -2244,7 +2252,7 @@ mod tests {
         assert_eq!(spent, paused - f64::from(definition(&app, HEAL).cost));
 
         strike(&mut app, player, caster);
-        for _ in 0..80 {
+        for _ in 0..most_of_wait {
             app.update();
         }
         assert_eq!(

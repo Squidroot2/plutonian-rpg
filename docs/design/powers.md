@@ -36,7 +36,7 @@ while refusing Powers in the middle of a fight where they belong.
 Instead, Uumma governs mid-fight burst pacing —
 how many Powers a caster can spend before falling back on weapons and positioning.
 
-Like health, Uumma recovery pauses briefly after a confirmed hit on the player,
+Like health, Uumma recovery pauses briefly after a confirmed hit on the caster,
 restarting on each new hit.
 Because taking damage does not interrupt casting,
 this post-hit wait is the economic pressure a hit applies to a caster:
@@ -78,8 +78,10 @@ A Power's definition chooses its targeting:
 - **Self** Powers apply directly to the caster —
   such as direct healing, stamina restoration, or temporary [status effects](status-effects.md) —
   bypassing combat damage resolution.
-- **Projectile** Powers launch toward the camera centre
-  (requiring no aim mode) and resolve through the shared combat hit pipeline,
+- **Projectile** Powers launch toward the camera centre for the player
+  (requiring no aim mode),
+  or along a heading locked when the cast starts for a non-player caster.
+  They resolve through the shared combat hit pipeline,
   respecting flat defense, resetting the target's health-recovery wait,
   and optionally applying a confirmed [status effect](status-effects.md) on hit.
   There is no separate magic-defense stat.
@@ -107,8 +109,10 @@ and the optional Novice Focus lessons at Clara Abbey
   ensuring Vitality cannot substitute for Focus.
   Tuned so a starting pool supports a couple of casts before needing recovery.
 - **Crystal Bolt** (projectile): a slower, visible crystalline projectile
-  launched slightly right of centre so the caster's silhouette does not obscure it,
   giving casters a readable mid-range attack that shares the ranged projectile path.
+  The player releases it slightly right of centre
+  so their own silhouette does not obscure it;
+  a non-player caster releases it from the centre line.
 
 ## Implementation
 
