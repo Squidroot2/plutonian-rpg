@@ -158,6 +158,8 @@ surviving miners reclaim the mine on their own terms:
 - **Living aftermath:**
   surviving miners react to how they were freed (revolt versus solo rescue)
   and settle back into the liberated workings.
+  The surviving foreman can also point the player toward three repeatable Clan hideouts across the Surface
+  via an optional helper side quest (see [Surface Clan Hideouts](clan-hideouts.md)).
   If every miner dies during the revolt or at the player's hand,
   the cleared mine falls quiet while the bunkhouse bed remains usable.
 
