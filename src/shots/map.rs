@@ -1,11 +1,10 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail};
+use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, checkpoint::CheckpointLoader, fail};
 use crate::{
-    GameState,
-    content::{Items, LocationId, Locations, Placements, Powers},
+    content::{LocationId, Locations},
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
     player_menu::{MenuTab, PlayerMenu},
-    save::{PlutonianDate, RespawnClock, RunSave, SaveSlot},
+    save::{PlutonianDate, RespawnClock},
     smoke::compact_capture::{CompactCapture, CompactSize},
     ui::menu_ui::PlayerMenuScreen,
 };
@@ -13,10 +12,9 @@ use bevy::{
     app::AppExit, asset::io::file::FileAssetReader, prelude::*,
     render::view::screenshot::Screenshot,
 };
-use std::{fs, path::PathBuf};
+use std::path::PathBuf;
 
 const RELAY_FIXTURE: &str = "golden-saves/after-old-relay/after-old-relay.json";
-const CHECKPOINT_FILE: &str = "map-after-old-relay.save";
 const NIVALIS: LocationId = LocationId::new("nivalis");
 const HUSHCAP_CAVERNS: LocationId = LocationId::new("hushcap_caverns");
 const OLD_RELAY: LocationId = LocationId::new("old_relay");
@@ -24,27 +22,9 @@ const LAST_DISCOVERED_PREFIX: &str = "Last discovered: ";
 const COMPACT_SIZE: CompactSize = CompactSize::new(640.0, Some(704.0));
 const PARTLY_EXPLORED_DAY: u32 = 9;
 
-/// Owns the generated checkpoint in the screenshot run's isolated save slot.
-pub(super) struct CheckpointFile(PathBuf);
-
-impl Drop for CheckpointFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-        if let Some(dir) = self.0.parent() {
-            let _ = fs::remove_dir(dir);
-        }
-    }
-}
-
-pub(super) fn stage_checkpoint(slot: &SaveSlot) -> Result<CheckpointFile, String> {
-    let directory = slot
-        .directory()
-        .ok_or("Missing isolated screenshot save slot")?;
-    let checkpoint = CheckpointFile(directory.join(CHECKPOINT_FILE));
-    let fixture = FileAssetReader::get_base_path().join(RELAY_FIXTURE);
-    crate::save::create_from_json(&fixture, &checkpoint.0)
-        .map_err(|error| format!("Could not stage {}: {error}", fixture.display()))?;
-    Ok(checkpoint)
+/// The bed save the loaded Map views capture.
+pub(super) fn relay_fixture() -> PathBuf {
+    FileAssetReader::get_base_path().join(RELAY_FIXTURE)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,17 +115,8 @@ pub(super) fn drive(
     out_dir: Res<OutputDir>,
     captures: Query<(), With<Screenshot>>,
     texts: Query<(&Text, &InheritedVisibility, &ComputedNode)>,
-    (locations, items, placements, powers, recipes, skills): (
-        Res<Locations>,
-        Res<Items>,
-        Res<Placements>,
-        Res<Powers>,
-        Res<crate::content::Recipes>,
-        Res<crate::content::Skills>,
-    ),
-    mut slot: ResMut<SaveSlot>,
-    mut run: ResMut<RunSave>,
-    mut next: ResMut<NextState<GameState>>,
+    locations: Res<Locations>,
+    mut loader: CheckpointLoader,
     (mut saved_screen_size, mut compact): (
         Local<Option<(Val, Val)>>,
         Local<Option<CompactCapture>>,
@@ -216,32 +187,12 @@ pub(super) fn drive(
             }
             View::PartlyExploredCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
-                slot.refresh();
-                let index = slot
-                    .entries
-                    .iter()
-                    .position(|entry| entry.path.ends_with(CHECKPOINT_FILE));
-                if index.is_some_and(|index| {
-                    slot.load_into(
-                        index,
-                        &mut run,
-                        &items,
-                        &placements,
-                        &powers,
-                        &recipes,
-                        &skills,
-                    )
-                }) {
-                    next.set(GameState::Loading);
-                    *step = ShotStep::OpenMap(View::RelayLoaded);
-                } else {
-                    let error = slot
-                        .error()
-                        .unwrap_or("The isolated save slot has no readable fixture");
-                    fail(
+                match loader.load() {
+                    Ok(()) => *step = ShotStep::OpenMap(View::RelayLoaded),
+                    Err(error) => fail(
                         &mut exit,
                         format_args!("Could not load Map checkpoint: {error}"),
-                    );
+                    ),
                 }
             }
             View::RelayLoaded => {

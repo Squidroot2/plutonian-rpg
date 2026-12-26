@@ -29,10 +29,10 @@ entered through a discrete transfer from the Crossing Inn's perimeter:
 - **Landmarks and Regions:**
   wayfinding relies on visible landmarks and HUD Regions rather than quest markers —
   the glow of the Trapper's camp ahead along the approach ridge,
-  dark amber-red **tholin vents** and crystalline outcrops in the surrounding basin,
+  the mouth of a nearby **Tholin Burrow** venting warm dark amber-red pitch a short distance off the camp,
   and the Clan's hauled-methane sled tracks and distant snare pylons marking the fortified site beyond.
 - **Discoverable Locations:**
-  the Trapper's camp and the Clan snare site register as discoverable Locations under [locations.md](locations.md),
+  the Trapper's camp, the Tholin Burrow, and the Clan snare site register as discoverable Locations under [locations.md](locations.md),
   awarding one-time discovery XP and revealing their map pins and compass headings once found.
 
 ## The hovering light above the Trapper's camp
@@ -68,10 +68,17 @@ His camp sits on a sheltered ledge along the approach and serves as a self-suffi
   stocks finished bombs, traps, methane pouches, and frontier crafting components
   (including **Basalt Cord**, **Tholin Resin**, **Frost Crystal**, scrap, and methane ice)
   under [shops.md](shops.md).
-- **Nearby renewing material sources:**
-  thawed **tholin vents**, a **methane ice seam**, and salvageable **scrap** sit within reach of the camp
-  and renew with the Area under [respawning.md](respawning.md),
-  ensuring the player can always gather and craft a **Methane Bomb**
+- **Nearby renewing material sources and the Tholin Burrow:**
+  a **methane ice seam** and salvageable **scrap** sit within reach of the camp,
+  while a short walk away lies **the Tholin Burrow** —
+  a compact interior burrow Area (under [active Area residency](area-residency.md)) cut around warm thawed pitch vents.
+  Its warm passages hold renewing **tholin resin** vents and **frost crystal** seams
+  guarded by a small colony of disposable **Centiworms** (see [Worm Nest](worm-nest.md) and [Enemies](enemies.md)),
+  providing a second renewable frontier source of **centiworm chitin** for Jaw Traps
+  alongside local bomb and trap ingredients,
+  and giving the player a nearby hunting ground to test bombs and traps before marching on the snare site.
+  All burrow creatures and material outcrops renew together on the burrow's independent quiet-days clock (`RESPAWN_DAYS`)
+  so the player can always gather and craft a **Methane Bomb**
   without depending on Tovan's shop or any NPC staying alive.
 
 ### Dialogue on the light and the preparation quest
@@ -92,8 +99,9 @@ the Trapper gives a compact **ingredient-gathering and crafting quest**:
    becomes available through his dialogue and specialist shop
    so players can expand their field kit using the new world materials (see [Consumables](consumables.md) and [Crafting](crafting.md)).
 2. **Gather local ingredients and craft a Methane Bomb:**
-   using the Area's nearby tholin vents, methane ice seam, and scrap,
-   the player gathers the ingredients and crafts a **Methane Bomb** at the Trapper's crafting station
+   heading into the nearby **Tholin Burrow** for **tholin resin** (braving its Centiworms)
+   and gathering local methane ice and scrap around the camp,
+   the player crafts a **Methane Bomb** at the Trapper's crafting station
    (tracked with the existing `Crafted` objective rule in [quests.md](quests.md)).
 3. **Move on the Clan snare site:**
    reporting back with the crafted bomb completes the prep step

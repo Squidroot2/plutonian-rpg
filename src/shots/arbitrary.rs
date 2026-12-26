@@ -36,6 +36,15 @@ pub(super) struct ArbitraryView {
     pub(super) pitch_degrees: f32,
     pub(super) distance_m: f32,
     pub(super) settle: Duration,
+    pub(super) player: PlayerDisplay,
+}
+
+/// Whether a view shows the player and everything they wear or carry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum PlayerDisplay {
+    #[default]
+    Shown,
+    Hidden,
 }
 
 impl ArbitraryView {
@@ -75,10 +84,11 @@ pub(super) fn default_settle() -> Duration {
 /// `file`, `spot=<x,z>`, and exactly one of `look=<x,z>` or
 /// `bearing=<degrees>`; optional `pitch` (degrees), `distance`
 /// (metres), `probe_y` (the elevation in metres the downward
-/// ground probe starts from), and `settle` (seconds), defaulting
+/// ground probe starts from), `settle` (seconds), and
+/// `player=<shown|hidden>`, defaulting
 /// to [`DEFAULT_PITCH_DEGREES`], [`DEFAULT_DISTANCE_M`],
 /// [`DEFAULT_PROBE_Y`], and the current `SETTLE_FRAMES`
-/// behaviour respectively. Every error names the offending view
+/// behaviour, and shown respectively. Every error names the offending view
 /// specification and field.
 pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
     let mut file: Option<String> = None;
@@ -89,6 +99,7 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
     let mut distance_m: Option<f32> = None;
     let mut probe_y: Option<f32> = None;
     let mut settle: Option<Duration> = None;
+    let mut player: Option<PlayerDisplay> = None;
     for segment in spec.split(';') {
         let segment = segment.trim();
         if segment.is_empty() {
@@ -167,6 +178,12 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
                 }
                 settle = Some(parse_settle(value, spec)?);
             }
+            "player" => {
+                if player.is_some() {
+                    return Err(view_error(spec, "duplicate field 'player'"));
+                }
+                player = Some(parse_player(value, spec)?);
+            }
             other => {
                 return Err(view_error(spec, &format!("unknown field '{other}'")));
             }
@@ -199,6 +216,7 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
         pitch_degrees: pitch_degrees.unwrap_or(DEFAULT_PITCH_DEGREES),
         distance_m: distance_m.unwrap_or(DEFAULT_DISTANCE_M),
         settle: settle.unwrap_or_else(default_settle),
+        player: player.unwrap_or_default(),
     })
 }
 
@@ -262,6 +280,17 @@ fn parse_settle(value: &str, spec: &str) -> Result<Duration, String> {
             &format!("field 'settle' is out of range (got '{value}')"),
         )
     })
+}
+
+fn parse_player(value: &str, spec: &str) -> Result<PlayerDisplay, String> {
+    match value {
+        "shown" => Ok(PlayerDisplay::Shown),
+        "hidden" => Ok(PlayerDisplay::Hidden),
+        _ => Err(view_error(
+            spec,
+            &format!("field 'player' must be 'shown' or 'hidden' (got '{value}')"),
+        )),
+    }
 }
 
 #[derive(SystemParam)]
@@ -339,7 +368,12 @@ pub(super) fn drive(mut drive: ArbitraryShotDrive) {
 
 fn place_view(drive: &mut ArbitraryShotDrive, filter: &SpatialQueryFilter, index: usize) {
     let view = &drive.views.0[index];
-    let (_, player, dodge, transform) = &mut *drive.player;
+    let (entity, player, dodge, transform) = &mut *drive.player;
+    // Descendants inherit this, which covers worn and carried models.
+    drive.commands.entity(*entity).insert(match view.player {
+        PlayerDisplay::Shown => Visibility::Inherited,
+        PlayerDisplay::Hidden => Visibility::Hidden,
+    });
     place_player(
         &drive.spatial,
         filter,
@@ -369,6 +403,29 @@ mod tests {
             pitch_degrees: DEFAULT_PITCH_DEGREES,
             distance_m: DEFAULT_DISTANCE_M,
             settle: default_settle(),
+            player: PlayerDisplay::default(),
+        }
+    }
+
+    #[test]
+    fn player_field_defaults_to_shown_and_rejects_bad_values() {
+        let spec = "file=a.png;spot=0,0;bearing=0";
+        let parse = |suffix: &str| parse_view(&format!("{spec}{suffix}"));
+        for (suffix, expected) in [
+            ("", PlayerDisplay::Shown),
+            (";player=shown", PlayerDisplay::Shown),
+            (";player=hidden", PlayerDisplay::Hidden),
+        ] {
+            assert_eq!(
+                parse(suffix).expect("a valid view").player,
+                expected,
+                "{suffix}"
+            );
+        }
+        for suffix in [";player=", ";player=gone", ";player=hidden;player=shown"] {
+            let error = parse(suffix).expect_err(suffix);
+            assert!(error.contains(spec), "{error}");
+            assert!(error.contains("'player'"), "{error}");
         }
     }
 

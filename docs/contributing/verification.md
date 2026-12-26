@@ -125,6 +125,27 @@ cargo run --locked --bin plutonian-shots --features smoke -- --help
 cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images
 ```
 
+### Arbitrary views
+
+`--view` captures one Surface spot per flag, from a new game unless `--save` names a fixture.
+A view takes `file`, `spot`, and one of `look` or `bearing`, plus optional `pitch`, `distance`, `probe_y`, `settle`,
+and `player=<shown|hidden>`.
+`hidden` removes the player and everything they wear or carry from that view only,
+so a `look` target behind them is unobstructed.
+
+`--save` takes a JSON fixture in the format of `plutonian-save inspect --json`, applies it to every view in the run,
+and never modifies it.
+Export a bed save (or copy one from `golden-saves/`), edit it, and capture from it.
+For example, to view a repaired waystone,
+change `"waystones": {}` in the export to `"waystones": {"waystone_west_bend": "Lit"}`:
+
+```sh
+cargo run --locked --bin plutonian-save -- inspect my.save --json > /tmp/bed.json
+$EDITOR /tmp/bed.json
+cargo run --locked --bin plutonian-shots --features smoke -- --save /tmp/bed.json \
+  --view "file=waystone.png;spot=-101,295;look=-101,299.7;player=hidden" --out /tmp/plutonian-views
+```
+
 ### Recognition review
 
 After changing or adding a named Plutonian in `data/npcs/catalog.npc.ron`, capture the full roster:
