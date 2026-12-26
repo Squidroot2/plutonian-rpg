@@ -145,13 +145,13 @@ def power_heal() -> str:
     return svg_wrap(w, h, defs, body)
 
 
-def bloom(name: str, color: str) -> str:
+def bloom(name: str, bright: str, mid: str) -> str:
     """Radial glow that lifts an emblem off the dark HUD slot."""
     return f"""
     <radialGradient id="{name}" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="{color}" stop-opacity="0.55" />
-      <stop offset="55%" stop-color="{color}" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="{color}" stop-opacity="0.0" />
+      <stop offset="0%" stop-color="{bright}" stop-opacity="0.50" />
+      <stop offset="55%" stop-color="{mid}" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="{mid}" stop-opacity="0.0" />
     </radialGradient>
     """
 
@@ -179,7 +179,7 @@ def power_crystalline_ward() -> str:
       <path d="M 44 64 L 76 72 L 108 64" />
     </g>
     """
-    return svg_wrap(w, h, bloom('wardBloom', WARD_MID), body)
+    return svg_wrap(w, h, bloom('wardBloom', WARD_BRIGHT, WARD_MID), body)
 
 
 def power_second_wind() -> str:
@@ -201,7 +201,7 @@ def power_second_wind() -> str:
       <line x1="126" y1="104" x2="126" y2="62" />
     </g>
     """
-    return svg_wrap(w, h, bloom('windBloom', WIND_MID), body)
+    return svg_wrap(w, h, bloom('windBloom', WIND_BRIGHT, WIND_MID), body)
 
 
 def power_mending() -> str:
@@ -224,7 +224,7 @@ def power_mending() -> str:
     <polygon points="68,50 84,50 84,68 102,68 102,84 84,84 84,102 68,102 68,84 50,84 50,68 68,68"
              fill="{HEAL_CORE}" stroke="{HEAL_MID}" stroke-width="3" stroke-linejoin="miter" />
     """
-    return svg_wrap(w, h, bloom('mendBloom', HEAL_MID), body)
+    return svg_wrap(w, h, bloom('mendBloom', HEAL_BRIGHT, HEAL_MID), body)
 
 
 def power_crystal_bolt() -> str:
@@ -280,16 +280,6 @@ def power_crystal_bolt() -> str:
     <polygon points="116,90 122,78 110,84" fill="{BOLT_BRIGHT}" opacity="0.9" />
     """
     return svg_wrap(w, h, defs, body)
-
-
-def bloom(name: str, bright: str, mid: str) -> str:
-    return f"""
-    <radialGradient id="{name}" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="{bright}" stop-opacity="0.50" />
-      <stop offset="55%" stop-color="{mid}" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="{mid}" stop-opacity="0.0" />
-    </radialGradient>
-    """
 
 
 def spoke(
