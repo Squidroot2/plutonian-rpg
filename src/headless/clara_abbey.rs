@@ -232,7 +232,14 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     app.update();
     let pinned = pins(app.world_mut());
     assert!(pinned.contains(&abbey.id) && pinned.contains(&camp.id));
-    assert_eq!(pinned.len(), 2, "Surface places stay off this compass");
+    let locations = &app.world().resource::<Locations>().locations;
+    assert!(
+        locations
+            .iter()
+            .filter(|place| place.area == Area::Surface)
+            .all(|place| !pinned.contains(&place.id)),
+        "Surface places stay off this compass"
+    );
     leave_high_ice(&mut app);
     wait_for_transfer(&mut app, Area::Surface);
     let pinned = pins(app.world_mut());

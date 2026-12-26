@@ -281,7 +281,11 @@ pub(super) fn refresh(
     let changed = menu.is_changed() || locations.is_changed() || discovered.is_changed();
     for (entity, sheet, computed) in &sheets {
         let size = computed.size() * computed.inverse_scale_factor();
-        if (changed || drawn_sizes.get(&entity) != Some(&size)) && size.cmpgt(Vec2::ZERO).all() {
+        if !size.cmpgt(Vec2::ZERO).all() {
+            // A sheet in a hidden panel has no size and misses changes, so it
+            // must be redrawn when it comes back, even at its old size.
+            drawn_sizes.remove(&entity);
+        } else if changed || drawn_sizes.get(&entity) != Some(&size) {
             drawn_sizes.insert(entity, size);
             commands
                 .entity(entity)
@@ -592,6 +596,8 @@ mod tests {
         assert_sheet(world, Area::Surface, sheet, &[]);
         assert_eq!(panel_display(world, panel), Display::None);
         assert_eq!(text_in(world, interior), ["No discoveries"]);
+        // Layout gives everything inside a hidden panel no size.
+        resize(world, high_ice, Vec2::ZERO);
 
         let mut discovery = world
             .get_mut::<DiscoveredLocations>(player)
@@ -600,6 +606,9 @@ mod tests {
         world
             .entity_mut(player)
             .insert(LastDiscovery(Some(relay.id)));
+        app.update();
+        // The panel only regains its old size on the next layout pass.
+        resize(app.world_mut(), high_ice, size);
         app.update();
         let world = app.world_mut();
         assert_sheet(world, Area::Surface, sheet, &[&surface.name]);
@@ -615,6 +624,13 @@ mod tests {
         app.update();
         assert!(app.world().get::<Text>(anchor).expect("anchor").is_empty());
         assert_eq!(text_in(app.world_mut(), interior), [relay.name.as_str()]);
+    }
+
+    fn resize(world: &mut World, sheet: Entity, size: Vec2) {
+        world
+            .get_mut::<ComputedNode>(sheet)
+            .expect("sheet layout")
+            .size = size;
     }
 
     fn panel_display(world: &World, panel: Entity) -> Display {
