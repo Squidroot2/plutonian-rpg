@@ -1,4 +1,4 @@
-use super::{super::playing_game, crossing::defeat};
+use super::{super::playing_game, FLATS_FLOOR, crossing::defeat, waystones};
 use crate::{
     GameState,
     combat::{CombatState, Dead, Hit},
@@ -6,9 +6,7 @@ use crate::{
         ContentId, ItemKind, Items, NpcId, PlacedPickup, Placements, RecipeStation, test_items,
     },
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
-    crossing::{
-        ILO_POST, REPAIRABLE_WAYSTONES, RepairableWaystone, WaystoneRepairs, WaystoneState,
-    },
+    crossing::{ILO_POST, REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
@@ -25,7 +23,6 @@ use crate::{
 };
 use bevy::prelude::*;
 
-const FLATS_FLOOR_Y: f32 = -1.46;
 const BATTERY_RECIPE_ID: ContentId = ContentId::new("battery");
 
 fn cot_approach() -> Vec3 {
@@ -37,7 +34,7 @@ fn cot_approach() -> Vec3 {
 fn ilo_approach() -> Vec3 {
     Vec3::new(
         ILO_POST.x + 1.2,
-        FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
+        FLATS_FLOOR + PLAYER_GROUND_OFFSET,
         ILO_POST.z - 1.2,
     )
 }
@@ -130,55 +127,27 @@ fn choose_topic(app: &mut App, approach: Vec3, topic: &str) {
     close_dialogue(app);
 }
 
-fn waystone_position(world: &mut World, id: ContentId) -> Vec3 {
-    world
-        .query::<(&RepairableWaystone, &GlobalTransform)>()
-        .iter(world)
-        .find_map(|(stone, transform)| (stone.0 == id).then_some(transform.translation()))
-        .expect("repairable waystone node is bound on the Surface")
-}
-
-fn approach_waystone(app: &mut App, id: ContentId) {
-    let at = waystone_position(app.world_mut(), id);
-    let spot = Vec3::new(at.x, FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET, at.z + 1.4);
-    place_player(app, spot);
-}
-
 fn pull_spent_cell(app: &mut App, id: ContentId) {
-    approach_waystone(app, id);
-    assert!(
-        matches!(
-            app.world().resource::<Nearby>().0,
-            Some((_, InteractionTarget::Waystone(WaystoneState::Spent)))
-        ),
+    assert_eq!(
+        waystones::approach(app, id),
+        Some(WaystoneState::Spent),
         "waystone {id} must offer pulling its spent cell"
     );
-    tap_key(app, KeyCode::KeyE, "e");
-    app.update();
-    assert_eq!(
-        app.world().resource::<WaystoneRepairs>().state(id),
-        WaystoneState::Empty
-    );
+    waystones::interact(app);
+    assert_eq!(waystones::state(app, id), WaystoneState::Empty);
 }
 
 fn light_waystone(app: &mut App, id: ContentId) {
-    if app.world().resource::<WaystoneRepairs>().state(id) == WaystoneState::Spent {
+    if waystones::state(app, id) == WaystoneState::Spent {
         pull_spent_cell(app, id);
     }
-    approach_waystone(app, id);
-    assert!(
-        matches!(
-            app.world().resource::<Nearby>().0,
-            Some((_, InteractionTarget::Waystone(WaystoneState::Empty)))
-        ),
+    assert_eq!(
+        waystones::approach(app, id),
+        Some(WaystoneState::Empty),
         "waystone {id} must offer inserting a battery"
     );
-    tap_key(app, KeyCode::KeyE, "e");
-    app.update();
-    assert_eq!(
-        app.world().resource::<WaystoneRepairs>().state(id),
-        WaystoneState::Lit
-    );
+    waystones::interact(app);
+    assert_eq!(waystones::state(app, id), WaystoneState::Lit);
 }
 
 fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
@@ -197,7 +166,7 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
         world.get::<Dead>(sawjaw).is_some()
             && world
                 .get::<Transform>(sawjaw)
-                .is_some_and(|pose| pose.translation.y < FLATS_FLOOR_Y + 0.8)
+                .is_some_and(|pose| pose.translation.y < FLATS_FLOOR + 0.8)
     });
     let corpse_pos = app
         .world()
@@ -217,7 +186,7 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
         app,
         Vec3::new(
             corpse_pos.x,
-            FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
+            FLATS_FLOOR + PLAYER_GROUND_OFFSET,
             corpse_pos.z + 1.0,
         ),
     );
@@ -245,7 +214,7 @@ fn craft_batteries_at_ilos_bench(app: &mut App, count: u32) {
         app,
         Vec3::new(
             ILO_BENCH_SITE.x + 1.3,
-            FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
+            FLATS_FLOOR + PLAYER_GROUND_OFFSET,
             ILO_BENCH_SITE.z,
         ),
     );
