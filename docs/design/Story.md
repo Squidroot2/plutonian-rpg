@@ -75,8 +75,7 @@ whatever the player brings back from beyond the crossing goes first to that room
 Open to following any lead on the strange lights,
 the auditor sends the player to his counterpart at a mystic monastery:
 the house's **Master**, whom the auditor believes may know something about what walks the Flats.
-The tension between the auditor and the mystics is pragmatism versus hopefulness
-rather than empiricism versus superstition.
+The tension between the auditor and the mystics is pragmatism versus hopefulness.
 Grounded in natural religion,
 the mystics begin with a positive outlook on the lights,
 holding that everything with being receives its being from The Creator, who is good.
