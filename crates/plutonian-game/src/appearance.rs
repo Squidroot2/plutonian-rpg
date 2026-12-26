@@ -45,16 +45,22 @@ impl Plugin for AppearancePlugin {
                 ),
             );
     }
+
+    /// Load every piece once the asset server exists, before any state
+    /// runs, so the title's creation preview and Loading share one set.
+    fn finish(&self, app: &mut App) {
+        let models = AppearanceModels::load(app.world().resource::<AssetServer>());
+        app.insert_resource(models);
+    }
 }
 
 /// Every registered growth and marking model, since a player may choose any.
 ///
-/// The binder mounts pieces from this resource, so a character outside the
-/// world (such as the character creation preview) can wear them before
-/// `GameAssets` exists. Loading inserts one for the run, and character
-/// creation inserts one earlier for its preview; both load the same paths,
-/// so the asset server shares one copy.
-#[derive(Resource, Clone)]
+/// [`AppearancePlugin`] loads the set once for the whole app, and the binder
+/// mounts pieces from it, so a character outside the world (such as the
+/// character creation preview) can wear them before `GameAssets` exists.
+/// Loading waits on these handles and reports a broken one.
+#[derive(Resource)]
 pub struct AppearanceModels(BTreeMap<AppearancePiece, Handle<Gltf>>);
 
 impl AppearanceModels {
@@ -75,16 +81,6 @@ impl AppearanceModels {
     pub fn handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
         self.0.values()
     }
-
-    /// Handles-only stub for headless tests, with every piece on `handle`.
-    #[cfg(test)]
-    pub(crate) fn test_stub(handle: &Handle<Gltf>) -> Self {
-        Self(
-            AppearancePiece::all()
-                .map(|piece| (piece, handle.clone()))
-                .collect(),
-        )
-    }
 }
 
 /// The bones that carry a profile's pieces, with the piece each one takes.
@@ -97,11 +93,14 @@ type PieceChoice = fn(&PlutonianAppearance) -> Option<AppearancePiece>;
 
 /// Marks a character's bone with the visual child whose profile it
 /// serves, and tracks the one piece mounted there.
+/// `waiting` holds a chosen piece whose model has not loaded yet, so the
+/// mount is reconciled again each frame until it can be spawned.
 #[derive(Component)]
 struct PieceMount {
     visual: Entity,
     choose: PieceChoice,
     mounted: Option<Entity>,
+    waiting: bool,
 }
 
 /// A mounted growth or marking model.
@@ -246,6 +245,7 @@ fn bind_piece_mounts(
                 visual: ready.entity,
                 choose,
                 mounted: None,
+                waiting: false,
             });
         }
     }
@@ -253,28 +253,26 @@ fn bind_piece_mounts(
 }
 
 /// Reconcile each mounted piece with its profile and its actor's helmet,
-/// when the mount is new or either of those changes.
+/// when the mount is new, either of those changes, or its piece is still
+/// waiting on its model.
 /// A change only triggers it: the result comes from current state, so late
 /// readiness and restored kit land on the same single child.
 fn sync_pieces(
     mut commands: Commands,
-    models: Option<Res<AppearanceModels>>,
+    models: Res<AppearanceModels>,
     gltfs: Res<Assets<Gltf>>,
     visuals: Query<(Ref<PlutonianAppearance>, &ChildOf)>,
     actors: Query<Ref<Equipment>>,
     mut mounts: Query<(Entity, &mut PieceMount)>,
     pieces: Query<(&MountedPiece, &Visibility)>,
 ) {
-    let Some(models) = models else {
-        return;
-    };
     for (bone, mut mount) in &mut mounts {
         let Ok((appearance, actor)) = visuals.get(mount.visual) else {
             continue;
         };
         let equipment = actors.get(actor.parent()).ok();
         let kit_changed = equipment.as_ref().is_some_and(|kit| kit.is_changed());
-        if !mount.is_added() && !appearance.is_changed() && !kit_changed {
+        if !mount.is_added() && !mount.waiting && !appearance.is_changed() && !kit_changed {
             continue;
         }
         let desired = (mount.choose)(&appearance).map(|piece| MountedPiece {
@@ -297,12 +295,16 @@ fn sync_pieces(
             }
             commands.entity(entity).despawn();
         }
-        let spawned = desired.map(|mounted| {
-            let scene = gltfs
+        let scene = desired.map(|mounted| {
+            gltfs
                 .get(models.get(mounted.piece))
-                .expect("referenced appearance models must remain loaded after asset validation")
-                .scenes[0]
-                .clone();
+                .and_then(|model| model.scenes.first().cloned())
+        });
+        let waiting = matches!(scene, Some(None));
+        if mount.waiting != waiting {
+            mount.waiting = waiting;
+        }
+        let spawned = desired.zip(scene.flatten()).map(|(mounted, scene)| {
             commands
                 .spawn((
                     Name::new(format!("Appearance {}", mounted.piece.key())),
@@ -398,6 +400,7 @@ fn tinted_glow(glow: LinearRgba, tint: LinearRgba) -> LinearRgba {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::AppearanceChoices;
 
     const TINT: [f32; 3] = [0.42, 0.27, 0.18];
     const OTHER_TINT: [f32; 3] = [0.22, 0.37, 0.37];
@@ -409,6 +412,62 @@ mod tests {
             metallic: 0.55,
             ..default()
         }
+    }
+
+    #[test]
+    fn a_piece_whose_model_is_still_loading_mounts_once_it_loads() {
+        let mut world = World::new();
+        let gltfs = Assets::<Gltf>::default();
+        let model = gltfs.reserve_handle();
+        world.insert_resource(AppearanceModels(
+            AppearancePiece::all()
+                .map(|piece| (piece, model.clone()))
+                .collect(),
+        ));
+        world.insert_resource(gltfs);
+        let growth = GrowthStyle::ALL[0];
+        let choices = AppearanceChoices {
+            growth: Some(growth),
+            ..default()
+        };
+        let appearance = PlutonianAppearance::new(choices, 1.0..=1.0).expect("a valid profile");
+        let actor = world.spawn_empty().id();
+        let visual = world.spawn((appearance, ChildOf(actor))).id();
+        let bone = world
+            .spawn(PieceMount {
+                visual,
+                choose: PlutonianAppearance::growth,
+                mounted: None,
+                waiting: false,
+            })
+            .id();
+        let sync = |world: &mut World| {
+            world
+                .run_system_cached(sync_pieces)
+                .expect("the piece sync runs");
+            world
+                .query::<(&MountedPiece, &ChildOf)>()
+                .iter(world)
+                .map(|(mounted, parent)| (mounted.piece, parent.parent()))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            sync(&mut world),
+            [],
+            "nothing mounts before the model loads"
+        );
+        world
+            .resource_mut::<Assets<Gltf>>()
+            .insert(model.id(), crate::loading::test_gltf())
+            .expect("the reserved handle takes the model");
+        let worn = [(AppearancePiece::Growth(growth), bone)];
+        assert_eq!(
+            sync(&mut world),
+            worn,
+            "the waiting mount retries unprompted"
+        );
+        assert_eq!(sync(&mut world), worn, "and then mounts it only once");
     }
 
     #[test]

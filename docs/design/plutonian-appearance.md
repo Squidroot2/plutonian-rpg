@@ -78,7 +78,7 @@ dressed through the same binder as everyone in the world,
 so the preview and the world cannot drift apart.
 The camera frames the tallest choice rather than fitting each one, so heights compare.
 The profession is not chosen yet, so the preview wears no starting gear.
-The screen loads only the character and appearance models itself,
+The screen loads only the character itself,
 leaving the rest of the game's assets to the loading screen,
 and its stage, camera, lights, and render target go when it closes.
 
@@ -108,8 +108,11 @@ The player's visual child is built the same way whenever a session starts:
 from the checkpoint's profile when one exists,
 and otherwise from the look chosen for the new run,
 including when death restarts a run that was never saved.
-Every growth and marking loads with the game, whether or not an NPC wears it,
-and character creation loads them early for its preview.
+Every growth and marking loads once when the game starts,
+whether or not anyone wears it,
+so character creation and the world share one set.
+The loading screen waits for them and names a broken one,
+and a character whose piece has not finished loading wears it as soon as it does.
 
 Profiles are verified visually using the
 [recognition review](../contributing/verification.md#recognition-review)

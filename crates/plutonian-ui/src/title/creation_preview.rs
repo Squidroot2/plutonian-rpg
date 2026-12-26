@@ -123,16 +123,17 @@ pub(super) fn sync() -> impl IntoScheduleConfigs<bevy::ecs::system::ScheduleSyst
         .chain()
 }
 
-/// Load the models when the screen opens, and let them go once the flow
-/// returns to the title menu. An app without glTF support (the UI's unit
-/// tests) has nothing to load, and its preview stays loading.
+/// Load the character when the screen opens, and let it go once the flow
+/// returns to the title menu. The appearance pieces come from the game's
+/// [`AppearanceModels`], loaded for the whole app. An app without glTF
+/// support (the UI's unit tests) has nothing to load, and its preview stays
+/// loading.
 fn track_models(
     mut commands: Commands,
     creation: Res<CharacterCreation>,
     entry: Res<NameEntry>,
     profession: Res<ProfessionPicker>,
     models: Option<Res<PreviewModels>>,
-    pieces: Option<Res<AppearanceModels>>,
     gltfs: Option<Res<Assets<Gltf>>>,
     server: Res<AssetServer>,
 ) {
@@ -150,9 +151,6 @@ fn track_models(
         character: server.load(CHARACTER_MODEL),
         state: PreviewState::Loading,
     });
-    if pieces.is_none() {
-        commands.insert_resource(AppearanceModels::load(&server));
-    }
 }
 
 /// Why one model cannot be used, once that is known.

@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     GameState,
+    appearance::AppearanceModels,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
     content::NpcId,
@@ -506,6 +507,7 @@ impl Transaction {
 fn assets_ready(world: &World, area: Area) -> bool {
     world.resource::<GameAssets>().area_assets_ready(
         area,
+        world.resource::<AppearanceModels>(),
         world.resource::<AssetServer>(),
         world.resource::<Assets<Gltf>>(),
     )
