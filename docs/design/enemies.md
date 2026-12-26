@@ -82,6 +82,9 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
   then escalating through ordinary roaches, a solo Bellows Charger in an open lane,
   Fan Spitters behind staggered cooling fins, and a combined final vault with mid-room cover.
   Because the infestation is consequential, defeated members never respawn on renewal.
+- **Surface Clan hideouts:** three wildlife-free interior dungeons off expanded edges of the Surface
+  (the Ice Vault, the Sunken Relay, and the Crystal Fissure; see [Surface Clan Hideouts](clan-hideouts.md)),
+  always occupied by tiered disposable Clan squads that engage on sight and renew on independent Area clocks.
 
 ## Capability-based lifecycle
 
