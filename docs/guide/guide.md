@@ -79,6 +79,12 @@ Follow the cairns and the crystal chimes up the ridge to Clara Abbey,
 where the guest bed is free to any traveler.
 A fainter trail runs east from the abbey forecourt to an outer shelf.
 
+Ilo's lost belt lantern lies dark on the floor of the deep Sawjaw roost east of the road.
+Once you pick it up, open **Inventory**, select it, and choose **Restore** with a battery in your pack to power it permanently;
+it starts dark until you press **T** (rebindable in **Settings → Controls**) to toggle its warm belt light on or off,
+occupying neither a hand nor a gear slot and never alerting enemies.
+You can also mention finding it to Ilo once, whether before or after repairing the waystones.
+
 ![The three bedrooms across the inn's common room](../images/inn-common-room.png)
 
 ## Character progression

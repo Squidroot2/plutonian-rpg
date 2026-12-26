@@ -30,6 +30,7 @@ pub enum Control {
     Cast,
     Reload,
     UseConsumable,
+    Lantern,
 }
 
 impl From<Control> for usize {
@@ -62,6 +63,7 @@ impl From<Control> for usize {
             Control::Cast => 24,
             Control::Reload => 25,
             Control::UseConsumable => 26,
+            Control::Lantern => 27,
         }
     }
 }
@@ -113,6 +115,7 @@ impl Control {
             Self::Cast => "Cast power",
             Self::Reload => "Reload",
             Self::UseConsumable => "Use consumable",
+            Self::Lantern => "Toggle lantern",
         }
     }
 
@@ -179,6 +182,7 @@ impl Control {
             Self::Cast => "cast",
             Self::Reload => "reload",
             Self::UseConsumable => "use_consumable",
+            Self::Lantern => "lantern",
         }
     }
 
@@ -211,6 +215,7 @@ impl Control {
             "cast" => Some(Self::Cast),
             "reload" => Some(Self::Reload),
             "use_consumable" => Some(Self::UseConsumable),
+            "lantern" => Some(Self::Lantern),
             _ => None,
         }
     }
@@ -573,6 +578,7 @@ impl Default for Keybinds {
             (Control::Cast, KeyQ),
             (Control::Reload, KeyR),
             (Control::UseConsumable, KeyF),
+            (Control::Lantern, KeyT),
         ];
         for (control, key) in keys {
             bindings[usize::from(control)] = (Some(Binding::Key(key)), None);
