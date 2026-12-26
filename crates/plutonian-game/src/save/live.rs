@@ -120,6 +120,7 @@ fn area_index(area: Area) -> usize {
         Area::OldRelay => 1,
         Area::WormNest => 2,
         Area::InnCellar => 3,
+        Area::ClaraAbbey => 4,
     }
 }
 

@@ -1,0 +1,327 @@
+//! The pass beyond the Crossing Inn, the walk to Clara Abbey and the Clan
+//! camp, and the travelers' guest bed.
+
+use super::{
+    navigation::{ground, instance_of, route},
+    *,
+};
+use crate::{
+    camera::Orbit,
+    clara_abbey::{
+        CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
+        PASS_MOUTH, PASS_RETURN,
+    },
+    content::{ContentId, NpcId},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
+    experience::DiscoveredLocations,
+    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
+    interaction::{InteractionTarget, Nearby},
+    navigation::AgentSize,
+    player::PLAYER_GROUND_OFFSET,
+    save::{CLARA_ABBEY_BED, RespawnClock, SaveSlot, checkpoint_origin},
+    ui::compass::CompassPin,
+    world::{AreaInstance, AreaMember},
+};
+use bevy::input::ButtonState;
+
+const LANDING_TOLERANCE_M: f32 = 0.15;
+
+fn assert_landed(app: &App, area: Area, expected: Vec3, yaw: f32) {
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, area);
+    assert_eq!(world.resource::<Orbit>().yaw, yaw);
+    let landing = world.actor_data::<Transform>().translation;
+    assert!(
+        landing.distance(expected + Vec3::Y * PLAYER_GROUND_OFFSET) < LANDING_TOLERANCE_M,
+        "{area:?} landing {landing} must match {expected}"
+    );
+}
+
+/// Stand at a pass mouth and take it with the interact key.
+fn take_pass(app: &mut App, stand: Vec3, expected: DungeonTarget) {
+    place_player(app, stand + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(expected))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+}
+
+fn enter_high_ice(app: &mut App) {
+    let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
+    take_pass(app, doorstep, DungeonTarget::ClaraPassEntrance);
+    wait_for_transfer(app, Area::ClaraAbbey);
+}
+
+fn leave_high_ice(app: &mut App) {
+    let doorstep = ORIGIN + PASS_EXIT_LOCAL + Vec3::Z * 1.2;
+    take_pass(app, doorstep, DungeonTarget::ClaraPassExit);
+}
+
+fn assert_notice(app: &App, notice: NoticeId) {
+    let world = app.world();
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(world.resource::<DialogueCatalog>().notice_text(notice))
+    );
+}
+
+/// Block `landing` in `area` as soon as its next build starts.
+fn block_next_landing(app: &mut App, area: Area, landing: Vec3) -> Entity {
+    let mut building = None;
+    step_until(app, 200, |world| {
+        building = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == area).then_some(entity));
+        building.is_some()
+    });
+    app.world_mut()
+        .spawn((
+            AreaMember(building.expect("the destination build started")),
+            RigidBody::Static,
+            Collider::cuboid(1.0, 3.0, 1.0),
+            Transform::from_translation(landing + Vec3::Y * 1.5),
+        ))
+        .id()
+}
+
+#[test]
+fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() {
+    use std::f32::consts::PI;
+    let mut app = playing_game();
+    let arrival = ORIGIN + PASS_LANDING_LOCAL;
+    for _ in 0..2 {
+        enter_high_ice(&mut app);
+        assert_landed(&app, Area::ClaraAbbey, arrival, PI);
+        leave_high_ice(&mut app);
+        wait_for_transfer(&mut app, Area::Surface);
+        assert_landed(&app, Area::Surface, PASS_RETURN, 0.0);
+    }
+
+    // Outward: the destination is torn down and the Surface comes back.
+    let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
+    take_pass(&mut app, doorstep, DungeonTarget::ClaraPassEntrance);
+    let departure = app.world().actor_data::<Transform>().translation;
+    let blocker = block_next_landing(&mut app, Area::ClaraAbbey, arrival);
+    wait_for_transfer(&mut app, Area::Surface);
+    assert!(app.world().get_entity(blocker).is_err());
+    let returned = app.world().actor_data::<Transform>().translation;
+    assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
+    assert_notice(&app, NoticeId::ClaraPassObstructed);
+    tap_key(&mut app, KeyCode::KeyE, "e");
+
+    // Homeward: the same, from the far side.
+    enter_high_ice(&mut app);
+    leave_high_ice(&mut app);
+    let departure = app.world().actor_data::<Transform>().translation;
+    block_next_landing(&mut app, Area::Surface, PASS_RETURN);
+    wait_for_transfer(&mut app, Area::ClaraAbbey);
+    let returned = app.world().actor_data::<Transform>().translation;
+    assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
+    assert_notice(&app, NoticeId::ClaraPassObstructed);
+    tap_key(&mut app, KeyCode::KeyE, "e");
+
+    // A fall ends outside the pass, not across the map at Nivalis.
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
+    wait_for_transfer(&mut app, Area::Surface);
+    let landing = app.world().actor_data::<Transform>().translation;
+    assert!(landing.xz().distance(PASS_RETURN.xz()) < LANDING_TOLERANCE_M);
+}
+
+/// Sprint a navigation route the way a player would, so a snag on any
+/// threshold, slope, or prop along it fails the walk.
+fn sprint_route(app: &mut App, goal: Vec3) {
+    let world = app.world_mut();
+    let instance = instance_of(world, Area::ClaraAbbey);
+    let from = world.actor_data::<Transform>().translation;
+    let start = ground(world, instance, from);
+    let goal = ground(world, instance, goal);
+    let walk = route(world, Area::ClaraAbbey, AgentSize::Humanoid, start, goal);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        queue_key(app, KeyCode::KeyW, "w", state);
+        queue_key(app, KeyCode::ShiftLeft, "", state);
+        if state == ButtonState::Pressed {
+            for leg in walk.windows(2) {
+                // Long legs are split so each stays inside the waypoint budget.
+                let steps = (leg[0].distance(leg[1]) / 20.0).ceil().max(1.0);
+                let mut step = 1.0;
+                while step <= steps {
+                    let waypoint = leg[0].lerp(leg[1], step / steps);
+                    sprint_to_waypoint(app, waypoint.xz(), 0.5, ORIGIN.y);
+                    step += 1.0;
+                }
+            }
+        }
+    }
+    step_until(app, 100, |world| world.actor_data::<Player>().grounded);
+}
+
+fn pins(world: &mut World) -> Vec<ContentId> {
+    world
+        .query::<&CompassPin>()
+        .iter(world)
+        .map(|pin| pin.0)
+        .collect()
+}
+
+#[test]
+fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    let place = |world: &World, id: &str| {
+        let locations = &world.resource::<Locations>().locations;
+        let place = locations.iter().find(|place| place.id.as_str() == id);
+        let place = place.expect("shipped location").clone();
+        assert!(place.xp > 0, "{id} rewards discovery");
+        place
+    };
+    let abbey = place(app.world(), "clara_abbey");
+    let camp = place(app.world(), "clan_hunting_camp");
+    let discovered =
+        |world: &World, id: ContentId| world.actor_data::<DiscoveredLocations>().0.contains(&id);
+    let start_xp = super::inn_cellar::earned_xp(app.world());
+    assert!(!discovered(app.world(), abbey.id) && !discovered(app.world(), camp.id));
+
+    // Every room lies on one mesh with the pass and the camp, there and back.
+    let world = app.world_mut();
+    let instance = instance_of(world, Area::ClaraAbbey);
+    let spot = |world: &mut World, x: f32, y: f32, z: f32| {
+        ground(world, instance, ORIGIN + Vec3::new(x, y + 2.0, z))
+    };
+    let landing = spot(world, 0.0, 0.0, 0.0);
+    for (name, x, y, z) in [
+        ("courtyard", 4.0, 15.0, 156.0),
+        ("hall", HALL_LOCAL.x, HALL_LOCAL.y, HALL_LOCAL.z),
+        ("scriptorium", -14.0, 15.0, 162.0),
+        ("study", -14.0, 15.0, 180.5),
+        ("quarters", 14.0, 15.0, 162.0),
+        ("guest room", 18.0, 15.0, 180.0),
+        ("outer shelf", 64.0, 9.0, 192.0),
+        ("camp", CAMP_LOCAL.x, CAMP_LOCAL.y, CAMP_LOCAL.z - 8.0),
+    ] {
+        let goal = spot(world, x, y, z);
+        let floor = ORIGIN.y + y;
+        assert!((goal.y - floor).abs() < 1.0, "{name} floor is at {goal}");
+        for (from, to) in [(landing, goal), (goal, landing)] {
+            route(world, Area::ClaraAbbey, AgentSize::Humanoid, from, to);
+        }
+    }
+
+    sprint_route(&mut app, ORIGIN + HALL_LOCAL + Vec3::Y * 2.0);
+    assert!(discovered(app.world(), abbey.id));
+    assert!(!discovered(app.world(), camp.id));
+    assert_eq!(
+        super::inn_cellar::earned_xp(app.world()),
+        start_xp + u64::from(abbey.xp)
+    );
+    sprint_route(
+        &mut app,
+        ORIGIN + GUEST_BED_LOCAL + Vec3::new(-2.4, 1.4, -4.0),
+    );
+    sprint_route(&mut app, ORIGIN + CAMP_LOCAL + Vec3::new(0.0, 2.0, -8.0));
+    assert!(discovered(app.world(), camp.id));
+
+    // Coming back past the abbey pays nothing more, and both places stay pinned.
+    sprint_route(&mut app, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
+    assert_eq!(
+        super::inn_cellar::earned_xp(app.world()),
+        start_xp + u64::from(abbey.xp) + u64::from(camp.xp)
+    );
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    app.update();
+    let pinned = pins(app.world_mut());
+    assert!(pinned.contains(&abbey.id) && pinned.contains(&camp.id));
+    assert_eq!(pinned.len(), 2, "Surface places stay off this compass");
+    leave_high_ice(&mut app);
+    wait_for_transfer(&mut app, Area::Surface);
+    let pinned = pins(app.world_mut());
+    assert!(!pinned.contains(&abbey.id) && !pinned.contains(&camp.id));
+}
+
+fn reload(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.actor_data::<Player>().grounded
+    });
+}
+
+fn assert_beside_guest_bed(app: &App) {
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, Area::ClaraAbbey);
+    let position = world.actor_data::<Transform>().translation;
+    assert!(position.xz().distance(origin.arrival.xz()) < 0.1);
+}
+
+#[test]
+fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
+    let mut app = playing_game();
+    // Hospitality asks for no favor, and survives the inn keeper's death.
+    let world = app.world_mut();
+    let keeper = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == NpcId::Innkeeper).then_some(entity))
+        .expect("shipped innkeeper");
+    strike_down(&mut app, keeper);
+    enter_high_ice(&mut app);
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    sleep_through_menu(
+        &mut app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let day = app.world().resource::<RespawnClock>().day();
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(directory.clone()));
+    assert!(slot.load_into(
+        0,
+        &mut app.world_mut().resource_mut::<RunSave>(),
+        crate::content::test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
+    ));
+
+    reload(&mut app);
+    assert_resident(app.world_mut(), Area::ClaraAbbey);
+    assert_beside_guest_bed(&app);
+
+    let player = app.world().player_entity();
+    strike_down(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload(&mut app);
+    assert_beside_guest_bed(&app);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+
+    // The way out still works from a run that never built the Surface.
+    leave_high_ice(&mut app);
+    wait_for_transfer(&mut app, Area::Surface);
+    std::fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+fn strike_down(app: &mut App, target: Entity) {
+    let world = app.world_mut();
+    let source = world.player_entity();
+    world.write_message(Hit {
+        source,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    app.update();
+    assert!(app.world().get::<Dead>(target).is_some());
+}

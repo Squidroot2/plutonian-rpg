@@ -64,6 +64,7 @@ fn area_slug(area: Area) -> &'static str {
         Area::OldRelay => "old-relay",
         Area::WormNest => "worm-nest",
         Area::InnCellar => "inn-cellar",
+        Area::ClaraAbbey => "clara-abbey",
     }
 }
 

@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 50,
+  "format_version": 51,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -891,6 +891,7 @@
     "surface_last_kill": null,
     "tovan_shop_unlocked": false,
     "worm_nest_last_kill": null,
-    "inn_cellar_last_kill": null
+    "inn_cellar_last_kill": null,
+    "clara_abbey_last_kill": null
   }
 }

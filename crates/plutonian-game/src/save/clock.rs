@@ -64,6 +64,7 @@ pub struct RespawnClock {
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
     pub(super) inn_cellar_last_kill: Option<u32>,
+    pub(super) clara_abbey_last_kill: Option<u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 
@@ -75,6 +76,7 @@ impl RespawnClock {
             relay_last_kill: world.relay_last_kill,
             worm_nest_last_kill: world.worm_nest_last_kill,
             inn_cellar_last_kill: world.inn_cellar_last_kill,
+            clara_abbey_last_kill: world.clara_abbey_last_kill,
             auditor_meeting_day: world.auditor_meeting_day,
         }
     }
@@ -106,6 +108,7 @@ impl RespawnClock {
             Area::OldRelay => self.relay_last_kill,
             Area::WormNest => self.worm_nest_last_kill,
             Area::InnCellar => self.inn_cellar_last_kill,
+            Area::ClaraAbbey => self.clara_abbey_last_kill,
         }
     }
 
@@ -115,6 +118,7 @@ impl RespawnClock {
             Area::OldRelay => &mut self.relay_last_kill,
             Area::WormNest => &mut self.worm_nest_last_kill,
             Area::InnCellar => &mut self.inn_cellar_last_kill,
+            Area::ClaraAbbey => &mut self.clara_abbey_last_kill,
         }
     }
 
@@ -124,6 +128,7 @@ impl RespawnClock {
             Area::OldRelay => self.relay_last_kill,
             Area::WormNest => self.worm_nest_last_kill,
             Area::InnCellar => self.inn_cellar_last_kill,
+            Area::ClaraAbbey => self.clara_abbey_last_kill,
         };
         last.is_some_and(|day| self.day.saturating_sub(day) >= RESPAWN_DAYS)
     }

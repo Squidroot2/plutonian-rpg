@@ -12,7 +12,9 @@ checkpoint loads and combat death recovery build the checkpoint bed's Area.
 
 Surface remains one Area,
 including Hushcap Caverns, South Basin, the Crossing,
-and the surface approach to the Worm Nest.
+the surface approach to the Worm Nest,
+and the pass mouth behind the Crossing Inn.
+[Clara Abbey](monastery.md) and its high ice are a separate outdoor Area beyond that pass.
 Unloading interiors removes their render, animation, and physics work
 without changing the Surface's own entities.
 
@@ -63,7 +65,10 @@ If destination preparation or the landing probe fails,
 the partial destination is discarded,
 the source Area is rebuilt at the exact departure state without re-entry resets,
 and the failure is shown without granting discovery, quest credit, or a checkpoint rollback.
-Out-of-bounds fall recovery from an interior uses the same transfer path to return to the Surface.
+Out-of-bounds fall recovery from another Area uses the same transfer path to return to the Surface:
+to Nivalis from an interior,
+and to the pass behind the Crossing Inn from the high ice.
+Each outdoor Area has its own out-of-bounds limits.
 
 ## Session-wide presentation and asset residency
 

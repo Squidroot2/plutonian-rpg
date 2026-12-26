@@ -48,6 +48,8 @@ pub struct LocationDefinition {
 #[serde(deny_unknown_fields)]
 pub struct Landmark {
     pub id: ContentId,
+    #[serde(default)]
+    pub area: Area,
     pub kind: LandmarkKind,
 }
 
@@ -162,6 +164,7 @@ const fn area_index(area: Area) -> usize {
         Area::OldRelay => 1,
         Area::WormNest => 2,
         Area::InnCellar => 3,
+        Area::ClaraAbbey => 4,
     }
 }
 
