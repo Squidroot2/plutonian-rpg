@@ -540,6 +540,7 @@ mod tests {
             Control::Sprint,
             Control::Dodge,
             Control::Jump,
+            Control::Lantern,
             Control::Forward,
             Control::Interact,
         ] {
@@ -550,6 +551,11 @@ mod tests {
             tip(SPRINT_TIP, TipPriority::Normal, &[Control::Sprint]),
             tip(DODGE_TIP, TipPriority::Normal, &[Control::Dodge]),
             tip(JUMP_TIP, TipPriority::Normal, &[Control::Jump]),
+            tip(
+                super::super::lantern_tips::LANTERN_TIP_ID,
+                TipPriority::Normal,
+                &[Control::Lantern],
+            ),
             tip(
                 SPRINT_JUMP_TIP,
                 TipPriority::Normal,
