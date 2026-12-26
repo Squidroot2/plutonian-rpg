@@ -70,7 +70,8 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
 - **Hushcap Caverns:** pairs rooted Hushcaps with worms and roaches across three chambers
   with rock formations for ranged cover.
 - **Listening Flats cave:** houses a disposable colony of ceiling-roosting Sawjaws
-  that wake only when someone enters their chamber and renew together on Surface renewal.
+  spread over three increasingly dark chambers (see [The Waystone Road](waystone-road.md)).
+  Each chamber's group wakes only when someone enters it, and the colony renews together on Surface renewal.
 - **Crossing Inn storeroom and cellar:** stages a permanent, consequential roach infestation
   with no boss — opening with a single storeroom roach,
   then escalating through ordinary roaches, a solo Bellows Charger in an open lane,

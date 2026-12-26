@@ -16,10 +16,12 @@ a cyan waystone climb to a cliff overlook above a long valley
 (with a walkable return flank after a low-gravity jump),
 a cliffside vault housing a roosting colony of Sawjaws (see [enemies.md](enemies.md)),
 and a succession of ice basins hiding the Crossing Inn until the final approach.
+The stretch from the overlook turn to the inn, its failing waystones, and their keeper
+are described in [The Waystone Road](waystone-road.md).
 
 ## The Crossing Inn and cellar
 
-The Crossing Inn serves as the second Surface refuge,
+The Crossing Inn is the Surface refuge at the far end of the road,
 with a common room, keeper's counter, guest bedroom, auditor's room, and an open east storeroom.
 A single permanent Relay roach occupies the storeroom floor out of sight of the common room,
 and a sealed cellar hatch leads down to the locked cellar Area holding the rest of the permanent infestation.
