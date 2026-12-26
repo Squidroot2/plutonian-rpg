@@ -976,6 +976,7 @@ pub(super) fn restore_actors(
             &mut CorpseLoot,
             &mut ExperienceReward,
             &EncounterClass,
+            Has<crate::sawjaw::Sawjaw>,
         ),
         Without<Nemi>,
     >,
@@ -1060,16 +1061,18 @@ pub(super) fn restore_actors(
         }
     }
     let clock = RespawnClock::from_world(&save.world);
-    for (entity, id, mut transform, mut health, mut loot, mut reward, class) in &mut encounters {
+    for (entity, id, mut transform, mut health, mut loot, mut reward, class, sawjaw) in
+        &mut encounters
+    {
         // A due area rebuilds its disposable population from freshly spawned
         // actors. Consequential individuals keep their saved state regardless.
         if class.is_disposable() && clock.due(loot.area) {
             continue;
         }
         if let Some(encounter) = save.encounters.get(id) {
-            // Keep the freshly spawned (authored) pose of living guards so the
-            // player can leave the cot without guards regrouping around it.
-            if matches!(id, EncounterId::Guard(_)) && !encounter.actor.dead {
+            // Keep guards at their posts and living Sawjaws at the current holds.
+            // A saved roost may belong to a chamber that has since moved.
+            if (sawjaw || matches!(id, EncounterId::Guard(_))) && !encounter.actor.dead {
                 health.restore();
             } else {
                 encounter

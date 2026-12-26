@@ -865,6 +865,11 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     let west = crate::headless_harness::encounter(app.world_mut(), west_id);
     super::defeat(&mut app, west);
     let center = crate::headless_harness::encounter(app.world_mut(), center_id);
+    // Simulate a checkpoint from before the gallery holds moved out of the mouth.
+    let obsolete_pose = *app.world().get::<Transform>(west).expect("mouth pose");
+    *app.world_mut()
+        .get_mut::<Transform>(center)
+        .expect("gallery pose") = obsolete_pose;
     app.world_mut()
         .get_mut::<Health>(center)
         .expect("center Sawjaw health")

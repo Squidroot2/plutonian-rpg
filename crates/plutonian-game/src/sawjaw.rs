@@ -99,7 +99,8 @@ const CORPSE_DROP_GRAVITY_MPS2: f32 = 24.0;
 
 /// How long a pursuing Sawjaw keeps chasing after losing sight while the player stays inside its chamber.
 pub const SIGHT_LOSS_GRACE_S: f32 = 1.5;
-const FLIGHT_CLEARANCE_RADIUS_M: f32 = WING_SHOULDER_OFFSET_X_M + WING_SHOULDER_RADIUS_M + 0.06;
+/// Reserve the full wingbeat on straight paths and detours around rock columns.
+const FLIGHT_CLEARANCE_RADIUS_M: f32 = 1.5;
 const FLIGHT_CLEARANCE_HEIGHT_M: f32 = TORSO_RADIUS_M * 2.0;
 const DETOUR_CELL_SIZE_M: f32 = 0.75;
 const DETOUR_MAX_GRID_AXIS: usize = 64;

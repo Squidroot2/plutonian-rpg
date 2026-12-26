@@ -128,9 +128,73 @@
       "actor": {
         "dead": false,
         "position": [
-          -13.0,
-          5.260000228881836,
-          203.0
+          17.0,
+          4.659999847412109,
+          201.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_deep_east_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          83.0,
+          8.260000228881836,
+          200.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_deep_north_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          75.0,
+          8.260000228881836,
+          193.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_deep_south_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          76.0,
+          8.260000228881836,
+          206.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_deep_west_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          67.0,
+          8.260000228881836,
+          197.0
         ],
         "rotation": [
           0.0,
@@ -144,9 +208,25 @@
       "actor": {
         "dead": false,
         "position": [
-          -10.0,
-          5.260000228881836,
-          196.0
+          26.0,
+          4.659999847412109,
+          207.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_gallery_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          35.0,
+          4.659999847412109,
+          201.0
         ],
         "rotation": [
           0.0,
