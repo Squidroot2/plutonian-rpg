@@ -72,6 +72,8 @@ pub enum NoticeId {
     InnBedReturnToKeeper,
     InnBedKeeperGone,
     InnCellarHatchObstructed,
+    WaystoneHousingEmpty,
+    WaystoneScrapFull,
     QuestMainThreadBroken,
 }
 
@@ -97,6 +99,8 @@ impl NoticeId {
             Self::InnBedReturnToKeeper => "inn_bed_return_to_keeper",
             Self::InnBedKeeperGone => "inn_bed_keeper_gone",
             Self::InnCellarHatchObstructed => "inn_cellar_hatch_obstructed",
+            Self::WaystoneHousingEmpty => "waystone_housing_empty",
+            Self::WaystoneScrapFull => "waystone_scrap_full",
             Self::QuestMainThreadBroken => "quest_main_thread_broken",
         }
     }

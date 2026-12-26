@@ -6,6 +6,7 @@ use crate::{
     GameState,
     combat::{Dead, Health},
     content::{CollectedPickups, ContentId, Placements, test_enemies, test_items, test_placements},
+    crossing::WaystoneRepairs,
     dungeon::DungeonProgress,
     experience::{ExperienceNotice, ExperienceReward},
     guard::OutpostSecurity,
@@ -94,6 +95,7 @@ pub fn bed_world_with_placements(
     world.insert_resource(placements.clone());
     world.insert_resource(crate::content::test_skills().clone());
     world.init_resource::<DungeonProgress>();
+    world.init_resource::<WaystoneRepairs>();
 
     let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
     let player = world

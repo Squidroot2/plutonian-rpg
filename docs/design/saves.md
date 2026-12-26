@@ -51,6 +51,7 @@ progression ranks and unspent pools, learned Powers and recipes,
 inventory, equipment, individual ranged weapon chamber states, chests, weapon rack,
 scrip, dungeon state, world day and respawn timers, merchant state,
 loose pickups and collected authored pickups,
+repaired [waystones](waystone-road.md),
 defeated states and remaining corpse loot for consequential actors,
 guard hostility, and pending contribution credit.
 

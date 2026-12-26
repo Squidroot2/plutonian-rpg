@@ -16,6 +16,7 @@ pub struct Snapshot {
     pub(super) chests: ChestStorage,
     pub(super) weapon_rack: WeaponRackStorage,
     pub(super) dungeons: BTreeMap<ContentId, DungeonProgress>,
+    pub(super) waystones: WaystoneRepairs,
     pub pickups: Vec<SavedPickup>,
     pub(super) encounters: BTreeMap<EncounterId, SavedEncounter>,
     /// Remaining corpse stacks, keyed by encounter id. Only dead

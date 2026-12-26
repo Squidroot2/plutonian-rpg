@@ -69,6 +69,10 @@ clearing the Hushcap threat in South Basin opens the southwest gate and brings t
 Follow the road past the overlook to reach [the Crossing Inn](../images/crossing-inn.png),
 where clearing the infestation unlocks a second Surface checkpoint bed.
 
+Some of the waystones on the road to the inn have gone dark, and you can repair them.
+Use Interact on a dead waystone to pull its spent cell, which gives you scrap,
+then use Interact again with a battery in your backpack to light it for good.
+
 ![The three bedrooms across the inn's common room](../images/inn-common-room.png)
 
 ## Character progression

@@ -30,6 +30,7 @@ pub(super) struct WireSnapshot {
     chests: ChestStorage<String>,
     weapon_rack: WeaponRackStorage<String>,
     dungeons: BTreeMap<String, DungeonProgress>,
+    waystones: BTreeMap<String, WaystoneState>,
     pickups: Vec<SavedPickup<String>>,
     encounters: BTreeMap<String, SavedEncounter>,
     corpse_loot: BTreeMap<String, Vec<Pickup<String>>>,
@@ -139,6 +140,21 @@ fn parse_recipes(ids: BTreeSet<String>) -> io::Result<crate::crafting::KnownReci
     Ok(crate::crafting::KnownRecipes(
         ids.into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))
+            .collect::<io::Result<_>>()?,
+    ))
+}
+
+fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<WaystoneRepairs> {
+    Ok(WaystoneRepairs(
+        states
+            .into_iter()
+            .map(|(id, state)| {
+                REPAIRABLE_WAYSTONES
+                    .into_iter()
+                    .find(|waystone| waystone.as_str() == id)
+                    .map(|waystone| (waystone, state))
+                    .ok_or_else(|| invalid_save(format!("Unknown waystone {id}")))
+            })
             .collect::<io::Result<_>>()?,
     ))
 }
@@ -272,6 +288,12 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             .dungeons
             .iter()
             .map(|(id, progress)| (id.as_str().to_owned(), *progress))
+            .collect(),
+        waystones: snapshot
+            .waystones
+            .0
+            .iter()
+            .map(|(id, state)| (id.as_str().to_owned(), *state))
             .collect(),
         pickups: snapshot
             .pickups
@@ -444,6 +466,7 @@ pub(super) fn into_snapshot(
             .into_iter()
             .map(|(id, progress)| Ok((ContentId::parse(&id).map_err(invalid_save)?, progress)))
             .collect::<io::Result<_>>()?,
+        waystones: parse_waystones(wire.waystones)?,
         pickups: wire
             .pickups
             .into_iter()

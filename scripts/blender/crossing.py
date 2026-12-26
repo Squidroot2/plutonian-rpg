@@ -90,6 +90,18 @@ RIM = [
     (-35, 26.8),
 ]
 FLOOR = -1.46
+# Lamps from the overlook turn to the inn (x, z, repair ID). Dead ones carry the
+# ID that saves use; it must match REPAIRABLE_WAYSTONES in crossing/waystones.rs.
+ROAD_WAYSTONES = [
+    (-106.6, 132.5, None),
+    (-78.7, 179.3, 'waystone_first_basin'),
+    (-46.1, 221.9, None),
+    (-60.7, 264.3, 'waystone_past_cave'),
+    (-101.0, 299.7, 'waystone_west_bend'),
+    (-92.4, 347.5, None),
+    (-58.7, 387.2, 'waystone_inn_bend'),
+    (-85.1, 444.3, None),
+]
 
 
 def block(box, name, at, size, mat):
@@ -159,20 +171,7 @@ def flats():
         normal = road_normal(road, j)
         for side in (-1, 1):
             dx, dz = normal * side * 3.4
-            block(
-                box,
-                'Flats solid Crossing waystone',
-                (x + dx, FLOOR + 0.58, z + dz),
-                (0.56, 1.2, 0.56),
-                basalt,
-            )
-            block(
-                box,
-                'Crossing waystone glass',
-                (x + dx, FLOOR + 1.2, z + dz),
-                (0.28, 0.24, 0.28),
-                pale,
-            )
+            waystone(x + dx, z + dz, basalt, pale)
     for x, z, sx, sz, height in [
         (-69, 50, 5, 4, 3.0),
         (-80, 57, 6, 4, 4.1),
@@ -227,10 +226,24 @@ def flats():
         track_ice,
         name='Track to the crossing inn',
     )
+    # Alternate sides of the inn track. The dead lamps start at the first basin.
+    for x, z, repair_id in ROAD_WAYSTONES:
+        waystone(x, z, basalt, pale, repair_id, bronze)
     bat_cave(basalt, ice, frost, pale)
     inn(basalt, frost, bronze)
     cairn(box, ico, basalt, bronze, pale)
     overlook(basalt, frost, box, bronze, pale)
+
+
+def waystone(x, z, basalt, pale, repair_id=None, cell=None):
+    block(box, 'Flats solid Crossing waystone', (x, FLOOR + 0.58, z), (0.56, 1.2, 0.56), basalt)
+    # Dead lamps keep the working glass. The game darkens it until they are
+    # repaired, so a relit lamp matches its neighbours.
+    glass = f'Dead waystone glass {repair_id}' if repair_id else 'Crossing waystone glass'
+    block(box, glass, (x, FLOOR + 1.2, z), (0.28, 0.24, 0.28), pale)
+    if repair_id:
+        spent = cone(f'Spent cell {repair_id}', (x, -z, FLOOR + 1.37), 0.085, 0.2, cell, 0.07)
+        spent.rotation_euler.y = 0.18
 
 
 def bat_cave(basalt, ice, frost, pale):

@@ -383,6 +383,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         .as_object_mut()
         .expect("fixture object")
         .remove("checkpoint_bed");
+    let mut unknown_waystone = fixture.clone();
+    unknown_waystone["waystones"]["no_such_waystone"] = "Lit".into();
     let mut unknown_bed = fixture.clone();
     unknown_bed["checkpoint_bed"] = json!("no_such_bed");
     let mut unknown_pickup_area = fixture.clone();
@@ -442,6 +444,7 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (future_nest_kill, "Invalid save contents"),
             (missing_bed, "checkpoint_bed"),
             (unknown_bed, "Unknown checkpoint bed no_such_bed"),
+            (unknown_waystone, "Unknown waystone no_such_waystone"),
             (unknown_pickup_area, "Nowhere"),
             (bad_skill_id, "Invalid content ID"),
             (unknown_skill, "unknown skill unknown_perk"),

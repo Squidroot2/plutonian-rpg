@@ -5,5 +5,6 @@ mod geometry;
 mod inn;
 mod petting;
 mod walk_home;
+mod waystones;
 use crossing::*;
 pub(super) use crossing::{assert_profile_pieces, descendants};

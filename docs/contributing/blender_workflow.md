@@ -50,6 +50,8 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
 - **Preserved names**: keep animation clip names unchanged unless updating Rust in the same change.
   Keep `Polar night` and `Charon` intact so the renderer exempts them from terrain fog,
   and keep waystone lamp, overlook marker, and door-light mesh origins intact because the game binds `PointLight`s at imported node origins.
+  A dead waystone's lamp is `Dead waystone glass <ID>` in the working glass material, with a `Spent cell <ID>` beside it;
+  the game darkens the glass, and `plutonian-assets` checks both names against the repairable IDs.
   The sky shader in [aurora_shimmer.wesl](../../assets/shaders/aurora_shimmer.wesl) repeats the curtain shape from `sky_map`, so update it alongside `firmament.py`.
 - **Skinned rigs**: `-- --export --character` and `-- --export --worm` join skinned parts in memory after saving the editable source, keeping material batches low while preserving bone weights.
 - **Equipment and pickups**: store worn equipment in its attachment frame (`spine` for body armor, `head` for helmets, `spear_grip` / `musket_grip` / wrist sockets for weapons, matching holster sockets on `spine` for stowed gear).

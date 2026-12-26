@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 49,
+  "format_version": 50,
   "inventory": {
     "entries": [
       {
@@ -925,6 +925,7 @@
   },
   "recipes": [],
   "scrip": 75,
+  "waystones": {},
   "weapon_rack": {
     "loaded": [
       false,

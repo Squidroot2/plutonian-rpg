@@ -10,6 +10,16 @@
         output: (item: "methane_pouch", quantity: 1),
     ),
     (
+        id: "battery",
+        station: CraftingStation,
+        ingredients: [
+            (item: "scrap", quantity: 1),
+            (item: "gullet_membrane", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+        ],
+        output: (item: "battery", quantity: 1),
+    ),
+    (
         id: "braised_worm",
         station: CookingPot,
         ingredients: [(item: "worm_meat", quantity: 1)],

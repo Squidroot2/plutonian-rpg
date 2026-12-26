@@ -418,7 +418,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 49,
+  "format_version": 50,
   "inventory": {
     "entries": [
       {
@@ -913,6 +913,10 @@
     }
   },
   "scrip": 125,
+  "waystones": {
+    "waystone_past_cave": "Lit",
+    "waystone_west_bend": "Empty"
+  },
   "weapon_rack": {
     "loaded": [
       false,
