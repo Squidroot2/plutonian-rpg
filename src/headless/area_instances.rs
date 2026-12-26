@@ -750,9 +750,12 @@ fn outgoing_shot(world: &mut World) -> Entity {
                     player.area,
                     origin,
                     aim,
-                    1,
-                    0.0,
-                    10.0,
+                    crate::ranged::PowerShot {
+                        power: crate::content::ContentId::new("crystal_bolt"),
+                        damage: 1,
+                        speed_mps: 0.0,
+                        travel_m: 10.0,
+                    },
                 );
             },
         )

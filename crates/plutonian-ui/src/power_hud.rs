@@ -45,6 +45,12 @@ const POWER_SHORTAGE_TEXT_COLOR: Color = Color::srgba(0.62, 0.66, 0.70, 0.75);
 const POWER_ICONS: &[(ContentId, &str)] = &[
     (ContentId::new("heal"), "ui/power_heal.png"),
     (ContentId::new("crystal_bolt"), "ui/power_crystal_bolt.png"),
+    (ContentId::new("frost_pulse"), "ui/power_frost_pulse.png"),
+    (ContentId::new("rime_bolt"), "ui/power_rime_bolt.png"),
+    (
+        ContentId::new("crystal_lance"),
+        "ui/power_crystal_lance.png",
+    ),
 ];
 
 pub(crate) struct PowerHudPlugin;

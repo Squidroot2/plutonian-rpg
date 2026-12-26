@@ -1,5 +1,5 @@
 //! Powers: known/active selection, the shared casting cycle, and
-//! Power effects (Heal and Crystal Bolt).
+//! Power effects (self-heals, projectiles, and outward pulses).
 //!
 //! Casting follows the ranged firing cycle's architecture: one state machine
 //! parameterized by the cast Power's definition, cost spent only on
@@ -11,7 +11,7 @@
 
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     GameState,
@@ -27,9 +27,13 @@ use crate::{
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::{GroundMovement, no_dialogue},
+    outward_pulse::PulseReleased,
     player::{Dodge, MovementInput, Player, Stamina},
     player_menu::PlayerMenu,
-    ranged::{Aiming, RangedCycle, crosshair_release, power_release_point, spawn_power_projectile},
+    ranged::{
+        Aiming, PowerShot, RangedCycle, crosshair_release, power_release_point,
+        spawn_power_projectile,
+    },
     skills::{SkillContext, SkillModifiers},
     statuses::{ActorStatuses, StatusInstanceId, StatusQuantityEvaluation},
     weapon::WeaponAttack,
@@ -129,6 +133,8 @@ pub enum CastAim {
     Crosshair,
     /// A non-player projectile, along a world heading locked at commitment.
     Heading(Dir3),
+    /// An offensive burst on everything around the caster.
+    Surroundings,
 }
 
 /// The in-progress Power cast on one actor.
@@ -301,14 +307,22 @@ impl CastCycle {
     }
 }
 
-/// The authored projectile scene, prepared before play by the world loader.
+/// The authored scene each outward Power throws into the world,
+/// prepared before play by the world loader.
 #[derive(Resource)]
-pub(crate) struct CrystalBoltVisual(pub(crate) Handle<WorldAsset>);
+pub(crate) struct PowerVisuals(pub(crate) BTreeMap<ContentId, Handle<WorldAsset>>);
+
+impl PowerVisuals {
+    pub(crate) fn get(&self, power: ContentId) -> Option<&Handle<WorldAsset>> {
+        self.0.get(&power)
+    }
+}
 
 pub struct PowersPlugin;
 
 impl Plugin for PowersPlugin {
     fn build(&self, app: &mut App) {
+        crate::outward_pulse::register(app);
         app.add_systems(
             PreUpdate,
             (advance_casts, start_player_cast)
@@ -338,7 +352,7 @@ pub struct RequestCast {
     pub power: ContentId,
     /// World direction a projectile flies from [`power_release_point`].
     /// It is locked now, so a sidestep during the cast evades the shot.
-    /// Self-targeted Powers ignore it.
+    /// Self-targeted and outward-pulse Powers ignore it.
     pub heading: Dir3,
 }
 
@@ -438,7 +452,7 @@ fn finish_cast(
     powers: Res<Powers>,
     spatial: SpatialQuery,
     cameras: Query<&Transform, With<FollowCamera>>,
-    bolt: Option<Res<CrystalBoltVisual>>,
+    visuals: Option<Res<PowerVisuals>>,
     mut actors: Query<
         (
             Option<&Player>,
@@ -487,26 +501,44 @@ fn finish_cast(
             damage,
             speed_mps,
             travel_m,
+            ..
         } => {
             let (origin, direction) = match trigger.aim {
                 CastAim::Heading(heading) => {
                     (power_release_point(transform.translation, heading), heading)
                 }
-                CastAim::Crosshair | CastAim::Caster => {
+                CastAim::Crosshair | CastAim::Caster | CastAim::Surroundings => {
                     crosshair_release(&spatial, &cameras, trigger.caster, transform, travel_m)
                 }
             };
             spawn_power_projectile(
                 &mut commands,
-                bolt.as_deref().map(|visual| &visual.0),
+                visuals
+                    .as_ref()
+                    .and_then(|scenes| scenes.get(trigger.power)),
                 trigger.caster,
                 area,
                 origin,
                 direction,
-                multiplier.scale(damage),
-                speed_mps,
-                travel_m,
+                PowerShot {
+                    power: trigger.power,
+                    damage: multiplier.scale(damage),
+                    speed_mps,
+                    travel_m,
+                },
             );
+        }
+        PowerTargeting::OutwardPulse {
+            damage, radius_m, ..
+        } => {
+            commands.trigger(PulseReleased {
+                caster: trigger.caster,
+                power: trigger.power,
+                area,
+                origin: transform.translation,
+                damage: multiplier.scale(damage),
+                radius_m,
+            });
         }
     }
     if let Some(statuses) = statuses.as_deref_mut() {
@@ -716,6 +748,7 @@ fn try_start_cast(
         aim: match definition.targeting {
             PowerTargeting::SelfHeal { .. } => CastAim::Caster,
             PowerTargeting::Projectile { .. } => projectile_aim,
+            PowerTargeting::OutwardPulse { .. } => CastAim::Surroundings,
         },
         elapsed: 0.0,
         duration: definition.cast_s / ranks.weapon_speed(),
@@ -743,7 +776,7 @@ mod tests {
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         ranged::{RangedPhase, RangedPlugin, RangedShot},
         skills::{SkillContext, SkillModifiers, SkillRanks},
-        statuses::{StatusRejection, StatusSourceKey, StatusesPlugin},
+        statuses::{StatusProfile, StatusRejection, StatusSourceKey, StatusesPlugin},
         test_app::{
             base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor,
             step_until,
@@ -756,6 +789,9 @@ mod tests {
     const STEP: Duration = Duration::from_millis(50);
     const HEAL: ContentId = ContentId::new("heal");
     const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
+    const FROST_PULSE: ContentId = ContentId::new("frost_pulse");
+    const RIME_BOLT: ContentId = ContentId::new("rime_bolt");
+    const CRYSTAL_LANCE: ContentId = ContentId::new("crystal_lance");
     const NEXT_CAST_DISCOUNT: ContentId = ContentId::new("next_cast_discount");
 
     fn powers_test_app() -> (App, Entity) {
@@ -1563,8 +1599,10 @@ mod tests {
 
     #[test]
     fn quoted_effective_cost_is_charged_once_on_completion_and_never_on_cancellation() {
-        for power in [HEAL, CRYSTAL_BOLT] {
+        for power in [HEAL, CRYSTAL_BOLT, FROST_PULSE] {
             let (mut app, player) = powers_test_app();
+            let min_focus = definition(&app, power).min_focus;
+            set_focus_rank(&mut app, min_focus);
             set_active_power(&mut app, Some(power));
             let modifiers = stationary_discount_modifiers();
             let stationary = SkillContext {
@@ -1946,7 +1984,7 @@ mod tests {
     fn completed_crystal_bolt_cast_attaches_the_visual_to_the_flying_shot() {
         let (mut app, _) = powers_test_app();
         let scene = Handle::default();
-        app.insert_resource(CrystalBoltVisual(scene.clone()));
+        app.insert_resource(PowerVisuals([(CRYSTAL_BOLT, scene.clone())].into()));
         set_active_power(&mut app, Some(CRYSTAL_BOLT));
 
         press_key(&mut app, KeyCode::KeyQ);
@@ -2001,6 +2039,246 @@ mod tests {
                 .current(),
             78.0
         );
+    }
+
+    /// A living foe the player's Powers can hurt and slow, `distance_m` in front.
+    fn spawn_foe(app: &mut App, distance_m: f32) -> Entity {
+        app.world_mut()
+            .spawn((
+                crate::enemy::Enemy,
+                RigidBody::Static,
+                Collider::capsule(0.4, 1.2),
+                Transform::from_xyz(0.0, 1.0, distance_m),
+                Health::new(500.0),
+                Defense(8),
+                HealthRecovery::character(10.0),
+                StatusProfile::new(ActorKind::Enemy, [ActorCapability::Movement]),
+                ActorStatuses::default(),
+            ))
+            .id()
+    }
+
+    /// Select `power` at its minimum Focus with a full, unrecovering pool.
+    fn ready_power(app: &mut App, player: Entity, power: ContentId) -> PowerDefinition {
+        let power = definition(app, power);
+        set_focus_rank(app, power.min_focus);
+        set_active_power(app, Some(power.id));
+        freeze_uumma_pool(app, player, f64::from(power.cost) * 10.0);
+        power
+    }
+
+    /// Cast the active Power to completion and let anything it threw land.
+    fn cast_and_land(app: &mut App) {
+        press_key(app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        step_until(app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        step_until(app, 80, |world| {
+            world.query::<&RangedShot>().iter(world).next().is_none()
+        });
+    }
+
+    fn missing_health(app: &App, actor: Entity) -> f64 {
+        let health = app.world().get::<Health>(actor).expect("health");
+        health.maximum() - health.current()
+    }
+
+    /// Fraction of ordinary speed `actor` moves at under its active statuses.
+    fn speed_factor(app: &App, actor: Entity) -> f64 {
+        actor_statuses(app, actor)
+            .movement_adjustment(app.world().resource::<Statuses>())
+            .0
+    }
+
+    fn slow_of(app: &App, power: &PowerDefinition) -> StatusDefinition {
+        let status = power
+            .targeting
+            .on_hit_status()
+            .expect("the Power slows on hit");
+        app.world()
+            .resource::<Statuses>()
+            .get(status)
+            .expect("shipped status")
+            .clone()
+    }
+
+    /// Damage `power` deals the harness foe at the player's current Focus.
+    fn expected_damage(app: &App, power: &PowerDefinition) -> f64 {
+        let (PowerTargeting::Projectile { damage, .. }
+        | PowerTargeting::OutwardPulse { damage, .. }) = power.targeting
+        else {
+            panic!("{} deals no damage", power.name);
+        };
+        let strength = *app.world().actor_data::<PowerStrengthMultiplier>();
+        f64::from(crate::combat::mitigated_damage(strength.scale(damage), 8))
+    }
+
+    #[test]
+    fn frost_pulse_strikes_and_slows_everyone_it_reaches() {
+        let (mut app, player) = powers_test_app();
+        let pulse = ready_power(&mut app, player, FROST_PULSE);
+        let PowerTargeting::OutwardPulse { radius_m, .. } = pulse.targeting else {
+            panic!("Frost Pulse is an outward pulse");
+        };
+        let ahead = spawn_foe(&mut app, radius_m * 0.6);
+        let behind = spawn_foe(&mut app, -radius_m * 0.6);
+        let distant = spawn_foe(&mut app, radius_m + 1.0);
+        // Friends in reach are struck like anyone else.
+        let civilian = spawn_foe(&mut app, 0.0);
+        app.world_mut()
+            .entity_mut(civilian)
+            .remove::<crate::enemy::Enemy>()
+            .insert(Transform::from_xyz(radius_m * 0.6, 1.0, 0.0));
+        let guard = spawn_foe(&mut app, 0.0);
+        app.world_mut().entity_mut(guard).insert((
+            crate::guard::GuardPost::West,
+            Transform::from_xyz(-radius_m * 0.6, 1.0, 0.0),
+        ));
+        // Within reach, but behind a wall.
+        let sheltered = spawn_foe(&mut app, 0.0);
+        let corner = Vec3::new(1.0, 0.0, 1.0).normalize() * radius_m;
+        app.world_mut()
+            .entity_mut(sheltered)
+            .insert(Transform::from_translation(corner * 0.9 + Vec3::Y));
+        app.world_mut().spawn((
+            crate::world::AreaTerrain,
+            RigidBody::Static,
+            Collider::cuboid(1.6, 4.0, 0.1),
+            Transform::from_translation(corner * 0.6 + Vec3::Y)
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4)),
+        ));
+        app.update();
+
+        cast_and_land(&mut app);
+
+        let expected = expected_damage(&app, &pulse);
+        let slowed = 1.0 - f64::from(slow_of(&app, &pulse).strength.amount) / 100.0;
+        for (struck, who) in [
+            (ahead, "a foe ahead"),
+            (behind, "a foe behind"),
+            (civilian, "a civilian"),
+            (guard, "a peaceful guard"),
+        ] {
+            assert_eq!(missing_health(&app, struck), expected, "{who}");
+            assert!((speed_factor(&app, struck) - slowed).abs() < 1e-6, "{who}");
+        }
+        for (spared, why) in [
+            (player, "the caster"),
+            (distant, "out of range"),
+            (sheltered, "behind cover"),
+        ] {
+            assert_eq!(missing_health(&app, spared), 0.0, "{why}");
+            assert!(actor_statuses(&app, spared).is_empty(), "{why}");
+        }
+        app.update();
+        assert_eq!(
+            missing_health(&app, ahead),
+            expected,
+            "recovery wait restarted"
+        );
+    }
+
+    #[test]
+    fn caster_pulse_harms_the_player_and_its_allies_but_not_itself() {
+        let (mut app, player, caster, target) = duel(FROST_PULSE);
+        let pulse = definition(&app, FROST_PULSE);
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Focus, pulse.min_focus);
+        app.world_mut()
+            .entity_mut(caster)
+            .insert((ranks, Transform::from_translation(target + Vec3::Z * 2.0)));
+        app.update();
+        let ally = spawn_foe(&mut app, 0.0);
+        app.world_mut()
+            .entity_mut(ally)
+            .insert(Transform::from_translation(target + Vec3::Z * 4.0));
+        app.update();
+        let before = health_of(&app, player);
+
+        request(&mut app, caster, FROST_PULSE, Dir3::Z);
+        assert_eq!(
+            app.world()
+                .get::<CastCycle>(caster)
+                .and_then(CastCycle::aim),
+            Some(CastAim::Surroundings)
+        );
+        step_until(&mut app, 40, |world| !is_casting(world, caster));
+
+        assert!(health_of(&app, player) < before);
+        assert!(speed_factor(&app, player) < 1.0);
+        assert!(missing_health(&app, ally) > 0.0);
+        assert_eq!(missing_health(&app, caster), 0.0);
+    }
+
+    #[test]
+    fn rime_bolt_slow_accumulates_to_its_group_cap_and_expires() {
+        let (mut app, player) = powers_test_app();
+        let rime = ready_power(&mut app, player, RIME_BOLT);
+        let slow = slow_of(&app, &rime);
+        let foe = spawn_foe(&mut app, 5.0);
+        let group = *app
+            .world()
+            .resource::<Statuses>()
+            .group(slow.group)
+            .expect("shipped slow group");
+        app.update();
+
+        cast_and_land(&mut app);
+        assert_eq!(missing_health(&app, foe), expected_damage(&app, &rime));
+        let single = f64::from(slow.strength.amount) / 100.0;
+        assert!((speed_factor(&app, foe) - (1.0 - single)).abs() < 1e-6);
+        assert_eq!(
+            actor_statuses(&app, foe).instances()[0].key,
+            StatusSourceKey {
+                effect_id: slow.id,
+                grant_id: RIME_BOLT,
+                source_actor: player,
+            }
+        );
+
+        cast_and_land(&mut app);
+        let cap = f64::from(group.max_magnitude) / 100.0;
+        assert_eq!(actor_statuses(&app, foe).instances().len(), 2);
+        assert!((speed_factor(&app, foe) - (1.0 - (2.0 * single).min(cap))).abs() < 1e-6);
+
+        let duration = Duration::from_secs_f32(slow.duration_s.expect("timed slow"));
+        let ticks = u32::try_from(duration.as_millis() / STEP.as_millis()).expect("few ticks");
+        for _ in 0..=ticks {
+            app.update();
+        }
+        assert!(actor_statuses(&app, foe).is_empty(), "the slow wears off");
+    }
+
+    #[test]
+    fn crystal_lance_outpaces_and_outhits_crystal_bolt() {
+        let mut results = Vec::new();
+        for power in [CRYSTAL_BOLT, CRYSTAL_LANCE] {
+            let (mut app, player) = powers_test_app();
+            ready_power(&mut app, player, power);
+            // Compare both at one Focus, so only the Powers differ.
+            let focus = definition(&app, CRYSTAL_LANCE).min_focus;
+            set_focus_rank(&mut app, focus);
+            let foe = spawn_foe(&mut app, 9.0);
+            app.update();
+            press_key(&mut app, KeyCode::KeyQ);
+            step_until(&mut app, 80, |world| {
+                world.query::<&RangedShot>().iter(world).next().is_some()
+            });
+            let mut flight_ticks = 0;
+            while live_shots(&mut app) > 0 {
+                flight_ticks += 1;
+                assert!(flight_ticks < 80, "{power} never landed");
+                app.update();
+            }
+            let power = definition(&app, power);
+            assert_eq!(missing_health(&app, foe), expected_damage(&app, &power));
+            results.push((flight_ticks, missing_health(&app, foe)));
+        }
+        let [(bolt_ticks, bolt_damage), (lance_ticks, lance_damage)] = results[..] else {
+            panic!("two Powers were cast");
+        };
+        assert!(lance_ticks < bolt_ticks, "the lance flies faster");
+        assert!(lance_damage > bolt_damage, "the lance hits harder");
     }
 
     /// A rank-default caster at `position` that knows `power`, with Focus `focus`.

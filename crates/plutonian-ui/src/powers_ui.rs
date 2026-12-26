@@ -199,7 +199,9 @@ fn row_text(
     let discounted = cost + POWER_COST_DISPLAY_EPSILON < base_cost;
     let base = match power.targeting {
         PowerTargeting::SelfHeal { strength } => strength,
-        PowerTargeting::Projectile { damage, .. } => damage,
+        PowerTargeting::Projectile { damage, .. } | PowerTargeting::OutwardPulse { damage, .. } => {
+            damage
+        }
     };
     let name = &power.name;
     let status = if active { "  ·  Active" } else { "" };

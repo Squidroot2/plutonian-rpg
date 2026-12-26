@@ -35,6 +35,8 @@ Clan casters obey the same underlying mechanics as a player Focus build:
   and in-flight projectiles clear if the caster dies or the player leaves the Area.
   Clan projectiles harm only the player, as enemy spit does,
   so allies and terrain block them without the camp wounding itself.
+  Outward pulses are the exception: they strike everyone in reach ([powers.md](powers.md)),
+  so a Clan caster risks its own squad by bursting in a crowd.
   Defensive casts such as `Heal` carry a distinct silhouette and glow
   and trigger only when the caster has breathing room and sufficient Uumma,
   rewarding players who close distance and keep pressure on.

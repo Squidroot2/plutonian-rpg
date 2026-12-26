@@ -8,9 +8,9 @@ use strum::VariantArray;
 use crate::{
     GameState,
     attributes::{AttributeRanks, RangedDamageMultiplier},
-    combat::{CombatSystems, Contact, Dead, Hit},
+    combat::{CombatSystems, Contact, Dead, Hit, PowerHit},
     consumables::DrinkCycle,
-    content::{Items, SkillModifierTarget},
+    content::{ContentId, Items, SkillModifierTarget},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
@@ -47,12 +47,12 @@ const SHARD_RADIUS_M: f32 = 0.035;
 /// Crystal shard visual length in meters.
 const SHARD_LENGTH_M: f32 = 0.14;
 /// Release to the caster's right, clear of their silhouette in the follow camera.
-const CRYSTAL_BOLT_RELEASE_OFFSET_M: Vec3 = Vec3::new(-0.70, 0.55, 0.80);
+const PLAYER_RELEASE_OFFSET_M: Vec3 = Vec3::new(-0.70, 0.55, 0.80);
 /// Release on a non-player caster's centre line, at shoulder height and clear of
 /// its own collider, so a heading aimed at a target flies along the line of sight.
 const CASTER_RELEASE_OFFSET_M: Vec3 = Vec3::new(0.0, 0.55, 0.80);
-/// Enlarge the authored bolt for third-person readability without scaling the hit shape.
-const CRYSTAL_BOLT_VISUAL_SCALE: f32 = 1.8;
+/// Enlarge authored Power projectiles for third-person readability without scaling the hit shape.
+const POWER_PROJECTILE_VISUAL_SCALE: f32 = 1.8;
 /// Tightened camera distance in meters while aiming.
 pub(crate) const AIM_CAMERA_DISTANCE_M: f32 = 2.6;
 /// Field-of-view squeeze in degrees while aiming.
@@ -144,6 +144,17 @@ pub struct RangedShot {
     speed_mps: f32,
     damage: u16,
     shape: Collider,
+    /// The Power behind the shot, or `None` when a weapon fired it.
+    power: Option<ContentId>,
+}
+
+/// Flight and damage of one Power projectile, already scaled by its caster.
+#[derive(Clone, Copy, Debug)]
+pub struct PowerShot {
+    pub power: ContentId,
+    pub damage: u16,
+    pub speed_mps: f32,
+    pub travel_m: f32,
 }
 
 /// Shared meshes for spawned projectiles: the musket slug and the pistol's
@@ -691,6 +702,7 @@ fn fire_shot(
                     speed_mps: details.stats.speed_mps,
                     damage,
                     shape: Collider::sphere(radius),
+                    power: None,
                 },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material.clone()),
@@ -720,7 +732,7 @@ pub fn crosshair_release(
     transform: &Transform,
     travel_m: f32,
 ) -> (Vec3, Dir3) {
-    let release = transform.translation + transform.rotation * CRYSTAL_BOLT_RELEASE_OFFSET_M;
+    let release = transform.translation + transform.rotation * PLAYER_RELEASE_OFFSET_M;
     let aim = aim_direction_to(spatial, cameras, source, transform, release, travel_m);
     (release, aim)
 }
@@ -733,27 +745,26 @@ pub fn spawn_power_projectile(
     area: Area,
     origin: Vec3,
     aim: Dir3,
-    damage: u16,
-    speed_mps: f32,
-    travel_m: f32,
+    shot: PowerShot,
 ) {
     let mut entity = commands.spawn((
         SessionEntity,
-        Name::new("Crystal bolt"),
+        Name::new("Power projectile"),
         RangedShot {
             source,
             aim,
-            remaining_m: travel_m,
-            speed_mps,
-            damage,
+            remaining_m: shot.travel_m,
+            speed_mps: shot.speed_mps,
+            damage: shot.damage,
             shape: Collider::sphere(SHARD_RADIUS_M),
+            power: Some(shot.power),
         },
         Transform::from_translation(origin).with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim)),
     ));
     if let Some(scene) = scene {
         entity.with_child((
             WorldAssetRoot(scene.clone()),
-            Transform::from_scale(Vec3::splat(CRYSTAL_BOLT_VISUAL_SCALE)),
+            Transform::from_scale(Vec3::splat(POWER_PROJECTILE_VISUAL_SCALE)),
         ));
     }
     let projectile = entity.id();
@@ -817,6 +828,7 @@ fn advance_shots(
     casters: Query<(), (With<PowerCaster>, Without<Dead>)>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
+    mut power_hits: MessageWriter<PowerHit>,
     mut commands: Commands,
 ) {
     for (entity, mut shot, mut transform) in &mut shots {
@@ -842,7 +854,7 @@ fn advance_shots(
             &filter,
         ) {
             if from_player || players.contains(hit.entity) {
-                hits.write(Hit {
+                let hit = Hit {
                     source: shot.source,
                     target: hit.entity,
                     damage: shot.damage,
@@ -850,7 +862,12 @@ fn advance_shots(
                         position: hit.point1,
                         normal: hit.normal1,
                     }),
-                });
+                };
+                if let Some(power) = shot.power {
+                    power_hits.write(PowerHit { hit, power });
+                } else {
+                    hits.write(hit);
+                }
             }
             commands.entity(entity).despawn();
         } else if distance >= shot.remaining_m {

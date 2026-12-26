@@ -16,6 +16,7 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit, Dead},
     enemy::Enemy,
     experience::LevelGained,
+    outward_pulse::PulseReleased,
     player::Player,
     ranged::RangedCycle,
     weapon::WeaponAttack,
@@ -29,6 +30,7 @@ impl Plugin for CombatAudioPlugin {
             .add_systems(Startup, setup)
             .add_observer(play_pickup)
             .add_observer(play_level_up)
+            .add_observer(play_pulse)
             .add_systems(
                 Update,
                 play.after(CombatSystems::Resolve)
@@ -46,6 +48,7 @@ enum Effect {
     Shot,
     Reload,
     LevelUp,
+    Pulse,
 }
 
 #[derive(Resource)]
@@ -57,6 +60,7 @@ struct Sounds {
     shot: Handle<Effect>,
     reload: Handle<Effect>,
     level_up: Handle<Effect>,
+    pulse: Handle<Effect>,
 }
 
 fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
@@ -68,6 +72,7 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
         shot: assets.add(Effect::Shot),
         reload: assets.add(Effect::Reload),
         level_up: assets.add(Effect::LevelUp),
+        pulse: assets.add(Effect::Pulse),
     });
 }
 
@@ -90,6 +95,15 @@ fn play_level_up(
     mut commands: Commands,
 ) {
     spawn_sound(&mut commands, &sounds.level_up, effects_level(&effects));
+}
+
+fn play_pulse(
+    _: On<PulseReleased>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    spawn_sound(&mut commands, &sounds.pulse, effects_level(&effects));
 }
 
 /// The current Effects level, or unity when settings are absent (headless
@@ -193,6 +207,7 @@ impl Decodable for Effect {
             Self::Shot => 7_200,
             Self::Reload => 9_600,
             Self::LevelUp => LEVEL_UP_SAMPLES,
+            Self::Pulse => 13_200,
         };
         Samples {
             effect: *self,
@@ -255,6 +270,13 @@ impl Iterator for Samples {
                 (0.5 * sweep(900.0, 200.0) * (first + second) + 0.1 * noise) * tail
             }
             Effect::LevelUp => level_up_sample(seconds, tail),
+            // A low whump under a rush of frost, with a glassy ring dying away.
+            Effect::Pulse => {
+                let ring = (TAU * 1_480.0 * seconds).sin() + 0.6 * (TAU * 2_217.0 * seconds).sin();
+                0.7 * sweep(110.0, 80.0) * tail.powi(4)
+                    + 0.55 * (noise - self.filtered) * (3.0 * progress).min(1.0) * tail.powi(3)
+                    + 0.12 * ring * tail.powi(5)
+            }
         };
         Some(sample * (seconds * 350.0).min(1.0))
     }
