@@ -33,6 +33,8 @@ Clan casters obey the same underlying mechanics as a player Focus build:
   every cast starts with a clear visual windup and glow cue legible in darkness without a lantern.
   Offensive projectiles lock their heading at commitment so sidestepping and terrain cover work reliably,
   and in-flight projectiles clear if the caster dies or the player leaves the Area.
+  Clan projectiles harm only the player, as enemy spit does,
+  so allies and terrain block them without the camp wounding itself.
   Defensive casts such as `Heal` carry a distinct silhouette and glow
   and trigger only when the caster has breathing room and sufficient Uumma,
   rewarding players who close distance and keep pressure on.
@@ -73,7 +75,8 @@ Story hunting camps and future open-ice patrols follow clear engagement and pers
   Non-story Clan patrols encountered deeper on the ice may engage on sight under ordinary hostility rules.
 - **Consequential camps versus disposable patrols:**
   following [respawning.md](respawning.md),
-  story sites such as the Fellow's captivity camp and the occupied [methane mine](methane-mine.md) are **consequential**:
+  story sites such as the Fellow's captivity camp, the occupied [methane mine](methane-mine.md),
+  and the fueled [snare site](snare-site.md) are **consequential**:
   defeated members never respawn, and their deaths, hostility, and unlooted corpses persist across sleep and [bed checkpoints](saves.md).
   Non-story Clan sites — such as the three repeatable [Surface Clan Hideouts](clan-hideouts.md) —
   use disposable renewal without affecting story sites.

@@ -19,7 +19,9 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::{Dodge, Player},
     player_menu::PlayerMenu,
+    powers::PowerCaster,
     skills::{SkillContext, SkillModifiers},
+    terrain::ground_heading,
     weapon::{Hand, WeaponStance},
     world::{Area, SessionEntity},
 };
@@ -46,6 +48,9 @@ const SHARD_RADIUS_M: f32 = 0.035;
 const SHARD_LENGTH_M: f32 = 0.14;
 /// Release to the caster's right, clear of their silhouette in the follow camera.
 const CRYSTAL_BOLT_RELEASE_OFFSET_M: Vec3 = Vec3::new(-0.70, 0.55, 0.80);
+/// Release on a non-player caster's centre line, at shoulder height and clear of
+/// its own collider, so a heading aimed at a target flies along the line of sight.
+const CASTER_RELEASE_OFFSET_M: Vec3 = Vec3::new(0.0, 0.55, 0.80);
 /// Enlarge the authored bolt for third-person readability without scaling the hit shape.
 const CRYSTAL_BOLT_VISUAL_SCALE: f32 = 1.8;
 /// Tightened camera distance in meters while aiming.
@@ -700,22 +705,38 @@ fn fire_shot(
     cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed: 0.0 };
 }
 
-/// Spawn a Power projectile along the shared ranged projectile path, aimed at
-/// the camera's centre with no spread.
-pub fn spawn_power_projectile(
-    commands: &mut Commands,
+/// Where a non-player caster standing at `position` releases along `heading`.
+/// A controller aims from this point to lock a heading onto its target.
+pub fn power_release_point(position: Vec3, heading: Dir3) -> Vec3 {
+    position + ground_heading(*heading) * CASTER_RELEASE_OFFSET_M
+}
+
+/// The player's Power release point and direction: beside the silhouette,
+/// toward the camera's centre with no spread.
+pub fn crosshair_release(
     spatial: &SpatialQuery,
     cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
+    source: Entity,
+    transform: &Transform,
+    travel_m: f32,
+) -> (Vec3, Dir3) {
+    let release = transform.translation + transform.rotation * CRYSTAL_BOLT_RELEASE_OFFSET_M;
+    let aim = aim_direction_to(spatial, cameras, source, transform, release, travel_m);
+    (release, aim)
+}
+
+/// Spawn a Power projectile along the shared ranged projectile path.
+pub fn spawn_power_projectile(
+    commands: &mut Commands,
     scene: Option<&Handle<WorldAsset>>,
     source: Entity,
     area: Area,
-    transform: &Transform,
+    origin: Vec3,
+    aim: Dir3,
     damage: u16,
     speed_mps: f32,
     travel_m: f32,
 ) {
-    let release = transform.translation + transform.rotation * CRYSTAL_BOLT_RELEASE_OFFSET_M;
-    let aim = aim_direction_to(spatial, cameras, source, transform, release, travel_m);
     let mut entity = commands.spawn((
         SessionEntity,
         Name::new("Crystal bolt"),
@@ -727,7 +748,7 @@ pub fn spawn_power_projectile(
             damage,
             shape: Collider::sphere(SHARD_RADIUS_M),
         },
-        Transform::from_translation(release).with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim)),
+        Transform::from_translation(origin).with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim)),
     ));
     if let Some(scene) = scene {
         entity.with_child((
@@ -786,18 +807,21 @@ fn aim_direction_to(
     Dir3::new(point - muzzle).unwrap_or(fallback)
 }
 
-/// Fly player shots into the first body or world surface, like enemy spit.
+/// Fly shots into the first body or world surface, like enemy spit.
 /// The shared resolver turns a hit on a healthless target into feedback.
+/// A [`PowerCaster`]'s shot harms only the player; anything else just stops it.
 fn advance_shots(
     time: Res<Time>,
     spatial: SpatialQuery,
     players: Query<(), (With<Player>, Without<Dead>)>,
+    casters: Query<(), (With<PowerCaster>, Without<Dead>)>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut commands: Commands,
 ) {
     for (entity, mut shot, mut transform) in &mut shots {
-        if !players.contains(shot.source) {
+        let from_player = players.contains(shot.source);
+        if !from_player && !casters.contains(shot.source) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -817,7 +841,7 @@ fn advance_shots(
             },
             &filter,
         ) {
-            if hit.entity != shot.source {
+            if from_player || players.contains(hit.entity) {
                 hits.write(Hit {
                     source: shot.source,
                     target: hit.entity,
@@ -840,7 +864,7 @@ fn advance_shots(
 
 /// Shots vanish with a defeated shooter, matching enemy spit.
 fn clear_shots(
-    defeated: Query<(), (With<Player>, Added<Dead>)>,
+    defeated: Query<(), (Or<(With<Player>, With<PowerCaster>)>, Added<Dead>)>,
     shots: Query<(Entity, &RangedShot)>,
     mut commands: Commands,
 ) {
@@ -2508,6 +2532,7 @@ pub(crate) mod tests {
                         app.world_mut().entity_mut(player).insert(
                             crate::powers::CastCycle::Casting {
                                 power: crate::content::ContentId::new("crystal_bolt"),
+                                aim: crate::powers::CastAim::Crosshair,
                                 elapsed: 0.0,
                                 duration: 1.0,
                                 cost: 0.0,

@@ -12,7 +12,7 @@ keeping your look and name until you reach the title menu.
 ![Character creation, with the character previewed beside its traits](../images/character-creation.png)
 
 Character creation offers a height, a build, a head growth, and a marking,
-plus colours for your skin, phosphor, cloak, growth, and marking.
+plus colours for your skin, phosphor, eyes, nacre ridge, cloak, growth, and marking.
 A growth or marking colour is only available while you wear that piece.
 The preview shows each change at once:
 drag it, or use the **Turn** row, to turn the character.

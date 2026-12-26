@@ -1,18 +1,18 @@
 //! Character creation on the real title screen, with the shipped models.
 use super::{
     crossing::descendants,
-    player_appearance::{assert_shows_on, assert_wears, title},
+    player_appearance::{assert_shows_on, assert_wears, load_newest_save, surfaces, title},
 };
 use crate::{
     GameState,
     appearance::MountedPiece,
     content::{AppearanceChoices, Npcs, SurfaceRole},
-    headless_harness::step_until,
+    headless_harness::{save_at_checkpoint_bed, step_until},
     loading::{GameAssets, PendingScene},
     player::{NewAppearance, PlayerAppearance},
     ui::title::{
         NameEntry,
-        creation::{CharacterCreation, CreationAction, Row, finished, step},
+        creation::{CharacterCreation, CreationAction, CreationButton, Row, finished, step},
         creation_preview::{CreationStage, CreationVisual, PreviewModels, PreviewState},
         profession::ProfessionPicker,
     },
@@ -134,6 +134,33 @@ fn the_creation_preview_wears_each_change_and_leaves_nothing_behind() {
         assert!(creation(&app).is_open(), "visit {visit}: Start Game");
         let visual = settled_preview(&mut app);
         assert!(app.world().get_resource::<GameAssets>().is_none());
+        let original = surfaces(app.world(), visual)
+            .into_iter()
+            .map(|(part, (_, material))| (part, material))
+            .collect::<Vec<_>>();
+        let mut colours = AppearanceChoices::default();
+        for role in [SurfaceRole::Eyes, SurfaceRole::Nacre] {
+            let row = Row::Colour(role);
+            step(&mut colours, row, 1);
+            app.world_mut()
+                .resource_mut::<CharacterCreation>()
+                .request(CreationAction::Step(row, 1));
+            app.update();
+            let look = PlayerAppearance::new(colours.clone()).expect("valid swatch");
+            assert_shows_on(app.world(), visual, visual, look.profile(), role.key());
+        }
+        app.world_mut()
+            .resource_mut::<CharacterCreation>()
+            .request(CreationAction::Press(CreationButton::Reset));
+        app.update();
+        let restored = surfaces(app.world(), visual);
+        for (part, material) in original {
+            assert_eq!(
+                restored[&part].1, material,
+                "Reset restores {}",
+                restored[&part].0
+            );
+        }
         // One change a frame, faster than any piece can load.
         let mut expected = creation(&app).draft().clone();
         for row in [
@@ -191,7 +218,7 @@ fn a_new_player_is_spawned_wearing_the_look_chosen_at_creation() {
     assert!(creation(&app).is_open());
     settled_preview(&mut app);
     let mut expected = AppearanceChoices::default();
-    // Rows top to bottom: Height, Build, Skin, Phosphor, Cloak, Growth,
+    // Rows top to bottom: Height, Build, Skin, Phosphor, Eyes, Nacre, Cloak, Growth,
     // and the growth's colour once it has one.
     let route = [
         (KeyCode::ArrowRight, Some(Row::Height)),
@@ -203,6 +230,10 @@ fn a_new_player_is_spawned_wearing_the_look_chosen_at_creation() {
             KeyCode::ArrowRight,
             Some(Row::Colour(SurfaceRole::Phosphor)),
         ),
+        (KeyCode::ArrowDown, None),
+        (KeyCode::ArrowRight, Some(Row::Colour(SurfaceRole::Eyes))),
+        (KeyCode::ArrowDown, None),
+        (KeyCode::ArrowRight, Some(Row::Colour(SurfaceRole::Nacre))),
         (KeyCode::ArrowDown, None),
         (KeyCode::ArrowDown, None),
         (KeyCode::ArrowRight, Some(Row::Growth)),
@@ -221,9 +252,11 @@ fn a_new_player_is_spawned_wearing_the_look_chosen_at_creation() {
     }
     assert_eq!(creation(&app).draft(), &expected);
     let preview = settled_preview(&mut app);
-    for _ in 0..7 {
+    // Retrace the rows, then wrap from Height to Confirm.
+    for _ in route.iter().filter(|(key, _)| *key == KeyCode::ArrowDown) {
         arrow(&mut app, KeyCode::ArrowUp);
     }
+    arrow(&mut app, KeyCode::ArrowUp);
     tap(&mut app, KeyCode::Enter, Key::Enter);
     assert!(app.world().resource::<NameEntry>().is_open());
     assert!(
@@ -243,4 +276,8 @@ fn a_new_player_is_spawned_wearing_the_look_chosen_at_creation() {
     let look = PlayerAppearance::new(finished(&expected)).expect("a valid look");
     assert_eq!(app.world().resource::<NewAppearance>().0, look);
     assert_wears(&app, &look, "a new game");
+    save_at_checkpoint_bed(&mut app);
+    app.world_mut().resource_mut::<NewAppearance>().0 = PlayerAppearance::default();
+    load_newest_save(&mut app);
+    assert_wears(&app, &look, "loaded character");
 }

@@ -311,11 +311,14 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     world.resource_mut::<GameAssets>().relay = relay;
     tap_key(&mut app, KeyCode::KeyE, "e");
     let shot = outgoing_shot(app.world_mut());
+    let (caster, caster_shot) = outgoing_caster_shot(&mut app);
     app.world_mut().trigger(UseDungeonTarget(hatch));
     app.world_mut().trigger(UseDungeonTarget(hatch));
     wait_for_transfer(&mut app, Area::OldRelay);
     assert!(app.world().get_entity(source).is_err());
     assert!(app.world().get_entity(shot).is_err());
+    assert!(app.world().get_entity(caster).is_err());
+    assert!(app.world().get_entity(caster_shot).is_err());
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -472,6 +475,7 @@ fn seed_transfer_statuses(
         .entity_mut(player)
         .insert(crate::powers::CastCycle::Casting {
             power: crate::content::ContentId::new("heal"),
+            aim: crate::powers::CastAim::Caster,
             elapsed: 0.0,
             duration: 1.0,
             cost: 20.0,
@@ -667,6 +671,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
         .entity_mut(player)
         .insert(crate::powers::CastCycle::Casting {
             power: crate::content::ContentId::new("heal"),
+            aim: crate::powers::CastAim::Caster,
             elapsed: 0.0,
             duration: 1.0,
             cost: 20.0,
@@ -736,14 +741,15 @@ fn outgoing_shot(world: &mut World) -> Entity {
              cameras: Query<&Transform, With<crate::camera::FollowCamera>>,
              player: Single<(Entity, &Player, &Transform)>| {
                 let (source, player, pose) = *player;
+                let (origin, aim) =
+                    crate::ranged::crosshair_release(&spatial, &cameras, source, pose, 10.0);
                 crate::ranged::spawn_power_projectile(
                     &mut commands,
-                    &spatial,
-                    &cameras,
                     None,
                     source,
                     player.area,
-                    pose,
+                    origin,
+                    aim,
                     1,
                     0.0,
                     10.0,
@@ -755,4 +761,58 @@ fn outgoing_shot(world: &mut World) -> Entity {
         .query_filtered::<Entity, With<crate::ranged::RangedShot>>()
         .single(world)
         .expect("one outgoing projectile")
+}
+
+/// A Surface caster's bolt, released through the shared cast cycle.
+/// It hangs at the muzzle, so only teardown can remove it.
+fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
+    let power = crate::content::ContentId::new("crystal_bolt");
+    app.insert_resource(
+        ron::from_str::<crate::content::Powers>(
+            r#"[(
+                id: "crystal_bolt",
+                name: "Crystal Bolt",
+                targeting: Projectile(damage: 1, speed_mps: 0.0, travel_m: 10.0),
+                cost: 25,
+                cast_s: 0.1,
+                min_focus: 1,
+            )]"#,
+        )
+        .expect("stationary bolt catalog"),
+    );
+    let mut known = crate::powers::KnownPowers::default();
+    known.learn(power);
+    let world = app.world_mut();
+    let caster = world
+        .spawn((
+            crate::powers::caster_components(
+                crate::attributes::AttributeRanks::default(),
+                known,
+                Area::Surface,
+            ),
+            SessionEntity,
+            Transform::from_xyz(0.0, 30.0, 0.0),
+        ))
+        .id();
+    own_in_area(&mut world.commands(), caster, Area::Surface);
+    world.flush();
+    let mut shots = world.query_filtered::<Entity, With<crate::ranged::RangedShot>>();
+    let earlier: Vec<Entity> = shots.iter(world).collect();
+    world.trigger(crate::powers::RequestCast {
+        caster,
+        power,
+        heading: Dir3::Y,
+    });
+    step_until(app, 100, |world| {
+        !world
+            .get::<crate::powers::CastCycle>(caster)
+            .expect("caster cycle")
+            .is_casting()
+    });
+    let world = app.world_mut();
+    let shot = shots
+        .iter(world)
+        .find(|shot| !earlier.contains(shot))
+        .expect("the caster's cast released a bolt");
+    (caster, shot)
 }

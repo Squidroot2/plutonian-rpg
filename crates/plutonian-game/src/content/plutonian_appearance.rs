@@ -221,6 +221,9 @@ pub enum SurfaceRole {
     Skin,
     /// The bright luminous parts of the body.
     Phosphor,
+    Eyes,
+    /// Bands on the sensory horns and scales on the back of the crown.
+    Nacre,
     Cloak,
     /// The primary facets of a head growth.
     Growth,
@@ -229,9 +232,11 @@ pub enum SurfaceRole {
 }
 
 impl SurfaceRole {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Skin,
         Self::Phosphor,
+        Self::Eyes,
+        Self::Nacre,
         Self::Cloak,
         Self::Growth,
         Self::Marking,
@@ -241,6 +246,8 @@ impl SurfaceRole {
         match self {
             Self::Skin => "skin",
             Self::Phosphor => "phosphor",
+            Self::Eyes => "eyes",
+            Self::Nacre => "nacre",
             Self::Cloak => "cloak",
             Self::Growth => "growth",
             Self::Marking => "marking",
@@ -254,13 +261,18 @@ impl SurfaceRole {
     /// Whether the surface is part of the character export,
     /// rather than of a separately mounted model.
     pub const fn on_character(self) -> bool {
-        matches!(self, Self::Skin | Self::Phosphor | Self::Cloak)
+        matches!(
+            self,
+            Self::Skin | Self::Phosphor | Self::Eyes | Self::Nacre | Self::Cloak
+        )
     }
 
     pub const fn material_name(self) -> &'static str {
         match self {
             Self::Skin => "Obsidian blue skin",
             Self::Phosphor => "Living phosphor",
+            Self::Eyes => "Pale eyes",
+            Self::Nacre => "Nacre ridge",
             Self::Cloak => "Woven basalt cloak",
             Self::Growth => GROWTH_FACET_MATERIAL,
             Self::Marking => MARKING_MATERIAL,

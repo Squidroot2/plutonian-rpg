@@ -1,9 +1,13 @@
-//! Player Powers: known/active selection, the shared casting cycle, and
+//! Powers: known/active selection, the shared casting cycle, and
 //! Power effects (Heal and Crystal Bolt).
 //!
 //! Casting follows the ranged firing cycle's architecture: one state machine
-//! parameterized by the active Power's definition, cost spent only on
+//! parameterized by the cast Power's definition, cost spent only on
 //! completion through an observer, and free cancellation on dodge.
+//!
+//! The player and every [`PowerCaster`] share that cycle and differ only in
+//! how a cast starts: input casts the player's active Power,
+//! while an AI controller triggers [`RequestCast`].
 
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
@@ -12,6 +16,7 @@ use std::collections::BTreeSet;
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MovementCosts, PowerStrengthMultiplier},
+    blocking::BlockStance,
     camera::FollowCamera,
     combat::{Dead, Health, Uumma},
     consumables::DrinkCycle,
@@ -21,16 +26,17 @@ use crate::{
     },
     controls::{Control, Keybinds},
     dialogue::Dialogue,
-    enemy::no_dialogue,
+    enemy::{GroundMovement, no_dialogue},
     player::{Dodge, MovementInput, Player, Stamina},
     player_menu::PlayerMenu,
-    ranged::{Aiming, RangedCycle, spawn_power_projectile},
+    ranged::{Aiming, RangedCycle, crosshair_release, power_release_point, spawn_power_projectile},
     skills::{SkillContext, SkillModifiers},
     statuses::{ActorStatuses, StatusInstanceId, StatusQuantityEvaluation},
     weapon::WeaponAttack,
+    world::Area,
 };
 
-/// The player's learned Powers and currently selected active Power.
+/// An actor's learned Powers and, for the player, the selected active Power.
 #[derive(
     Component,
     Clone,
@@ -87,7 +93,45 @@ impl KnownPowers {
     }
 }
 
-/// The in-progress Power cast on the player.
+/// A non-player Plutonian that casts through the shared cycle,
+/// under the player's own Focus, Uumma, and Agility rules.
+///
+/// Spawn one with [`caster_components`].
+#[derive(Component, Clone, Copy, Debug)]
+#[require(CastCycle, Transform)]
+pub struct PowerCaster {
+    /// The Area that holds the caster, and therefore owns its projectiles.
+    pub area: Area,
+}
+
+/// The components a [`PowerCaster`] needs to cast `known` Powers:
+/// the shared actor pools for `ranks`, plus the Focus-derived Uumma pool and
+/// Power strength.
+pub fn caster_components(ranks: AttributeRanks, known: KnownPowers, area: Area) -> impl Bundle {
+    let (uumma, strength) = ranks.effects().focus_components();
+    (
+        ranks.actor_components(),
+        uumma,
+        strength,
+        known,
+        PowerCaster { area },
+    )
+}
+
+/// What a cast committed to when it started.
+///
+/// Presentation reads it to tell an offensive windup from a defensive one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CastAim {
+    /// A defensive Power on the caster.
+    Caster,
+    /// The player's projectile, aimed through the camera at release.
+    Crosshair,
+    /// A non-player projectile, along a world heading locked at commitment.
+    Heading(Dir3),
+}
+
+/// The in-progress Power cast on one actor.
 ///
 /// `cost` is the effective price quoted when the cast started (see
 /// [`quote_power_cost`]). It is carried unchanged through the cast, so
@@ -102,6 +146,7 @@ pub enum CastCycle {
     Idle,
     Casting {
         power: ContentId,
+        aim: CastAim,
         elapsed: f32,
         duration: f32,
         cost: f64,
@@ -228,6 +273,15 @@ impl CastCycle {
         matches!(self, Self::Casting { .. })
     }
 
+    /// What the active cast committed to, or `None` when idle.
+    pub fn aim(&self) -> Option<CastAim> {
+        match self {
+            Self::Idle => None,
+            Self::Casting { aim, .. } => Some(*aim),
+        }
+    }
+
+    /// Seconds elapsed and total seconds of the active cast, or `None` when idle.
     pub fn progress(&self) -> Option<(f32, f32)> {
         match self {
             Self::Idle => None,
@@ -257,14 +311,95 @@ impl Plugin for PowersPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             PreUpdate,
-            cast.after(crate::pause::PauseInputSystems)
+            (advance_casts, start_player_cast)
+                .chain()
+                .after(crate::pause::PauseInputSystems)
                 .run_if(crate::world::transfer::input_unlocked)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),
         )
         .add_systems(Last, maintain.run_if(in_state(GameState::Playing)))
         .add_observer(select_power)
+        .add_observer(request_cast)
+        .add_observer(cancel_cast_on_death)
         .add_observer(finish_cast);
+    }
+}
+
+/// An AI controller's request that a [`PowerCaster`] start casting `power`.
+///
+/// The request is refused without effect under the player's own rules:
+/// the caster is dead, already casting or swinging,
+/// has not learned the Power, lacks its minimum Focus, or cannot afford it.
+/// A controller reads [`CastCycle`] to see whether the cast began.
+#[derive(Event)]
+pub struct RequestCast {
+    pub caster: Entity,
+    pub power: ContentId,
+    /// World direction a projectile flies from [`power_release_point`].
+    /// It is locked now, so a sidestep during the cast evades the shot.
+    /// Self-targeted Powers ignore it.
+    pub heading: Dir3,
+}
+
+fn request_cast(
+    request: On<RequestCast>,
+    powers: Res<Powers>,
+    catalog: Option<Res<Statuses>>,
+    mut casters: Query<
+        (
+            &AttributeRanks,
+            &Uumma,
+            &KnownPowers,
+            &mut CastCycle,
+            Option<&SkillModifiers>,
+            Option<&mut ActorStatuses>,
+            Option<&GroundMovement>,
+            Option<&WeaponAttack>,
+        ),
+        (With<PowerCaster>, Without<Dead>),
+    >,
+) {
+    let Ok((ranks, uumma, known, mut cycle, modifiers, statuses, movement, attack)) =
+        casters.get_mut(request.caster)
+    else {
+        return;
+    };
+    if cycle.is_casting() || attack.is_some_and(WeaponAttack::active) || !known.knows(request.power)
+    {
+        return;
+    }
+    let context = SkillContext {
+        stationary: movement.is_none_or(|movement| !movement.moving),
+        ..SkillContext::default()
+    };
+    try_start_cast(
+        &powers,
+        ranks,
+        uumma,
+        request.power,
+        CastAim::Heading(request.heading),
+        modifiers,
+        &context,
+        catalog.as_deref(),
+        statuses,
+        &mut cycle,
+    );
+}
+
+/// Death ends a cast with nothing spent, so no corpse keeps a windup showing.
+fn cancel_cast_on_death(
+    death: On<Add<Dead>>,
+    mut casters: Query<(&mut CastCycle, Option<&mut ActorStatuses>)>,
+) {
+    let Ok((mut cycle, statuses)) = casters.get_mut(death.entity) else {
+        return;
+    };
+    if cycle.is_casting() {
+        let released = cycle.take_status_uses();
+        if let Some(mut statuses) = statuses {
+            statuses.release_reservations(&released);
+        }
     }
 }
 
@@ -293,6 +428,7 @@ fn select_power(
 struct FinishCast {
     caster: Entity,
     power: ContentId,
+    aim: CastAim,
     cost: f64,
     status_uses: Vec<StatusInstanceId>,
 }
@@ -305,7 +441,8 @@ fn finish_cast(
     bolt: Option<Res<CrystalBoltVisual>>,
     mut actors: Query<
         (
-            &Player,
+            Option<&Player>,
+            Option<&PowerCaster>,
             &Transform,
             &mut Uumma,
             &mut Health,
@@ -316,7 +453,7 @@ fn finish_cast(
     >,
     mut commands: Commands,
 ) {
-    let Ok((player, transform, mut uumma, mut health, multiplier, mut statuses)) =
+    let Ok((player, caster, transform, mut uumma, mut health, multiplier, mut statuses)) =
         actors.get_mut(trigger.caster)
     else {
         return;
@@ -325,6 +462,13 @@ fn finish_cast(
         if let Some(statuses) = statuses.as_deref_mut() {
             statuses.release_reservations(&trigger.status_uses);
         }
+    };
+    let Some(area) = player
+        .map(|player| player.area)
+        .or_else(|| caster.map(|caster| caster.area))
+    else {
+        release(&mut statuses);
+        return;
     };
     let Ok(definition) = powers.get(trigger.power) else {
         release(&mut statuses);
@@ -344,14 +488,21 @@ fn finish_cast(
             speed_mps,
             travel_m,
         } => {
+            let (origin, direction) = match trigger.aim {
+                CastAim::Heading(heading) => {
+                    (power_release_point(transform.translation, heading), heading)
+                }
+                CastAim::Crosshair | CastAim::Caster => {
+                    crosshair_release(&spatial, &cameras, trigger.caster, transform, travel_m)
+                }
+            };
             spawn_power_projectile(
                 &mut commands,
-                &spatial,
-                &cameras,
                 bolt.as_deref().map(|visual| &visual.0),
                 trigger.caster,
-                player.area,
-                transform,
+                area,
+                origin,
+                direction,
                 multiplier.scale(damage),
                 speed_mps,
                 travel_m,
@@ -380,8 +531,7 @@ fn maintain(
     }
 }
 
-fn cast(
-    time: Res<Time>,
+fn start_player_cast(
     powers: Res<Powers>,
     catalog: Option<Res<Statuses>>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -391,7 +541,6 @@ fn cast(
     menu: Option<Res<PlayerMenu>>,
     mut players: Query<
         (
-            Entity,
             &Player,
             &Dodge,
             &Stamina,
@@ -400,20 +549,18 @@ fn cast(
             &Uumma,
             (&KnownPowers, Option<&SkillModifiers>),
             &mut CastCycle,
+            Option<&mut ActorStatuses>,
             Has<Aiming>,
             Option<&RangedCycle>,
             Option<&WeaponAttack>,
-            Option<&crate::blocking::BlockStance>,
+            Option<&BlockStance>,
             Option<&DrinkCycle>,
             Option<&crate::player::Petting>,
         ),
         Without<Dead>,
     >,
-    mut statuses_query: Query<&mut ActorStatuses, (With<Player>, Without<Dead>)>,
-    mut commands: Commands,
 ) {
     let Ok((
-        entity,
         player,
         dodge,
         stamina,
@@ -422,6 +569,7 @@ fn cast(
         uumma,
         (known, modifiers),
         mut cycle,
+        statuses,
         aiming,
         ranged_cycle,
         weapon_attack,
@@ -432,119 +580,118 @@ fn cast(
     else {
         return;
     };
-    let blocking = block.is_some_and(|b| b.prevents_action());
-    match &*cycle {
-        CastCycle::Casting {
+    let busy = cycle.is_casting()
+        || aiming
+        || block.is_some_and(|block| block.prevents_action())
+        || drink_cycle.is_some_and(DrinkCycle::is_drinking)
+        || petting.is_some_and(crate::player::Petting::is_active)
+        || dodge.active()
+        || movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge)
+        || ranged_cycle.is_some_and(|ranged| ranged.active())
+        || weapon_attack.is_some_and(WeaponAttack::active);
+    if menu.is_some_and(|menu| menu.is_open())
+        || !player.grounded
+        || busy
+        || !bindings.just_pressed_any(Control::Cast, &keys, &buttons)
+    {
+        return;
+    }
+    let Some(power) = known.active() else {
+        return;
+    };
+    try_start_cast(
+        &powers,
+        ranks,
+        uumma,
+        power,
+        CastAim::Crosshair,
+        modifiers,
+        &power_cast_context(player),
+        catalog.as_deref(),
+        statuses,
+        &mut cycle,
+    );
+}
+
+/// Run every cast underway, the player's and each [`PowerCaster`]'s alike.
+/// A dodge or raised guard cancels one for free; damage never does.
+fn advance_casts(
+    time: Res<Time>,
+    powers: Res<Powers>,
+    mut casters: Query<
+        (
+            Entity,
+            &mut CastCycle,
+            Option<&Dodge>,
+            Option<&BlockStance>,
+            Option<&mut ActorStatuses>,
+        ),
+        Without<Dead>,
+    >,
+    mut commands: Commands,
+) {
+    for (caster, mut cycle, dodge, block, statuses) in &mut casters {
+        // Read before taking, so an idle cycle is never marked changed.
+        if !cycle.is_casting() {
+            continue;
+        }
+        let CastCycle::Casting {
             power,
+            aim,
             elapsed,
             duration,
             cost,
-            ..
-        } => {
-            let (power, elapsed, duration, cost) = (*power, *elapsed, *duration, *cost);
-            // Hand the wrapper over without dereferencing it here: only a
-            // cancellation inside `advance_cast` derefs mutably, so casting
-            // frames alone never mark the component changed.
-            let statuses = statuses_query.single_mut().ok();
-            advance_cast(
-                &powers,
-                &mut cycle,
-                &mut commands,
-                entity,
+            status_uses,
+        } = std::mem::take(&mut *cycle)
+        else {
+            continue;
+        };
+        let cancelled =
+            dodge.is_some_and(Dodge::active) || block.is_some_and(|block| block.prevents_action());
+        if cancelled || powers.get(power).is_err() {
+            // Only a cancellation derefs the statuses mutably, so casting
+            // frames alone never mark them changed.
+            if let Some(mut statuses) = statuses {
+                statuses.release_reservations(&status_uses);
+            }
+            continue;
+        }
+        let elapsed = elapsed + time.delta_secs();
+        if elapsed < duration {
+            *cycle = CastCycle::Casting {
                 power,
+                aim,
                 elapsed,
                 duration,
                 cost,
-                statuses,
-                dodge.active() || blocking,
-                time.delta_secs(),
-            );
+                status_uses,
+            };
+            continue;
         }
-        CastCycle::Idle => {
-            let busy = aiming
-                || blocking
-                || drink_cycle.is_some_and(DrinkCycle::is_drinking)
-                || petting.is_some_and(crate::player::Petting::is_active)
-                || dodge.active()
-                || movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge)
-                || ranged_cycle.is_some_and(|ranged| ranged.active())
-                || weapon_attack.is_some_and(WeaponAttack::active);
-            if menu.is_some_and(|menu| menu.is_open())
-                || !player.grounded
-                || busy
-                || !bindings.just_pressed_any(Control::Cast, &keys, &buttons)
-            {
-                return;
-            }
-            let statuses = statuses_query.single_mut().ok();
-            try_start_cast(
-                &powers,
-                ranks,
-                uumma,
-                known,
-                modifiers,
-                &power_cast_context(player),
-                catalog.as_deref(),
-                statuses,
-                &mut cycle,
-            );
-        }
-    }
-}
-
-fn advance_cast(
-    powers: &Powers,
-    cycle: &mut CastCycle,
-    commands: &mut Commands,
-    entity: Entity,
-    power: ContentId,
-    elapsed: f32,
-    duration: f32,
-    cost: f64,
-    mut statuses: Option<Mut<'_, ActorStatuses>>,
-    cancelled: bool,
-    delta: f32,
-) {
-    let reserved = cycle.take_status_uses();
-    if cancelled || powers.get(power).is_err() {
-        if let Some(statuses) = statuses.as_deref_mut() {
-            statuses.release_reservations(&reserved);
-        }
-        return;
-    }
-    let next = elapsed + delta;
-    if next < duration {
-        *cycle = CastCycle::Casting {
+        commands.trigger(FinishCast {
+            caster,
             power,
-            elapsed: next,
-            duration,
+            aim,
             cost,
-            status_uses: reserved,
-        };
-        return;
+            status_uses,
+        });
     }
-    commands.trigger(FinishCast {
-        caster: entity,
-        power,
-        cost,
-        status_uses: reserved,
-    });
 }
 
+/// Start `power_id` if the caster meets its minimum Focus and can pay for it.
+/// `projectile_aim` is what a projectile commits to; other Powers target the caster.
 fn try_start_cast(
     powers: &Powers,
     ranks: &AttributeRanks,
     uumma: &Uumma,
-    known: &KnownPowers,
+    power_id: ContentId,
+    projectile_aim: CastAim,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
     catalog: Option<&Statuses>,
     statuses: Option<Mut<'_, ActorStatuses>>,
     cycle: &mut CastCycle,
 ) {
-    let Some(power_id) = known.active() else {
-        return;
-    };
     let Ok(definition) = powers.get(power_id) else {
         return;
     };
@@ -566,6 +713,10 @@ fn try_start_cast(
     }
     *cycle = CastCycle::Casting {
         power: power_id,
+        aim: match definition.targeting {
+            PowerTargeting::SelfHeal { .. } => CastAim::Caster,
+            PowerTargeting::Projectile { .. } => projectile_aim,
+        },
         elapsed: 0.0,
         duration: definition.cast_s / ranks.weapon_speed(),
         cost: quote.cost,
@@ -1850,5 +2001,292 @@ mod tests {
                 .current(),
             78.0
         );
+    }
+
+    /// A rank-default caster at `position` that knows `power`, with Focus `focus`.
+    fn spawn_caster(app: &mut App, position: Vec3, power: ContentId, focus: u8) -> Entity {
+        let mut known = KnownPowers::default();
+        known.learn(power);
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Focus, focus);
+        let caster = app
+            .world_mut()
+            .spawn((
+                caster_components(ranks, known, Area::Surface),
+                Transform::from_translation(position),
+            ))
+            .id();
+        app.update();
+        caster
+    }
+
+    fn request(app: &mut App, caster: Entity, power: ContentId, heading: Dir3) {
+        app.world_mut().trigger(RequestCast {
+            caster,
+            power,
+            heading,
+        });
+    }
+
+    fn is_casting(world: &World, actor: Entity) -> bool {
+        world
+            .get::<CastCycle>(actor)
+            .is_some_and(CastCycle::is_casting)
+    }
+
+    fn health_of(app: &App, actor: Entity) -> f64 {
+        app.world().get::<Health>(actor).expect("health").current()
+    }
+
+    fn definition(app: &App, power: ContentId) -> PowerDefinition {
+        app.world()
+            .resource::<Powers>()
+            .get(power)
+            .expect("shipped power")
+            .clone()
+    }
+
+    fn live_shots(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&RangedShot>().iter(world).count()
+    }
+
+    fn strike(app: &mut App, source: Entity, target: Entity) {
+        app.world_mut().write_message(Hit {
+            source,
+            target,
+            damage: 5,
+            contact: None,
+        });
+        app.update();
+    }
+
+    /// The player's position and a caster 6 m in front of them.
+    fn duel(power: ContentId) -> (App, Entity, Entity, Vec3) {
+        let (mut app, player) = powers_test_app();
+        let target = app
+            .world()
+            .get::<Transform>(player)
+            .expect("player pose")
+            .translation;
+        let caster = spawn_caster(&mut app, target + Vec3::Z * 6.0, power, 10);
+        (app, player, caster, target)
+    }
+
+    #[test]
+    fn caster_bolt_follows_the_locked_heading_and_a_sidestep_evades_it() {
+        for sidestep in [false, true] {
+            let (mut app, player, caster, target) = duel(CRYSTAL_BOLT);
+            app.world_mut()
+                .get_mut::<Defense>(player)
+                .expect("defense")
+                .0 = 8;
+            let origin = app
+                .world()
+                .get::<Transform>(caster)
+                .expect("caster pose")
+                .translation;
+            let muzzle = power_release_point(origin, Dir3::NEG_Z);
+            let heading = Dir3::new(target - muzzle).expect("separated actors");
+            let bolt = definition(&app, CRYSTAL_BOLT);
+            let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
+                panic!("Crystal Bolt is a projectile");
+            };
+            let strength = *app
+                .world()
+                .get::<PowerStrengthMultiplier>(caster)
+                .expect("caster strength");
+            let before = health_of(&app, player);
+
+            request(&mut app, caster, CRYSTAL_BOLT, heading);
+            assert_eq!(
+                app.world()
+                    .get::<CastCycle>(caster)
+                    .and_then(CastCycle::aim),
+                Some(CastAim::Heading(heading))
+            );
+            if sidestep {
+                app.world_mut()
+                    .get_mut::<Transform>(player)
+                    .expect("player pose")
+                    .translation
+                    .x += 1.6;
+            }
+            step_until(&mut app, 40, |world| !is_casting(world, caster));
+            step_until(&mut app, 80, |world| {
+                world.query::<&RangedShot>().iter(world).next().is_none()
+            });
+
+            let lost = before - health_of(&app, player);
+            if sidestep {
+                assert_eq!(lost, 0.0, "a locked heading does not follow");
+            } else {
+                let expected = crate::combat::mitigated_damage(strength.scale(damage), 8);
+                assert_eq!(lost, f64::from(expected));
+                let wounded = health_of(&app, player);
+                app.update();
+                assert_eq!(health_of(&app, player), wounded, "recovery wait restarted");
+            }
+        }
+    }
+
+    #[test]
+    fn caster_bolt_passes_no_damage_to_other_bodies() {
+        let (mut app, player, caster, target) = duel(CRYSTAL_BOLT);
+        let bystander = app
+            .world_mut()
+            .spawn((
+                RigidBody::Static,
+                Collider::capsule(0.4, 1.2),
+                Transform::from_translation(target + Vec3::Z * 3.0),
+                Health::new(100.0),
+            ))
+            .id();
+        let before = health_of(&app, player);
+        app.update();
+
+        request(&mut app, caster, CRYSTAL_BOLT, Dir3::NEG_Z);
+        step_until(&mut app, 40, |world| !is_casting(world, caster));
+        step_until(&mut app, 80, |world| {
+            world.query::<&RangedShot>().iter(world).next().is_none()
+        });
+
+        assert_eq!(health_of(&app, bystander), 100.0);
+        assert_eq!(health_of(&app, player), before, "the bystander is cover");
+    }
+
+    #[test]
+    fn caster_heal_scales_with_its_focus_and_spends_only_on_completion() {
+        let (mut app, _) = powers_test_app();
+        let caster = spawn_caster(&mut app, Vec3::new(8.0, 1.0, 8.0), HEAL, 60);
+        let heal = definition(&app, HEAL);
+        let PowerTargeting::SelfHeal { strength } = heal.targeting else {
+            panic!("Heal is self-targeted");
+        };
+        let multiplier = *app
+            .world()
+            .get::<PowerStrengthMultiplier>(caster)
+            .expect("caster strength");
+        assert!(multiplier.scale(strength) > strength, "Focus scales Heal");
+        let mut entity = app.world_mut().entity_mut(caster);
+        entity
+            .get_mut::<HealthRecovery>()
+            .expect("recovery")
+            .set_rate(0.0);
+        entity.get_mut::<Health>().expect("health").set_current(1.0);
+        entity.get_mut::<Uumma>().expect("uumma").set_rate(0.0);
+        let full = uumma_current(&app, caster);
+
+        request(&mut app, caster, HEAL, Dir3::Z);
+        assert_eq!(
+            app.world()
+                .get::<CastCycle>(caster)
+                .and_then(CastCycle::aim),
+            Some(CastAim::Caster)
+        );
+        app.update();
+        assert!(is_casting(app.world(), caster));
+        assert_eq!(uumma_current(&app, caster), full, "nothing spent mid-cast");
+        assert_eq!(health_of(&app, caster), 1.0);
+        step_until(&mut app, 40, |world| !is_casting(world, caster));
+
+        assert_eq!(uumma_current(&app, caster), full - f64::from(heal.cost));
+        assert_eq!(
+            health_of(&app, caster),
+            1.0 + f64::from(multiplier.scale(strength))
+        );
+    }
+
+    #[test]
+    fn caster_requests_are_refused_without_the_power_the_focus_or_the_uumma() {
+        let (mut app, _) = powers_test_app();
+        let caster = spawn_caster(&mut app, Vec3::new(8.0, 1.0, 8.0), HEAL, 10);
+
+        request(&mut app, caster, CRYSTAL_BOLT, Dir3::Z);
+        assert!(!is_casting(app.world(), caster), "unlearned Power");
+
+        set_uumma(&mut app, caster, 1.0);
+        request(&mut app, caster, HEAL, Dir3::Z);
+        assert!(!is_casting(app.world(), caster), "unaffordable");
+
+        set_uumma(&mut app, caster, 100.0);
+        let gated: Powers = ron::from_str(
+            r#"[(
+                id: "heal",
+                name: "Heal",
+                targeting: SelfHeal(strength: 30),
+                cost: 40,
+                cast_s: 1.0,
+                min_focus: 11,
+            )]"#,
+        )
+        .expect("gated Heal catalog");
+        app.insert_resource(gated);
+        request(&mut app, caster, HEAL, Dir3::Z);
+        assert!(!is_casting(app.world(), caster), "unmet Focus");
+    }
+
+    #[test]
+    fn damage_restarts_a_casters_uumma_wait_without_interrupting_the_cast() {
+        let (mut app, player) = powers_test_app();
+        let caster = spawn_caster(&mut app, Vec3::new(8.0, 1.0, 8.0), HEAL, 10);
+        set_uumma(&mut app, caster, 90.0);
+        request(&mut app, caster, HEAL, Dir3::Z);
+
+        let delay = app
+            .world()
+            .get::<HealthRecovery>(caster)
+            .expect("recovery")
+            .delay();
+        // Most of the post-hit wait: long enough to finish the cast,
+        // and two of them outlast a wait that did not restart.
+        let most_of_wait = (delay * 4 / 5).as_millis() / STEP.as_millis();
+
+        strike(&mut app, player, caster);
+        assert!(is_casting(app.world(), caster), "damage does not interrupt");
+        let paused = uumma_current(&app, caster);
+        for _ in 0..most_of_wait {
+            app.update();
+        }
+        assert!(!is_casting(app.world(), caster));
+        let spent = uumma_current(&app, caster);
+        assert_eq!(spent, paused - f64::from(definition(&app, HEAL).cost));
+
+        strike(&mut app, player, caster);
+        for _ in 0..most_of_wait {
+            app.update();
+        }
+        assert_eq!(
+            uumma_current(&app, caster),
+            spent,
+            "the second hit restarted the wait"
+        );
+        step_until(&mut app, 80, |world| {
+            world
+                .get::<Uumma>(caster)
+                .is_some_and(|uumma| uumma.current() > spent)
+        });
+    }
+
+    #[test]
+    fn caster_death_ends_its_cast_and_clears_its_bolts() {
+        let (mut app, player, caster, _) = duel(CRYSTAL_BOLT);
+        request(&mut app, caster, CRYSTAL_BOLT, Dir3::Z);
+        step_until(&mut app, 40, |world| !is_casting(world, caster));
+        assert_eq!(live_shots(&mut app), 1);
+        set_uumma(&mut app, caster, 100.0);
+        request(&mut app, caster, CRYSTAL_BOLT, Dir3::Z);
+        assert!(is_casting(app.world(), caster));
+
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: caster,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+
+        assert!(app.world().get::<Dead>(caster).is_some());
+        assert!(!is_casting(app.world(), caster));
+        assert_eq!(live_shots(&mut app), 0);
     }
 }

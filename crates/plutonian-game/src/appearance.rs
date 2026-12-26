@@ -31,6 +31,10 @@ use std::collections::BTreeMap;
 /// at once. Every pair absent from this list conflicts.
 const CLEARED_HELMET_PAIRS: &[(GrowthStyle, ItemKind)] = &[];
 
+/// Profile edits scheduled before this set reach the visual in the same frame.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RefreshAppearance;
+
 pub struct AppearancePlugin;
 
 impl Plugin for AppearancePlugin {
@@ -40,7 +44,7 @@ impl Plugin for AppearancePlugin {
             .add_systems(
                 Update,
                 (
-                    refresh_appearances,
+                    refresh_appearances.in_set(RefreshAppearance),
                     sync_pieces.after(CombatSystems::Detect).before(sync_worn),
                 ),
             );

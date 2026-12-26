@@ -32,10 +32,12 @@ const RESIZE_FRAMES: u8 = 60;
 const SIZE_TOLERANCE_PX: f32 = 1.0;
 
 /// One look that shows each kind of choice.
-const SHOWCASE: [CreationAction; 7] = [
+const SHOWCASE: [CreationAction; 9] = [
     CreationAction::Step(Row::Height, 1),
     CreationAction::Step(Row::Build, 1),
     CreationAction::Paint(SurfaceRole::Phosphor, 3),
+    CreationAction::Paint(SurfaceRole::Eyes, 1),
+    CreationAction::Paint(SurfaceRole::Nacre, 2),
     CreationAction::Paint(SurfaceRole::Cloak, 3),
     CreationAction::Step(Row::Growth, 3),
     CreationAction::Paint(SurfaceRole::Growth, 2),
