@@ -105,6 +105,9 @@ There is a city, **Gelida**,
 with guards to keep its streets —
 the wider world the backgrounds
 come from.
+Beneath Gelida's civic order,
+some among the city's elites harbor hidden sympathy
+for the Clan's philosophy of strength and ruthless self-interest.
 Within living memory there was
 also a war, fought on frontlines
 by soldiers in units, and many

@@ -100,9 +100,9 @@ after which the Fellow makes his own way back to the abbey.
 
 Returning to the Master completes the missing Fellow quest either way,
 but the Fellow's survival shapes what comes next:
-if the Fellow lives, he shares that he overheard the Clan talking about exploring a nearby methane mine,
+if the Fellow lives, he shares that he overheard the Clan talking about working a distant [methane mine](methane-mine.md),
 pointing directly to the next leg of the main quest;
-if the Fellow dies, the Master can only ask the player to search for Clan activity nearby,
+if the Fellow dies, the Master can only ask the player to search for Clan activity out on the ice,
 leaving the player with less direction.
 Reporting back to the auditor establishes the Clan as an active threat on the ice
 and carries the established debrief rhythm forward.
@@ -116,18 +116,42 @@ one teaching inward self-targeting [Powers](powers.md) and the other teaching ou
 handing out Power manuals that require training Focus to study and complete.
 Higher **Fellow** and **Elder** Focus tiers remain open for later chapters.
 
-## Beyond the monastery
+## The methane mine
 
-The story beyond the methane mine lead and the Clan's introduction remains open.
+A real distance out from Clara Abbey,
+the Clan has seized a frontier [methane mine](methane-mine.md)
+and forced its crew of Plutonian miners into slave labor to extract fuel for their operations.
+The shafts are clear of wildlife, making the mine an entirely Plutonian confrontation.
+A player who fights through the main haulage adit takes on the Clan garrison and its **Overseer** solo,
+while an observant explorer can slip in through a side shaft to reach the enslaved miners behind Clan lines.
+High-Charm characters can persuade the miners to rise up in a **slave revolt**
+and fight the Clan alongside them with their pickaxes;
+other builds still gain scouting bearings and a flanking approach.
+
+On the Overseer's corpse, the player finds orders and shipment notes
+pointing onward to where the Clan is hauling the methane,
+alongside suspicious Gelida Survey sighting coordinates or routing marks.
+Returning to the auditor at the Crossing Inn continues the debrief rhythm:
+asked about the Gelida Survey connection,
+the auditor assumes stolen papers or a careless clerk
+and plans to flag the discrepancy in his next dispatch to Gelida —
+unwittingly feeding his reports back to a Clan-sympathizing traitor inside the Survey,
+a betrayal reserved for a later chapter.
+Reporting what happened back at Clara Abbey is optional.
+
+## Beyond the methane mine
+
+After the methane mine debrief, the main story turns back toward
+investigating the strange lights themselves before confronting the political rot in Gelida.
 What the strange lights truly are,
-whether the Clan succeeds in catching one,
+how the Clan's wider operations respond,
 the strange sounds on the ice,
-and the broader significance of the Relay stay unresolved,
+and the broader significance of the Relay stay unresolved on the surface,
 carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 
 The sequence through the inn debrief is currently authored in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
 [dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
-while the monastery chapter and the order's side questline are planned next;
+while the monastery chapter, the order's side questline, and the methane mine are planned next;
 see [Quests](quests.md) for runtime behavior.
