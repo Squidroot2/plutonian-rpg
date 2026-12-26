@@ -47,7 +47,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --inn-cellar | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -56,6 +56,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --roster Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.\n\
+    --swatches Capture every player colour choice, one surface per lineup, front and rear in lit and dark conditions.\n\
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
@@ -85,7 +86,7 @@ const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 pub(super) struct OutputDir(pub(super) PathBuf);
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-enum ShotSuite {
+pub(super) enum ShotSuite {
     #[default]
     Documentation,
     Map,
@@ -96,6 +97,7 @@ enum ShotSuite {
     Relay,
     PowerCavern,
     Roster,
+    Swatches,
     QuestHud,
     SleepAllocation,
     Orbit,
@@ -297,7 +299,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
                 relay::drive.run_if(resource_equals(ShotSuite::Relay)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
-                roster::drive.run_if(resource_equals(ShotSuite::Roster)),
+                roster::drive.run_if(|suite: Res<ShotSuite>| {
+                    matches!(*suite, ShotSuite::Roster | ShotSuite::Swatches)
+                }),
                 quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
                 dialogue::drive.run_if(resource_equals(ShotSuite::Dialogue)),
                 arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
@@ -333,6 +337,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--relay"
             || arg == "--power-cavern"
             || arg == "--roster"
+            || arg == "--swatches"
             || arg == "--quest-hud"
             || arg == "--sleep-allocation"
             || arg == "--orbit"
@@ -347,6 +352,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--relay") => ShotSuite::Relay,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--roster") => ShotSuite::Roster,
+                Some("--swatches") => ShotSuite::Swatches,
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
                 Some("--orbit") => ShotSuite::Orbit,
@@ -487,6 +493,7 @@ fn drive_title(
                         | ShotSuite::Relay
                         | ShotSuite::PowerCavern
                         | ShotSuite::Roster
+                        | ShotSuite::Swatches
                         | ShotSuite::QuestHud
                         | ShotSuite::SleepAllocation
                         | ShotSuite::Orbit
@@ -1086,6 +1093,7 @@ mod tests {
             ("--relay", ShotSuite::Relay),
             ("--power-cavern", ShotSuite::PowerCavern),
             ("--roster", ShotSuite::Roster),
+            ("--swatches", ShotSuite::Swatches),
             ("--quest-hud", ShotSuite::QuestHud),
             ("--sleep-allocation", ShotSuite::SleepAllocation),
             ("--orbit", ShotSuite::Orbit),

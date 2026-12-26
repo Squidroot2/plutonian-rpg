@@ -55,7 +55,7 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
 - **Equipment and pickups**: store worn equipment in its attachment frame (`spine` for body armor, `head` for helmets, `spear_grip` / `musket_grip` / wrist sockets for weapons, matching holster sockets on `spine` for stowed gear).
   `--export` writes the bone-local `_worn.glb` and centers a base-origin pickup export from the same source.
   Recheck fit after changing the character rig.
-- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/npcs.rs`.
+- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/plutonian_appearance.rs`.
   Leave keys at zero, never animate them, and keep feet, hands, cuffs, and the head unshaped.
   After editing a build or body armor, verify landmarks and armor clearance read-only:
 

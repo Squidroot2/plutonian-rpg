@@ -561,6 +561,6 @@ mod tests {
         let neutral = Npcs(Vec::new()).appearance(NpcId::Sella);
         assert_eq!(neutral, PlutonianAppearance::default());
         assert_eq!(neutral.scale(), 1.0);
-        assert!(!neutral.has_tints());
+        assert!(neutral.choices().tints.is_empty());
     }
 }

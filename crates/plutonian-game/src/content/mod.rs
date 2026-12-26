@@ -5,6 +5,7 @@
 //! becoming resources; failures or timeouts send boot to the failed state.
 //! This module also defines the compact IDs shared by catalog references and
 //! save data.
+mod appearance_swatches;
 mod backgrounds;
 mod content;
 mod enemies;

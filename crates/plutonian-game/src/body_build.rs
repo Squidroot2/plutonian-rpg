@@ -92,7 +92,9 @@ pub fn apply(
             continue;
         };
         let weights: Vec<f32> = names.iter().map(|name| build.morph_weight(name)).collect();
-        morph.weights_mut().copy_from_slice(&weights);
+        if morph.weights() != weights {
+            morph.weights_mut().copy_from_slice(&weights);
+        }
         applied = true;
     }
     applied

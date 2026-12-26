@@ -257,11 +257,13 @@ fn exercise_helmet_over_growth(app: &mut App) {
     assert_eq!(helmets(app.world()), 0);
 }
 
-/// A changed growth tint replaces the mounted growth, and its own scene readiness colours it.
+/// A changed growth tint recolours the mounted growth without replacing it.
 fn exercise_growth_tint(app: &mut App) {
     const TINT: [f32; 3] = [0.8, 0.4, 0.2];
     const READY_BUDGET: usize = 500;
     let [_, vey, ..] = residents(app.world_mut());
+    let before = pieces_under(app.world(), vey);
+    assert_eq!(before.len(), 1);
     let visual = descendants(app.world(), vey)
         .into_iter()
         .find(|&entity| app.world().get::<ActorVisual>(entity).is_some())
@@ -288,7 +290,7 @@ fn exercise_growth_tint(app: &mut App) {
                     })
         })
     });
-    assert_eq!(pieces_under(app.world(), vey).len(), 1);
+    assert_eq!(pieces_under(app.world(), vey), before, "the same growth");
 }
 
 fn round_trip_during_convoy_movement(app: &mut App) {

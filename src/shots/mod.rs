@@ -12,5 +12,6 @@ mod roster;
 mod settings;
 mod shots;
 mod sleep_allocation;
+mod swatches;
 mod worm_nest;
 pub use shots::*;
