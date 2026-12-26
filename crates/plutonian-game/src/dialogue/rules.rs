@@ -62,6 +62,11 @@ pub(super) enum Effect {
         item: ItemKind,
         count: u32,
     },
+    /// Hand over `count` copies of the item even if the player already carries some.
+    GiveItem {
+        item: ItemKind,
+        count: u32,
+    },
     /// Take the items and pay the player's Charm-adjusted sell price for them.
     SellItem {
         item: ItemKind,
@@ -213,6 +218,12 @@ impl Effect {
                     "dialogue loading requires proof that {item} fits before handing it over"
                 );
             }
+            Self::GiveItem { item, count } => {
+                assert!(
+                    context.inventory.add(item, count, context.items),
+                    "dialogue loading requires proof that {item} fits before handing it over"
+                );
+            }
             Self::SellItem { item, count } => {
                 let payout = item_prices(context.items, item, context.charm)
                     .expect("dialogue loading rejects selling an untradable item")
@@ -230,6 +241,7 @@ impl Effect {
         match *self {
             Self::TakeItem { item, count }
             | Self::EnsureItem { item, count }
+            | Self::GiveItem { item, count }
             | Self::SellItem { item, count } => Some((item, count)),
             Self::Record(_) | Self::LearnRecipe(_) | Self::UnlockShop(_) => None,
         }
@@ -241,9 +253,13 @@ impl Effect {
             return true;
         };
         condition.proves(&|leaf| match *leaf {
-            Condition::HasItem { item, count } => item == moved && count >= needed,
+            Condition::HasItem { item, count } => {
+                !matches!(self, Self::GiveItem { .. }) && item == moved && count >= needed
+            }
             Condition::CanCarry { item, count } => {
-                matches!(self, Self::EnsureItem { .. }) && item == moved && count >= needed
+                matches!(self, Self::EnsureItem { .. } | Self::GiveItem { .. })
+                    && item == moved
+                    && count >= needed
             }
             _ => false,
         })

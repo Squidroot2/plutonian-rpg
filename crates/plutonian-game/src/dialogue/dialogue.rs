@@ -916,6 +916,7 @@ mod tests {
         let core = r#"HasItem(item: "beacon_core", count: 1)"#;
         let take_core = applying(r#"TakeItem(item: "beacon_core", count: 1)"#);
         let give_core = applying(r#"EnsureItem(item: "beacon_core", count: 1)"#);
+        let give_battery = applying(r#"GiveItem(item: "battery", count: 1)"#);
 
         for valid in [
             topic("", plain),
@@ -925,6 +926,7 @@ mod tests {
                 &take_core,
             ),
             topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &give_core),
+            topic(r#"CanCarry(item: "battery", count: 1)"#, &give_battery),
         ] {
             assert_eq!(validate_with_topic(&valid), Ok(()), "{valid}");
         }
@@ -961,6 +963,11 @@ mod tests {
             ),
             (
                 topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &take_core),
+                "without a HasItem",
+            ),
+            (topic("", &give_battery), "without a HasItem"),
+            (
+                topic(r#"HasItem(item: "battery", count: 1)"#, &give_battery),
                 "without a HasItem",
             ),
             (
@@ -1121,6 +1128,80 @@ mod tests {
             .iter_mut()
             .find(|profile| profile.id == id)
             .expect("test dialogue profile must exist")
+    }
+
+    #[test]
+    fn give_item_adds_even_when_the_player_already_carries_the_item() {
+        use crate::inventory::ItemKind;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        let items = crate::content::test_items().clone();
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Battery, 2, &items));
+        world.insert_resource(items);
+        world.insert_resource(crate::quest::test_journal());
+        world.insert_resource(crate::trading::ShopUnlocks::default());
+        world.spawn((
+            inventory,
+            crate::crafting::KnownRecipes::default(),
+            crate::trading::Scrip(0),
+            SkillRanks::default(),
+        ));
+        let topic: Topic = ron::from_str(
+            r#"(
+                id: "gift",
+                label: "Take a battery",
+                reply: Outcomes([
+                    (
+                        id: "given",
+                        when: [CanCarry(item: "battery", count: 1)],
+                        effects: [GiveItem(item: "battery", count: 1)],
+                        text: "Here.",
+                    ),
+                    (id: "full", text: "No room."),
+                ]),
+            )"#,
+        )
+        .expect("fixture topic parses");
+        let Reply::Outcomes(outcomes) = topic.reply else {
+            panic!("fixture topic uses outcomes");
+        };
+        let resolved = world
+            .run_system_once(
+                move |mut journal: ResMut<QuestJournal>,
+                      items: Res<Items>,
+                      mut shop_unlocks: ResMut<crate::trading::ShopUnlocks>,
+                      mut player: Single<(
+                    &mut Inventory,
+                    &mut crate::crafting::KnownRecipes,
+                    &mut crate::trading::Scrip,
+                    &SkillRanks,
+                )>| {
+                    let (inventory, known_recipes, scrip, skills) = &mut *player;
+                    let mut context = DialogueContextMut {
+                        journal: journal.reborrow(),
+                        inventory: inventory.reborrow(),
+                        items: &items,
+                        known_recipes: known_recipes.reborrow(),
+                        scrip: scrip.reborrow(),
+                        shop_unlocks: shop_unlocks.reborrow(),
+                        skills,
+                        can_trade: false,
+                        guards_hostile: false,
+                        charm: PriceMultiplier::default(),
+                    };
+                    rules::resolve(&outcomes, &mut context).id.clone()
+                },
+            )
+            .expect("system runs");
+        assert_eq!(resolved, "given");
+        let count = world
+            .query::<&Inventory>()
+            .single(&world)
+            .expect("player inventory")
+            .count(ItemKind::Battery);
+        assert_eq!(count, 3);
     }
 
     #[test]
