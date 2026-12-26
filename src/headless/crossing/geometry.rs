@@ -1,4 +1,4 @@
-use super::HOMES;
+use super::{FLATS_FLOOR, HOMES};
 use crate::{
     content::{ContentId, Locations, NpcId, Placements},
     crossing::GATE_CENTER,
@@ -13,7 +13,6 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{input::ButtonState, prelude::*};
 
-const FLATS_FLOOR: f32 = -1.46;
 const FLATS_ROUTE: [(f32, f32); 16] = [
     (-30.0, 20.0),
     (-30.0, 43.0),

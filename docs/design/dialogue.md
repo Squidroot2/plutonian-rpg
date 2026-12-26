@@ -8,8 +8,11 @@ Selecting a topic displays the reply and returns to the topic list,
 letting players ask multiple questions, reread answers, or leave without replaying introductions.
 
 Quest choices appear only while their quest is in the matching state,
-and only an explicit choice records a quest action or hands over an item.
-Opening a conversation, reading lore, hearing a briefing, or leaving never mutates the journal or backpack.
+and only an explicit choice starts, advances, or completes a quest or hands over an item.
+Opening a conversation or leaving never mutates the journal or backpack.
+Reading lore or hearing a briefing never starts a quest or changes the backpack,
+though a topic may record a lightweight meeting or briefing fact (such as `MetIlo` or `AskedAboutInfestation`)
+so follow-up topics know the player already met the speaker or heard the briefing.
 Completed or unavailable quest choices disappear automatically.
 
 ## Data-driven authoring
