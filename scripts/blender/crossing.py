@@ -280,9 +280,15 @@ def bat_cave(basalt, ice, frost, pale):
         x, z = rng.uniform(65, 84), rng.uniform(192, 207)
         wing = perimeter.mesh(
             'Shed membrane',
-            [(0, 0, 0), (0.23, 0.065, 0.12), (0.78, 0, 0.09),
-             (0.46, 0.02, -0.08), (0.31, 0, -0.28)],
-            [(0, 1, 3), (1, 2, 3), (0, 3, 4)], [skin],
+            [
+                (0, 0, 0),
+                (0.23, 0.065, 0.12),
+                (0.78, 0, 0.09),
+                (0.46, 0.02, -0.08),
+                (0.31, 0, -0.28),
+            ],
+            [(0, 1, 3), (1, 2, 3), (0, 3, 4)],
+            [skin],
         )
         wing.location = (x, -z, FLOOR + 0.018)
         wing.rotation_euler.z = rng.uniform(0, math.tau)
