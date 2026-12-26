@@ -70,13 +70,16 @@ and regard evil as a privation of good rather than an independent substance.
 That outlook gives them an initially hopeful disposition toward unfamiliar phenomena on the ice,
 a view that sits uneasily beside the pragmatism of travelers who have seen real evils out in the world.
 
-## The mystic order
+## The Order of The Creator
 
-Mystics live in monasteries dedicated to sharpening the mind,
+**The Order of The Creator** — commonly called **The Order** —
+gathers mystics in monasteries dedicated to sharpening the mind,
 pondering the foundations of reality,
 and cultivating [Uumma](powers.md) alongside wisdom.
-Within the order, members advance through four ranks:
+Within The Order, members advance through four ranks:
 **Novice**, **Fellow**, **Elder**, and **Master**.
+One such house is [Clara Abbey](monastery.md),
+standing beyond the Crossing Inn.
 
 ## The Clan
 

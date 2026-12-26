@@ -73,7 +73,8 @@ whatever the player brings back from beyond the crossing goes first to that room
 ## The mystic monastery
 
 Open to following any lead on the strange lights,
-the auditor sends the player to his counterpart at a mystic monastery:
+the auditor sends the player beyond the Crossing Inn to his counterpart
+at [Clara Abbey](monastery.md), a monastery of **The Order of The Creator** (**The Order**):
 the house's **Master**, whom the auditor believes may know something about what walks the Flats.
 The tension between the auditor and the mystics is pragmatism versus hopefulness.
 Grounded in natural religion,
@@ -82,7 +83,7 @@ holding that everything with being receives its being from The Creator, who is g
 The auditor has explored the world, seen many evils,
 and is unconvinced by metaphysical arguments that evil is merely privation.
 
-At the monastery, the player learns that a **Fellow** went out to investigate the light
+At Clara Abbey, the player learns that a **Fellow** went out to investigate the light
 and never returned.
 The search for the missing Fellow is part of the main quest
 and remains open to every character regardless of background or Focus investment.
@@ -94,8 +95,16 @@ believing that catching one will allow them to draw out its great power,
 though they have not caught one yet.
 They captured the Fellow to find out what the mystics know,
 only to learn he knew very little.
-Rescuing the Fellow and returning with that account to the Master and the auditor
-establishes the Clan as an active threat on the ice
+The player can free the Fellow through combat or a high-Charm persuasion check,
+after which the Fellow makes his own way back to the abbey.
+
+Returning to the Master completes the missing Fellow quest either way,
+but the Fellow's survival shapes what comes next:
+if the Fellow lives, he shares that he overheard the Clan talking about exploring a nearby methane mine,
+pointing directly to the next leg of the main quest;
+if the Fellow dies, the Master can only ask the player to search for Clan activity nearby,
+leaving the player with less direction.
+Reporting back to the auditor establishes the Clan as an active threat on the ice
 and carries the established debrief rhythm forward.
 
 ## Joining the order
@@ -108,7 +117,7 @@ the player earns standing in the order and learns new [Powers](powers.md) along 
 
 ## Beyond the monastery
 
-The story beyond the Fellow's rescue and the Clan's introduction remains open.
+The story beyond the methane mine lead and the Clan's introduction remains open.
 What the strange lights truly are,
 whether the Clan succeeds in catching one,
 the strange sounds on the ice,
