@@ -139,19 +139,44 @@ unwittingly feeding his reports back to a Clan-sympathizing traitor inside the S
 a betrayal reserved for a later chapter.
 Reporting what happened back at Clara Abbey is optional.
 
-## Beyond the methane mine
+## The trapper's camp and the snare site
 
-After the methane mine debrief, the main story turns back toward
-investigating the strange lights themselves before confronting the political rot in Gelida.
+Following the methane shipment orders on the Overseer's notes,
+the auditor sends the player along a new pass branching off from the Crossing Inn
+to meet a frontier contact: a veteran **Trapper** specializing in bombs, traps, and ammunition
+(see [The Trapper's Camp and the Clan Snare Site](snare-site.md)).
+As the player approaches the Trapper's camp along the outer ridge,
+a strange light floats quietly above the camp —
+only to dart away behind cover and vanish before the player can get close.
+After a brief exchange about the light,
+the Trapper gets down to business:
+he teaches the player to craft **Methane Bombs** (and methane pouches, if not already known),
+sends the player to gather local frontier ingredients and craft a bomb at his camp,
+and opens the way to additional bombs and traps.
+
+Armed with the crafted Methane Bomb,
+the player strikes the Clan's fueled **light-snare site** deeper in the Area
+and blows up the snare rig.
+Returning to the auditor at the Crossing Inn with news of the destroyed snare site
+and the hovering light above the Trapper's camp carries the debrief rhythm forward.
+Weighing the new sighting beside the caravan's and the overlook's accounts,
+the auditor notes a clear pattern:
+it seems the light does not allow anyone to get close.
+
+## Beyond the snare site
+
+After the snare-site debrief, the main story stays focused on
+understanding the strange lights and why they keep their distance
+before the hidden betrayal inside the Gelida Survey comes to light.
 What the strange lights truly are,
-how the Clan's wider operations respond,
 the strange sounds on the ice,
-and the broader significance of the Relay stay unresolved on the surface,
+and the broader significance of the Relay remain unresolved on the surface,
 carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 
 The sequence through the inn debrief is currently authored in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
 [dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
-while the monastery chapter, the order's side questline, and the methane mine are planned next;
+while the monastery chapter, the order's side questline, the methane mine,
+and the Trapper's camp / Clan snare site are planned next;
 see [Quests](quests.md) for runtime behavior.

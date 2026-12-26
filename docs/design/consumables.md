@@ -2,18 +2,19 @@
 
 Consumables are carried items the player spends in the field:
 equipped once, triggered with one control, and expended on use.
-The healing potion establishes this shared slot, drink cycle, HUD presentation, and save state;
-future consumables arrive as catalog data on the same system rather than as separate mechanics.
+The healing potion establishes this shared slot, committed use cycle, HUD presentation, and save state;
+thrown bombs, placed traps, and future remedies all run on the same system
+rather than as separate equipment mechanics.
 
-## Role alongside other healing
+## Role alongside other tools
 
-Consumables do not duplicate existing healing — each healing route costs something different:
+Consumables do not duplicate existing combat or healing verbs — each route costs something different:
 
 - **Passive recovery** costs disengagement (see [combat.md](combat.md)).
-- **The Heal Power** costs a Focus build and on-demand Uumma (see [powers.md](powers.md)).
+- **Powers** cost a Focus build and on-demand Uumma (see [powers.md](powers.md)).
 - **Food** costs the day's single meal, eaten ahead of need (see [food.md](food.md)).
-- **A healing potion** costs preparation: gathered ingredients, a learned recipe,
-  and time at a crafting station before the fight (see [crafting.md](crafting.md)).
+- **Consumables (potions, bombs, traps)** cost preparation: gathered world materials, learned recipes,
+  carry weight, and time at a crafting station before the fight (see [crafting.md](crafting.md)).
 
 ## The equipped slot
 
@@ -28,9 +29,11 @@ with no mid-fight quick-cycle control: the fight is fought with what was brought
 - On the HUD, the equipped consumable icon flanks the pool bars opposite the active Power icon,
   showing the remaining bag count and remaining legible when empty.
 
-## The healing potion
+## Consumable families
 
-The potion is a crafted remedy with a deliberate tuning role:
+### Remedies (self-drink)
+
+The **healing potion** is a crafted remedy with a deliberate tuning role:
 
 - **Flat heal:** restores a flat amount of health capped at maximum health.
   It is never percentage-based, so Vitality does not amplify potion strength.
@@ -40,31 +43,76 @@ The potion is a crafted remedy with a deliberate tuning role:
 - **Supply loop:** crafted only at a crafting station from a learned recipe centered on mycelium,
   binding the shop, hushcap hunting, and station preparation into one loop.
   A potion is not food and never spends the day's meal.
+- Future pool tonics (such as stamina or Uumma draughts) follow the same flat self-drink pattern.
 
-## Drinking cycle and interruption
+### Thrown bombs
 
-Using a consumable is a brief committed action rather than an instant effect,
+Thrown bombs expand the equipped slot into short-to-mid-range area-of-effect tools
+taught by the auditor's frontier Trapper contact (see [The Trapper's Camp and the Clan Snare Site](snare-site.md)):
+
+- **Lobbed arc and impact detonation:**
+  completing the throw cycle launches a visible arcing projectile toward the player's aim heading
+  that detonates on first solid or actor contact.
+  Range is deliberately shorter than a musket or `Crystal Bolt` so bombs complement rather than replace ranged builds.
+- **Shared combat resolution:**
+  detonations resolve damage and any attached [status effects](status-effects.md)
+  against targets inside the blast radius through the shared combat hit pipeline,
+  respecting flat defense and resetting hit targets' passive recovery waits.
+  Point-blank detonations carry modest self-damage so bombs stay deliberate throws rather than risk-free melee panic buttons.
+- **Initial bomb roster:**
+  - **Methane Bomb:** explosive AoE blast crafted from scrap, methane ice, and **tholin resin**;
+    breaks up grouped squads and cover, and doubles as the demolition charge used to destroy the Clan's fueled snare rig.
+  - **Frost Bomb:** lighter AoE burst crafted from **frost crystal**, gullet membrane, and methane ice
+    that applies the shared movement-slow status to targets in its radius,
+    giving non-Focus builds a prepared spacing and kiting tool.
+
+### Placed traps
+
+Placed traps reward advance positioning, choke-point control, and luring enemies into ambushes:
+
+- **Grounded arming and trigger rules:**
+  completing the placement cycle arms a visible floor fixture on walkable ground directly in front of the player.
+  Armed traps trigger only on hostile enemies entering their trigger radius —
+  never on the player or peaceful NPCs — preventing accidental self-tripping or harming villagers.
+- **Active cap and transient lifecycle:**
+  each Area enforces a small cap on simultaneously armed traps
+  (placing another past the cap replaces the oldest armed trap)
+  so traps reward deliberate setup rather than carpeting a room to trivialize a boss.
+  Consistent with [status-effects.md](status-effects.md) and [area-residency.md](area-residency.md),
+  armed traps are strictly transient: they clear on Area transfer, death, and sleep, and are never persisted in saves.
+- **Initial trap roster:**
+  - **Jaw Trap:** spring-loaded mechanical snare crafted from scrap, **centiworm chitin**, and **basalt cord**;
+    snaps shut on the triggering enemy for sharp single-target damage and a strong brief movement slow.
+  - **Methane Trip Mine:** armed floor charge crafted from scrap, methane ice, **tholin resin**, and **basalt cord**;
+    detonates in an AoE blast when an enemy crosses it.
+
+## Use cycle and interruption
+
+Using any consumable — drinking a potion, throwing a bomb, or arming a trap —
+is a brief committed action rather than an instant effect,
 mirroring the [Power casting cycle](powers.md) so both systems share one mental model:
 
-- The drink duration from the item definition is divided by the Agility weapon-speed derivation
-  (see [attributes.md](attributes.md)), so Agility buys shorter exposure rather than stronger healing.
+- The action duration from the item definition is divided by the Agility weapon-speed derivation
+  (see [attributes.md](attributes.md)), so Agility buys shorter exposure rather than stronger effects.
   The tuning goal is a brief, readable vulnerability:
-  risky to start directly in front of an enemy, safe to land during a lull.
+  risky to start directly in front of an enemy, safe to land during a lull or before contact.
 - Starting requires being grounded with an equipped consumable and at least one in the bag.
-  Walking is permitted while drinking; sprinting is not.
-  Drinking is mutually exclusive with attacking, blocking, aiming, reloading, casting, and dodging,
+  Walking is permitted while drinking or throwing; arming a trap requires staying grounded on clear footing;
+  sprinting is suppressed during every use cycle.
+  Using a consumable is mutually exclusive with attacking, blocking, aiming, reloading, casting, and dodging,
   with no input buffering.
 - **Cost and effect apply only on completion.**
-  Dodging or opening dialogue cancels the drink with nothing spent;
+  Dodging or opening dialogue cancels the action with nothing spent;
   taking damage does not interrupt it.
-- The heal applies directly to health outside combat hit resolution,
-  so it passes through no defense and does not restart the passive health-recovery wait.
-- A completed drink at full health still consumes the potion, capping the heal at maximum health.
+- Self-remedies apply directly to pools outside combat hit resolution,
+  passing through no defense and never restarting passive health-recovery waits.
+  A completed healing drink at full health still consumes the potion, capping the heal at maximum health.
 
 ## Data and persistence
 
-Consumable effects, heal amounts, and drink durations live in the item catalog,
+Consumable effects, durations, blast radii, trigger radii, status links, and active-trap caps
+live in the item catalog and gameplay constants rather than in this document,
 and crafting ingredients live in the recipe catalog.
 Checkpoints save the equipped consumable ID alongside the active Power (see [saves.md](saves.md)),
 while bag counts and learned recipes ride existing inventory and recipe state.
-An in-progress drink is never saved.
+In-progress uses, in-flight bombs, and armed traps on the floor are never saved.

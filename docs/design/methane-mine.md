@@ -173,8 +173,10 @@ that cannot be lost to renewal, sold, or discarded while needed.
 The notes serve two deliberate narrative purposes:
 
 1. **Advancing the investigation of the strange lights:**
-   the shipment orders record where the mine's refined methane is being hauled next,
-   steering the main quest back toward investigating the strange lights on the ice
+   the shipment orders record where the mine's refined methane is being hauled next —
+   pointing onward to the Clan's fueled snare site
+   (see [The Trapper's Camp and the Clan Snare Site](snare-site.md))
+   and steering the main quest back toward investigating the strange lights on the ice
    before turning to the wider political situation in Gelida.
 2. **Planting a quiet Gelida Survey discrepancy:**
    the notes carry unusually accurate Gelida Survey sighting coordinates

@@ -73,7 +73,8 @@ Story hunting camps and future open-ice patrols follow clear engagement and pers
   Non-story Clan patrols encountered deeper on the ice may engage on sight under ordinary hostility rules.
 - **Consequential camps versus disposable patrols:**
   following [respawning.md](respawning.md),
-  story sites such as the Fellow's captivity camp and the occupied [methane mine](methane-mine.md) are **consequential**:
+  story sites such as the Fellow's captivity camp, the occupied [methane mine](methane-mine.md),
+  and the fueled [snare site](snare-site.md) are **consequential**:
   defeated members never respawn, and their deaths, hostility, and unlooted corpses persist across sleep and [bed checkpoints](saves.md).
   Non-story Clan sites — such as the three repeatable [Surface Clan Hideouts](clan-hideouts.md) —
   use disposable renewal without affecting story sites.
