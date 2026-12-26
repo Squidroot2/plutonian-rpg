@@ -21,7 +21,7 @@ are described in [The Waystone Road](waystone-road.md).
 
 ## The Crossing Inn and cellar
 
-The Crossing Inn serves as the second Surface refuge,
+The Crossing Inn is the Surface refuge at the far end of the road,
 with a common room, keeper's counter, guest bedroom, auditor's room, and an open east storeroom.
 A single permanent Relay roach occupies the storeroom floor out of sight of the common room,
 and a sealed cellar hatch leads down to the locked cellar Area holding the rest of the permanent infestation.

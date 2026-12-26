@@ -38,8 +38,17 @@ The camp holds:
   and keeps the repair independent of Tovan's shop, or of Tovan being alive.
 - **His count book**, readable in the tent:
   years of nightly tallies, almost all of them matching.
-- **His own bed**, which he does not lend.
-  The inn bed stays the reward for clearing the infestation.
+- **The travelers' cot**, kept made up for whoever the road brings in.
+  Nobody has used it in a long time.
+
+The first survey lamps promised shelter and someone waiting, and Ilo keeps both halves of that promise.
+His nightly count is partly how he knows whether to expect a guest.
+
+The cot is an ordinary [checkpoint bed](saves.md), open to the player from the start.
+It asks for no quest or favor, because a shelter that must be earned is not a shelter,
+and it stays open if Ilo dies.
+It lets the player rest and save right before the Sawjaw cave,
+while the inn bed remains the reward at the far end of the road.
 
 Ilo is a consequential NPC under the usual rules.
 If he dies, his quest fails or is never offered and his recipe is lost,
