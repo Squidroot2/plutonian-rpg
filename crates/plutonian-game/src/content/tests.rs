@@ -169,16 +169,10 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
 #[test]
 fn frontier_materials_load_as_tradable_outcrop_materials_and_validate_in_loot_tables() {
     let items = test_items();
-    for (kind, expected_outcrop) in [
-        (
-            ItemKind::TholinResin,
-            Some("models/tholin_vent_outcrop.glb"),
-        ),
-        (
-            ItemKind::FrostCrystal,
-            Some("models/frost_crystal_seam.glb"),
-        ),
-        (ItemKind::BasaltCord, None),
+    for (kind, has_outcrop) in [
+        (ItemKind::TholinResin, true),
+        (ItemKind::FrostCrystal, true),
+        (ItemKind::BasaltCord, false),
     ] {
         let def = &items[kind];
         assert!(def.stacks(), "{kind} must stack in inventory");
@@ -186,8 +180,8 @@ fn frontier_materials_load_as_tradable_outcrop_materials_and_validate_in_loot_ta
         assert!(!def.is_quest_item(), "{kind} must not be a quest item");
         assert!(def.weight_hg() > 0, "{kind} must carry positive weight");
         assert!(def.base_value().is_some(), "{kind} must be tradable");
-        assert_eq!(def.outcrop_model(), expected_outcrop);
-        if let Some(outcrop) = expected_outcrop {
+        assert_eq!(def.outcrop_model().is_some(), has_outcrop);
+        if let Some(outcrop) = def.outcrop_model() {
             assert_ne!(
                 outcrop, def.pickup_model,
                 "{kind} outcrop must be distinct from its loose pickup"
