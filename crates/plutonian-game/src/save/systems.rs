@@ -247,6 +247,7 @@ fn assemble_bed_snapshot(
     chests: &ChestStorage,
     weapon_rack: &WeaponRackStorage,
     dungeon: &DungeonProgress,
+    waystones: &WaystoneRepairs,
     known_powers: &KnownPowers,
     equipped_consumable: &crate::inventory::EquippedConsumable,
     known_recipes: &crate::crafting::KnownRecipes,
@@ -322,6 +323,7 @@ fn assemble_bed_snapshot(
         chests: chests.clone(),
         weapon_rack: weapon_rack.clone(),
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
+        waystones: waystones.clone(),
         powers: known_powers.clone(),
         equipped_consumable: equipped_consumable.kind(),
         recipes: known_recipes.clone(),
@@ -400,11 +402,12 @@ pub(crate) fn save_at_bed(
         Res<Placements>,
         Res<Skills>,
     ),
-    (mut journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
+    (mut journal, chests, weapon_rack, dungeon, waystones, security, shop_unlocks): (
         ResMut<QuestJournal>,
         Res<ChestStorage>,
         Res<WeaponRackStorage>,
         Res<DungeonProgress>,
+        Res<WaystoneRepairs>,
         Res<OutpostSecurity>,
         Res<ShopUnlocks>,
     ),
@@ -515,6 +518,7 @@ pub(crate) fn save_at_bed(
         &chests,
         &weapon_rack,
         &dungeon,
+        &waystones,
         known_powers,
         equipped_consumable,
         known_recipes,
@@ -902,6 +906,7 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(CollectedPickups(save.collected_pickups.clone()));
         world.insert_resource(save.chests.clone());
         world.insert_resource(save.weapon_rack.clone());
+        world.insert_resource(save.waystones.clone());
         world.insert_resource(
             *save
                 .dungeons
@@ -917,6 +922,7 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(WeaponRackStorage::<ItemKind>::default());
         world.insert_resource(CollectedPickups::default());
         world.insert_resource(DungeonProgress::default());
+        world.insert_resource(WaystoneRepairs::default());
     }
     let startup = checkpoint.as_deref().map_or(Area::Surface, |save| {
         checkpoint_origin(save.checkpoint_bed)

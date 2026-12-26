@@ -46,6 +46,7 @@ use crate::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers,
         Recipes, Skills,
     },
+    crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueClick},
     dungeon::DungeonProgress,
     enemy::EncounterClass,

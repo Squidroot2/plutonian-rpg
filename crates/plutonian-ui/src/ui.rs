@@ -18,6 +18,7 @@ use plutonian_game::{
     combat::{Health, Uumma},
     content::{Items, Locations, RegionCache},
     controls::{Control, Keybinds},
+    crossing::WaystoneState,
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
@@ -1249,6 +1250,10 @@ fn refresh_prompt(
                     InteractionTarget::Craft(station) => format!("Use {}", station.name()),
                     InteractionTarget::Bed => "Sleep".into(),
                     InteractionTarget::PetVellik => "Pet Vellik".into(),
+                    InteractionTarget::Waystone(WaystoneState::Spent) => {
+                        "Pull the spent cell".into()
+                    }
+                    InteractionTarget::Waystone(_) => "Insert a battery".into(),
                     InteractionTarget::Inspect => inspects
                         .get(entity)
                         .map_or_else(|_| "Inspect site".into(), |site| site.label.into()),

@@ -158,6 +158,7 @@ impl Plugin for CrossingPlugin {
             caravan::sync_inn_defeats,
         );
         super::overlook::register(app);
+        super::waystones::register(app);
         app.add_observer(spawn_crossing)
             .add_observer(caravan::spawn_stationed_speakers)
             .add_systems(

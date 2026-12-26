@@ -2,7 +2,8 @@ use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use bevy::math::Vec3;
 use plutonian_game::runtime::{
     crossing::{
-        GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
+        DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
+        REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
         WAGON_WHEEL_PREFIX,
     },
     loading::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL},
@@ -39,6 +40,7 @@ pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Fa
         }
     }
     check_outpost(models, failures);
+    check_repairable_waystones(models, failures);
     check_crossing_models(models, failures);
 }
 
@@ -185,6 +187,28 @@ fn check_outpost(models: &Models, failures: &mut Failures) {
                 "gate leaf must be exported separately",
             );
         }
+    }
+}
+
+/// The game finds each dead waystone by node name and records the road as lit
+/// once the whole roster is, so the model must hold exactly that roster.
+fn check_repairable_waystones(models: &Models, failures: &mut Failures) {
+    let Some(flats) = models.get(FLATS_MODEL) else {
+        return;
+    };
+    let expected: BTreeSet<_> = REPAIRABLE_WAYSTONES.iter().map(|id| id.as_str()).collect();
+    for prefix in [DEAD_GLASS_PREFIX, SPENT_CELL_PREFIX] {
+        let found: BTreeSet<_> = flats
+            .nodes
+            .iter()
+            .filter(|node| node.mesh.is_some())
+            .filter_map(|node| node.name.as_deref()?.strip_prefix(prefix))
+            .collect();
+        failures.require(
+            found == expected,
+            FLATS_MODEL,
+            format!("expected {prefix:?} nodes for {expected:?} (found {found:?})"),
+        );
     }
 }
 

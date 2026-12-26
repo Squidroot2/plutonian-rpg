@@ -411,7 +411,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 49,
+  "format_version": 50,
   "inventory": {
     "entries": [
       {
@@ -574,6 +574,7 @@
     "skills": {}
   },
   "scrip": 0,
+  "waystones": {},
   "weapon_rack": {
     "slots": [
       null,

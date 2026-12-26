@@ -991,6 +991,16 @@ fn fixture_spec(
     Some(spec)
 }
 
+/// The light of a working roadside waystone, shared with repaired ones.
+pub(crate) fn crossing_waystone_light() -> PointLight {
+    fixture_spec("Crossing waystone glass", Vec3::ONE)
+        .and_then(|(spec, _)| match spec {
+            FixtureLightSpec::Point(light) => Some(light),
+            FixtureLightSpec::Rect { .. } => None,
+        })
+        .expect("roadside waystones are point light fixtures")
+}
+
 /// Bind lights to the imported nodes so they follow placement edits and
 /// despawn with their area. Both Charon and the panorama bypass terrain fog.
 pub fn configure_scene_lighting(

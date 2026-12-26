@@ -7,7 +7,10 @@ use crate::{
     content::{CollectedPickups, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
-    crossing::{Caravan, TameVellik},
+    crossing::{
+        Caravan, RepairWaystone, RepairableWaystone, TameVellik, WAYSTONE_INTERACTION_OFFSET_M,
+        WaystoneRepairs, WaystoneState,
+    },
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
     },
@@ -55,6 +58,8 @@ pub enum InteractionTarget {
     Bed,
     PetVellik,
     Inspect,
+    /// The repair step a dead waystone offers in this state.
+    Waystone(WaystoneState),
 }
 
 /// An optional skill-gated inspection authored on an existing world
@@ -220,6 +225,7 @@ fn open_bed_menu(
 impl Plugin for InteractionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CollectedPickups>()
+            .init_resource::<WaystoneRepairs>()
             .init_resource::<Nearby>()
             .init_resource::<Dialogue>()
             .init_resource::<DialogueCatalog>()
@@ -272,6 +278,7 @@ struct Candidate {
     checkpoint: Option<&'static CheckpointBed>,
     pettable: Has<TameVellik>,
     inspect: Option<&'static SkillInspect>,
+    waystone: Option<&'static RepairableWaystone>,
 }
 
 impl CandidateItem<'_, '_> {
@@ -283,6 +290,7 @@ impl CandidateItem<'_, '_> {
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
         skills: &SkillRanks,
+        waystones: &WaystoneRepairs,
     ) -> Option<(InteractionTarget, Vec3)> {
         // A ready inspection is offered before the entity's default
         // interaction; using it removes the component, after which the
@@ -314,6 +322,14 @@ impl CandidateItem<'_, '_> {
             return Some((
                 InteractionTarget::PetVellik,
                 world.transform_point(PET_VELLIK.contact_point_m),
+            ));
+        }
+        if let Some(waystone) = self.waystone {
+            let state = waystones.state(waystone.0);
+            // The glass is a node inside the Flats scene, so aim in world space.
+            return (state != WaystoneState::Lit).then_some((
+                InteractionTarget::Waystone(state),
+                self.global_transform?.translation() + Vec3::Y * WAYSTONE_INTERACTION_OFFSET_M,
             ));
         }
         let (interaction, height) = if let Some(&target) = self.quest {
@@ -397,11 +413,12 @@ fn find_target(
             With<Bed>,
             With<TameVellik>,
             With<SkillInspect>,
+            With<RepairableWaystone>,
         )>,
     >,
     caravans: Query<(&Caravan, Option<&AreaMember>)>,
     instances: Query<&AreaInstance>,
-    quest: Res<QuestJournal>,
+    (quest, waystones): (Res<QuestJournal>, Res<WaystoneRepairs>),
     catalog: Res<DialogueCatalog>,
     dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
@@ -432,6 +449,7 @@ fn find_target(
             &quest,
             &catalog,
             skills,
+            &waystones,
         ) else {
             continue;
         };
@@ -498,6 +516,7 @@ pub fn target_sightline(
                   instances: Query<&AreaInstance>,
                   quest: Res<QuestJournal>,
                   catalog: Res<DialogueCatalog>,
+                  waystones: Res<WaystoneRepairs>,
                   spatial: SpatialQuery| {
                 let (entity, pose, player, skills) = *player;
                 let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
@@ -510,6 +529,7 @@ pub fn target_sightline(
                         &quest,
                         &catalog,
                         skills,
+                        &waystones,
                     )
                     .ok_or("target is ineligible")?;
                 let origin = pose.translation + Vec3::Y * INTERACT_HEIGHT;
@@ -666,9 +686,10 @@ fn interact(
         Query<&AreaInstance>,
         Query<(&Caravan, Option<&AreaMember>)>,
     ),
-    (catalog, shop_unlocks, movement): (
+    (catalog, shop_unlocks, waystones, movement): (
         Res<DialogueCatalog>,
         Res<ShopUnlocks>,
+        Res<WaystoneRepairs>,
         Option<Res<MovementInput>>,
     ),
     (mut loot, mut chest, mut rack, mut station, mut bed_requests): (
@@ -711,6 +732,7 @@ fn interact(
                     &quest,
                     &catalog,
                     &skills,
+                    &waystones,
                 )
                 .is_none_or(|(current, _)| current != target)
         {
@@ -774,6 +796,12 @@ fn interact(
                 }
             }
             InteractionTarget::Dungeon(_) => commands.trigger(UseDungeonTarget(entity)),
+            InteractionTarget::Waystone(from) if interact_pressed => {
+                commands.trigger(RepairWaystone {
+                    waystone: entity,
+                    from,
+                });
+            }
             InteractionTarget::Corpse
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>
             {

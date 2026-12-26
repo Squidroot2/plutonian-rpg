@@ -80,6 +80,10 @@ A battery is a small methane cell, and each ingredient has a source on this road
 Dead waystones stand among working ones on the way to the inn,
 so the road reads as failing rather than abandoned.
 
+![A dead waystone by the track, with a working one glowing farther along the road](images/waystone-road-mixed.jpg)
+
+Compare the same waystone [dead](images/waystone-dead.jpg) and [lit](images/waystone-lit.jpg).
+
 - **The objective is to light the lamps, not to craft.**
   Batteries found elsewhere count, and a player who explored widely may need to craft few or none.
 - **One visit is enough.**
@@ -178,6 +182,8 @@ He adds that when he counts the lights from now on, he will know one of them is 
 Terrain, the cave, and the camp belong to the Listening Flats model
 (see the [Blender workflow](../contributing/blender_workflow.md)).
 Quest, dialogue, recipe, item, enemy, and placement values live in their catalogs under `data/`.
+Dead waystones and their repair live in `crates/plutonian-game/src/crossing/waystones.rs`,
+and `ROAD_WAYSTONES` in `scripts/blender/crossing.py` places both kinds.
 Sawjaw behavior lives in `crates/plutonian-game/src/sawjaw.rs`,
 and lighting moods live in `crates/plutonian-game/src/world/lighting.rs`.
 Lit waystones, Ilo's state, and the restored lantern persist through [bed checkpoints](saves.md).

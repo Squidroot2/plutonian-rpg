@@ -566,6 +566,14 @@
             text: "The cellar hatch landing is obstructed.",
         ),
         (
+            id: waystone_housing_empty,
+            text: "WAYSTONE\n\nThe housing is empty. It takes a battery.",
+        ),
+        (
+            id: waystone_scrap_full,
+            text: "WAYSTONE\n\nYour pack cannot hold any more scrap. The spent cell stays in its housing.",
+        ),
+        (
             id: quest_main_thread_broken,
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),
