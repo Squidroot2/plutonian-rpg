@@ -1,0 +1,9 @@
+#![enable(implicit_some)]
+
+(
+    model: "basalt_cord",
+    pickup_model: "basalt_cord",
+    shots: {
+        "pickup": (mount: Ground),
+    },
+)

@@ -1,0 +1,9 @@
+#![enable(implicit_some)]
+
+(
+    model: "frost_crystal_seam",
+    pickup_model: "frost_crystal_seam",
+    shots: {
+        "outcrop": (mount: Ground),
+    },
+)

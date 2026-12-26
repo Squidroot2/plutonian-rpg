@@ -1,14 +1,14 @@
 use crate::{
     GameState,
     appearance::AppearanceModels,
-    content::{AppearancePiece, Items, Npcs, Recipes, Skills},
+    content::{AppearancePiece, ContentId, Items, Npcs, Recipes, Skills},
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
     experience::DiscoveredLocations,
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
-    powers::CrystalBoltVisual,
+    powers::PowerVisuals,
     quest::{AutoTrackNewQuests, QuestCatalog, QuestJournal, SavedJournal},
     save::{self, RunSave, SaveSlot},
     world::{
@@ -35,6 +35,18 @@ pub const RELAY_MODEL: &str = "models/old_relay.glb";
 pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
 pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
 pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
+pub const RIME_BOLT_MODEL: &str = "models/rime_bolt.glb";
+pub const CRYSTAL_LANCE_MODEL: &str = "models/crystal_lance.glb";
+pub const FROST_PULSE_MODEL: &str = "models/frost_pulse.glb";
+
+/// The scene each outward Power throws into the world:
+/// a projectile flying along `+Z`, or a pulse of one-metre radius.
+const POWER_MODELS: [(ContentId, &str); 4] = [
+    (ContentId::new("crystal_bolt"), CRYSTAL_BOLT_MODEL),
+    (ContentId::new("rime_bolt"), RIME_BOLT_MODEL),
+    (ContentId::new("crystal_lance"), CRYSTAL_LANCE_MODEL),
+    (ContentId::new("frost_pulse"), FROST_PULSE_MODEL),
+];
 
 #[derive(Resource)]
 pub struct EnemyVisuals(BTreeMap<&'static str, EnemyVisual>);
@@ -87,9 +99,10 @@ pub struct GameAssets {
     pub(crate) crossing: Option<CrossingAssets>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
-    crystal_bolt: Handle<Gltf>,
+    powers: BTreeMap<ContentId, Handle<Gltf>>,
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
+    pub outcrops: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
@@ -122,6 +135,7 @@ impl GameAssets {
                 .flat_map(|(visual, collision)| [visual, collision])
                 .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
                 .chain(self.pickups.values())
+                .chain(self.outcrops.values())
                 .chain(self.enemies.values())
                 .chain([&self.character, &self.core, &self.dummy])
                 .chain(self.worn.values())
@@ -156,10 +170,15 @@ impl GameAssets {
             crossing: None,
             core: Handle::default(),
             dummy: Handle::default(),
-            crystal_bolt: Handle::default(),
+            powers: BTreeMap::new(),
             enemies: BTreeMap::new(),
             pickups: items
                 .ids()
+                .map(|item| (item, pickup_handle.clone()))
+                .collect(),
+            outcrops: items
+                .ids()
+                .filter(|&item| items[item].outcrop_model().is_some())
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
             worn: items
@@ -173,8 +192,9 @@ impl GameAssets {
     }
 
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
-        [&self.character, &self.core, &self.dummy, &self.crystal_bolt]
+        [&self.character, &self.core, &self.dummy]
             .into_iter()
+            .chain(self.powers.values())
             .chain(
                 self.outpost
                     .iter()
@@ -189,6 +209,7 @@ impl GameAssets {
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
             .chain(self.enemies.values())
             .chain(self.pickups.values())
+            .chain(self.outcrops.values())
             .chain(self.worn.values())
     }
 }
@@ -333,7 +354,10 @@ fn load(
         crossing: (*layout == WorldLayout::Campaign).then(|| CrossingAssets::load(&server)),
         core: server.load(items[ItemKind::BeaconCore].pickup_model.clone()),
         dummy: server.load("models/practice_dummy.glb"),
-        crystal_bolt: server.load(CRYSTAL_BOLT_MODEL),
+        powers: POWER_MODELS
+            .iter()
+            .map(|&(power, path)| (power, server.load(path)))
+            .collect(),
         enemies: ENEMY_MODELS
             .iter()
             .map(|model| (model.path, server.load(model.path)))
@@ -342,6 +366,14 @@ fn load(
             .ids()
             .filter(|&item| item != ItemKind::BeaconCore)
             .map(|item| (item, server.load(items[item].pickup_model.clone())))
+            .collect(),
+        outcrops: items
+            .ids()
+            .filter_map(|item| {
+                items[item]
+                    .outcrop_model()
+                    .map(|path| (item, server.load(path.to_owned())))
+            })
             .collect(),
         worn: items
             .gear_ids()
@@ -525,10 +557,13 @@ fn check(
         };
     commands.insert_resource(player_animations);
     commands.insert_resource(enemy_visuals);
-    let bolt = gltfs
-        .get(&assets.crystal_bolt)
-        .expect("the Crystal Bolt model passed loading validation");
-    commands.insert_resource(CrystalBoltVisual(bolt.scenes[0].clone()));
+    let power_scenes = assets.powers.iter().map(|(&power, model)| {
+        let model = gltfs
+            .get(model)
+            .expect("Power models passed loading validation");
+        (power, model.scenes[0].clone())
+    });
+    commands.insert_resource(PowerVisuals(power_scenes.collect()));
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     status.spawning = true;
@@ -802,5 +837,23 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             expected_flag,
             "only future activations after loading honor the preference"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{PowerTargeting, test_powers};
+
+    /// A Power missing here would still hit, but invisibly.
+    #[test]
+    fn every_outward_power_has_a_model() {
+        let powers = test_powers();
+        for id in powers.ids() {
+            let targeting = powers.get(id).expect("listed Power").targeting;
+            if !matches!(targeting, PowerTargeting::SelfHeal { .. }) {
+                assert!(POWER_MODELS.iter().any(|&(power, _)| power == id), "{id}");
+            }
+        }
     }
 }

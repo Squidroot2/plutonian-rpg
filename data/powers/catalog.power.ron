@@ -21,4 +21,41 @@
         cast_s: 0.8,
         min_focus: 1,
     ),
+    (
+        id: "frost_pulse",
+        name: "Frost Pulse",
+        targeting: OutwardPulse(
+            damage: 22,
+            radius_m: 3.5,
+            on_hit_status: Some("frost_pulse_slow"),
+        ),
+        cost: 35,
+        cast_s: 0.7,
+        min_focus: 15,
+    ),
+    (
+        id: "rime_bolt",
+        name: "Rime Bolt",
+        targeting: Projectile(
+            damage: 18,
+            speed_mps: 18.0,
+            travel_m: 40.0,
+            on_hit_status: Some("rime_bolt_slow"),
+        ),
+        cost: 30,
+        cast_s: 0.8,
+        min_focus: 25,
+    ),
+    (
+        id: "crystal_lance",
+        name: "Crystal Lance",
+        targeting: Projectile(
+            damage: 55,
+            speed_mps: 32.0,
+            travel_m: 55.0,
+        ),
+        cost: 50,
+        cast_s: 1.1,
+        min_focus: 38,
+    ),
 ]

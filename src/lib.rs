@@ -1,6 +1,8 @@
 #[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::broodmother;
 #[cfg(feature = "smoke")]
+pub(crate) use plutonian_game::outward_pulse;
+#[cfg(feature = "smoke")]
 pub(crate) use plutonian_game::pause;
 #[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::test_app;

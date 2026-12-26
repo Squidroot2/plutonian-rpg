@@ -4,6 +4,9 @@
 Produces transparent PNG sprites (4x the 38px logical HUD height, 152x152):
   - power_heal.png: faceted vitality cross inside an octagonal aperture
   - power_crystal_bolt.png: faceted crystal shard streaking diagonally
+  - power_frost_pulse.png: frost shards radiating from a broken ring
+  - power_rime_bolt.png: six-armed rime burr shedding flakes
+  - power_crystal_lance.png: long violet spear crossing the frame
 
 Visual language mirrors scripts/ui/ranged_icons.py (faceted Plutonian geometry
 with framed corner brackets) so the left Power slot and right ranged slots
@@ -37,6 +40,18 @@ BOLT_BRIGHT = '#84e8ff'
 BOLT_MID = '#2fa8e8'
 BOLT_DEEP = '#195a96'
 BOLT_GLOW = '#5ccfff'
+
+# Rime palette (Frost Pulse and Rime Bolt): pale hoarfrost over dusk blue
+RIME_CORE = '#ffffff'
+RIME_BRIGHT = '#d3e8ff'
+RIME_MID = '#8db4ea'
+RIME_DEEP = '#3d5c9c'
+
+# Crystal Lance palette: violet-cored crystal
+LANCE_CORE = '#f6edff'
+LANCE_BRIGHT = '#c9a2ff'
+LANCE_MID = '#8a52ec'
+LANCE_DEEP = '#4a2399'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -171,9 +186,100 @@ def power_crystal_bolt() -> str:
     return svg_wrap(w, h, defs, body)
 
 
+def bloom(name: str, bright: str, mid: str) -> str:
+    return f"""
+    <radialGradient id="{name}" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="{bright}" stop-opacity="0.50" />
+      <stop offset="55%" stop-color="{mid}" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="{mid}" stop-opacity="0.0" />
+    </radialGradient>
+    """
+
+
+def spoke(
+    cx: float, cy: float, degrees: float, points: str, fill: str, opacity: float = 1.0
+) -> str:
+    """A facet drawn pointing up from the origin, turned to `degrees` about the centre."""
+    return (
+        f'<polygon points="{points}" fill="{fill}" opacity="{opacity}" '
+        f'transform="translate({cx} {cy}) rotate({degrees})" />'
+    )
+
+
+def power_frost_pulse() -> str:
+    w = h = SIZE
+    c = SIZE // 2
+    shards = ''
+    for index in range(8):
+        reach = 56 if index % 2 == 0 else 47
+        turn = index * 45
+        shards += spoke(c, c, turn, f'0,-{reach} 9,-33 0,-26 -9,-33', RIME_BRIGHT)
+        shards += spoke(c, c, turn, f'0,-{reach} 9,-33 0,-26', RIME_DEEP, 0.55)
+    body = f"""
+    <circle cx="{c}" cy="{c}" r="64" fill="url(#pulseBloom)" />
+    {corner_brackets(w, h, RIME_MID, 0.9)}
+    <!-- Shards thrown outward past the ring -->
+    {shards}
+    <circle cx="{c}" cy="{c}" r="25" fill="{SLATE_RECESS}" fill-opacity="0.8"
+            stroke="{RIME_MID}" stroke-width="5" />
+    <!-- The caster at the still centre -->
+    <polygon points="{c},{c - 13} {c + 11},{c} {c},{c + 13} {c - 11},{c}" fill="{RIME_CORE}" />
+    """
+    return svg_wrap(w, h, bloom('pulseBloom', RIME_BRIGHT, RIME_MID), body)
+
+
+def power_rime_bolt() -> str:
+    w = h = SIZE
+    cx, cy = 88, 64
+    needles = ''
+    for index in range(6):
+        turn = index * 60 + 45
+        needles += spoke(cx, cy, turn, '0,-42 8,-14 0,0 -8,-14', RIME_BRIGHT)
+        needles += spoke(cx, cy, turn, '0,-42 8,-14 0,0', RIME_DEEP, 0.5)
+        needles += spoke(cx, cy, turn, '0,-20 13,-31 4,-14', RIME_MID)
+        needles += spoke(cx, cy, turn, '0,-20 -13,-31 -4,-14', RIME_MID)
+    body = f"""
+    <circle cx="{cx - 6}" cy="{cy + 6}" r="62" fill="url(#rimeBloom)" />
+    {corner_brackets(w, h, RIME_MID, 0.9)}
+    <!-- Flakes shed along the flight path -->
+    <polygon points="52,94 60,102 52,110 44,102" fill="{RIME_BRIGHT}" opacity="0.95" />
+    <polygon points="37,110 43,116 37,122 31,116" fill="{RIME_MID}" opacity="0.9" />
+    <polygon points="34,90 39,95 34,100 29,95" fill="{RIME_MID}" opacity="0.75" />
+    <!-- Six-armed frost burr -->
+    {needles}
+    <circle cx="{cx}" cy="{cy}" r="11" fill="{RIME_CORE}" />
+    """
+    return svg_wrap(w, h, bloom('rimeBloom', RIME_BRIGHT, RIME_MID), body)
+
+
+def power_crystal_lance() -> str:
+    w = h = SIZE
+    c = SIZE // 2
+    body = f"""
+    <circle cx="{c}" cy="{c}" r="64" fill="url(#lanceBloom)" />
+    {corner_brackets(w, h, LANCE_MID, 0.9)}
+    <!-- Drawn pointing up, then laid along the same diagonal as Crystal Bolt -->
+    <g transform="translate({c} {c}) rotate(45)">
+      <line x1="-19" y1="18" x2="-19" y2="54" stroke="{LANCE_MID}" stroke-width="5" opacity="0.8" />
+      <line x1="19" y1="18" x2="19" y2="54" stroke="{LANCE_MID}" stroke-width="5" opacity="0.8" />
+      <polygon points="0,-8 6,2 4,76 0,82 -4,76 -6,2" fill="{LANCE_BRIGHT}" />
+      <polygon points="0,-20 24,14 5,2" fill="{LANCE_MID}" />
+      <polygon points="0,-20 -24,14 -5,2" fill="{LANCE_MID}" />
+      <polygon points="0,-82 14,-30 0,6 -14,-30" fill="{LANCE_BRIGHT}"
+               stroke="{LANCE_CORE}" stroke-width="2.5" stroke-linejoin="miter" />
+      <polygon points="0,-82 14,-30 0,6" fill="{LANCE_DEEP}" opacity="0.6" />
+      <polygon points="0,-74 4,-30 0,-6 -4,-30" fill="{LANCE_CORE}" />
+    </g>
+    """
+    return svg_wrap(w, h, bloom('lanceBloom', LANCE_BRIGHT, LANCE_MID), body)
+
+
 ICONS = [
     ('power_heal.png', SIZE, SIZE, power_heal),
     ('power_crystal_bolt.png', SIZE, SIZE, power_crystal_bolt),
+    ('power_frost_pulse.png', SIZE, SIZE, power_frost_pulse),
+    ('power_rime_bolt.png', SIZE, SIZE, power_rime_bolt),
+    ('power_crystal_lance.png', SIZE, SIZE, power_crystal_lance),
 ]
 
 

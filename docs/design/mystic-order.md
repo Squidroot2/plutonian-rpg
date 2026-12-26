@@ -58,7 +58,7 @@ the Outward Elder teaches Powers that project Uumma outward into the world:
 
 - **Frost Pulse** *(early Novice)*:
   releases a short-range outward shockwave around the caster
-  that damages and briefly slows nearby enemies using the shared movement-slow status,
+  that damages and briefly slows everyone nearby, friend or foe, using the shared movement-slow status,
   answering encirclement by roaches, worms, or Clan Hunters.
 - **Rime Bolt** *(mid Novice)*:
   launches a crystalline projectile that trades raw damage for applying a movement-slow status on hit,

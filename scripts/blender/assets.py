@@ -28,6 +28,7 @@ import crossing
 import facets
 import firmament
 import fists
+import frontier_materials
 import growths
 import gullet_moth
 import inn_cellar
@@ -3306,11 +3307,26 @@ def build_markings():
         save_export(name)
 
 
+def build_frontier_materials():
+    frontier_materials.build_all(reset)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
         (powers.BOLT, powers.crystal_bolt),
         (powers.BOLT_FLASH, powers.crystal_bolt_flash),
+    ]:
+        reset()
+        builder()
+        save_export(name)
+
+
+def build_outward_powers():
+    for name, builder in [
+        (powers.RIME_BOLT, powers.rime_bolt),
+        (powers.CRYSTAL_LANCE, powers.crystal_lance),
+        (powers.FROST_PULSE, powers.frost_pulse),
     ]:
         reset()
         builder()
@@ -3761,6 +3777,14 @@ ASSET_REGISTRY = (
         rebuild_order=29,
     ),
     AssetEntry(
+        '--frontier-materials',
+        frontier_materials.NAMES,
+        build_frontier_materials,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
+    ),
+    AssetEntry(
         '--powers',
         ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
         build_powers,
@@ -3768,6 +3792,14 @@ ASSET_REGISTRY = (
         export_order=27,
         rebuild_order=17,
         rebuild_builder=build_power_effects,
+    ),
+    AssetEntry(
+        '--outward-powers',
+        (powers.RIME_BOLT, powers.CRYSTAL_LANCE, powers.FROST_PULSE),
+        build_outward_powers,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
     ),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--fists', ('plutonian',), build_fists, export_selector=True, export_all=False),
