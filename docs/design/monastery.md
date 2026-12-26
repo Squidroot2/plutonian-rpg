@@ -1,9 +1,9 @@
-# The High Cloister
+# Clara Abbey
 
-Beyond the [Crossing Inn](crossing.md), Survey waystones end and the ice rises toward **The High Cloister**,
+Beyond the [Crossing Inn](crossing.md), Survey waystones end and the ice rises toward **Clara Abbey**,
 a monastery of **The Order of The Creator** (commonly called **The Order**).
 After the inn debrief, the Gelida Survey's auditor sends the player here to meet his counterpart,
-the cloister's **Master**, hoping The Order knows something about the strange lights on the Flats.
+the abbey's **Master**, hoping The Order knows something about the strange lights on the Flats.
 
 This document settles the monastery's geography, roster, shelter rules,
 and the missing Fellow main quest described in [Story](Story.md) and [Lore](Lore.md).
@@ -23,16 +23,16 @@ where no Survey waystones stand.
 Wayfinding relies on visible landmarks rather than quest markers:
 
 - **The Order's trail markers** — stacked fired-stone cairns and wind-hung crystal chimes —
-  guide travelers up the ridge toward the silhouette of The High Cloister.
-- **The Fellow's trail** branches off from the cloister toward a colder outer shelf,
+  guide travelers up the ridge toward the silhouette of Clara Abbey.
+- **The Fellow's trail** branches off from the abbey toward a colder outer shelf,
   marked by calm field notes and small cairns that end in signs of a struggle near the Clan's hunting camp.
 - **Discoverable Locations and Regions** follow [locations.md](locations.md),
-  giving The High Cloister and the Clan hunting camp their own map pins and compass headings once found,
+  giving Clara Abbey and the Clan hunting camp their own map pins and compass headings once found,
   with a fallback Area display name and bounded HUD Regions for the ridge and outer shelf.
 
-## The High Cloister
+## Clara Abbey
 
-The High Cloister is built from spare fired stone cut into dark high ice,
+Clara Abbey is built from spare fired stone cut into dark high ice,
 deliberately quieter and starker than Nivalis's salvaged alloy warmth or the Crossing Inn's timbered common room.
 Its layout reflects a small, self-sustaining contemplative house:
 
@@ -51,7 +51,7 @@ and the bed remains usable even if members of The Order die.
 
 ## The Order's roster
 
-The High Cloister is home to **seven named Plutonians**,
+Clara Abbey is home to **seven named Plutonians**,
 enough for **The Order of The Creator** to feel like a real institution across all four ranks:
 
 - **1 Master:** head of the house, the auditor's counterpart, and anchor of the main quest here.
@@ -59,7 +59,7 @@ enough for **The Order of The Creator** to feel like a real institution across a
   and serve as mentors for The Order's optional Focus side questline.
 - **3 Fellows:**
   - **1 missing Fellow**, who walked out onto the ice to investigate a strange light and never returned.
-  - **2 resident Fellows**, engaged in the cloister's everyday scholarly and practical work.
+  - **2 resident Fellows**, engaged in the abbey's everyday scholarly and practical work.
 - **1 Novice:** the newest member of the house, tending the hearth and the travelers' guest room,
   offering grounded everyday perspective and local bearings.
 
@@ -72,14 +72,14 @@ and `data/dialogue/catalog.dialogue.ron`.
 
 ## The missing Fellow
 
-The main quest at The High Cloister is designed for every character,
+The main quest at Clara Abbey is designed for every character,
 regardless of background, Focus investment, or learned Powers.
 
 ### The auditor's handoff and the philosophical divide
 
 After `inn_debrief` completes at the Crossing Inn,
 the auditor — open to following any lead on the strange lights —
-directs the player beyond the inn to his counterpart, the cloister's Master.
+directs the player beyond the inn to his counterpart, the abbey's Master.
 The tension between the auditor and The Order is **pragmatism versus hopefulness**:
 
 - Grounded in natural religion, the mystics hold that everything with being receives its being from The Creator,
@@ -91,7 +91,7 @@ The tension between the auditor and The Order is **pragmatism versus hopefulness
 
 ### Discovering the disappearance
 
-At The High Cloister, the Master welcomes word from the auditor,
+At Clara Abbey, the Master welcomes word from the auditor,
 defends The Order's hopeful stance calmly,
 and shares that one of his Fellows went out to observe a strange light and has not returned.
 The Master asks the player to follow the Fellow's route and bring him back.
@@ -118,10 +118,10 @@ Two paths free the Fellow, neither requiring Focus or Powers:
 
 ### Returning home and branching outcomes
 
-Once freed, the Fellow **navigates himself back to The High Cloister** over the [navigation mesh](navigation.md)
+Once freed, the Fellow **navigates himself back to Clara Abbey** over the [navigation mesh](navigation.md)
 rather than requiring a fragile escort.
 If the player leaves the Area or sleeps while the Fellow is alive and on his way back,
-[area-residency.md](area-residency.md) settles him safely at the cloister on return.
+[area-residency.md](area-residency.md) settles him safely at the abbey on return.
 
 Whether the Fellow lives or dies,
 the missing Fellow quest **completes only when the player reports back to the Master**:

@@ -78,7 +78,7 @@ pondering the foundations of reality,
 and cultivating [Uumma](powers.md) alongside wisdom.
 Within The Order, members advance through four ranks:
 **Novice**, **Fellow**, **Elder**, and **Master**.
-One such house is [The High Cloister](monastery.md),
+One such house is [Clara Abbey](monastery.md),
 standing beyond the Crossing Inn.
 
 ## The Clan

@@ -74,7 +74,7 @@ whatever the player brings back from beyond the crossing goes first to that room
 
 Open to following any lead on the strange lights,
 the auditor sends the player beyond the Crossing Inn to his counterpart
-at [The High Cloister](monastery.md), a monastery of **The Order of The Creator** (**The Order**):
+at [Clara Abbey](monastery.md), a monastery of **The Order of The Creator** (**The Order**):
 the house's **Master**, whom the auditor believes may know something about what walks the Flats.
 The tension between the auditor and the mystics is pragmatism versus hopefulness.
 Grounded in natural religion,
@@ -83,7 +83,7 @@ holding that everything with being receives its being from The Creator, who is g
 The auditor has explored the world, seen many evils,
 and is unconvinced by metaphysical arguments that evil is merely privation.
 
-At The High Cloister, the player learns that a **Fellow** went out to investigate the light
+At Clara Abbey, the player learns that a **Fellow** went out to investigate the light
 and never returned.
 The search for the missing Fellow is part of the main quest
 and remains open to every character regardless of background or Focus investment.
@@ -96,7 +96,7 @@ though they have not caught one yet.
 They captured the Fellow to find out what the mystics know,
 only to learn he knew very little.
 The player can free the Fellow through combat or a high-Charm persuasion check,
-after which the Fellow makes his own way back to the cloister.
+after which the Fellow makes his own way back to the abbey.
 
 Returning to the Master completes the missing Fellow quest either way,
 but the Fellow's survival shapes what comes next:
