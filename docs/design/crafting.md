@@ -37,9 +37,39 @@ The methane pouch recipe combines shop staples (scrap and methane ice) with myce
 so players who know the recipe can craft ammunition more cheaply than buying finished pouches,
 without creating a sell-price arbitrage loop.
 Rogue and Trapper characters start knowing the pouch recipe,
-while other builds obtain pouches from shelves and placed stock.
+while other builds obtain pouches from shelves and placed stock
+until learning the recipe from the auditor's frontier Trapper contact
+(see [The Trapper's Camp and the Clan Snare Site](snare-site.md)).
 Mycelium also competes across eating raw, cooking dishes, crafting ammunition,
 and brewing healing potions — every use consumes it for the others.
+
+## Frontier materials for bombs and traps
+
+Expanding crafting into thrown bombs and placed traps (see [Consumables](consumables.md))
+introduces three Pluto-native world materials alongside existing creature drops
+so every expedition yields distinct, competing ingredients without inflating the catalog:
+
+- **Tholin resin:**
+  dark amber-red organic pitch gathered from renewing thawed ice vents
+  (and stocked by the Trapper),
+  serving as the volatile binder in **Methane Bombs** and **Methane Trip Mines**.
+- **Frost crystal:**
+  harvested from renewing crystalline seams in caves and high-ice ridges
+  (and dropped by Clan casters or stocked by the Trapper),
+  serving as the cryo catalyst in **Frost Bombs**.
+- **Basalt cord:**
+  woven basalt fibre (matching Pluto's caravan and frontier craft in [Lore](Lore.md)),
+  salvaged from frontier caches and stocked by the Trapper,
+  serving as the tension cord and tripwire that separates placed **traps** from thrown bombs.
+- **Centiworm chitin and gullet membrane:**
+  existing creature materials gain competing crafting roles —
+  **centiworm chitin** from the [Worm Nest](worm-nest.md) forms the spiked jaws of **Jaw Traps**,
+  while **gullet membrane** from Sawjaws and Gullet Moths pairs with frost crystal in **Frost Bombs**
+  alongside its role in waystone batteries.
+
+World material outcrops (such as tholin vents, frost crystal seams, and methane seams)
+renew alongside their owning Area under [respawning.md](respawning.md)
+so field crafting remains sustainable even if individual merchants die.
 
 ## Remedies and the Heal Power
 
