@@ -79,7 +79,13 @@ impl Default for ChestStorage {
 
 impl ChestStorage {
     pub(crate) fn valid_entries(&self) -> bool {
-        self.0.len() == ChestId::VARIANTS.len() && self.0.values().all(Inventory::valid_entries)
+        self.0.len() == ChestId::VARIANTS.len()
+            && self.0.values().all(|inventory| {
+                inventory.valid_entries()
+                    && inventory
+                        .entries()
+                        .all(|entry| !entry.item.is_unique_quest_item())
+            })
     }
 
     pub fn get(&self, chest: ChestId) -> &Inventory {

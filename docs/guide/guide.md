@@ -74,6 +74,12 @@ Some of the waystones on the road to the inn have gone dark, and you can repair 
 Use Interact on a dead waystone to pull its spent cell, which gives you scrap,
 then use Interact again with a battery in your backpack to light it for good.
 
+Ilo's lost belt lantern lies dark on the floor of the deep Sawjaw roost east of the road.
+Once you pick it up, open **Inventory**, select it, and choose **Restore** with a battery in your pack to power it permanently;
+it starts dark until you press **T** (rebindable in **Settings → Controls**) to toggle its warm belt light on or off,
+occupying neither a hand nor a gear slot and never alerting enemies.
+You can also mention finding it to Ilo once, whether before or after repairing the waystones.
+
 ![The three bedrooms across the inn's common room](../images/inn-common-room.png)
 
 ## Character progression

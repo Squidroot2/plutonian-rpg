@@ -454,6 +454,15 @@
         ),
     ),
     (
+        id: "ilos_lantern",
+        name: "Ilo's lantern",
+        description: "Ilo's lost belt lantern. Its housing is dark and needs a battery cell to restore.",
+        weight_hg: 5,
+        pickup_model: "models/ilos_lantern.glb",
+        pickup_size_m: (0.20, 0.28, 0.20),
+        kind: QuestItem,
+    ),
+    (
         id: "healing_potion",
         name: "Healing potion",
         description: "A bitter mycelium remedy sealed for the field. Drinking it closes wounds.",

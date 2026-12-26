@@ -158,6 +158,11 @@ One control turns it on and off.
 It casts a small, warm pool that shows footing and nearby shapes
 while leaving distance and tall ceilings dark.
 
+![Ilo's lantern off and on in the deep roost, showing the warm pool on the floor](images/ilo-lantern-deep-roost.jpg)
+
+Compare the same pool on the [open road](images/ilo-lantern-open-road.jpg),
+and the [belt mount across armor and holstered weapon types](images/ilo-lantern-belt-fit.jpg).
+
 - **Light is never punished.**
   The lantern does not wake enemies or change how far they see,
   so there is no reason to play in the dark once the player has earned it.
@@ -194,5 +199,6 @@ Dead waystones and their repair live in `crates/plutonian-game/src/crossing/ways
 and `ROAD_WAYSTONES` in `scripts/blender/crossing.py` places both kinds.
 Ilo's repeating rounds use the shared NPC route system in `crates/plutonian-game/src/npc_route.rs`.
 Sawjaw behavior lives in `crates/plutonian-game/src/sawjaw.rs`,
+Ilo's belt lantern lives in `crates/plutonian-game/src/lantern.rs`,
 and lighting moods live in `crates/plutonian-game/src/world/lighting.rs`.
 Lit waystones, Ilo's state, and the restored lantern persist through [bed checkpoints](saves.md).

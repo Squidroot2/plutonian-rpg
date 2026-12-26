@@ -2655,7 +2655,7 @@ mod tests {
             .assign(
                 Control::Jump,
                 KeybindSlot::Primary,
-                Binding::Key(KeyCode::KeyT),
+                Binding::Key(KeyCode::KeyG),
             )
             .expect("an unused key");
         let click = |app: &mut App, entity: Entity| {
@@ -3437,18 +3437,18 @@ mod tests {
 
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.reset_all();
-        keys.press(KeyCode::KeyT);
+        keys.press(KeyCode::KeyG);
         app.update();
         assert!(matches!(
             app.world().resource::<Keybinds>().get(Control::Holster),
-            Some(Binding::Key(KeyCode::KeyT))
+            Some(Binding::Key(KeyCode::KeyG))
         ));
         // The write is synchronous: it is on disk before the next frame,
         // so a forced kill right after the rebind cannot lose it.
         let reloaded = config::load_keybinds(Some(&path));
         assert_eq!(
             reloaded.get(Control::Holster),
-            Some(Binding::Key(KeyCode::KeyT))
+            Some(Binding::Key(KeyCode::KeyG))
         );
 
         // Relaunching with the same directory picks the binding back up.
@@ -3468,7 +3468,7 @@ mod tests {
                 .world()
                 .resource::<Keybinds>()
                 .get(Control::Holster),
-            Some(Binding::Key(KeyCode::KeyT))
+            Some(Binding::Key(KeyCode::KeyG))
         );
     }
 
@@ -3481,7 +3481,7 @@ mod tests {
             .assign(
                 Control::Jump,
                 KeybindSlot::Primary,
-                Binding::Key(KeyCode::KeyT),
+                Binding::Key(KeyCode::KeyG),
             )
             .expect("an unused key");
         bindings

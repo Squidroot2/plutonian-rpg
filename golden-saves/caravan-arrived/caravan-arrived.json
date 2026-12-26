@@ -768,7 +768,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 51,
+  "format_version": 52,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -833,6 +833,12 @@
     },
     "tracked": []
   },
+  "lantern": {
+    "ever_lit": false,
+    "lit": false,
+    "owned": false,
+    "restored": false
+  },
   "meal": null,
   "merchants": {
     "tovan": {
@@ -861,11 +867,11 @@
           1.0
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     },
     "isera": {
       "actor": {
@@ -882,6 +888,7 @@
           0.8280671834945679
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -889,8 +896,7 @@
           -0.875968873500824,
           -0.9985596537590027
         ]
-      },
-      "corpse_loot": []
+      }
     },
     "nemi": {
       "actor": {
@@ -907,11 +913,11 @@
           0.9689124226570129
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     },
     "orla": {
       "actor": {
@@ -928,6 +934,7 @@
           0.7882054448127747
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -935,8 +942,7 @@
           -1.1169776916503906,
           9.13288688659668
         ]
-      },
-      "corpse_loot": []
+      }
     },
     "tovan": {
       "actor": {
@@ -953,6 +959,7 @@
           0.8155826926231384
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -960,8 +967,7 @@
           -1.0154794454574585,
           7.344662189483643
         ]
-      },
-      "corpse_loot": []
+      }
     },
     "vey": {
       "actor": {
@@ -978,6 +984,7 @@
           0.9537378549575806
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -985,8 +992,7 @@
           -0.9404776096343994,
           -2.6329007148742676
         ]
-      },
-      "corpse_loot": []
+      }
     }
   },
   "pickups": [],
@@ -997,10 +1003,10 @@
   },
   "progression": {
     "progress": {
+      "granted_skill_points": 0,
       "level": 5,
-      "unspent": 12,
       "skill_unspent": 2,
-      "granted_skill_points": 0
+      "unspent": 12
     },
     "ranks": {
       "agility": 10,
@@ -1030,10 +1036,10 @@
     "auditor_meeting_day": null,
     "day": 1,
     "guards_hostile": false,
+    "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": 0,
     "tovan_shop_unlocked": true,
-    "worm_nest_last_kill": null,
-    "inn_cellar_last_kill": null
+    "worm_nest_last_kill": null
   }
 }

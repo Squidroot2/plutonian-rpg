@@ -13,13 +13,13 @@
     "Gear": {
       "entries": [
         {
-          "key": 1,
-          "item": "field_helmet",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "field_helmet",
+          "key": 1
         }
       ],
       "next_key": 2
@@ -27,22 +27,22 @@
     "Lamp": {
       "entries": [
         {
-          "key": 1,
-          "item": "battery",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "battery",
+          "key": 1
         },
         {
-          "key": 2,
-          "item": "methane_pouch",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "methane_pouch",
+          "key": 2
         }
       ],
       "next_key": 3
@@ -50,31 +50,31 @@
     "Supply": {
       "entries": [
         {
-          "key": 1,
-          "item": "scrap",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "scrap",
+          "key": 1
         },
         {
-          "key": 2,
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          },
           "item": "field_armor",
-          "contents": {
-            "Individual": {
-              "loaded": false
-            }
-          }
+          "key": 2
         },
         {
-          "key": 3,
-          "item": "scatter_pistol",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "scatter_pistol",
+          "key": 3
         }
       ],
       "next_key": 4
@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 51,
+  "format_version": 52,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -798,6 +798,12 @@
       "worm_nest"
     ]
   },
+  "lantern": {
+    "ever_lit": false,
+    "lit": false,
+    "owned": false,
+    "restored": false
+  },
   "meal": null,
   "merchants": {},
   "npcs": {
@@ -816,11 +822,11 @@
           1.0
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     },
     "nemi": {
       "actor": {
@@ -837,11 +843,11 @@
           0.9689124226570129
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     }
   },
   "pickups": [],
@@ -854,10 +860,10 @@
   },
   "progression": {
     "progress": {
+      "granted_skill_points": 0,
       "level": 2,
-      "unspent": 3,
       "skill_unspent": 1,
-      "granted_skill_points": 0
+      "unspent": 3
     },
     "ranks": {
       "agility": 10,
@@ -887,10 +893,10 @@
     "auditor_meeting_day": null,
     "day": 1,
     "guards_hostile": false,
+    "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": null,
     "tovan_shop_unlocked": false,
-    "worm_nest_last_kill": null,
-    "inn_cellar_last_kill": null
+    "worm_nest_last_kill": null
   }
 }

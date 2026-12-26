@@ -29,6 +29,7 @@ import firmament
 import fists
 import growths
 import gullet_moth
+import ilos_lantern
 import inn_cellar
 import markings
 import musket
@@ -477,6 +478,7 @@ def add_weapon_holsters(rig):
         holster.matrix = frame
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
+    ilos_lantern.add_mount(rig)
 
 
 STAFF_NAME = 'hushcap_staff'
@@ -1828,6 +1830,8 @@ def export_equipment(name):
     elif name in (carapace_shield.NAME, *background_gear.SHIELDS):
         # The pickup lies face-up, resting on its backing straps.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'X') @ sword_attachment_rotation(1).inverted()
+    elif name == ilos_lantern.NAME:
+        frame = attachment_frames((ilos_lantern.MOUNT_BONE,))[ilos_lantern.MOUNT_BONE].inverted()
     if frame is not None:
         for obj in roots:
             obj.matrix_world = frame @ matrices[obj]
@@ -3271,6 +3275,32 @@ def build_staff():
     staff_model(attachment_frames()['spear_grip'])
 
 
+def ilos_lantern_model(frame):
+    reset()
+    ilos_lantern.model()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = frame @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = ilos_lantern.MOUNT_BONE
+    bpy.context.scene['equipment_item'] = ilos_lantern.NAME
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{ilos_lantern.NAME}.blend'))
+    export_equipment(ilos_lantern.NAME)
+
+
+def build_ilos_lantern_model():
+    ilos_lantern_model(attachment_frames((ilos_lantern.MOUNT_BONE,))[ilos_lantern.MOUNT_BONE])
+
+
+def build_ilos_lantern():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    ilos_lantern.add_mount(rig)
+    save_export('plutonian')
+    build_ilos_lantern_model()
+
+
 def background_gear_model(name, spear_frame):
     reset()
     if name == background_gear.DAGGER:
@@ -3693,6 +3723,16 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=36,
         rebuild_order=30,
+    ),
+    AssetEntry(
+        '--ilos-lantern',
+        (ilos_lantern.NAME,),
+        build_ilos_lantern,
+        equipment=True,
+        export_selector=True,
+        export_order=37,
+        rebuild_order=31,
+        rebuild_builder=build_ilos_lantern_model,
     ),
     AssetEntry(
         '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False

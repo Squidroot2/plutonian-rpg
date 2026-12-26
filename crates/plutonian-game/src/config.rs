@@ -1464,6 +1464,7 @@ mod tests {
         KeyCode::F23,
         KeyCode::F24,
         KeyCode::F25,
+        KeyCode::F26,
     ];
 
     #[test]

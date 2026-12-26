@@ -6,19 +6,20 @@
     "scale": 1.0,
     "tints": {}
   },
+  "background": "guard",
   "cavern_defeats": [],
   "checkpoint_bed": "starting_tent_bed",
   "chests": {
     "Gear": {
       "entries": [
         {
-          "key": 1,
-          "item": "field_helmet",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "field_helmet",
+          "key": 1
         }
       ],
       "next_key": 2
@@ -26,22 +27,22 @@
     "Lamp": {
       "entries": [
         {
-          "key": 1,
-          "item": "battery",
           "contents": {
             "Stack": {
               "quantity": 1
             }
-          }
+          },
+          "item": "battery",
+          "key": 1
         },
         {
-          "key": 2,
-          "item": "methane_pouch",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "methane_pouch",
+          "key": 2
         }
       ],
       "next_key": 3
@@ -49,22 +50,22 @@
     "Supply": {
       "entries": [
         {
-          "key": 1,
-          "item": "scrap",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "scrap",
+          "key": 1
         },
         {
-          "key": 2,
-          "item": "field_armor",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "field_armor",
+          "key": 2
         }
       ],
       "next_key": 3
@@ -72,6 +73,10 @@
   },
   "collected_pickups": [],
   "corpse_loot": {},
+  "discovered_locations": [
+    "nivalis",
+    "old_relay"
+  ],
   "dungeons": {
     "old_relay": {
       "gate": "Open"
@@ -400,10 +405,10 @@
     }
   },
   "equipment": {
+    "loaded": [],
     "slots": {
       "MainHand": "field_spear"
-    },
-    "loaded": []
+    }
   },
   "equipped_consumable": null,
   "experience": {
@@ -411,35 +416,35 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 51,
+  "format_version": 52,
   "inventory": {
     "entries": [
       {
-        "key": 1,
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        },
         "item": "battery",
+        "key": 1
+      },
+      {
         "contents": {
           "Stack": {
             "quantity": 1
           }
-        }
-      },
-      {
-        "key": 2,
+        },
         "item": "mycelium",
-        "contents": {
-          "Stack": {
-            "quantity": 1
-          }
-        }
+        "key": 2
       },
       {
-        "key": 3,
-        "item": "roach_meat",
         "contents": {
           "Stack": {
             "quantity": 1
           }
-        }
+        },
+        "item": "roach_meat",
+        "key": 3
       }
     ],
     "next_key": 4
@@ -498,6 +503,13 @@
       "contain_the_hushcaps"
     ]
   },
+  "lantern": {
+    "ever_lit": false,
+    "lit": false,
+    "owned": false,
+    "restored": false
+  },
+  "meal": null,
   "merchants": {},
   "npcs": {
     "auditor": {
@@ -515,11 +527,11 @@
           1.0
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     },
     "nemi": {
       "actor": {
@@ -536,32 +548,25 @@
           0.9689124226570129
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     }
   },
   "pickups": [],
   "player_name": "Post Old Relay",
-  "background": "guard",
-  "discovered_locations": [
-    "nivalis",
-    "old_relay"
-  ],
   "powers": {
     "active": null,
     "known": []
   },
-  "recipes": [],
-  "meal": null,
   "progression": {
     "progress": {
+      "granted_skill_points": 0,
       "level": 3,
-      "unspent": 6,
       "skill_unspent": 1,
-      "granted_skill_points": 0
+      "unspent": 6
     },
     "ranks": {
       "agility": 5,
@@ -573,26 +578,27 @@
     },
     "skills": {}
   },
+  "recipes": [],
   "scrip": 0,
   "waystones": {},
   "weapon_rack": {
-    "slots": [
-      null,
-      null
-    ],
     "loaded": [
       false,
       false
+    ],
+    "slots": [
+      null,
+      null
     ]
   },
   "world": {
     "auditor_meeting_day": null,
     "day": 0,
     "guards_hostile": false,
+    "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": null,
     "tovan_shop_unlocked": false,
-    "worm_nest_last_kill": null,
-    "inn_cellar_last_kill": null
+    "worm_nest_last_kill": null
   }
 }

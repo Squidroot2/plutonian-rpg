@@ -859,6 +859,9 @@ fn transfer_chest(
     let Some(entry) = source.entry(key).filter(|entry| entry.item == item) else {
         return "That item is no longer here.".into();
     };
+    if side == StorageSide::Backpack && item.is_unique_quest_item() {
+        return "This item cannot be stored.".into();
+    }
     let quantity = match amount {
         TransferAmount::One => 1,
         TransferAmount::Stack if entry.is_stack() => entry.quantity(),
