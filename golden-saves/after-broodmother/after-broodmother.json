@@ -124,6 +124,54 @@
     }
   },
   "encounters": {
+    "bat_cave_center_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -13.0,
+          5.260000228881836,
+          203.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_east_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -10.0,
+          5.260000228881836,
+          196.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "bat_cave_west_sawjaw": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -19.0,
+          5.260000228881836,
+          196.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
     "cave_first_east_hushcap": {
       "actor": {
         "dead": false,
@@ -336,9 +384,9 @@
       "actor": {
         "dead": false,
         "position": [
-          -14.0,
-          0.6451058983802795,
-          -71.0
+          -29.0,
+          1.0351347923278809,
+          -97.0
         ],
         "rotation": [
           0.0,
@@ -380,61 +428,29 @@
         ]
       }
     },
+    "inn_storeroom_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -90.80000305175781,
+          -1.1399999856948853,
+          506.79998779296875
+        ],
+        "rotation": [
+          0.0,
+          0.9063078165054321,
+          0.0,
+          -0.42261824011802673
+        ]
+      }
+    },
     "near_trail_worm": {
       "actor": {
         "dead": false,
         "position": [
-          14.0,
-          -0.014943540096282959,
-          -27.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ]
-      }
-    },
-    "relay_archive_hushcap": {
-      "actor": {
-        "dead": false,
-        "position": [
-          3.200000047683716,
-          -10.0,
+          27.0,
+          0.09006410837173462,
           -34.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ]
-      }
-    },
-    "relay_junction_worm": {
-      "actor": {
-        "dead": false,
-        "position": [
-          -3.5,
-          -9.4399995803833,
-          -18.5
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ]
-      }
-    },
-    "relay_roach": {
-      "actor": {
-        "dead": false,
-        "position": [
-          7.0,
-          -9.680000305175781,
-          -20.5
         ],
         "rotation": [
           0.0,
@@ -464,15 +480,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -53.62675476074219,
-          0.5419146418571472,
-          -64.12110900878906
+          -53.40403366088867,
+          0.537666916847229,
+          -63.83794021606445
         ],
         "rotation": [
           0.0,
-          0.9309905767440796,
+          0.9892480969429016,
           0.0,
-          0.36504313349723816
+          -0.1462469846010208
         ]
       }
     },
@@ -481,7 +497,7 @@
         "dead": false,
         "position": [
           -38.0,
-          0.5776007771492004,
+          0.5776005387306213,
           -66.5
         ],
         "rotation": [
@@ -497,7 +513,7 @@
         "dead": false,
         "position": [
           -40.5,
-          0.5250969529151917,
+          0.5250964760780334,
           -63.0
         ],
         "rotation": [
@@ -513,7 +529,7 @@
         "dead": false,
         "position": [
           -42.5,
-          0.6076033711433411,
+          0.607603132724762,
           -68.5
         ],
         "rotation": [
@@ -528,15 +544,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -45.5,
-          0.5250969529151917,
-          -63.0
+          -55.00236892700195,
+          0.5585426688194275,
+          -65.22956085205078
         ],
         "rotation": [
           0.0,
-          0.13052619993686676,
+          0.8281005620956421,
           0.0,
-          0.9914448857307434
+          0.5605794787406921
         ]
       }
     },
@@ -544,15 +560,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -46.5,
-          0.6376054883003235,
-          -70.5
+          -56.911643981933594,
+          0.5814430117607117,
+          -66.75613403320312
         ],
         "rotation": [
           0.0,
-          0.9659258127212524,
+          0.652644693851471,
           0.0,
-          -0.2588190734386444
+          0.757664144039154
         ]
       }
     },
@@ -560,15 +576,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -50.61786651611328,
-          0.5120173692703247,
-          -62.12809753417969
+          -56.245723724365234,
+          0.5407445430755615,
+          -64.04310607910156
         ],
         "rotation": [
           0.0,
-          0.4687723219394684,
+          0.8040673732757568,
           0.0,
-          0.8833189606666565
+          0.594538152217865
         ]
       }
     },
@@ -576,15 +592,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -51.65235900878906,
-          0.5915175676345825,
-          -67.42772674560547
+          -51.651161193847656,
+          0.5912699699401855,
+          -67.41121673583984
         ],
         "rotation": [
           0.0,
-          0.9920085668563843,
+          0.8652946949005127,
           0.0,
-          0.12617053091526031
+          0.5012634992599487
         ]
       }
     },
@@ -592,15 +608,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -53.50643539428711,
-          0.6573016047477722,
-          -71.81299591064453
+          -57.160789489746094,
+          0.5616851449012756,
+          -65.43904113769531
         ],
         "rotation": [
           0.0,
-          0.8878731727600098,
+          0.9390198588371277,
           0.0,
-          -0.460088312625885
+          0.343862920999527
         ]
       }
     },
@@ -633,7 +649,7 @@
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
-    "player": 150
+    "player": 110
   },
   "format_version": 49,
   "inventory": {
@@ -709,7 +725,8 @@
       "DiscoveredWormNest",
       "EnteredWormNest",
       "SightedBroodmother",
-      "DefeatedBroodmother"
+      "DefeatedBroodmother",
+      "RestedAtBed"
     ],
     "progress": {
       "last_light": {
@@ -751,19 +768,40 @@
           1.0
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
+      }
+    },
+    "innkeeper": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -105.0,
+          -1.4600000381469727,
+          507.0
+        ],
+        "rotation": [
+          0.0,
+          1.0,
+          0.0,
+          -4.371138828673793e-8
+        ]
       },
-      "corpse_loot": []
+      "corpse_loot": [],
+      "flee": {
+        "behavior": "Peaceful",
+        "home": null
+      }
     },
     "nemi": {
       "actor": {
         "dead": false,
         "position": [
           3.0,
-          -0.06497299671173096,
-          -1.0
+          -0.046971678733825684,
+          -2.200000047683716
         ],
         "rotation": [
           0.0,
@@ -772,11 +810,11 @@
           0.9689124226570129
         ]
       },
+      "corpse_loot": [],
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      },
-      "corpse_loot": []
+      }
     }
   },
   "pickups": [],
@@ -789,10 +827,10 @@
   },
   "progression": {
     "progress": {
+      "granted_skill_points": 0,
       "level": 4,
-      "unspent": 9,
       "skill_unspent": 2,
-      "granted_skill_points": 0
+      "unspent": 9
     },
     "ranks": {
       "agility": 10,
@@ -821,10 +859,10 @@
     "auditor_meeting_day": null,
     "day": 6,
     "guards_hostile": false,
+    "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": null,
     "tovan_shop_unlocked": false,
-    "worm_nest_last_kill": null,
-    "inn_cellar_last_kill": null
+    "worm_nest_last_kill": null
   }
 }

@@ -55,6 +55,8 @@ python3 scripts/saves/golden_saves.py --recapture after-broodmother
 ```
 
 This runs the headless scenario, exports the bed save to `golden-saves/<scenario>/<scenario>.json`, and runs `--check`.
+`cargo test --locked` (and CI) runs every scenario in `scenario_names()` into a temporary directory and validates the output through the save creation path,
+without comparing its exact contents to the committed fixture.
 To list available scenarios or write to an explicit path, invoke `plutonian-golden-capture` directly:
 
 ```sh

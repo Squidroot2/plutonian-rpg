@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     GameState,
-    combat::{Dead, Hit},
+    combat::{CombatState, Dead, Hit},
     content::{
         AppearanceChoices, BackgroundId, BodyBuild, ContentId, GrowthStyle, MarkingStyle,
         SurfaceRole,
@@ -23,14 +23,19 @@ use crate::{
         PlayerWorldExt,
     },
     quest::{QuestAction, QuestJournal},
-    save::{EncounterId, RunSave, SaveSlot},
+    save::{EncounterId, RespawnClock, RunSave, SaveNotice, SaveSlot},
     ui::loot_ui::LootAction,
     world::{Area, WorldLayout},
     worm_nest::{
         INTERIOR_EXIT_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
     },
 };
+use az::CheckedAs;
 use bevy::prelude::*;
+
+/// Margin beyond `SEARCH_SECONDS` for losing sight, transitioning phases, and
+/// updating `CombatState` after the search timer expires.
+const COMBAT_CLEAR_MARGIN_SECONDS: f32 = 2.0;
 
 struct Scenario {
     name: &'static str,
@@ -211,13 +216,53 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     wait_for_playable_area(&mut app, Area::Surface);
 
     place_player(&mut app, WorldLayout::Campaign.start());
-    for _ in 0..crate::save::RESPAWN_DAYS {
+    // Exiting the Worm Nest lands on the surface return ledge inside the burrow
+    // worms' aggro range; teleporting away leaves them searching for up to
+    // SEARCH_SECONDS, so wait for combat to clear before sleeping.
+    wait_for_combat_clear(&mut app)?;
+    for night in 1..=crate::save::RESPAWN_DAYS {
+        if *app.world().resource::<CombatState>() == CombatState::Engaged {
+            return Err(format!(
+                "bed save on night {night} refused: player is in combat"
+            ));
+        }
+        let day_before = app.world().resource::<RespawnClock>().day();
         save_at_checkpoint_bed(&mut app);
+        let day_after = app.world().resource::<RespawnClock>().day();
+        if day_after != day_before + 1 {
+            if *app.world().resource::<CombatState>() == CombatState::Engaged {
+                return Err(format!(
+                    "bed save on night {night} refused: player is in combat"
+                ));
+            }
+            let notice = app.world().resource::<SaveNotice>().text;
+            return Err(format!(
+                "bed save on night {night} did not advance day ({day_before} -> {day_after}, notice: {notice:?})"
+            ));
+        }
     }
     if app.world().resource::<RunSave>().checkpoint().is_none() {
         return Err("bed save did not record a checkpoint".to_owned());
     }
     Ok(())
+}
+
+fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
+    let budget_seconds = crate::enemy::SEARCH_SECONDS + COMBAT_CLEAR_MARGIN_SECONDS;
+    let max_steps = (budget_seconds / crate::test_app::STEP.as_secs_f32())
+        .ceil()
+        .checked_as::<usize>()
+        .ok_or_else(|| format!("invalid combat-clear step budget for {budget_seconds}s"))?;
+    for _ in 0..max_steps {
+        app.update();
+        if *app.world().resource::<CombatState>() == CombatState::Clear {
+            return Ok(());
+        }
+        std::thread::yield_now();
+    }
+    Err(format!(
+        "combat did not clear within {budget_seconds:.1}s ({max_steps} steps)"
+    ))
 }
 
 fn defeat_with_hit(app: &mut App, target: Entity) {
@@ -268,4 +313,26 @@ fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
         .0;
     app.world_mut().trigger(pointer_click(take_all));
     tap_key(app, KeyCode::Escape, "");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn golden_capture_scenarios_finish_and_create_valid_saves() {
+        let names = scenario_names();
+        assert!(!names.is_empty(), "at least one capture scenario expected");
+        let temp_dir = TempDirGuard::new("plutonian-golden-capture-test")
+            .unwrap_or_else(|error| panic!("could not create temp dir: {error}"));
+        for name in names {
+            let json_path = temp_dir.path().join(format!("{name}.json"));
+            let save_path = temp_dir.path().join(format!("{name}.save"));
+            capture(name, Some(&json_path))
+                .unwrap_or_else(|error| panic!("capture scenario {name:?} failed: {error}"));
+            crate::save::create_from_json(&json_path, &save_path).unwrap_or_else(|error| {
+                panic!("create_from_json failed for scenario {name:?}: {error}")
+            });
+        }
+    }
 }
