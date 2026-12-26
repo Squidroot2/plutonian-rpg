@@ -254,11 +254,9 @@ impl LiveAreaRecords {
                     id,
                     LiveNpc {
                         actor: LiveActor {
-                            position: if saved.use_inn_post(id) {
-                                crate::crossing::INNKEEPER_POST.to_array()
-                            } else {
-                                saved.actor.position
-                            },
+                            position: saved
+                                .authored_post(id)
+                                .map_or(saved.actor.position, |post| post.to_array()),
                             rotation: saved.actor.rotation,
                             scale: Vec3::ONE.to_array(),
                             health: 0.0,
@@ -691,7 +689,11 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             .expect("record found while collecting entities");
         let actor = &record.actor;
         let checkpoint = state.checkpoint_npcs.contains(&id);
-        if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+        let reset_ilo_to_camp = mode == LiveRestoreMode::Reentry
+            && id == NpcId::Ilo
+            && !actor.dead
+            && record.flee.is_calm();
+        if !reset_ilo_to_camp && let Some(mut transform) = world.get_mut::<Transform>(entity) {
             *transform = actor_transform(actor);
         }
         if let Some(mut health) = world.get_mut::<Health>(entity) {
@@ -703,14 +705,16 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
                 health.set_current(actor.health);
             }
         }
-        if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
-            flee.restore(&record.flee);
-        } else {
-            // Fresh caravan villagers gain their flee state only when
-            // the convoy parks; a restored resident needs it now.
-            let mut flee = FleeState::civilian();
-            flee.restore(&record.flee);
-            world.entity_mut(entity).insert(flee);
+        if !reset_ilo_to_camp {
+            if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
+                flee.restore(&record.flee);
+            } else {
+                // Fresh caravan villagers gain their flee state only when
+                // the convoy parks; a restored resident needs it now.
+                let mut flee = FleeState::civilian();
+                flee.restore(&record.flee);
+                world.entity_mut(entity).insert(flee);
+            }
         }
         if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
             reward.player_contributed = record.player_contributed;

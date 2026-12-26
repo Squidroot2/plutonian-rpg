@@ -1038,7 +1038,7 @@ pub(super) fn restore_actors(
     {
         if matches!(id, NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo)
             && let Some(saved) = save.npcs.get(&id)
-            && !saved.use_inn_post(id)
+            && saved.authored_post(id).is_none()
         {
             saved.restore(
                 &mut transform,

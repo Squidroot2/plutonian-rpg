@@ -344,9 +344,19 @@ impl GroundMovement {
         waypoint: Vec3,
     ) -> bool {
         let delta = (waypoint - position).with_y(0.0);
-        if !clear_path(spatial, terrain, position, position + delta) {
-            return false;
-        }
+        clear_path(spatial, terrain, position, position + delta)
+            && self.has_ground_support(spatial, terrain, position, waypoint)
+    }
+
+    /// Walk the horizontal segment in `MAX_GROUND_STEP` increments, confirming continuous floor support.
+    pub(crate) fn has_ground_support(
+        &self,
+        spatial: &SpatialQuery,
+        terrain: &SpatialQueryFilter,
+        position: Vec3,
+        waypoint: Vec3,
+    ) -> bool {
+        let delta = (waypoint - position).with_y(0.0);
         let mut remaining = delta.length();
         let direction = delta.normalize_or_zero();
         let mut point = position;
@@ -1231,7 +1241,15 @@ pub(crate) fn move_ground_enemies(
     catalog: Option<Res<Statuses>>,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
-    actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::FleeState>)>>,
+    actors: Query<
+        Entity,
+        Or<(
+            With<Player>,
+            With<Enemy>,
+            With<crate::nemi::FleeState>,
+            With<GroundMovement>,
+        )>,
+    >,
     mut enemies: Query<
         (
             Entity,
