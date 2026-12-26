@@ -46,7 +46,7 @@ so live morning state and saved checkpoints always agree:
 ## What persists, what resets, and absent Areas
 
 Checkpoints persist durable run state by stable content IDs:
-checkpoint bed, player identity and background, quest journal and tracked list,
+checkpoint bed, player identity, look, and background, quest journal and tracked list,
 progression ranks and unspent pools, learned Powers and recipes,
 inventory, equipment, individual ranged weapon chamber states, chests, weapon rack,
 scrip, dungeon state, world day and respawn timers, merchant state,
@@ -56,7 +56,9 @@ guard hostility, and pending contribution credit.
 
 Transient state — UI, input, dialogue, camera orbit, active status effects,
 and current health/stamina/Uumma — is not saved;
-restored living actors load at full pools and visuals rebuild from catalogs.
+restored living actors load at full pools.
+NPC visuals rebuild from their catalog profiles,
+and the player's from the [look](plutonian-appearance.md) saved with their identity.
 
 While the player is in one Area, the run keeps in-memory live records
 for absent Areas (exact actor health, poses, loot, merchants, pickups, and route progress).

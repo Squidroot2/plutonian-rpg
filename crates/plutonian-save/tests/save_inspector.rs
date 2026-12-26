@@ -282,6 +282,46 @@ fn golden_fixture_and_real_bed_save_round_trip_through_create() {
     }
 }
 
+/// Documents whose saved player look is missing or invalid, with the expected error.
+fn invalid_looks(fixture: &serde_json::Value) -> Vec<(serde_json::Value, &'static str)> {
+    use serde_json::json;
+
+    let with_look = |field: &str, value: serde_json::Value| {
+        let mut document = fixture.clone();
+        document["appearance"][field] = value;
+        document
+    };
+    let mut missing_look = fixture.clone();
+    missing_look
+        .as_object_mut()
+        .expect("fixture object")
+        .remove("appearance");
+    vec![
+        (missing_look, "appearance"),
+        (with_look("scale", json!(0.0)), "appearance scale"),
+        (
+            with_look("build", json!("bogus")),
+            "Unknown body build bogus",
+        ),
+        (
+            with_look("growth", json!("bogus")),
+            "Unknown head growth bogus",
+        ),
+        (
+            with_look("marking", json!("bogus")),
+            "Unknown body marking bogus",
+        ),
+        (
+            with_look("tints", json!({"bogus": [0.0, 0.0, 0.0]})),
+            "Unknown surface role bogus",
+        ),
+        (
+            with_look("tints", json!({"cloak": [0.0, 2.0, 0.0]})),
+            "appearance tint cloak",
+        ),
+    ]
+}
+
 #[test]
 fn malformed_and_invalid_fixtures_create_no_output() {
     use serde_json::{Value, json};
@@ -411,6 +451,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (missing_skills, "skills"),
             (extra_skill_balance, "skill_points"),
         ]
+        .into_iter()
+        .chain(invalid_looks(&fixture))
         .map(|(data, message)| (data.to_string(), message)),
     );
 

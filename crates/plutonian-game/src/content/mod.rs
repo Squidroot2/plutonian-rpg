@@ -12,6 +12,7 @@ mod items;
 mod locations;
 mod npcs;
 mod placements;
+mod plutonian_appearance;
 mod powers;
 mod recipes;
 mod skills;

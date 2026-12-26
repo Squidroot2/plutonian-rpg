@@ -6,3 +6,4 @@ mod inn;
 mod petting;
 mod walk_home;
 use crossing::*;
+pub(super) use crossing::{assert_profile_pieces, descendants};

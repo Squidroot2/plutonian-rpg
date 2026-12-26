@@ -8,7 +8,7 @@ use crate::{
     appearance::MountedPiece,
     combat::{Dead, Health, Hit},
     content::{
-        AppearancePiece, ContentId, NpcAppearance, NpcId, Placements, SurfaceRole, test_npcs,
+        AppearancePiece, ContentId, NpcId, Placements, PlutonianAppearance, SurfaceRole, test_npcs,
     },
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
@@ -127,7 +127,7 @@ fn pieces_under(world: &World, actor: Entity) -> Vec<(Entity, MountedPiece, Visi
         .collect()
 }
 
-fn descendants(world: &World, root: Entity) -> Vec<Entity> {
+pub(in crate::headless) fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     let mut found = vec![root];
     let mut next = 0;
     while let Some(&entity) = found.get(next) {
@@ -139,10 +139,19 @@ fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     found
 }
 
-/// Exactly the catalog's growth and marking, loaded and riding their bones.
-/// A worn helmet hides the growth and nothing else.
+/// The catalog profile of one NPC, mounted on `actor`.
 pub(super) fn assert_pieces(world: &World, actor: Entity, id: NpcId) {
-    let profile = test_npcs().appearance(id);
+    assert_profile_pieces(world, actor, &test_npcs().appearance(id), id.key());
+}
+
+/// Exactly the profile's growth and marking, loaded and riding their bones.
+/// A worn helmet hides the growth and nothing else.
+pub(in crate::headless) fn assert_profile_pieces(
+    world: &World,
+    actor: Entity,
+    profile: &PlutonianAppearance,
+    who: &str,
+) {
     let helmet = world
         .get::<Equipment>(actor)
         .is_some_and(|kit| kit.get(EquipmentSlot::Helmet).is_some());
@@ -158,7 +167,7 @@ pub(super) fn assert_pieces(world: &World, actor: Entity, id: NpcId) {
             .into_iter()
             .chain(profile.marking())
             .collect::<Vec<_>>(),
-        "{id:?} mounts each catalog piece once"
+        "{who} mounts each profile piece once"
     );
     for (entity, mounted, visibility) in mounted {
         let (bone, hidden) = match mounted.piece {
@@ -168,7 +177,7 @@ pub(super) fn assert_pieces(world: &World, actor: Entity, id: NpcId) {
         assert_eq!(
             visibility == Visibility::Hidden,
             hidden,
-            "{id:?}'s {} visibility",
+            "{who}'s {} visibility",
             mounted.piece.key()
         );
         let mount = world
@@ -178,14 +187,14 @@ pub(super) fn assert_pieces(world: &World, actor: Entity, id: NpcId) {
         assert_eq!(
             world.get::<Name>(mount).map(Name::as_str),
             Some(bone),
-            "{id:?}'s {} rides its bone",
+            "{who}'s {} rides its bone",
             mounted.piece.key()
         );
         assert!(
             descendants(world, entity)
                 .iter()
                 .any(|&part| world.get::<Mesh3d>(part).is_some()),
-            "{id:?}'s {} model is instantiated",
+            "{who}'s {} model is instantiated",
             mounted.piece.key()
         );
     }
@@ -258,7 +267,7 @@ fn exercise_growth_tint(app: &mut App) {
         .find(|&entity| app.world().get::<ActorVisual>(entity).is_some())
         .expect("Vey's visual child");
     app.world_mut()
-        .get_mut::<NpcAppearance>(visual)
+        .get_mut::<PlutonianAppearance>(visual)
         .expect("Vey's profile")
         .set_tint(SurfaceRole::Growth, TINT);
 

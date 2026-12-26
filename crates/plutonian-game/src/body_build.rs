@@ -163,7 +163,7 @@ mod tests {
     use super::*;
     use crate::{
         appearance::{AppearancePlugin, bind_actor_appearance},
-        content::NpcAppearance,
+        content::PlutonianAppearance,
         loading::{PendingScene, scene_ready},
         test_app,
     };
@@ -232,7 +232,7 @@ mod tests {
                     .spawn((
                         WorldAssetRoot(scene.clone()),
                         PendingScene,
-                        NpcAppearance::with_build(build),
+                        PlutonianAppearance::with_build(build),
                     ))
                     .observe(scene_ready)
                     .observe(bind_actor_appearance)
@@ -270,7 +270,7 @@ mod tests {
         let (target, twin) = visuals[1];
         app.world_mut()
             .entity_mut(changed)
-            .insert(NpcAppearance::with_build(target));
+            .insert(PlutonianAppearance::with_build(target));
         for _ in 0..2 {
             let instance_id = **app
                 .world()

@@ -1,5 +1,9 @@
 use super::*;
-use crate::inventory::InventoryEntry;
+use crate::{
+    content::{AppearanceChoices, BodyBuild, GrowthStyle, MarkingStyle, SurfaceRole},
+    inventory::InventoryEntry,
+    player::PlayerAppearance,
+};
 
 // The save wire format stores item and encounter IDs as strings so authored
 // IDs stay stable across code changes. `WireSnapshot` mirrors the runtime
@@ -19,6 +23,7 @@ pub(super) struct WireSnapshot {
     player_name: String,
     checkpoint_bed: String,
     background: Option<BackgroundId>,
+    appearance: WireAppearance,
     journal: SavedJournal,
     inventory: Inventory<String>,
     equipment: Equipment<String>,
@@ -38,6 +43,68 @@ pub(super) struct WireSnapshot {
     meal: Meal,
     discovered_locations: BTreeSet<String>,
     merchants: BTreeMap<String, SavedMerchant<String>>,
+}
+
+/// The player's look under its semantic keys.
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+struct WireAppearance {
+    scale: f32,
+    build: String,
+    growth: Option<String>,
+    marking: Option<String>,
+    tints: BTreeMap<String, [f32; 3]>,
+}
+
+fn wire_appearance(appearance: &PlayerAppearance) -> WireAppearance {
+    let choices = appearance.profile().choices();
+    WireAppearance {
+        scale: choices.scale,
+        build: choices.build.key().to_owned(),
+        growth: choices.growth.map(|style| style.key().to_owned()),
+        marking: choices.marking.map(|style| style.key().to_owned()),
+        tints: choices
+            .tints
+            .iter()
+            .map(|(role, &color)| (role.key().to_owned(), color))
+            .collect(),
+    }
+}
+
+fn parse_appearance(wire: &WireAppearance) -> io::Result<PlayerAppearance> {
+    fn known<T>(
+        parse: impl Fn(&str) -> Option<T>,
+        what: &'static str,
+    ) -> impl Fn(&String) -> io::Result<T> {
+        move |key| parse(key).ok_or_else(|| invalid_save(format!("Unknown {what} {key}")))
+    }
+    PlayerAppearance::new(AppearanceChoices {
+        scale: wire.scale,
+        build: known(BodyBuild::from_key, "body build")(&wire.build)?,
+        growth: wire
+            .growth
+            .as_ref()
+            .map(known(GrowthStyle::from_key, "head growth"))
+            .transpose()?,
+        marking: wire
+            .marking
+            .as_ref()
+            .map(known(MarkingStyle::from_key, "body marking"))
+            .transpose()?,
+        tints: wire
+            .tints
+            .iter()
+            .map(|(role, &color)| Ok((known(SurfaceRole::from_key, "surface role")(role)?, color)))
+            .collect::<io::Result<_>>()?,
+    })
+    .map_err(invalid_save)
 }
 
 fn string_item(id: ItemKind) -> String {
@@ -177,6 +244,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
         player_name: snapshot.player_name.clone(),
         checkpoint_bed: snapshot.checkpoint_bed.as_str().to_owned(),
         background: snapshot.background,
+        appearance: wire_appearance(&snapshot.appearance),
         journal: snapshot.journal.clone(),
         inventory: string_inventory(&snapshot.inventory),
         equipment: Equipment {
@@ -339,6 +407,7 @@ pub(super) fn into_snapshot(
         player_name: wire.player_name,
         checkpoint_bed: parse_checkpoint_bed(&wire.checkpoint_bed)?,
         background: wire.background,
+        appearance: parse_appearance(&wire.appearance)?,
         journal,
         inventory: parse_inventory(wire.inventory)?,
         equipment: Equipment {

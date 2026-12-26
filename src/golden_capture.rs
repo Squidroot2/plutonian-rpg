@@ -9,13 +9,19 @@ use std::{
 use crate::{
     GameState,
     combat::{Dead, Hit},
-    content::{BackgroundId, ContentId},
+    content::{
+        AppearanceChoices, BackgroundId, BodyBuild, ContentId, GrowthStyle, MarkingStyle,
+        SurfaceRole,
+    },
     headless_harness::{
         encounter, game, gather_pickup, load_session, place_player, save_at_checkpoint_bed,
         step_until, tap_key, wait_for_playable_area,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
-    player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerWorldExt},
+    player::{
+        NewAppearance, NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerAppearance,
+        PlayerWorldExt,
+    },
     quest::{QuestAction, QuestJournal},
     save::{EncounterId, RunSave, SaveSlot},
     ui::loot_ui::LootAction,
@@ -135,6 +141,18 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         let world = app.world_mut();
         world.resource_mut::<NewPlayerName>().0 = "Nest Aftermath".into();
         world.resource_mut::<NewBackground>().0 = Some(BackgroundId::Guard);
+        world.resource_mut::<NewAppearance>().0 = PlayerAppearance::new(AppearanceChoices {
+            scale: 1.0625,
+            build: BodyBuild::Slim,
+            growth: Some(GrowthStyle::SweptFan),
+            marking: Some(MarkingStyle::HighCollar),
+            tints: [
+                (SurfaceRole::Cloak, [0.25, 0.125, 0.5]),
+                (SurfaceRole::Growth, [0.5, 0.75, 0.625]),
+                (SurfaceRole::Marking, [0.5, 0.25, 0.125]),
+            ]
+            .into(),
+        })?;
         world.insert_resource(SaveSlot::open(Some(save_dir.to_path_buf())));
     }
     load_session(&mut app);

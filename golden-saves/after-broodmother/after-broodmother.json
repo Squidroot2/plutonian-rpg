@@ -1,4 +1,27 @@
 {
+  "appearance": {
+    "build": "slim",
+    "growth": "swept_fan",
+    "marking": "high_collar",
+    "scale": 1.0625,
+    "tints": {
+      "cloak": [
+        0.25,
+        0.125,
+        0.5
+      ],
+      "growth": [
+        0.5,
+        0.75,
+        0.625
+      ],
+      "marking": [
+        0.5,
+        0.25,
+        0.125
+      ]
+    }
+  },
   "background": "guard",
   "cavern_defeats": [],
   "checkpoint_bed": "starting_tent_bed",
@@ -612,7 +635,7 @@
     "npc_contributions": [],
     "player": 150
   },
-  "format_version": 48,
+  "format_version": 49,
   "inventory": {
     "entries": [
       {
