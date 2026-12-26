@@ -4,8 +4,9 @@ use bevy::{gltf::Gltf, prelude::*};
 
 use crate::{
     GameState,
+    attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::{CollectedPickups, Items, PlacedPickup, Placements, Powers},
+    content::{CollectedPickups, ContentId, Items, PlacedPickup, Placements, Powers},
     equipment::Equipment,
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
@@ -93,6 +94,12 @@ pub struct DropRequest {
 #[derive(Event)]
 pub struct ReadManual(pub InventoryKey);
 
+/// Emitted only when a Power is learned by reading a manual.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerLearned {
+    pub power: ContentId,
+}
+
 /// The selected consumable kind. Its quantity always comes from the bag,
 /// and the selection persists even when that quantity is zero.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -141,10 +148,11 @@ pub(crate) fn read_manual(
     request: On<ReadManual>,
     items: Res<Items>,
     powers: Res<Powers>,
-    mut players: Query<(&mut Inventory, &mut KnownPowers), With<Player>>,
+    mut commands: Commands,
+    mut players: Query<(&mut Inventory, &mut KnownPowers, &AttributeRanks), With<Player>>,
     mut notice: ResMut<InventoryNotice>,
 ) {
-    let Ok((mut inventory, mut known)) = players.single_mut() else {
+    let Ok((mut inventory, mut known, ranks)) = players.single_mut() else {
         return;
     };
     let Some(power) = inventory
@@ -158,9 +166,20 @@ pub(crate) fn read_manual(
     };
     if known.knows(power) {
         notice.0 = format!("You already know {}.", definition.name);
-    } else if inventory.take_entry(request.0, 1).is_some() {
+        return;
+    }
+    let focus = ranks.rank(AttributeId::Focus);
+    if focus < definition.min_focus {
+        notice.0 = format!(
+            "Requires Focus {} to study {} (current: {}).",
+            definition.min_focus, definition.name, focus
+        );
+        return;
+    }
+    if inventory.take_entry(request.0, 1).is_some() {
         known.learn(power);
         notice.0 = format!("Learned {}.", definition.name);
+        commands.trigger(PowerLearned { power });
     }
 }
 #[derive(Resource, Default)]
@@ -607,13 +626,20 @@ mod tests {
         assert_eq!(format_weight_kg(u64::MAX), "1844674407370955161.5");
     }
 
+    #[derive(Resource, Default)]
+    struct LearnedLog(Vec<ContentId>);
+
     #[test]
     fn manuals_teach_once_without_changing_the_active_power() {
         let mut app = App::new();
         app.insert_resource(test_items().clone())
             .insert_resource(test_powers().clone())
             .init_resource::<InventoryNotice>()
-            .add_observer(read_manual);
+            .init_resource::<LearnedLog>()
+            .add_observer(read_manual)
+            .add_observer(|event: On<PowerLearned>, mut log: ResMut<LearnedLog>| {
+                log.0.push(event.power);
+            });
         app.world_mut().spawn(Player::default());
         let world = app.world_mut();
         for (index, (item, power)) in [
@@ -636,6 +662,7 @@ mod tests {
                 .try_into()
                 .expect("two manuals");
             world.trigger(ReadManual(second));
+            world.flush();
             assert!(world.actor_data::<KnownPowers>().knows(power));
             assert_eq!(
                 world.actor_data::<KnownPowers>().active(),
@@ -643,10 +670,15 @@ mod tests {
             );
             assert_eq!(world.actor_data::<Inventory>().count(item), 1);
             assert!(world.actor_data::<Inventory>().entry(second).is_none());
+            assert_eq!(world.resource::<LearnedLog>().0.last(), Some(&power));
+            let learned_count = world.resource::<LearnedLog>().0.len();
             world.resource_mut::<InventoryNotice>().0.clear();
             world.trigger(ReadManual(second));
+            world.flush();
             assert!(world.resource::<InventoryNotice>().0.is_empty());
+            assert_eq!(world.resource::<LearnedLog>().0.len(), learned_count);
             world.trigger(ReadManual(first));
+            world.flush();
             assert_eq!(world.actor_data::<Inventory>().count(item), 1);
             assert!(
                 world
@@ -654,6 +686,7 @@ mod tests {
                     .0
                     .contains("already know")
             );
+            assert_eq!(world.resource::<LearnedLog>().0.len(), learned_count);
             if index == 0 {
                 world
                     .actor_data_mut::<KnownPowers>()
@@ -661,6 +694,123 @@ mod tests {
                     .expect("learned power");
             }
         }
+        assert_eq!(
+            world.resource::<LearnedLog>().0,
+            vec![ContentId::new("heal"), ContentId::new("crystal_bolt")]
+        );
+    }
+
+    #[test]
+    fn manual_study_requires_confirmed_focus_and_emits_power_learned() {
+        use crate::{
+            attributes::AttributeAllocationDraft,
+            food::{Meal, MealEffects, PoolBonus},
+        };
+
+        let heal = ContentId::new("heal");
+        let gated_powers: Powers = ron::from_str(
+            r#"[
+                (
+                    id: "heal",
+                    name: "Heal",
+                    targeting: SelfHeal(strength: 30),
+                    cost: 40,
+                    cast_s: 1.0,
+                    min_focus: 15,
+                ),
+            ]"#,
+        )
+        .expect("gated power catalog");
+        let min_focus = gated_powers.get(heal).expect("heal definition").min_focus;
+        let below_min = min_focus - 1;
+
+        let mut app = App::new();
+        app.insert_resource(test_items().clone())
+            .insert_resource(gated_powers)
+            .init_resource::<InventoryNotice>()
+            .init_resource::<LearnedLog>()
+            .add_observer(read_manual)
+            .add_observer(|event: On<PowerLearned>, mut log: ResMut<LearnedLog>| {
+                log.0.push(event.power);
+            });
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                AttributeRanks::default().with_rank(AttributeId::Focus, below_min),
+            ))
+            .id();
+
+        let world = app.world_mut();
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::HealManual, 1, test_items())
+        );
+        let key = world
+            .actor_data::<Inventory>()
+            .entries_of(ItemKind::HealManual)
+            .next()
+            .expect("carried manual")
+            .key;
+
+        // Confirmed Focus below min_focus refuses cleanly without consuming the manual.
+        world.trigger(ReadManual(key));
+        world.flush();
+        assert!(!world.actor_data::<KnownPowers>().knows(heal));
+        assert_eq!(
+            world.actor_data::<Inventory>().count(ItemKind::HealManual),
+            1
+        );
+        assert!(world.resource::<LearnedLog>().0.is_empty());
+        assert!(
+            world
+                .resource::<InventoryNotice>()
+                .0
+                .contains(&format!("Focus {min_focus}"))
+        );
+
+        // Temporary meal bonuses never satisfy min_focus.
+        world.resource_mut::<InventoryNotice>().0.clear();
+        world.entity_mut(player).insert(Meal::eaten(MealEffects {
+            health: None,
+            stamina: None,
+            uumma: Some(PoolBonus::Fortify(200)),
+        }));
+        world.trigger(ReadManual(key));
+        world.flush();
+        assert!(!world.actor_data::<KnownPowers>().knows(heal));
+        assert_eq!(
+            world.actor_data::<Inventory>().count(ItemKind::HealManual),
+            1
+        );
+        assert!(world.resource::<LearnedLog>().0.is_empty());
+        assert!(
+            world
+                .resource::<InventoryNotice>()
+                .0
+                .contains(&format!("Focus {min_focus}"))
+        );
+
+        // Confirming Focus up to min_focus allows studying the carried manual and consumes it.
+        let mut draft =
+            AttributeAllocationDraft::new(world.actor_data::<AttributeRanks>().clone(), 1)
+                .expect("valid allocation draft");
+        draft
+            .increase(AttributeId::Focus)
+            .expect("stage focus rank");
+        let confirmed = draft.confirm();
+        *world.actor_data_mut::<AttributeRanks>() = confirmed.ranks().clone();
+        world.entity_mut(player).insert(Meal::default());
+
+        world.trigger(ReadManual(key));
+        world.flush();
+        assert!(world.actor_data::<KnownPowers>().knows(heal));
+        assert_eq!(
+            world.actor_data::<Inventory>().count(ItemKind::HealManual),
+            0
+        );
+        assert_eq!(world.resource::<LearnedLog>().0, vec![heal]);
     }
 
     #[test]
