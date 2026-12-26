@@ -353,6 +353,9 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
+    if let Some(status_catalog) = &statuses {
+        powers.validate_statuses(status_catalog)?;
+    }
     if let Some(skill_catalog) = &skills {
         recipes
             .validate_skill_requirements(skill_catalog)
@@ -468,6 +471,7 @@ pub fn validate_catalogs(
     backgrounds.validate(items, powers, recipes)?;
     skills.validate()?;
     statuses.validate(powers)?;
+    powers.validate_statuses(statuses)?;
     crate::dungeon::validate_skill_inspects(skills)
 }
 

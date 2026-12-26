@@ -143,7 +143,10 @@ impl StatusGroupDefinition {
 /// Unconfirmed inputs, attempted hits, and previews never trigger statuses.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StatusTriggerEvent {
+    /// A landed weapon hit.
     ConfirmedHit,
+    /// A landed hit from a Power that names this status as its on-hit effect.
+    ConfirmedPowerHit,
     ConfirmedCast,
 }
 
@@ -164,7 +167,7 @@ pub enum StatusEventCondition {
     WeaponHandedness(Handedness),
     /// Confirmed hit must use a weapon of the named kind.
     WeaponKind(WeaponKind),
-    /// Confirmed cast must be for the named Power ID.
+    /// Confirmed cast or Power hit must be for the named Power ID.
     Power(ContentId),
 }
 
@@ -492,9 +495,9 @@ fn validate_event_conditions(
                 weapon_kind = Some(value);
             }
             StatusEventCondition::Power(id) => {
-                if trigger != StatusTriggerEvent::ConfirmedCast {
+                if trigger == StatusTriggerEvent::ConfirmedHit {
                     return Err(format!(
-                        "condition {condition:?} is only valid on ConfirmedCast triggers"
+                        "condition {condition:?} is only valid on ConfirmedCast or ConfirmedPowerHit triggers"
                     ));
                 }
                 if let Some(existing) = power_id {

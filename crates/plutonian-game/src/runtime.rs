@@ -43,8 +43,9 @@ pub mod inventory {
 }
 pub mod loading {
     pub use crate::loading::{
-        CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene,
-        RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL, scene_ready,
+        CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, CRYSTAL_LANCE_MODEL, FROST_PULSE_MODEL,
+        OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, RELAY_MODEL, RIME_BOLT_MODEL,
+        SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL, scene_ready,
     };
 }
 pub mod player {

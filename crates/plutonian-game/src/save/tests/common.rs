@@ -1108,6 +1108,7 @@ pub(crate) fn worm_nest_renewal_placements() -> Placements {
 
 pub(crate) fn init_session_reset_resources(world: &mut World) {
     world.init_resource::<Messages<Hit>>();
+    world.init_resource::<Messages<PowerHit>>();
     world.init_resource::<Messages<ConfirmedHit>>();
     world.init_resource::<Messages<ActorDefeated>>();
     world.insert_resource(crate::content::test_enemies().clone());

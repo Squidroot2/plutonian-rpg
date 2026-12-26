@@ -6,7 +6,7 @@ use crate::{
     GameState,
     appearance::AppearanceModels,
     camera::Orbit,
-    combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
+    combat::{ActorDefeated, ConfirmedHit, Dead, Hit, PowerHit},
     content::NpcId,
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, DialogueClick, NoticeId},
@@ -325,6 +325,7 @@ fn clear_transients(world: &mut World, entity: Entity) {
     world.insert_resource(crate::trading::ActiveMerchant::default());
     world.insert_resource(MovementInput::default());
     world.resource_mut::<Messages<Hit>>().clear();
+    world.resource_mut::<Messages<PowerHit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
     world
@@ -613,6 +614,7 @@ mod tests {
             .init_resource::<crate::trading::ActiveMerchant>()
             .init_resource::<MovementInput>()
             .add_message::<Hit>()
+            .add_message::<PowerHit>()
             .add_message::<ConfirmedHit>()
             .add_message::<ActorDefeated>()
             .add_message::<ConfirmedStatusEvent>();

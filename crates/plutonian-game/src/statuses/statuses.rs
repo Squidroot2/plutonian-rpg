@@ -8,10 +8,10 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::{
-        ActorCapability, ActorKind, ContentId, ItemKind, StatusAttackKind, StatusCombinationPolicy,
-        StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition,
-        StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength,
-        StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
+        ActorCapability, ActorKind, ContentId, ItemKind, Powers, StatusAttackKind,
+        StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
+        StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient,
+        StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
     },
     dialogue::Dialogue,
     equipment::{Handedness, WeaponKind},
@@ -809,11 +809,16 @@ pub enum ConfirmedEventFacts {
         weapon_handedness: Handedness,
         weapon_kind: WeaponKind,
     },
+    PowerHit {
+        power_id: ContentId,
+    },
     #[allow(
         dead_code,
         reason = "consumed by confirmed Power cast triggers in #902"
     )]
-    Cast { power_id: ContentId },
+    Cast {
+        power_id: ContentId,
+    },
 }
 
 /// Candidate status grant supplied alongside a confirmed event.
@@ -874,6 +879,9 @@ fn event_matches_definition(facts: &ConfirmedEventFacts, definition: &StatusDefi
             ConfirmedEventFacts::Hit { .. },
             StatusTriggerEvent::ConfirmedHit
         ) | (
+            ConfirmedEventFacts::PowerHit { .. },
+            StatusTriggerEvent::ConfirmedPowerHit
+        ) | (
             ConfirmedEventFacts::Cast { .. },
             StatusTriggerEvent::ConfirmedCast
         )
@@ -899,9 +907,10 @@ fn event_matches_definition(facts: &ConfirmedEventFacts, definition: &StatusDefi
                 ConfirmedEventFacts::Hit { weapon_kind, .. },
                 StatusEventCondition::WeaponKind(required),
             ) => *weapon_kind == required,
-            (ConfirmedEventFacts::Cast { power_id }, StatusEventCondition::Power(required)) => {
-                *power_id == required
-            }
+            (
+                ConfirmedEventFacts::Cast { power_id } | ConfirmedEventFacts::PowerHit { power_id },
+                StatusEventCondition::Power(required),
+            ) => *power_id == required,
             _ => false,
         })
 }
@@ -986,7 +995,7 @@ fn clear_defeated_actor_statuses(
 
 /// Facts of the swing behind a confirmed hit, taken from the attacker's
 /// in-progress swings: the swing that produced the hit, captured when it
-/// began. A hit with no weapon swing (projectile, Power, bite, fist)
+/// began. A hit with no weapon swing (projectile, bite, fist)
 /// carries no facts and routes nothing, so later equipment changes
 /// cannot alter a grant. Full per-hand provenance for perk triggers
 /// is #804.
@@ -1016,8 +1025,11 @@ fn confirmed_hit_facts(attacks: Option<&WeaponAttack>) -> Option<(ItemKind, Conf
 /// Runs after combat resolution settles consequences. Only
 /// movement-speed statuses route here; perk-specific triggers (#804)
 /// carry their own provenance and later actions see grants immediately.
+/// A Power's hit grants only the status that Power names, whatever weapon
+/// its caster happens to be swinging when it lands.
 fn route_confirmed_hits(
     catalog: Option<Res<Statuses>>,
+    powers: Option<Res<Powers>>,
     attacks: Query<&WeaponAttack>,
     mut hits: MessageReader<ConfirmedHit>,
     mut events: MessageWriter<ConfirmedStatusEvent>,
@@ -1027,6 +1039,25 @@ fn route_confirmed_hits(
         return;
     };
     for hit in hits.read() {
+        if let Some(power_id) = hit.power {
+            let status = powers
+                .as_ref()
+                .and_then(|powers| powers.get(power_id).ok())
+                .and_then(|power| power.targeting.on_hit_status());
+            if let Some(effect_id) = status {
+                events.write(ConfirmedStatusEvent {
+                    event_id: None,
+                    source_actor: hit.source,
+                    target_actor: Some(hit.target),
+                    facts: ConfirmedEventFacts::PowerHit { power_id },
+                    candidates: vec![StatusGrantCandidate {
+                        effect_id,
+                        grant_id: power_id,
+                    }],
+                });
+            }
+            continue;
+        }
         let Some((item, facts)) = confirmed_hit_facts(attacks.get(hit.source).ok()) else {
             continue;
         };
