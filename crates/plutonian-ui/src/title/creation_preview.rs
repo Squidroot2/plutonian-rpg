@@ -29,6 +29,7 @@ use plutonian_game::{
     loading::CHARACTER_MODEL,
     player::{PlayerAppearance, idle_clip_name},
 };
+use std::borrow::Cow;
 
 const TEXTURE_WIDTH_PX: u16 = 720;
 const TEXTURE_HEIGHT_PX: u16 = 960;
@@ -362,18 +363,25 @@ fn play_idle(
     }
 }
 
+/// Show the preview's loading or error message over its frame.
+/// This runs every title frame, so it builds nothing while the screen is
+/// closed and writes the text only when the message changes.
 fn show_status(
     models: Option<Res<PreviewModels>>,
     mut texts: Query<&mut Text, With<PreviewStatus>>,
 ) {
-    let message = match models.as_deref().map(PreviewModels::state) {
-        None | Some(PreviewState::Loading) => "Loading the preview...".to_owned(),
-        Some(PreviewState::Failed(error)) => format!("Could not load the preview: {error}"),
-        Some(PreviewState::Ready { .. }) => String::new(),
+    if texts.is_empty() {
+        return;
+    }
+    let message: Cow<'_, str> = match models.as_deref().map(PreviewModels::state) {
+        None | Some(PreviewState::Loading) => "Loading the preview...".into(),
+        Some(PreviewState::Failed(error)) => format!("Could not load the preview: {error}").into(),
+        Some(PreviewState::Ready { .. }) => "".into(),
     };
     for mut text in &mut texts {
-        if text.0 != message {
-            text.0.clone_from(&message);
+        if text.0 != *message {
+            text.0.clear();
+            text.0.push_str(&message);
         }
     }
 }
