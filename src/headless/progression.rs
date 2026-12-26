@@ -42,11 +42,12 @@ use bevy::prelude::*;
 use std::{fs, path::PathBuf};
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-const GOLDEN_FIXTURES: [&str; 4] = [
+const GOLDEN_FIXTURES: [&str; 5] = [
     "before-broodmother",
     "after-old-relay",
     "after-broodmother",
     "caravan-arrived",
+    "after-inn-cellar",
 ];
 
 struct TempSaveDir(PathBuf);
