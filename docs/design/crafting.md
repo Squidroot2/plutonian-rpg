@@ -41,14 +41,6 @@ while other builds obtain pouches from shelves and placed stock.
 Mycelium also competes across eating raw, cooking dishes, crafting ammunition,
 and brewing healing potions — every use consumes it for the others.
 
-## Batteries
-
-Batteries power old survey equipment.
-The recipe combines scrap, methane ice, and gullet membrane,
-giving membranes a use beyond being sold.
-Ilo teaches it on [the waystone road](waystone-road.md),
-where his camp has a crafting station and every ingredient can be gathered nearby.
-
 ## Remedies and the Heal Power
 
 Crafted remedies are the prepared mid-fight healing route
