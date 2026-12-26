@@ -37,7 +37,7 @@ The camp holds:
 - **A methane ice seam**, which renews with the Surface
   and keeps the repair independent of Tovan's shop, or of Tovan being alive.
 - **His count book**, readable in the tent:
-  years of nightly tallies, almost all of them matching.
+  years of nightly tallies in the same careful hand.
 - **The travelers' cot**, kept made up for whoever the road brings in.
   Nobody has used it in a long time.
 
@@ -90,23 +90,6 @@ so the road reads as failing rather than abandoned.
   and the [journal](quests.md) credits that work when he offers the quest.
 - **Lit waystones stay lit.**
   They never drain, because upkeep would turn a repair into a chore.
-
-## One light too many
-
-On the walk back after the last repair, one more waystone is burning than Ilo keeps.
-It goes out as the player approaches,
-leaving an old post whose housing is empty and has been for a long time.
-
-If the player saw it, he can say so when he reports.
-Ilo names the number he keeps.
-The player names one more.
-Ilo repeats his own number, and does not explain it.
-
-The game does not explain it either.
-The moment echoes the first survey crews, whose lamp counts did not match (see [Lore](Lore.md)),
-and gives the player an account to bring the auditor.
-A player who missed the light gets an ordinary, grateful report,
-with no hint that there was something to see.
 
 Once the road is lit, Ilo resumes his rounds,
 walking between his camp and the nearby lamps so later trips can pass him on the road.
@@ -181,12 +164,7 @@ and nothing is missed if Ilo is dead or never told.
 
 Ilo recognises it and refuses to take it back:
 the player went all the way in for it, and he only ever ran out.
-He adds that if he counts one light too many from now on, he will hope it is the player.
-
-That line changes with what came before.
-Before the extra waystone it is only warm.
-After it, Ilo can never again be sure which light is the wrong one.
-Each order has its own version.
+He adds that when he counts the lights from now on, he will know one of them is the player.
 
 ## Pointers
 
