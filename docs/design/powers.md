@@ -118,3 +118,9 @@ Power definitions live in the power catalog under `data/powers/`,
 and casting reuses the shared ranged projectile and combat hit resolution.
 Hostile Clan casters share this same catalog, casting cycle, and post-hit Uumma recovery pause
 (see [The Clan](clan.md)).
+
+A non-player caster is spawned with `caster_components`
+in [`crates/plutonian-game/src/powers.rs`](../../crates/plutonian-game/src/powers.rs),
+and its AI triggers `RequestCast` where the player presses the cast control.
+Its `CastCycle` reports the progress and whether the cast is offensive or defensive,
+for presentation to read.

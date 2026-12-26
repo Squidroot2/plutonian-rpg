@@ -123,7 +123,7 @@ impl AttributeRanks {
     }
 
     /// Shared actor components without the Focus pool; NPCs and guards use
-    /// these while the player alone also takes `focus_components`.
+    /// these, while casters also take `focus_components`.
     pub(crate) fn actor_components(self) -> impl Bundle {
         let effects = self.effects();
         self.actor_components_with_effects(&effects)
@@ -438,7 +438,7 @@ impl AttributeEffects {
         self
     }
 
-    /// The player's Focus pool components: Uumma and power-strength scaling.
+    /// A caster's Focus pool components: Uumma and power-strength scaling.
     pub(crate) fn focus_components(&self) -> (Uumma, PowerStrengthMultiplier) {
         (Uumma::new(self.uumma, self.uumma_per_second), self.power)
     }
@@ -1523,12 +1523,9 @@ fn sync_player_tuning(
 }
 
 fn sync_focus(
-    mut players: Query<
-        (&AttributeRanks, &mut PowerStrengthMultiplier),
-        (With<Player>, Changed<AttributeRanks>),
-    >,
+    mut casters: Query<(&AttributeRanks, &mut PowerStrengthMultiplier), Changed<AttributeRanks>>,
 ) {
-    for (ranks, mut power) in &mut players {
+    for (ranks, mut power) in &mut casters {
         power.set_if_neq(PowerStrengthMultiplier::for_rank(
             ranks.rank(AttributeId::Focus),
         ));

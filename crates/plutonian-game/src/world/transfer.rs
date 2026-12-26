@@ -596,7 +596,7 @@ mod tests {
     use crate::{
         consumables::DrinkCycle,
         content::{ContentId, test_statuses},
-        powers::CastCycle,
+        powers::{CastAim, CastCycle},
         ranged::RangedCycle,
         statuses::{ActorStatuses, StatusInstanceId, StatusSourceKey},
     };
@@ -657,6 +657,7 @@ mod tests {
             .entity_mut(player)
             .insert(CastCycle::Casting {
                 power: ContentId::new("heal"),
+                aim: CastAim::Caster,
                 elapsed: 0.0,
                 duration: 1.0,
                 cost: 30.0,
