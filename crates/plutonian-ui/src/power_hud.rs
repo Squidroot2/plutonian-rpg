@@ -51,6 +51,12 @@ const POWER_ICONS: &[(ContentId, &str)] = &[
     (ContentId::new("second_wind"), "ui/power_second_wind.png"),
     (ContentId::new("mending"), "ui/power_mending.png"),
     (ContentId::new("crystal_bolt"), "ui/power_crystal_bolt.png"),
+    (ContentId::new("frost_pulse"), "ui/power_frost_pulse.png"),
+    (ContentId::new("rime_bolt"), "ui/power_rime_bolt.png"),
+    (
+        ContentId::new("crystal_lance"),
+        "ui/power_crystal_lance.png",
+    ),
 ];
 
 pub(crate) struct PowerHudPlugin;

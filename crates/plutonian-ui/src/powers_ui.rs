@@ -245,7 +245,9 @@ fn strength_label(
         PowerTargeting::SelfHeal { strength } | PowerTargeting::SelfStamina { strength } => {
             multiplier.scale(strength).to_string()
         }
-        PowerTargeting::Projectile { damage, .. } => multiplier.scale(damage).to_string(),
+        PowerTargeting::Projectile { damage, .. } | PowerTargeting::OutwardPulse { damage, .. } => {
+            multiplier.scale(damage).to_string()
+        }
         PowerTargeting::SelfStatus { status } => {
             let granted = catalog.and_then(|catalog| {
                 let definition = catalog.get(status)?;

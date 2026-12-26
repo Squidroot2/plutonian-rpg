@@ -2251,6 +2251,46 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_power_hit_grants_only_its_own_status_even_mid_swing() {
+        for (power, expected) in [
+            ("rime_bolt", Some("rime_bolt_slow")),
+            ("crystal_bolt", None),
+        ] {
+            let (catalog, ..) = slow_fixture();
+            let mut app = slow_app(catalog);
+            app.insert_resource(crate::content::test_powers().clone());
+            let source = attacker(&mut app, Some(ItemKind::FieldSpear));
+            let victim = walker(
+                &mut app,
+                ActorKind::Enemy,
+                &[ActorCapability::Movement],
+                true,
+                0.0,
+                1.0,
+            );
+            app.world_mut().write_message(crate::combat::PowerHit {
+                hit: Hit {
+                    source,
+                    target: victim,
+                    damage: 5,
+                    contact: None,
+                },
+                power: ContentId::new(power),
+            });
+            app.update();
+            let health = app.world().get::<Health>(victim).expect("victim health");
+            assert!(health.current() < health.maximum(), "{power} landed");
+            let granted: Vec<ContentId> = statuses_of(&app, victim)
+                .instances()
+                .iter()
+                .map(|status| status.key.effect_id)
+                .collect();
+            let expected: Vec<ContentId> = expected.into_iter().map(ContentId::new).collect();
+            assert_eq!(granted, expected, "{power}");
+        }
+    }
+
+    #[test]
     fn effective_ground_speed_floors_slows_without_lifting_restrictions() {
         let min = MIN_GROUND_SPEED_MPS;
         let flat_min = f64::from(min);

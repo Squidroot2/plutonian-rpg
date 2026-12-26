@@ -4,7 +4,7 @@ use crate::{
     GameState,
     attributes::BlockCostMultiplier,
     blocking::BlockStance,
-    content::{Items, StatusQuantity, Statuses},
+    content::{ContentId, Items, StatusQuantity, Statuses},
     dialogue::Dialogue,
     equipment::Equipment,
     player::Stamina,
@@ -227,11 +227,24 @@ pub struct Hit {
     pub contact: Option<Contact>,
 }
 
+/// A [`Hit`] dealt by a Power rather than a weapon.
+///
+/// It resolves under exactly the same rules, after the frame's other hits,
+/// and carries the Power through to [`ConfirmedHit`]
+/// so a landed hit can grant that Power's status effect.
+#[derive(Clone, Copy, Debug, Message, PartialEq)]
+pub struct PowerHit {
+    pub(crate) hit: Hit,
+    pub(crate) power: ContentId,
+}
+
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
 pub struct ConfirmedHit {
     pub source: Entity,
     pub target: Entity,
     pub(crate) contact: Option<Contact>,
+    /// The Power that dealt the hit, or `None` for weapons and creatures.
+    pub(crate) power: Option<ContentId>,
 }
 
 #[derive(Component)]
@@ -297,6 +310,7 @@ impl Plugin for CombatPlugin {
                     .after(crate::guard::react_to_player_hit),
             )
             .add_message::<Hit>()
+            .add_message::<PowerHit>()
             .add_message::<ConfirmedHit>()
             .add_message::<ActorDefeated>()
             .configure_sets(
@@ -337,6 +351,7 @@ impl Plugin for CombatPlugin {
 
 fn resolve_hits(
     mut hits: MessageReader<Hit>,
+    mut power_hits: MessageReader<PowerHit>,
     mut confirmed: MessageWriter<ConfirmedHit>,
     items: Option<Res<Items>>,
     transforms: Query<&Transform>,
@@ -353,7 +368,9 @@ fn resolve_hits(
     catalog: Option<Res<Statuses>>,
     training: Query<(), (With<TrainingTarget>, Without<Health>)>,
 ) {
-    for &hit in hits.read() {
+    let weapon_hits = hits.read().map(|&hit| (hit, None));
+    let power_hits = power_hits.read().map(|cast| (cast.hit, Some(cast.power)));
+    for (hit, power) in weapon_hits.chain(power_hits) {
         // Fixed-step attacks arrive before frame-step thrusts. A lethal hit cancels
         // any later attack from that actor, even before the death marker is applied.
         if health
@@ -409,6 +426,7 @@ fn resolve_hits(
             source: hit.source,
             target: hit.target,
             contact: hit.contact,
+            power,
         });
     }
 }
@@ -688,7 +706,8 @@ mod tests {
             [ConfirmedHit {
                 source: attacker,
                 target,
-                contact: None
+                contact: None,
+                power: None,
             }],
         );
 
@@ -769,6 +788,7 @@ mod tests {
             source: pool,
             target: pool,
             contact: None,
+            power: None,
         });
         app.update();
         let paused = app.world().get::<Uumma>(pool).expect("pool").current();
@@ -786,6 +806,7 @@ mod tests {
             source: pool,
             target: pool,
             contact: None,
+            power: None,
         });
         app.update();
         for _ in 0..320 {

@@ -3316,6 +3316,17 @@ def build_power_effects():
         save_export(name)
 
 
+def build_outward_powers():
+    for name, builder in [
+        (powers.RIME_BOLT, powers.rime_bolt),
+        (powers.CRYSTAL_LANCE, powers.crystal_lance),
+        (powers.FROST_PULSE, powers.frost_pulse),
+    ]:
+        reset()
+        builder()
+        save_export(name)
+
+
 def build_powers():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -3745,6 +3756,14 @@ ASSET_REGISTRY = (
         export_order=27,
         rebuild_order=17,
         rebuild_builder=build_power_effects,
+    ),
+    AssetEntry(
+        '--outward-powers',
+        (powers.RIME_BOLT, powers.CRYSTAL_LANCE, powers.FROST_PULSE),
+        build_outward_powers,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
     ),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--fists', ('plutonian',), build_fists, export_selector=True, export_all=False),

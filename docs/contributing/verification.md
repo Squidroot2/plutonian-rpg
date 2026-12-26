@@ -125,6 +125,17 @@ cargo run --locked --bin plutonian-shots --features smoke -- --help
 cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images
 ```
 
+### Outward Power review
+
+After changing an outward Power's model, burst, or lighting, capture them all:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --cast --out /tmp/plutonian-cast-shots
+```
+
+This casts Crystal Bolt in lamplit Nivalis, then every outward Power on the unlit Flats as `cast-dim-<power>.png`.
+Check that each reads clearly against the dark and that no two could be confused.
+
 ### Arbitrary views
 
 `--view` captures one Surface spot per flag, from a new game unless `--save` names a fixture.

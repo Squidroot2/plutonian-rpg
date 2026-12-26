@@ -955,6 +955,7 @@ pub fn reset_session(world: &mut World) {
     world.insert_resource(Orbit::default());
     world.insert_resource(crate::camera::ConversationFraming::default());
     world.resource_mut::<Messages<Hit>>().clear();
+    world.resource_mut::<Messages<PowerHit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
 }

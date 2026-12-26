@@ -10,7 +10,7 @@ and lets perks re-trigger cleanly after prior instances expire.
 ## Confirmed-event rule
 
 Only confirmed gameplay events grant statuses —
-confirmed combat hits (carrying the weapon used) or paid Power casts —
+confirmed combat hits (carrying the weapon or Power used) or paid Power casts —
 never raw inputs, missed attacks, or UI previews.
 An action settles its own costs and consequences before granting triggered statuses,
 so a newly earned bonus never modifies the action that triggered it.
