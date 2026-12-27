@@ -180,15 +180,14 @@ impl Plugin for CrossingPlugin {
             (
                 caravan::resolve_innkeeper_corpse_loot
                     .run_if(in_state(GameState::Playing))
-                    .after(crate::combat::CombatSystems::Resolve)
+                    .in_set(crate::combat::CombatSystems::React)
                     .before(crate::save::BedSaveSet),
                 caravan::withdraw_issued_cellar_key
                     .run_if(in_state(GameState::Playing))
                     .after(crate::interaction::InteractionSystems),
                 caravan::record_inn_defeats
                     .run_if(in_state(GameState::Playing))
-                    .after(crate::combat::CombatSystems::Resolve)
-                    .before(crate::experience::ExperienceUpdates),
+                    .in_set(crate::combat::CombatSystems::React),
             ),
         );
         app.add_systems(

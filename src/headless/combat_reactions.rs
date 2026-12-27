@@ -4,10 +4,11 @@ use super::{playing_game, step_until};
 use crate::{
     GameState,
     combat::{CombatState, CombatSystems, Dead, Health, Hit},
+    content::{Items, NpcId, Placements, Powers, Recipes, Skills},
     dialogue::{Choice, Dialogue},
     experience::Experience,
     guard::{GuardPost, OutpostSecurity},
-    headless_harness::{place_player, tent_bed},
+    headless_harness::{load_session, place_player, tent_bed},
     nemi::Nemi,
     player::{CharacterProgress, PlayerWorldExt},
     quest::{
@@ -18,7 +19,7 @@ use crate::{
     ui::dialogue_ui::ButtonChoice,
 };
 use bevy::prelude::*;
-use std::fs;
+use std::{fs, path::PathBuf};
 
 const REACTION_NOTICE: &str = "React phase probe notice";
 /// Outside the outpost's 12 m defense radius on open surface ground, so an alarm
@@ -249,59 +250,14 @@ pub(super) fn hit_on_bed_request_frame_saves_current_alarm_and_journal() {
     run_bed_hit_case(BedHitCase::GuardDeathAndAlarm, Some(&hostile_reason));
 }
 
-/// Drives one hit and a bed save request on the same frame, returning the live drill failure reason.
+/// Drives one hit and a bed save request on the same frame, verifies capture,
+/// then reloads from disk and verifies the restored session, returning the live failure reason.
 fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
     let mut app = playing_game();
-    {
-        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(QuestAction::AcceptedFindYourFooting);
-        journal.record(QuestAction::RanToBeacon);
-    }
-    place_player(&mut app, OUTSIDE_OUTPOST_GROUND);
-    app.update();
-    step_until(&mut app, 20, |world| {
-        world.resource::<QuestJournal>().pending_completion_xp() == 0
-    });
-
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::Playing
-    );
-    assert_eq!(
-        *app.world().resource::<CombatState>(),
-        CombatState::Clear,
-        "{case:?}: checkpoint capture is eligible before the hit"
-    );
-    assert!(!app.world().resource::<OutpostSecurity>().hostile);
-    {
-        let journal = app.world().resource::<QuestJournal>();
-        assert!(!journal.guard_hostile());
-        assert!(!journal.has_occurred(QuestAction::AttackedNemi));
-        assert_eq!(
-            journal.status(FIND_YOUR_FOOTING),
-            Some(QuestStatus::Active),
-            "{case:?}: the drill starts active and friendly"
-        );
-    }
-
+    stage_active_footing(&mut app);
     let (target, damage) = match case {
-        BedHitCase::KeeperAlarm => {
-            let world = app.world_mut();
-            let nemi = world
-                .query_filtered::<Entity, With<Nemi>>()
-                .single(world)
-                .expect("campaign spawns one Nemi");
-            (nemi, 1)
-        }
-        BedHitCase::GuardDeathAndAlarm => {
-            let world = app.world_mut();
-            let orren = world
-                .query::<(Entity, &GuardPost)>()
-                .iter(world)
-                .find_map(|(entity, post)| (*post == GuardPost::East).then_some(entity))
-                .expect("Orren stands at the east guard post");
-            (orren, u16::MAX)
-        }
+        BedHitCase::KeeperAlarm => (nemi_entity(app.world_mut()), 1),
+        BedHitCase::GuardDeathAndAlarm => (east_guard(app.world_mut()), u16::MAX),
     };
     let player = app.world().player_entity();
     let bed = tent_bed(app.world_mut());
@@ -314,6 +270,40 @@ fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
     app.world_mut().write_message(SaveAtBed::new(bed));
     app.update();
 
+    let live_reason = assert_bed_capture(&app, case, target, hostile_reason);
+    assert_restored_session(&mut app, case, &live_reason);
+    live_reason
+}
+
+fn stage_active_footing(app: &mut App) {
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        journal.record(QuestAction::RanToBeacon);
+    }
+    place_player(app, OUTSIDE_OUTPOST_GROUND);
+    app.update();
+    step_until(app, 20, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing
+    );
+    assert_eq!(*app.world().resource::<CombatState>(), CombatState::Clear);
+    assert!(!app.world().resource::<OutpostSecurity>().hostile);
+    let journal = app.world().resource::<QuestJournal>();
+    assert!(!journal.guard_hostile());
+    assert!(!journal.has_occurred(QuestAction::AttackedNemi));
+    assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+}
+
+fn assert_bed_capture(
+    app: &App,
+    case: BedHitCase,
+    target: Entity,
+    hostile_reason: Option<&str>,
+) -> String {
     assert_eq!(
         *app.world().resource::<CombatState>(),
         CombatState::Clear,
@@ -329,10 +319,7 @@ fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
     );
     let world = app.world();
     let live_journal = world.resource::<QuestJournal>();
-    assert!(
-        live_journal.guard_hostile(),
-        "{case:?}: journal alarm mirror settled on the hit frame"
-    );
+    assert!(live_journal.guard_hostile());
     assert_eq!(
         live_journal.status(FIND_YOUR_FOOTING),
         Some(QuestStatus::Failed)
@@ -353,10 +340,7 @@ fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
         Some(live_reason),
         "{case:?}: saved checkpoint failure matches the settled live journal"
     );
-    assert!(
-        persisted_guards_hostile(&app),
-        "{case:?}: persisted checkpoint alarm flag must not be stale"
-    );
+    assert!(persisted_guards_hostile(app));
 
     match case {
         BedHitCase::KeeperAlarm => {
@@ -377,18 +361,105 @@ fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
                 "Orren died on the hit frame"
             );
             assert!(
-                live_reason.contains("Orren died"),
-                "Orren's death must supply the failure reason, got {live_reason:?}"
+                live_journal.is_npc_dead(NpcId::Orren),
+                "live journal records Orren's death on the hit frame"
             );
-            if let Some(hostile_reason) = hostile_reason {
-                assert_ne!(
-                    live_reason, hostile_reason,
-                    "death precedence must differ from the alarm-only reason"
-                );
-            }
+            let hostile = hostile_reason.expect("alarm-only failure reason");
+            assert_ne!(
+                live_reason, hostile,
+                "death precedence must select a failure reason other than the alarm's"
+            );
         }
     }
     live_reason.to_owned()
+}
+
+/// Loads the written `.save` from disk into a fresh `RunSave`, reloads the session,
+/// and asserts the restored alarm, engagement, journal, and actor death state.
+fn assert_restored_session(app: &mut App, case: BedHitCase, expected_reason: &str) {
+    let save_path = checkpoint_save_path(app);
+    let directory = save_path
+        .parent()
+        .expect("checkpoint file has a parent directory")
+        .to_path_buf();
+    let mut slot = SaveSlot::open(Some(directory));
+    let index = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == save_path)
+        .expect("written checkpoint listed in save slot");
+    let mut run = RunSave::default();
+    {
+        let world = app.world();
+        assert!(
+            slot.load_into(
+                index,
+                &mut run,
+                world.resource::<Items>(),
+                world.resource::<Placements>(),
+                world.resource::<Powers>(),
+                world.resource::<Recipes>(),
+                world.resource::<Skills>(),
+            ),
+            "written .save file loads from disk through SaveSlot"
+        );
+    }
+    app.insert_resource(run);
+    load_session(app);
+
+    let target = match case {
+        BedHitCase::KeeperAlarm => nemi_entity(app.world_mut()),
+        BedHitCase::GuardDeathAndAlarm => east_guard(app.world_mut()),
+    };
+    let world = app.world();
+    assert_eq!(
+        *world.resource::<State<GameState>>().get(),
+        GameState::Playing
+    );
+    assert!(
+        world.resource::<OutpostSecurity>().hostile,
+        "{case:?}: reloaded session restores hostile alarm, not reset_session's default"
+    );
+    assert_eq!(
+        *world.resource::<CombatState>(),
+        CombatState::Engaged,
+        "{case:?}: restored alarm engages combat at the in-outpost checkpoint arrival"
+    );
+    let journal = world.resource::<QuestJournal>();
+    assert!(journal.guard_hostile());
+    assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+    assert_eq!(
+        drill_failure_reason(journal),
+        Some(expected_reason),
+        "{case:?}: reloaded journal failure reason matches pre-save settled journal"
+    );
+
+    match case {
+        BedHitCase::KeeperAlarm => {
+            assert!(world.get::<Dead>(target).is_none());
+            assert!(journal.has_occurred(QuestAction::AttackedNemi));
+            assert!(!journal.is_npc_dead(NpcId::Orren));
+        }
+        BedHitCase::GuardDeathAndAlarm => {
+            assert!(world.get::<Dead>(target).is_some());
+            assert!(journal.is_npc_dead(NpcId::Orren));
+        }
+    }
+}
+
+fn east_guard(world: &mut World) -> Entity {
+    world
+        .query::<(Entity, &GuardPost)>()
+        .iter(world)
+        .find_map(|(entity, post)| (*post == GuardPost::East).then_some(entity))
+        .expect("Orren stands at the east guard post")
+}
+
+fn nemi_entity(world: &mut World) -> Entity {
+    world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(world)
+        .expect("campaign spawns one Nemi")
 }
 
 fn drill_failure_reason(journal: &QuestJournal) -> Option<&str> {
@@ -401,7 +472,7 @@ fn drill_failure_reason(journal: &QuestJournal) -> Option<&str> {
         })
 }
 
-fn persisted_guards_hostile(app: &App) -> bool {
+fn checkpoint_save_path(app: &App) -> PathBuf {
     let directory = app
         .world()
         .resource::<SaveSlot>()
@@ -418,7 +489,12 @@ fn persisted_guards_hostile(app: &App) -> bool {
         1,
         "expected one fresh checkpoint file in the isolated save directory"
     );
-    let json = crate::save::read_document(&saves[0]).expect("read persisted checkpoint");
+    saves.into_iter().next().expect("one checkpoint path")
+}
+
+fn persisted_guards_hostile(app: &App) -> bool {
+    let json =
+        crate::save::read_document(&checkpoint_save_path(app)).expect("read persisted checkpoint");
     json["world"]["guards_hostile"]
         .as_bool()
         .expect("guards_hostile flag in checkpoint document")

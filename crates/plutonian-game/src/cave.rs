@@ -1,7 +1,6 @@
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems},
-    experience::ExperienceUpdates,
     hushcap,
     loading::{GameAssets, spawn_static_scenes},
     quest::QuestJournal,
@@ -33,8 +32,7 @@ impl Plugin for CavePlugin {
         app.add_observer(spawn_basin).add_systems(
             Update,
             record_cavern_defeats
-                .after(CombatSystems::Resolve)
-                .before(ExperienceUpdates)
+                .in_set(CombatSystems::React)
                 .run_if(in_state(GameState::Playing)),
         );
     }
