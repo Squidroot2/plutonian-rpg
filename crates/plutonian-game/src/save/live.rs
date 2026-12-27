@@ -762,7 +762,10 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
             crate::crossing::village::travel(),
         ));
     } else {
-        commands.insert(crate::crossing::village::speaker(id));
+        commands.insert((
+            crate::crossing::village::speaker(id),
+            crate::dialogue::InterruptDialogueOnPlayerHit,
+        ));
     }
 }
 

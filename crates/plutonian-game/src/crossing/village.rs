@@ -211,6 +211,7 @@ fn walk_home(
                     ..*pose
                 },
                 speaker(*id),
+                crate::dialogue::InterruptDialogueOnPlayerHit,
                 NpcGait::Idle,
             ));
     }

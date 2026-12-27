@@ -111,7 +111,7 @@ impl Plugin for WormNestPlugin {
             // which runs after damage/death resolution and before ExperienceUpdates.
             (sight_broodmother, record_broodmother_defeat)
                 .chain()
-                .after(quest::react_to_player_hits)
+                .after(quest::PlayerHitQuestActionSystems)
                 .in_set(CombatSystems::React)
                 .run_if(in_state(GameState::Playing)),
         );

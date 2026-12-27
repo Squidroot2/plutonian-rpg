@@ -1054,7 +1054,7 @@ pub(super) fn settle_villagers(
             }
             entity.insert(merchant);
         }
-        entity.insert((pose, flee));
+        entity.insert((pose, flee, InterruptDialogueOnPlayerHit));
     }
 }
 

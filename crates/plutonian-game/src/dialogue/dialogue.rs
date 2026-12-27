@@ -30,6 +30,7 @@ pub struct DialoguePlugin;
 impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
         register_modular::<DialogueCatalog>(app)
+            .init_resource::<Dialogue>()
             .init_resource::<ShopUnlocks>()
             .init_resource::<ActiveMerchant>()
             .add_message::<ConfirmedHit>()

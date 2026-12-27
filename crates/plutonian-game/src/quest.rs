@@ -1440,6 +1440,10 @@ pub fn restore_test_journal(saved: &SavedJournal) -> QuestJournal {
 pub struct Beacon;
 #[derive(Component)]
 struct BeaconLens;
+/// System set for recording [`QuestActionOnPlayerHit`] on confirmed player hits.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PlayerHitQuestActionSystems;
+
 /// Records the configured [`QuestAction`] when the player lands a confirmed hit on this actor.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuestActionOnPlayerHit(pub QuestAction);
@@ -1463,7 +1467,10 @@ impl Plugin for QuestPlugin {
             .add_systems(
                 Update,
                 (
-                    (react_to_npc_deaths, react_to_player_hits)
+                    (
+                        react_to_npc_deaths,
+                        react_to_player_hits.in_set(PlayerHitQuestActionSystems),
+                    )
                         .in_set(CombatSystems::React)
                         .run_if(in_state(GameState::Playing)),
                     // The shared alarm is the trigger, so this runs after
