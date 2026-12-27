@@ -36,10 +36,13 @@
 //!   rebuilt once at the start of `walk_routes` (before `enemy::move_ground_enemies`).
 //!   Valid only within that system call. Indexes living `Player` and `FleeState`
 //!   bodies only.
-//! - **`Update` interaction targets** (`interaction`, #1170):
-//!   when indexed in `Update`, rebuild after transform propagation and before
-//!   `find_target` so colliderless targets, offset points, and `GlobalTransform`
-//!   children match the current frame. Valid only for that `Update` pass.
+//! - **`Update` / `PostUpdate` interaction targets** (`interaction`, #1170):
+//!   `TransformSystems::Propagate` runs in `PostUpdate`, after `Update`. An
+//!   `Update` snapshot therefore reads the previous frame's propagated
+//!   `GlobalTransform` (newly spawned children stay at their unpropagated
+//!   default until `PostUpdate`). Schedule the snapshot in `PostUpdate`
+//!   `.after(TransformSystems::Propagate)` when current-frame `GlobalTransform`
+//!   children are required. Valid only for that frame's targeting pass.
 //!
 //! Because every snapshot clears and rebuilds from its live ECS query at its
 //! documented point (and persistent snapshot resources should also call
@@ -69,13 +72,25 @@ const NONE: usize = usize::MAX;
 type CellKey = [i32; 3];
 
 /// Conservative axis-aligned 3D bounds for an indexed candidate or local query.
+///
+/// Fields are private so constructors preserve per-axis `min <= max` ordering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpatialBounds {
-    pub min: Vec3,
-    pub max: Vec3,
+    min: Vec3,
+    max: Vec3,
 }
 
 impl SpatialBounds {
+    /// Minimum corner (per-axis lower bound).
+    pub const fn min(self) -> Vec3 {
+        self.min
+    }
+
+    /// Maximum corner (per-axis upper bound).
+    pub const fn max(self) -> Vec3 {
+        self.max
+    }
+
     /// Construct axis-aligned bounds, ordering `min` and `max` per axis.
     pub fn new(a: Vec3, b: Vec3) -> Self {
         Self {
@@ -630,18 +645,32 @@ mod tests {
     #[derive(Component)]
     struct InteractionStub;
 
+    #[derive(Resource)]
+    struct ActiveArea(Area);
+
     #[derive(Resource, Default)]
     struct FixedActorIndex(SpatialGrid<()>);
 
     #[derive(Resource, Default)]
-    struct UpdateInteractionIndex(SpatialGrid<()>);
+    struct PostUpdateInteractionIndex(SpatialGrid<()>);
 
     fn rebuild_fixed_actors(
+        active: Res<ActiveArea>,
+        instances: Query<&AreaInstance>,
         mut index: ResMut<FixedActorIndex>,
-        actors: Query<(Entity, &Transform, Option<&Collider>), (With<LivingActor>, Without<Dead>)>,
+        actors: Query<
+            (Entity, &AreaMember, &Transform, Option<&Collider>),
+            (With<LivingActor>, Without<Dead>),
+        >,
     ) {
         index.0.clear();
-        for (entity, transform, collider) in &actors {
+        for (entity, member, transform, collider) in &actors {
+            if !instances
+                .get(member.0)
+                .is_ok_and(|instance| instance.area == active.0)
+            {
+                continue;
+            }
             let bounds = collider.map_or_else(
                 || SpatialBounds::point(transform.translation),
                 |collider| SpatialBounds::from_collider_unrotated(transform.translation, collider),
@@ -650,12 +679,20 @@ mod tests {
         }
     }
 
-    fn rebuild_update_interactions(
-        mut index: ResMut<UpdateInteractionIndex>,
-        targets: Query<(Entity, &GlobalTransform), With<InteractionStub>>,
+    fn rebuild_post_update_interactions(
+        active: Res<ActiveArea>,
+        instances: Query<&AreaInstance>,
+        mut index: ResMut<PostUpdateInteractionIndex>,
+        targets: Query<(Entity, &AreaMember, &GlobalTransform), With<InteractionStub>>,
     ) {
         index.0.clear();
-        for (entity, transform) in &targets {
+        for (entity, member, transform) in &targets {
+            if !instances
+                .get(member.0)
+                .is_ok_and(|instance| instance.area == active.0)
+            {
+                continue;
+            }
             index
                 .0
                 .insert(entity, SpatialBounds::point(transform.translation()), ());
@@ -665,18 +702,18 @@ mod tests {
     fn clear_on_reset(
         _: On<SessionReset>,
         mut fixed: ResMut<FixedActorIndex>,
-        mut update: ResMut<UpdateInteractionIndex>,
+        mut interaction: ResMut<PostUpdateInteractionIndex>,
     ) {
         fixed.0.clear();
-        update.0.clear();
+        interaction.0.clear();
     }
 
     fn clear_on_transfer(
         mut fixed: ResMut<FixedActorIndex>,
-        mut update: ResMut<UpdateInteractionIndex>,
+        mut interaction: ResMut<PostUpdateInteractionIndex>,
     ) {
         fixed.0.clear();
-        update.0.clear();
+        interaction.0.clear();
     }
 
     fn query_entities(grid: &SpatialGrid<()>, query: SpatialBounds) -> EntityHashSet {
@@ -687,34 +724,51 @@ mod tests {
         out
     }
 
-    #[test]
-    fn spawn_death_despawn_transfer_and_checkpoint_rebuild_leave_no_stale_candidates() {
+    fn lifecycle_test_app() -> App {
         let mut app = base_app(Duration::from_millis(20));
         add_session_reset_resources(&mut app);
-        app.init_resource::<FixedActorIndex>()
-            .init_resource::<UpdateInteractionIndex>()
+        app.insert_resource(ActiveArea(Area::Surface))
+            .init_resource::<FixedActorIndex>()
+            .init_resource::<PostUpdateInteractionIndex>()
             .add_systems(
                 FixedUpdate,
                 rebuild_fixed_actors.run_if(in_state(GameState::Playing)),
             )
             .add_systems(
-                Update,
-                rebuild_update_interactions
+                PostUpdate,
+                rebuild_post_update_interactions
                     .after(TransformSystems::Propagate)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(OnEnter(GameState::Transferring), clear_on_transfer)
             .add_observer(clear_on_reset);
         finish_app(&mut app, 2);
+        app
+    }
 
+    fn fixed_entities(app: &App, query: SpatialBounds) -> EntityHashSet {
+        query_entities(&app.world().resource::<FixedActorIndex>().0, query)
+    }
+
+    fn interaction_entities(app: &App, query: SpatialBounds) -> EntityHashSet {
+        query_entities(
+            &app.world().resource::<PostUpdateInteractionIndex>().0,
+            query,
+        )
+    }
+
+    #[test]
+    fn spawn_death_despawn_transfer_and_checkpoint_rebuild_leave_no_stale_candidates() {
+        let mut app = lifecycle_test_app();
         let local = SpatialBounds::around(Vec3::ZERO, Vec3::splat(6.0));
         let surface = app
             .world_mut()
             .spawn(AreaInstance::awaiting_navigation(Area::Surface))
             .id();
 
-        // Spawn: actor with collider, colliderless interaction point, and a
-        // transformed child interaction target.
+        // Spawn: living actors (one stays alive across transfer), colliderless
+        // interaction point, and a transformed child whose unpropagated local
+        // position (-16, 1, 0) lies outside `local` while world (4, 1, 0) lies inside.
         let actor = app
             .world_mut()
             .spawn((
@@ -722,6 +776,15 @@ mod tests {
                 AreaMember(surface),
                 Collider::sphere(0.4),
                 Transform::from_xyz(1.0, 0.5, 0.0),
+            ))
+            .id();
+        let surviving_surface_actor = app
+            .world_mut()
+            .spawn((
+                LivingActor,
+                AreaMember(surface),
+                Collider::sphere(0.4),
+                Transform::from_xyz(-2.0, 0.5, 0.0),
             ))
             .id();
         let pickup = app
@@ -734,41 +797,69 @@ mod tests {
             .id();
         let parent = app
             .world_mut()
-            .spawn((AreaMember(surface), Transform::from_xyz(2.0, 0.0, 1.0)))
+            .spawn((AreaMember(surface), Transform::from_xyz(20.0, 0.0, 0.0)))
             .id();
         let child = app
             .world_mut()
             .spawn((
                 InteractionStub,
+                AreaMember(surface),
                 ChildOf(parent),
-                Transform::from_xyz(0.5, 1.0, 0.0),
+                Transform::from_xyz(-16.0, 1.0, 0.0),
             ))
             .id();
         app.update();
 
         assert_eq!(
-            query_entities(&app.world().resource::<FixedActorIndex>().0, local),
-            EntityHashSet::from_iter([actor])
+            fixed_entities(&app, local),
+            EntityHashSet::from_iter([actor, surviving_surface_actor])
         );
         assert_eq!(
-            query_entities(&app.world().resource::<UpdateInteractionIndex>().0, local),
+            interaction_entities(&app, local),
             EntityHashSet::from_iter([pickup, child])
         );
 
-        // Death removes actor from the living index while leaving colliderless targets.
+        // Moving the parent carries the child outside `local` in the same frame
+        // because the snapshot runs in PostUpdate after TransformSystems::Propagate.
+        app.world_mut()
+            .get_mut::<Transform>(parent)
+            .expect("parent transform")
+            .translation
+            .x = 30.0;
+        app.update();
+        assert_eq!(
+            interaction_entities(&app, local),
+            EntityHashSet::from_iter([pickup])
+        );
+        app.world_mut()
+            .get_mut::<Transform>(parent)
+            .expect("parent transform")
+            .translation
+            .x = 20.0;
+        app.update();
+        assert_eq!(
+            interaction_entities(&app, local),
+            EntityHashSet::from_iter([pickup, child])
+        );
+
+        // Death removes actor from the living index while leaving other actors and targets.
         app.world_mut().entity_mut(actor).insert(Dead);
         app.update();
-        assert!(query_entities(&app.world().resource::<FixedActorIndex>().0, local).is_empty());
+        assert_eq!(
+            fixed_entities(&app, local),
+            EntityHashSet::from_iter([surviving_surface_actor])
+        );
 
         // Despawn removes the interaction target.
         app.world_mut().entity_mut(pickup).despawn();
         app.update();
         assert_eq!(
-            query_entities(&app.world().resource::<UpdateInteractionIndex>().0, local),
+            interaction_entities(&app, local),
             EntityHashSet::from_iter([child])
         );
 
-        // Transfer clears old snapshots immediately and excludes old-Area entities after arrival.
+        // Transfer clears old snapshots immediately and excludes still-living
+        // Surface entities after arrival in WormNest.
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Transferring);
@@ -776,12 +867,11 @@ mod tests {
         assert!(app.world().resource::<FixedActorIndex>().0.is_empty());
         assert!(
             app.world()
-                .resource::<UpdateInteractionIndex>()
+                .resource::<PostUpdateInteractionIndex>()
                 .0
                 .is_empty()
         );
 
-        app.world_mut().entity_mut(parent).despawn();
         let nest = app
             .world_mut()
             .spawn(AreaInstance::awaiting_navigation(Area::WormNest))
@@ -795,33 +885,32 @@ mod tests {
                 Transform::from_xyz(0.0, 0.5, 1.0),
             ))
             .id();
+        app.world_mut().resource_mut::<ActiveArea>().0 = Area::WormNest;
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         app.update();
         assert_eq!(
-            query_entities(&app.world().resource::<FixedActorIndex>().0, local),
+            fixed_entities(&app, local),
             EntityHashSet::from_iter([nest_actor])
         );
-        assert!(
-            query_entities(&app.world().resource::<UpdateInteractionIndex>().0, local).is_empty()
-        );
+        assert!(interaction_entities(&app, local).is_empty());
 
         // Checkpoint rebuild clears snapshots immediately via SessionReset.
         reset_session(app.world_mut());
         assert!(app.world().resource::<FixedActorIndex>().0.is_empty());
         assert!(
             app.world()
-                .resource::<UpdateInteractionIndex>()
+                .resource::<PostUpdateInteractionIndex>()
                 .0
                 .is_empty()
         );
         app.update();
-        assert!(query_entities(&app.world().resource::<FixedActorIndex>().0, local).is_empty());
+        assert!(fixed_entities(&app, local).is_empty());
     }
 
     #[test]
-    #[ignore = "measurement harness comparing Avian broad-phase and SpatialGrid; run with --release -- --ignored --nocapture"]
+    #[ignore = "measurement harness for #1168 comparing Avian broad-phase and SpatialGrid; run with --profile profiling -- --ignored --nocapture"]
     fn compare_avian_broad_phase_and_spatial_grid() {
         let fixtures = [
             BenchFixture::new("small-25", 25, 4.0, 50, 0),
@@ -933,9 +1022,9 @@ mod tests {
         }
         finish_app(&mut app, 3);
 
-        // Warm Avian broad-phase and measure one physics tick after moving every actor.
+        // Warm Avian broad-phase on tick 0, then time the remaining ticks.
         let physics_ticks = 20u32;
-        let mut physics_start = Instant::now();
+        let mut physics_start = None;
         for tick in 0..physics_ticks {
             let nudge = if tick % 2 == 0 { 0.1 } else { -0.1 };
             for &entity in &entities {
@@ -943,12 +1032,13 @@ mod tests {
                     transform.translation.x += nudge;
                 }
             }
-            if tick == 0 {
-                physics_start = Instant::now();
+            if tick == 1 {
+                physics_start = Some(Instant::now());
             }
             app.update();
         }
-        let physics_per_tick = physics_start.elapsed() / (physics_ticks - 1);
+        let physics_per_tick =
+            physics_start.expect("physics_ticks > 1").elapsed() / (physics_ticks - 1);
 
         let local_positions = &positions[..fixture.actors];
         let query_radius = Vec3::new(2.0, 1.2, 2.0);
