@@ -3256,15 +3256,6 @@ fn creature_stands_at(world: &mut World, point: Vec3) -> bool {
 fn descend_into_worm_nest_from_cove(app: &mut App) {
     place_player_on_return_ledge(app);
     let expected = Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance));
-    if app.world().resource::<Nearby>().0.map(|(_, target)| target) != expected {
-        // A returning surface worm can settle off-mesh between the return ledge and the
-        // burrow center, occluding the prompt ray (#1231); step aside as a player would.
-        let ledge = SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
-        let prompt_gap = ledge.lerp(SURFACE_ENTRANCE.with_y(ledge.y), 0.5);
-        if creature_stands_at(app.world_mut(), prompt_gap) {
-            super::outpost::place_player(app, ledge + Vec3::Z * 1.2);
-        }
-    }
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         expected
@@ -3411,6 +3402,80 @@ fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_defaul
         matches!(phase, Some(MeleePhase::Pursuing | MeleePhase::Windup(_))),
         "worm_nest_2 must keep pursuing past the shared default leash ({} m), got {phase:?} from {retreat_spot:?}",
         crate::enemy::LEASH
+    );
+}
+
+#[test]
+fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
+    use az::CheckedAs as _;
+
+    let mut app = playing_game();
+    step_until(&mut app, 100_000, |world| {
+        world
+            .query::<&AreaInstance>()
+            .iter(world)
+            .any(|inst| inst.area == Area::Surface && AreaInstance::ready(inst))
+    });
+    let worm_speed = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Worm.id())
+        .expect("shipped ice worm definition")
+        .melee(crate::worm::GROUND_OFFSET)
+        .movement
+        .speed;
+    let worm = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("worm_nest_10")),
+    );
+    let home = app
+        .world()
+        .get::<Transform>(worm)
+        .expect("worm_nest_10 transform")
+        .translation;
+    // The rim spot where a returning Large worm settled off-mesh between the
+    // return ledge and the burrow center, occluding the prompt ray (#1231).
+    let rim = Vec3::new(-58.20, 0.87, -65.65);
+    app.world_mut()
+        .get_mut::<Transform>(worm)
+        .expect("worm pose")
+        .translation = rim;
+    if let Some(mut pursuit) = app.world_mut().get_mut::<MeleePursuit>(worm) {
+        pursuit.phase = MeleePhase::Returning;
+    }
+
+    let step_s = app
+        .world()
+        .resource::<Time<Fixed>>()
+        .timestep()
+        .as_secs_f32();
+    let budget = (rim.xz().distance(home.xz()) / worm_speed / step_s * 4.0)
+        .ceil()
+        .checked_as::<usize>()
+        .expect("return budget fits in usize");
+    step_until(&mut app, budget, |world| {
+        world
+            .get::<MeleePursuit>(worm)
+            .is_some_and(|pursuit| pursuit.phase == MeleePhase::Waiting)
+    });
+    let settled = app
+        .world()
+        .get::<Transform>(worm)
+        .expect("worm pose after returning")
+        .translation;
+    assert!(
+        settled.xz().distance(home.xz()) < 1.0,
+        "returning worm must reach home {home}, stopped at {settled}"
+    );
+
+    // With the rim clear, the entrance prompt is exposed from the ledge again.
+    super::outpost::place_player(
+        &mut app,
+        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
 }
 
