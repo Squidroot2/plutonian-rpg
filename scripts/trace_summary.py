@@ -8,6 +8,9 @@ Bevy's Chrome trace writer emits `B`/`E` event pairs.
 Pairs are matched per (pid, tid) with a stack, so nesting is respected.
 Spans are grouped by name; durations are inclusive and in milliseconds.
 Nested or parallel spans overlap, so totals do not add up to elapsed time.
+
+A trace of more than a few hundred megabytes does not fit in memory:
+`--stream` totals it while reading, without `--frames` or `--skip-frames`.
 """
 
 import argparse
@@ -61,6 +64,38 @@ def collect_intervals(events):
             unmatched += 1
     unmatched += sum(len(stack) for stack in stacks.values())
     return intervals, unmatched
+
+
+def stream_spans(path, substring):
+    """Total each span as it closes, holding only the open ones.
+
+    Bevy writes one event per line and each thread's events in order.
+    Returns `{name: [count, total, max]}` in microseconds, and the unmatched count.
+    """
+    stacks = defaultdict(list)
+    spans = defaultdict(lambda: [0, 0.0, 0.0])
+    unmatched = 0
+    with open(path, encoding='utf-8') as handle:
+        for line in handle:
+            try:
+                event = json.loads(line.strip().rstrip(',]'))
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get('ph') not in ('B', 'E'):
+                continue
+            stack = stacks[(event.get('pid'), event.get('tid'))]
+            if event['ph'] == 'B':
+                stack.append((event.get('name', '?'), event['ts']))
+            elif stack:
+                name, begin = stack.pop()
+                if substring in name:
+                    totals = spans[name]
+                    totals[0] += 1
+                    totals[1] += event['ts'] - begin
+                    totals[2] = max(totals[2], event['ts'] - begin)
+            else:
+                unmatched += 1
+    return spans, unmatched + sum(len(stack) for stack in stacks.values())
 
 
 def percentile(sorted_values, fraction):
@@ -143,15 +178,22 @@ def main():
     parser.add_argument('--skip-frames', type=int, default=0)
     parser.add_argument('--frames', action='store_true')
     parser.add_argument('--filter', default='')
+    parser.add_argument('--stream', action='store_true')
     args = parser.parse_args()
 
-    intervals, unmatched = collect_intervals(load_events(args.trace))
-    if args.frames:
-        print_frame_summary(intervals, args.skip_frames)
-    spans = summarize(intervals, args.skip_frames, args.filter)
+    if args.stream:
+        if args.frames or args.skip_frames:
+            parser.error('--stream supports neither --frames nor --skip-frames')
+        totals, unmatched = stream_spans(args.trace, args.filter)
+    else:
+        intervals, unmatched = collect_intervals(load_events(args.trace))
+        if args.frames:
+            print_frame_summary(intervals, args.skip_frames)
+        spans = summarize(intervals, args.skip_frames, args.filter)
+        totals = {name: (len(d), sum(d), max(d)) for name, d in spans.items()}
     rows = [
-        (name, len(d), sum(d) / 1000, sum(d) / len(d) / 1000, max(d) / 1000)
-        for name, d in spans.items()
+        (name, count, total / 1000, total / count / 1000, peak / 1000)
+        for name, (count, total, peak) in totals.items()
     ]
     column = {'count': 1, 'total': 2, 'mean': 3, 'max': 4}[args.sort]
     rows.sort(key=lambda row: row[column], reverse=True)

@@ -46,6 +46,8 @@ struct MeshKey {
 
 /// A query mesh that is not yet in an archipelago.
 struct Converted {
+    vertices: usize,
+    polygons: usize,
     size: AgentSize,
     mesh: Handle<NavMesh3d>,
     origin: Vec3,
@@ -53,6 +55,8 @@ struct Converted {
 }
 
 struct ClassMesh {
+    vertices: usize,
+    polygons: usize,
     size: AgentSize,
     archipelago: Entity,
     /// A point on the mesh, which samples once the query data is built.
@@ -75,6 +79,16 @@ enum Entry {
         started: Instant,
     },
     Built(Vec<ClassMesh>),
+}
+
+/// Size of the query meshes held in memory, for residency measurements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CachedNavigation {
+    /// Areas with every size class built.
+    pub areas: usize,
+    pub meshes: usize,
+    pub vertices: usize,
+    pub polygons: usize,
 }
 
 /// Every mesh built or loaded by this process, with optional on-disk persistence.
@@ -109,6 +123,23 @@ impl NavigationMeshes {
             disk_dir,
             ..Self::default()
         }
+    }
+
+    /// What the cache holds; entries are never evicted.
+    pub fn cached(&self) -> CachedNavigation {
+        let mut cached = CachedNavigation::default();
+        for entry in self.entries.values() {
+            let Entry::Built(classes) = entry else {
+                continue;
+            };
+            cached.areas += 1;
+            for class in classes {
+                cached.meshes += 1;
+                cached.vertices += class.vertices;
+                cached.polygons += class.polygons;
+            }
+        }
+        cached
     }
 
     pub fn archipelago(&self, layout: WorldLayout, area: Area, size: AgentSize) -> Option<Entity> {
@@ -653,6 +684,7 @@ fn convert_one(
     let converted = convert(navmesh);
     let probe =
         origin + first_height_vertex(&converted).ok_or_else(|| "the mesh is empty".to_owned())?;
+    let (vertices, polygons) = (converted.vertices.len(), converted.polygons.len());
     let valid = converted
         .validate()
         .map_err(|error| format!("the mesh is invalid: {error}"))?;
@@ -660,6 +692,8 @@ fn convert_one(
         nav_mesh: Arc::new(valid),
     });
     Ok(Converted {
+        vertices,
+        polygons,
         size,
         mesh,
         origin,
@@ -737,6 +771,8 @@ fn spawn_archipelagos(commands: &mut Commands, meshes: Vec<Converted>) -> Vec<Cl
         .into_iter()
         .map(|converted| {
             let Converted {
+                vertices,
+                polygons,
                 size,
                 mesh,
                 origin,
@@ -754,6 +790,8 @@ fn spawn_archipelagos(commands: &mut Commands, meshes: Vec<Converted>) -> Vec<Cl
                 Transform::from_translation(origin),
             ));
             ClassMesh {
+                vertices,
+                polygons,
                 size,
                 archipelago,
                 probe,

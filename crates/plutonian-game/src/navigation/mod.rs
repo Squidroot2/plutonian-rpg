@@ -17,7 +17,7 @@ mod tests;
 
 pub use disk::player_cache_dir;
 pub(crate) use follow::PathFollower;
-pub use mesh::NavigationMeshes;
+pub use mesh::{CachedNavigation, NavigationMeshes};
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
 pub use query::{Navigation, PathError};
 pub use size::AgentSize;
