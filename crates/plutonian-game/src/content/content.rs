@@ -55,7 +55,12 @@ pub use statuses::{
     Statuses,
 };
 
-use crate::{GameState, dialogue::DialogueCatalog, loading::LoadStatus, quest::QuestCatalog};
+use crate::{
+    GameState,
+    dialogue::DialogueCatalog,
+    loading::LoadStatus,
+    quest::{FactCatalog, QuestCatalog},
+};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
     prelude::*,
@@ -379,10 +384,16 @@ pub fn load_catalogs_with_report(
         .quests
         .then(|| load_modular_catalog::<QuestCatalog>(root, &mut on_validated))
         .transpose()?;
-    if let Some(quests) = &quests {
-        quests.validate_references(&npcs)?;
+    let facts = selection
+        .quests
+        .then(|| load_modular_catalog::<FactCatalog>(root, &mut on_validated))
+        .transpose()?;
+    if let (Some(quests), Some(facts)) = (&quests, &facts) {
+        quests.validate_references(&npcs, facts)?;
     }
-    if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
+    if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =
+        (&dialogue, &skills, &quests, &facts)
+    {
         dialogue.validate_references(crate::dialogue::DialogueReferences {
             npcs: &npcs,
             items: &items,
@@ -390,6 +401,7 @@ pub fn load_catalogs_with_report(
             skills,
             powers: &powers,
             quests,
+            facts,
         })?;
     }
 

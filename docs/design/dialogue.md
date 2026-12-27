@@ -11,8 +11,9 @@ Quest choices appear only while their quest is in the matching state,
 and only an explicit choice starts, advances, or completes a quest or hands over an item.
 Opening a conversation or leaving never mutates the journal or backpack.
 Reading lore or hearing a briefing never starts a quest or changes the backpack,
-though a topic may record a lightweight meeting or briefing fact (such as `MetIlo` or `AskedAboutInfestation`)
-so follow-up topics know the player already met the speaker or heard the briefing.
+though a topic may record a lightweight meeting or briefing fact.
+Follow-up topics can use facts such as `met_ilo` to remember that the player has met the speaker or heard the briefing.
+See the [fact catalog](../../data/facts/catalog.fact.ron).
 Completed or unavailable quest choices disappear automatically.
 
 ## Data-driven authoring
@@ -26,10 +27,11 @@ live in the modules that `data/dialogue/catalog.dialogue.ron` lists
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation
 requires only catalog edits rather than per-topic Rust handlers.
 
-Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-game/src/dialogue/rules.rs`:
-conditions inspect quest state, recorded actions, inventory, known Powers, Order rank, background,
-trade access, and outpost hostility;
-effects record quest actions, teach recipes, transfer or sell items, unlock shops, and set Order rank.
+Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-game/src/dialogue/rules.rs`.
+Conditions inspect quest state, recorded actions, remembered events, narrative facts,
+inventory, known Powers, Order rank, background,
+trade access, and outpost hostility.
+Effects emit quest events, record actions and facts, teach recipes, transfer or sell items, unlock shops, and set Order rank.
 A topic evaluates its conditions before applying any effects,
 picking the first matching outcome from an ordered list so every valid choice produces a reply.
 New conditions or effects are added only when a rule is reusable across conversations.

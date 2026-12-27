@@ -423,7 +423,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 56,
+  "format_version": 57,
   "inventory": {
     "entries": [
       {
@@ -475,6 +475,7 @@
     "next_key": 6
   },
   "journal": {
+    "facts": ["met_ilo"],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -537,6 +538,11 @@
         "outcome": "Completed"
       }
     },
+    "remembered": [
+      {
+        "Greeted": "tovan"
+      }
+    ],
     "tracked": [
       "contain_the_hushcaps"
     ]

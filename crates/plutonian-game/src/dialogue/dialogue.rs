@@ -977,10 +977,11 @@ mod tests {
     use crate::{
         content::{ContentId, Skills},
         inventory::ItemKind,
-        quest::QuestCatalog,
+        quest::{FactCatalog, QuestCatalog},
     };
 
     fn shipped_references() -> DialogueReferences<'static> {
+        static FACTS: std::sync::OnceLock<FactCatalog> = std::sync::OnceLock::new();
         static QUESTS: std::sync::OnceLock<QuestCatalog> = std::sync::OnceLock::new();
         static NPCS: std::sync::OnceLock<crate::content::Npcs> = std::sync::OnceLock::new();
         DialogueReferences {
@@ -990,6 +991,7 @@ mod tests {
             skills: crate::content::test_skills(),
             powers: crate::content::test_powers(),
             quests: QUESTS.get_or_init(crate::content::composition::shipped),
+            facts: FACTS.get_or_init(crate::content::composition::shipped),
         }
     }
 
@@ -1028,6 +1030,10 @@ mod tests {
         let give_battery = applying(r#"GiveItem(item: "battery", count: 1)"#);
 
         for valid in [
+            topic(
+                r#"Not(Remembered(Greeted("ilo"))), Not(HasFact("met_ilo"))"#,
+                &applying(r#"Emit(Greeted("ilo")), RecordFact("met_ilo")"#),
+            ),
             topic("", plain),
             topic(core, &take_core),
             topic(
@@ -1133,6 +1139,22 @@ mod tests {
             (
                 topic(r#"KnowsPower("no_such_power")"#, plain),
                 "no_such_power",
+            ),
+            (
+                topic(r#"Remembered(Greeted("missing_npc"))"#, plain),
+                "field Remembered: Greeted names unknown NPC missing_npc",
+            ),
+            (
+                topic("", &applying(r#"Emit(Greeted("missing_npc"))"#)),
+                "effect Emit: Greeted names unknown NPC missing_npc",
+            ),
+            (
+                topic(r#"HasFact("missing_fact")"#, plain),
+                "field HasFact: Unknown fact missing_fact",
+            ),
+            (
+                topic("", &applying(r#"RecordFact("missing_fact")"#)),
+                "effect RecordFact: Unknown fact missing_fact",
             ),
             (topic("OrderRankAtLeast(none)", plain), "always holds"),
         ];

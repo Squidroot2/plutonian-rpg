@@ -1,3 +1,5 @@
+pub use crate::quest_history::{FactCatalog, FactId, QuestEvent};
+
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
@@ -113,10 +115,6 @@ pub enum QuestAction {
     AcceptedTovanMycelium,
     ReportedCavernHushcaps,
     AcceptedGreetCaravan,
-    GreetedIsera,
-    GreetedVey,
-    GreetedTovan,
-    GreetedOrla,
     ReceivedCellarKey,
     AskedAboutInfestation,
     AcceptedInnInfestation,
@@ -132,7 +130,6 @@ pub enum QuestAction {
     SprintJumpedWideFissure,
     ReportedFindYourFooting,
     LitRoadWaystones,
-    MetIlo,
     AskedAboutWaystones,
     AcceptedWaystoneRepair,
     ReportedWaystoneRepair,
@@ -144,6 +141,9 @@ enum Condition {
     SessionStart,
     Action(QuestAction),
     Occurred(QuestAction),
+    Event(QuestEvent),
+    Remembered(QuestEvent),
+    HasFact(FactId),
     QuestCompleted(QuestId),
     QuestFailed(QuestId),
     Crafted { item: ItemKind, quantity: u32 },
@@ -153,7 +153,11 @@ impl Condition {
     fn is_persistent(&self) -> bool {
         matches!(
             self,
-            Self::Occurred(_) | Self::QuestCompleted(_) | Self::QuestFailed(_)
+            Self::Occurred(_)
+                | Self::Remembered(_)
+                | Self::HasFact(_)
+                | Self::QuestCompleted(_)
+                | Self::QuestFailed(_)
         )
     }
 }
@@ -340,12 +344,14 @@ impl QuestDefinition {
                 ));
             }
             if transition.credit_early
-                && (!matches!(transition.when, Condition::Occurred(_))
-                    || !transition.credit
+                && (!matches!(
+                    transition.when,
+                    Condition::Occurred(_) | Condition::Remembered(_) | Condition::HasFact(_)
+                ) || !transition.credit
                     || matches!(transition.to, Destination::Fail(_)))
             {
                 return Err(format!(
-                    "Quest {} uses credit_early on a transition that does not credit an Occurred condition",
+                    "Quest {} uses credit_early on a transition that does not credit a history condition",
                     self.id
                 ));
             }
@@ -397,13 +403,30 @@ impl QuestCatalog {
     pub(crate) const PATH: &str = "quests/catalog.quest.ron";
 
     /// Check every ID that quests borrow from another catalog.
-    pub(crate) fn validate_references(&self, npcs: &Npcs) -> Result<(), String> {
+    pub(crate) fn validate_references(
+        &self,
+        npcs: &Npcs,
+        facts: &FactCatalog,
+    ) -> Result<(), String> {
         for quest in &self.0 {
             if let Some(npc) = quest.depends_on.iter().find(|&&npc| !npcs.contains(npc)) {
                 return Err(format!(
                     "{}: Quest {} field depends_on names unknown NPC {npc}",
                     quest.source, quest.id
                 ));
+            }
+            for (field, condition) in quest.conditions() {
+                let result = match *condition {
+                    Condition::Event(event) | Condition::Remembered(event) => event.validate(npcs),
+                    Condition::HasFact(fact) => facts.require(fact),
+                    _ => Ok(()),
+                };
+                result.map_err(|error| {
+                    format!(
+                        "{}: Quest {} field {field}: {error}",
+                        quest.source, quest.id
+                    )
+                })?;
             }
         }
         Ok(())
@@ -599,6 +622,8 @@ pub struct QuestJournal {
     layout: WorldLayout,
     progress: BTreeMap<QuestId, QuestProgress>,
     occurred: BTreeSet<QuestAction>,
+    remembered: BTreeSet<QuestEvent>,
+    facts: BTreeSet<FactId>,
     dead_npcs: BTreeSet<NpcId>,
     /// Whether the outpost guards currently stand hostile, mirrored from
     /// the outpost's alarm in [`Hostility`]. Runtime-only on purpose:
@@ -638,6 +663,8 @@ impl Default for QuestJournal {
             layout: WorldLayout::default(),
             progress: BTreeMap::new(),
             occurred: BTreeSet::new(),
+            remembered: BTreeSet::new(),
+            facts: BTreeSet::new(),
             dead_npcs: BTreeSet::new(),
             guard_hostile: false,
             pending_completion_xp: 0,
@@ -665,6 +692,8 @@ pub struct SavedJournal {
     pub(crate) cavern_defeats: BTreeSet<ContentId>,
     progress: BTreeMap<String, SavedQuest>,
     occurred: BTreeSet<QuestAction>,
+    remembered: BTreeSet<QuestEvent<String>>,
+    facts: BTreeSet<String>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// An empty list means nothing was tracked at the checkpoint;
     /// restoring it must not auto-track any active quest.
@@ -761,6 +790,16 @@ impl QuestJournal {
                 })
                 .collect(),
             occurred: self.occurred.clone(),
+            remembered: self
+                .remembered
+                .iter()
+                .map(|event| event.to_saved())
+                .collect(),
+            facts: self
+                .facts
+                .iter()
+                .map(|fact| fact.key().to_owned())
+                .collect(),
             tracked: self.tracked.iter().map(|id| id.key().to_owned()).collect(),
         }
     }
@@ -805,7 +844,25 @@ impl QuestJournal {
         catalog: QuestCatalog,
         layout: WorldLayout,
         snapshot: &SavedJournal,
+        npcs: &Npcs,
+        facts: &FactCatalog,
     ) -> Result<Self, String> {
+        let remembered = snapshot
+            .remembered
+            .iter()
+            .map(|event| event.resolve(npcs))
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("Saved quest event: {error}"))?;
+        let known_facts = snapshot
+            .facts
+            .iter()
+            .map(|key| {
+                let id = FactId::parse(key).map_err(|error| format!("Fact {key:?}: {error}"))?;
+                facts.require(id)?;
+                Ok::<_, String>(id)
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("Saved quest fact: {error}"))?;
         let mut progress = BTreeMap::new();
         for (id, saved) in &snapshot.progress {
             let quest = catalog
@@ -850,6 +907,8 @@ impl QuestJournal {
             layout,
             progress,
             occurred: snapshot.occurred.clone(),
+            remembered,
+            facts: known_facts,
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: snapshot.cavern_defeats.clone(),
@@ -992,9 +1051,17 @@ impl QuestJournal {
     }
 
     pub fn expects(&self, action: QuestAction) -> bool {
+        self.expects_condition(Condition::Action(action))
+    }
+
+    pub fn expects_event(&self, event: QuestEvent) -> bool {
+        self.expects_condition(Condition::Event(event))
+    }
+
+    fn expects_condition(&self, condition: Condition) -> bool {
         self.entries().any(|(quest, progress)| {
             matches!(progress.outcome, QuestOutcome::Active(index) if quest.objectives[index]
-                .transitions.iter().any(|transition| transition.when == Condition::Action(action)))
+                .transitions.iter().any(|transition| transition.when == condition))
         })
     }
 
@@ -1018,6 +1085,14 @@ impl QuestJournal {
 
     pub fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
+    }
+
+    pub fn remembers(&self, event: QuestEvent) -> bool {
+        self.remembered.contains(&event)
+    }
+
+    pub fn has_fact(&self, fact: FactId) -> bool {
+        self.facts.contains(&fact)
     }
 
     /// Whether this NPC's death is recorded, from live reactions or a
@@ -1262,8 +1337,24 @@ impl QuestJournal {
     }
 
     pub fn record(&mut self, action: QuestAction) {
-        let mut changed = self.occurred.insert(action);
-        let condition = Condition::Action(action);
+        let new_history = self.occurred.insert(action);
+        self.apply_trigger(Condition::Action(action), new_history);
+    }
+
+    /// Record a confirmed event, even if its subject is already remembered.
+    pub fn record_event(&mut self, event: QuestEvent) {
+        let new_history = self.remembered.insert(event);
+        self.apply_trigger(Condition::Event(event), new_history);
+    }
+
+    pub(crate) fn record_fact(&mut self, fact: FactId) {
+        if self.facts.insert(fact) {
+            self.settle(None);
+            self.bump_revision();
+        }
+    }
+
+    fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
         for quest in &self.catalog.0 {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
@@ -1271,10 +1362,11 @@ impl QuestJournal {
             let QuestOutcome::Active(index) = progress.outcome else {
                 continue;
             };
-            if let Some(interrupt) = quest
-                .interrupts
-                .iter()
-                .find(|interrupt| interrupt.on == action)
+            if let Condition::Action(action) = condition
+                && let Some(interrupt) = quest
+                    .interrupts
+                    .iter()
+                    .find(|interrupt| interrupt.on == action)
             {
                 progress.fail(&interrupt.reason);
                 changed = true;
@@ -1330,6 +1422,8 @@ impl QuestJournal {
     fn persistent(&self, condition: &Condition) -> bool {
         match condition {
             Condition::Occurred(action) => self.has_occurred(*action),
+            Condition::Remembered(event) => self.remembers(*event),
+            Condition::HasFact(fact) => self.has_fact(*fact),
             Condition::QuestCompleted(id) => self.is_complete(*id),
             Condition::QuestFailed(id) => self.status(*id) == Some(QuestStatus::Failed),
             _ => false,
@@ -1450,8 +1544,23 @@ pub fn test_relay_journal() -> QuestJournal {
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn restore_test_journal(saved: &SavedJournal) -> QuestJournal {
-    QuestJournal::from_snapshot(test_journal().catalog, WorldLayout::Campaign, saved)
+    restore_test_journal_from(test_journal().catalog, WorldLayout::Campaign, saved)
         .expect("the fixture uses stable shipped quest and objective IDs")
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn restore_test_journal_from(
+    catalog: QuestCatalog,
+    layout: WorldLayout,
+    saved: &SavedJournal,
+) -> Result<QuestJournal, String> {
+    QuestJournal::from_snapshot(
+        catalog,
+        layout,
+        saved,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+    )
 }
 
 #[derive(Component)]
@@ -1491,6 +1600,7 @@ impl HitQuestAction {
 pub struct SpawnBeaconLens(pub Vec3);
 impl Plugin for QuestPlugin {
     fn build(&self, app: &mut App) {
+        register_modular::<FactCatalog>(app);
         register_modular::<QuestCatalog>(app)
             .init_resource::<QuestJournal>()
             .add_message::<ConfirmedHit>()
@@ -1713,10 +1823,6 @@ mod tests {
             AcceptedTovanMycelium,
             ReportedCavernHushcaps,
             AcceptedGreetCaravan,
-            GreetedIsera,
-            GreetedVey,
-            GreetedTovan,
-            GreetedOrla,
             ReceivedCellarKey,
             AskedAboutInfestation,
             AcceptedInnInfestation,
@@ -1732,7 +1838,6 @@ mod tests {
             SprintJumpedWideFissure,
             ReportedFindYourFooting,
             LitRoadWaystones,
-            MetIlo,
             AskedAboutWaystones,
             AcceptedWaystoneRepair,
             ReportedWaystoneRepair,
@@ -1740,9 +1845,9 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            59, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            54, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
             23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+            45, 46, 47, 48, 49, 50, 51, 52, 53,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2114,7 +2219,7 @@ mod tests {
         assert_eq!(journal.status(GREET_THE_CARAVAN), None);
         journal.record(QuestAction::AcceptedGreetCaravan);
         assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
         assert_eq!(journal.take_completion_xp(), reward);
         journal.record(QuestAction::ReportedCavernHushcaps);
         journal.record(QuestAction::AcceptedGreetCaravan);
@@ -2122,16 +2227,101 @@ mod tests {
     }
 
     #[test]
+    fn authored_greeting_and_fact_keep_fresh_events_distinct_from_history() {
+        let quest: QuestDefinition = ron::from_str(
+            r#"(
+            id: "greet_ilo",
+            title: "A Roadside Greeting",
+            summary: "Greet Ilo after accepting.",
+            completion: "Done.",
+            completion_xp: 10,
+            starts_when: [Action(AcceptedGreetCaravan)],
+            first_objective: "greet",
+            objectives: [
+                (id: "greet", title: "Greet Ilo", directions: "Speak with the keeper.",
+                    transitions: [(when: Event(Greeted("ilo")), to: Objective("listen"))]),
+                (id: "listen", title: "Hear the story", directions: "Listen to the keeper.",
+                    transitions: [(when: HasFact("heard_ilo_story"), to: Complete)]),
+            ],
+        )"#,
+        )
+        .expect("fixture quest parses");
+        let id = quest.id;
+        let facts: FactCatalog = ron::from_str(
+            r#"[
+            (id: "heard_ilo_story", description: "Ilo told the player his story."),
+        ]"#,
+        )
+        .expect("fixture fact parses");
+        facts.validate_assembled().expect("fixture facts validate");
+        let npcs = crate::content::test_npcs();
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest);
+        catalog.validate().expect("fixture quest validates");
+        catalog
+            .validate_references(&npcs, &facts)
+            .expect("fixture references resolve");
+
+        let mut journal =
+            QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
+        let greeting = QuestEvent::Greeted(NpcId::Ilo);
+        let fact = FactId::new("heard_ilo_story");
+        journal.record_event(greeting);
+        journal.record_fact(fact);
+        journal.record(QuestAction::AcceptedGreetCaravan);
+        let saved = journal.snapshot();
+        let mut journal = QuestJournal::from_snapshot(
+            catalog.clone(),
+            WorldLayout::Campaign,
+            &saved,
+            &npcs,
+            &facts,
+        )
+        .expect("authored history restores");
+        assert!(journal.remembers(greeting));
+        assert!(journal.has_fact(fact));
+        assert_eq!(journal.current_objective(id), Some("greet"));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal.record_event(greeting);
+        assert!(journal.is_complete(id));
+        assert_eq!(
+            journal.take_completion_xp(),
+            journal.completion_reward(id).expect("fixture reward")
+        );
+        journal.record_fact(fact);
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        for (fact_key, npc_key, expected) in [
+            ("unknown_fact", "ilo", "Unknown fact unknown_fact"),
+            ("heard_ilo_story", "unknown_npc", "unknown NPC unknown_npc"),
+        ] {
+            let mut invalid = saved.clone();
+            invalid.facts = BTreeSet::from([fact_key.to_owned()]);
+            invalid.remembered = BTreeSet::from([QuestEvent::Greeted(npc_key.to_owned())]);
+            let error = QuestJournal::from_snapshot(
+                catalog.clone(),
+                WorldLayout::Campaign,
+                &invalid,
+                &npcs,
+                &facts,
+            )
+            .err()
+            .expect("invalid history must reject the save");
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
     fn greeting_the_caravan_credits_members_in_any_order() {
         let mut journal = journal_greeting_caravan();
-        journal.record(QuestAction::GreetedOrla);
+        journal.record_event(QuestEvent::Greeted(NpcId::Orla));
         assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
         assert!(greet_progress(&journal).completed.contains(&3));
-        journal.record(QuestAction::GreetedVey);
-        journal.record(QuestAction::GreetedTovan);
-        assert!(journal.expects(QuestAction::GreetedIsera));
-        journal.record(QuestAction::GreetedIsera);
+        journal.record_event(QuestEvent::Greeted(NpcId::Vey));
+        journal.record_event(QuestEvent::Greeted(NpcId::Tovan));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
+        journal.record_event(QuestEvent::Greeted(NpcId::Isera));
         assert!(journal.is_complete(GREET_THE_CARAVAN));
         let reward: u64 = u64::from(
             journal
@@ -2140,22 +2330,22 @@ mod tests {
                 .expect("greeting reward"),
         );
         assert_eq!(journal.take_completion_xp(), reward);
-        journal.record(QuestAction::GreetedIsera);
+        journal.record_event(QuestEvent::Greeted(NpcId::Isera));
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]
     fn a_greeting_recorded_before_acceptance_is_credited_when_the_quest_starts() {
         let mut journal = journal_at_cavern_return();
-        journal.record(QuestAction::GreetedTovan);
+        journal.record_event(QuestEvent::Greeted(NpcId::Tovan));
         journal.record(QuestAction::ReportedCavernHushcaps);
         journal.record(QuestAction::AcceptedGreetCaravan);
-        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
         assert!(greet_progress(&journal).completed.contains(&2));
-        journal.record(QuestAction::GreetedIsera);
-        journal.record(QuestAction::GreetedVey);
-        assert!(journal.expects(QuestAction::GreetedOrla));
-        journal.record(QuestAction::GreetedOrla);
+        journal.record_event(QuestEvent::Greeted(NpcId::Isera));
+        journal.record_event(QuestEvent::Greeted(NpcId::Vey));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Orla)));
+        journal.record_event(QuestEvent::Greeted(NpcId::Orla));
         assert!(journal.is_complete(GREET_THE_CARAVAN));
     }
 
@@ -2206,7 +2396,7 @@ mod tests {
         journal.record(QuestAction::ReportedArchiveHushcap);
         let at_defeat = journal.snapshot();
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &at_defeat)
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &at_defeat)
                 .expect("active-at-defeat snapshot restores");
         assert_eq!(
             restored.status(CONTAIN_THE_HUSHCAPS),
@@ -2220,7 +2410,7 @@ mod tests {
 
         let at_return = restored.snapshot();
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &at_return)
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &at_return)
                 .expect("active-at-return snapshot restores");
         assert_eq!(restored.take_completion_xp(), 0);
         restored.record(QuestAction::ReportedCavernHushcaps);
@@ -2231,7 +2421,7 @@ mod tests {
         // greeting the caravan retroactively.
         let completed = restored.snapshot();
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog, WorldLayout::Campaign, &completed)
+            restore_test_journal_from(journal.catalog, WorldLayout::Campaign, &completed)
                 .expect("completed snapshot restores");
         assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(restored.status(GREET_THE_CARAVAN), None);
@@ -2795,7 +2985,7 @@ mod tests {
             quest.objectives.reverse();
         }
         let mut restored =
-            QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+            restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("quest IDs and objective IDs are independent of order");
         assert!(restored.expects(QuestAction::ReturnedCore));
         restored.record(QuestAction::ReturnedCore);
@@ -2806,7 +2996,7 @@ mod tests {
             .get_mut(LAST_LIGHT.key())
             .expect("Last Light saved")
             .outcome = SavedOutcome::Active("removed_objective".into());
-        assert!(QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &saved).is_err());
+        assert!(restore_test_journal_from(catalog, WorldLayout::Campaign, &saved).is_err());
     }
 
     #[test]
@@ -2854,7 +3044,10 @@ mod tests {
         let mut catalog = shipped;
         catalog.0[0].depends_on.push(NpcId::new("nonexistent_npc"));
         let error = catalog
-            .validate_references(&crate::content::test_npcs())
+            .validate_references(
+                &crate::content::test_npcs(),
+                &crate::content::composition::shipped(),
+            )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));
     }
@@ -2876,7 +3069,7 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), 0);
 
         let completed_checkpoint = journal.snapshot();
-        let mut restored = QuestJournal::from_snapshot(
+        let mut restored = restore_test_journal_from(
             journal.catalog.clone(),
             WorldLayout::Campaign,
             &completed_checkpoint,
@@ -2887,7 +3080,7 @@ mod tests {
         assert_eq!(restored.take_completion_xp(), 0);
 
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog, WorldLayout::Campaign, &active_checkpoint)
+            restore_test_journal_from(journal.catalog, WorldLayout::Campaign, &active_checkpoint)
                 .expect("active quest checkpoint");
         assert_eq!(restored.take_completion_xp(), 0);
         restored.record(QuestAction::InstalledCore);
@@ -3383,7 +3576,7 @@ mod tests {
 
         let encoded = bitcode::encode(&journal.snapshot());
         let snapshot = bitcode::decode(&encoded).expect("saved quest journal decodes");
-        let restored = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &snapshot)
+        let restored = restore_test_journal_from(catalog, WorldLayout::Campaign, &snapshot)
             .expect("a failed quest's former craft credit must not invalidate the save");
         assert_eq!(restored.status(id), Some(QuestStatus::Failed));
         assert_eq!(restored.progress[&id].crafted, 0);
@@ -3670,7 +3863,7 @@ mod tests {
             "crafting after completion changes no progress"
         );
 
-        let restored = QuestJournal::from_snapshot(
+        let restored = restore_test_journal_from(
             journal.catalog.clone(),
             WorldLayout::Campaign,
             &journal.snapshot(),
@@ -3827,13 +4020,13 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
+                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::EnteredWormNest,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_delta"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedOrla,
+                    QuestAction::SightedBroodmother,
                     QuestAction::ReportedIseraWalk,
                 ),
             ],
@@ -3887,8 +4080,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
+                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::EnteredWormNest,
                 ),
             ],
             false,
@@ -4038,13 +4231,13 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
+                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::EnteredWormNest,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_delta"),
                     vec![Condition::Action(QuestAction::LegacyNemiSamples)],
-                    QuestAction::GreetedOrla,
+                    QuestAction::SightedBroodmother,
                     QuestAction::ReportedIseraWalk,
                 ),
             ],
@@ -4128,13 +4321,13 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
                 vec![Condition::Action(QuestAction::DiscoveredInn)],
-                QuestAction::GreetedVey,
-                QuestAction::GreetedTovan,
+                QuestAction::ReportedOrlaCooking,
+                QuestAction::EnteredWormNest,
             )],
             false,
         );
         untracked.record(QuestAction::DiscoveredInn);
-        untracked.record(QuestAction::GreetedVey);
+        untracked.record(QuestAction::ReportedOrlaCooking);
         assert!(
             matches!(
                 untracked.progress[&QuestId::new("tracking_gamma")].outcome,
@@ -4142,7 +4335,7 @@ mod tests {
             ),
             "gamma's objective advanced while untracked"
         );
-        assert!(untracked.expects(QuestAction::GreetedTovan));
+        assert!(untracked.expects(QuestAction::EnteredWormNest));
         assert!(
             tracked_ids(&untracked).is_empty(),
             "advancing an untracked quest never checks it"
@@ -4168,8 +4361,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
+                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::EnteredWormNest,
                 ),
             ],
             false,
@@ -4349,7 +4542,7 @@ mod tests {
         let saved_tracked = tracked_ids(&journal);
         let saved = journal.snapshot();
         let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("pre-hushcaps snapshot restores");
         assert_eq!(
             restored.status(CONTAIN_THE_HUSHCAPS),
@@ -4399,7 +4592,7 @@ mod tests {
         assert_eq!(tracked_ids(&journal), ["tracking_beta", LAST_LIGHT.key()]);
 
         let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("checkpoint restores");
         assert_eq!(
             tracked_ids(&restored),
@@ -4414,8 +4607,8 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
                 vec![Condition::Action(QuestAction::DiscoveredInn)],
-                QuestAction::GreetedVey,
-                QuestAction::GreetedTovan,
+                QuestAction::ReportedOrlaCooking,
+                QuestAction::EnteredWormNest,
             )],
             true,
         );
@@ -4428,7 +4621,7 @@ mod tests {
         );
 
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("checkpoint restores");
         assert!(
             tracked_ids(&restored).is_empty(),
@@ -4467,7 +4660,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::SessionStart],
-                    QuestAction::GreetedOrla,
+                    QuestAction::SightedBroodmother,
                     QuestAction::ReportedIseraWalk,
                 ),
             ],
@@ -4477,19 +4670,19 @@ mod tests {
         let mut saved = journal.snapshot();
 
         saved.tracked = vec![LAST_LIGHT.key().to_owned(), LAST_LIGHT.key().to_owned()];
-        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+        let error = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
             .err()
             .expect("a duplicate tracked ID is rejected");
         assert!(error.contains("Duplicate tracked quest"), "{error}");
 
         saved.tracked = vec!["missing_quest".to_owned()];
-        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+        let error = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
             .err()
             .expect("an unknown tracked ID is rejected");
         assert!(error.contains("Unknown tracked quest"), "{error}");
 
         saved.tracked = vec![OLD_RELAY.key().to_owned()];
-        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+        let error = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
             .err()
             .expect("an unstarted tracked quest is rejected");
         assert!(error.contains("is not active"), "{error}");
@@ -4500,7 +4693,7 @@ mod tests {
             "tracking_beta".to_owned(),
             "tracking_gamma".to_owned(),
         ];
-        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+        let error = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
             .err()
             .expect("more tracked IDs than the cap is rejected");
         assert!(error.contains("exceed the limit"), "{error}");
@@ -4516,7 +4709,7 @@ mod tests {
         assert!(completed.is_complete(LAST_LIGHT));
         let mut saved = completed.snapshot();
         saved.tracked = vec![LAST_LIGHT.key().to_owned()];
-        let error = QuestJournal::from_snapshot(completed.catalog, WorldLayout::Campaign, &saved)
+        let error = restore_test_journal_from(completed.catalog, WorldLayout::Campaign, &saved)
             .err()
             .expect("a completed tracked quest is rejected");
         assert!(error.contains("is not active"), "{error}");
@@ -4532,7 +4725,7 @@ mod tests {
 
         let mut catalog = journal.catalog.clone();
         catalog.0.reverse();
-        let mut reordered = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &saved)
+        let mut reordered = restore_test_journal_from(catalog, WorldLayout::Campaign, &saved)
             .expect("saved keys resolve in any order");
         assert_eq!(reordered.tracked_quests(), journal.tracked_quests());
         for (quest, _) in journal.entries() {

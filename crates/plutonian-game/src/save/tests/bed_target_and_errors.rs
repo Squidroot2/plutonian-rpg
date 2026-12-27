@@ -85,8 +85,9 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     );
 
     let catalog = crate::content::composition::shipped::<crate::quest::QuestCatalog>();
-    let journal = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &save.journal)
-        .expect("saved quest progress");
+    let journal =
+        crate::quest::restore_test_journal_from(catalog, WorldLayout::Campaign, &save.journal)
+            .expect("saved quest progress");
     assert!(journal.beacon_powered());
     assert!(journal.has_occurred(QuestAction::RecoveredCore));
     world.insert_resource(journal);

@@ -82,7 +82,7 @@ pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
 pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     use crate::{
         content::{self, composition::compose_from_root},
-        quest::QuestCatalog,
+        quest::{FactCatalog, QuestCatalog},
         world::WorldLayout,
     };
 
@@ -119,9 +119,18 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         .apply_catalogs(&items, &npcs, &placements, &powers, &recipes, &skills)
         .map_err(invalid_save)?;
     let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
-    quests.validate_references(&npcs).map_err(invalid_save)?;
-    QuestJournal::from_snapshot(quests, WorldLayout::Campaign, &snapshot.journal)
+    let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;
+    quests
+        .validate_references(&npcs, &facts)
         .map_err(invalid_save)?;
+    QuestJournal::from_snapshot(
+        quests,
+        WorldLayout::Campaign,
+        &snapshot.journal,
+        &npcs,
+        &facts,
+    )
+    .map_err(invalid_save)?;
     if inspection_data(&snapshot)? != json {
         return Err(invalid_save(
             "Fixture differs from the inspect --json representation after decoding",

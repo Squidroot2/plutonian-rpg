@@ -20,14 +20,14 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
-    content::{ContentId, Powers, Skills, Statuses},
+    content::{ContentId, NpcId, Powers, Skills, Statuses},
     dialogue::{Dialogue, Page, Screen},
     interaction::{InteractionTarget, Nearby},
     nemi::Nemi,
     player::{CharacterProgress, Player, PlayerRead},
     player_menu::PlayerMenu,
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
-    quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
+    quest::{QuestAction, QuestEvent, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
@@ -81,10 +81,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::DefeatedFiveCavernHushcaps,
     QuestAction::ReportedCavernHushcaps,
     QuestAction::AcceptedGreetCaravan,
-    QuestAction::GreetedIsera,
-    QuestAction::GreetedVey,
-    QuestAction::GreetedTovan,
-    QuestAction::GreetedOrla,
     QuestAction::AcceptedTovanMycelium,
     QuestAction::ShowedTovanMycelium,
     QuestAction::AcceptedFindYourFooting,
@@ -309,6 +305,11 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
             ctx.baseline.skills = Some(skills);
             for &action in QUEST_CHAIN {
                 ctx.journal.record(action);
+                if action == QuestAction::AcceptedGreetCaravan {
+                    for npc in [NpcId::Isera, NpcId::Vey, NpcId::Tovan, NpcId::Orla] {
+                        ctx.journal.record_event(QuestEvent::Greeted(npc));
+                    }
+                }
             }
             *ctx.phase = WorldCheck::WaitLevelUpBanner { settled: 0 };
         }
