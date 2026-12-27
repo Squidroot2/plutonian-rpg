@@ -12,3 +12,4 @@ mod waystone_quest;
 mod waystones;
 use crossing::*;
 pub(super) use crossing::{assert_profile_pieces, descendants};
+pub(super) use flee_home::capsule_radius_m;

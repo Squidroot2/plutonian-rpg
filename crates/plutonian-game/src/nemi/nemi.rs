@@ -193,7 +193,7 @@ impl FleeState {
     fn plan_motion(
         &mut self,
         navigation: &Navigation,
-        position: Vec3,
+        (area, position): (Area, Vec3),
         away: Vec3,
         delta: f32,
     ) -> Option<(Vec3, f32)> {
@@ -228,7 +228,7 @@ impl FleeState {
                 }
                 let waypoint = self.path.next_point(
                     navigation,
-                    Area::Surface,
+                    area,
                     position,
                     home,
                     self.ground_offset,
@@ -424,6 +424,11 @@ pub fn react_to_player_hit(
     }
 }
 
+/// The Area whose navigation mesh leads a fleeing actor home.
+fn area_of(id: Option<&NpcId>) -> Area {
+    id.map_or(Area::Surface, |id| id.area())
+}
+
 pub(crate) fn move_fleeing_actors(
     time: Res<Time<Fixed>>,
     items: Res<Items>,
@@ -432,6 +437,7 @@ pub(crate) fn move_fleeing_actors(
     mut actors: Query<
         (
             Entity,
+            Option<&NpcId>,
             &mut FleeState,
             &mut Transform,
             &Collider,
@@ -455,6 +461,7 @@ pub(crate) fn move_fleeing_actors(
     let delta = time.delta_secs();
     for (
         entity,
+        id,
         mut flee,
         mut transform,
         collider,
@@ -473,10 +480,12 @@ pub(crate) fn move_fleeing_actors(
         let mut next_gait = NpcGait::Idle;
         let position = transform.translation;
         let away = (position - player_transform.translation).with_y(0.0);
-        let Some((direction, speed)) =
-            flee.bypass_change_detection()
-                .plan_motion(&navigation, position, away, delta)
-        else {
+        let Some((direction, speed)) = flee.bypass_change_detection().plan_motion(
+            &navigation,
+            (area_of(id), position),
+            away,
+            delta,
+        ) else {
             gait.set_if_neq(next_gait);
             continue;
         };

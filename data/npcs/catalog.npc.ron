@@ -84,4 +84,97 @@
             ],
         ),
     ),
+    (
+        id: aumer,
+        appearance: (
+            scale: 1.15,
+            build: slim,
+            growth: Some(broad_fan),
+            marking: Some(high_collar),
+            tints: [
+                (role: cloak, color: (0.20, 0.20, 0.36)),
+                (role: marking, color: (0.66, 0.56, 0.88)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: ysolde,
+        appearance: (
+            scale: 0.93,
+            build: broad,
+            growth: Some(swept_fan),
+            marking: Some(centre_stripe),
+            tints: [
+                (role: cloak, color: (0.60, 0.70, 0.76)),
+                (role: marking, color: (0.56, 0.78, 0.90)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: brannoc,
+        appearance: (
+            scale: 1.06,
+            build: broad,
+            growth: Some(tall_crest),
+            marking: Some(shoulder_band),
+            tints: [
+                (role: cloak, color: (0.40, 0.16, 0.18)),
+                (role: marking, color: (0.82, 0.46, 0.44)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: cael,
+        appearance: (
+            scale: 1.00,
+            build: slim,
+            growth: Some(low_cluster),
+            marking: Some(torso_wrap),
+            tints: [
+                (role: cloak, color: (0.24, 0.40, 0.22)),
+                (role: marking, color: (0.60, 0.80, 0.52)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: maren,
+        appearance: (
+            scale: 0.94,
+            build: broad,
+            growth: Some(split_crown),
+            marking: Some(shoulder_band),
+            tints: [
+                (role: cloak, color: (0.56, 0.40, 0.14)),
+                (role: marking, color: (0.90, 0.72, 0.34)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: hollis,
+        appearance: (
+            scale: 1.04,
+            growth: Some(asymmetric_ridge),
+            marking: Some(centre_stripe),
+            tints: [
+                (role: cloak, color: (0.14, 0.30, 0.46)),
+                (role: marking, color: (0.40, 0.54, 0.92)),
+            ],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
+    (
+        id: pim,
+        appearance: (
+            scale: 0.86,
+            build: slim,
+            growth: Some(narrow_fan),
+            tints: [(role: cloak, color: (0.64, 0.60, 0.50))],
+        ),
+        equipment: [(slot: Body, item: "robes")],
+    ),
 ]

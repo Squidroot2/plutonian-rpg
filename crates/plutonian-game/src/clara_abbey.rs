@@ -6,6 +6,8 @@
 //! (`+Z`), so the whole Area continues the way the player was already walking.
 
 use crate::{
+    content::{Items, NpcId, Npcs},
+    crossing::spawn_stationed_speaker,
     dungeon::DungeonTarget,
     loading::{GameAssets, spawn_static_scenes},
     save::{CLARA_ABBEY_BED, CheckpointBed},
@@ -43,6 +45,25 @@ pub const GUEST_BED_LOCAL: Vec3 = Vec3::new(20.4, 15.64, 185.4);
 /// Middle of the Clan hunting camp on the outer shelf.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 
+/// Where each member of The Order stands, and the way they face. Hollis is
+/// held at the hunting camp; everyone else keeps a post in the house.
+pub(crate) const ORDER_POSTS: [(NpcId, Vec3, Vec3); 7] = [
+    // On the hall dais, facing the doors.
+    (NpcId::Aumer, Vec3::new(0.0, 15.22, 184.2), Vec3::NEG_Z),
+    // Among the scriptorium desks.
+    (NpcId::Ysolde, Vec3::new(-17.6, 15.04, 163.4), Vec3::X),
+    // At the back of the quiet study.
+    (NpcId::Brannoc, Vec3::new(-17.4, 15.04, 185.9), Vec3::NEG_Z),
+    // Beside the courtyard cairn.
+    (NpcId::Cael, Vec3::new(-5.2, 15.04, 158.5), Vec3::X),
+    // Among the stores.
+    (NpcId::Maren, Vec3::new(16.4, 15.04, 170.0), Vec3::NEG_X),
+    // By the Clan's dead fire.
+    (NpcId::Hollis, Vec3::new(45.8, 7.5, 244.0), Vec3::NEG_Z),
+    // Tending the guest room.
+    (NpcId::Pim, Vec3::new(15.4, 15.04, 183.2), Vec3::X),
+];
+
 /// Where the player wakes: the clear floor on the bed's west side.
 const GUEST_BED_ARRIVAL_OFFSET: Vec3 = Vec3::new(-1.3, 0.6, -0.4);
 /// The horizon follows the middle of the walkable ground.
@@ -74,7 +95,8 @@ pub struct ClaraAbbeyPlugin;
 impl Plugin for ClaraAbbeyPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(spawn_surface_pass)
-            .add_observer(spawn_high_ice);
+            .add_observer(spawn_high_ice)
+            .add_observer(spawn_the_order);
     }
 }
 
@@ -140,4 +162,35 @@ fn spawn_high_ice(
         Name::new("Clara Abbey guest bed"),
         Transform::from_translation(ORIGIN + GUEST_BED_LOCAL),
     ));
+}
+
+fn spawn_the_order(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    assets: Res<GameAssets>,
+    models: Res<Assets<Gltf>>,
+    npcs: Res<Npcs>,
+    items: Res<Items>,
+    mut commands: Commands,
+) {
+    if event.area != Area::ClaraAbbey || *layout != WorldLayout::Campaign {
+        return;
+    }
+    let character = models
+        .get(&assets.character)
+        .expect("the validated character rig must remain loaded")
+        .scenes[0]
+        .clone();
+    for (id, post, facing) in ORDER_POSTS {
+        spawn_stationed_speaker(
+            &mut commands,
+            &npcs,
+            &items,
+            &character,
+            id,
+            ORIGIN + post,
+            facing,
+            false,
+        );
+    }
 }

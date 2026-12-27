@@ -14,7 +14,9 @@ pub use caravan::TameVellik;
 pub(crate) use caravan::tovan_merchant;
 pub use caravan::{Caravan, WagonUnit};
 pub(crate) use caravan::{CaravanBody, SavedCaravan, apply_saved_pose, settled_components};
-pub(crate) use caravan::{OVERLOOK_LOCATION_ID, sync_crossing_discoveries};
+pub(crate) use caravan::{
+    OVERLOOK_LOCATION_ID, spawn_stationed_speaker, sync_crossing_discoveries,
+};
 pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{
