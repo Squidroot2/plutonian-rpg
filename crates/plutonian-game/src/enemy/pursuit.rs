@@ -9,6 +9,11 @@ use avian3d::prelude::*;
 use bevy::{ecs::entity::EntityHashMap, prelude::*};
 use std::cmp::Ordering;
 
+/// How far ahead of a pursuer (in multiples of combined half-widths) a blocker
+/// can sit and still divert it. `passing_waypoint` derives its nearby-query
+/// reach from this, so the two cannot drift apart.
+const PASS_LOOKAHEAD_MULTIPLIER: f32 = 2.0;
+
 /// One pre-movement snapshot for all planners, including stationary obstacles.
 /// Only pursuit sight ignores other enemies. Contact and movement keep their own filters.
 /// Passing decisions query the nearby `grid` instead of scanning every body;
@@ -142,12 +147,13 @@ impl PursuitCrowd {
         let right = forward.perp();
         let distance_squared = toward.length_squared();
         let distance = distance_squared.sqrt();
-        // An eligible blocker sits ahead < 2 * clearance with
-        // |lateral| < clearance, where clearance <= actor + widest body,
-        // so its centre lies within sqrt(2^2 + 1^2) * (actor + widest).
+        // An eligible blocker sits ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
+        // with |lateral| < clearance, where clearance <= actor + widest body,
+        // so its centre lies within sqrt(lookahead^2 + 1^2) * (actor + widest).
         // The centre is inside its stored bounds, so the box below yields
         // every eligible blocker; the exact tests then decide.
-        let reach = (actor.half_width + self.max_half_width) * 5.0f32.sqrt();
+        let reach = (actor.half_width + self.max_half_width)
+            * (PASS_LOOKAHEAD_MULTIPLIER * PASS_LOOKAHEAD_MULTIPLIER + 1.0).sqrt();
         let query = SpatialBounds::new(
             Vec3::new(
                 actor.position.x - reach,
@@ -171,7 +177,7 @@ impl PursuitCrowd {
             let ahead = offset.dot(forward);
             let remaining = body.position.xz().distance_squared(target.xz());
             if !(ahead >= 0.0
-                && ahead < 2.0 * clearance
+                && ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
                 && ahead < distance
                 && offset.dot(right).abs() < clearance
                 && (remaining < distance_squared
@@ -495,7 +501,7 @@ mod tests {
                 let ahead = offset.dot(forward);
                 let remaining = body.position.xz().distance_squared(target.xz());
                 ahead >= 0.0
-                    && ahead < 2.0 * clearance
+                    && ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
                     && ahead < distance
                     && offset.dot(right).abs() < clearance
                     && (remaining < distance_squared
