@@ -107,6 +107,44 @@ To convert another family:
    keeping constants only for story hooks.
 6. Test that reversing the catalog changes no lookup.
 
+## Area definitions
+
+Each [Area](area-residency.md) has one definition in a RON catalog.
+The facts that make one Area different from another are choices rather than mechanics,
+and the game, validator and asset checks all need to read the same ones.
+A Rust table would keep those choices in code and require a rebuild to adjust them.
+
+An Area has a stable key and a typed ID, following the [NPC and quest pattern](#typed-identifiers).
+The catalog decides which Areas exist.
+Rust names constants only for Areas that a particular mechanic singles out.
+Checkpoints and per-Area state use the key, never a position in a list.
+
+A definition holds:
+
+- its key, fallback HUD label, and whether it is outdoor or interior;
+- for an interior, the Area that holds its main entrance;
+- its visual and collision scenes, including any backdrop;
+- the lighting profile it uses by default;
+- its fall limits and the place a fall recovers to;
+- whether it has a map sheet, which an outdoor Area always does.
+
+A transition is one record in the same catalog that names both of its ends.
+Each end gives an Area, a mouth, a landing and an arrival heading.
+Writing both ends together means a border cannot lead out without leading back.
+
+Other catalogs keep their own content and refer to an Area by key:
+Locations, Landmarks and Regions, placements, and NPC homes.
+Quiet-day renewal applies to every Area, so a definition does not mention it.
+
+Rust keeps the behavior: how a transfer works, what a lighting profile looks like
+and how it blends at a doorway, locked entrances, moving fixtures and encounters with their own logic.
+A definition selects one of these by name and never describes its steps.
+
+Validation rejects a missing or unknown fact and names the Area and the field.
+It also rejects an outdoor Area with no transition, an interior whose entrance chain never reaches an outdoor Area,
+a landing outside its Area's fall limits, and a fall that recovers inside another interior.
+Asset checks confirm that each landing has ground beneath it and room to stand.
+
 ## Identity survives editing
 
 The reference field determines the namespace.

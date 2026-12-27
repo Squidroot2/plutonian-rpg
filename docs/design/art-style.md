@@ -67,6 +67,8 @@ stretches of near-black space between narrow green aurora curtains and a broken 
 with bright stars and a distinct, cratered Charon catching the same light as the cliffs.
 The same sky hangs over every open-sky Area, the high ice around Clara Abbey as well as the Surface.
 It stays clear of terrain fog and is gone when the player goes underground.
+Low on the horizon, [distant backdrops](area-residency.md#suggesting-what-lies-beyond) suggest neighboring outdoor Areas
+in the shadowed blues of far slopes, with at most one small accent light.
 Use [filtered light from the panorama](../contributing/blender_workflow.md#polar-environment-maps)
 to give exposed ice and armor a broad reflection outdoors,
 dropping that contribution under solid roofs and in caves so shelter feels enclosed.

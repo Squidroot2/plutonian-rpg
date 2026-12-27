@@ -30,11 +30,19 @@ The world tracks a day counter that advances by one when the player sleeps at a 
 there is no real-time respawn clock.
 Both sleep choices restore all living actors across every area to full health.
 
+Renewal is tracked separately for each [Area](area-residency.md), whether outdoor or interior.
 Each area records the day of its most recent disposable kill.
 Once enough quiet days pass without a disposable kill in that area,
 the area becomes due for renewal.
 Wounding an enemy without killing it does not start the timer,
 and killing a consequential actor never affects an area's renewal clock.
+
+Crossing into another Area is not renewal.
+Living enemies return to their posts, but the dead stay dead and collected plants stay gone
+however often the player leaves and comes back.
+Clearing one outdoor Area never delays or triggers renewal in its neighbors.
+[Routine travelers](area-residency.md#travelers-between-areas) also change Area when the day turns over.
+They are consequential, so renewal never replaces them.
 
 Renewal runs only during masked transitions —
 world construction from a snapshot and immediately after sleep advances the day —
@@ -66,7 +74,7 @@ Quest XP and consequential kills are exempt from falloff.
 
 Enemy stats deliberately do not scale to the player.
 An outleveled area becomes safe but unrewarding,
-creating natural pressure to explore harder regions.
+creating natural pressure to explore harder outdoor Areas and interiors.
 Combined with the quiet-days delay between renewals,
 farming yields a bounded, decaying return
 while quests and higher-band areas always pay better (see [experience.md](experience.md)).
