@@ -4,7 +4,8 @@
 
 [Actor simulation levels](actor-simulation.md) govern decision frequency within the resident Area.
 
-An [Area](locations.md) is a mechanical space and the unit of world residency.
+An [Area](locations.md) is the mechanical boundary for world residency.
+Within it, [Cells](cells.md) can manage partial residency without triggering Area transfers.
 Only the player's current Area is spawned during play:
 its terrain, props, lights, colliders, encounters, interactions, and local effects.
 An absent Area has no entities and no gameplay simulation.
@@ -83,5 +84,6 @@ The HUD derives its place label from the committed Area and player position,
 and the map retains discoveries from all Areas.
 Time-of-day and sun settings are session-wide,
 while each Area applies its own lighting, local fixtures, and sky elements when active.
-Asset handles stay warm in the loading layer and navigation meshes remain cached across visits,
+The current whole-Area implementation keeps asset handles warm in the loading layer
+and caches navigation meshes across visits,
 avoiding redundant disk loads while keeping world instances strictly scoped to the resident Area.
