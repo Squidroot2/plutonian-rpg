@@ -46,7 +46,8 @@ Split at clear data dependencies, or use a helper when steps must share one quer
 Damage flows one way: attack systems emit `Hit`, shared systems resolve damage and emit `ConfirmedHit`, and zero-health entities receive `Dead`;
 death animation, collider removal, and corpse expiry are opt-in components.
 Separate AI decisions, `FixedUpdate` movement, and presentation;
-schedule frame attacks in `CombatSystems::Detect` and reactions after `CombatSystems::Resolve` with explicit schedule dependencies.
+schedule frame attacks in `CombatSystems::Detect` and gameplay hit and death reactions in `CombatSystems::React` (after `Resolve`, before `Engagement`) with explicit schedule dependencies;
+order reaction consumers on `CombatSystems::React` rather than naming individual reaction systems.
 
 ## Bind at readiness; sync by change detection
 
