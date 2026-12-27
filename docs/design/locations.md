@@ -25,11 +25,15 @@ World geography separates four distinct concepts:
   (see [area-residency.md](area-residency.md)).
   Only one Area is resident at a time, and each Area owns a fallback HUD display name.
 - **Region** (*Where am I right now on the HUD?*):
-  a named, bounded zone within an Area used only for the HUD place label.
+  a named, bounded zone within an Area that supplies the HUD place label
+  and can influence local lighting.
   Regions are evaluated from the active Area and player position —
   using elevation bounds for vertically stacked spaces like caverns
-  and priority ordering where zones overlap —
+  and the first match in catalog order where zones overlap —
   and carry no saved state, map reveal, or XP.
+
+[Cells](cells.md) partition an Area for the engine independently of these geographic concepts.
+Region edits never change streaming ownership.
 
 Two pairs illustrate why these roles stay separate:
 

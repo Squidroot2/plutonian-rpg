@@ -4,7 +4,7 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::LocationId,
     dungeon::DungeonTarget,
-    experience::{DiscoveredLocations, ExperienceUpdates},
+    experience::DiscoveredLocations,
     interaction::unobstructed,
     loading::{GameAssets, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
@@ -107,14 +107,15 @@ impl Plugin for WormNestPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(spawn_interior).add_systems(
             Update,
+            // Keep hit, sight, and defeat in their chain order inside React,
+            // which runs after damage/death resolution and before ExperienceUpdates.
             (
                 record_broodmother_hit,
                 sight_broodmother,
                 record_broodmother_defeat,
             )
                 .chain()
-                .after(CombatSystems::Resolve)
-                .before(ExperienceUpdates)
+                .in_set(CombatSystems::React)
                 .run_if(in_state(GameState::Playing)),
         );
     }

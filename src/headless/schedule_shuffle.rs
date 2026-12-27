@@ -82,3 +82,21 @@ fn sleep_checkpoint_and_death_recovery_holds_across_shuffle_seeds() {
         super::progression::sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue,
     );
 }
+
+#[test]
+fn combat_react_phase_orders_frame_consumers_across_shuffle_seeds() {
+    run_across_seeds(
+        "combat_reactions::react_phase_test_reaction_precedes_frame_consumers",
+        "headless::combat_reactions::react_phase_test_reaction_precedes_frame_consumers",
+        super::combat_reactions::react_phase_test_reaction_precedes_frame_consumers,
+    );
+}
+
+#[test]
+fn hit_and_bed_request_same_frame_saves_current_state_across_shuffle_seeds() {
+    run_across_seeds(
+        "combat_reactions::hit_on_bed_request_frame_saves_current_alarm_and_journal",
+        "headless::combat_reactions::hit_on_bed_request_frame_saves_current_alarm_and_journal",
+        super::combat_reactions::hit_on_bed_request_frame_saves_current_alarm_and_journal,
+    );
+}

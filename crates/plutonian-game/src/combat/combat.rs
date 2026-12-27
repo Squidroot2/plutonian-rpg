@@ -291,10 +291,17 @@ impl HitReaction {
     }
 }
 
+/// Frame-step combat phases, executed in declaration order.
+///
+/// Gameplay hit and death consequences belong in [`CombatSystems::React`]:
+/// damage and `Dead` markers are applied in `Resolve`, and every `React`
+/// system finishes before `Engagement` and phase-ordered consumers such as
+/// experience awards, dialogue rendering, and bed checkpoints.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CombatSystems {
     Detect,
     Resolve,
+    React,
     Engagement,
 }
 
@@ -305,9 +312,7 @@ impl Plugin for CombatPlugin {
         app.init_resource::<CombatState>()
             .add_systems(
                 Update,
-                engagement::update_engagement
-                    .in_set(CombatSystems::Engagement)
-                    .after(crate::guard::react_to_player_hit),
+                engagement::update_engagement.in_set(CombatSystems::Engagement),
             )
             .add_message::<Hit>()
             .add_message::<PowerHit>()
@@ -318,6 +323,7 @@ impl Plugin for CombatPlugin {
                 (
                     CombatSystems::Detect,
                     CombatSystems::Resolve,
+                    CombatSystems::React,
                     CombatSystems::Engagement,
                 )
                     .chain(),

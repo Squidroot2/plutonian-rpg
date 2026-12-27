@@ -6,7 +6,6 @@ use crate::{
     content::{LocationId, Locations},
     interaction::InteractionSystems,
     level::Level,
-    nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
     quest::QuestJournal,
     world::WorldLayout,
@@ -180,9 +179,8 @@ impl Plugin for ExperiencePlugin {
             (age_notice, award_experience)
                 .chain()
                 .in_set(ExperienceUpdates)
-                .after(CombatSystems::Resolve)
+                .after(CombatSystems::React)
                 .after(InteractionSystems)
-                .after(react_to_player_hit)
                 .run_if(in_state(GameState::Playing)),
         );
     }

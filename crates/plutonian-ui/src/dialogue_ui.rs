@@ -15,7 +15,7 @@ use bevy::{
 use plutonian_game::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
-    combat::Dead,
+    combat::{CombatSystems, Dead},
     content::Items,
     controls::{Control, Keybinds, binding_labels},
     dialogue::{
@@ -24,7 +24,6 @@ use plutonian_game::{
     guard::OutpostSecurity,
     interaction::InteractionSystems,
     inventory::Inventory,
-    nemi::react_to_player_hit,
     player::PlayerRead,
     quest::QuestJournal,
     skills::SkillRanks,
@@ -82,7 +81,7 @@ impl Plugin for DialogueUiPlugin {
                 Update,
                 render
                     .after(InteractionSystems)
-                    .after(react_to_player_hit)
+                    .after(CombatSystems::React)
                     // Topic conditions read the item catalog, which boot loads.
                     .run_if(resource_exists::<Items>),
             )

@@ -2,6 +2,8 @@
 
 ## Archetypes and combat pressure
 
+[Actor simulation levels](actor-simulation.md) keep threats and committed actions responsive even off camera.
+
 Enemy species share one combat and death lifecycle while creating distinct tactical pressure
 through movement, durability, and attack telegraphs:
 
