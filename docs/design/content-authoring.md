@@ -34,6 +34,36 @@ with collision, interruption and restoration rules before authors can select it.
 Equipment slots and attack modes with distinct execution rules remain closed mechanical choices.
 NPCs, notices, shops and individual story milestones can grow without extending those choices.
 
+## Typed identifiers
+
+NPCs and quests are the first families converted.
+`NpcId` and `QuestId` wrap the stable key,
+and the catalog decides which keys exist.
+Rust names constants only for the people and quests its mechanics single out,
+and catalog validation requires each of them.
+
+An NPC entry states the facts a mechanic reads about them:
+`name`, `area` (Surface unless stated) and `role`.
+A `civilian` persists in checkpoints as an NPC record.
+Every `guard` holds exactly one guard post on the Surface,
+persists as that encounter
+and needs a melee weapon.
+Creating a person in the catalog does not place them;
+placement still comes from guard posts or from the mechanic that spawns them.
+
+To convert another family:
+
+1. Declare its ID with the `catalog_id!` macro from
+   [ids.rs](../../crates/plutonian-game/src/content/ids.rs).
+2. Type the catalog's `id` field and every field that refers to it.
+3. Check each cross-catalog reference in `validate_references`,
+   naming the referring record and field.
+4. Keep saved keys as strings,
+   and resolve them against the catalog before replacing the live session.
+5. Replace Rust lists of members with catalog fields or iteration,
+   keeping constants only for story hooks.
+6. Test that reversing the catalog changes no lookup.
+
 ## Identity survives editing
 
 The reference field determines the namespace.

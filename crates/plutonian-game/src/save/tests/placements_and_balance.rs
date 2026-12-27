@@ -19,6 +19,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     added
         .apply_catalogs(
             &items,
+            &crate::content::test_npcs(),
             &placements,
             crate::content::test_powers(),
             crate::content::test_recipes(),
@@ -82,6 +83,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         saved
             .apply_catalogs(
                 test_items(),
+                &crate::content::test_npcs(),
                 &placements,
                 crate::content::test_powers(),
                 crate::content::test_recipes(),
@@ -98,6 +100,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     saved
         .apply_catalogs(
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
@@ -149,6 +152,7 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
     saved
         .apply_catalogs(
             &items,
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),

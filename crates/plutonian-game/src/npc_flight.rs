@@ -10,7 +10,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     combat::Dead,
-    content::{Items, NpcId, Statuses},
+    content::{Items, NpcId, Npcs, Statuses},
     crossing::village::Homebound,
     dialogue::{Availability, Speaker},
     equipment::Equipment,
@@ -271,13 +271,13 @@ pub(crate) fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
 }
 
 /// The Area whose navigation mesh leads a fleeing actor home.
-fn area_of(id: Option<&NpcId>) -> Area {
-    id.map_or(Area::Surface, |id| id.area())
+fn area_of(npcs: &Npcs, id: Option<&NpcId>) -> Area {
+    id.map_or(Area::Surface, |&id| npcs.area(id))
 }
 
 pub(crate) fn move_fleeing_actors(
     time: Res<Time<Fixed>>,
-    items: Res<Items>,
+    (items, npcs): (Res<Items>, Res<Npcs>),
     catalog: Option<Res<Statuses>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<FleeState>)>,
     mut actors: Query<
@@ -335,7 +335,7 @@ pub(crate) fn move_fleeing_actors(
             entity,
             &mut queue,
             layout,
-            (area_of(id), position),
+            (area_of(&npcs, id), position),
             away,
             delta,
         ) else {
@@ -453,6 +453,7 @@ mod tests {
         app.add_plugins((NpcFlightPlugin, crate::navigation::PathQueuePlugin))
             .insert_resource(Time::<Fixed>::from_duration(STEP))
             .insert_resource(WorldLayout::SmokeArena)
+            .insert_resource(crate::content::test_npcs())
             .init_resource::<NavigationMeshes>();
         finish_app(&mut app, 0);
         spawn_static_floor(&mut app);

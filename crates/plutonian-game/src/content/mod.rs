@@ -10,6 +10,7 @@ mod backgrounds;
 pub(crate) mod composition;
 mod content;
 mod enemies;
+mod ids;
 mod items;
 mod locations;
 mod npcs;

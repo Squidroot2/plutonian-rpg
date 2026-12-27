@@ -120,9 +120,10 @@ impl Snapshot {
             && self.npcs.contains_key(&NpcId::Nemi)
             && (self.npcs.keys().all(|id| !NpcId::CARAVAN.contains(id))
                 || self.journal.has_occurred(QuestAction::CaravanArrived))
-            && self.npcs.iter().all(|(&id, actor)| {
-                id.persists_in_checkpoint() && actor.actor.is_valid() && actor.flee.is_valid()
-            })
+            && self
+                .npcs
+                .values()
+                .all(|actor| actor.actor.is_valid() && actor.flee.is_valid())
             && GuardPost::VARIANTS
                 .iter()
                 .all(|&post| self.encounters.contains_key(&EncounterId::Guard(post)))
@@ -262,11 +263,20 @@ impl Snapshot {
     pub(super) fn apply_catalogs(
         &mut self,
         items: &Items,
+        npcs: &Npcs,
         placements: &Placements,
         powers: &Powers,
         recipes: &Recipes,
         skills: &Skills,
     ) -> Result<(), String> {
+        if let Some(id) = self
+            .npcs
+            .keys()
+            .chain(&self.experience.npc_contributions)
+            .find(|&&id| !npcs.persists_in_checkpoint(id))
+        {
+            return Err(format!("Save references unknown persistent NPC {id}"));
+        }
         self.progression.validate_skills(skills)?;
         if !self.powers.is_valid(powers) {
             return Err("Save references an unknown or unlearned power".into());

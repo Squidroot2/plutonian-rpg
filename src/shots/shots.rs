@@ -909,7 +909,7 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             );
         }
         ShotStep::WaitLightCapture(entity) if drive.captures.get(entity).is_err() => {
-            if drive.dialogue.selected_topic() == Some(crate::quest::AUDITOR_MEETING) {
+            if drive.dialogue.selected_topic() == Some(crate::quest::AUDITOR_MEETING.key()) {
                 *drive.step = ShotStep::SettleAuditor(SETTLE_FRAMES);
             }
             return;

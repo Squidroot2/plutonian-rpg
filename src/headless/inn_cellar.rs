@@ -1085,6 +1085,7 @@ fn verify_full_clear_renewal_and_disk_reload(
         0,
         &mut run,
         crate::content::test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),

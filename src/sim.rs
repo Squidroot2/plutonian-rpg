@@ -17,7 +17,7 @@ use crate::{
     inventory::ItemKind,
     level::Level,
     player::CharacterProgress,
-    quest::{self, QuestCatalog},
+    quest::{self, QuestCatalog, QuestId},
     ranged::POST_FIRE_RECOVERY_S,
     travel::{TravelCandidate, crossover, full_bar_actions, selected_ranks},
 };
@@ -601,7 +601,7 @@ fn defense_cells(enemies: &[EnemyStats], health: u32, defense: u16) -> String {
 
 struct RouteStep {
     id: ContentId,
-    quest: Option<&'static str>,
+    quest: Option<QuestId>,
     note: String,
 }
 
@@ -786,7 +786,7 @@ fn placed_enemy(placements: &Placements, id: ContentId) -> Result<ContentId, Str
         .ok_or_else(|| format!("main route encounter {id} is missing from the placements catalog"))
 }
 
-fn quest_xp(catalogs: &SimCatalogs, id: &str) -> Result<u64, String> {
+fn quest_xp(catalogs: &SimCatalogs, id: QuestId) -> Result<u64, String> {
     catalogs
         .quests
         .completion_xp(id)
@@ -1207,20 +1207,24 @@ mod tests {
         ron::from_str(
             r#"[
                 (
-                    id: sella,
+                    id: "sella",
+                    name: "Sella",
+                    role: guard,
                     attributes: (vitality: 10, strength: 10),
                     equipment: [(slot: MainHand, item: "fixture_blade")],
                 ),
                 (
-                    id: orren,
+                    id: "orren",
+                    name: "Orren",
+                    role: guard,
                     attributes: (vitality: 10, strength: 10),
                     equipment: [(slot: MainHand, item: "fixture_blade")],
                 ),
-                (id: nemi),
-                (id: isera),
-                (id: vey),
-                (id: tovan),
-                (id: orla),
+                (id: "nemi", name: "Nemi"),
+                (id: "isera", name: "Isera"),
+                (id: "vey", name: "Vey"),
+                (id: "tovan", name: "Tovan"),
+                (id: "orla", name: "Orla"),
             ]"#,
         )
         .expect("fixture NPC catalog parses")

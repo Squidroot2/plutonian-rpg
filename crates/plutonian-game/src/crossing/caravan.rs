@@ -382,7 +382,7 @@ pub fn spawn_stationed_speaker(
     }
     let mut speaker = commands.spawn((
         id,
-        Name::new(id.display_name()),
+        Name::new(npcs.name(id).to_owned()),
         ranks.actor_components(),
         inventory,
         equipment,
@@ -397,7 +397,7 @@ pub fn spawn_stationed_speaker(
         Visibility::default(),
     ));
     if post != OFFSTAGE {
-        speaker.insert(village::speaker(id));
+        speaker.insert(village::speaker(npcs, id));
     }
     if id == NpcId::Innkeeper {
         // Empty until death moves the keeper's possessions (the cellar
@@ -1010,7 +1010,7 @@ pub(super) fn settle_villagers(
     )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
-    run: Res<RunSave>,
+    (run, npcs): (Res<RunSave>, Res<Npcs>),
     mut commands: Commands,
 ) {
     if !caravan.single().is_ok_and(Caravan::is_parked) {
@@ -1042,7 +1042,7 @@ pub(super) fn settle_villagers(
                 }
                 flee.set_residence(home.translation);
             }
-            entity.insert(village::speaker(id));
+            entity.insert(village::speaker(&npcs, id));
         } else {
             entity.insert((village::Homebound::new(id), village::travel()));
         }
@@ -1543,6 +1543,7 @@ mod tests {
         world.init_resource::<Messages<ActorDefeated>>();
         world.insert_resource(crate::quest::test_journal());
         world.insert_resource(crate::content::test_placements().clone());
+        world.insert_resource(crate::content::test_npcs());
         for id in [
             roster.storeroom(),
             ContentId::new("near_trail_worm"),

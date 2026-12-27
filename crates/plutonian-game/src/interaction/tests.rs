@@ -442,7 +442,7 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
             "dead_report_due" => {
                 let mut journal = app.world_mut().resource_mut::<QuestJournal>();
                 footing_journal_to_report(&mut journal);
-                journal.record_npc_death(NpcId::Orren);
+                journal.record_npc_death(NpcId::Orren, "Orren");
             }
             _ => panic!("unknown unavailable-Orren case {case}"),
         }
@@ -902,7 +902,7 @@ fn a_removed_turn_in_choice_does_not_redirect_enter_to_a_different_topic() {
     );
     assert!(app.world().resource::<Dialogue>().text().is_none());
     assert!(!shows_topic(&mut app, RETURN_BEACON_CORE));
-    assert!(shows_topic(&mut app, LAST_LIGHT));
+    assert!(shows_topic(&mut app, LAST_LIGHT.key()));
     press_key(&mut app, KeyCode::Enter);
     assert!(
         app.world()
@@ -1235,7 +1235,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
         let mut app = test_app();
         let mut journal = cavern_return_journal();
         if orla_dead {
-            assert!(!journal.record_npc_death(NpcId::Orla));
+            assert!(!journal.record_npc_death(NpcId::Orla, "Orla"));
         }
         app.insert_resource(journal);
         app.world_mut()
@@ -1386,6 +1386,7 @@ fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
 fn crafting_quest_app() -> (App, Entity) {
     let mut app = interaction_app();
     app.insert_resource(test_recipes().clone())
+        .insert_resource(crate::content::test_npcs())
         .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<RespawnClock>()
         .add_message::<ActorDefeated>()
