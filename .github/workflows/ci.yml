@@ -65,12 +65,19 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      CI_TIMING_STATE: ${{ runner.temp }}/ci-timings.json
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
         with:
           lfs: true
           persist-credentials: false
+
+      - name: Initialize CI timing report
+        run: |
+          python scripts/ci_timing.py init --job "Build and test (Windows MSVC)" --stages "Setup|Cache restore|Compilation|Test execution"
+          python scripts/ci_timing.py begin "Setup"
 
       - name: Install FFmpeg for music generation
         run: choco install ffmpeg -y --no-progress
@@ -81,18 +88,56 @@ jobs:
       - name: Select MSVC toolchain
         run: rustup default 1.100.0-x86_64-pc-windows-msvc
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Record CI stage timings (cache restore)
+        run: |
+          python scripts/ci_timing.py end "Setup"
+          python scripts/ci_timing.py begin "Cache restore"
+
+      - id: cache
+        uses: Swatinem/rust-cache@v2
         with:
           # Master repeatedly missed the v0 key and then failed to reserve it.
           prefix-key: v1-rust
           # PRs can restore master's cache, but sibling PRs can't reuse PR saves.
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
+      - name: Record CI stage timings (compilation)
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          python scripts/ci_timing.py end "Cache restore" --detail "exact cache hit: $env:CACHE_HIT"
+          python scripts/ci_timing.py begin "Compilation"
+
       - name: Build
         run: cargo build --locked
 
+      - name: Record CI stage timings (test execution)
+        run: |
+          python scripts/ci_timing.py end "Compilation"
+          python scripts/ci_timing.py begin "Test execution"
+
+      # Nextest reports a per-test time for every test (libtest's similar
+      # `--report-time` flag is nightly-only); see `.config/nextest.toml`.
       - name: Test
-        run: cargo test --locked
+        id: test
+        run: cargo nextest run --locked --profile ci
+
+      # Nextest does not run doctests.
+      - name: Test documentation examples
+        run: cargo test --locked --doc
+
+      - name: Report slowest tests
+        if: always() && steps.test.conclusion != 'skipped'
+        run: python scripts/ci_timing.py slow-tests target/nextest/ci/junit.xml
+
+      - name: Publish CI stage timings
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: python scripts/ci_timing.py finish --status $env:JOB_STATUS
 
   build-and-test:
     name: Build and test
@@ -100,12 +145,19 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CI_TIMING_STATE: ${{ runner.temp }}/ci-timings.json
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
         with:
           lfs: true
           persist-credentials: false
+
+      - name: Initialize CI timing report
+        run: |
+          python3 scripts/ci_timing.py init --job "Build and test" --stages "Setup|Cache restore|Validation and lint|Compilation|Save validation|Test execution|Clippy"
+          python3 scripts/ci_timing.py begin "Setup"
 
       - name: Install Linux build dependencies
         run: |
@@ -119,7 +171,23 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
           rustup default 1.100.0
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Record CI stage timings (cache restore)
+        run: |
+          python3 scripts/ci_timing.py end "Setup"
+          python3 scripts/ci_timing.py begin "Cache restore"
+
+      - id: cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Record CI stage timings (validation and lint)
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          python3 scripts/ci_timing.py end "Cache restore" --detail "exact cache hit: $CACHE_HIT"
+          python3 scripts/ci_timing.py begin "Validation and lint"
 
       - name: Check formatting
         run: cargo fmt --check
@@ -132,6 +200,9 @@ jobs:
 
       - name: Test release policy
         run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
+
+      - name: Test CI timing reporter
+        run: python3 -m unittest discover -s scripts -p 'test_ci_timing.py'
 
       - name: Lint PowerShell scripts
         shell: pwsh
@@ -158,8 +229,18 @@ jobs:
       - name: Validate gameplay catalogs
         run: cargo run --locked -p plutonian-validate
 
+      - name: Record CI stage timings (compilation)
+        run: |
+          python3 scripts/ci_timing.py end "Validation and lint"
+          python3 scripts/ci_timing.py begin "Compilation"
+
       - name: Build
         run: cargo build --locked
+
+      - name: Record CI stage timings (save validation)
+        run: |
+          python3 scripts/ci_timing.py end "Compilation"
+          python3 scripts/ci_timing.py begin "Save validation"
 
       - name: Round-trip golden save fixtures
         run: |
@@ -184,8 +265,29 @@ jobs:
           npm install -g pyright@1.1.414
           pyright
 
+      - name: Record CI stage timings (test execution)
+        run: |
+          python3 scripts/ci_timing.py end "Save validation"
+          python3 scripts/ci_timing.py begin "Test execution"
+
+      # Nextest reports a per-test time for every test (libtest's similar
+      # `--report-time` flag is nightly-only); see `.config/nextest.toml`.
       - name: Test
-        run: cargo test --locked
+        id: test
+        run: cargo nextest run --locked --profile ci
+
+      # Nextest does not run doctests.
+      - name: Test documentation examples
+        run: cargo test --locked --doc
+
+      - name: Report slowest tests
+        if: always() && steps.test.conclusion != 'skipped'
+        run: python3 scripts/ci_timing.py slow-tests target/nextest/ci/junit.xml
+
+      - name: Record CI stage timings (clippy)
+        run: |
+          python3 scripts/ci_timing.py end "Test execution"
+          python3 scripts/ci_timing.py begin "Clippy"
 
       # Desktop smoke scenarios run on the nightly/release candidate workflow; see smoke.yml and release.yml.
       - name: Clippy
@@ -193,3 +295,9 @@ jobs:
 
       - name: Clippy (default features)
         run: cargo clippy --locked --workspace --all-targets
+
+      - name: Publish CI stage timings
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: python3 scripts/ci_timing.py finish --status "$JOB_STATUS"

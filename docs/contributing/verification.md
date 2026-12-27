@@ -20,6 +20,7 @@ ruff check scripts/                                                 # Python lin
 ruff format --check scripts/                                        # Python formatting, including Blender scripts
 python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests
 python3 -m unittest discover -s scripts -p 'test_residency_bench.py' # Residency replay tests
+python3 -m unittest discover -s scripts -p 'test_ci_timing.py'      # CI stage timing reporter tests
 pyright                                                             # Non-Blender Python type check (needs jsonschema)
 pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }'
 ```
@@ -49,6 +50,71 @@ Windows GPU smoke scenarios run manually.
 See [coding standards](coding-standards.md) for testing principles,
 [agent review](agent_review.md) for on-demand PR review,
 and [profiling](profiling.md) for Tracy, Chrome traces, and `--smoke-bench` baselines.
+
+## CI stage timing reports
+
+Each platform job in the Rust CI workflow publishes a stage-timing table
+to its step summary ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml),
+recorded by [`scripts/ci_timing.py`](../../scripts/ci_timing.py)).
+Ubuntu reports Setup, Cache restore, Validation and lint, Compilation,
+Save validation, Test execution, and Clippy;
+Windows reports Setup, Cache restore, Compilation, and Test execution.
+Setup timing starts just after checkout,
+because the recorder itself comes from the checkout.
+
+Read the last table as the record;
+earlier tables are progress snapshots published before long stages,
+so a cancelled or timed-out run still shows which stage was in progress.
+Statuses mean:
+
+- `completed`: all of the stage's steps passed.
+- `failed`: a step in the stage failed.
+- `running`: the stage was still going when a snapshot was taken
+  (in a final table this means the job ended during the stage).
+- `incomplete`: the job was cancelled or timed out during the stage.
+- `not reached`: the job ended before the stage started.
+
+The Cache restore notes record whether the exact cache key hit
+(`exact cache hit: true`).
+A `false` covers both a cold cache and a partial restore-keys hit,
+so compare the Cache restore and Compilation durations,
+not the flag alone,
+to see how much a partial hit actually saved.
+
+Tests run under [cargo-nextest](https://nexte.st) in CI
+(libtest's `--report-time` flag is nightly-only),
+with the `ci` profile from [`.config/nextest.toml`](../../.config/nextest.toml).
+Its JUnit report feeds the "Slowest tests" table in the same summary:
+the ten slowest tests by per-test time,
+plus the count and sum of per-test times.
+The sum is not wall-clock time because tests run in parallel.
+If the report is missing,
+the summary says so instead of guessing:
+that means the test stage ended before nextest wrote it.
+Nextest does not run doctests,
+so CI keeps a separate `cargo test --doc` step.
+
+To compare a warm and a cold run:
+
+1. Pick two completed runs of the same workflow,
+   ideally on nearby commits with the same lockfile and toolchain.
+2. Check the Cache restore note in each run's summary:
+   warm runs show `exact cache hit: true`,
+   cold runs show `false` with a short restore time.
+3. Compare the Compilation and Test execution rows,
+   then each job's elapsed time on the run page.
+4. Convert elapsed time to runner minutes by summing the billed
+   minutes of every job
+   (GitHub bills each job per minute, rounded up,
+   so parallel jobs make the total exceed the run's elapsed time).
+
+Baseline measured before stage reporting existed,
+from job start and end timestamps in the Actions API:
+
+| Run | Cache | Ubuntu job | Windows job | Runner minutes |
+| --- | --- | --- | --- | --- |
+| [52137628532](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52137628532) | exact hit (both platforms) | 20m 00s | 25m 06s | ≈48 |
+| [52134983699](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52134983699) | Ubuntu cold, Windows exact hit | 35m 26s | 23m 47s | ≈62 |
 
 ## Coverage
 
