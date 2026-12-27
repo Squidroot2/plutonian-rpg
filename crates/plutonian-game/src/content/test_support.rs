@@ -39,6 +39,19 @@ pub fn variant_items() -> Items {
 /// cleaned up automatically on drop.
 pub struct TempDataRoot(std::path::PathBuf);
 
+fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
+    std::fs::create_dir_all(destination).expect("temp catalog directory creates");
+    for entry in std::fs::read_dir(source).expect("shipped data lists") {
+        let entry = entry.expect("shipped data entry reads");
+        let target = destination.join(entry.file_name());
+        if entry.file_type().expect("shipped data type reads").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("shipped catalog copies");
+        }
+    }
+}
+
 impl TempDataRoot {
     pub fn copy_shipped(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
@@ -49,26 +62,7 @@ impl TempDataRoot {
             std::fs::remove_dir_all(&dir).expect("stale temp data root can be removed");
         }
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        for relative in [
-            "items/catalog.item.ron",
-            "enemies/catalog.enemy.ron",
-            "world/catalog.placement.ron",
-            "npcs/catalog.npc.ron",
-            "powers/catalog.power.ron",
-            "recipes/catalog.recipe.ron",
-            "locations/catalog.location.ron",
-            "backgrounds/catalog.background.ron",
-            "skills/catalog.skill.ron",
-            "statuses/catalog.status.ron",
-            "dialogue/catalog.dialogue.ron",
-            "quests/catalog.quest.ron",
-        ] {
-            let dst = dir.join(relative);
-            if let Some(parent) = dst.parent() {
-                std::fs::create_dir_all(parent).expect("temp catalog parent directory creates");
-            }
-            std::fs::copy(source.join(relative), dst).expect("shipped catalog copies");
-        }
+        copy_tree(&source, &dir);
         Self(dir)
     }
 
