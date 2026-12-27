@@ -1,5 +1,8 @@
 use super::{mesh::NavigationMeshes, size::AgentSize};
-use crate::world::{Area, WorldLayout};
+use crate::{
+    workload::{Counter, count},
+    world::{Area, WorldLayout},
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_landmass::{
     Archipelago3d, PathStep, PermittedAnimationLinks, PointSampleDistance3d, SampledPoint,
@@ -37,6 +40,23 @@ impl Navigation<'_, '_> {
     /// `start` and `goal` are ground positions: an actor's origin less its ground offset.
     /// An Area without a mesh yet has no ground to be on, so it answers [`PathError::OffMesh`].
     pub fn find_path(
+        &self,
+        area: Area,
+        size: AgentSize,
+        start: Vec3,
+        goal: Vec3,
+    ) -> Result<Vec<Vec3>, PathError> {
+        count(Counter::RouteAttempts);
+        let route = self.search(area, size, start, goal);
+        count(match route {
+            Ok(_) => Counter::RoutesFound,
+            Err(PathError::OffMesh) => Counter::RoutesOffMesh,
+            Err(PathError::NoRoute) => Counter::RoutesUnconnected,
+        });
+        route
+    }
+
+    fn search(
         &self,
         area: Area,
         size: AgentSize,

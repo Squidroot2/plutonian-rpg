@@ -226,7 +226,7 @@ def game_files():
     yield BINARY
 
 
-def host_description():
+def host_description(build='cargo build --release --locked --features smoke'):
     def read(path, key):
         try:
             text = Path(path).read_text(encoding='utf-8')
@@ -249,7 +249,7 @@ def host_description():
         'memory': read('/proc/meminfo', 'MemTotal'),
         'os': platform.platform(),
         'commit': commit,
-        'build': 'cargo build --release --locked --features smoke',
+        'build': build,
         UNPACED[0]: os.environ.get(*UNPACED),
     }
 

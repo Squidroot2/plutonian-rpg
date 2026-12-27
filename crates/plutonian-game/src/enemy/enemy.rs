@@ -4,6 +4,7 @@ use super::{
 };
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
+use crate::workload::{Counter, count};
 use crate::{
     GameState,
     combat::{
@@ -676,7 +677,8 @@ impl EncounterClass {
     }
 }
 
-pub(crate) fn spawn_variant(
+/// Spawn one authored species at `home`, owned by `area`.
+pub fn spawn_variant(
     commands: &mut Commands,
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
@@ -1188,6 +1190,7 @@ pub(crate) fn slide_enemy(
     let config = MoveAndSlideConfig::default();
     let depenetration = (&config).into();
     let skin_width = config.skin_width;
+    count(Counter::MovementProbes);
     let mut position = start + mover.depenetrate(collider, start, rotation, &depenetration, filter);
     let mut time_left = delta;
     for _ in 0..config.move_and_slide_iterations {
@@ -1198,6 +1201,7 @@ pub(crate) fn slide_enemy(
         if distance < MIN_SWEEP_DISTANCE_M {
             break;
         }
+        count(Counter::MovementProbes);
         let Some(hit) = mover.cast_move(collider, position, rotation, sweep, skin_width, filter)
         else {
             position += sweep;
@@ -1209,6 +1213,7 @@ pub(crate) fn slide_enemy(
         if let Ok(normal) = Dir3::new(hit.normal1) {
             planes.push(normal);
         }
+        count(Counter::MovementProbes);
         mover.intersections(
             collider,
             position,
@@ -1233,6 +1238,7 @@ pub(crate) fn slide_enemy(
         );
         velocity = MoveAndSlide::project_velocity(velocity, &planes);
     }
+    count(Counter::MovementProbes);
     position + mover.depenetrate(collider, position, rotation, &depenetration, filter)
 }
 
@@ -1324,6 +1330,7 @@ pub fn clear_path(
     from: Vec3,
     to: Vec3,
 ) -> bool {
+    count(Counter::LineProbes);
     let delta = to - from;
     Dir3::new(delta).is_ok_and(|direction| {
         spatial

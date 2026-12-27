@@ -1,5 +1,6 @@
 //! Shared ground movement probes for actors that walk on authored terrain.
 
+use crate::workload::{Counter, count};
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -14,6 +15,7 @@ pub fn walkable_height(
     range: f32,
     ground_offset: f32,
 ) -> Option<f32> {
+    count(Counter::GroundProbes);
     spatial
         .cast_ray(origin, Dir3::NEG_Y, range, true, filter)
         .filter(|hit| hit.normal.y > MIN_WALKABLE_NORMAL_Y)

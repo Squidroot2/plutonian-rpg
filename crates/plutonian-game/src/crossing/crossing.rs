@@ -10,13 +10,12 @@ pub use caravan::COURTYARD_AUDITOR_POST;
 #[cfg(any(test, feature = "test-support"))]
 pub use caravan::PET_CROWN_LEAN_RAD;
 pub use caravan::TameVellik;
+pub use caravan::spawn_stationed_speaker;
 #[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
 pub use caravan::{Caravan, WagonUnit};
 pub(crate) use caravan::{CaravanBody, SavedCaravan, apply_saved_pose, settled_components};
-pub(crate) use caravan::{
-    OVERLOOK_LOCATION_ID, spawn_stationed_speaker, sync_crossing_discoveries,
-};
+pub(crate) use caravan::{OVERLOOK_LOCATION_ID, sync_crossing_discoveries};
 pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{

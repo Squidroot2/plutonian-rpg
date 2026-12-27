@@ -38,7 +38,8 @@ pub enum NpcId {
 }
 
 impl NpcId {
-    pub(crate) const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
+    /// The traveling caravan's speakers.
+    pub const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
     /// The Order of The Creator's house: the Master, two Elders, two resident
     /// Fellows, the missing Fellow (Hollis), and the Novice.
     pub const CLARA_ABBEY: [Self; 7] = [
