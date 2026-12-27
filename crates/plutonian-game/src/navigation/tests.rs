@@ -2,7 +2,8 @@
 
 use crate::{
     navigation::{
-        AgentSize, Navigation, NavigationMeshes, NavigationPlugin, PathError, PathFollower,
+        AgentSize, FollowOutcome, Navigation, NavigationMeshes, NavigationPlugin, PathError,
+        PathFollower, PathKey, PathPriority, PathQueue, PathSlot,
     },
     terrain::{MAX_GROUND_STEP, MIN_WALKABLE_NORMAL_Y},
     test_app::{STEP, base_app, finish_app, step_until},
@@ -140,16 +141,46 @@ fn walls_and_doorways_shape_the_route() {
         corners.last().expect("a goal").distance(goal) < 0.5,
         "{corners:?}"
     );
-    let next = detour
+    let owner = detour.world_mut().spawn_empty().id();
+    let key = PathKey::new(owner, PathSlot::Route);
+    let mut follower = PathFollower::new(AgentSize::Humanoid);
+    let first = {
+        let mut queue = detour.world_mut().resource_mut::<PathQueue>();
+        follower.follow(
+            &mut queue,
+            key,
+            Area::Surface,
+            PathPriority::Routine,
+            start,
+            goal,
+            0.1,
+            Some(WorldLayout::SmokeArena),
+        )
+    };
+    assert_eq!(first, FollowOutcome::Pending);
+    detour
         .world_mut()
-        .run_system_once(move |navigation: Navigation| {
-            let mut follower = PathFollower::new(AgentSize::Humanoid);
-            let next = follower.follow(&navigation, Area::Surface, start, goal, 0.1);
-            follower.clear();
-            next
-        })
-        .expect("the query system runs");
-    assert_eq!(next, Ok(corners.first().copied()));
+        .run_system_once(super::queue::dispatch_path_requests)
+        .expect("the dispatcher runs");
+    let resolved = {
+        let mut queue = detour.world_mut().resource_mut::<PathQueue>();
+        let outcome = follower.follow(
+            &mut queue,
+            key,
+            Area::Surface,
+            PathPriority::Routine,
+            start,
+            goal,
+            0.1,
+            Some(WorldLayout::SmokeArena),
+        );
+        follower.clear_in(&mut queue);
+        outcome
+    };
+    assert_eq!(
+        resolved,
+        FollowOutcome::Corner(*corners.first().expect("a corner"))
+    );
 
     let mut doorway = mesh_app(&[ground, wall(-HALF_M, -0.7), wall(0.7, HALF_M)]);
     let corners = path(&mut doorway, start, goal).expect("a way through the doorway");

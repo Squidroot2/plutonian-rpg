@@ -229,6 +229,7 @@ player, camera and the other enemy species probe without being counted.
 | `movement_probes` | Collider sweeps and overlap tests that move a ground actor. |
 | `route_attempts` | Navigation path queries. |
 | `routes_found`, `routes_off_mesh`, `routes_unconnected` | Their outcomes. |
+| `routes_invalidated`, `routes_coalesced` | Queued path requests dropped as stale or replaced in place. |
 
 To report more, such as queue depth or actors per simulation level,
 add a `Counter` in `crates/plutonian-game/src/workload.rs` and call `count` where it happens.

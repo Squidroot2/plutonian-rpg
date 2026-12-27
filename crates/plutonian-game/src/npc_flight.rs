@@ -16,7 +16,9 @@ use crate::{
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
-    navigation::{AgentSize, Navigation, PathFollower},
+    navigation::{
+        AgentSize, PathFollower, PathKey, PathPriority, PathQueue, PathSlot, cancel_slot_on_remove,
+    },
     npc_route::NpcRoute,
     player::{NpcGait, Pace, Player},
     statuses::ActorStatuses,
@@ -168,15 +170,19 @@ impl FleeState {
     /// Advance flee and return behavior, then choose the desired ground motion.
     fn plan_motion(
         &mut self,
-        navigation: &Navigation,
+        entity: Entity,
+        queue: &mut PathQueue,
+        layout: Option<crate::world::WorldLayout>,
         (area, position): (Area, Vec3),
         away: Vec3,
         delta: f32,
     ) -> Option<(Vec3, f32)> {
+        self.path.sync_cancellation(queue);
         let home = self.home?;
         let distance = away.length();
         if matches!(self.behavior, Behavior::Returning) && distance < PURSUED_DISTANCE {
             self.flee();
+            self.path.sync_cancellation(queue);
         }
         match self.behavior {
             Behavior::Fleeing { safe_for } if distance >= SAFE_DISTANCE => {
@@ -203,13 +209,16 @@ impl FleeState {
                     return None;
                 }
                 let waypoint = self.path.next_point(
-                    navigation,
+                    queue,
+                    PathKey::new(entity, PathSlot::Flee),
                     area,
+                    PathPriority::Observable,
                     position,
                     home,
                     self.ground_offset,
                     delta,
-                );
+                    layout,
+                )?;
                 let toward_waypoint = (waypoint - position).with_y(0.0);
                 Some((
                     toward_waypoint.normalize_or_zero(),
@@ -230,18 +239,19 @@ pub struct NpcFlightPlugin;
 
 impl Plugin for NpcFlightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            sync_speaker
-                .before(InteractionSystems)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            FixedUpdate,
-            move_fleeing_actors
-                .after(crate::player::movement)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.add_observer(cancel_slot_on_remove::<FleeState>(PathSlot::Flee))
+            .add_systems(
+                Update,
+                sync_speaker
+                    .before(InteractionSystems)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                FixedUpdate,
+                move_fleeing_actors
+                    .after(crate::player::movement)
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
 
@@ -289,12 +299,14 @@ pub(crate) fn move_fleeing_actors(
     >,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<crate::world::WorldLayout>>,
 ) {
     let Ok((player, player_transform)) = players.single() else {
         return;
     };
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     for (
         entity,
         id,
@@ -311,13 +323,18 @@ pub(crate) fn move_fleeing_actors(
     ) in &mut actors
     {
         if (homebound || on_route) && flee.can_talk() {
+            flee.bypass_change_detection()
+                .path
+                .sync_cancellation(&mut queue);
             continue;
         }
         let mut next_gait = NpcGait::Idle;
         let position = transform.translation;
         let away = (position - player_transform.translation).with_y(0.0);
         let Some((direction, speed)) = flee.bypass_change_detection().plan_motion(
-            &navigation,
+            entity,
+            &mut queue,
+            layout,
             (area_of(id), position),
             away,
             delta,
@@ -433,7 +450,7 @@ mod tests {
     /// With no navigation meshes the return heads straight home.
     fn civilian_app() -> (App, Entity, Entity, Vec3) {
         let mut app = base_app(STEP);
-        app.add_plugins(NpcFlightPlugin)
+        app.add_plugins((NpcFlightPlugin, crate::navigation::PathQueuePlugin))
             .insert_resource(Time::<Fixed>::from_duration(STEP))
             .insert_resource(WorldLayout::SmokeArena)
             .init_resource::<NavigationMeshes>();

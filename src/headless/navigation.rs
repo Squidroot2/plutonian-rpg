@@ -493,3 +493,132 @@ fn a_generation_error_or_empty_mesh_fails_loading() {
         );
     }
 }
+
+#[test]
+fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
+    use crate::{
+        combat::{ConfirmedHit, Hit},
+        guard::{GuardPost, OUTPOST_GROUP},
+        hostility::Hostility,
+        navigation::{PathPriority, PathQueue},
+        npc_flight::FleeState,
+        npc_route::{NpcRoute, RouteStop},
+        player::{PLAYER_GROUND_OFFSET, PlayerWorldExt as _},
+    };
+
+    let mut app = playing_game();
+    // Tighten the shared budget so civilian route/return and guard pursuit compete.
+    app.world_mut().resource_mut::<PathQueue>().set_budget(1);
+    app.world_mut().resource_mut::<PathQueue>().reset_stats();
+    let surface = instance_of(app.world_mut(), Area::Surface);
+    let target = ground(app.world_mut(), surface, Vec3::new(-8.15, 0.6, -1.0))
+        + Vec3::Y * PLAYER_GROUND_OFFSET;
+    super::outpost::place_player(&mut app, target);
+    app.world_mut()
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
+
+    let player = app.world().player_entity();
+    // Strike a peaceful civilian and assign a route walker so all three priority tiers compete.
+    let civilians: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<(Entity, &FleeState), (Without<GuardPost>, Without<NpcRoute>)>()
+        .iter(app.world())
+        .filter(|(_, flee)| flee.can_talk())
+        .map(|(entity, _)| entity)
+        .take(2)
+        .collect();
+    assert!(!civilians.is_empty(), "a peaceful civilian exists");
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: civilians[0],
+        damage: 1,
+        contact: None,
+    });
+    if let Some(&walker) = civilians.get(1) {
+        let pos = app
+            .world()
+            .get::<Transform>(walker)
+            .expect("walker pose")
+            .translation
+            .xz();
+        app.world_mut().entity_mut(walker).insert(NpcRoute::new(
+            Area::Surface,
+            vec![RouteStop::new(pos + Vec2::new(6.0, 0.0), Vec3::X, 1.0)],
+        ));
+    }
+
+    let mut cursor = app
+        .world()
+        .resource::<Messages<ConfirmedHit>>()
+        .get_cursor_current();
+    let mut guard_hit = false;
+    let mut max_dispatched = 0;
+    step_until(&mut app, 2_500, |world| {
+        let stats = world.resource::<PathQueue>().stats();
+        max_dispatched = max_dispatched.max(stats.last_dispatched);
+        guard_hit = guard_hit
+            || cursor
+                .read(world.resource::<Messages<ConfirmedHit>>())
+                .any(|hit| hit.target == player && world.get::<GuardPost>(hit.source).is_some());
+        guard_hit
+    });
+    assert!(
+        guard_hit,
+        "guard must still reach the player under budget 1"
+    );
+    assert!(
+        max_dispatched <= 1,
+        "every fixed tick must respect the configured budget: max_dispatched={max_dispatched}"
+    );
+    let stats = app.world().resource::<PathQueue>().stats();
+    assert!(
+        stats.completed_for(PathPriority::Combat) >= 1,
+        "guard pursuit used combat priority: {stats:?}"
+    );
+}
+
+#[test]
+fn transfer_invalidates_pending_path_requests() {
+    use crate::{
+        navigation::PathQueue,
+        npc_route::{NpcRoute, RouteStop},
+    };
+
+    let mut app = playing_game();
+    power_relay(app.world_mut());
+    // Hold the budget at 0 so the walker's route request stays pending until the transfer.
+    app.world_mut().resource_mut::<PathQueue>().set_budget(0);
+    let civilian = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::npc_flight::FleeState>>()
+        .iter(app.world())
+        .next()
+        .expect("a peaceful civilian exists");
+    let pos = app
+        .world()
+        .get::<Transform>(civilian)
+        .expect("civilian pose")
+        .translation
+        .xz();
+    app.world_mut().entity_mut(civilian).insert(NpcRoute::new(
+        Area::Surface,
+        vec![RouteStop::new(pos + Vec2::new(6.0, 0.0), Vec3::X, 1.0)],
+    ));
+    step_until(&mut app, 20, |world| {
+        world.resource::<PathQueue>().pending_len() > 0
+    });
+    let before = app.world().resource::<PathQueue>().stats().invalidated;
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, Area::OldRelay);
+    let queue = app.world().resource::<PathQueue>();
+    assert_eq!(
+        queue.pending_len(),
+        0,
+        "Area transfer must clear pending requests"
+    );
+    assert!(
+        queue.stats().invalidated > before,
+        "pending request must be recorded as invalidated on transfer"
+    );
+}

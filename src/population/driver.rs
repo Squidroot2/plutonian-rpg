@@ -22,7 +22,10 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::renderer::RenderAdapterInfo,
     window::PrimaryWindow,
 };
-use plutonian_game::workload::{self as work, Counter, Counts};
+use plutonian_game::{
+    navigation::{PathQueue, PathQueueStats},
+    workload::{self as work, Counter, Counts},
+};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf, time::Instant};
 use strum::VariantArray;
@@ -220,6 +223,7 @@ fn populate(
 fn open_window(
     config: Res<PopulationConfig>,
     mut run: ResMut<PopulationRun>,
+    mut queue: ResMut<PathQueue>,
     actors: Query<(Entity, &PopulationActor)>,
     mut commands: Commands,
 ) {
@@ -228,6 +232,7 @@ fn open_window(
     }
     spawn::release_walkers(&actors, &mut commands);
     work::take();
+    queue.reset_stats();
     run.phase = Phase::Measure;
     run.ticks = 0;
     run.frame_ticks = 0;
@@ -308,6 +313,7 @@ struct Machine<'w, 's> {
     adapter: Option<Res<'w, RenderAdapterInfo>>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     time: Res<'w, Time<Fixed>>,
+    queue: Res<'w, PathQueue>,
 }
 
 fn record_frame(
@@ -335,7 +341,9 @@ fn record_frame(
         return;
     }
     run.phase = Phase::Done;
-    let outcome = judge(&config, &run, actors.iter());
+    let queue_stats = machine.queue.stats();
+    let queue_budget = machine.queue.budget();
+    let outcome = judge(&config, &run, actors.iter(), queue_budget, queue_stats);
     if let Some(out) = &config.out {
         write_results(out, &config, &run, &outcome, &machine);
     }
@@ -355,6 +363,8 @@ fn judge<'a>(
     config: &PopulationConfig,
     run: &PopulationRun,
     actors: impl Iterator<Item = &'a PopulationActor>,
+    queue_budget: usize,
+    queue_stats: PathQueueStats,
 ) -> Outcome {
     let mut behavior = BTreeMap::<&'static str, Behavior>::new();
     for actor in actors {
@@ -404,9 +414,16 @@ fn judge<'a>(
             .map(|counts| count_of(counts, Counter::RouteAttempts))
             .max()
             .unwrap_or(0);
-        if peak < u64::from(walkers) {
+        let budget = u64::try_from(queue_budget).expect("budget fits in u64");
+        if peak > budget {
             failures.push(format!(
-                "at most {peak} of {walkers} routes were asked for on one tick"
+                "path queue dispatched {peak} routes on one tick, exceeding budget {budget}"
+            ));
+        }
+        if queue_stats.completed < u64::from(walkers) {
+            failures.push(format!(
+                "only {} of {walkers} lane routes completed",
+                queue_stats.completed
             ));
         }
     }
@@ -461,6 +478,7 @@ fn write_results(
             "resolution": [resolution.x, resolution.y],
         })
     });
+    let queue_stats = machine.queue.stats();
     let meta = json!({
         "workload": config.workload.name,
         "map": match config.workload.scenario {
@@ -476,6 +494,17 @@ fn write_results(
         "desktop": desktop,
         "behavior": behavior,
         "hits_on_player": outcome.hits,
+        "path_queue": {
+            "budget": machine.queue.budget(),
+            "peak_depth": queue_stats.peak_depth,
+            "completed": queue_stats.completed,
+            "invalidated": queue_stats.invalidated,
+            "coalesced": queue_stats.coalesced,
+            "completed_by_priority": queue_stats.completed_by_priority,
+            "max_wait_ticks_by_priority": queue_stats.max_wait_ticks_by_priority,
+            "total_wait_ticks_by_priority": queue_stats.total_wait_ticks_by_priority,
+            "fairness_dispatches": queue_stats.fairness_dispatches,
+        },
         "failures": outcome.failures,
     });
 

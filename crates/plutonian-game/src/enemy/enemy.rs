@@ -17,7 +17,7 @@ use crate::{
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
     loading::{EnemyVisuals, PendingScene, scene_ready},
-    navigation::Navigation,
+    navigation::{PathQueue, PathSlot, cancel_slot_on_remove},
     player::Player,
     save::EncounterId,
     statuses::{ActorStatuses, StatusProfile},
@@ -496,6 +496,7 @@ impl Plugin for EnemyPlugin {
                 crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
+            .add_observer(cancel_slot_on_remove::<ReturnPath>(PathSlot::Return))
             .add_systems(
                 FixedUpdate,
                 snapshot_crowd
@@ -974,7 +975,8 @@ fn search_or_return_melee(
     has_sight: bool,
     near_home: bool,
     delta: f32,
-    navigation: &Navigation,
+    queue: &mut PathQueue,
+    layout: Option<crate::world::WorldLayout>,
     crowd: &PursuitCrowd,
     spatial: &SpatialQuery,
     pursuit: &mut MeleePursuit,
@@ -1003,7 +1005,8 @@ fn search_or_return_melee(
             last_seen,
             remaining,
             delta,
-            navigation,
+            queue,
+            layout,
             crowd,
             spatial,
             motion,
@@ -1039,7 +1042,8 @@ fn plan_actions(
     crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<crate::world::WorldLayout>>,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut enemies: Query<
         (
@@ -1057,6 +1061,7 @@ fn plan_actions(
         return;
     };
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     let target = player_transform.translation;
     let shared_target_ground = target_ground(&crowd, &spatial, target);
     for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut enemies {
@@ -1144,7 +1149,8 @@ fn plan_actions(
                     target,
                     shared_target_ground,
                     delta,
-                    &navigation,
+                    &mut queue,
+                    layout,
                     &crowd,
                     &spatial,
                     &mut motion,
@@ -1160,7 +1166,8 @@ fn plan_actions(
             has_sight,
             near_home,
             delta,
-            &navigation,
+            &mut queue,
+            layout,
             &crowd,
             &spatial,
             &mut pursuit,
@@ -1513,7 +1520,11 @@ pub(crate) mod tests {
             .init_resource::<MovementInput>()
             // No meshes unless a test builds them, so returns head straight home.
             .init_resource::<NavigationMeshes>()
-            .add_plugins((CombatPlugin, EnemyPlugin))
+            .add_plugins((
+                CombatPlugin,
+                EnemyPlugin,
+                crate::navigation::PathQueuePlugin,
+            ))
             .add_systems(
                 Update,
                 request_game_over

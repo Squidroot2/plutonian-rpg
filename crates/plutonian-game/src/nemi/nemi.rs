@@ -326,6 +326,7 @@ mod tests {
             StatusesPlugin,
             NemiPlugin,
             crate::npc_flight::NpcFlightPlugin,
+            crate::navigation::PathQueuePlugin,
         ))
         .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
         .insert_resource(test_statuses().clone())

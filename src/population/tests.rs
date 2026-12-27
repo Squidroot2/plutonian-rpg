@@ -109,15 +109,17 @@ fn repeats_work_and_behavior() {
 }
 
 #[test]
-fn lane_walkers_ask_for_their_routes_on_one_tick() {
+fn lane_walkers_respect_the_path_queue_budget_per_tick() {
     alone(
-        "lane_walkers_ask_for_their_routes_on_one_tick",
-        lane_walkers_set_off_together,
+        "lane_walkers_respect_the_path_queue_budget_per_tick",
+        lane_walkers_are_budgeted,
     );
 }
 
-fn lane_walkers_set_off_together() {
-    let walkers = 6;
+fn lane_walkers_are_budgeted() {
+    let walkers = 12;
+    let budget = u64::try_from(plutonian_game::navigation::DEFAULT_SEARCHES_PER_TICK)
+        .expect("budget fits in u64");
     let outcome = counted(
         Workload {
             name: "test-lanes",
@@ -127,11 +129,20 @@ fn lane_walkers_set_off_together() {
         128,
     );
     assert_eq!(outcome.failures, Vec::<String>::new());
-    let first = outcome.counts.first().expect("frames were measured");
-    assert_eq!(
-        count_of(first, Counter::RouteAttempts),
-        u64::from(walkers),
-        "the walkers set off together"
+    let peak = outcome
+        .counts
+        .iter()
+        .map(|counts| count_of(counts, Counter::RouteAttempts))
+        .max()
+        .unwrap_or(0);
+    assert!(peak > 0, "lane walkers queried routes");
+    assert!(
+        peak <= budget,
+        "peak per-tick route attempts {peak} exceeded budget {budget}"
+    );
+    assert!(
+        total(&outcome, Counter::RoutesFound) >= u64::from(walkers),
+        "all lane walkers received routes"
     );
     assert_eq!(total(&outcome, Counter::RoutesOffMesh), 0);
     assert_eq!(total(&outcome, Counter::RoutesUnconnected), 0);

@@ -39,6 +39,10 @@ pub enum Counter {
     RoutesOffMesh,
     /// Queries whose ends no walkable ground connects.
     RoutesUnconnected,
+    /// Queued path requests cancelled before dispatch or discarded as stale.
+    RoutesInvalidated,
+    /// Pending path requests replaced in place by a newer goal for the same follower.
+    RoutesCoalesced,
 }
 
 /// Counts of every [`Counter`], in [`Counter::VARIANTS`] order.
