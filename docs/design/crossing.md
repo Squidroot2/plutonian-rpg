@@ -21,7 +21,7 @@ are described in [The Waystone Road](waystone-road.md).
 
 ## The Crossing Inn and cellar
 
-The Crossing Inn is Nivalis Basin refuge at the far end of the road,
+The Crossing Inn is a refuge in Nivalis Basin at the far end of the road,
 with a common room, keeper's counter, guest bedroom, auditor's room, and an open east storeroom.
 A single permanent Relay roach occupies the storeroom floor out of sight of the common room,
 and a sealed cellar hatch leads down to the locked cellar Area holding the rest of the permanent infestation.
@@ -48,7 +48,7 @@ and peaceful living villagers restore at home.
 
 ## Petting the parked Velliks
 
-Once the entire caravan is parked on the active Nivalis Basin,
+Once the entire caravan is parked and the player is in Nivalis Basin,
 the player can interact with either tame caravan Vellik from a clear front approach to pet it.
 Starting the interaction holsters drawn gear without changing the loadout,
 walks the player to a clear stance if needed,

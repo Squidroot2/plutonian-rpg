@@ -1,8 +1,23 @@
 """The offline grid replay must count residency the way the report claims."""
 
 import unittest
+from pathlib import Path
 
 import residency_bench as bench
+
+
+class ReportTests(unittest.TestCase):
+    def test_transfer_table_combines_old_and_new_basin_labels(self):
+        run = {
+            'folder': Path('capture'),
+            'events': [
+                {'kind': 'transfer', 'destination': 'Surface', 'load_ms': 400},
+                {'kind': 'transfer', 'destination': 'NivalisBasin', 'load_ms': 410},
+            ],
+        }
+        report = bench.transfer_table([run])
+        self.assertIn('| capture | Nivalis Basin | 400 | 410 | 410 |', report)
+        self.assertEqual(report.count('Nivalis Basin'), 1)
 
 
 class ReplayTests(unittest.TestCase):

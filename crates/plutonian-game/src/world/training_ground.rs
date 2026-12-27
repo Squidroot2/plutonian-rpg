@@ -22,7 +22,7 @@ pub fn shelf_height_at_z(z: f32) -> f32 {
     -0.980 - 0.015 * z
 }
 
-/// Axis-aligned horizontal zone in Nivalis Basin shelf in Bevy world `(X, Z)` metres.
+/// Axis-aligned horizontal zone on the Nivalis Basin shelf in Bevy world `(X, Z)` metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceRect {
     pub min_x: f32,

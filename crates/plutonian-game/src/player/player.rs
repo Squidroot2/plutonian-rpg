@@ -257,7 +257,7 @@ impl PlayerWorldExt for World {
 
 impl Player {
     pub fn respawn(&mut self, dodge: &mut Dodge, transform: &mut Transform, start: Vec3) {
-        self.area = Area::NivalisBasin;
+        self.area = Area::default();
         self.fall_recovery_ground = None;
         transform.translation = start;
         self.velocity = Vec3::ZERO;

@@ -78,7 +78,8 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
   with rock formations for ranged cover.
 - **Listening Flats cave:** houses a disposable colony of ceiling-roosting Sawjaws
   spread over three increasingly dark chambers (see [The Waystone Road](waystone-road.md)).
-  Each chamber's group wakes only when someone enters it, and the colony renews together in Nivalis Basin renewal.
+  Each chamber’s group wakes only when someone enters it.
+  The whole colony renews when Nivalis Basin renews.
 - **Crossing Inn storeroom and cellar:** stages a permanent, consequential roach infestation
   with no boss — opening with a single storeroom roach,
   then escalating through ordinary roaches, a solo Bellows Charger in an open lane,
