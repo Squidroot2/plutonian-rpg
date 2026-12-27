@@ -11,6 +11,9 @@ as fleeing villagers or chasing enemies move freely.
 
 ## Pathing, movement, and crowding
 
+[Actor simulation levels](actor-simulation.md) describe when a walker can reuse a plan
+and how movement continues while a new route is pending.
+
 The mesh supplies only the corners to walk toward.
 Ground movement still owns collision, footing, and turning,
 and pursuit crowding still spaces enemies apart.
