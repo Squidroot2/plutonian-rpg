@@ -16,7 +16,7 @@ summary showing which stage was in progress. `finish` runs with
 `if: always()` and publishes the final table; it ends the running stage as
 completed, failed, or incomplete to match the job status.
 
-State lives in `$CI_TIMING_STATE` (default `./ci-timings.json`). The timing
+State lives in `$CI_TIMING_STATE` (default `target/ci-timings.json`). The timing
 commands are reporting only: they warn on stderr and exit 0 on internal
 errors so a reporting bug can never fail an otherwise green job.
 """
@@ -32,7 +32,7 @@ from typing import Any
 
 STATE_ENV = 'CI_TIMING_STATE'
 SUMMARY_ENV = 'GITHUB_STEP_SUMMARY'
-DEFAULT_STATE_NAME = 'ci-timings.json'
+DEFAULT_STATE_NAME = 'target/ci-timings.json'
 STATUS_COMPLETED = 'completed'
 STATUS_FAILED = 'failed'
 STATUS_RUNNING = 'running'

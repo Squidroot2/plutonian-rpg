@@ -65,8 +65,6 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
-    env:
-      CI_TIMING_STATE: ${{ runner.temp }}/ci-timings.json
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -76,7 +74,7 @@ jobs:
 
       - name: Initialize CI timing report
         run: |
-          python scripts/ci_timing.py init --job "Build and test (Windows MSVC)" --stages "Setup|Cache restore|Compilation|Test execution"
+          python scripts/ci_timing.py init --job "Build and test (Windows MSVC)" --stages "Setup|Cache restore|Compilation|Test compilation|Test execution"
           python scripts/ci_timing.py begin "Setup"
 
       - name: Install FFmpeg for music generation
@@ -108,15 +106,25 @@ jobs:
         env:
           CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
         run: |
-          python scripts/ci_timing.py end "Cache restore" --detail "exact cache hit: $env:CACHE_HIT"
+          python scripts/ci_timing.py end "Cache restore" --detail "exact-key hit: $env:CACHE_HIT"
           python scripts/ci_timing.py begin "Compilation"
 
       - name: Build
         run: cargo build --locked
 
-      - name: Record CI stage timings (test execution)
+      - name: Record CI stage timings (test compilation)
         run: |
           python scripts/ci_timing.py end "Compilation"
+          python scripts/ci_timing.py begin "Test compilation"
+
+      # Compiled and linked here, on its own timer, so the Test execution
+      # stage below measures running the tests rather than building them.
+      - name: Compile tests
+        run: cargo nextest run --locked --profile ci --no-run
+
+      - name: Record CI stage timings (test execution)
+        run: |
+          python scripts/ci_timing.py end "Test compilation"
           python scripts/ci_timing.py begin "Test execution"
 
       # Nextest reports a per-test time for every test (libtest's similar
@@ -145,8 +153,6 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      CI_TIMING_STATE: ${{ runner.temp }}/ci-timings.json
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -156,7 +162,7 @@ jobs:
 
       - name: Initialize CI timing report
         run: |
-          python3 scripts/ci_timing.py init --job "Build and test" --stages "Setup|Cache restore|Validation and lint|Compilation|Save validation|Test execution|Clippy"
+          python3 scripts/ci_timing.py init --job "Build and test" --stages "Setup|Cache restore|Validation and lint|Compilation|Save validation|Test compilation|Test execution|Clippy"
           python3 scripts/ci_timing.py begin "Setup"
 
       - name: Install Linux build dependencies
@@ -186,7 +192,7 @@ jobs:
         env:
           CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
         run: |
-          python3 scripts/ci_timing.py end "Cache restore" --detail "exact cache hit: $CACHE_HIT"
+          python3 scripts/ci_timing.py end "Cache restore" --detail "exact-key hit: $CACHE_HIT"
           python3 scripts/ci_timing.py begin "Validation and lint"
 
       - name: Check formatting
@@ -265,9 +271,19 @@ jobs:
           npm install -g pyright@1.1.414
           pyright
 
-      - name: Record CI stage timings (test execution)
+      - name: Record CI stage timings (test compilation)
         run: |
           python3 scripts/ci_timing.py end "Save validation"
+          python3 scripts/ci_timing.py begin "Test compilation"
+
+      # Compiled and linked here, on its own timer, so the Test execution
+      # stage below measures running the tests rather than building them.
+      - name: Compile tests
+        run: cargo nextest run --locked --profile ci --no-run
+
+      - name: Record CI stage timings (test execution)
+        run: |
+          python3 scripts/ci_timing.py end "Test compilation"
           python3 scripts/ci_timing.py begin "Test execution"
 
       # Nextest reports a per-test time for every test (libtest's similar

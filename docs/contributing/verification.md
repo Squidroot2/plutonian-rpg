@@ -57,8 +57,13 @@ Each platform job in the Rust CI workflow publishes a stage-timing table
 to its step summary ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml),
 recorded by [`scripts/ci_timing.py`](../../scripts/ci_timing.py)).
 Ubuntu reports Setup, Cache restore, Validation and lint, Compilation,
-Save validation, Test execution, and Clippy;
-Windows reports Setup, Cache restore, Compilation, and Test execution.
+Save validation, Test compilation, Test execution, and Clippy;
+Windows reports Setup, Cache restore, Compilation, Test compilation,
+and Test execution.
+Test compilation is timed separately
+(`cargo nextest run --no-run`),
+because `cargo build` does not compile the test harnesses;
+without its own stage that linking time would inflate Test execution.
 Setup timing starts just after checkout,
 because the recorder itself comes from the checkout.
 
@@ -74,12 +79,22 @@ Statuses mean:
 - `incomplete`: the job was cancelled or timed out during the stage.
 - `not reached`: the job ended before the stage started.
 
-The Cache restore notes record whether the exact cache key hit
-(`exact cache hit: true`).
-A `false` covers both a cold cache and a partial restore-keys hit,
-so compare the Cache restore and Compilation durations,
-not the flag alone,
-to see how much a partial hit actually saved.
+The Cache restore notes record only whether the exact cache key hit
+(`exact-key hit: true` or `false`),
+because that boolean is all the cache action exposes as an output.
+A `false` alone does not prove a cold build:
+a fallback restore-keys entry may still have restored dependencies.
+Classify the restore itself from the cache step's log instead:
+
+- `Restored from cache key "..." full match: true.` — exact hit.
+- `Restored from cache key "..." full match: false.` — fallback restore:
+  dependencies came back under a different key,
+  and the target directory was pre-cleaned.
+- `No cache found.` — confirmed miss (a cold build for that key).
+
+Only the last of these is a valid cold baseline;
+compare the Cache restore and Compilation durations as well,
+because a fallback restore can still save most of the download time.
 
 Tests run under [cargo-nextest](https://nexte.st) in CI
 (libtest's `--report-time` flag is nightly-only),
@@ -98,9 +113,13 @@ To compare a warm and a cold run:
 
 1. Pick two completed runs of the same workflow,
    ideally on nearby commits with the same lockfile and toolchain.
-2. Check the Cache restore note in each run's summary:
-   warm runs show `exact cache hit: true`,
-   cold runs show `false` with a short restore time.
+2. Classify each run's restore from its cache step log
+   (the three cases above):
+   warm means `full match: true`,
+   cold means `No cache found.`,
+   and anything else is a fallback restore to note separately.
+   The summary's `exact-key hit` flag distinguishes exact hits
+   from the other two but not those two from each other.
 3. Compare the Compilation and Test execution rows,
    then each job's elapsed time on the run page.
 4. Convert elapsed time to runner minutes by summing the billed
@@ -114,7 +133,35 @@ from job start and end timestamps in the Actions API:
 | Run | Cache | Ubuntu job | Windows job | Runner minutes |
 | --- | --- | --- | --- | --- |
 | [52137628532](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52137628532) | exact hit (both platforms) | 20m 00s | 25m 06s | ≈48 |
-| [52134983699](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52134983699) | Ubuntu cold, Windows exact hit | 35m 26s | 23m 47s | ≈62 |
+| [52134983699](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52134983699) | Ubuntu confirmed miss, Windows exact hit | 35m 26s | 23m 47s | ≈62 |
+
+Cache conditions above were verified in each run's restore log
+(`full match: true`, and `No cache found.` for the Ubuntu miss),
+not inferred from the summary flag.
+
+### Interpreting the nextest switch
+
+CI tests moved from `cargo test` to cargo-nextest
+(process-per-test execution and scheduling),
+so post-switch stage rows are not directly comparable
+to pre-switch runs without separating compilation from execution.
+That is what the Test compilation stage is for:
+compare post-switch Test compilation + Test execution
+against the pre-switch combined `cargo test` step,
+with matching cache conditions on each platform.
+
+Pre-switch combined test-step durations,
+measured from step timestamps in the job logs
+(harness compilation and execution together):
+
+| Run | Cache | Ubuntu `cargo test` step | Windows `cargo test` step |
+| --- | --- | --- | --- |
+| [52137628532](https://github.com/Squidroot2/plutonian-rpg/actions/runs/52137628532) | exact hit (both) | 12m 24s | ≈19m |
+
+Record the post-switch Test compilation and Test execution rows
+from the first green runs on each platform here when comparing,
+and expect the largest interpretation risk on Windows,
+whose pre-switch test step was by far the longer of the two.
 
 ## Coverage
 
