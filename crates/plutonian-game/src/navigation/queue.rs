@@ -19,7 +19,7 @@ use bevy::{platform::collections::HashMap, prelude::*};
 
 /// Default maximum runtime follower path searches executed per fixed tick.
 ///
-/// Chosen from measured `path-requests-30` and `distant-500` costs (see
+/// Chosen from the pre-#1171 measured `path-requests-30` and `distant-500` costs (see
 /// `docs/contributing/population_baseline.md`): caps per-tick search work well
 /// under the 15.625 ms fixed step while draining synchronized bursts within a few ticks.
 pub const DEFAULT_SEARCHES_PER_TICK: usize = 8;
@@ -102,6 +102,17 @@ pub(crate) struct PathRequest {
     pub(crate) priority: PathPriority,
 }
 
+/// Result of polling an active ticket from [`PathQueue`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PollResult {
+    /// Still queued for dispatch on an upcoming tick.
+    Pending,
+    /// Search completed and matched the expected ticket, Area, and layout.
+    Completed(PathResult),
+    /// Request was cleared (e.g. failed transfer), cancelled, or discarded as mismatched.
+    Missing,
+}
+
 /// Completed outcome for a [`PathTicket`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PathResult {
@@ -135,14 +146,6 @@ pub struct PathQueueStats {
 impl PathQueueStats {
     pub const fn completed_for(&self, priority: PathPriority) -> u64 {
         self.completed_by_priority[priority.index()]
-    }
-
-    pub const fn max_wait_ticks_for(&self, priority: PathPriority) -> u64 {
-        self.max_wait_ticks_by_priority[priority.index()]
-    }
-
-    pub const fn total_wait_ticks_for(&self, priority: PathPriority) -> u64 {
-        self.total_wait_ticks_by_priority[priority.index()]
     }
 }
 
@@ -183,10 +186,10 @@ pub struct PathQueue {
     next_ticket: u64,
     next_seq: u64,
     pending: Vec<QueuedEntry>,
-    /// Index of each live `(owner, slot)` into `pending` for O(1) coalescing lookup.
+    /// Active ticket for each live `(owner, slot)` for O(1) presence/ticket lookup;
+    /// coalescing updates the matching entry in `pending`.
     pending_by_key: HashMap<PathKey, PathTicket>,
     completed: HashMap<PathKey, CompletedEntry>,
-    /// Deferred removals queued by observers that cannot run during a borrow conflict.
     stats: PathQueueStats,
 }
 
@@ -221,10 +224,6 @@ impl PathQueue {
 
     pub fn pending_len(&self) -> usize {
         self.pending.len()
-    }
-
-    pub fn current_tick(&self) -> u64 {
-        self.tick
     }
 
     pub fn stats(&self) -> PathQueueStats {
@@ -273,26 +272,34 @@ impl PathQueue {
         ticket
     }
 
-    /// Take the completed result for `key` only if it matches `ticket`, `area`, and `layout`.
+    /// Poll `key` for `ticket`, checking `area` and `layout` on completed entries.
     ///
-    /// Mismatched results are discarded as invalidated.
-    pub(crate) fn take_completed(
+    /// Returns [`PollResult::Pending`] while queued, [`PollResult::Completed`] on a
+    /// matching result, or [`PollResult::Missing`] when the request was cleared,
+    /// cancelled, or discarded due to a mismatch (so the caller can resubmit).
+    pub(crate) fn poll(
         &mut self,
         key: PathKey,
         ticket: PathTicket,
         area: Area,
         layout: Option<WorldLayout>,
-    ) -> Option<PathResult> {
-        let entry = self.completed.remove(&key)?;
-        let layout_matches = match (entry.layout, layout) {
-            (Some(expected), Some(current)) => expected == current,
-            _ => true,
-        };
-        if entry.ticket == ticket && entry.area == area && layout_matches {
-            Some(entry.result)
+    ) -> PollResult {
+        if let Some(entry) = self.completed.remove(&key) {
+            let layout_matches = match (entry.layout, layout) {
+                (Some(expected), Some(current)) => expected == current,
+                _ => true,
+            };
+            return if entry.ticket == ticket && entry.area == area && layout_matches {
+                PollResult::Completed(entry.result)
+            } else {
+                self.record_invalidation();
+                PollResult::Missing
+            };
+        }
+        if self.pending_by_key.get(&key) == Some(&ticket) {
+            PollResult::Pending
         } else {
-            self.record_invalidation();
-            None
+            PollResult::Missing
         }
     }
 
@@ -631,11 +638,10 @@ mod tests {
         assert_eq!(stats.total_wait_ticks_by_priority[0], 8);
         assert_eq!(stats.invalidated, 0);
         for (key, ticket) in tickets {
-            assert!(
-                queue
-                    .take_completed(key, ticket, Area::Surface, None)
-                    .is_some()
-            );
+            assert!(matches!(
+                queue.poll(key, ticket, Area::Surface, None),
+                PollResult::Completed(_)
+            ));
         }
     }
 
@@ -659,10 +665,10 @@ mod tests {
                 queue.submit(key, req(PathPriority::Combat, 1.0));
             }
             queue.dispatch_with(|_| Ok(vec![Vec3::X]));
-            if queue
-                .take_completed(waiting_key, waiting_ticket, Area::Surface, None)
-                .is_some()
-            {
+            if matches!(
+                queue.poll(waiting_key, waiting_ticket, Area::Surface, None),
+                PollResult::Completed(_)
+            ) {
                 served_waiting = true;
                 break;
             }
@@ -706,21 +712,18 @@ mod tests {
                 PathPriority::Routine
             ]
         );
-        assert!(
-            queue
-                .take_completed(combat, t_combat, Area::Surface, None)
-                .is_some()
-        );
-        assert!(
-            queue
-                .take_completed(observable, t_obs, Area::Surface, None)
-                .is_some()
-        );
-        assert!(
-            queue
-                .take_completed(routine, t_routine, Area::Surface, None)
-                .is_some()
-        );
+        assert!(matches!(
+            queue.poll(combat, t_combat, Area::Surface, None),
+            PollResult::Completed(_)
+        ));
+        assert!(matches!(
+            queue.poll(observable, t_obs, Area::Surface, None),
+            PollResult::Completed(_)
+        ));
+        assert!(matches!(
+            queue.poll(routine, t_routine, Area::Surface, None),
+            PollResult::Completed(_)
+        ));
     }
 
     #[test]
@@ -737,8 +740,8 @@ mod tests {
 
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.take_completed(key, first, Area::Surface, None),
-            None,
+            queue.poll(key, first, Area::Surface, None),
+            PollResult::Missing,
             "old ticket must not read newer result"
         );
         assert_eq!(queue.stats().invalidated, 1);
@@ -746,15 +749,35 @@ mod tests {
         let third = queue.submit(key, req(PathPriority::Combat, 9.0));
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.take_completed(key, third, Area::OldRelay, None),
-            None,
+            queue.poll(key, third, Area::OldRelay, None),
+            PollResult::Missing,
             "result from another Area must be discarded"
         );
 
         let fourth = queue.submit(key, req(PathPriority::Combat, 12.0));
         queue.cancel_entity(entity);
         assert_eq!(queue.pending_len(), 0);
+        assert_eq!(
+            queue.poll(key, fourth, Area::Surface, None),
+            PollResult::Missing,
+            "cancelled ticket reports Missing so callers never wait forever"
+        );
         queue.dispatch_with(|request| Ok(vec![request.goal]));
-        assert_eq!(queue.take_completed(key, fourth, Area::Surface, None), None);
+        assert_eq!(
+            queue.poll(key, fourth, Area::Surface, None),
+            PollResult::Missing
+        );
+
+        let fifth = queue.submit(key, req(PathPriority::Combat, 15.0));
+        assert_eq!(
+            queue.poll(key, fifth, Area::Surface, None),
+            PollResult::Pending
+        );
+        queue.clear();
+        assert_eq!(
+            queue.poll(key, fifth, Area::Surface, None),
+            PollResult::Missing,
+            "cleared queue reports Missing so callers resubmit after failed transfer"
+        );
     }
 }

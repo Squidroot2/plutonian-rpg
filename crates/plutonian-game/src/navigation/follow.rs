@@ -2,7 +2,7 @@
 
 use super::{
     query::PathError,
-    queue::{PathKey, PathPriority, PathQueue, PathRequest, PathResult, PathTicket},
+    queue::{PathKey, PathPriority, PathQueue, PathRequest, PathResult, PathTicket, PollResult},
     size::AgentSize,
 };
 use crate::world::Area;
@@ -121,6 +121,7 @@ struct Plan {
 struct PendingRequest {
     ticket: PathTicket,
     area: Area,
+    start: Vec3,
     goal: Vec3,
     priority: PathPriority,
 }
@@ -215,37 +216,45 @@ impl PathFollower {
             }
         }
 
-        // Apply a completed result if one matches our active ticket and Area.
+        // Poll our active ticket: apply completed routes, or clear missing/discarded
+        // tickets (e.g. after a failed transfer cleared the queue) so we can resubmit.
         if let Some(pending) = self.pending {
-            if let Some(result) = queue.take_completed(key, pending.ticket, area, layout) {
-                self.pending = None;
-                self.wait_s = retry_delay_s(key.owner.to_bits(), self.attempts);
-                self.attempts = self.attempts.wrapping_add(1);
-                let route = match result {
-                    PathResult::Ready {
-                        goal: solved_goal,
-                        mut corners,
-                    } => {
-                        if corners.is_empty() {
-                            corners.push(solved_goal);
+            match queue.poll(key, pending.ticket, area, layout) {
+                PollResult::Pending => {}
+                PollResult::Missing => {
+                    self.pending = None;
+                    self.wait_s = 0.0;
+                }
+                PollResult::Completed(result) => {
+                    self.pending = None;
+                    self.wait_s = retry_delay_s(key.owner.to_bits(), self.attempts);
+                    self.attempts = self.attempts.wrapping_add(1);
+                    let route = match result {
+                        PathResult::Ready {
+                            goal: solved_goal,
+                            mut corners,
+                        } => {
+                            if corners.is_empty() {
+                                corners.push(solved_goal);
+                            }
+                            let mut route = Route {
+                                points: std::iter::once(pending.start).chain(corners).collect(),
+                                next: 0,
+                                closest_m: f32::INFINITY,
+                                stalled_s: 0.0,
+                            };
+                            route.turn_to(1);
+                            route.advance(position);
+                            Ok(route)
                         }
-                        let mut route = Route {
-                            points: std::iter::once(position).chain(corners).collect(),
-                            next: 0,
-                            closest_m: f32::INFINITY,
-                            stalled_s: 0.0,
-                        };
-                        route.turn_to(1);
-                        route.advance(position);
-                        Ok(route)
-                    }
-                    PathResult::Failed(error) => Err(error),
-                };
-                self.plan = Some(Plan {
-                    area: pending.area,
-                    goal: pending.goal,
-                    route,
-                });
+                        PathResult::Failed(error) => Err(error),
+                    };
+                    self.plan = Some(Plan {
+                        area: pending.area,
+                        goal: pending.goal,
+                        route,
+                    });
+                }
             }
         }
 
@@ -293,6 +302,7 @@ impl PathFollower {
             self.pending = Some(PendingRequest {
                 ticket,
                 area,
+                start: position,
                 goal,
                 priority,
             });
@@ -565,5 +575,73 @@ mod tests {
             assert!(delay >= REPLAN_INTERVAL_SECONDS);
             assert!(delay < REPLAN_INTERVAL_SECONDS + REPLAN_STAGGER_SECONDS);
         }
+    }
+
+    #[test]
+    fn follower_resubmits_after_queue_clear_and_keeps_submission_start() {
+        let mut follower = PathFollower::new(AgentSize::Humanoid);
+        let mut queue = PathQueue::with_budget(1);
+        let key = PathKey::new(Entity::from_raw_u32(9).expect("nz"), PathSlot::Route);
+        let start = Vec3::ZERO;
+        let corner = Vec3::new(4.0, 0.0, 0.0);
+        let goal = Vec3::new(4.0, 0.0, 4.0);
+
+        // First request is queued, then cleared (as on a failed Area transfer).
+        assert_eq!(
+            follower.follow(
+                &mut queue,
+                key,
+                Area::Surface,
+                PathPriority::Routine,
+                start,
+                goal,
+                TICK_S,
+                None,
+            ),
+            FollowOutcome::Pending
+        );
+        queue.clear();
+        assert_eq!(queue.pending_len(), 0);
+
+        // Unchanged goal and priority must resubmit instead of stranding forever.
+        assert_eq!(
+            follower.follow(
+                &mut queue,
+                key,
+                Area::Surface,
+                PathPriority::Routine,
+                start,
+                goal,
+                TICK_S,
+                None,
+            ),
+            FollowOutcome::Pending
+        );
+        assert_eq!(queue.pending_len(), 1);
+        queue.dispatch_with(|_| Ok(vec![corner, goal]));
+
+        // Even if the actor moved slightly while waiting, the route starts from
+        // the submitted start point, so the first leg remains anchored there.
+        let drifted = Vec3::new(0.0, 0.0, 0.3);
+        assert_eq!(
+            follower.follow(
+                &mut queue,
+                key,
+                Area::Surface,
+                PathPriority::Routine,
+                drifted,
+                goal,
+                TICK_S,
+                None,
+            ),
+            FollowOutcome::Corner(corner)
+        );
+        let route = match &follower.plan {
+            Some(Plan {
+                route: Ok(route), ..
+            }) => route,
+            other => panic!("expected ready route, got {other:?}"),
+        };
+        assert_eq!(route.points[0], start);
     }
 }

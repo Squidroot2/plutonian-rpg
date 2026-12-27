@@ -494,6 +494,39 @@ fn a_generation_error_or_empty_mesh_fails_loading() {
     }
 }
 
+/// Spawn a grounded `NpcRoute` walker on open courtyard ground.
+fn spawn_courtyard_walker(app: &mut App, surface: Entity) -> (Entity, Vec3) {
+    const HEIGHT_M: f32 = 1.66;
+    const SOLE_CLEARANCE_M: f32 = 0.035;
+    let radius = crate::player::PLUTONIAN_COLLIDER_RADIUS_M;
+    let start = ground(app.world_mut(), surface, COURTYARD_AUDITOR_POST.with_y(0.6));
+    let goal = ground(
+        app.world_mut(),
+        surface,
+        COURTYARD_AUDITOR_POST.with_y(0.6) + Vec3::new(0.0, 0.0, 4.0),
+    );
+    let entity = app
+        .world_mut()
+        .spawn((
+            crate::npc_route::NpcRoute::new(
+                Area::Surface,
+                vec![crate::npc_route::RouteStop::new(goal.xz(), Vec3::Z, 1.0)],
+            ),
+            crate::crossing::village::travel(),
+            crate::player::NpcGait::Idle,
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            Collider::compound(vec![(
+                Vec3::Y * (HEIGHT_M * 0.5 + SOLE_CLEARANCE_M),
+                Quat::IDENTITY,
+                Collider::capsule(radius, HEIGHT_M - 2.0 * radius),
+            )]),
+            Transform::from_translation(start),
+        ))
+        .id();
+    (entity, start)
+}
+
 #[test]
 fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
     use crate::{
@@ -502,7 +535,7 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
         hostility::Hostility,
         navigation::{PathPriority, PathQueue},
         npc_flight::FleeState,
-        npc_route::{NpcRoute, RouteStop},
+        npc_route::NpcRoute,
         player::{PLAYER_GROUND_OFFSET, PlayerWorldExt as _},
     };
 
@@ -519,34 +552,46 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
         .raise(OUTPOST_GROUP);
 
     let player = app.world().player_entity();
-    // Strike a peaceful civilian and assign a route walker so all three priority tiers compete.
-    let civilians: Vec<Entity> = app
+    // Pick a peaceful civilian to flee/return (Observable) and a nearby ground walker
+    // on the Surface (Routine) so all three priority tiers compete under budget 1.
+    let mut fleeing_candidates: Vec<(Entity, Vec3)> = app
         .world_mut()
-        .query_filtered::<(Entity, &FleeState), (Without<GuardPost>, Without<NpcRoute>)>()
+        .query_filtered::<(Entity, &Transform, &FleeState), (Without<GuardPost>, Without<NpcRoute>)>()
         .iter(app.world())
-        .filter(|(_, flee)| flee.can_talk())
-        .map(|(entity, _)| entity)
-        .take(2)
+        .filter(|(_, _, flee)| flee.can_talk())
+        .map(|(entity, pose, _)| (entity, pose.translation))
         .collect();
-    assert!(!civilians.is_empty(), "a peaceful civilian exists");
+    fleeing_candidates.sort_by(|a, b| {
+        a.1.xz()
+            .distance_squared(target.xz())
+            .total_cmp(&b.1.xz().distance_squared(target.xz()))
+    });
+    assert!(!fleeing_candidates.is_empty(), "a peaceful civilian exists");
+    let (fleeing, fleeing_home) = fleeing_candidates[0];
     app.world_mut().write_message(Hit {
         source: player,
-        target: civilians[0],
+        target: fleeing,
         damage: 1,
         contact: None,
     });
-    if let Some(&walker) = civilians.get(1) {
-        let pos = app
-            .world()
-            .get::<Transform>(walker)
-            .expect("walker pose")
-            .translation
-            .xz();
-        app.world_mut().entity_mut(walker).insert(NpcRoute::new(
-            Area::Surface,
-            vec![RouteStop::new(pos + Vec2::new(6.0, 0.0), Vec3::X, 1.0)],
-        ));
-    }
+    // Wait until the hit puts the civilian into flight, then move it past safe distance
+    // so it enters Returning and must plan an Observable route back home.
+    step_until(&mut app, 10, |world| {
+        world
+            .get::<FleeState>(fleeing)
+            .is_some_and(|flee| !flee.can_talk())
+    });
+    let away = ground(
+        app.world_mut(),
+        surface,
+        fleeing_home + Vec3::new(12.0, 1.0, 0.0),
+    );
+    app.world_mut()
+        .get_mut::<Transform>(fleeing)
+        .expect("fleeing pose")
+        .translation = away;
+
+    let (walker, walker_start) = spawn_courtyard_walker(&mut app, surface);
 
     let mut cursor = app
         .world()
@@ -554,27 +599,56 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
         .get_cursor_current();
     let mut guard_hit = false;
     let mut max_dispatched = 0;
-    step_until(&mut app, 2_500, |world| {
+    let mut walker_moved = false;
+    let mut observable_done = false;
+    for _ in 0..2_500 {
+        app.update();
+        let world = app.world();
         let stats = world.resource::<PathQueue>().stats();
         max_dispatched = max_dispatched.max(stats.last_dispatched);
+        observable_done = observable_done || stats.completed_for(PathPriority::Observable) >= 1;
+        walker_moved = walker_moved
+            || world
+                .get::<Transform>(walker)
+                .is_some_and(|pose| pose.translation.xz().distance(walker_start.xz()) > 0.5);
         guard_hit = guard_hit
             || cursor
                 .read(world.resource::<Messages<ConfirmedHit>>())
                 .any(|hit| hit.target == player && world.get::<GuardPost>(hit.source).is_some());
-        guard_hit
-    });
+        if guard_hit && walker_moved && observable_done {
+            break;
+        }
+    }
+    let stats = app.world().resource::<PathQueue>().stats();
+    let walker_pos = app.world().get::<Transform>(walker).map(|t| t.translation);
+    let flee_pos = app.world().get::<Transform>(fleeing).map(|t| t.translation);
+    let flee_can_talk = app
+        .world()
+        .get::<FleeState>(fleeing)
+        .map(FleeState::can_talk);
     assert!(
         guard_hit,
-        "guard must still reach the player under budget 1"
+        "guard must still reach the player under budget 1 (stats={stats:?})"
+    );
+    assert!(
+        walker_moved,
+        "routine route walker must still progress under budget 1 (start={walker_start}, pos={walker_pos:?}, stats={stats:?})"
     );
     assert!(
         max_dispatched <= 1,
         "every fixed tick must respect the configured budget: max_dispatched={max_dispatched}"
     );
-    let stats = app.world().resource::<PathQueue>().stats();
     assert!(
         stats.completed_for(PathPriority::Combat) >= 1,
         "guard pursuit used combat priority: {stats:?}"
+    );
+    assert!(
+        stats.completed_for(PathPriority::Routine) >= 1,
+        "route walker used routine priority: {stats:?}"
+    );
+    assert!(
+        stats.completed_for(PathPriority::Observable) >= 1,
+        "fleeing civilian return used observable priority (flee_pos={flee_pos:?}, can_talk={flee_can_talk:?}, stats={stats:?})"
     );
 }
 
@@ -620,5 +694,59 @@ fn transfer_invalidates_pending_path_requests() {
     assert!(
         queue.stats().invalidated > before,
         "pending request must be recorded as invalidated on transfer"
+    );
+}
+
+#[test]
+fn failed_transfer_allows_pending_followers_to_resubmit_and_walk() {
+    use crate::{dialogue::Dialogue, navigation::PathQueue};
+
+    let mut app = playing_game();
+    power_relay(app.world_mut());
+    app.world_mut().resource_mut::<NavigationMeshes>().isolate();
+    app.set_navmesh_backend(|_: In<NavmeshSettings>| TriMesh::default());
+    app.world_mut().resource_mut::<PathQueue>().set_budget(0);
+
+    let surface = instance_of(app.world_mut(), Area::Surface);
+    let (walker, start) = spawn_courtyard_walker(&mut app, surface);
+    step_until(&mut app, 20, |world| {
+        world.resource::<PathQueue>().pending_len() > 0
+    });
+    let before = app.world().resource::<PathQueue>().stats().invalidated;
+
+    // A failed transfer returns to the intact source Area after clearing PathQueue.
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, Area::Surface);
+    // Dismiss the transfer-failure notice so route walking resumes.
+    app.world_mut().resource_mut::<Dialogue>().clear();
+    assert!(
+        app.world().get::<Transform>(walker).is_some(),
+        "source-area walker stays resident after failed transfer"
+    );
+    assert!(
+        app.world().resource::<PathQueue>().stats().invalidated > before,
+        "failed transfer must invalidate queued requests"
+    );
+
+    // Restoring budget must let the unchanged-goal walker resubmit and actually move.
+    app.world_mut().resource_mut::<PathQueue>().set_budget(2);
+    let mut moved = false;
+    for _ in 0..300 {
+        app.update();
+        if app
+            .world()
+            .get::<Transform>(walker)
+            .is_some_and(|pose| pose.translation.xz().distance(start.xz()) > 0.5)
+        {
+            moved = true;
+            break;
+        }
+    }
+    let stats = app.world().resource::<PathQueue>().stats();
+    let pos = app.world().get::<Transform>(walker).map(|t| t.translation);
+    let pending = app.world().resource::<PathQueue>().pending_len();
+    assert!(
+        moved,
+        "walker did not move after failed transfer: start={start}, pos={pos:?}, pending={pending}, stats={stats:?}"
     );
 }
