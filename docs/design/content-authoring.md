@@ -45,7 +45,9 @@ and catalog validation requires each of them.
 An NPC entry states the facts a mechanic reads about them:
 `name`, `area` (Surface unless stated) and `role`.
 A `civilian` persists in checkpoints as an NPC record.
-A `guard` holds a guard post, persists as that encounter and needs a melee weapon.
+Every `guard` holds exactly one guard post on the Surface,
+persists as that encounter
+and needs a melee weapon.
 Creating a person in the catalog does not place them;
 placement still comes from guard posts or from the mechanic that spawns them.
 

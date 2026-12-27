@@ -489,6 +489,15 @@ impl Placements {
                 return Err(format!("Missing guard post {}", post.key()));
             }
         }
+        // A guard is spawned only by its post, so an unposted one never appears.
+        if let Some(npc) = npcs
+            .ids()
+            .find(|&npc| npcs.role(npc) == NpcRole::Guard && !guards.contains(&npc))
+        {
+            return Err(format!(
+                "NPC {npc} field role is guard but no guard post names it"
+            ));
+        }
         Ok(())
     }
 

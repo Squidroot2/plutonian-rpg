@@ -1218,6 +1218,23 @@ fn new_npc_and_quest_keys_need_no_rust_registration() {
 }
 
 #[test]
+fn every_guard_must_hold_a_post() {
+    let temp = TempDataRoot::copy_shipped("unposted-guard");
+    edit_catalog(&temp, "npcs/catalog.npc.ron", |file| {
+        file.replacen(
+            '[',
+            r#"[
+    (id: "relief", name: "Relief", role: guard, equipment: [(slot: MainHand, item: "guard_polearm")]),"#,
+            1,
+        )
+    });
+    let error = validate_data_root(temp.path()).expect_err("the guard never spawns");
+    for part in ["relief", "no guard post"] {
+        assert!(error.contains(part), "{error}");
+    }
+}
+
+#[test]
 fn broken_identity_references_name_the_record_and_field() {
     let cases = [
         // (dependency, start condition, expected parts of the error)
