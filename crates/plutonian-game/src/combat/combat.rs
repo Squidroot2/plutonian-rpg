@@ -4,13 +4,15 @@ use crate::{
     GameState,
     attributes::BlockCostMultiplier,
     blocking::BlockStance,
-    content::{ContentId, Items},
+    content::{ContentId, Items, StatusQuantity, Statuses},
     dialogue::Dialogue,
     equipment::Equipment,
     player::Stamina,
     pool::Pool,
+    statuses::ActorStatuses,
 };
 use avian3d::prelude::Collider;
+use az::CheckedAs;
 use bevy::prelude::*;
 use std::time::Duration;
 
@@ -49,7 +51,7 @@ impl Health {
     }
 
     // Keep zero-HP actors in combat and eligible for recovery while protected.
-    fn defeated(&self) -> bool {
+    pub(crate) fn defeated(&self) -> bool {
         self.is_empty() && !self.god_mode
     }
 
@@ -361,7 +363,9 @@ fn resolve_hits(
         Option<&mut BlockStance>,
         Option<&mut Stamina>,
         Option<&BlockCostMultiplier>,
+        Option<&ActorStatuses>,
     )>,
+    catalog: Option<Res<Statuses>>,
     training: Query<(), (With<TrainingTarget>, Without<Health>)>,
 ) {
     let weapon_hits = hits.read().map(|&hit| (hit, None));
@@ -383,6 +387,7 @@ fn resolve_hits(
             mut block,
             mut stamina,
             block_cost,
+            statuses,
         )) = health.get_mut(hit.target)
         {
             if hit.damage == 0
@@ -403,6 +408,12 @@ fn resolve_hits(
                 stamina.as_deref_mut(),
                 block_cost,
             );
+            let effective_defense = match (statuses, catalog.as_deref()) {
+                (Some(statuses), Some(catalog)) => {
+                    defense_with_statuses(effective_defense, statuses, catalog)
+                }
+                _ => effective_defense,
+            };
             target.spend(f64::from(mitigated_damage(hit.damage, effective_defense)));
             if let Some(mut protection) = protection {
                 protection.remaining = protection.duration;
@@ -418,6 +429,18 @@ fn resolve_hits(
             power,
         });
     }
+}
+
+/// Worn defense adjusted by temporary statuses, in the whole points hits resolve in.
+/// Statuses apply after blocking, so a ward still holds when a guard breaks
+/// or a hit lands from behind.
+fn defense_with_statuses(worn: u16, statuses: &ActorStatuses, catalog: &Statuses) -> u16 {
+    let (factor, flat) = statuses.quantity_adjustment(catalog, StatusQuantity::Defense);
+    (f64::from(worn) * factor + flat)
+        .round()
+        .clamp(0.0, f64::from(u16::MAX))
+        .checked_as::<u16>()
+        .expect("defense is clamped to u16")
 }
 
 fn hit_from_front(

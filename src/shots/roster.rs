@@ -9,10 +9,10 @@
 use super::{OutputDir, ShotStep, ShotSuite, capture_to, fail, place_player, swatches};
 use crate::{
     appearance::bind_actor_appearance,
-    content::{Items, NpcId, Npcs, PlutonianAppearance},
+    content::{AppearanceChoices, BodyBuild, ItemKind, Items, NpcId, Npcs, PlutonianAppearance},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     loading::{GameAssets, PendingScene, scene_ready},
-    player::{ActorVisual, Dodge, NpcGait, Player, bind_actor_animation},
+    player::{ActorVisual, Dodge, NpcGait, Player, PlayerAppearance, bind_actor_animation},
     quest::{QuestAction, QuestJournal},
     terrain::ground_heading,
     weapon::{WeaponAttack, WeaponStance},
@@ -257,6 +257,9 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
     }
     // Nemi greets a new arrival who leaves the tent, over the first lineups.
     drive.journal.record(QuestAction::TalkedToNemi);
+    if *drive.suite == ShotSuite::Outfits {
+        return stage_outfits(drive, roster);
+    }
     if *drive.suite == ShotSuite::Swatches {
         let (looks, shots) = swatches::plan();
         roster.shots = shots;
@@ -267,6 +270,51 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
         return Ok(());
     }
     stage_residents(drive, roster)
+}
+
+pub(super) fn lineup(shots: &mut Vec<Shot>, label: &str, subjects: std::ops::Range<usize>) {
+    for light in Light::ALL {
+        for rear in [false, true] {
+            let facing = if rear { "rear" } else { "front" };
+            shots.push(Shot {
+                file: format!("{label}-{}-{facing}.png", light.key()),
+                subjects: subjects.clone().collect(),
+                light,
+                rear,
+                walking: false,
+            });
+        }
+    }
+}
+
+/// Keep the body and head identical within each row to isolate the cut of the clothing.
+fn stage_outfits(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
+    const OUTFITS: [&str; LINEUP_SIZE] = [
+        "robes",
+        "clan_caster_robes",
+        "clan_hunter_armor",
+        "common_clothes",
+        "guard_armor",
+    ];
+    for &build in BodyBuild::ALL {
+        let appearance = PlayerAppearance::new(AppearanceChoices { build, ..default() })?;
+        let first = roster.actors.len();
+        for id in OUTFITS {
+            let item = ItemKind::parse(id)?;
+            drive.items.require(item)?;
+            let mut kit = Equipment::default();
+            kit.slots.insert(EquipmentSlot::Body, item);
+            roster
+                .actors
+                .push(spawn_stand_in(drive, kit, appearance.profile().clone()));
+        }
+        lineup(
+            &mut roster.shots,
+            &format!("outfits-{}", build.key()),
+            first..roster.actors.len(),
+        );
+    }
+    Ok(())
 }
 
 /// Everybody in the NPC catalog, with the answers written beside the views.

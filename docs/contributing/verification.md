@@ -118,7 +118,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ## Documentation screenshots and recognition review
 
 `plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
-Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--clara-abbey`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--swatches`) and repeatable `--view` syntax:
+Run `--help` for all suite flags (`--map`, `--cast`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--clara-abbey`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--outfits`, `--swatches`) and repeatable `--view` syntax:
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --help
@@ -168,6 +168,18 @@ cargo run --locked --bin plutonian-shots --features smoke -- --roster --out /tmp
 This stages every catalogued NPC in lamplit Nivalis and unlit Listening Flats, writing front/rear lineups (`roster-lineup-*.png`), shuffled single-person views (`roster-view-*.png`, with and without helmets), and `roster-key.csv`.
 Have a reviewer name every numbered view before opening the key;
 if two people are confused, adjust one profile against [plutonian-appearance.md](../design/plutonian-appearance.md) and repeat.
+
+### Clan outfit comparison
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --outfits --out /tmp/plutonian-outfits
+```
+
+Each body build gets front and rear views in lamplit Nivalis and on the unlit Listening Flats.
+From left to right the stand-ins wear Order robes, Clan Caster robes, Clan Hunter armor, common clothes and Gelida guard armor.
+Only body gear varies within a row.
+Compare the neutral build in [lamplight](../images/outfits-neutral-lit-front.png)
+and [darkness](../images/outfits-neutral-dark-front.png).
 
 ### Character creation layout
 

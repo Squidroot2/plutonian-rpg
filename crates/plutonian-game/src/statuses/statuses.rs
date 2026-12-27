@@ -6,7 +6,8 @@
 //! a status never emits another hit, cast, or confirmation.
 use crate::{
     GameState,
-    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
+    attributes::PowerStrengthMultiplier,
+    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::{
         ActorCapability, ActorKind, ContentId, ItemKind, Powers, StatusAttackKind,
         StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
@@ -41,6 +42,21 @@ impl StatusProfile {
 
     pub(crate) fn has_capability(&self, capability: ActorCapability) -> bool {
         self.capabilities.contains(&capability)
+    }
+
+    /// Why this actor can never carry `definition`, or `None` when it can.
+    pub(crate) fn ineligibility(&self, definition: &StatusDefinition) -> Option<StatusRejection> {
+        if !definition.eligible_actors.contains(&self.kind) {
+            Some(StatusRejection::IneligibleActor)
+        } else if !definition
+            .required_capabilities
+            .iter()
+            .all(|&capability| self.has_capability(capability))
+        {
+            Some(StatusRejection::MissingCapability)
+        } else {
+            None
+        }
     }
 }
 
@@ -502,14 +518,24 @@ impl ActorStatuses {
     }
 
     /// Combined movement-speed adjustment `(factor, flat_delta)` from
-    /// active instances, or neutral when idle. Allocation-free so
-    /// per-tick movement queries stay off the allocator; the factor
-    /// depends only on clamped magnitudes, never on contributor views.
+    /// active instances, or neutral when idle.
     pub fn movement_adjustment(&self, catalog: &Statuses) -> (f64, f64) {
+        self.quantity_adjustment(catalog, StatusQuantity::MovementSpeed)
+    }
+
+    /// Combined `(factor, flat_delta)` that active instances apply to
+    /// `quantity`, or neutral when idle. Allocation-free so per-tick
+    /// queries stay off the allocator; the result depends only on
+    /// clamped magnitudes, never on contributor views.
+    pub(crate) fn quantity_adjustment(
+        &self,
+        catalog: &Statuses,
+        quantity: StatusQuantity,
+    ) -> (f64, f64) {
         let mut factor = 1.0_f64;
         let mut flat_delta = 0.0_f64;
         for group in &catalog.groups {
-            if group.quantity != StatusQuantity::MovementSpeed
+            if group.quantity != quantity
                 || !self
                     .instances
                     .iter()
@@ -812,13 +838,35 @@ pub enum ConfirmedEventFacts {
     PowerHit {
         power_id: ContentId,
     },
-    #[allow(
-        dead_code,
-        reason = "consumed by confirmed Power cast triggers in #902"
-    )]
     Cast {
         power_id: ContentId,
+        /// The caster's Power strength when the cast completed.
+        strength: PowerStrengthMultiplier,
     },
+}
+
+impl ConfirmedEventFacts {
+    /// The Power strength that scales a cast's grant.
+    /// Statuses granted by hits keep their authored strength.
+    fn grant_scale(&self) -> Option<PowerStrengthMultiplier> {
+        match *self {
+            Self::Cast { strength, .. } => Some(strength),
+            Self::Hit { .. } | Self::PowerHit { .. } => None,
+        }
+    }
+}
+
+/// A paid Power cast that grants its caster `status`.
+///
+/// This is an event rather than a queued [`ConfirmedStatusEvent`]:
+/// a cast can complete on the frame a menu opens,
+/// and a message left unread while paused would expire after the caster paid.
+#[derive(Event, Clone, Copy, Debug)]
+pub(crate) struct ConfirmedStatusCast {
+    pub(crate) caster: Entity,
+    pub(crate) power: ContentId,
+    pub(crate) status: ContentId,
+    pub(crate) strength: PowerStrengthMultiplier,
 }
 
 /// Candidate status grant supplied alongside a confirmed event.
@@ -908,7 +956,8 @@ fn event_matches_definition(facts: &ConfirmedEventFacts, definition: &StatusDefi
                 StatusEventCondition::WeaponKind(required),
             ) => *weapon_kind == required,
             (
-                ConfirmedEventFacts::Cast { power_id } | ConfirmedEventFacts::PowerHit { power_id },
+                ConfirmedEventFacts::Cast { power_id, .. }
+                | ConfirmedEventFacts::PowerHit { power_id },
                 StatusEventCondition::Power(required),
             ) => *power_id == required,
             _ => false,
@@ -931,9 +980,11 @@ impl Plugin for StatusesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StatusEventLog>()
             .add_message::<ConfirmedStatusEvent>()
+            .add_observer(grant_cast_status)
             .add_systems(
                 FixedUpdate,
-                advance_statuses
+                (regenerate_health, advance_statuses)
+                    .chain()
                     .in_set(StatusSystems::Advance)
                     .before(crate::enemy::move_ground_enemies)
                     .before(crate::nemi::move_fleeing_actors)
@@ -952,6 +1003,28 @@ impl Plugin for StatusesPlugin {
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
             );
+    }
+}
+
+/// Heal actors under a heal-over-time status on the same clock that expires it.
+/// Unlike passive recovery, a hit does not make this wait.
+fn regenerate_health(
+    time: Res<Time<Fixed>>,
+    catalog: Option<Res<Statuses>>,
+    mut actors: Query<(&mut Health, &ActorStatuses), Without<Dead>>,
+) {
+    let Some(catalog) = catalog else {
+        return;
+    };
+    for (mut health, statuses) in &mut actors {
+        if statuses.instances().is_empty() || health.defeated() || health.is_full() {
+            continue;
+        }
+        let (_, per_second) =
+            statuses.quantity_adjustment(&catalog, StatusQuantity::HealthRegeneration);
+        if per_second > 0.0 {
+            health.recover(per_second * time.delta_secs_f64());
+        }
     }
 }
 
@@ -1090,6 +1163,35 @@ fn route_confirmed_hits(
     }
 }
 
+fn grant_cast_status(
+    cast: On<ConfirmedStatusCast>,
+    catalog: Option<Res<Statuses>>,
+    mut event_log: ResMut<StatusEventLog>,
+    mut actors: Query<(&StatusProfile, Option<&Dead>, &mut ActorStatuses)>,
+) {
+    let Some(catalog) = catalog else {
+        return;
+    };
+    apply_confirmed_event(
+        &catalog,
+        &mut event_log,
+        &ConfirmedStatusEvent {
+            event_id: None,
+            source_actor: cast.caster,
+            target_actor: None,
+            facts: ConfirmedEventFacts::Cast {
+                power_id: cast.power,
+                strength: cast.strength,
+            },
+            candidates: vec![StatusGrantCandidate {
+                effect_id: cast.status,
+                grant_id: cast.power,
+            }],
+        },
+        &mut actors,
+    );
+}
+
 fn process_confirmed_status_events(
     catalog: Option<Res<Statuses>>,
     mut event_log: ResMut<StatusEventLog>,
@@ -1185,25 +1287,15 @@ pub(crate) fn apply_confirmed_event(
             });
             continue;
         }
-        if !definition.eligible_actors.contains(&profile.kind) {
-            outcomes.push(StatusApplicationOutcome::Rejected {
-                key,
-                reason: StatusRejection::IneligibleActor,
-            });
+        if let Some(reason) = profile.ineligibility(definition) {
+            outcomes.push(StatusApplicationOutcome::Rejected { key, reason });
             continue;
         }
-        if !definition
-            .required_capabilities
-            .iter()
-            .all(|cap| profile.has_capability(*cap))
-        {
-            outcomes.push(StatusApplicationOutcome::Rejected {
-                key,
-                reason: StatusRejection::MissingCapability,
-            });
-            continue;
-        }
-        match statuses.admit(definition, group, key) {
+        let scaled = event
+            .facts
+            .grant_scale()
+            .map(|multiplier| definition.scaled_by(multiplier));
+        match statuses.admit(scaled.as_ref().unwrap_or(definition), group, key) {
             Ok(instance_id) => outcomes.push(StatusApplicationOutcome::Admitted {
                 recipient,
                 instance_id,

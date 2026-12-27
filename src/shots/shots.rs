@@ -47,7 +47,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --relay | --power-cavern | --roster | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --relay | --power-cavern | --roster | --outfits | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -58,6 +58,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --cre
     --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --roster Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.\n\
+    --outfits Compare Clan and settlement outfits on every build in both lighting conditions.\n\
     --swatches Capture every player colour choice, one surface per lineup, front and rear in lit and dark conditions.\n\
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
@@ -101,6 +102,7 @@ pub(super) enum ShotSuite {
     Relay,
     PowerCavern,
     Roster,
+    Outfits,
     Swatches,
     Creation,
     QuestHud,
@@ -303,7 +305,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 relay::drive.run_if(resource_equals(ShotSuite::Relay)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
                 roster::drive.run_if(|suite: Res<ShotSuite>| {
-                    matches!(*suite, ShotSuite::Roster | ShotSuite::Swatches)
+                    matches!(
+                        *suite,
+                        ShotSuite::Roster | ShotSuite::Outfits | ShotSuite::Swatches
+                    )
                 }),
                 quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
                 dialogue::drive.run_if(resource_equals(ShotSuite::Dialogue)),
@@ -393,6 +398,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--relay"
             || arg == "--power-cavern"
             || arg == "--roster"
+            || arg == "--outfits"
             || arg == "--swatches"
             || arg == "--quest-hud"
             || arg == "--sleep-allocation"
@@ -409,6 +415,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--relay") => ShotSuite::Relay,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--roster") => ShotSuite::Roster,
+                Some("--outfits") => ShotSuite::Outfits,
                 Some("--swatches") => ShotSuite::Swatches,
                 Some("--creation") => ShotSuite::Creation,
                 Some("--quest-hud") => ShotSuite::QuestHud,
@@ -569,6 +576,7 @@ fn drive_title(
                         | ShotSuite::Relay
                         | ShotSuite::PowerCavern
                         | ShotSuite::Roster
+                        | ShotSuite::Outfits
                         | ShotSuite::Swatches
                         | ShotSuite::QuestHud
                         | ShotSuite::SleepAllocation

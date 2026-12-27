@@ -1,7 +1,7 @@
 //! The swatch review: every colour a player may choose, one surface per
 //! lineup, staged like the recognition review. People stand left to right in
 //! registry order, so the authored colour is always on the left.
-use super::roster::{Light, Shot};
+use super::roster::{Shot, lineup};
 use crate::{
     content::{
         AppearanceChoices, GrowthStyle, MarkingStyle, PlutonianAppearance, SurfaceRole, Swatch,
@@ -31,18 +31,7 @@ pub(super) fn plan() -> (Vec<PlutonianAppearance>, Vec<Shot>) {
             } else {
                 role.key().to_owned()
             };
-            for light in Light::ALL {
-                for rear in [false, true] {
-                    let facing = if rear { "rear" } else { "front" };
-                    shots.push(Shot {
-                        file: format!("swatches-{label}-{}-{facing}.png", light.key()),
-                        subjects: (first..looks.len()).collect(),
-                        light,
-                        rear,
-                        walking: false,
-                    });
-                }
-            }
+            lineup(&mut shots, &format!("swatches-{label}"), first..looks.len());
         }
     }
     (looks, shots)

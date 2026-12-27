@@ -10,6 +10,36 @@
         min_focus: 1,
     ),
     (
+        id: "crystalline_ward",
+        name: "Crystalline Ward",
+        targeting: SelfStatus(
+            status: "crystalline_ward",
+        ),
+        cost: 30,
+        cast_s: 0.6,
+        min_focus: 12,
+    ),
+    (
+        id: "second_wind",
+        name: "Second Wind",
+        targeting: SelfStamina(
+            strength: 40,
+        ),
+        cost: 35,
+        cast_s: 0.5,
+        min_focus: 22,
+    ),
+    (
+        id: "mending",
+        name: "Mending",
+        targeting: SelfStatus(
+            status: "mending",
+        ),
+        cost: 50,
+        cast_s: 1.2,
+        min_focus: 34,
+    ),
+    (
         id: "crystal_bolt",
         name: "Crystal Bolt",
         targeting: Projectile(
