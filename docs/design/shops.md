@@ -6,6 +6,8 @@ especially the methane pouches ranged weapons consume.
 **Charm**, the seventh attribute, governs the social half of the game:
 merchant prices and gated dialogue options.
 
+See [content authoring](content-authoring.md) for shop identity and Tovan’s unlock transaction.
+
 ## Charm
 
 Charm shares the same attribute-point pool and multiplier curve

@@ -1,0 +1,165 @@
+# Authoring gameplay content
+
+Authors should be able to give a new character a shop, a quest and a patrol
+by combining mechanics the game already understands.
+Rust defines what a sale means, how a quest advances and how a character follows a route.
+The catalogs choose who sells what, which choices advance the story and when the patrol begins.
+
+This design guides the incremental conversion of the existing RON catalogs.
+The examples describe gameplay decisions.
+For syntax supported today, see the [quest](../../data/quests/catalog.quest.ron)
+and [dialogue](../../data/dialogue/catalog.dialogue.ron) catalogs.
+
+## Adding a quest giver and an encounter
+
+Suppose a new quartermaster asks the player to clear a roach nest.
+
+1. Give the quartermaster an NPC key, a speaker profile, a loadout and a world placement.
+   Select existing civilian reactions and attach a shop if the character trades.
+   A shop has its own identity so another shopkeeper can stock the same items without sharing sales or unlocks.
+2. Place an existing roach archetype at the nest.
+   Give this encounter a stable placement key and choose its [renewal policy](respawning.md).
+   The objective refers to this encounter so defeating an identical roach elsewhere cannot count.
+3. Define the quest, its dependency on the quartermaster and the dialogue choices for accepting and reporting it.
+   If clearing the nest first should count, allow remembered defeat of that placement to satisfy the objective.
+   If the player must hunt after acceptance, require a fresh defeat and ensure another opportunity exists.
+4. Make the report available after the objective is satisfied.
+   Have the successful exchange unlock the shop and record the report.
+   The journal awards completion XP once.
+   If the quartermaster should begin making rounds, bind an existing route to quest completion while the NPC lives.
+
+A new route through existing terrain is content.
+A new way of moving, such as burrowing through that terrain, needs a Rust mechanic
+with collision, interruption and restoration rules before authors can select it.
+Equipment slots and attack modes with distinct execution rules remain closed mechanical choices.
+NPCs, notices, shops and individual story milestones can grow without extending those choices.
+
+## Identity survives editing
+
+The reference field determines the namespace.
+For example, the NPC and shop keys can both read `tovan`.
+A shop reference resolves only against shops, even when a matching character exists.
+Use the spelling rules of [ContentId](../../crates/plutonian-game/src/content/content.rs)
+and domain types following the [ItemKind](../../crates/plutonian-game/src/content/items.rs) pattern.
+Authors write the key in RON.
+A reference that can target several kinds must also name its kind.
+
+NPCs, shops, items, quests, facts, notices, speaker profiles and encounter definitions
+each have a catalog-wide namespace.
+Objectives belong to a quest, topics to a profile and outcomes to a topic.
+References outside a local scope carry the enclosing keys.
+A placed occurrence has its own stable key within its placement kind across Areas.
+An encounter definition can therefore supply many placements with independent histories.
+Moving a placement across an engine Cell or a [Region](locations.md) preserves its identity.
+
+A unique Rust story hook can name the few typed keys it needs alongside the mechanic.
+Declare those dependencies for the same validation as authored references,
+including the expected kind and any required capability.
+A missing dependency names the hook in the error.
+The catalog remains the source of membership.
+A new user of an existing mechanic needs no entry in a Rust list of known characters.
+
+Changing display names, source paths or list positions preserves identity.
+Changing list positions can still change which eligible option wins.
+Keep the key when renaming a character in the story.
+Changing the key retires the old identity and creates a new one.
+Update all authored references and hook dependencies together,
+and never recycle a retired key for unrelated content.
+
+[Checkpoints](saves.md) identify content by stable keys in their domain,
+including the owner of a local key and the subject of a remembered event.
+Catalog offsets, enum positions, runtime entities and streaming coordinates cannot identify authored content in a save.
+Resolve required references before replacing the live session.
+If a required quest, objective, item, NPC or fact is missing,
+reject the checkpoint with the unresolved kind and key and leave the live session intact.
+Discard an obsolete record only where the owning save rules explicitly allow it,
+such as disposable encounter records excluded by renewal.
+Never infer a replacement from a matching label or nearby position.
+
+## One catalog view for the game and tools
+
+Each catalog declares its ordered source files.
+Compose them in that order, preserving sequence order within each file.
+Filesystem enumeration and asynchronous completion order have no influence.
+Keep each definition whole.
+A duplicate key in the same scope is an error even when both definitions agree.
+Moving a definition between files must preserve its position wherever order affects play.
+
+For first-match lists such as dialogue outcomes and [Region labels](locations.md),
+the earlier eligible entry wins, including intentional overlap.
+Keep the unconditional dialogue fallback last.
+Reject unreachable entries after a fallback.
+For unordered rules that could assign different routes to the same actor,
+require a single ordered choice or mutually exclusive cases.
+Reject ambiguous writers instead of relying on system execution order.
+
+The game and [offline validator](../../crates/plutonian-validate/src/main.rs) use the same composition and validation rules.
+Tools selecting only part of the data must include the dependencies needed to resolve it.
+Collect definitions before checking references so forward references work.
+Check kinds, ownership, capabilities, condition contexts, effect guards and progression before publishing the catalog.
+Reject missing sources, dangling references, impossible effects and provably unreachable required objectives.
+Warn when a dynamic trigger prevents a proof of reachability.
+An externally triggered branch can provide an entry into an otherwise circular chain.
+
+Identify the source path, owning key, field and offending value in diagnostics.
+Include a source location when available and both definitions for conflicts.
+For example, a missing nest target should identify the quest file, quest, objective,
+defeat condition and unknown placement key.
+A failed load never exposes a partially assembled catalog.
+
+## Who changes the world?
+
+### Events and facts
+
+The gameplay system that confirms an action emits the event.
+Only a successful defeat or a chosen greeting can produce its respective event.
+The [journal](quests.md) processes fresh events for the current action
+and retains declared history for later checks.
+A remembered fact can also describe a conversation milestone such as having heard a briefing.
+Declaring a fact makes its meaning and valid references explicit.
+Recording it again leaves it true without replaying the original event.
+
+In the caravan quest, each greeting has the same meaning with a different NPC key.
+Greeting Orla before Vey can leave the current objective unchanged.
+When the player catches up, the journal checks remembered greetings and credits Orla without another conversation.
+Tovan's greeting can also start his mycelium quest.
+Settle all eligible quests from the successful choice before presenting the next options.
+Restoring history never emits fresh greetings or awards completion XP again.
+
+### Read-only conditions and one-shot effects
+
+[Dialogue](dialogue.md), quests and world rules share predicates for facts and quest state.
+Each context supplies only the information it owns.
+A speaker's trading availability belongs in a conversation,
+while a fresh defeat belongs in event handling.
+Reject a condition that needs unavailable context.
+Opening a topic list, evaluating a condition or previewing a sale cannot mutate gameplay state.
+
+On selection, check current eligibility again and choose the first matching outcome before applying any effects.
+The exchange must succeed as a whole.
+Check the cumulative changes in authored order, including capacity after earlier transfers.
+Inventory, [trade](shops.md), recipe and journal owners commit their own changes together.
+If the selection is stale or a precondition fails, leave all state unchanged,
+refresh the available choices and withhold the success reply.
+Reject invalid effect definitions during validation even if the branch is rarely taken.
+
+For Tovan, the greeting and the sale are separate choices.
+The sale takes the mycelium, pays the Charm-adjusted price, unlocks Tovan's shop and records the handoff.
+If the player lacks the goods, none of those changes happen.
+Once the journal advances past the handoff, the topic is no longer offered.
+Ordinary repeatable purchases still require a new successful transaction each time.
+
+### Ongoing world state
+
+A world rule describes what should be true now.
+The owner of the affected behavior reconciles it when its inputs change
+and when the actor or fixture is [reconstructed](area-residency.md).
+It leaves an already correct behavior alone.
+
+Ilo's [rounds](waystone-road.md) require a living Ilo and a completed repair quest.
+Lighting the last waystone can satisfy an objective before the report completes the quest.
+Starting the patrol on the lighting event would start it too soon
+and miss a later reconstruction when that event no longer fires.
+The route owner starts the patrol once eligible, preserves progress on repeated checks
+and stops it on death.
+Loading an earlier checkpoint restores the earlier eligibility without undoing or replaying a transaction by hand.

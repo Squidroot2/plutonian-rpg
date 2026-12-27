@@ -20,6 +20,9 @@ without changing the Surface's own entities.
 
 ## Reconstructing an Area
 
+See [content authoring](content-authoring.md) for stable placement keys
+and how to restore ongoing behavior without replaying one-time effects.
+
 An Area is rebuilt from authored content and the current run's state.
 Rebuilding the same state produces the same gameplay result,
 regardless of previous entity IDs.
