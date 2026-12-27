@@ -422,17 +422,13 @@ fn spawn_outpost(
     gltfs: &Assets<Gltf>,
     outpost: &(Handle<Gltf>, Handle<Gltf>),
 ) {
-    for root in spawn_static_scenes(
+    spawn_static_scenes(
         commands,
         gltfs,
         outpost,
         ("Outpost visuals", "Outpost collision"),
         Vec3::ZERO,
-    ) {
-        commands
-            .entity(root)
-            .insert(crate::content::SurfaceScene::Outpost);
-    }
+    );
     commands.spawn((
         SessionEntity,
         CheckpointBed(STARTING_TENT_BED),

@@ -69,7 +69,7 @@ while keeping feature-specific decisions with the feature that owns them.
 
 ## Tuning values are named data
 
-See [world placements](world-placements.md) for authored positions and scene bounds.
+See [world placements](world-placements.md) for authored positions.
 
 Name tuning values and thresholds as constants or catalog fields, with units in the name when they clarify (seconds, meters, frames), and keep related values together.
 Avoid magic numbers beyond trivial exceptions (`-1`, `0`, `1`, and `2` for halving),

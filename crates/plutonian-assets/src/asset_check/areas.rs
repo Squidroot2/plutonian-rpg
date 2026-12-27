@@ -13,36 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 type Models = BTreeMap<String, Model>;
 type NamedNodes<'a> = BTreeMap<&'a str, &'a Node>;
 
-/// Both scene roots are authored at the world origin. Enclose every transformed
-/// primitive, including visual overhangs outside the collision mesh.
-pub(super) fn check_scene_bounds(root: &std::path::Path, models: &Models, failures: &mut Failures) {
-    use plutonian_game::runtime::content::{Placements, catalog_relative_path, read_ron};
-    let path = catalog_relative_path::<Placements>();
-    let placements: Placements = match read_ron(root.join("data").join(path)) {
-        Ok(placements) => placements,
-        Err(error) => return failures.add(path, error),
-    };
-    for (scene, footprint) in placements.bounded_scenes() {
-        for model in scene.models() {
-            let Some(asset) = models.get(model) else {
-                failures.add(path, format!("scene_bounds references missing {model}"));
-                continue;
-            };
-            match world_bounds(asset) {
-                Ok(bounds) => failures.require(
-                    footprint.min[0] <= bounds.min[0]
-                        && footprint.min[1] <= bounds.min[2]
-                        && footprint.max[0] >= bounds.max[0]
-                        && footprint.max[1] >= bounds.max[2],
-                    path,
-                    format!("scene_bounds for {model} must enclose XZ extent of {bounds:?}"),
-                ),
-                Err(error) => failures.add(model, error),
-            }
-        }
-    }
-}
-
 pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Failures) {
     for path in paths {
         let Some(stem) = path.strip_suffix("_collision.glb") else {

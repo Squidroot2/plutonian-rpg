@@ -131,7 +131,7 @@ fn spawn_guards(
         return;
     }
     for entry in placements.guard_posts() {
-        let _ = spawn_guard_post(
+        spawn_guard_post(
             &mut commands,
             entry,
             &assets,
@@ -143,8 +143,8 @@ fn spawn_guards(
     }
 }
 
-/// Spawn one authored guard post instance and return its entity.
-pub(crate) fn spawn_guard_post(
+/// Spawn one authored guard post.
+fn spawn_guard_post(
     commands: &mut Commands,
     entry: &crate::content::GuardPostPlacement,
     assets: &GameAssets,
@@ -152,7 +152,7 @@ pub(crate) fn spawn_guard_post(
     enemies: &Enemies,
     npcs: &Npcs,
     items: &Items,
-) -> Entity {
+) {
     let scene = models
         .get(&assets.character)
         .expect("the loaded character rig must remain available")
@@ -219,24 +219,22 @@ pub(crate) fn spawn_guard_post(
         ),
     ));
     npcs.hit_behaviors(npc, 0.0).insert_into(&mut guard);
-    guard
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    ActorVisual::Npc,
-                    PendingScene,
-                    WorldAssetRoot(scene.clone()),
-                    Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
-                        .with_scale(Vec3::splat(appearance.scale())),
-                    appearance,
-                ))
-                .observe(scene_ready)
-                .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments)
-                .observe(bind_actor_appearance);
-            enemy::spawn_hit_glow(parent);
-        })
-        .id()
+    guard.with_children(|parent| {
+        parent
+            .spawn((
+                ActorVisual::Npc,
+                PendingScene,
+                WorldAssetRoot(scene.clone()),
+                Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
+                    .with_scale(Vec3::splat(appearance.scale())),
+                appearance,
+            ))
+            .observe(scene_ready)
+            .observe(bind_actor_animation)
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance);
+        enemy::spawn_hit_glow(parent);
+    });
 }
 
 fn plan_guard_actions(

@@ -32,9 +32,6 @@ World geography separates four distinct concepts:
   and the first match in catalog order where zones overlap —
   and carry no saved state, map reveal, or XP.
 
-[Cells](cells.md) partition an Area for the engine independently of these geographic concepts.
-Region edits never change streaming ownership.
-
 Two pairs illustrate why these roles stay separate:
 
 - **The Relay hatch versus the Old Relay:**

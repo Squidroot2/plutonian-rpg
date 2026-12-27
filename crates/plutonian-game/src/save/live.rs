@@ -1,13 +1,12 @@
 use super::*;
 use crate::{
-    combat::{HealthRecovery, LiveHealthRecovery, RestoredCorpse},
+    combat::{HealthRecovery, RestoredCorpse},
     crossing::{
         Caravan, CaravanBody, CrossingGate, SavedCaravan, apply_saved_pose, settled_components,
         village::{Homebound, SavedHomebound},
     },
     enemy::{CorpseDrop, SavedCorpseDrop},
     gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET},
-    inventory::LoosePickupId,
     sawjaw::{CORPSE_GROUND_OFFSET as SAWJAW_CORPSE_GROUND_OFFSET, SawjawFlight},
 };
 
@@ -27,11 +26,13 @@ pub(super) struct LiveActor {
     pub(super) health: f64,
     pub(super) maximum: f64,
     pub(super) dead: bool,
-    pub(super) recovery: Option<LiveHealthRecovery>,
+    /// Remaining delay before natural recovery resumes, so a failed
+    /// transfer does not shorten or extend it.
+    pub(super) recovery_wait: Option<std::time::Duration>,
 }
 
 impl LiveActor {
-    pub(super) fn capture(
+    fn capture(
         transform: &Transform,
         health: &Health,
         dead: bool,
@@ -44,10 +45,7 @@ impl LiveActor {
             health: health.current(),
             maximum: health.maximum(),
             dead,
-            recovery: (!dead)
-                .then_some(recovery)
-                .flatten()
-                .map(HealthRecovery::snapshot),
+            recovery_wait: recovery.map(HealthRecovery::wait),
         }
     }
 
@@ -112,36 +110,6 @@ pub(super) struct LiveAreaState {
     pub(super) gate_elapsed: Option<f32>,
 }
 
-/// Partially evicted entities inside a resident Area.
-///
-/// Kept separate from whole-Area `areas` records so whole-Area re-entry
-/// snapshots and idempotent `restore_area_records` calls never leak stale
-/// entries into a resident Area's checkpoint or sleep merges.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct EvictedArea {
-    pub(super) state: LiveAreaState,
-    pub(super) merchant_positions: BTreeMap<ContentId, [f32; 3]>,
-    pub(super) pickups: BTreeMap<LoosePickupId, SavedPickup>,
-    pub(super) unkeyed_pickups: Vec<SavedPickup>,
-}
-
-impl EvictedArea {
-    fn is_empty(&self) -> bool {
-        self.state.encounters.is_empty()
-            && self.state.npcs.is_empty()
-            && self.state.merchants.is_empty()
-            && self.pickups.is_empty()
-            && self.unkeyed_pickups.is_empty()
-    }
-}
-
-/// A loose pickup record with its optional in-run stable identity.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct AbsentPickup {
-    pub(super) id: Option<LoosePickupId>,
-    pub(super) saved: SavedPickup,
-}
-
 /// The current run's records for Areas that are not resident.
 ///
 /// This is independent of `RunSave`: the checkpoint governs explicit
@@ -151,9 +119,7 @@ pub(super) struct AbsentPickup {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct LiveAreaRecords {
     areas: [LiveAreaState; Area::COUNT],
-    evicted: [EvictedArea; Area::COUNT],
     absent: [bool; Area::COUNT],
-    next_pickup_id: u64,
 }
 
 fn area_index(area: Area) -> usize {
@@ -175,74 +141,8 @@ impl LiveAreaRecords {
         &mut self.areas[area_index(area)]
     }
 
-    pub(super) fn evicted(&self, area: Area) -> &EvictedArea {
-        &self.evicted[area_index(area)]
-    }
-
-    pub(super) fn evicted_mut(&mut self, area: Area) -> &mut EvictedArea {
-        &mut self.evicted[area_index(area)]
-    }
-
-    /// Return the authoritative absent record set for `area`: whole-Area
-    /// capture when the Area is absent, or partially evicted Cell records
-    /// while the Area is resident.
-    fn active_absent_state(&self, area: Area) -> &LiveAreaState {
-        if self.is_absent(area) {
-            self.state(area)
-        } else {
-            &self.evicted(area).state
-        }
-    }
-
-    /// Allocate a monotonically increasing in-run identity for a loose pickup.
-    pub(crate) fn alloc_pickup_id(&mut self) -> LoosePickupId {
-        self.next_pickup_id = self.next_pickup_id.wrapping_add(1);
-        LoosePickupId(self.next_pickup_id)
-    }
-
-    /// Whether any evicted living actor inside a resident Area still has
-    /// missing health or an active recovery delay to tick with gameplay time.
-    pub(crate) fn has_evicted_recovery(&self) -> bool {
-        Area::VARIANTS.iter().copied().any(|area| {
-            if self.is_absent(area) {
-                return false;
-            }
-            let state = &self.evicted(area).state;
-            state
-                .encounters
-                .values()
-                .any(|record| actor_needs_recovery_tick(&record.actor))
-                || state
-                    .npcs
-                    .values()
-                    .any(|record| actor_needs_recovery_tick(&record.actor))
-        })
-    }
-
-    /// Advance natural health recovery on evicted living actors in lockstep
-    /// with resident `FixedUpdate` ticks.
-    pub(crate) fn advance_evicted_recovery(&mut self, delta: std::time::Duration) {
-        for area in Area::VARIANTS.iter().copied() {
-            if self.is_absent(area) {
-                continue;
-            }
-            let state = &mut self.evicted_mut(area).state;
-            for record in state.encounters.values_mut() {
-                advance_actor_recovery(&mut record.actor, delta);
-            }
-            for record in state.npcs.values_mut() {
-                advance_actor_recovery(&mut record.actor, delta);
-            }
-        }
-    }
-
     pub fn is_absent(&self, area: Area) -> bool {
         self.absent[area_index(area)]
-    }
-
-    /// Whether `area` currently holds any evicted Cell records while resident.
-    pub fn has_evicted(&self, area: Area) -> bool {
-        !self.evicted(area).is_empty()
     }
 
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
@@ -257,7 +157,10 @@ impl LiveAreaRecords {
     ) -> std::collections::BTreeSet<crate::content::ContentId> {
         let mut defeated = std::collections::BTreeSet::new();
         for area in Area::VARIANTS.iter().copied() {
-            for (id, record) in &self.active_absent_state(area).encounters {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (id, record) in &self.state(area).encounters {
                 if record.actor.dead
                     && let EncounterId::Added(content) = id
                 {
@@ -323,7 +226,7 @@ impl LiveAreaRecords {
                         health: 0.0,
                         maximum: 0.0,
                         dead: saved.actor.dead,
-                        recovery: None,
+                        recovery_wait: None,
                     },
                     class,
                     corpse_loot: save.corpse_loot.get(&id).cloned().unwrap_or_default(),
@@ -371,7 +274,7 @@ impl LiveAreaRecords {
                     health: 0.0,
                     maximum: 0.0,
                     dead: saved.actor.dead,
-                    recovery: None,
+                    recovery_wait: None,
                 },
                 flee: saved.flee.clone(),
                 corpse_loot: saved.corpse_loot.clone(),
@@ -396,11 +299,30 @@ impl LiveAreaRecords {
     ) {
         for area in Area::VARIANTS.iter().copied() {
             let absent = self.is_absent(area);
-            apply_sleep_to_state(self.state_mut(area), next_day, area, due);
-            apply_sleep_to_state(&mut self.evicted_mut(area).state, next_day, area, due);
-            if absent && due.contains(&area) {
-                for entry in placements.renewing_pickups(area) {
-                    collected.0.remove(&entry.id);
+            let state = self.state_mut(area);
+            for record in state.encounters.values_mut() {
+                heal_record(&mut record.actor);
+                if record.actor.dead && record.class.is_disposable() {
+                    record.corpse_loot.clear();
+                }
+            }
+            for record in state.npcs.values_mut() {
+                heal_record(&mut record.actor);
+            }
+            for merchant in state.merchants.values_mut() {
+                merchant.restock_if_due(next_day);
+            }
+            if due.contains(&area) {
+                state
+                    .encounters
+                    .retain(|_, record| !record.class.is_disposable());
+                state
+                    .checkpoint_encounters
+                    .retain(|id| state.encounters.contains_key(id));
+                if absent {
+                    for entry in placements.renewing_pickups(area) {
+                        collected.0.remove(&entry.id);
+                    }
                 }
             }
         }
@@ -421,7 +343,10 @@ impl LiveAreaRecords {
         let mut corpse_loot = BTreeMap::new();
         let mut contributions = BTreeSet::new();
         for area in Area::VARIANTS.iter().copied() {
-            for (id, record) in &self.active_absent_state(area).encounters {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (id, record) in &self.state(area).encounters {
                 if record.class.is_disposable() && due.contains(&area) {
                     continue;
                 }
@@ -451,30 +376,11 @@ impl LiveAreaRecords {
     /// The checkpoint view of absent loose pickups, in capture order.
     /// Resident Areas contribute their entities at bed-save time, so
     /// merging this with the resident capture cannot duplicate a stack.
-    pub(super) fn absent_pickups(&self) -> Vec<AbsentPickup> {
+    pub(super) fn absent_pickups(&self) -> Vec<SavedPickup> {
         let mut pickups = Vec::new();
         for area in Area::VARIANTS.iter().copied() {
             if self.is_absent(area) {
-                pickups.extend(
-                    self.state(area)
-                        .pickups
-                        .iter()
-                        .cloned()
-                        .map(|saved| AbsentPickup { id: None, saved }),
-                );
-            } else {
-                let evicted = self.evicted(area);
-                pickups.extend(evicted.pickups.iter().map(|(&id, saved)| AbsentPickup {
-                    id: Some(id),
-                    saved: saved.clone(),
-                }));
-                pickups.extend(
-                    evicted
-                        .unkeyed_pickups
-                        .iter()
-                        .cloned()
-                        .map(|saved| AbsentPickup { id: None, saved }),
-                );
+                pickups.extend(self.state(area).pickups.iter().cloned());
             }
         }
         pickups
@@ -483,7 +389,10 @@ impl LiveAreaRecords {
     pub(super) fn absent_npcs(&self, catalog: &Npcs) -> BTreeMap<NpcId, SavedNpc> {
         let mut npcs = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
-            for (&id, record) in &self.active_absent_state(area).npcs {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (&id, record) in &self.state(area).npcs {
                 if !catalog.persists_in_checkpoint(id) {
                     continue;
                 }
@@ -503,7 +412,10 @@ impl LiveAreaRecords {
     pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ContentId, SavedMerchant> {
         let mut merchants = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
-            for (&id, merchant) in &self.active_absent_state(area).merchants {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (&id, merchant) in &self.state(area).merchants {
                 merchants.insert(id, merchant.saved_after_sleep(next_day));
             }
         }
@@ -512,65 +424,19 @@ impl LiveAreaRecords {
 
     /// Whether the absent record keeps Nemi's pending contribution credit.
     pub(super) fn absent_nemi_contributed(&self) -> bool {
-        self.active_absent_state(Area::Surface)
-            .npcs
-            .get(&NpcId::Nemi)
-            .is_some_and(|record| !record.actor.dead && record.player_contributed)
-    }
-}
-
-fn apply_sleep_to_state(state: &mut LiveAreaState, next_day: u32, area: Area, due: &[Area]) {
-    for record in state.encounters.values_mut() {
-        heal_record(&mut record.actor);
-        if record.actor.dead && record.class.is_disposable() {
-            record.corpse_loot.clear();
-        }
-    }
-    for record in state.npcs.values_mut() {
-        heal_record(&mut record.actor);
-    }
-    for merchant in state.merchants.values_mut() {
-        merchant.restock_if_due(next_day);
-    }
-    if due.contains(&area) {
-        state
-            .encounters
-            .retain(|_, record| !record.class.is_disposable());
-        state
-            .checkpoint_encounters
-            .retain(|id| state.encounters.contains_key(id));
+        self.is_absent(Area::Surface)
+            && self
+                .state(Area::Surface)
+                .npcs
+                .get(&NpcId::Nemi)
+                .is_some_and(|record| !record.actor.dead && record.player_contributed)
     }
 }
 
 fn heal_record(actor: &mut LiveActor) {
     if !actor.dead {
         actor.health = actor.maximum;
-        if let Some(recovery) = &mut actor.recovery {
-            recovery.wait = std::time::Duration::ZERO;
-        }
     }
-}
-
-fn actor_needs_recovery_tick(actor: &LiveActor) -> bool {
-    !actor.dead
-        && actor
-            .recovery
-            .is_some_and(|recovery| actor.health < actor.maximum || !recovery.wait.is_zero())
-}
-
-fn advance_actor_recovery(actor: &mut LiveActor, delta: std::time::Duration) {
-    if actor.dead {
-        return;
-    }
-    let Some(recovery) = &mut actor.recovery else {
-        return;
-    };
-    if actor.health < actor.maximum {
-        let active = delta.saturating_sub(recovery.wait);
-        actor.health =
-            (actor.health + active.as_secs_f64() * recovery.points_per_second).min(actor.maximum);
-    }
-    recovery.wait = recovery.wait.saturating_sub(delta);
 }
 
 /// Record the named NPCs who live in `area`. Travelling caravan villagers
@@ -614,17 +480,11 @@ fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState)
 
 /// Snapshot one resident Area into the live records and mark it absent.
 ///
-/// Any previously evicted Cell records for `area` are merged in first so
-/// resident entities always win on identity conflict and no evicted actor,
-/// corpse, merchant, or loose pickup is lost across an Area transfer.
 /// Only stable IDs are recorded; nothing here serializes entity IDs.
 /// Named NPCs are captured with the Area they live in. Merchants and the
 /// caravan live on the Surface, so their records are captured with it.
 pub fn capture_area_records(world: &mut World, area: Area) {
-    let evicted = std::mem::take(world.resource_mut::<LiveAreaRecords>().evicted_mut(area));
-    let mut state = evicted.state;
-    let mut merged_pickups = evicted.pickups;
-    let mut unkeyed_pickups = evicted.unkeyed_pickups;
+    let mut state = LiveAreaState::default();
     {
         let mut query = world.query::<(
             &EncounterId,
@@ -650,51 +510,22 @@ pub fn capture_area_records(world: &mut World, area: Area) {
                         corpse_drop: drop.map(CorpseDrop::snapshot),
                     },
                 );
-                state.checkpoint_encounters.remove(id);
             }
         }
     }
     {
-        let mut query = world.query::<(
-            &Pickup,
-            &Transform,
-            &PickupArea,
-            Option<&LoosePickupId>,
-            Option<&PlacedPickup>,
-        )>();
-        for (stack, transform, owner, id, placed) in query.iter(world) {
+        let mut query = world.query::<(&Pickup, &Transform, &PickupArea, Option<&PlacedPickup>)>();
+        for (stack, transform, owner, placed) in query.iter(world) {
             if placed.is_none() && owner.0 == area {
-                let saved = SavedPickup {
+                state.pickups.push(SavedPickup {
                     stack: *stack,
                     area: owner.0,
                     position: transform.translation.to_array(),
-                };
-                if let Some(&id) = id {
-                    merged_pickups.insert(id, saved);
-                } else {
-                    if let Some(index) = unkeyed_pickups.iter().position(|entry| entry == &saved) {
-                        unkeyed_pickups.remove(index);
-                    }
-                    unkeyed_pickups.push(saved);
-                }
+                });
             }
         }
     }
-    state.pickups = merged_pickups
-        .into_values()
-        .chain(unkeyed_pickups)
-        .collect();
     capture_npc_records(world, area, &mut state);
-    for id in state.npcs.keys().copied().collect::<Vec<_>>() {
-        // Evicted NPCs keep checkpoint_npcs only if they were never resident.
-        if world
-            .query::<&NpcId>()
-            .iter(world)
-            .any(|resident| *resident == id)
-        {
-            state.checkpoint_npcs.remove(&id);
-        }
-    }
     if area == Area::Surface {
         let mut query = world.query::<&Merchant>();
         for merchant in query.iter(world) {
@@ -753,24 +584,6 @@ pub fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode
         .set_absent(area, false);
 }
 
-/// Internal restore policy separating Area re-entry, transfer recovery,
-/// and seamless Cell reload (which preserves exact poses and recovery timers).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ActorRestoreMode {
-    Reentry,
-    Recovery,
-    Cell,
-}
-
-impl From<LiveRestoreMode> for ActorRestoreMode {
-    fn from(mode: LiveRestoreMode) -> Self {
-        match mode {
-            LiveRestoreMode::Reentry => Self::Reentry,
-            LiveRestoreMode::Recovery => Self::Recovery,
-        }
-    }
-}
-
 fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode) {
     let found: Vec<(Entity, EncounterId, bool)> = {
         let mut query = world.query::<(Entity, &EncounterId, Has<HealthRecovery>)>();
@@ -784,32 +597,33 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
             })
             .collect()
     };
-    let actor_mode = ActorRestoreMode::from(mode);
     for (entity, id, regenerates) in found {
         let record = state
             .encounters
             .get(&id)
             .expect("record found while collecting entities");
         let checkpoint = state.checkpoint_encounters.contains(&id);
-        restore_encounter_entity(world, entity, record, checkpoint, regenerates, actor_mode);
+        restore_encounter_entity(world, entity, record, checkpoint, regenerates, mode);
     }
 }
 
-pub(super) fn restore_encounter_entity(
+fn restore_encounter_entity(
     world: &mut World,
     entity: Entity,
     record: &LiveEncounter,
     checkpoint: bool,
     regenerates: bool,
-    mode: ActorRestoreMode,
+    mode: LiveRestoreMode,
 ) {
     let actor = &record.actor;
     // Living actors keep the freshly spawned transform on successful
     // Area re-entry: it already sits at the authored post, corrected
     // against the terrain. Writing the raw catalog pose over it
-    // would discard that grounding. Recovery, Cell reload, and corpses
-    // take the exact captured pose instead.
-    let keep_fresh_pose = mode == ActorRestoreMode::Reentry
+    // would discard that grounding. Recovery and corpses take the
+    // exact captured pose instead.
+    // Living Sawjaws resume roosting even when the checkpoint was made
+    // in another area. Their old hold may no longer exist.
+    let keep_fresh_pose = mode == LiveRestoreMode::Reentry
         && !actor.dead
         && (!checkpoint || world.get::<SawjawFlight>(entity).is_some());
     let corpse_drop = if actor.dead {
@@ -840,18 +654,18 @@ pub(super) fn restore_encounter_entity(
     if let Some(mut health) = world.get_mut::<Health>(entity) {
         if actor.dead {
             health.set_current(0.0);
-        } else if checkpoint || (mode == ActorRestoreMode::Reentry && regenerates) {
+        } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
             health.restore();
         } else {
             health.set_current(actor.health);
         }
     }
     if !actor.dead
-        && matches!(mode, ActorRestoreMode::Cell | ActorRestoreMode::Recovery)
-        && let Some(saved_recovery) = actor.recovery
+        && mode == LiveRestoreMode::Recovery
+        && let Some(wait) = actor.recovery_wait
         && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
     {
-        recovery.set_wait(saved_recovery.wait);
+        recovery.set_wait(wait);
     }
     let mut commands = world.entity_mut(entity);
     if actor.dead {
@@ -886,36 +700,27 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             })
             .collect()
     };
-    let actor_mode = ActorRestoreMode::from(mode);
     for (entity, id, regenerates) in found {
         let record = state
             .npcs
             .get(&id)
             .expect("record found while collecting entities");
         let checkpoint = state.checkpoint_npcs.contains(&id);
-        restore_npc_entity(
-            world,
-            entity,
-            id,
-            record,
-            checkpoint,
-            regenerates,
-            actor_mode,
-        );
+        restore_npc_entity(world, entity, id, record, checkpoint, regenerates, mode);
     }
 }
 
-pub(super) fn restore_npc_entity(
+fn restore_npc_entity(
     world: &mut World,
     entity: Entity,
     id: NpcId,
     record: &LiveNpc,
     checkpoint: bool,
     regenerates: bool,
-    mode: ActorRestoreMode,
+    mode: LiveRestoreMode,
 ) {
     let actor = &record.actor;
-    let reset_ilo_to_camp = mode == ActorRestoreMode::Reentry
+    let reset_ilo_to_camp = mode == LiveRestoreMode::Reentry
         && id == NpcId::Ilo
         && !actor.dead
         && record.flee.is_calm();
@@ -925,18 +730,18 @@ pub(super) fn restore_npc_entity(
     if let Some(mut health) = world.get_mut::<Health>(entity) {
         if actor.dead {
             health.set_current(0.0);
-        } else if checkpoint || (mode == ActorRestoreMode::Reentry && regenerates) {
+        } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
             health.restore();
         } else {
             health.set_current(actor.health);
         }
     }
     if !actor.dead
-        && matches!(mode, ActorRestoreMode::Cell | ActorRestoreMode::Recovery)
-        && let Some(saved_recovery) = actor.recovery
+        && mode == LiveRestoreMode::Recovery
+        && let Some(wait) = actor.recovery_wait
         && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
     {
-        recovery.set_wait(saved_recovery.wait);
+        recovery.set_wait(wait);
     }
     let ground_offset_m = if world.get::<Nemi>(entity).is_some() {
         crate::nemi::GROUND_OFFSET

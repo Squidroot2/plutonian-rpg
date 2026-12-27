@@ -123,7 +123,7 @@ Objectives belong to a quest, topics to a profile and outcomes to a topic.
 References outside a local scope carry the enclosing keys.
 A placed occurrence has its own stable key within its placement kind across Areas.
 An encounter definition can therefore supply many placements with independent histories.
-Moving a placement across an engine Cell or a [Region](locations.md) preserves its identity.
+Moving a placement across a [Region](locations.md) preserves its identity.
 
 A unique Rust story hook can name the few typed keys it needs alongside the mechanic.
 Declare those dependencies for the same validation as authored references,

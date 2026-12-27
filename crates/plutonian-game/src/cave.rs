@@ -62,17 +62,13 @@ fn spawn_basin(
     let Some(scenes) = &assets.south_basin else {
         return;
     };
-    for root in spawn_static_scenes(
+    spawn_static_scenes(
         &mut commands,
         &models,
         scenes,
         ("South Basin visuals", "South Basin collision"),
         Vec3::ZERO,
-    ) {
-        commands
-            .entity(root)
-            .insert(crate::content::SurfaceScene::SouthBasin);
-    }
+    );
     spawn_lights(&mut commands);
 }
 
