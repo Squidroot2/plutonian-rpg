@@ -416,7 +416,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 53,
+  "format_version": 54,
   "inventory": {
     "entries": [
       {
@@ -556,6 +556,7 @@
     }
   },
   "pickups": [],
+  "order_rank": "none",
   "player_name": "Post Old Relay",
   "powers": {
     "active": null,

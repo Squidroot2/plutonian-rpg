@@ -768,7 +768,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 53,
+  "format_version": 54,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -996,6 +996,7 @@
     }
   },
   "pickups": [],
+  "order_rank": "none",
   "player_name": "Caravan Arrived",
   "powers": {
     "active": null,

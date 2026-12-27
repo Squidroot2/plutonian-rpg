@@ -372,6 +372,7 @@ fn spawn_world(
         ),
         discovered_locations,
         background,
+        checkpoint.map(|save| save.order_rank).unwrap_or_default(),
         checkpoint.map_or_else(|| new_appearance.0.clone(), |save| save.appearance.clone()),
     );
     commands.queue(move |world: &mut World| super::build_startup_area(world, origin.area));
@@ -496,6 +497,7 @@ fn spawn_player(
     ),
     discovered_locations: crate::experience::DiscoveredLocations,
     background: Option<BackgroundId>,
+    order_rank: crate::order::OrderRank,
     look: crate::player::PlayerAppearance,
 ) {
     let character = gltfs
@@ -552,7 +554,7 @@ fn spawn_player(
     // Bound through the same appearance path as the NPCs. As with them,
     // scale lives on the visual child only.
     let appearance = look.profile().clone();
-    player.insert(look);
+    player.insert((look, order_rank));
     player.with_children(|parent| {
         parent
             .spawn((
