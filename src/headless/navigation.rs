@@ -654,37 +654,29 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
 
 #[test]
 fn transfer_invalidates_pending_path_requests() {
-    use crate::{
-        navigation::PathQueue,
-        npc_route::{NpcRoute, RouteStop},
-    };
+    use crate::navigation::PathQueue;
 
     let mut app = playing_game();
     power_relay(app.world_mut());
     // Hold the budget at 0 so the walker's route request stays pending until the transfer.
+    // Spawn a dedicated walker rather than borrowing a shipped civilian: the first
+    // `FleeState` entity may be a stationary speaker with no `GroundMovement`, which
+    // `walk_routes` never processes, so its route would never be submitted.
     app.world_mut().resource_mut::<PathQueue>().set_budget(0);
-    let civilian = app
-        .world_mut()
-        .query_filtered::<Entity, With<crate::npc_flight::FleeState>>()
-        .iter(app.world())
-        .next()
-        .expect("a peaceful civilian exists");
-    let pos = app
-        .world()
-        .get::<Transform>(civilian)
-        .expect("civilian pose")
-        .translation
-        .xz();
-    app.world_mut().entity_mut(civilian).insert(NpcRoute::new(
-        Area::Surface,
-        vec![RouteStop::new(pos + Vec2::new(6.0, 0.0), Vec3::X, 1.0)],
-    ));
+    let surface = instance_of(app.world_mut(), Area::Surface);
+    let (_walker, _start) = spawn_courtyard_walker(&mut app, surface);
     step_until(&mut app, 20, |world| {
         world.resource::<PathQueue>().pending_len() > 0
     });
     let before = app.world().resource::<PathQueue>().stats().invalidated;
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    // Entering Transferring clears the queue, and no follower systems run in that
+    // state, so the cleared queue stays empty until arrival. After arrival the
+    // surviving walker legitimately resubmits, so pending length is only
+    // meaningful here.
+    step_until(&mut app, 20, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Transferring
+    });
     let queue = app.world().resource::<PathQueue>();
     assert_eq!(
         queue.pending_len(),
@@ -694,6 +686,11 @@ fn transfer_invalidates_pending_path_requests() {
     assert!(
         queue.stats().invalidated > before,
         "pending request must be recorded as invalidated on transfer"
+    );
+    wait_for_transfer(&mut app, Area::OldRelay);
+    assert!(
+        app.world().resource::<PathQueue>().stats().invalidated > before,
+        "pending request must stay recorded as invalidated after arrival"
     );
 }
 
