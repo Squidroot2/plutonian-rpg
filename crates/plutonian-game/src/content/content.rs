@@ -401,6 +401,7 @@ pub fn load_catalogs_with_report(
                 items: &items,
                 recipes: &recipes,
                 skills,
+                powers: &powers,
                 quests,
             })
             .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;

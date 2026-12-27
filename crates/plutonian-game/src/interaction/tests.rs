@@ -827,6 +827,9 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
         inventory: world.actor_data::<Inventory>(),
         items: world.resource::<Items>(),
         skills,
+        known_powers: world.actor_data::<crate::powers::KnownPowers>(),
+        order_rank: *world.actor_data::<crate::order::OrderRank>(),
+        background: None,
         can_trade,
         guards_hostile,
     };

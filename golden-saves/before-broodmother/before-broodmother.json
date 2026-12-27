@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 54,
+  "format_version": 55,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -850,6 +850,7 @@
       }
     }
   },
+  "order_rank": "none",
   "pickups": [],
   "player_name": "Broodmother Hunt",
   "powers": {

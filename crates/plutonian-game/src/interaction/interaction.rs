@@ -4,7 +4,7 @@ use crate::{
     blocking::BlockStance,
     combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
-    content::{CollectedPickups, NpcId, PlacedPickup, RecipeStation},
+    content::{BackgroundId, CollectedPickups, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     crossing::{
@@ -17,12 +17,13 @@ use crate::{
     dungeon::{DungeonTarget, UseDungeonTarget},
     guard::OutpostSecurity,
     inventory::{Inventory, ItemKind, Pickup},
+    order::OrderRank,
     player::{
         Dodge, MovementInput, PET_VELLIK, Petting, Player, PlayerRead, PlayerWrite, Stamina,
         caravan_parked_and_ready, pet_approach_allowed, resolve_pet_stance,
     },
     player_menu::PlayerMenu,
-    powers::CastCycle,
+    powers::{CastCycle, KnownPowers},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     ranged::{Aiming, RangedCycle},
     save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, SaveNotice, checkpoint_origin},
@@ -684,6 +685,18 @@ fn try_start_petting(
     );
 }
 
+/// What the player brings to a lesson topic.
+type LessonFacts<'w, 's> = Single<
+    'w,
+    's,
+    (
+        &'static KnownPowers,
+        &'static OrderRank,
+        Option<&'static BackgroundId>,
+    ),
+    With<Player>,
+>;
+
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     bindings: Res<Keybinds>,
@@ -692,7 +705,11 @@ fn interact(
     mut dialogue: ResMut<Dialogue>,
     mut quest: ResMut<QuestJournal>,
     (mut inventory, mut collected): (PlayerWrite<Inventory>, ResMut<CollectedPickups>),
-    (ranks, skills): (PlayerRead<AttributeRanks>, PlayerRead<SkillRanks>),
+    (ranks, skills, lessons): (
+        PlayerRead<AttributeRanks>,
+        PlayerRead<SkillRanks>,
+        LessonFacts,
+    ),
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
     speakers: Query<(&Speaker, Option<&Merchant>), Without<Dead>>,
@@ -777,6 +794,9 @@ fn interact(
                         inventory: &inventory,
                         items: &items,
                         skills: &skills,
+                        known_powers: lessons.0,
+                        order_rank: *lessons.1,
+                        background: lessons.2.copied(),
                         can_trade,
                         guards_hostile: quest.guard_hostile()
                             || security.as_deref().is_some_and(|alarm| alarm.hostile),

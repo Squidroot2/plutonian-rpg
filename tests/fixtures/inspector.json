@@ -423,7 +423,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 54,
+  "format_version": 55,
   "inventory": {
     "entries": [
       {
@@ -611,6 +611,7 @@
       }
     }
   },
+  "order_rank": "novice",
   "pickups": [
     {
       "area": "Surface",

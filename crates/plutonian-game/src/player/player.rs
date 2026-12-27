@@ -187,6 +187,7 @@ pub struct NewAppearance(pub PlayerAppearance);
     crate::blocking::BlockStance,
     RangedCycle,
     crate::powers::KnownPowers,
+    crate::order::OrderRank,
     crate::skills::SkillRanks,
     crate::skills::SkillModifiers,
     crate::inventory::EquippedConsumable,

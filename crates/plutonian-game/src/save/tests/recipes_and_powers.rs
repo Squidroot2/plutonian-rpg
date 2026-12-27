@@ -16,6 +16,18 @@ fn learned_recipes_survive_save_round_trip() {
 }
 
 #[test]
+fn order_standing_survives_save_round_trip() {
+    use crate::order::OrderRank;
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    *world.actor_data_mut::<OrderRank>() = OrderRank::Novice;
+    interact_with(&mut world, bed);
+    let saved = read_save(&dir.path()).expect("reload save with Order standing");
+    assert_eq!(saved.order_rank, OrderRank::Novice);
+}
+
+#[test]
 fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
     use crate::{combat::Uumma, food::PoolBonus};
 

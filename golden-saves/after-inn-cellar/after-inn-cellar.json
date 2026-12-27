@@ -923,7 +923,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 54,
+  "format_version": 55,
   "inventory": {
     "entries": [
       {
@@ -1135,6 +1135,7 @@
       }
     }
   },
+  "order_rank": "none",
   "pickups": [],
   "player_name": "Inn Guest",
   "powers": {

@@ -19,7 +19,9 @@ use crate::{
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind, Pickup},
+    order::OrderRank,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    powers::KnownPowers,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, ILO_CAMP_BED, LiveAreaRecords,
@@ -1022,11 +1024,15 @@ fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
         .resource_scope(|world, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
-                    let mut query =
-                        world
-                            .query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>(
-                            );
-                    let (inventory, scrip, known_recipes, skills) = query
+                    let mut query = world.query::<(
+                        &mut Inventory,
+                        &mut Scrip,
+                        &mut KnownRecipes,
+                        &SkillRanks,
+                        &KnownPowers,
+                        &mut OrderRank,
+                    )>();
+                    let (inventory, scrip, known_recipes, skills, known_powers, order_rank) = query
                         .single_mut(world)
                         .expect("the player carries the dialogue state");
                     let mut context = DialogueContextMut {
@@ -1036,6 +1042,9 @@ fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
                         known_recipes,
                         items: &items,
                         skills,
+                        known_powers,
+                        order_rank,
+                        background: None,
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,

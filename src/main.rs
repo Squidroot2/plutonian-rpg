@@ -42,6 +42,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.audio = true;
         } else if arg == "--smoke-bench" {
             options.bench = true;
+        } else if arg == "--smoke-residency" {
+            options.residency = true;
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
         } else if arg == "--no-vsync" {
@@ -62,6 +64,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         options.audio,
         options.console,
         options.bench,
+        options.residency,
     ]
     .into_iter()
     .filter(|mode| *mode)

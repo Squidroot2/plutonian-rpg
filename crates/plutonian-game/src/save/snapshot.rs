@@ -10,6 +10,8 @@ pub struct Snapshot {
     /// The profession chosen at creation, if the run started through it.
     pub(crate) background: Option<BackgroundId>,
     pub(crate) appearance: crate::player::PlayerAppearance,
+    /// Confirmed standing in The Order of The Creator.
+    pub order_rank: crate::order::OrderRank,
     pub journal: SavedJournal,
     pub inventory: Inventory,
     pub(super) equipment: Equipment,
