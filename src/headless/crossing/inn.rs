@@ -61,6 +61,7 @@ fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
         .checkpoint()
         .expect("tent checkpoint");
     assert_eq!(saved.checkpoint_bed, STARTING_TENT_BED);
+    let tent_scrip = saved.player_scrip();
     let checkpoint = ptr::from_ref(saved);
     let day = world.resource::<RespawnClock>().day();
     let mut files = fs::read_dir(&directory).expect("tent save directory");
@@ -96,34 +97,18 @@ fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
     let inn_save = save_at_inn_and_die_to_it(&mut app, &directory, &save_path, &save_bytes, day);
     let inn_day = app.world().resource::<RespawnClock>().day();
 
-    // Loading the older tent file and then the newer inn file each
-    // selects that file's own bed and snapshot.
-    load_save_file(&mut app, &directory, &save_path);
-    assert_at_origin(&app, STARTING_TENT_BED);
-    let world = app.world();
-    assert_eq!(world.resource::<RespawnClock>().day(), day);
-    assert_ne!(world.actor_data::<Scrip>().0, 77);
-    assert_eq!(
-        world
-            .resource::<RunSave>()
-            .checkpoint()
-            .expect("tent checkpoint")
-            .checkpoint_bed,
-        STARTING_TENT_BED
-    );
-    load_save_file(&mut app, &directory, &inn_save);
-    assert_at_origin(&app, CROSSING_INN_BED);
-    let world = app.world();
-    assert_eq!(world.resource::<RespawnClock>().day(), inn_day);
-    assert_eq!(world.actor_data::<Scrip>().0, 77);
-    assert_eq!(
-        world
-            .resource::<RunSave>()
-            .checkpoint()
-            .expect("inn checkpoint")
-            .checkpoint_bed,
-        CROSSING_INN_BED
-    );
+    // Death already exercised session recovery at both beds. Read each file
+    // through the slot to check that selecting it restores its own snapshot.
+    for (file, bed, saved_day, scrip) in [
+        (&save_path, STARTING_TENT_BED, day, tent_scrip),
+        (&inn_save, CROSSING_INN_BED, inn_day, Scrip(77)),
+    ] {
+        let (run, file_day) = read_save_file(&directory, file);
+        assert_eq!(file_day, Some(saved_day));
+        let checkpoint = run.checkpoint().expect("loaded checkpoint");
+        assert_eq!(checkpoint.checkpoint_bed, bed);
+        assert_eq!(checkpoint.player_scrip(), scrip);
+    }
     fs::remove_dir_all(directory).expect("remove test saves");
 }
 
@@ -137,7 +122,15 @@ fn save_at_inn_and_die_to_it(
     tent_bytes: &[u8],
     tent_day: u32,
 ) -> PathBuf {
-    discover_inn(app);
+    // The first discovery already tested the road from the overlook.
+    let entrance = Vec3::from(inn_location(app.world()).position);
+    place_player(app, entrance + Vec3::Y * PLAYER_GROUND_OFFSET);
+    assert!(
+        app.world()
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&ContentId::new("inn"))
+    );
     stage_completed_inn_handover(app);
     app.world_mut().actor_data_mut::<Scrip>().0 = 77;
     assert!(app.world_mut().actor_data_mut::<Inventory>().add(
@@ -203,13 +196,19 @@ fn save_at_inn_and_die_to_it(
 /// Load `path` through a freshly opened slot and reload the session
 /// from it, the way the title and pause pickers load a selected file.
 fn load_save_file(app: &mut App, directory: &Path, path: &Path) {
+    *app.world_mut().resource_mut::<RunSave>() = read_save_file(directory, path).0;
+    reload_checkpoint(app);
+}
+
+fn read_save_file(directory: &Path, path: &Path) -> (RunSave, Option<u32>) {
     let mut slot = SaveSlot::open(Some(directory.to_owned()));
     let index = slot
         .entries
         .iter()
         .position(|entry| entry.path == path)
         .expect("save file is listed");
-    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    let day = slot.entries[index].day;
+    let mut run = RunSave::default();
     assert!(
         slot.load_into(
             index,
@@ -223,19 +222,20 @@ fn load_save_file(app: &mut App, directory: &Path, path: &Path) {
         ),
         "saved file loads through the slot"
     );
-    *app.world_mut().resource_mut::<RunSave>() = run;
-    reload_checkpoint(app);
+    (run, day)
 }
 
-fn discover_inn(app: &mut App) {
-    let inn = app
-        .world()
+fn inn_location(world: &World) -> &crate::content::LocationDefinition {
+    world
         .resource::<Locations>()
         .locations
         .iter()
         .find(|location| location.id == ContentId::new("inn"))
         .expect("shipped inn")
-        .clone();
+}
+
+fn discover_inn(app: &mut App) {
+    let inn = inn_location(app.world()).clone();
     let entrance = Vec3::from(inn.position);
     let ground_offset = Vec3::Y * PLAYER_GROUND_OFFSET;
     place_player(app, Vec3::new(-107.5, -1.46, 89.0) + ground_offset);

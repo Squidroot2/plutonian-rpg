@@ -173,7 +173,7 @@ pub(super) const WORKLOADS: &[Workload] = &[
     },
 ];
 
-#[cfg(any(feature = "headless", feature = "smoke"))]
+#[cfg(any(test, feature = "headless", feature = "smoke"))]
 pub(super) fn find(name: &str) -> Option<Workload> {
     WORKLOADS
         .iter()
