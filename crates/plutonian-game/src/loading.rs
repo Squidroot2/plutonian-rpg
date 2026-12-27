@@ -34,7 +34,6 @@ pub const CHARACTER_MODEL: &str = "models/plutonian.glb";
 pub const OUTPOST_MODEL: &str = "models/outpost.glb";
 pub const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
 pub const RELAY_MODEL: &str = "models/old_relay.glb";
-pub const SOUTH_BASIN_COLLISION_MODEL: &str = "models/south_basin_collision.glb";
 pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
 pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
 pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
@@ -152,7 +151,7 @@ impl GameAssets {
                 self.south_basin.get_or_insert_with(|| {
                     (
                         server.load(SOUTH_BASIN_MODEL),
-                        server.load(SOUTH_BASIN_COLLISION_MODEL),
+                        server.load("models/south_basin_collision.glb"),
                     )
                 });
                 self.clara_pass.get_or_insert_with(|| {
@@ -370,7 +369,7 @@ pub fn spawn_static_scenes(
     handles: &(Handle<Gltf>, Handle<Gltf>),
     names: (&'static str, &'static str),
     origin: Vec3,
-) -> [Entity; 2] {
+) {
     let scene = |handle| {
         WorldAssetRoot(
             models
@@ -380,7 +379,7 @@ pub fn spawn_static_scenes(
                 .clone(),
         )
     };
-    let visual = commands
+    commands
         .spawn((
             SessionEntity,
             Name::new(names.0),
@@ -388,9 +387,8 @@ pub fn spawn_static_scenes(
             scene(&handles.0),
             Transform::from_translation(origin),
         ))
-        .observe(scene_ready)
-        .id();
-    let collision = commands
+        .observe(scene_ready);
+    commands
         .spawn((
             SessionEntity,
             Name::new(names.1),
@@ -408,9 +406,7 @@ pub fn spawn_static_scenes(
             |event: On<ColliderConstructorHierarchyReady>, mut commands: Commands| {
                 commands.entity(event.entity).try_remove::<PendingTerrain>();
             },
-        )
-        .id();
-    [visual, collision]
+        );
 }
 
 #[derive(Resource, Default)]

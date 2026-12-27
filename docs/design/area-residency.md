@@ -4,8 +4,7 @@
 
 [Actor simulation levels](actor-simulation.md) govern decision frequency within the resident Area.
 
-An [Area](locations.md) is the mechanical boundary for world residency.
-Within it, [Cells](cells.md) can manage partial residency without triggering Area transfers.
+An [Area](locations.md) is a mechanical space and the unit of world residency.
 Only the player's current Area is spawned during play:
 its terrain, props, lights, colliders, encounters, interactions, and local effects.
 An absent Area has no entities and no gameplay simulation.

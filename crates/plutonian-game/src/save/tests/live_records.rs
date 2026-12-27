@@ -440,10 +440,23 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
         .get_mut::<ExperienceReward>(trail)
         .expect("trail worm reward")
         .player_contributed = true;
+    // Loose stacks carry no identity: equal ones must neither merge nor
+    // double, whether their Area is absent or resident at the save.
+    let twin = (
+        Pickup {
+            item: ItemKind::Scrap,
+            quantity: 7,
+        },
+        Transform::from_xyz(1.0, 2.0, 3.0),
+    );
+    world.spawn((twin, PickupArea(Area::WormNest)));
+    world.spawn((twin, PickupArea(Area::WormNest)));
     capture_area_records(&mut world, Area::WormNest);
     capture_area_records(&mut world, Area::Surface);
     despawn_area(&mut world, Area::WormNest);
     world.despawn(trail);
+    world.spawn((twin, PickupArea(Area::Surface)));
+    world.spawn((twin, PickupArea(Area::Surface)));
 
     // A failed save comes first, while the absent records still carry
     // their pre-sleep wounds: committing live sleep effects here would
@@ -476,6 +489,15 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
             .encounter_contributions
             .contains(&trail_id)
     );
+
+    for area in [Area::WormNest, Area::Surface] {
+        let twins = checkpoint
+            .pickups
+            .iter()
+            .filter(|saved| saved.area == area && saved.stack == twin.0)
+            .count();
+        assert_eq!(twins, 2, "{area:?}");
+    }
 
     // The merged checkpoint also survives the disk round trip and
     // rebuilds the absent actors on load.
@@ -609,203 +631,39 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     assert_eq!(merchant_record.restock_started_day(), None);
 }
 
-fn assert_recovery_wait_preserved(
-    world: &mut World,
-    instance: Entity,
-    guard_id: EncounterId,
-    pos: Vec3,
-) {
-    use crate::combat::HealthRecovery;
-    let guard_wait = std::time::Duration::from_secs(4);
-    let wait_guard = world
-        .spawn((
-            AreaMember(instance),
-            guard_id,
-            EncounterClass::Consequential,
-            Transform::from_translation(pos + Vec3::X),
-            Health::new(140.0),
-            HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::Surface),
-            ExperienceReward::new(50),
-        ))
-        .id();
-    world
-        .get_mut::<Health>(wait_guard)
-        .expect("guard health")
-        .set_current(60.0);
-    world
-        .get_mut::<HealthRecovery>(wait_guard)
-        .expect("guard recovery")
-        .set_wait(guard_wait);
-    capture_area_records(world, Area::Surface);
-    world.despawn(wait_guard);
-    let rebuilt_guard = world
-        .spawn((
-            AreaMember(instance),
-            guard_id,
-            EncounterClass::Consequential,
-            Transform::default(),
-            Health::new(140.0),
-            HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::Surface),
-            ExperienceReward::new(50),
-        ))
-        .id();
-    restore_area_records(world, Area::Surface, LiveRestoreMode::Recovery);
-    assert_eq!(
-        world
-            .get::<HealthRecovery>(rebuilt_guard)
-            .expect("guard recovery")
-            .snapshot()
-            .wait,
-        guard_wait
-    );
-    world.despawn(rebuilt_guard);
-}
-
 #[test]
-fn evicted_cell_sleep_heals_sweeps_renews_and_merges_merchant_restock() {
-    use crate::{
-        combat::HealthRecovery,
-        save::{evict_cell, reload_cell_records},
-        world::{AreaInstance, AreaMember, cell_of},
-    };
+fn failed_transfer_recovery_keeps_the_remaining_health_recovery_delay() {
+    use crate::combat::HealthRecovery;
     let mut world = live_world();
-    world.init_resource::<bevy::time::Time<bevy::time::Fixed>>();
-    let instance = world
-        .spawn(AreaInstance::awaiting_navigation(Area::Surface))
-        .id();
-    let pos = Vec3::new(40.0, 0.0, 40.0);
-    let cell = cell_of(pos, 32.0).expect("cell");
-
-    let disposable_id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    let disposable = world
-        .spawn((
-            AreaMember(instance),
-            disposable_id,
-            EncounterClass::Disposable,
-            Transform::from_translation(pos),
-            Health::new(40.0),
-            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
-            ExperienceReward::new(10),
-            Dead,
-        ))
-        .id();
-    let guard_id = EncounterId::Guard(GuardPost::West);
-    let guard = world
-        .spawn((
-            AreaMember(instance),
-            guard_id,
-            EncounterClass::Consequential,
-            Transform::from_translation(pos + Vec3::X),
-            Health::new(140.0),
-            HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::Surface),
-            ExperienceReward::new(50),
-        ))
-        .id();
-    world
-        .get_mut::<Health>(guard)
-        .expect("guard health")
-        .set_current(50.0);
+    let id = EncounterId::Guard(GuardPost::West);
+    let spawn_guard = |world: &mut World| {
+        world
+            .spawn((
+                id,
+                EncounterClass::Consequential,
+                Transform::default(),
+                Health::new(140.0),
+                HealthRecovery::character(2.0),
+                CorpseLoot::empty(Area::Surface),
+                ExperienceReward::new(50),
+            ))
+            .id()
+    };
+    let wait = std::time::Duration::from_secs(4);
+    let guard = spawn_guard(&mut world);
     world
         .get_mut::<HealthRecovery>(guard)
         .expect("guard recovery")
-        .set_wait(std::time::Duration::from_secs(3));
-    let mut merchant = crate::crossing::tovan_merchant();
-    merchant.apply_saved(&SavedMerchant {
-        stock: BTreeMap::from([(ItemKind::MethanePouch, 1)]),
-        purse: 999,
-        restock_started_day: Some(0),
-    });
-    let tovan = world
-        .spawn((
-            AreaMember(instance),
-            Transform::from_translation(pos + Vec3::Z),
-            merchant,
-        ))
-        .id();
-
-    let report = evict_cell(&mut world, Area::Surface, cell, 32.0).expect("evict");
-    assert_eq!(report.evicted, 3);
-    assert!(!world.resource::<LiveAreaRecords>().is_absent(Area::Surface));
-    assert!(
+        .set_wait(wait);
+    capture_area_records(&mut world, Area::Surface);
+    world.despawn(guard);
+    let rebuilt = spawn_guard(&mut world);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Recovery);
+    assert_eq!(
         world
-            .resource::<LiveAreaRecords>()
-            .has_evicted(Area::Surface)
+            .get::<HealthRecovery>(rebuilt)
+            .expect("guard recovery")
+            .wait(),
+        wait
     );
-    assert!(world.get_entity(disposable).is_err());
-    assert!(world.get_entity(guard).is_err());
-    assert!(world.get_entity(tovan).is_err());
-
-    // Advance evicted recovery by 4s (3s wait + 1s active @ 2 HP/s = +2 HP).
-    assert!(world.resource::<LiveAreaRecords>().has_evicted_recovery());
-    world
-        .resource_mut::<LiveAreaRecords>()
-        .advance_evicted_recovery(std::time::Duration::from_secs(4));
-    let (enc, _, contrib) = world.resource::<LiveAreaRecords>().absent_encounters(&[]);
-    assert!(!enc[&guard_id].actor.dead);
-    assert!(contrib.is_empty());
-    let fresh_guard = world
-        .spawn((
-            AreaMember(instance),
-            guard_id,
-            EncounterClass::Consequential,
-            Transform::default(),
-            Health::new(140.0),
-            HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::Surface),
-            ExperienceReward::new(50),
-        ))
-        .id();
-    let _ = reload_cell_records(&mut world, Area::Surface, cell, 32.0, &[fresh_guard])
-        .expect("reload guard");
-    assert_eq!(
-        world.get::<Health>(fresh_guard).expect("hp").current(),
-        52.0
-    );
-    assert!(!world.resource::<LiveAreaRecords>().has_evicted_recovery());
-
-    // Once healed to full with wait == 0, `has_evicted_recovery` must turn false.
-    let _ = evict_cell(&mut world, Area::Surface, cell, 32.0).expect("re-evict");
-    world
-        .resource_mut::<LiveAreaRecords>()
-        .advance_evicted_recovery(std::time::Duration::from_secs(60));
-    assert!(!world.resource::<LiveAreaRecords>().has_evicted_recovery());
-
-    // Non-renewal sleep clears dead disposable corpse loot; renewal drops it and restocks merchant.
-    let mut records = world.resource::<LiveAreaRecords>().clone();
-    let placements = crate::content::test_placements().clone();
-    let mut collected = CollectedPickups::default();
-    records.apply_sleep(1, &[], &placements, &mut collected);
-    assert!(
-        records.evicted(Area::Surface).state.encounters[&disposable_id]
-            .corpse_loot
-            .is_empty()
-    );
-    assert_eq!(
-        records.absent_merchants(1)[&ContentId::new("tovan")].purse,
-        999
-    );
-
-    records.apply_sleep(RESTOCK_DAYS, &[Area::Surface], &placements, &mut collected);
-    assert!(
-        !records
-            .evicted(Area::Surface)
-            .state
-            .encounters
-            .contains_key(&disposable_id)
-    );
-    let baseline = crate::crossing::tovan_merchant();
-    assert_eq!(
-        records.absent_merchants(RESTOCK_DAYS)[&ContentId::new("tovan")].purse,
-        baseline.base_purse()
-    );
-    assert_eq!(
-        records.absent_merchants(RESTOCK_DAYS)[&ContentId::new("tovan")].restock_started_day,
-        None
-    );
-
-    // Recovery mode must preserve HealthRecovery::wait across failed transfer rollback.
-    assert_recovery_wait_preserved(&mut world, instance, guard_id, pos);
 }

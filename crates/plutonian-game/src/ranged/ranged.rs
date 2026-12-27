@@ -148,16 +148,6 @@ pub struct RangedShot {
     power: Option<ContentId>,
 }
 
-impl RangedShot {
-    /// Swept world segment `(origin, end, radius)` and shooter for eviction retention.
-    pub(crate) fn swept_corridor(&self, origin: Vec3) -> (Entity, Vec3, Vec3, f32) {
-        let end = origin + self.aim * self.remaining_m.max(0.0);
-        let aabb = self.shape.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
-        let radius = aabb.size().max_element() * 0.5;
-        (self.source, origin, end, radius)
-    }
-}
-
 /// Flight and damage of one Power projectile, already scaled by its caster.
 #[derive(Clone, Copy, Debug)]
 pub struct PowerShot {

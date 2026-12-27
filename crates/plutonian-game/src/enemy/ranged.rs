@@ -109,16 +109,6 @@ pub struct SpitProjectile {
     shape: Collider,
 }
 
-impl SpitProjectile {
-    /// Swept world segment `(origin, end, radius)` and shooter for eviction retention.
-    pub(crate) fn swept_corridor(&self, origin: Vec3) -> (Entity, Vec3, Vec3, f32) {
-        let end = origin + self.aim * self.remaining_m.max(0.0);
-        let aabb = self.shape.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
-        let radius = aabb.size().max_element() * 0.5;
-        (self.source, origin, end, radius)
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 impl SpitProjectile {
     pub fn source(&self) -> Entity {

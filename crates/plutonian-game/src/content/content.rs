@@ -25,10 +25,10 @@ pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
 )]
 pub(crate) use placements::EncounterGroup;
+pub(crate) use placements::GuardPostPlacement;
 pub use placements::InnInfestationRoster;
 pub use placements::{
-    CollectedPickups, Footprint, GuardPostPlacement, PickupPlacement, PlacedPickup, Placements,
-    SawjawChamber, SurfaceScene,
+    CollectedPickups, Footprint, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{

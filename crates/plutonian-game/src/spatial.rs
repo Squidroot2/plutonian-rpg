@@ -371,8 +371,8 @@ impl<T> SpatialGrid<T> {
     }
 }
 
-/// Convert a scalar world coordinate to its cell index, matching
-/// `world::cells::CellManifest` (exact boundaries belong to the higher cell).
+/// Convert a scalar world coordinate to its cell index.
+/// Exact boundaries belong to the higher cell.
 fn cell_coord(value: f32, cell_size: f32) -> Option<i32> {
     (f64::from(value) / f64::from(cell_size))
         .floor()
