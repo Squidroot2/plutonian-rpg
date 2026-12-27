@@ -728,7 +728,29 @@ pub(crate) fn spawn_variant(
         EnemyArchetype::Guard => unreachable!("guards spawn through their scripted posts"),
     };
     commands.entity(entity).insert((id, class));
+    if definition.archetype() == EnemyArchetype::Broodmother
+        && id == EncounterId::Added(crate::broodmother::ENCOUNTER_ID)
+    {
+        commands
+            .entity(entity)
+            .insert(crate::quest::QuestActionOnPlayerHit(
+                crate::quest::QuestAction::SightedBroodmother,
+            ));
+    }
     entity
+}
+
+#[cfg(feature = "test-support")]
+pub fn spawn_test_variant(
+    commands: &mut Commands,
+    visuals: &EnemyVisuals,
+    definition: &EnemyDefinition,
+    home: Transform,
+    area: Area,
+    id: EncounterId,
+    class: EncounterClass,
+) -> Entity {
+    spawn_variant(commands, visuals, definition, home, area, id, class, None)
 }
 
 pub(crate) fn spawn_ground_melee(

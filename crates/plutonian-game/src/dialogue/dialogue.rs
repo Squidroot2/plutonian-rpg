@@ -3,7 +3,7 @@ use super::rules::{self, Condition, Outcome};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
-    combat::Dead,
+    combat::{ConfirmedHit, Dead},
     content::BackgroundId,
     content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{Items, NpcId},
@@ -31,7 +31,31 @@ impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
         register_modular::<DialogueCatalog>(app)
             .init_resource::<ShopUnlocks>()
-            .init_resource::<ActiveMerchant>();
+            .init_resource::<ActiveMerchant>()
+            .add_message::<ConfirmedHit>()
+            .add_systems(
+                Update,
+                interrupt_on_player_hit
+                    .in_set(crate::combat::CombatSystems::React)
+                    .run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+/// Opt-in marker for actors whose open conversation closes when the player lands a confirmed hit.
+#[derive(Component, Default)]
+pub struct InterruptDialogueOnPlayerHit;
+
+pub(crate) fn interrupt_on_player_hit(
+    mut hits: MessageReader<ConfirmedHit>,
+    players: Query<(), With<Player>>,
+    targets: Query<(), With<InterruptDialogueOnPlayerHit>>,
+    mut dialogue: ResMut<Dialogue>,
+) {
+    for hit in hits.read() {
+        if players.contains(hit.source) && targets.contains(hit.target) {
+            dialogue.interrupt(hit.target);
+        }
     }
 }
 
@@ -597,6 +621,11 @@ impl Dialogue {
         {
             self.request_close();
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing
     }
 
     pub(crate) fn show_notice(&mut self, catalog: &DialogueCatalog, id: NoticeId) {

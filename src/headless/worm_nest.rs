@@ -3581,9 +3581,63 @@ fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
 
 #[test]
 fn worm_nest_early_damage_single_hit_kill_and_loaded_discovery_checkpoint() {
+    assert_undesignated_broodmother_hit_grants_no_credit();
     assert_early_non_lethal_hit_advances_exploration_before_passive_sight();
     assert_single_lethal_hit_completes_explore_and_defeat_together();
     assert_loaded_discovered_checkpoint_activates_without_repaying_xp();
+}
+
+fn assert_undesignated_broodmother_hit_grants_no_credit() {
+    let (mut app, _) = prepare_occluded_nest_explore();
+    let definition = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Broodmother.id())
+        .expect("shipped broodmother catalog definition")
+        .clone();
+    let other_id = EncounterId::Added(ContentId::new("test_other_broodmother"));
+    let other_broodmother = {
+        let mut system_state: bevy::ecs::system::SystemState<(
+            Commands,
+            Res<crate::loading::EnemyVisuals>,
+        )> = bevy::ecs::system::SystemState::new(app.world_mut());
+        let (mut commands, visuals) = system_state
+            .get_mut(app.world_mut())
+            .expect("enemy visuals resource");
+        let entity = crate::enemy::spawn_test_variant(
+            &mut commands,
+            &visuals,
+            &definition,
+            Transform::from_translation(ORIGIN + Vec3::new(-40.0, 0.0, -58.5)),
+            Area::WormNest,
+            other_id,
+            crate::enemy::EncounterClass::Disposable,
+        );
+        system_state.apply(app.world_mut());
+        entity
+    };
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: other_broodmother,
+        damage: 5,
+        contact: None,
+    });
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::SightedBroodmother),
+        "non-designated broodmother hit must not record SightedBroodmother"
+    );
+    defeat_encounter_with_hit(&mut app, other_broodmother);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::SightedBroodmother),
+        "lethal hit on non-designated broodmother must not record SightedBroodmother"
+    );
+    assert_worm_nest_stage(app.world(), 1, &[0]);
 }
 
 fn prepare_occluded_nest_explore() -> (App, Entity) {

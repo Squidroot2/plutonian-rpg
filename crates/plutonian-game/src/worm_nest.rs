@@ -1,14 +1,14 @@
 use crate::{
     GameState,
     broodmother::{self, Broodmother},
-    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
+    combat::{ActorDefeated, CombatSystems, Dead},
     content::LocationId,
     dungeon::DungeonTarget,
     experience::DiscoveredLocations,
     interaction::unobstructed,
     loading::{GameAssets, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
-    quest::{QuestAction, QuestJournal},
+    quest::{self, QuestAction, QuestJournal},
     save::EncounterId,
     world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -107,37 +107,14 @@ impl Plugin for WormNestPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(spawn_interior).add_systems(
             Update,
-            // Keep hit, sight, and defeat in their chain order inside React,
+            // Keep player-hit credit, sight, and defeat in their chain order inside React,
             // which runs after damage/death resolution and before ExperienceUpdates.
-            (
-                record_broodmother_hit,
-                sight_broodmother,
-                record_broodmother_defeat,
-            )
+            (sight_broodmother, record_broodmother_defeat)
                 .chain()
+                .after(quest::react_to_player_hits)
                 .in_set(CombatSystems::React)
                 .run_if(in_state(GameState::Playing)),
         );
-    }
-}
-
-fn record_broodmother_hit(
-    mut hits: MessageReader<ConfirmedHit>,
-    players: Query<Entity, With<Player>>,
-    broodmothers: Query<&EncounterId, With<Broodmother>>,
-    mut journal: ResMut<QuestJournal>,
-) {
-    let Ok(player_entity) = players.single() else {
-        hits.clear();
-        return;
-    };
-    for hit in hits.read() {
-        if hit.source == player_entity
-            && let Ok(&id) = broodmothers.get(hit.target)
-            && id == EncounterId::Added(broodmother::ENCOUNTER_ID)
-        {
-            journal.record(QuestAction::SightedBroodmother);
-        }
     }
 }
 
