@@ -2,9 +2,13 @@
 mod crossing;
 mod flee_home;
 mod geometry;
+mod ilo_camp;
+mod ilo_rounds;
+mod ilos_lantern;
 mod inn;
 mod petting;
 mod walk_home;
+mod waystone_quest;
 mod waystones;
 use crossing::*;
 pub(super) use crossing::{assert_profile_pieces, descendants};

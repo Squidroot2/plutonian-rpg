@@ -31,6 +31,7 @@ import fists
 import frontier_materials
 import growths
 import gullet_moth
+import ilos_lantern
 import inn_cellar
 import markings
 import musket
@@ -479,6 +480,7 @@ def add_weapon_holsters(rig):
         holster.matrix = frame
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
+    ilos_lantern.add_mount(rig)
 
 
 STAFF_NAME = 'hushcap_staff'
@@ -1830,6 +1832,8 @@ def export_equipment(name):
     elif name in (carapace_shield.NAME, *background_gear.SHIELDS):
         # The pickup lies face-up, resting on its backing straps.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'X') @ sword_attachment_rotation(1).inverted()
+    elif name == ilos_lantern.NAME:
+        frame = attachment_frames((ilos_lantern.MOUNT_BONE,))[ilos_lantern.MOUNT_BONE].inverted()
     if frame is not None:
         for obj in roots:
             obj.matrix_world = frame @ matrices[obj]
@@ -2617,6 +2621,45 @@ def tuber_plant():
     save_export('tuber_plant')
 
 
+def methane_ice():
+    """Build the base-origin frozen methane crystal cluster pickup."""
+    reset()
+    basalt = material('Seam basalt', (0.075, 0.095, 0.13), roughness=0.82)
+    crystal = material('Methane ice crystal', (0.50, 0.82, 0.92), 0.38, metal=0.10, roughness=0.22)
+    frost = material('Methane frost', (0.76, 0.92, 0.97), 0.48, roughness=0.18)
+
+    base = ico('Seam rock base', (0, 0, 0.055), (0.18, 0.16, 0.068), basalt, 1)
+    base.rotation_euler.z = 0.35
+
+    # Faceted hexagonal prisms jutting from the dark basalt matrix.
+    prisms = [
+        ((0.0, 0.01, 0.19), 0.078, 0.32, 0.022, (0.08, -0.06, 0.20), crystal),
+        ((-0.095, -0.04, 0.145), 0.060, 0.24, 0.018, (0.28, -0.34, 0.70), frost),
+        ((0.10, -0.03, 0.135), 0.058, 0.22, 0.016, (0.22, 0.38, -0.50), crystal),
+        ((0.02, 0.095, 0.13), 0.054, 0.21, 0.015, (-0.36, 0.12, 1.10), frost),
+        ((-0.06, 0.08, 0.10), 0.044, 0.16, 0.014, (-0.32, -0.38, 0.40), crystal),
+    ]
+    for index, (pos, radius, depth, top, rot, mat) in enumerate(prisms):
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=6, radius1=radius, radius2=top, depth=depth, location=pos
+        )
+        shard = finish(f'Methane prism {index}', mat, (1, 1, 1))
+        shard.rotation_euler = rot
+
+    for index, (x, y, z, s) in enumerate(
+        [
+            (-0.14, 0.02, 0.045, 0.042),
+            (0.13, 0.05, 0.042, 0.038),
+            (0.01, -0.12, 0.040, 0.040),
+        ]
+    ):
+        chip = ico(f'Methane chip {index}', (x, y, z), (s, s * 0.85, s * 0.65), frost, 1)
+        chip.rotation_euler.z = index * 0.9
+
+    center_on_ground()
+    save_export('methane_ice')
+
+
 def damaged_conduit(rib, etched, floor):
     # The torn end hangs from the last clamp, clear of the switch below.
     for y, length in ((9.45, 1.50), (12.05, 1.50)):
@@ -3234,6 +3277,32 @@ def build_staff():
     staff_model(attachment_frames()['spear_grip'])
 
 
+def ilos_lantern_model(frame):
+    reset()
+    ilos_lantern.model()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = frame @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = ilos_lantern.MOUNT_BONE
+    bpy.context.scene['equipment_item'] = ilos_lantern.NAME
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{ilos_lantern.NAME}.blend'))
+    export_equipment(ilos_lantern.NAME)
+
+
+def build_ilos_lantern_model():
+    ilos_lantern_model(attachment_frames((ilos_lantern.MOUNT_BONE,))[ilos_lantern.MOUNT_BONE])
+
+
+def build_ilos_lantern():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    ilos_lantern.add_mount(rig)
+    save_export('plutonian')
+    build_ilos_lantern_model()
+
+
 def background_gear_model(name, spear_frame):
     reset()
     if name == background_gear.DAGGER:
@@ -3685,6 +3754,24 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=23,
         rebuild_order=19,
+    ),
+    AssetEntry(
+        '--methane-ice',
+        ('methane_ice',),
+        methane_ice,
+        export_selector=True,
+        export_order=36,
+        rebuild_order=30,
+    ),
+    AssetEntry(
+        '--ilos-lantern',
+        (ilos_lantern.NAME,),
+        build_ilos_lantern,
+        equipment=True,
+        export_selector=True,
+        export_order=37,
+        rebuild_order=31,
+        rebuild_builder=build_ilos_lantern_model,
     ),
     AssetEntry(
         '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False

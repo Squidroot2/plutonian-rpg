@@ -70,6 +70,29 @@ and he records the account beside the caravan's without explaining either away.
 He settles into his standing role as the Survey's handler in this country:
 whatever the player brings back from beyond the crossing goes first to that room.
 
+## The waystone road
+
+Once the southwest gate opens, Nemi mentions that Ilo —
+the keeper who tends the waystones between the overlook turn and the Crossing Inn —
+has not checked in for a while.
+In the first wide basin past the turn,
+Ilo camps inside an amber-lit patched tent with an open travelers' cot,
+a crafting station, and a methane ice seam behind it.
+
+The road's lamps have been going dark one by one because waystone cells need gullet membranes,
+and Sawjaws have moved into the dark cave east of the road where Ilo used to gather shed ones;
+he dropped his lantern there when he fled and cannot face the colony himself.
+If the player agrees to restore the line,
+Ilo hands over his last working battery and teaches his battery recipe
+so the player can repair the dead waystones —
+whether by crafting fresh cells from spent-cell scrap, Sawjaw membranes, and methane ice,
+or by fitting batteries found elsewhere.
+Waystones repaired beforehand still count,
+and reporting the restored line completes Ilo's work on the road.
+Ilo is a consequential NPC:
+if he dies, his quest fails or stays closed and his recipe is lost,
+though the travelers' cot remains open and dead waystones still accept batteries.
+
 ## The mystic monastery
 
 Open to following any lead on the strange lights,

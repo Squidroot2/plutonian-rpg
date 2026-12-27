@@ -26,6 +26,7 @@ Changes apply immediately and persist in your config file.
 | I / L / M / U / H / P | Open or close Inventory, Quest, Map, Equipment, Character, or Powers |
 | Q | Cast the active Power in play, or open the drop prompt in Inventory |
 | F | Drink the equipped consumable |
+| T | Toggle Ilo's belt lantern on or off once restored (works on foot and in combat) |
 | Tab / Ctrl+Tab | Open or close the player menu / cycle its tabs (Shift reverses) |
 | Escape | Cancel popups, close menus or dialogue, or pause / resume |
 
