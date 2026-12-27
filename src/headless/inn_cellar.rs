@@ -1374,6 +1374,10 @@ fn assert_stage4_vault_mixed(
     });
 
     // Bait the vault Charger into Vault cover west to verify wall recovery.
+    // Defeat the vault roach first: left alive it pursues the bait player
+    // and can cross the charger's rush lane, ending the rush in ordinary
+    // recovery instead of the wall hit under test.
+    defeat_with_player_hit(app, vault_roach_id);
     let charge = app
         .world()
         .resource::<crate::content::Enemies>()
@@ -1416,7 +1420,6 @@ fn assert_stage4_vault_mixed(
     );
     assert_eq!(app.world().actor_data::<Health>().current(), health_before);
 
-    defeat_with_player_hit(app, vault_roach_id);
     defeat_with_player_hit(app, vault_charger_id);
     defeat_with_player_hit(app, vault_spitter_id);
 }
