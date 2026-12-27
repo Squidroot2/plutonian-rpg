@@ -51,6 +51,49 @@ and needs a melee weapon.
 Creating a person in the catalog does not place them;
 placement still comes from guard posts or from the mechanic that spawns them.
 
+### Hit behaviors in the NPC catalog
+
+A confirmed player hit can do four independent things to an NPC.
+The catalog entry chooses each one,
+and spawn assembles the chosen components from that entry alone.
+Dynamic state stays in gameplay:
+captured home, flee mood and alarm records are saved state,
+never catalog fields.
+
+- `flight` picks the flee profile:
+  `civilian` flees, returns home and talks again;
+  `refusing` follows the same flight and return,
+  then refuses dialogue.
+  Both profiles use the actor's own ground origin.
+  Omitting the field gives a civilian the civilian profile and a guard none,
+  so a new person loads with no flight field at all.
+  An explicit `none` on a civilian fails validation,
+  as does either fleeing profile on a guard, who holds their post instead,
+  naming the NPC and the `flight` field.
+- `interrupt_dialogue: true` closes the actor's open conversation on hit.
+  It defaults to false.
+- `protection: Some("<group>")` makes a hit provoke the named defending group.
+  The key names a registered group, today the nivalis outpost;
+  spawn resolves it to that group's faction and alarm lifetime,
+  while validation rejects unknown keys,
+  naming the NPC and the `protection` field.
+  It defaults to no protection.
+- `hit_quest_action: Some(attacked_nemi)` records that quest fact on hit.
+  The supported actions are a closed set in code,
+  so a new hit-triggered journal effect lands as a mechanic first,
+  and authoring can never record arbitrary journal facts.
+  It defaults to none.
+
+Combinations reuse freely where validation allows them:
+Nemi combines refusing flight, interruption, outpost protection and quest credit;
+a guard combines outpost protection with no flight, interruption or credit;
+an ordinary civilian flees and interrupts with neither protection nor credit.
+Caravan villagers assemble the same components when the convoy parks,
+not while riding,
+and restored actors are ensured the same components around their saved state,
+across spawn, Area return and checkpoint restore.
+Character-specific greetings stay in code.
+
 To convert another family:
 
 1. Declare its ID with the `catalog_id!` macro from

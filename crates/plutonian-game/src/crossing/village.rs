@@ -203,6 +203,8 @@ fn walk_home(
             continue;
         }
         flee.set_residence(pose.translation);
+        // Hit behaviors were assembled when the resident settled or was
+        // restored; arrival only grants the speaker.
         commands
             .entity(entity)
             .remove::<(Homebound, GroundMovement)>()
@@ -212,7 +214,6 @@ fn walk_home(
                     ..*pose
                 },
                 speaker(&npcs, *id),
-                crate::dialogue::InterruptDialogueOnPlayerHit,
                 NpcGait::Idle,
             ));
     }

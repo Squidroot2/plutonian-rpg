@@ -93,6 +93,7 @@ Rebuild the game to pick up a new bake.
 A new person needs no new art:
 
 1. Add a `data/npcs/catalog.npc.ron` entry with a new `id` key and `name`, combining existing `scale`, `build`, `growth`, `marking`, and `tints` values (omit fields for neutral defaults; prefer a cue a helmet cannot hide if they wear one).
+   Choose `flight`, `interrupt_dialogue`, `protection` and `hit_quest_action` in the same entry; see [hit behaviors](../design/content-authoring.md#hit-behaviors-in-the-npc-catalog).
    No Rust edit is needed for the identity.
 2. Add a speaker profile under the same key in `data/dialogue/catalog.dialogue.ron`.
 3. Run the [recognition review](verification.md#recognition-review) to stage every catalogued person and compare against their nearest lookalike.
