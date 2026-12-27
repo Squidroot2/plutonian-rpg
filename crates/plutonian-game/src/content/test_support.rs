@@ -1,7 +1,9 @@
 use super::*;
 
 pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
-    load_catalogs(root, CatalogSelection::ALL).map(drop)
+    load_catalogs(root, CatalogSelection::ALL)
+        .map(drop)
+        .map_err(|error| error.to_string())
 }
 
 pub(super) const RELAY_PIKE: &str = r#"

@@ -85,7 +85,8 @@ struct SimCatalogs {
 
 impl SimCatalogs {
     fn load(root: &Path) -> Result<Self, String> {
-        let catalogs = load_catalogs(root, CatalogSelection::SIM)?;
+        let catalogs =
+            load_catalogs(root, CatalogSelection::SIM).map_err(|error| error.to_string())?;
         Ok(Self {
             items: catalogs.items,
             enemies: catalogs.enemies,
