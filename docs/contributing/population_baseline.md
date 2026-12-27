@@ -2,6 +2,8 @@
 
 Measured on 2026-12-27 with the workloads in [profiling.md](profiling.md#actor-populations).
 Tables come from `scripts/population_bench.py report`.
+The runs were measured before the benchmark was rebased onto `22455934`;
+a headless rerun after the rebase did identical work in every workload.
 Work counts repeated exactly between the two counting runs of every workload.
 `allied-20v20` is unavailable until allied faction combat exists (#1111).
 
@@ -10,7 +12,7 @@ Work counts repeated exactly between the two counting runs of every workload.
 - cpu: AMD Ryzen 7 5800X3D 8-Core Processor
 - memory: 24501820 kB
 - os: Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44
-- commit: 63edcc00
+- commit: a3d3f722 plus the benchmark
 - build: cargo build --profile profiling --locked
 - MESA_VK_WSI_HEADLESS_SWAPCHAIN: 1
 - seed: 1
