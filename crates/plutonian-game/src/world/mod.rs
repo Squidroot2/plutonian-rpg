@@ -11,6 +11,8 @@ pub use instances::{AreaMember, AreaMembers};
 pub mod perimeter;
 mod relief;
 pub use relief::filter_relief_maps;
+mod scenery;
+pub use scenery::SceneryResidency;
 pub mod training_ground;
 pub mod transfer;
 mod world;

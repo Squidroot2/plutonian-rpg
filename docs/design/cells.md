@@ -6,9 +6,15 @@ On the walk from Nivalis to South Basin, the player should see the landscape cha
 keep running and remain in the same fight even if the engine replaces most of the scenery behind them.
 Only an explicit Area transfer can apply Area re-entry rules.
 
-Today the game builds whole Areas.
-This design lets an Area keep that policy or stream parts of its content
+By default the game keeps whole Areas resident.
+An Area can keep that policy or stream parts of its content
 without changing how authors place content or how the player experiences it.
+
+The South Basin pilot streams the Guide mushroom's decorative gills and roots.
+Its silhouette, lighting, collision and Area-wide navigation stay available during preparation,
+and the active Area retains its actors and interactions.
+A failed detail load can retry while play continues on the same ground.
+See [profiling](../contributing/profiling.md#south-basin-scenery-pilot) to enable and compare the pilot.
 
 ## Geography and residency answer different questions
 

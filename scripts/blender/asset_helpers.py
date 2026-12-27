@@ -76,9 +76,38 @@ def join_skin():
 def export(name):
     if name in ('plutonian', 'ice_worm'):
         join_skin()
+    if name == 'south_basin':
+        export_south_basin()
+    else:
+        export_glb(name)
+
+
+def export_south_basin():
+    # The source stays editable as a single scene. Only these visual-only
+    # details may be absent while the outdoor streaming pilot loads.
+    objects = tuple(bpy.context.view_layer.objects)
+    details = {
+        'south_basin_gills': 'Guide mushroom gill',
+        'south_basin_roots': 'Guide mushroom root',
+    }
+    for name, prefix in details.items():
+        selection = [obj for obj in objects if obj.name.startswith(prefix)]
+        if not selection:
+            raise ValueError(f'No scenery found for {name}')
+        export_glb(name, selection)
+    terrain = [obj for obj in objects if not obj.name.startswith(tuple(details.values()))]
+    export_glb('south_basin', terrain)
+
+
+def export_glb(name, selection=None):
+    if selection is not None:
+        selected = set(selection)
+        for obj in bpy.context.view_layer.objects:
+            obj.select_set(obj in selected)
     bpy.ops.export_scene.gltf(
         filepath=str(ROOT / 'assets/models' / f'{name}.glb'),
         export_format='GLB',
+        use_selection=selection is not None,
         export_animations=True,
         export_animation_mode='ACTIONS',
         export_force_sampling=True,

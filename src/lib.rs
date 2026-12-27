@@ -177,6 +177,9 @@ pub fn run(options: Options) {
     app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     app.add_plugins(ui::console::DeveloperConsole);
     app.insert_state(GameState::Boot);
+    if std::env::var_os("PLUTONIAN_STREAM_SCENERY").is_some_and(|value| value == "1") {
+        app.insert_resource(world::SceneryResidency::Stream);
+    }
     add_game_plugins(
         &mut app,
         save::SavePlugin {

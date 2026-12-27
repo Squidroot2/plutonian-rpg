@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type Models = BTreeMap<String, Model>;
 type NamedNodes<'a> = BTreeMap<&'a str, &'a Node>;
 
-/// Both scene roots are authored at the world origin. Enclose every transformed
+/// Scene roots are authored at the world origin. Enclose every transformed
 /// primitive, including visual overhangs outside the collision mesh.
 pub(super) fn check_scene_bounds(root: &std::path::Path, models: &Models, failures: &mut Failures) {
     use plutonian_game::runtime::content::{Placements, catalog_relative_path, read_ron};
@@ -23,7 +23,7 @@ pub(super) fn check_scene_bounds(root: &std::path::Path, models: &Models, failur
         Err(error) => return failures.add(path, error),
     };
     for (scene, footprint) in placements.bounded_scenes() {
-        for model in scene.models() {
+        for &model in scene.models() {
             let Some(asset) = models.get(model) else {
                 failures.add(path, format!("scene_bounds references missing {model}"));
                 continue;

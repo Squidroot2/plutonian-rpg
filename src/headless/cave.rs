@@ -3,14 +3,15 @@
 use super::{encounter, playing_game, queue_key, sprint_to_waypoint, step_until};
 use crate::{
     cave::CHAMBER_FLOOR_Y,
-    content::{ContentId, Enemies, Locations, Placements},
-    enemy::{Enemy, ranged::SpitProjectile},
+    content::{ContentId, Enemies, EnemyArchetype, Locations, Placements},
+    enemy::{Enemy, MeleePhase, MeleePursuit, ranged::SpitProjectile, spawn_test_variant},
     hushcap::Hushcap,
+    loading::EnemyVisuals,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::check_route,
     save::EncounterId,
     terrain::{ground_heading, walkable_height},
-    world::WorldLayout,
+    world::{Area, SceneryResidency, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, input::ButtonState, prelude::*};
@@ -158,12 +159,22 @@ fn check_cavern_routes(spatial: &SpatialQuery, filter: &SpatialQueryFilter, caps
 #[test]
 fn player_reaches_the_first_chamber_draws_entrance_hushcap_fire_and_climbs_out() {
     let mut app = playing_game();
+    app.insert_resource(SceneryResidency::Stream);
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     let start = app.world().actor_data::<Transform>().translation;
     assert!(start.distance(WorldLayout::Campaign.initial_spawn()) < 0.2);
 
+    // Walk across the first grid edge, reverse, then sprint across it.
+    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    follow_route(
+        &mut app,
+        [BASIN_APPROACH[0], BASIN_APPROACH[1], BASIN_APPROACH[0]],
+    );
     set_sprint_input(&mut app, ButtonState::Pressed);
-    follow_route(&mut app, BASIN_APPROACH);
+    let (approach, last_leg) = BASIN_APPROACH.split_at(4);
+    follow_route(&mut app, approach.iter().copied());
+    reverse_across_cell_edge_in_pursuit(&mut app);
+    follow_route(&mut app, last_leg.iter().copied());
     assert_region(app.world(), "SOUTH BASIN");
     follow_route(&mut app, MOUTH_APPROACH);
     assert_region(app.world(), "SOUTH BASIN");
@@ -188,6 +199,58 @@ fn player_reaches_the_first_chamber_draws_entrance_hushcap_fire_and_climbs_out()
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     assert_region(app.world(), "SOUTH BASIN");
     assert!(app.world().actor_data::<Transform>().translation.y > chamber_y);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+}
+
+fn reverse_across_cell_edge_in_pursuit(app: &mut App) {
+    follow_route(app, [(-3.0, 35.0)]);
+    let worm = app
+        .world_mut()
+        .run_system_once(
+            |mut commands: Commands,
+             spatial: SpatialQuery,
+             visuals: Res<EnemyVisuals>,
+             enemies: Res<Enemies>| {
+                let probe = Vec3::new(-13.0, 2.0, 36.0);
+                let y = walkable_height(
+                    &spatial,
+                    &SpatialQueryFilter::default(),
+                    probe,
+                    8.0,
+                    crate::worm::GROUND_OFFSET,
+                )
+                .expect("the Basin shelf supports the pursuit fixture");
+                spawn_test_variant(
+                    &mut commands,
+                    &visuals,
+                    enemies
+                        .get(EnemyArchetype::Worm.id())
+                        .expect("worm definition"),
+                    Transform::from_translation(probe.with_y(y)),
+                    Area::Surface,
+                    EncounterId::Added(ContentId::new("basin_streaming_pursuit")),
+                    default(),
+                )
+            },
+        )
+        .expect("spawn a worm clear of both crossings");
+    let engaged = |world: &mut World| {
+        world.get::<MeleePursuit>(worm).is_some_and(|pursuit| {
+            matches!(
+                pursuit.phase,
+                MeleePhase::Pursuing | MeleePhase::Windup(_) | MeleePhase::Recovery(_)
+            )
+        })
+    };
+    step_until(app, 100, engaged);
+    for waypoint in [(3.0, 37.0), (-3.0, 42.0)] {
+        follow_route(app, [waypoint]);
+        assert!(
+            engaged(app.world_mut()),
+            "the crossing must preserve pursuit"
+        );
+    }
+    assert!(app.world_mut().despawn(worm));
 }
 
 fn set_sprint_input(app: &mut App, state: ButtonState) {

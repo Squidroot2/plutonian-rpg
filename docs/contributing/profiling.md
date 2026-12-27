@@ -126,6 +126,23 @@ It does not estimate bytes or frame time.
 The runner passes settings through `PLUTONIAN_RESIDENCY_*` variables,
 documented in `src/smoke/residency/residency.rs`.
 
+### South Basin scenery pilot
+
+Set `PLUTONIAN_STREAM_SCENERY=1` to enable Cell residency for the Guide mushroom's decorative gills and roots.
+Leave it unset to keep those details resident for the whole Surface visit.
+Run the same workload under each policy with separate output directories:
+
+```sh
+python3 scripts/residency_bench.py run --out target/residency-whole --copies 0 3 --repeats 1 --full-repeats 1 --rounds 1 --soak-rounds 0
+PLUTONIAN_STREAM_SCENERY=1 python3 scripts/residency_bench.py run --out target/residency-stream --copies 0 3 --repeats 1 --full-repeats 1 --rounds 1 --soak-rounds 0
+```
+
+Compare frame times and live mesh counts during the distant portion of the tour as well as at the settled samples.
+The pilot retains the terrain and its collision and navigation meshes in both policies.
+The enlarged fixture copies that retained terrain, so it exercises the pilot under load.
+It does not multiply the amount of streamable detail.
+See the [pilot comparison](residency_baseline.md#south-basin-scenery-pilot-comparison) for the measured results.
+
 ### Desktop trace
 
 A trace grows by about 300 MB per second, so write it to a real disk, never a RAM-backed `/tmp`,

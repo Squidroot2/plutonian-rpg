@@ -149,7 +149,11 @@ fn blender_path(path: &str) -> Option<PathBuf> {
         return None;
     }
     let stem = relative.file_stem()?.to_str()?;
-    let filename = format!("{}.blend", stem.strip_suffix("_worn").unwrap_or(stem));
+    let source = match stem {
+        "south_basin_gills" | "south_basin_roots" => "south_basin",
+        _ => stem.strip_suffix("_worn").unwrap_or(stem),
+    };
+    let filename = format!("{source}.blend");
     Some(Path::new("art").join(relative.with_file_name(filename)))
 }
 

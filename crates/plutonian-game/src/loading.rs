@@ -515,7 +515,7 @@ fn journal_for_run(
     Ok(journal)
 }
 
-fn model_error(server: &AssetServer, handle: &Handle<Gltf>) -> Option<String> {
+pub(crate) fn model_error(server: &AssetServer, handle: &Handle<Gltf>) -> Option<String> {
     if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
         return Some(format!("Could not load game assets: {error}"));
     }

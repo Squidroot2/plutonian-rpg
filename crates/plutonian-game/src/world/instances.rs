@@ -179,6 +179,13 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
         && let Some(placements) = world.get_resource::<crate::content::Placements>()
     {
         let manifest = super::CellManifest::new(area, placements);
+        if area == Area::Surface
+            && world
+                .get_resource::<crate::loading::GameAssets>()
+                .is_some_and(|assets| assets.south_basin.is_some())
+        {
+            super::scenery::attach(world, instance, &manifest);
+        }
         world.entity_mut(instance).insert(manifest);
     }
     world.insert_resource(BuildingArea(AreaMember(instance)));

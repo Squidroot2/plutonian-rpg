@@ -238,6 +238,7 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_surface)
             .add_plugins((
                 super::AreaInstancesPlugin,
+                super::scenery::SceneryPlugin,
                 super::transfer::TransferPlugin,
                 crate::navigation::NavigationPlugin,
             ))

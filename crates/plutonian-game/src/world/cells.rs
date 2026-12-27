@@ -1,4 +1,4 @@
-//! Authored coverage only. Live movement and eviction belong to the streaming lifecycle (#1183).
+//! Authored coverage and grid projection shared by residency policies.
 use super::Area;
 use crate::content::{ContentId, Footprint, Placements, SurfaceScene};
 use az::CheckedAs;
@@ -120,6 +120,16 @@ pub enum Coverage {
 }
 
 impl Coverage {
+    pub(super) fn intersects(self, min: [i64; 2], max: [i64; 2]) -> bool {
+        match self {
+            Self::AreaWide => true,
+            Self::Cells {
+                min: first,
+                max: last,
+            } => first[0] <= max[0] && last[0] >= min[0] && first[1] <= max[1] && last[1] >= min[1],
+        }
+    }
+
     pub fn needs(self, [x, z]: [i64; 2]) -> bool {
         match self {
             Self::AreaWide => true,

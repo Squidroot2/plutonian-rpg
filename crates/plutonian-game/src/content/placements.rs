@@ -114,8 +114,7 @@ impl InnInfestationRoster {
     }
 }
 
-/// Campaign terrain pairs positioned at the Surface origin.
-/// Each variant identifies one placement, shared by its visual and collision trees.
+/// Campaign scenes positioned at the Surface origin.
 #[derive(
     Component, Clone, Copy, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd, VariantArray,
 )]
@@ -123,14 +122,18 @@ impl InnInfestationRoster {
 pub enum SurfaceScene {
     Outpost,
     SouthBasin,
+    SouthBasinGills,
+    SouthBasinRoots,
 }
 
 impl SurfaceScene {
-    pub fn models(self) -> [&'static str; 2] {
+    pub fn models(self) -> &'static [&'static str] {
         use crate::loading::*;
         match self {
-            Self::Outpost => [OUTPOST_MODEL, OUTPOST_COLLISION_MODEL],
-            Self::SouthBasin => [SOUTH_BASIN_MODEL, SOUTH_BASIN_COLLISION_MODEL],
+            Self::Outpost => &[OUTPOST_MODEL, OUTPOST_COLLISION_MODEL],
+            Self::SouthBasin => &[SOUTH_BASIN_MODEL, SOUTH_BASIN_COLLISION_MODEL],
+            Self::SouthBasinGills => &["models/south_basin_gills.glb"],
+            Self::SouthBasinRoots => &["models/south_basin_roots.glb"],
         }
     }
 }
@@ -951,7 +954,7 @@ mod tests {
         assert!(cells.keys().eq(small.keys()));
         assert_eq!(
             cells.len(),
-            3 + 2
+            3 + SurfaceScene::VARIANTS.len()
                 + placements.guard_posts.len()
                 + placements
                     .encounters()
@@ -970,8 +973,8 @@ mod tests {
             assert!(small[&PlacementKey::Pickup(id)].needs([-2, -1]));
         }
         assert!(cells[&PlacementKey::Pickup(remote.id)].needs([100, 100]));
-        for scene in SurfaceScene::VARIANTS {
-            let span = cells[&PlacementKey::Scene(*scene)];
+        for scene in [SurfaceScene::Outpost, SurfaceScene::SouthBasin] {
+            let span = cells[&PlacementKey::Scene(scene)];
             assert!(span.needs([0, 0]) && span.needs([1, 0]));
             assert!(!span.needs([2, 0]));
         }

@@ -269,3 +269,37 @@ Tracing adds overhead, so use these to find hotspots and not as frame-time basel
 - Frame times were measured with Mesa's headless swapchain, so they exclude presentation;
   only the trace was shown on screen.
 - Page cache eviction is a request to the kernel, not a guarantee.
+
+## South Basin scenery pilot comparison
+
+Measured on 2026-12-27 on the same RX 9070 host at 1280×800.
+Each case ran the release smoke build with a warm cache,
+the same checkpoint and Surface tour,
+one round trip through each interior and one-second settles.
+The distant counts are medians from seconds 100 to 140 of the tour on the Listening Flats.
+
+| Current Surface, desktop swapchain | Distant entities | Distant mesh entities | Distant colliders | Peak RSS MiB | Peak VRAM MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole Area | 13,046 | 5,421 | 829 | 925 | 536 |
+| Stream scenery | 12,994 | 5,398 | 829 | 997 | 537 |
+
+The desktop compositor paced the whole-Area sample at 60 Hz.
+The streamed run presented uncapped.
+The desktop traces use different presentation pacing,
+so compare frame costs using the expanded unpaced pair below.
+
+Both expanded runs used Mesa's headless swapchain on the desktop GPU,
+matching the published unpaced baseline.
+
+| Surface plus 3 copies | Tour p50 ms | Tour p95 ms | Tour max ms | After-tour settled p95 ms | Distant mesh entities | Distant colliders | Peak RSS MiB | Peak VRAM MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Whole Area | 2.79 | 3.55 | 10.56 | 3.52 | 14,151 | 3,187 | 996 | 537 |
+| Stream scenery | 2.78 | 3.55 | 10.39 | 3.52 | 14,128 | 3,187 | 1,020 | 537 |
+
+The published expanded warm runs recorded a tour p95 of 3.35–3.39 ms and worst frames of 10 ms.
+The two pilot policies had the same tour and settled p95 in this comparison.
+Streaming released 52 entities on the Flats, including 23 meshes,
+and both policies retained 35,549 Surface navigation polygons.
+The streamed runs also had higher sampled peak RSS.
+This pilot demonstrated bounded scenery residency while preserving traversal costs.
+Keep it opt-in while the measurable benefit is limited to the detail that was evicted.
