@@ -13,8 +13,8 @@ pub(crate) use plutonian_game::{
     combat_audio, combat_feedback, config, consumables, content, crafting, crossing, dialogue,
     dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
     interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
-    npc_route, paths, player, powers, practice_dummy, quest, ranged, save, skills, statuses,
-    storage, trading, weapon, world, worm, worm_nest,
+    npc_route, paths, player, powers, practice_dummy, quest, ranged, save, simulation_level,
+    skills, statuses, storage, trading, weapon, world, worm, worm_nest,
 };
 #[cfg(test)]
 pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
@@ -333,6 +333,7 @@ fn add_game_plugins(
         .add_plugins((inn_cellar::InnCellarPlugin, clara_abbey::ClaraAbbeyPlugin))
         .add_plugins(npc_flight::NpcFlightPlugin)
         .add_plugins(npc_route::NpcRoutePlugin)
+        .add_plugins(simulation_level::SimulationLevelPlugin)
         .add_plugins(lantern::LanternPlugin);
     if !settings_smoke {
         app.insert_resource(navigation::NavigationMeshes::with_disk_cache(

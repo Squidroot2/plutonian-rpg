@@ -224,6 +224,9 @@ pub struct ActorStatuses {
     cooldowns: BTreeMap<StatusSourceKey, f64>,
     next_instance_id: u64,
     next_order: u64,
+    /// Incremented only when instances or cooldowns are added, refreshed,
+    /// replaced, cleared, or expire — never on routine countdown ticks.
+    composition_revision: u64,
 }
 
 #[allow(
@@ -233,8 +236,15 @@ pub struct ActorStatuses {
 impl ActorStatuses {
     /// Remove every active status instance, reservation, and cooldown from this actor.
     pub fn clear(&mut self) {
+        if !self.is_empty() {
+            self.composition_revision = self.composition_revision.wrapping_add(1);
+        }
         self.instances.clear();
         self.cooldowns.clear();
+    }
+
+    pub(crate) const fn composition_revision(&self) -> u64 {
+        self.composition_revision
     }
 
     pub fn is_empty(&self) -> bool {
@@ -284,6 +294,8 @@ impl ActorStatuses {
         if delta_s <= 0.0 || !delta_s.is_finite() {
             return;
         }
+        let prev_instances = self.instances.len();
+        let prev_cooldowns = self.cooldowns.len();
         self.instances
             .retain_mut(|instance| match &mut instance.remaining_s {
                 Some(remaining) => {
@@ -296,6 +308,9 @@ impl ActorStatuses {
             *remaining -= delta_s;
             *remaining > 0.0
         });
+        if self.instances.len() != prev_instances || self.cooldowns.len() != prev_cooldowns {
+            self.composition_revision = self.composition_revision.wrapping_add(1);
+        }
     }
 
     /// Admit a validated catalog definition onto this recipient.
@@ -350,6 +365,7 @@ impl ActorStatuses {
         {
             self.cooldowns.insert(key, cooldown);
         }
+        self.composition_revision = self.composition_revision.wrapping_add(1);
         Ok(id)
     }
 
@@ -447,6 +463,7 @@ impl ActorStatuses {
             });
         }
         let removed = self.instances.remove(index);
+        self.composition_revision = self.composition_revision.wrapping_add(1);
         let cooldown_started = if removed.cooldown_trigger == CooldownTrigger::OnLastUse
             && let Some(cooldown) = removed.cooldown_s
         {

@@ -981,6 +981,9 @@ pub(super) fn restore_npc_entity(
             crate::crossing::village::travel(),
         ));
     }
+    if let Some(mut relevance) = world.get_mut::<crate::simulation_level::ActorRelevance>(entity) {
+        *relevance = crate::simulation_level::ActorRelevance::active();
+    }
     let mut commands = world.entity_mut(entity);
     if actor.dead {
         commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
