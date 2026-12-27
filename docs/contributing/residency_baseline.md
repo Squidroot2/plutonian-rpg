@@ -81,6 +81,30 @@ Other observations from the replay, all estimates:
 
 The 128 m and 256 m widths and the 3 x 3 block are starting experiments, not decisions.
 
+## Budget for one outdoor Area
+
+The [size goal](../design/area-residency.md#size-of-one-area) starts at the "3 copies" workload, the largest size measured here.
+That is about four times the Surface terrain as it stood at the commit listed above.
+The ceiling is the fixed totals below, so it does not move as the Surface changes:
+
+| Measure | Starting ceiling |
+| --- | --- |
+| Drawn and collision triangles | 0.94 M |
+| Colliders | about 3,200 |
+| Entities after a new game | about 28,400 |
+| Navigation polygons | about 35,500 |
+
+At that size, frame times stayed close to those of the unexpanded Surface, and returning to it took about 500 ms.
+Generating navigation without a cache took over 14 s and raised peak memory to 5.4 GiB,
+so navigation is the first limit to expect until meshes ship with the game (#1242).
+Stay under these totals rather than aiming to fill them.
+
+These values are provisional.
+The copies reused existing models and textures and added no actors,
+so they say nothing about the cost of new art or a larger population.
+Repeat the measurement with unique art and realistic populations before relying on them,
+and use the [population baseline](population_baseline.md) for actor costs.
+
 ## Time to play
 
 | copies | cache | scenario | launch to playable (s) | new game load (ms) | checkpoint load (ms) | navigation on disk (MB) |

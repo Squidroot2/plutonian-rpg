@@ -24,6 +24,8 @@ World geography separates four distinct concepts:
   a distinct mechanical space driving residency, respawning, interactions, and active map context
   (see [area-residency.md](area-residency.md)).
   Only one Area is resident at a time, and each Area owns a fallback HUD display name.
+  An **outdoor Area** is a large piece of the map, such as Nivalis Basin or Clara Abbey's high ice.
+  An **interior Area** is an enclosed space entered from another Area.
 - **Region** (*Where am I right now on the HUD?*):
   a named, bounded zone within an Area that supplies the HUD place label
   and can influence local lighting.
@@ -31,19 +33,21 @@ World geography separates four distinct concepts:
   using elevation bounds for vertically stacked spaces like caverns
   and the first match in catalog order where zones overlap —
   and carry no saved state, map reveal, or XP.
+  A Region is never a separate piece of the world;
+  use "outdoor Area" for that.
 
 Two pairs illustrate why these roles stay separate:
 
 - **The Relay hatch versus the Old Relay:**
-  the surface hatch is a Landmark charted from the start;
+  the hatch in Nivalis is a Landmark charted from the start;
   the Old Relay interior is a separate Area and a discoverable Location that pays XP on entry.
 - **The Listening Flats versus the overlook:**
-  the Listening Flats is a broad Surface Region shown on the HUD;
+  the Listening Flats is a broad Region of Nivalis Basin shown on the HUD;
   the overlook is a specific Location inside it (sharing its trigger across cliff lip and valley floor)
   that awards discovery XP and gains a map pin.
 
 Locations represent destinations rather than individual buildings inside a settlement.
-The Crossing Inn is a Surface Location, while the locked cellar beneath its storeroom is a separate Area
+The Crossing Inn is a Location in Nivalis Basin, while the locked cellar beneath its storeroom is a separate Area
 with no second Location or discovery reward of its own.
 
 ## The map and orientation
@@ -62,18 +66,40 @@ To help players orient during an outing without revealing live coordinates,
 the map names the last Location discovered on the current outing;
 this anchor is not saved and clears on sleep, since the next outing begins at a known bed.
 
-Separate Areas cannot be projected meaningfully onto the Surface sheet,
-so the map tab displays the Surface as the main sheet
-and gives other Areas their own place on the same tab.
-Outlying regions like [Clara Abbey](monastery.md) get a sheet of their own beside it,
-which appears with the first discovery there so the map never gives the place away.
-Interior Areas like the Old Relay are listed by name.
+### Sheets
+
+Every outdoor Area has its own sheet, and all of them have equal standing.
+The map tab shows one sheet at a time at a readable size, with a list of known sheets to choose from.
+One combined chart would shrink every place as the world grew,
+and its empty space would show where undiscovered Areas lie.
+
+- **Which sheets are known:**
+  Nivalis Basin is known from the start.
+  Any other sheet joins the list with the first Location discovered on it.
+  Until then the map does not mention it, count it or leave a gap for it.
+- **Which sheet opens first:**
+  the map opens on the sheet for the player's current Area.
+  Inside an interior without a sheet, it opens on the outdoor Area that holds the entrance.
+  If that sheet is still unknown, it opens on the last one viewed.
+  This shows no more than the HUD place label already does, so it is not a player dot.
+- **How sheets connect:**
+  a border mark sits where the way through leaves the sheet and names the neighbor.
+  Choosing the mark turns to that sheet.
+  It appears on both sheets once both are known.
+  Neighbors share north and one [world frame](area-residency.md#laying-out-neighbors),
+  so a way out at the south of one sheet enters at the north of the next.
+- **Interiors:**
+  an interior is listed by name under the outdoor Area that holds its entrance, once it is discovered.
+  A large interior can have a sheet of its own when its layout is worth charting.
+  That sheet follows the same discovery rule.
+
 The map tab also displays the current date in the six-day Plutonian week,
 derived from the same day counter used by sleep and checkpoints.
 
 ## Compass pins
 
 The HUD compass pins discovered Locations in the player's current Area at their horizontal bearing.
+Places in other Areas have no pins, even when their direction is known.
 Locations outside the visible arc are dropped rather than clamped to the edges,
 keeping the strip strictly about what lies ahead.
 Each Location kind uses a distinct silhouette that scales subtly with distance
