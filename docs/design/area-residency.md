@@ -139,7 +139,7 @@ Partial loading within an Area is not one of the options.
 1. Choose its neighbor and the natural break where they meet,
    then place it in the shared world frame at that bearing.
 2. Shape the approach, mouth and landing on both sides, and add a backdrop to each side.
-3. Give it a name, a lighting mood, fall limits and a place to recover to.
+3. Give it a name and a lighting mood.
    These facts go in its [Area definition](content-authoring.md#area-definitions).
 4. Chart its outline and place its [Locations and Regions](locations.md).
 5. Place encounters clear of the border, and choose which ones [renew](respawning.md).
@@ -195,13 +195,17 @@ If destination assets fail to load, the source remains intact.
 If construction or the landing probe fails after teardown,
 the partial destination is discarded and the source Area is rebuilt at the exact departure state without re-entry resets.
 Both paths report failure without granting discovery, quest credit, or a checkpoint rollback.
-Each Area has its own out-of-bounds limits and a named place to recover to after a fall.
-Recovery uses the same transfer path when that place is in another Area.
-A fall must not send the player across the world:
-any other outdoor Area recovers beside one of its borders,
-as the high ice does at the pass behind the Crossing Inn,
-and an interior recovers in the outdoor Area that holds its entrance.
-Nivalis Basin and its interiors recover at Nivalis.
+
+### Falling outside the map
+
+Leaving the playable space is always a bug, and recovery is only a safety net.
+Every Area handles it the same way:
+the player returns to where they last entered the current Area,
+whether that was a landing, a checkpoint bed or the start of a new run.
+They have already stood there safely, so they cannot drop straight back through the same hole.
+Live progress is kept, and no transfer is needed.
+The game logs a warning with the Area and position so the hole can be found and fixed.
+The limits that detect a fall follow the Area's terrain.
 
 ## Session-wide presentation and asset residency
 

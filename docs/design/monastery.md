@@ -31,8 +31,7 @@ Wayfinding relies on visible landmarks rather than quest markers:
   giving Clara Abbey and the Clan hunting camp their own map pins and compass headings once found,
   with a fallback Area display name and bounded HUD Regions for the ridge and outer shelf.
 
-The pass is open from the player's first visit to the inn,
-and a fall from the high ice recovers outside the pass rather than at Nivalis.
+The pass is open from the player's first visit to the inn.
 
 ![The pass behind the inn, the ridge trail, the abbey forecourt, and the Clan hunting camp](images/clara-abbey-trail.jpg)
 

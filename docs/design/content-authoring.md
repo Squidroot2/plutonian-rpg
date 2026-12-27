@@ -125,7 +125,6 @@ A definition holds:
 - for an interior, the Area that holds its main entrance;
 - its visual and collision scenes, including any backdrop;
 - the lighting profile it uses by default;
-- its fall limits and the place a fall recovers to;
 - whether it has a map sheet, which an outdoor Area always does.
 
 A transition is one record in the same catalog that names both of its ends.
@@ -141,8 +140,8 @@ and how it blends at a doorway, locked entrances, moving fixtures and encounters
 A definition selects one of these by name and never describes its steps.
 
 Validation rejects a missing or unknown fact and names the Area and the field.
-It also rejects an outdoor Area with no transition, an interior whose entrance chain never reaches an outdoor Area,
-a landing outside its Area's fall limits, and a fall that recovers inside another interior.
+It also rejects an outdoor Area with no transition
+and an interior whose entrance chain never reaches an outdoor Area.
 Asset checks confirm that each landing has ground beneath it and room to stand.
 
 ## Identity survives editing
