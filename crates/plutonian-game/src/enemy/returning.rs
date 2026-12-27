@@ -300,8 +300,9 @@ pub enum Disengagement {
 /// any committed attack — passes `None`, so a committed attack is cancelled
 /// immediately instead of producing its hit or projectile. Recovery always
 /// finishes before the return home starts, so a recovering actor neither
-/// moves home early nor resumes its attack. Already-released projectiles
-/// are untouched: they keep flying under their own systems.
+/// moves home early nor resumes its attack. Disengagement itself does not
+/// touch already-released projectiles; their own systems govern them (the
+/// spit advance system clears them when no living player remains).
 pub fn disengage_without_target(
     recovery_remaining: Option<f32>,
     delta: f32,
@@ -506,7 +507,7 @@ pub(crate) mod tests {
         player::{PLAYER_GROUND_OFFSET, Player},
         roach,
         spitter_roach::{self, SpitterPhase, SpitterPursuit},
-        test_app::{finish_app, step_until},
+        test_app::{STEP, finish_app, step_until},
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };
 
@@ -582,6 +583,8 @@ pub(crate) mod tests {
         searching: fn(&World, Entity) -> bool,
         returning: fn(&World, Entity) -> bool,
         attacking: fn(&World, Entity) -> bool,
+        /// The committed part of the attack, past any telegraph (Brace, for the Charger).
+        committed: fn(&World, Entity) -> bool,
         recovery_remaining: fn(&World, Entity) -> Option<f32>,
         /// Player distance (metres along +Z from home) for the committed-attack scenario.
         committed_distance_m: f32,
@@ -659,6 +662,12 @@ pub(crate) mod tests {
                     MeleePhase::Windup(_) | MeleePhase::Recovery(_)
                 )
             },
+            committed: |world, actor| {
+                matches!(
+                    phase::<MeleePursuit>(world, actor).phase,
+                    MeleePhase::Windup(_)
+                )
+            },
             approach: |world, actor| {
                 phase::<MeleePursuit>(world, actor).phase == MeleePhase::Pursuing
             },
@@ -696,6 +705,12 @@ pub(crate) mod tests {
                     ChargerPhase::Brace(_) | ChargerPhase::Rush { .. }
                 )
             },
+            committed: |world, actor| {
+                matches!(
+                    phase::<ChargerPursuit>(world, actor).phase,
+                    ChargerPhase::Rush { .. }
+                )
+            },
             approach: |world, actor| {
                 phase::<ChargerPursuit>(world, actor).phase == ChargerPhase::Pursuing
             },
@@ -728,6 +743,12 @@ pub(crate) mod tests {
                 phase::<SpitterPursuit>(world, actor).phase == SpitterPhase::Returning
             },
             attacking: |world, actor| {
+                matches!(
+                    phase::<SpitterPursuit>(world, actor).phase,
+                    SpitterPhase::Windup { .. }
+                )
+            },
+            committed: |world, actor| {
                 matches!(
                     phase::<SpitterPursuit>(world, actor).phase,
                     SpitterPhase::Windup { .. }
@@ -793,7 +814,7 @@ pub(crate) mod tests {
                 });
             }
             LossScenario::Committed => {
-                step_until(app, 600, |world| (species.attacking)(world, actor));
+                step_until(app, 600, |world| (species.committed)(world, actor));
             }
             LossScenario::Recovery => {
                 step_until(app, 2_000, |world| {
@@ -801,6 +822,36 @@ pub(crate) mod tests {
                 });
             }
         }
+    }
+
+    fn loss_scenario_app(species: &Species, scenario: LossScenario) -> (App, Entity, Entity, Vec3) {
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            RigidBody::Static,
+            Collider::cuboid(30.0, 1.0, 30.0),
+            Transform::from_xyz(0.0, -0.5, 0.0),
+        ));
+        let player_z = match scenario {
+            LossScenario::Committed => species.committed_distance_m,
+            LossScenario::Approach | LossScenario::Recovery => 5.5,
+        };
+        let player = world
+            .spawn((
+                Player::default(),
+                Health::new(500.0),
+                Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, player_z),
+            ))
+            .id();
+        let home = Vec3::new(0.0, species.ground_offset, 0.0);
+        let actor = (species.spawn)(&mut world.commands(), Transform::from_translation(home));
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+        (app, player, actor, home)
     }
 
     #[test]
@@ -814,34 +865,13 @@ pub(crate) mod tests {
                 LossScenario::Recovery,
             ] {
                 let name = species.name;
-                let mut app = test_app();
-                let world = app.world_mut();
-                world.spawn((
-                    RigidBody::Static,
-                    Collider::cuboid(30.0, 1.0, 30.0),
-                    Transform::from_xyz(0.0, -0.5, 0.0),
-                ));
-                let player_z = match scenario {
-                    LossScenario::Committed => species.committed_distance_m,
-                    LossScenario::Approach | LossScenario::Recovery => 5.5,
-                };
-                let player = world
-                    .spawn((
-                        Player::default(),
-                        Health::new(500.0),
-                        Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, player_z),
-                    ))
-                    .id();
-                let home = Vec3::new(0.0, species.ground_offset, 0.0);
-                let actor =
-                    (species.spawn)(&mut world.commands(), Transform::from_translation(home));
-                world
-                    .resource_mut::<NextState<GameState>>()
-                    .set(GameState::Playing);
-                for _ in 0..3 {
-                    app.update();
-                }
+                let (mut app, player, actor, home) = loss_scenario_app(species, scenario);
 
+                let spawn_speed = app
+                    .world()
+                    .get::<GroundMovement>(actor)
+                    .expect("actor movement")
+                    .speed;
                 drive_to_loss_phase(&mut app, species, scenario, actor, home);
 
                 let recovery_at_loss = (species.recovery_remaining)(app.world(), actor);
@@ -872,6 +902,17 @@ pub(crate) mod tests {
                         projectile_count(&mut app) <= projectiles_at_loss,
                         "{name} {scenario:?}: losing the target must not release a new projectile"
                     );
+                    if tick == 0 && projectiles_at_loss > 0 {
+                        // A shot released before the loss follows its existing
+                        // behavior: `advance_spit` clears in-flight shots when
+                        // no living player remains. Disengagement neither
+                        // releases nor hits with it.
+                        assert_eq!(
+                            projectile_count(&mut app),
+                            0,
+                            "{name} {scenario:?}: the already-released shot must be cleared with the target gone"
+                        );
+                    }
                     match scenario {
                         LossScenario::Approach if tick == 0 => {
                             assert!(
@@ -884,6 +925,14 @@ pub(crate) mod tests {
                             assert!(
                                 !(species.attacking)(app.world(), actor),
                                 "{name}: losing the target during a committed attack must cancel it at once"
+                            );
+                            assert_eq!(
+                                app.world()
+                                    .get::<GroundMovement>(actor)
+                                    .expect("actor movement")
+                                    .speed,
+                                spawn_speed,
+                                "{name}: cancelling a committed attack must restore approach speed"
                             );
                         }
                         LossScenario::Recovery => {
@@ -922,35 +971,28 @@ pub(crate) mod tests {
                 );
                 if scenario == LossScenario::Recovery {
                     assert!(saw_recovery_end, "{name}: its recovery must finish");
-                    // Recovery lasts its remaining time at one 20 ms fixed
+                    // Recovery lasts its remaining time at one harness fixed
                     // step per update, plus slack for the finishing tick.
                     use az::CheckedAs as _;
-                    let budget = (recovery_at_loss.expect("recovery is running") / 0.02)
-                        .ceil()
-                        .checked_as::<usize>()
-                        .expect("recovery tick budget fits in usize")
+                    let budget = (recovery_at_loss.expect("recovery is running")
+                        / STEP.as_secs_f32())
+                    .ceil()
+                    .checked_as::<usize>()
+                    .expect("recovery tick budget fits in usize")
                         + 2;
                     assert!(
                         recovery_ticks <= budget,
                         "{name}: recovery without a target lasted {recovery_ticks} ticks, budget {budget}"
                     );
-                    if projectiles_at_loss > 0 {
-                        // A shot released before the loss keeps flying and
-                        // expires on its own; disengaging must not clear it
-                        // early or spawn another.
-                        for _ in 0..600 {
-                            if projectile_count(&mut app) == 0 {
-                                break;
-                            }
-                            app.update();
-                        }
-                        assert_eq!(
-                            projectile_count(&mut app),
-                            0,
-                            "{name}: the already-released shot must expire"
-                        );
-                    }
                 }
+                assert_eq!(
+                    app.world()
+                        .get::<GroundMovement>(actor)
+                        .expect("actor movement")
+                        .speed,
+                    spawn_speed,
+                    "{name} {scenario:?}: returning home must leave approach speed set"
+                );
 
                 // A fresh target near home is reacquired after arriving.
                 app.world_mut().spawn((

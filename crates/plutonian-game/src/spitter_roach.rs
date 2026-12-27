@@ -406,8 +406,8 @@ fn plan_spitter_actions(
 
 /// One tick with no available target: finish any recovery, then head home.
 /// A committed windup passes no recovery and is cancelled, so no further
-/// projectile is released; one already released keeps flying under its
-/// own systems.
+/// projectile is released; already-released shots follow their own systems
+/// (cleared when no living player remains).
 fn disengage_spitter(
     pursuit: &mut SpitterPursuit,
     motion: &mut GroundMovement,
