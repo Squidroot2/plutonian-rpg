@@ -42,8 +42,10 @@ pwsh scripts/smoke.ps1 audio
 pwsh scripts/smoke.ps1 console
 ```
 
-CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes,
-running formatting, Clippy, asset validation, Ruff, Pyright, and PSScriptAnalyzer on Ubuntu.
+CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes.
+On Ubuntu, build/test, formatting/Clippy, asset/save validation, and script checks
+(Ruff, release-policy tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
+so each reports its own failures without waiting on the others.
 Markdown-only changes run only the Markdown link check.
 Windows GPU smoke scenarios run manually.
 See [coding standards](coding-standards.md) for testing principles,
