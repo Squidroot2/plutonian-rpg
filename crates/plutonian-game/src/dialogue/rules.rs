@@ -179,6 +179,7 @@ impl Condition {
 
     fn validate_shape(&self) -> Result<(), String> {
         match self {
+            Self::Predicate(predicate) => predicate.validate_shape(),
             Self::Not(condition) => condition.validate_shape(),
             Self::Any(conditions) | Self::All(conditions) => {
                 if conditions.is_empty() {
@@ -199,12 +200,15 @@ impl Condition {
     fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
         let quests = references.quests;
         match self {
-            Self::Predicate(predicate) => validate_predicate(predicate, references)?,
+            Self::Predicate(predicate) => validate_predicate(predicate, references)
+                .map_err(|error| format!("field Predicate.{error}"))?,
             Self::QuestActive(quest) => {
-                validate_predicate(&QuestPredicate::QuestActive(*quest), references)?;
+                validate_predicate(&QuestPredicate::QuestActive(*quest), references)
+                    .map_err(|_| format!("field QuestActive names unknown quest {quest}"))?;
             }
             Self::QuestComplete(quest) => {
-                validate_predicate(&QuestPredicate::QuestCompleted(*quest), references)?;
+                validate_predicate(&QuestPredicate::QuestCompleted(*quest), references)
+                    .map_err(|_| format!("field QuestComplete names unknown quest {quest}"))?;
             }
             Self::CanStart { quest, action } => {
                 if !quests.contains(*quest) {
@@ -235,11 +239,11 @@ impl Condition {
             }
             Self::Remembered(event) => {
                 validate_predicate(&QuestPredicate::Remembered(*event), references)
-                    .map_err(|error| format!("field Remembered: {error}"))?;
+                    .map_err(|error| format!("field {error}"))?;
             }
             Self::HasFact(fact) => {
                 validate_predicate(&QuestPredicate::HasFact(*fact), references)
-                    .map_err(|error| format!("field HasFact: {error}"))?;
+                    .map_err(|error| format!("field {error}"))?;
             }
             Self::Occurred(_)
             | Self::BeaconPowered

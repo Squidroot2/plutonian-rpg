@@ -2249,7 +2249,7 @@ mod tests {
                     transitions: [(when: Event(Greeted("ilo")), to: Objective("listen"))]),
                 (id: "listen", title: "Hear the story", directions: "Listen to the keeper.",
                     transitions: [(when: Predicate(All([HasFact("heard_ilo_story"),
-                        Any([Remembered(Greeted("ilo")), Not(QuestUnstarted("last_light"))])])),
+                        Any([Remembered(Greeted("ilo")), Not(QuestActive("last_light"))])])),
                         to: Complete)]),
             ],
         )"#,
@@ -2287,6 +2287,9 @@ mod tests {
             }
         };
         assert_state(&journal, 0);
+        let remembered = QuestPredicate::Remembered(greeting);
+        assert!(!remembered.holds(&journal));
+        assert!(QuestPredicate::QuestActive(LAST_LIGHT).holds(&journal));
         for invalid in [
             "All([Not(HasItem(item: \"battery\", count: 1))])",
             "Any([Event(Greeted(\"ilo\"))])",
@@ -2313,7 +2316,7 @@ mod tests {
             &facts,
         )
         .expect("authored history restores");
-        assert!(journal.remembers(greeting));
+        assert!(remembered.holds(&journal));
         assert!(journal.has_fact(fact));
         assert_state(&journal, 1);
         let mut failed = journal.clone();

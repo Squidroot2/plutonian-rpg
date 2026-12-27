@@ -58,41 +58,63 @@ impl QuestPredicate {
         self.validate_history(npcs, facts)
     }
 
+    pub(super) fn validate_shape(&self) -> Result<(), String> {
+        self.check_leaves(&|_| Ok(()))
+    }
+
     pub(super) fn validate_quests(
         &self,
         valid_quest: &impl Fn(QuestId) -> bool,
     ) -> Result<(), String> {
-        self.check_leaves(&|leaf| match leaf {
-            Self::QuestActive(id)
-            | Self::QuestCompleted(id)
-            | Self::QuestFailed(id)
-            | Self::QuestUnstarted(id)
-                if !valid_quest(*id) =>
-            {
-                Err(format!("has an invalid quest reference: {id}"))
+        self.check_leaves(&|leaf| {
+            let (field, id) = match leaf {
+                Self::QuestActive(id) => ("QuestActive", id),
+                Self::QuestCompleted(id) => ("QuestCompleted", id),
+                Self::QuestFailed(id) => ("QuestFailed", id),
+                Self::QuestUnstarted(id) => ("QuestUnstarted", id),
+                _ => return Ok(()),
+            };
+            if !valid_quest(*id) {
+                return Err(format!("{field} has an invalid quest reference: {id}"));
             }
-            _ => Ok(()),
+            Ok(())
         })
     }
 
     pub(super) fn validate_history(&self, npcs: &Npcs, facts: &FactCatalog) -> Result<(), String> {
         self.check_leaves(&|leaf| match leaf {
-            Self::Remembered(event) => event.validate(npcs),
-            Self::HasFact(fact) => facts.require(*fact),
+            Self::Remembered(event) => event
+                .validate(npcs)
+                .map_err(|error| format!("Remembered: {error}")),
+            Self::HasFact(fact) => facts
+                .require(*fact)
+                .map_err(|error| format!("HasFact: {error}")),
             _ => Ok(()),
         })
     }
 
     fn check_leaves(&self, check: &impl Fn(&Self) -> Result<(), String>) -> Result<(), String> {
         match self {
-            Self::Not(predicate) => predicate.check_leaves(check),
+            Self::Not(predicate) => predicate
+                .check_leaves(check)
+                .map_err(|error| format!("Not.{error}")),
             Self::Any(predicates) | Self::All(predicates) => {
                 if predicates.is_empty() {
                     return Err("has an empty Any or All".into());
                 }
                 predicates
                     .iter()
-                    .try_for_each(|predicate| predicate.check_leaves(check))
+                    .enumerate()
+                    .try_for_each(|(index, predicate)| {
+                        let group = if matches!(self, Self::Any(_)) {
+                            "Any"
+                        } else {
+                            "All"
+                        };
+                        predicate
+                            .check_leaves(check)
+                            .map_err(|error| format!("{group}[{index}].{error}"))
+                    })
             }
             leaf => check(leaf),
         }

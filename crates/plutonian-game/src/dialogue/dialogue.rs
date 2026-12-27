@@ -1017,6 +1017,37 @@ mod tests {
     }
 
     #[test]
+    fn shared_predicates_validate_shape_and_references_in_dialogue() {
+        let empty = ron::from_str("Predicate(Not(Any([])))").expect("predicate parses");
+        let error = rules::validate_conditions(&[empty]).expect_err("content rejects empty Any");
+        assert!(error.contains("empty Any or All"), "{error}");
+
+        for (condition, expected) in [
+            (r#"Predicate(Not(QuestCompleted("last_light")))"#, None),
+            (
+                r#"Predicate(All([Not(QuestActive("missing_quest"))]))"#,
+                Some(
+                    "field Predicate.All[0].Not.QuestActive has an invalid quest reference: missing_quest",
+                ),
+            ),
+            (
+                r#"Predicate(HasFact("missing_fact"))"#,
+                Some("field Predicate.HasFact: Unknown fact missing_fact"),
+            ),
+        ] {
+            let authored =
+                format!(r#"(id: "t", label: "Ask", when: [{condition}], reply: Text("Done."))"#);
+            let result = validate_with_topic(&authored);
+            if let Some(expected) = expected {
+                let error = result.expect_err("unknown reference");
+                assert!(error.contains(expected), "{error}");
+            } else {
+                result.expect("known reference");
+            }
+        }
+    }
+
+    #[test]
     fn malformed_rules_fail_validation_and_name_the_topic() {
         let topic = |when: &str, outcomes: &str| {
             format!(r#"(id: "t", label: "Ask", when: [{when}], reply: Outcomes([{outcomes}]))"#)
