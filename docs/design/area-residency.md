@@ -67,10 +67,10 @@ waits for required scenes, colliders, and navigation meshes,
 probes for walkable landing clearance,
 and commits the new Area, player pose, camera orientation, and HUD together.
 
-If destination preparation or the landing probe fails,
-the partial destination is discarded,
-the source Area is rebuilt at the exact departure state without re-entry resets,
-and the failure is shown without granting discovery, quest credit, or a checkpoint rollback.
+If destination assets fail to load, the source remains intact.
+If construction or the landing probe fails after teardown,
+the partial destination is discarded and the source Area is rebuilt at the exact departure state without re-entry resets.
+Both paths report failure without granting discovery, quest credit, or a checkpoint rollback.
 Out-of-bounds fall recovery from another Area uses the same transfer path to return to the Surface:
 to Nivalis from an interior,
 and to the pass behind the Crossing Inn from the high ice.
@@ -84,6 +84,18 @@ The HUD derives its place label from the committed Area and player position,
 and the map retains discoveries from all Areas.
 Time-of-day and sun settings are session-wide,
 while each Area applies its own lighting, local fixtures, and sky elements when active.
-The current whole-Area implementation keeps asset handles warm in the loading layer
-and caches navigation meshes across visits,
-avoiding redundant disk loads while keeping world instances strictly scoped to the resident Area.
+Loading requests the starting or checkpoint Area alongside session catalogs, audio and shared visuals.
+Characters, equipment, pickups and powers can follow the player between Areas.
+Their handles stay available throughout play.
+Clara Abbey shares the outpost sky without requiring Surface collision.
+
+A transfer starts loading during the fade and keeps the source intact until destination assets are ready.
+Source handles remain available through landing and rollback.
+The last departure stays warm for an immediate return,
+then gives up its slot when a different destination is requested.
+A failed attempt drops the destination after recovery.
+Replacing the session releases the old Area handles and tinted material variants.
+Live scenes retain their own dependencies until despawn.
+Navigation meshes remain cached by Area and layout across visits,
+independently of the terrain scenes.
+Offline asset validation still checks the entire campaign.

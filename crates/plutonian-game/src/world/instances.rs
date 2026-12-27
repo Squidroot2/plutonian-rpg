@@ -135,7 +135,7 @@ pub(super) fn build_startup_area(world: &mut World, area: Area) {
     build(world, area, None);
 }
 
-/// Begin construction after the shared model handles are warm.
+/// Begin construction once the Area and its shared dependencies are ready.
 pub fn build_area(world: &mut World, area: Area, mode: LiveRestoreMode) -> Option<Entity> {
     build(world, area, Some(mode))
 }

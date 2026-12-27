@@ -178,7 +178,7 @@ fn spawn_relay(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area == Area::Surface && assets.relay.is_some() {
+    if event.area == Area::Surface && assets.outpost.is_some() {
         spawn_relay_fixtures(
             &mut commands,
             &mut meshes,

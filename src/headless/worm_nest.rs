@@ -204,9 +204,23 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     );
     assert_eq!(count_area_lights(app.world_mut()), surface_counts);
 
+    let nest = app
+        .world()
+        .resource::<crate::loading::GameAssets>()
+        .worm_nest_interior
+        .as_ref()
+        .expect("the last departure stays warm")
+        .0
+        .id();
     // Power the Old Relay hatch, check Relay round trip and both failed-transfer paths.
     super::transfer::power_relay(app.world_mut());
     assert_failed_transfer_preserves_lighting_and_lights(&mut app, surface_counts);
+    assert!(
+        !app.world()
+            .resource::<Assets<bevy::gltf::Gltf>>()
+            .contains(nest),
+        "requesting another interior releases the unused nest model"
+    );
     assert_transfer_snaps_before_reveal(
         &mut app,
         DungeonTarget::Hatch,
@@ -657,18 +671,11 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
     let hatch = dungeon_entity(app.world_mut(), DungeonTarget::Hatch);
 
     // Failed preparation before teardown.
-    let relay = app
-        .world_mut()
-        .resource_mut::<crate::loading::GameAssets>()
-        .relay
-        .take();
+    super::area_instances::break_destination(app.world_mut(), Area::OldRelay);
     app.world_mut().trigger(UseDungeonTarget(hatch));
     wait_for_transfer(app, Area::Surface);
     assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
     assert_eq!(count_area_lights(app.world_mut()), surface_counts);
-    app.world_mut()
-        .resource_mut::<crate::loading::GameAssets>()
-        .relay = relay;
     tap_key(app, KeyCode::KeyE, "e");
 
     // Failed landing after teardown + Surface rebuild.
@@ -713,17 +720,11 @@ fn failed_fall_transfer_resumes_on_ground_in_the_rebuilt_interior() {
     let health = world.actor_data::<Health>().current();
     let day = world.resource::<RespawnClock>().day();
 
-    let assets = world
-        .resource_mut::<crate::loading::GameAssets>()
-        .outpost
-        .take();
+    super::area_instances::break_destination(world, Area::Surface);
     world.actor_data_mut::<Transform>().translation.y = -20.0;
     wait_for_transfer(&mut app, Area::WormNest);
     assert!(app.world().get::<AreaInstance>(source).is_some());
     assert_fall_failure_notice(app.world());
-    app.world_mut()
-        .resource_mut::<crate::loading::GameAssets>()
-        .outpost = assets;
     tap_key(&mut app, KeyCode::KeyE, "e");
 
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;

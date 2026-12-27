@@ -126,6 +126,7 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
             crate::inn_cellar::ORIGIN + crate::inn_cellar::HATCH_LANDING_LOCAL + Vec3::Y,
         ),
     ] {
+        super::area_instances::prepare_area(&mut app, area);
         let instance = build_area(app.world_mut(), area, LiveRestoreMode::Reentry)
             .expect("the Area builds with warm assets");
         step_until(&mut app, 100_000, |world| {
