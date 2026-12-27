@@ -152,7 +152,6 @@ pub struct LiveAreaRecords {
     areas: [LiveAreaState; Area::COUNT],
     evicted: [EvictedArea; Area::COUNT],
     absent: [bool; Area::COUNT],
-    guards_hostile: bool,
     next_pickup_id: u64,
 }
 
@@ -245,21 +244,6 @@ impl LiveAreaRecords {
         !self.evicted(area).is_empty()
     }
 
-    pub(super) fn guards_hostile(&self) -> bool {
-        self.guards_hostile
-    }
-
-    /// The hostility a bed checkpoint records: the absent Surface
-    /// record while the Surface is absent, otherwise the resident
-    /// security resource.
-    pub(super) fn checkpoint_guards_hostile(&self, resident_hostile: bool) -> bool {
-        if self.is_absent(Area::Surface) {
-            self.guards_hostile()
-        } else {
-            resident_hostile
-        }
-    }
-
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
         self.state(Area::Surface).gate_elapsed
     }
@@ -346,7 +330,6 @@ impl LiveAreaRecords {
                 },
             );
         }
-        records.guards_hostile = save.world.guards_hostile;
         for (&id, saved) in &save.npcs {
             if id.area() != startup {
                 let contributed = save.experience.npc_contributions.contains(&id);
@@ -715,13 +698,7 @@ pub fn capture_area_records(world: &mut World, area: Area) {
             state.gate_elapsed = Some(gate.elapsed());
         }
     }
-    let hostile = world
-        .get_resource::<OutpostSecurity>()
-        .is_some_and(|security| security.hostile);
     let mut records = world.resource_mut::<LiveAreaRecords>();
-    if area == Area::Surface {
-        records.guards_hostile = hostile;
-    }
     *records.state_mut(area) = state;
     records.set_absent(area, true);
 }
@@ -745,15 +722,7 @@ pub enum LiveRestoreMode {
 /// awards no credit. Entities are expected to be freshly spawned for
 /// this Area, so their pursuit and animation state starts cleared.
 pub fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode) {
-    let (state, hostile) = {
-        let records = world.resource::<LiveAreaRecords>();
-        (records.state(area).clone(), records.guards_hostile)
-    };
-    if area == Area::Surface
-        && let Some(mut security) = world.get_resource_mut::<OutpostSecurity>()
-    {
-        security.hostile = hostile;
-    }
+    let state = world.resource::<LiveAreaRecords>().state(area).clone();
     restore_encounters(world, &state, mode);
     restore_npcs(world, &state, mode);
     restore_merchants(world, &state);

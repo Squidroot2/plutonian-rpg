@@ -305,6 +305,13 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
 
     reload(&mut app);
     assert_resident(app.world_mut(), Area::ClaraAbbey);
+    let assets = app.world().resource::<crate::loading::GameAssets>();
+    assert!(assets.clara_abbey.is_some());
+    assert_eq!(
+        assets.surface_terrain().count(),
+        0,
+        "reload releases the previous Surface"
+    );
     assert_beside_guest_bed(&app);
 
     let player = app.world().player_entity();

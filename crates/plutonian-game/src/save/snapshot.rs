@@ -52,11 +52,11 @@ impl Snapshot {
             .map(|(&id, _)| id)
     }
 
-    /// The shared guard hostility saved beside the journal, so a
+    /// The outpost guard hostility saved beside the journal, so a
     /// restored journal re-derives its mirror of the alarm from the
     /// same checkpoint that restores the guards themselves.
     pub(crate) fn guards_hostile(&self) -> bool {
-        self.world.guards_hostile
+        self.world.hostile_groups.is_hostile(OUTPOST_GROUP)
     }
 
     /// The NPCs behind this checkpoint's defeated guard encounters.
@@ -173,6 +173,7 @@ impl Snapshot {
 
     pub(super) fn valid_state(&self) -> bool {
         crate::player::PlayerName::valid(&self.player_name)
+            && self.world.hostile_groups.is_valid()
             && self
                 .world
                 .surface_last_kill

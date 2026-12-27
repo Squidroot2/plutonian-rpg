@@ -3,8 +3,9 @@ use crate::{
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::Dead,
     enemy::{MeleePhase, MeleePursuit, ranged::RangedAttack},
-    guard::{GuardPost, OutpostSecurity},
+    guard::{GuardPost, outpost_defends},
     gullet_moth::{BoundedFlight, FlightPhase},
+    hostility::Hostility,
     player::Player,
     sawjaw::{SawjawFlight, SawjawPhase},
     spitter_roach::{SpitterPhase, SpitterPursuit},
@@ -50,7 +51,7 @@ pub(super) struct Threats<'w, 's> {
     moths: Query<'w, 's, &'static BoundedFlight, Without<Dead>>,
     sawjaws: Query<'w, 's, &'static SawjawFlight, Without<Dead>>,
     guards: Query<'w, 's, (), (With<GuardPost>, Without<Dead>)>,
-    security: Option<Res<'w, OutpostSecurity>>,
+    hostility: Option<Res<'w, Hostility>>,
     player: Query<'w, 's, &'static Transform, With<Player>>,
 }
 
@@ -77,10 +78,10 @@ impl Threats<'_, '_> {
                 .iter()
                 .any(|e| !matches!(e.phase, SawjawPhase::Roosting | SawjawPhase::Returning))
             || (!self.guards.is_empty()
-                && self.security.as_ref().is_some_and(|security| {
+                && self.hostility.as_deref().is_some_and(|hostility| {
                     self.player
                         .single()
-                        .is_ok_and(|pose| security.defends(pose.translation))
+                        .is_ok_and(|pose| outpost_defends(hostility, pose.translation))
                 }))
     }
 }
@@ -88,7 +89,7 @@ impl Threats<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{combat::CombatPlugin, dialogue::Dialogue};
+    use crate::{combat::CombatPlugin, dialogue::Dialogue, guard::OUTPOST_GROUP};
     use bevy::state::app::StatesPlugin;
 
     #[test]
@@ -97,7 +98,10 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<Dialogue>()
-            .insert_resource(OutpostSecurity { hostile: true });
+            .init_resource::<Hostility>();
+        app.world_mut()
+            .resource_mut::<Hostility>()
+            .raise(OUTPOST_GROUP);
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
         let west = app.world_mut().spawn(GuardPost::West).id();

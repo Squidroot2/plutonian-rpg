@@ -12,6 +12,31 @@ use crate::{
 };
 use bevy::gltf::Gltf;
 
+pub(super) fn prepare_area(app: &mut App, area: Area) {
+    let server = app.world().resource::<AssetServer>().clone();
+    app.world_mut()
+        .resource_mut::<GameAssets>()
+        .request_area(area, &server);
+    step_until(app, 10_000, |world| {
+        crate::world::transfer::assets_ready(world, area).expect("valid Area assets")
+    });
+}
+
+pub(super) fn break_destination(world: &mut World, area: Area) {
+    // Built dynamically so `crates/plutonian-assets/src/references.rs` does not
+    // scan this test fixture as a shipped `models/*.glb` reference.
+    let missing = world
+        .resource::<AssetServer>()
+        .load::<Gltf>(std::path::Path::new("missing_destination").with_extension("glb"));
+    let mut assets = world.resource_mut::<GameAssets>();
+    let pair = Some((missing.clone(), missing));
+    match area {
+        Area::OldRelay => assets.relay = pair,
+        Area::Surface => assets.outpost = pair,
+        _ => panic!("unsupported failure fixture"),
+    }
+}
+
 fn playing_campaign() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
@@ -49,6 +74,7 @@ fn wait_for_area(app: &mut App, instance: Entity) {
 #[test]
 fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     let mut app = campaign();
+    prepare_area(&mut app, Area::OldRelay);
     let world = app.world_mut();
     let player = world
         .query_filtered::<Entity, With<Player>>()
@@ -344,7 +370,8 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     power_relay(world);
     let source = instance(world, Area::Surface);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
-    let relay = world.resource_mut::<GameAssets>().relay.take();
+    assert!(world.resource::<GameAssets>().relay.is_none());
+    break_destination(world, Area::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
     wait_for_transfer(&mut app, Area::Surface);
     let world = app.world_mut();
@@ -362,7 +389,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
                 .notice_text(crate::dialogue::NoticeId::OldRelayHatchObstructed)
         ),
     );
-    world.resource_mut::<GameAssets>().relay = relay;
+    assert!(world.resource::<GameAssets>().relay.is_none());
     tap_key(&mut app, KeyCode::KeyE, "e");
     let shot = outgoing_shot(app.world_mut());
     let (caster, caster_shot) = outgoing_caster_shot(&mut app);
@@ -722,13 +749,12 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     let seeded = seed_transfer_statuses(world, player, old_nemi);
 
     // Phase 1: failed preparation before teardown.
-    let relay = world.resource_mut::<GameAssets>().relay.take();
+    break_destination(world, Area::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
     wait_for_transfer(&mut app, Area::Surface);
     assert_eq!(instance(app.world_mut(), Area::Surface), source);
     assert_restored_statuses(app.world(), player, old_nemi, &seeded, "failed preparation");
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
-    app.world_mut().resource_mut::<GameAssets>().relay = relay;
 
     // Phase 2: failed landing after teardown and source reconstruction.
     assert!(
@@ -1009,11 +1035,10 @@ fn wound_and_advance_setup(app: &mut App) -> (EncounterId, Vec3, Vec3, u32) {
         .get(ChestId::Supply)
         .count(ItemKind::Battery);
     app.update();
-    // Clear outpost alarm so the uninterrupted control run stays in Playing
+    // Clear hostility alarm so the uninterrupted control run stays in Playing
     // while measuring pure elapsed health recovery rather than dying to guards.
-    app.world_mut()
-        .resource_mut::<crate::guard::OutpostSecurity>()
-        .hostile = false;
+    *app.world_mut()
+        .resource_mut::<crate::hostility::Hostility>() = crate::hostility::Hostility::default();
     (guard_id, guard_pos, drop_pos, after_chest)
 }
 
@@ -1450,7 +1475,7 @@ fn absent_cells_merge_through_sleep_bed_save_load_rollback_and_transfers() {
     // 1. Failed transfer before teardown keeps both source and evicted records intact.
     let source = instance(world, Area::Surface);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
-    let relay = world.resource_mut::<GameAssets>().relay.take();
+    break_destination(world, Area::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
     wait_for_transfer(&mut app, Area::Surface);
     assert_eq!(instance(app.world_mut(), Area::Surface), source);
@@ -1459,7 +1484,6 @@ fn absent_cells_merge_through_sleep_bed_save_load_rollback_and_transfers() {
             .resource::<crate::save::LiveAreaRecords>()
             .has_evicted(Area::Surface)
     );
-    app.world_mut().resource_mut::<GameAssets>().relay = relay;
 
     // 2. Sleep (non-renewal) merges evicted state into the bed checkpoint.
     let bed = tent_bed(app.world_mut());

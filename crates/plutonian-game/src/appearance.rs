@@ -118,7 +118,7 @@ pub struct MountedPiece {
 }
 
 /// Immutable tinted variants cached by source handle and resolved tint for
-/// the asset lifetime, so repeated spawns and repeated readiness share one
+/// the session, so repeated spawns and repeated readiness share one
 /// clone instead of minting a new asset per binding.
 #[derive(Resource, Default)]
 pub(crate) struct AppearanceTintCache {

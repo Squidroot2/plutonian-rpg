@@ -141,3 +141,126 @@ MESA_VK_WSI_PRESENT_MODE=fifo BEVY_ASSET_ROOT=. TRACE_CHROME=target/residency-tr
   target/profiling/plutonian-rpg --smoke-residency --windowed
 scripts/trace_summary.py target/residency-trace/trace.json --stream --sort max
 ```
+
+## Actor populations
+
+`scripts/population_bench.py` runs seeded populations of civilians and enemies
+through the game's production schedules and gameplay systems,
+counts the work they cause and times it.
+Published results are in [population_baseline.md](population_baseline.md).
+
+```sh
+python3 scripts/population_bench.py run --out target/population
+python3 scripts/population_bench.py report target/population > target/population-report.md
+```
+
+`run` builds with the `profiling` profile and needs an empty output directory.
+Leave the machine otherwise idle.
+`--workloads` picks some workloads, `--seed` moves the actors,
+`--repeats` sets the number of counting runs,
+and `--no-desktop` skips the windowed runs, so that nothing needs a GPU.
+It fails if an actor did not act as its workload intends
+or if two counting runs of one workload did different work.
+It never fails on a slow time.
+
+`cargo test --locked` runs a small mixed population and the route workload headless,
+and checks their behavior and that a rerun repeats the counts.
+
+### One workload
+
+```sh
+cargo run --locked --profile profiling --features population --bin plutonian-population -- --list
+cargo run --locked --profile profiling --features population --bin plutonian-population -- \
+  mixed-100 --out target/mixed-100
+```
+
+Add `--timing` to run the game's multi-threaded schedules and count nothing.
+To watch or time one on the desktop:
+
+```sh
+cargo build --locked --profile profiling --features smoke --bin plutonian-rpg
+BEVY_ASSET_ROOT=. PLUTONIAN_POPULATION_WORKLOAD=mixed-100 PLUTONIAN_POPULATION_OUT=target/mixed-100-desktop \
+  target/profiling/plutonian-rpg --smoke-population --windowed
+```
+
+`PLUTONIAN_POPULATION_SEED` (default 1) and `PLUTONIAN_DIRECTIONAL_SHADOWS` apply to it.
+Set `MESA_VK_WSI_HEADLESS_SWAPCHAIN=1`, as the script does, to keep compositor pacing out of the frame times.
+
+### How a run goes
+
+The run waits for the world to load, adds the actors, lets them settle for 128 fixed ticks
+and then measures 640 ticks, which is 10 s at 64 Hz.
+The player strolls round a 2 m circle, walking for 2 s and standing for 2 s, and cannot die.
+All but `normal` stand on a flat field in the smoke arena.
+Each output directory holds `run.json` (build, map, seed, timestep, windows and behavior),
+`actors.csv` (placement), `frames.csv` and `ticks.csv` (fixed tick times).
+A frame is one tick headless, and whatever real time brings on the desktop.
+
+### Workloads
+
+Sizes and spacing are in `src/population/workload.rs`.
+Actors grow outward at a fixed spacing, so a larger population has the same local density.
+
+| Workload | Contents |
+| --- | --- |
+| `normal` | The shipped campaign with nothing added. |
+| `idle-civilians-{25,50,100,200}` | Civilians standing one per 16 m², from 12 m out. |
+| `pursuers-{10,25,50}` | Roaches 1.5 m apart, from 2.8 m out, chasing the player. |
+| `path-requests-30` | 30 civilians in parallel lanes, each pathing round a wall, released on one tick. |
+| `mixed-{25,50,100,200}` | Two fifths idle civilians, and a fifth each of walking civilians, pursuers and roaches too far to notice. |
+| `distant-{125,250,500}` | From 40 m out: three fifths idle civilians, a fifth walkers and a fifth roaches. |
+| `dense-pursuers-100` | 100 roaches 1.3 m apart. |
+| `dense-civilians-100` | 100 civilians 1.3 m apart round the player. |
+| `allied-20v20` | Unavailable until allied faction combat exists (#1111). |
+
+### Counts
+
+Counting needs a single-threaded app, so it has its own run.
+Counts cover the work these workloads exercise, not every query in the game:
+player, camera and the other enemy species probe without being counted.
+
+| Column | Counts |
+| --- | --- |
+| `pursuit_candidates` | Bodies a pursuer looked at to decide whether to pass one. |
+| `route_candidates` | Blockers a civilian route looked at. |
+| `interaction_candidates` | Targets examined for the player's interaction prompt. |
+| `ground_probes` | Downward rays looking for walkable ground. |
+| `line_probes` | Rays testing sight, a clear corridor or an unobstructed target. |
+| `movement_probes` | Collider sweeps and overlap tests that move a ground actor. |
+| `route_attempts` | Navigation path queries. |
+| `routes_found`, `routes_off_mesh`, `routes_unconnected` | Their outcomes. |
+
+To report more, such as queue depth or actors per simulation level,
+add a `Counter` in `crates/plutonian-game/src/workload.rs` and call `count` where it happens.
+It reaches the CSV files and the report without other changes,
+and costs nothing without the `workload-counters` feature.
+
+### Allocation trace
+
+Trace one workload's allocations when a count or a time points at a hot loop.
+Tracy slows the run, so do not compare its times with the tables.
+Use the `tracy-capture` and Tracy GUI versions that match `tracy-client-sys` in `Cargo.lock`:
+
+```sh
+cargo build --locked --profile profiling --features smoke,trace-memory --bin plutonian-rpg
+tracy-capture -o target/population-memory.tracy &
+BEVY_ASSET_ROOT=. PLUTONIAN_POPULATION_WORKLOAD=dense-pursuers-100 \
+  PLUTONIAN_POPULATION_OUT=target/population-memory \
+  target/profiling/plutonian-rpg --smoke-population --windowed
+```
+
+Let the game exit by itself:
+it goes on sending the trace for several minutes after the run has written its results
+(about 5 minutes for a 750 MB `dense-pursuers-100` capture).
+Frames are so slow under tracing that each runs many fixed ticks.
+Open the capture in the Tracy GUI and use its **Memory** window.
+
+### Desktop trace
+
+```sh
+cargo build --locked --profile profiling --features smoke,trace-chrome --bin plutonian-rpg
+BEVY_ASSET_ROOT=. TRACE_CHROME=target/population-trace.json PLUTONIAN_POPULATION_WORKLOAD=mixed-100 \
+  PLUTONIAN_POPULATION_OUT=target/population-trace \
+  target/profiling/plutonian-rpg --smoke-population --windowed
+scripts/trace_summary.py target/population-trace.json --stream --sort total --top 30
+```

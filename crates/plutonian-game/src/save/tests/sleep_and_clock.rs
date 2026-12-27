@@ -323,3 +323,64 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
     // The morning checkpoint likewise restores no temporary effects.
     assert_checkpoint_restoration_starts_clean(&dir, morning);
 }
+
+/// Surface renews on the night the clock reaches `RESPAWN_DAYS`; only then
+/// does a disposable group there forget the player.
+#[test]
+fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
+    use crate::hostility::tests::{PATROL_CAMP, STORY_CAMP};
+
+    let alarms = |world: &World| {
+        let hostility = world.resource::<Hostility>();
+        [STORY_CAMP, PATROL_CAMP, OUTPOST_GROUP].map(|group| hostility.is_hostile(group))
+    };
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    world.resource_mut::<Hostility>().raise(STORY_CAMP);
+    world.resource_mut::<Hostility>().raise(PATROL_CAMP);
+    world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
+    let reload = |world: &World| {
+        let checkpoint = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved");
+        let saved = read_save(&dir.path()).expect("written checkpoint");
+        assert_eq!(checkpoint.world.hostile_groups, saved.world.hostile_groups);
+        let (mut rebuilt, ..) = bed_world(dir.path());
+        rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
+        rebuilt
+            .run_system_once(restore_actors)
+            .expect("restore alarms");
+        rebuilt
+    };
+
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&world), [true, true, false]);
+    assert_eq!(alarms(&reload(&world)), [true, true, false]);
+
+    world.resource_mut::<RespawnClock>().day = RESPAWN_DAYS - 1;
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&world), [true, false, false]);
+    let mut reloaded = reload(&world);
+    assert_eq!(alarms(&reloaded), [true, false, false]);
+
+    // Plain sleep renews through its own path: the next bed save, on a night
+    // with nothing due, must not bring the forgotten alarm back.
+    world.resource_mut::<Hostility>().raise(PATROL_CAMP);
+    let mut clock = world.resource_mut::<RespawnClock>();
+    clock.surface_last_kill = Some(clock.day + 1 - RESPAWN_DAYS);
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain sleep");
+    assert_eq!(alarms(&world), [true, false, false]);
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&reload(&world)), [true, false, false]);
+
+    init_session_reset_resources(&mut reloaded);
+    reloaded.insert_resource(test_items().clone());
+    reloaded.insert_resource(RunSave::default());
+    reset_session(&mut reloaded);
+    assert_eq!(alarms(&reloaded), [false; 3]);
+}

@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 55,
+  "format_version": 56,
   "inventory": {
     "entries": [
       {
@@ -967,7 +967,7 @@
   "world": {
     "auditor_meeting_day": null,
     "day": 6,
-    "guards_hostile": false,
+    "hostile_groups": {},
     "inn_cellar_last_kill": null,
     "clara_abbey_last_kill": null,
     "relay_last_kill": null,

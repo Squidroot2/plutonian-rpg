@@ -258,8 +258,8 @@ fn assemble_bed_snapshot(
     discovered_locations: &DiscoveredLocations,
     progression: SavedProgress,
     scrip: Scrip,
-    (security, shop_unlocks, next_clock, due, collected, placements, live): (
-        &OutpostSecurity,
+    (hostility, shop_unlocks, next_clock, due, collected, placements, live): (
+        &Hostility,
         &ShopUnlocks,
         &RespawnClock,
         &[Area],
@@ -343,7 +343,11 @@ fn assemble_bed_snapshot(
         experience: merged_experience,
         scrip,
         world: SavedWorld {
-            guards_hostile: live.checkpoint_guards_hostile(security.hostile),
+            hostile_groups: {
+                let mut rested = hostility.clone();
+                rested.renew(|area| due.contains(&area));
+                rested
+            },
             tovan_shop_unlocked: shop_unlocks.tovan,
             day: next_clock.day,
             surface_last_kill: next_clock.surface_last_kill,
@@ -420,13 +424,13 @@ pub(crate) fn save_at_bed(
         Res<Placements>,
         Res<Skills>,
     ),
-    (mut journal, chests, weapon_rack, dungeon, waystones, security, shop_unlocks): (
+    (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks): (
         ResMut<QuestJournal>,
         Res<ChestStorage>,
         Res<WeaponRackStorage>,
         Res<DungeonProgress>,
         Res<WaystoneRepairs>,
-        Res<OutpostSecurity>,
+        ResMut<Hostility>,
         Res<ShopUnlocks>,
     ),
     mut slot: ResMut<SaveSlot>,
@@ -545,7 +549,7 @@ pub(crate) fn save_at_bed(
         progression,
         *scrip,
         (
-            &security,
+            &hostility,
             &shop_unlocks,
             &next_clock,
             &due,
@@ -578,6 +582,7 @@ pub(crate) fn save_at_bed(
                 &mut live,
                 &placements,
                 &mut collected,
+                &mut hostility,
                 &mut statuses,
                 &mut event_log,
             );
@@ -701,6 +706,7 @@ fn commit_sleep_effects(
     live: &mut LiveAreaRecords,
     placements: &Placements,
     collected: &mut CollectedPickups,
+    hostility: &mut Hostility,
     statuses: &mut Query<&mut ActorStatuses>,
     event_log: &mut Option<ResMut<StatusEventLog>>,
 ) {
@@ -712,6 +718,7 @@ fn commit_sleep_effects(
         }
     }
     live.apply_sleep(clock.day, &due, placements, collected);
+    hostility.renew(|area| due.contains(&area));
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
     }
@@ -799,12 +806,13 @@ pub(super) fn sleep_without_saving(
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
-    (placements, mut collected, mut live, mut statuses, mut event_log): (
+    (placements, mut collected, mut live, mut statuses, mut event_log, mut hostility): (
         Res<Placements>,
         ResMut<CollectedPickups>,
         ResMut<LiveAreaRecords>,
         Query<&mut ActorStatuses>,
         Option<ResMut<StatusEventLog>>,
+        ResMut<Hostility>,
     ),
     mut journal: ResMut<QuestJournal>,
 ) {
@@ -869,6 +877,7 @@ pub(super) fn sleep_without_saving(
         &mut live,
         &placements,
         &mut collected,
+        &mut hostility,
         &mut statuses,
         &mut event_log,
     );
@@ -964,7 +973,7 @@ pub fn reset_session(world: &mut World) {
         &due,
         startup,
     ));
-    world.insert_resource(OutpostSecurity::default());
+    world.insert_resource(Hostility::default());
     world.insert_resource(ShopUnlocks::default());
     world.insert_resource(ActiveMerchant::default());
     world.insert_resource(Dialogue::default());
@@ -992,7 +1001,7 @@ pub fn reset_session(world: &mut World) {
 pub(super) fn restore_actors(
     run: Res<RunSave>,
     journal: Res<QuestJournal>,
-    mut security: ResMut<OutpostSecurity>,
+    mut hostility: ResMut<Hostility>,
     mut nemi: Query<
         (
             Entity,
@@ -1050,7 +1059,6 @@ pub(super) fn restore_actors(
     let Some(save) = run.checkpoint() else {
         return;
     };
-    security.hostile = save.world.guards_hostile;
     shop_unlocks.tovan = save.world.tovan_shop_unlocked;
     if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
         if let Some(saved) = save.npcs.get(&NpcId::Nemi) {
@@ -1098,6 +1106,8 @@ pub(super) fn restore_actors(
         }
     }
     let clock = RespawnClock::from_world(&save.world);
+    hostility.clone_from(&save.world.hostile_groups);
+    hostility.renew(|area| clock.due(area));
     for (entity, id, mut transform, mut health, mut loot, mut reward, class, sawjaw) in
         &mut encounters
     {

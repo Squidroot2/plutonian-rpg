@@ -33,6 +33,7 @@ use crate::{
     ui::loot_ui::LootAction,
     world::{Area, WorldLayout},
 };
+use crate::{guard::OUTPOST_GROUP, hostility::Hostility};
 use bevy::{input::ButtonState, prelude::*};
 use std::{
     fs,
@@ -501,8 +502,8 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     app.world_mut()
-        .resource_mut::<crate::guard::OutpostSecurity>()
-        .hostile = true;
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
     // Preserve the alarm in the checkpoint, but end the fight before resting.
     let guards = app
         .world_mut()
@@ -580,8 +581,8 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     );
     assert!(
         app.world()
-            .resource::<crate::guard::OutpostSecurity>()
-            .hostile,
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP),
         "checkpointed guard hostility survives the interior load"
     );
     fs::remove_dir_all(directory).expect("remove test saves");
@@ -727,8 +728,8 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     );
     assert!(
         app.world()
-            .resource::<crate::guard::OutpostSecurity>()
-            .hostile,
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP),
         "guard hostility survives the interior checkpoint"
     );
     fs::remove_dir_all(directory).expect("remove test saves");
@@ -757,8 +758,8 @@ fn stage_defeated_surface(app: &mut App) -> (Entity, Entity) {
     let nemi = nemi_entity(app.world_mut());
     defeat(app, nemi);
     app.world_mut()
-        .resource_mut::<crate::guard::OutpostSecurity>()
-        .hostile = true;
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
     app.world_mut().actor_data_mut::<Scrip>().0 = 42;
     let world = app.world_mut();
     assert!(world.actor_data_mut::<Inventory>().add(

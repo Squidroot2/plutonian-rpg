@@ -9,7 +9,7 @@ use crate::{
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
-    guard::OutpostProtected,
+    guard::OUTPOST_GROUP,
     interaction::Target,
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -65,6 +65,18 @@ impl WorldLayout {
             Self::SmokeArena => Vec3::Y * PLAYER_GROUND_OFFSET,
         }
     }
+    /// Loading and spawning must agree on the destination. The arena has no beds.
+    pub(crate) fn session_origin(self, run: &RunSave) -> CheckpointOrigin {
+        match (self, run.checkpoint()) {
+            (Self::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
+                .expect("validated checkpoint bed resolves to an origin"),
+            _ => CheckpointOrigin {
+                area: Area::Surface,
+                arrival: self.initial_spawn(),
+            },
+        }
+    }
+
     pub fn initial_spawn(self) -> Vec3 {
         match self {
             Self::Campaign => Vec3::new(9.7, 0.08, -2.72),
@@ -330,17 +342,7 @@ fn spawn_world(
         },
         |save| save.recipes.clone(),
     );
-    // A checkpoint returns the player to its bed's Area and arrival pose;
-    // a fresh run starts at the layout's starting point. The arena has no
-    // checkpoint beds, so it keeps its fixed start either way.
-    let origin = match (*layout, checkpoint) {
-        (WorldLayout::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
-            .expect("validated checkpoint bed resolves to an origin"),
-        _ => CheckpointOrigin {
-            area: Area::Surface,
-            arrival: layout.initial_spawn(),
-        },
-    };
+    let origin = layout.session_origin(&run);
     spawn_player(
         &mut commands,
         &gltfs,
@@ -600,7 +602,7 @@ fn spawn_nemi(
             nemi::speaker(),
             Nemi,
             NpcId::Nemi,
-            OutpostProtected,
+            OUTPOST_GROUP,
             ranks.actor_components(),
             (
                 inventory,
