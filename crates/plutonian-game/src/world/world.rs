@@ -604,8 +604,7 @@ fn spawn_nemi(
             crate::weapon::WeaponAttack::default(),
             crate::player::NpcGait::default(),
         ),
-        Transform::from_translation(layout.keeper() + Vec3::Y * nemi::GROUND_OFFSET)
-            .with_rotation(Quat::from_rotation_y(0.5)),
+        Transform::from_translation(layout.keeper()).with_rotation(Quat::from_rotation_y(0.5)),
         Visibility::default(),
         RigidBody::Kinematic,
         CustomPositionIntegration,
@@ -613,8 +612,7 @@ fn spawn_nemi(
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
     ));
-    npcs.hit_behaviors(NpcId::Nemi, nemi::GROUND_OFFSET)
-        .insert_into(&mut keeper);
+    npcs.hit_behaviors(NpcId::Nemi).insert_into(&mut keeper);
     keeper.with_children(|parent| {
         parent
             .spawn((
@@ -623,7 +621,7 @@ fn spawn_nemi(
                 WorldAssetRoot(character),
                 // Scale lives on the visual child only, so the actor's
                 // collider and restored poses never change size.
-                Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
+                Transform::default().with_scale(Vec3::splat(appearance.scale())),
                 appearance,
             ))
             .observe(scene_ready)
@@ -1149,7 +1147,8 @@ fn ground_spawned_models(
         ) {
             let support = origin.y - hit.distance;
             let offset = match target {
-                None if is_nemi => nemi::GROUND_OFFSET,
+                // Nemi's origin is at her feet, like the villagers'.
+                None if is_nemi => 0.0,
                 Some(Target::Core) => 0.445,
                 Some(Target::BeaconSocket) => 0.30,
                 None => PLAYER_GROUND_OFFSET,

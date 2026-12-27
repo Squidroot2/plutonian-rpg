@@ -416,7 +416,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 57,
+  "format_version": 58,
   "inventory": {
     "entries": [
       {
@@ -540,7 +540,7 @@
         "dead": false,
         "position": [
           3.0,
-          -0.06497347354888916,
+          -0.9649734497070312,
           -1.0
         ],
         "rotation": [
