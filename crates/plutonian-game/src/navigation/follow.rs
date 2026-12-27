@@ -134,7 +134,6 @@ impl PathFollower {
     }
 
     /// Whether a path is held.
-    #[cfg(test)]
     pub(crate) fn is_following(&self) -> bool {
         self.plan.is_some()
     }

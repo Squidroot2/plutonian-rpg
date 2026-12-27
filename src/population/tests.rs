@@ -136,3 +136,36 @@ fn lane_walkers_set_off_together() {
     assert_eq!(total(&outcome, Counter::RoutesOffMesh), 0);
     assert_eq!(total(&outcome, Counter::RoutesUnconnected), 0);
 }
+
+#[test]
+fn distant_population_demotes_actors_and_reduces_optional_decisions() {
+    alone(
+        "distant_population_demotes_actors_and_reduces_optional_decisions",
+        distant_population_saves_work,
+    );
+}
+
+fn distant_population_saves_work() {
+    let workload = workload::find("distant-125").expect("shipped distant workload");
+    let outcome = counted(workload, 128, 192);
+    assert_eq!(outcome.failures, Vec::<String>::new());
+    assert!(
+        total(&outcome, Counter::LevelDormant) > 0,
+        "distant idle civilians and waiting enemies must demote to Dormant"
+    );
+    assert!(
+        total(&outcome, Counter::LevelDistant) > 0,
+        "distant walkers must stay at Distant"
+    );
+    assert_eq!(
+        total(&outcome, Counter::EnemyDecisions),
+        0,
+        "dormant waiting enemies must not run per-tick sight checks"
+    );
+    // 25 walkers * 192 ticks = 4,800 decisions at full rate; Distant cadence cuts this steeply.
+    let route_decisions = total(&outcome, Counter::RouteDecisions);
+    assert!(
+        route_decisions < 1_000,
+        "expected far fewer than 4,800 route blocker checks, got {route_decisions}"
+    );
+}

@@ -289,6 +289,15 @@ fn advance_spit(
     spatial: SpatialQuery,
     player: Query<Entity, (With<Player>, Without<Dead>)>,
     sources: Query<(), (With<SpitSource>, Without<Dead>)>,
+    tracked: Query<
+        (Entity, &Transform, Option<&Collider>),
+        (
+            With<crate::simulation_level::ActorRelevance>,
+            Without<Dead>,
+            Without<SpitProjectile>,
+        ),
+    >,
+    mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
     mut projectiles: Query<(Entity, &mut SpitProjectile, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut commands: Commands,
@@ -307,6 +316,15 @@ fn advance_spit(
         if distance == 0.0 {
             continue;
         }
+        let shot_radius = crate::simulation_level::collider_radius(&shot.shape);
+        crate::simulation_level::wake_along_segment(
+            transform.translation,
+            transform.translation + *shot.aim * distance,
+            shot_radius,
+            shot.source,
+            tracked.iter(),
+            &mut wakes,
+        );
         let filter = SpatialQueryFilter::from_excluded_entities([shot.source]);
         if let Some(hit) = spatial.cast_shape(
             &shot.shape,

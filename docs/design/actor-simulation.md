@@ -165,3 +165,41 @@ replay each sequence with the same inputs and fixed timestep against a full-freq
   and peak activation cost alongside [desktop traces](../contributing/profiling.md).
   Demonstrate fewer distant decisions and measure the cost of wake detection itself.
   If a path diverges from the reference or its safety is unproven, leave it at full frequency.
+
+## Implementation inventory
+
+The shared activation mechanism lives in `crates/plutonian-game/src/simulation_level.rs`.
+`ActorRelevance` is attached transiently via `#[require(ActorRelevance)]` and starts `Active` on every spawn or restore.
+Population counts by level, decision counts (`route_decisions`, `enemy_decisions`),
+transitions (`level_promotions`, `level_demotions`) and urgent wakes (`urgent_wakes`)
+are reported through `plutonian-game::workload::Counter`.
+
+### Covered paths
+
+- **`npc_route::walk_routes`.**
+  Defers optional blocker-passing scans and flank probes (`passing_waypoint`) to the `Nearby` or `Distant` cadence,
+  spreading distant refreshes across deterministic stagger slots.
+  Pause timers, stop arrival, initial path acquisition, continuous path stepping, and dialogue facing stay at full frequency.
+- **`enemy::plan_actions` (ground melee: worm, centiworm, broodmother, roach, hushcap melee).**
+  Skips per-tick sight checks for `Waiting` enemies at home outside `sight_range + ACTIVE_MARGIN_M` (and outside any chamber bounds).
+  Pursuing, searching, returning, windup, recovery, displaced, and woken actors stay `Active` every tick.
+- **`npc_flight::move_fleeing_actors`.**
+  Peaceful stationary civilians without a route demote to `Dormant` while remaining detectable and collidable.
+  Hits, swept projectile paths, dialogue, and active flight or return wake and keep the actor `Active`.
+
+### Remaining full-rate paths
+
+- **`charger_roach::plan_charger_actions` and `spitter_roach::plan_spitter_actions`.**
+  Pending shared disengagement and return refactor (#1165); kept at full frequency until migrated.
+- **`enemy::ranged::plan_shots` (hushcap ranged spit).**
+  Aiming and launch stay at full frequency; projectile travel (`advance_spit`) always runs and emits swept wakes.
+- **`gullet_moth::plan_moth_actions` / `move_moths`.**
+  Airborne 3D chamber AI with vertical swoops; kept at full frequency until vertical wake margins are verified.
+- **`sawjaw::plan_sawjaw_actions` / `move_sawjaws`.**
+  Single boss encounter with multi-phase chamber mechanics; kept at full frequency.
+- **`guard::plan_guard_actions`.**
+  Outpost defense AI with faction hostility checks; kept at full frequency until faction alarm wake triggers are wired (#1111).
+- **`crossing::village::walk_home` (`Homebound`) and `crossing::caravan::move_caravan`.**
+  Scripted arrival and progression-gating travel; kept `Active` as required above.
+- **Skeletal animation (`bevy_animation::animate_targets`).**
+  Separate presentation budget and out of scope for decision-level throttling.

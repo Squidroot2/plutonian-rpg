@@ -826,6 +826,15 @@ fn advance_shots(
     spatial: SpatialQuery,
     players: Query<(), (With<Player>, Without<Dead>)>,
     casters: Query<(), (With<PowerCaster>, Without<Dead>)>,
+    tracked: Query<
+        (Entity, &Transform, Option<&Collider>),
+        (
+            With<crate::simulation_level::ActorRelevance>,
+            Without<Dead>,
+            Without<RangedShot>,
+        ),
+    >,
+    mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut power_hits: MessageWriter<PowerHit>,
@@ -841,6 +850,15 @@ fn advance_shots(
         if distance == 0.0 {
             continue;
         }
+        let shot_radius = crate::simulation_level::collider_radius(&shot.shape);
+        crate::simulation_level::wake_along_segment(
+            transform.translation,
+            transform.translation + *shot.aim * distance,
+            shot_radius,
+            shot.source,
+            tracked.iter(),
+            &mut wakes,
+        );
         let filter = SpatialQueryFilter::from_excluded_entities([shot.source]);
         if let Some(hit) = spatial.cast_shape(
             &shot.shape,
