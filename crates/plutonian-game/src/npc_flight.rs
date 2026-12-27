@@ -382,13 +382,17 @@ mod tests {
         content::NpcId,
         navigation::NavigationMeshes,
         player::PLUTONIAN_COLLIDER_RADIUS_M,
-        test_app::{base_app, finish_app, spawn_static_floor, step_until},
+        test_app::{STEP, base_app, finish_app, spawn_static_floor, step_until},
         world::WorldLayout,
     };
     use std::time::Duration;
 
     const STEP_BUDGET: usize = 10_000;
     const ARRIVAL_TOLERANCE_M: f32 = 0.3;
+    /// How far from home a flight must carry the civilian before the
+    /// return is exercised. Far outside the arrival radius, so a return
+    /// that never moves cannot pass as having come home.
+    const RETURN_LEG_MIN_M: f32 = 5.0;
     const FAR_FROM_HOME: Vec3 = Vec3::new(-8.0, 0.0, -8.0);
 
     fn flee_state(world: &World, civilian: Entity) -> &FleeState {
@@ -404,6 +408,10 @@ mod tests {
             .translation
     }
 
+    fn distance_home(world: &World, civilian: Entity, home: Vec3) -> f32 {
+        position(world, civilian).xz().distance(home.xz())
+    }
+
     fn place_player(world: &mut World, player: Entity, at: Vec3) {
         world
             .get_mut::<Transform>(player)
@@ -415,9 +423,9 @@ mod tests {
     /// no Nemi plugin, so nothing keeper-specific can start or move it.
     /// With no navigation meshes the return heads straight home.
     fn civilian_app() -> (App, Entity, Entity, Vec3) {
-        let mut app = base_app(Duration::from_millis(20));
+        let mut app = base_app(STEP);
         app.add_plugins(NpcFlightPlugin)
-            .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
+            .insert_resource(Time::<Fixed>::from_duration(STEP))
             .insert_resource(WorldLayout::SmokeArena)
             .init_resource::<NavigationMeshes>();
         finish_app(&mut app, 0);
@@ -480,23 +488,38 @@ mod tests {
             Availability::Unavailable
         );
 
+        // Let the flight carry it well away from home while the player
+        // stays near home, so the return has a real leg to walk. Ending
+        // up back home proves nothing if it never actually left.
+        step_until(&mut app, STEP_BUDGET, |world| {
+            distance_home(world, civilian, home) > RETURN_LEG_MIN_M
+        });
+        let fled_to = position(app.world(), civilian);
+
         // Safe once distant, the civilian walks home and is talkable again.
         place_player(app.world_mut(), player, FAR_FROM_HOME);
         step_until(&mut app, STEP_BUDGET, |world| {
             flee_state(world, civilian).can_talk()
         });
         assert!(
-            position(app.world(), civilian).xz().distance(home.xz()) < ARRIVAL_TOLERANCE_M,
-            "civilian must return home, stopped at {}",
+            distance_home(app.world(), civilian, home) < ARRIVAL_TOLERANCE_M,
+            "civilian must return home from {fled_to}, stopped at {}",
             position(app.world(), civilian)
         );
         assert_eq!(availability(app.world(), civilian), Availability::Friendly);
 
         // A second flight interrupted on its way home starts over: the
-        // player closes in while the civilian is returning.
+        // player closes in while the civilian is returning, still well
+        // away from home.
+        place_player(app.world_mut(), player, Vec3::ZERO);
         start_flight(&mut app, civilian);
         step_until(&mut app, STEP_BUDGET, |world| {
+            distance_home(world, civilian, home) > RETURN_LEG_MIN_M
+        });
+        place_player(app.world_mut(), player, FAR_FROM_HOME);
+        step_until(&mut app, STEP_BUDGET, |world| {
             matches!(flee_state(world, civilian).behavior, Behavior::Returning)
+                && distance_home(world, civilian, home) > RETURN_LEG_MIN_M
         });
         let pursued_at = position(app.world(), civilian);
         place_player(
@@ -510,9 +533,16 @@ mod tests {
                 Behavior::Fleeing { .. }
             )
         });
+        assert!(
+            distance_home(app.world(), civilian, home) > RETURN_LEG_MIN_M,
+            "pursued civilian must re-flee from {pursued_at} before reaching home, \
+             stopped at {}",
+            position(app.world(), civilian)
+        );
 
-        // Restoring the flight snapshot preserves home and behavior with
-        // the transient path rebuilt, so the return still completes.
+        // Restoring the flight snapshot preserves home and behavior, so
+        // the re-fled civilian still completes its return once the
+        // player backs off.
         let saved = flee_state(app.world(), civilian).snapshot();
         let mut restored = FleeState::civilian();
         restored.restore(&saved);
@@ -522,20 +552,40 @@ mod tests {
             .expect("civilian flee state") = restored;
         place_player(app.world_mut(), player, FAR_FROM_HOME);
         step_until(&mut app, STEP_BUDGET, |world| {
+            matches!(flee_state(world, civilian).behavior, Behavior::Returning)
+                && distance_home(world, civilian, home) > RETURN_LEG_MIN_M
+        });
+
+        // Restoring the return snapshot drops the transient path; the
+        // return must rebuild it and still complete from well away from
+        // home.
+        let returning_at = position(app.world(), civilian);
+        let saved = flee_state(app.world(), civilian).snapshot();
+        let mut restored = FleeState::civilian();
+        restored.restore(&saved);
+        assert_eq!(restored.snapshot(), saved);
+        *app.world_mut()
+            .get_mut::<FleeState>(civilian)
+            .expect("civilian flee state") = restored;
+        step_until(&mut app, STEP_BUDGET, |world| {
             flee_state(world, civilian).can_talk()
         });
         assert!(
-            position(app.world(), civilian).xz().distance(home.xz()) < ARRIVAL_TOLERANCE_M,
-            "restored civilian must return home, stopped at {}",
+            distance_home(app.world(), civilian, home) < ARRIVAL_TOLERANCE_M,
+            "restored civilian must return home from {returning_at}, stopped at {}",
             position(app.world(), civilian)
         );
         assert_eq!(availability(app.world(), civilian), Availability::Friendly);
 
-        // Dead actors never move, even mid-flight.
+        // Dead actors never move, even mid-flight. A second is long
+        // enough for a live fleeing actor to cover several meters, so
+        // staying put over that window proves the corpse is not moving.
         start_flight(&mut app, civilian);
         app.world_mut().entity_mut(civilian).insert(Dead);
         let corpse = position(app.world(), civilian);
-        for _ in 0..50 {
+        let ticks = u32::try_from(Duration::from_secs(1).as_millis() / STEP.as_millis())
+            .expect("one second of steps fits in u32");
+        for _ in 0..ticks {
             app.update();
         }
         assert_eq!(position(app.world(), civilian), corpse);
