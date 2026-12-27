@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 57,
+  "format_version": 58,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -835,7 +835,7 @@
         "dead": false,
         "position": [
           3.0,
-          -0.06497299671173096,
+          -0.964972972869873,
           -1.0
         ],
         "rotation": [

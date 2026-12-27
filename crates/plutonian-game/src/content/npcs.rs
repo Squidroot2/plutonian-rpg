@@ -77,8 +77,7 @@ pub enum FlightProfile {
     None,
     /// Flees, then returns home and talks again.
     Civilian,
-    /// The keeper's profile: flees from the raised ground offset, then
-    /// refuses dialogue once home.
+    /// Flees like a civilian, then refuses dialogue once home.
     Refusing,
 }
 
@@ -644,14 +643,13 @@ impl Npcs {
     /// Assemble `id`'s authored hit behaviors into gameplay components.
     /// Placement-specific protection resolves here, from the stable group
     /// key the catalog names to the registered [`DefenseGroup`].
-    /// The ground offset follows the actor's spawn origin for either profile.
-    pub(crate) fn hit_behaviors(&self, id: NpcId, ground_offset_m: f32) -> NpcHitBehaviors {
+    pub(crate) fn hit_behaviors(&self, id: NpcId) -> NpcHitBehaviors {
         let npc = self.require(id);
         NpcHitBehaviors {
             flee: match npc.flight.resolved(npc.role) {
                 FlightProfile::None => None,
-                FlightProfile::Civilian => Some(FleeState::new(ground_offset_m, false)),
-                FlightProfile::Refusing => Some(FleeState::new(ground_offset_m, true)),
+                FlightProfile::Civilian => Some(FleeState::new(false)),
+                FlightProfile::Refusing => Some(FleeState::new(true)),
                 FlightProfile::Unset => {
                     unreachable!("resolved flight profiles are concrete")
                 }

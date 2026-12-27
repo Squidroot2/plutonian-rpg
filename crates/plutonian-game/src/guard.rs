@@ -218,7 +218,7 @@ fn spawn_guard_post(
             Speaker::new(npc, Area::Surface, entry.interaction_height_m),
         ),
     ));
-    npcs.hit_behaviors(npc, 0.0).insert_into(&mut guard);
+    npcs.hit_behaviors(npc).insert_into(&mut guard);
     guard.with_children(|parent| {
         parent
             .spawn((

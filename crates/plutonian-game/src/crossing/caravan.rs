@@ -395,7 +395,7 @@ pub fn spawn_stationed_speaker(
         Transform::from_translation(post).with_rotation(ground_heading(facing)),
         Visibility::default(),
     ));
-    npcs.hit_behaviors(id, 0.0).insert_into(&mut speaker);
+    npcs.hit_behaviors(id).insert_into(&mut speaker);
     if post != OFFSTAGE {
         speaker.insert(village::speaker(npcs, id));
     }
@@ -631,7 +631,7 @@ pub(crate) fn settled_components(size: Vec3) -> impl Bundle {
         SessionEntity,
         RigidBody::Kinematic,
         CustomPositionIntegration,
-        villager_collider(size),
+        villager_collider(size.y),
         RemoveColliderOnDeath,
         HitReaction::new(crate::enemy::HIT_REACTION_SECONDS),
         NpcGait::Idle,
@@ -927,14 +927,16 @@ fn parked_collider(size: Vec3) -> Collider {
     )])
 }
 
-fn villager_collider(size: Vec3) -> Collider {
+/// A feet-origin humanoid collider: the capsule for a body `height_m`
+/// tall, raised inside a compound so its rounded foot clears the floor.
+pub(crate) fn villager_collider(height_m: f32) -> Collider {
     const SOLE_CLEARANCE_M: f32 = 0.035;
     let radius = PLUTONIAN_COLLIDER_RADIUS_M;
     // The rounded foot clears threshold ramps while the model stays grounded.
     Collider::compound(vec![(
-        Vec3::Y * (size.y * 0.5 + SOLE_CLEARANCE_M),
+        Vec3::Y * (height_m * 0.5 + SOLE_CLEARANCE_M),
         Quat::IDENTITY,
-        Collider::capsule(radius, size.y - 2.0 * radius),
+        Collider::capsule(radius, height_m - 2.0 * radius),
     )])
 }
 
@@ -1026,7 +1028,7 @@ pub(super) fn settle_villagers(
         };
         let mut pose = wagon.mul_transform(*local);
         let residence = village::residence(id);
-        let mut behaviors = npcs.hit_behaviors(id, 0.0);
+        let mut behaviors = npcs.hit_behaviors(id);
         let mut flee = behaviors
             .flee
             .take()

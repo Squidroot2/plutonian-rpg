@@ -743,12 +743,7 @@ fn restore_npc_entity(
     {
         recovery.set_wait(wait);
     }
-    let ground_offset_m = if world.get::<Nemi>(entity).is_some() {
-        crate::nemi::GROUND_OFFSET
-    } else {
-        0.0
-    };
-    let mut behaviors = world.resource::<Npcs>().hit_behaviors(id, ground_offset_m);
+    let mut behaviors = world.resource::<Npcs>().hit_behaviors(id);
     if !reset_ilo_to_camp {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
             flee.restore(&record.flee);

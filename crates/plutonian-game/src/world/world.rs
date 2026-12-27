@@ -604,8 +604,7 @@ fn spawn_nemi(
             crate::weapon::WeaponAttack::default(),
             crate::player::NpcGait::default(),
         ),
-        Transform::from_translation(layout.keeper() + Vec3::Y * nemi::GROUND_OFFSET)
-            .with_rotation(Quat::from_rotation_y(0.5)),
+        Transform::from_translation(layout.keeper()).with_rotation(Quat::from_rotation_y(0.5)),
         Visibility::default(),
         RigidBody::Kinematic,
         CustomPositionIntegration,
@@ -613,8 +612,7 @@ fn spawn_nemi(
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
     ));
-    npcs.hit_behaviors(NpcId::Nemi, nemi::GROUND_OFFSET)
-        .insert_into(&mut keeper);
+    npcs.hit_behaviors(NpcId::Nemi).insert_into(&mut keeper);
     keeper.with_children(|parent| {
         parent
             .spawn((
@@ -623,7 +621,7 @@ fn spawn_nemi(
                 WorldAssetRoot(character),
                 // Scale lives on the visual child only, so the actor's
                 // collider and restored poses never change size.
-                Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
+                Transform::default().with_scale(Vec3::splat(appearance.scale())),
                 appearance,
             ))
             .observe(scene_ready)
@@ -1115,7 +1113,7 @@ fn ground_spawned_models(
             Entity,
             &mut Transform,
             Option<&Target>,
-            Has<Nemi>,
+            Has<Player>,
             Option<&super::AreaMember>,
         ),
         (
@@ -1126,12 +1124,12 @@ fn ground_spawned_models(
     mut beacons: Query<(&mut Transform, &super::AreaMember), With<Beacon>>,
     nodes: Query<(&Name, &GlobalTransform, &super::AreaMember)>,
 ) {
-    for (entity, mut transform, target, is_nemi, owner) in &mut actors {
+    for (entity, mut transform, target, is_player, owner) in &mut actors {
         if !owner.map_or(scope.player, |owner| scope.owns(owner)) {
             continue;
         }
         // The new-game position is inside the shelter, below its roof.
-        let origin = if target.is_none() && !is_nemi && *layout == WorldLayout::Campaign {
+        let origin = if target.is_none() && is_player && *layout == WorldLayout::Campaign {
             transform.translation
         } else {
             transform.translation + Vec3::Y * 3.0
@@ -1149,10 +1147,12 @@ fn ground_spawned_models(
         ) {
             let support = origin.y - hit.distance;
             let offset = match target {
-                None if is_nemi => nemi::GROUND_OFFSET,
                 Some(Target::Core) => 0.445,
                 Some(Target::BeaconSocket) => 0.30,
-                None => PLAYER_GROUND_OFFSET,
+                // The player's origin sits above the floor; feet-origin
+                // actors (Nemi, the villagers) rest on the support.
+                None if is_player => PLAYER_GROUND_OFFSET,
+                None => 0.0,
             };
             transform.translation.y = support + offset;
         }
