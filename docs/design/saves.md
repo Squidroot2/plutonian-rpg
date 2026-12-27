@@ -62,7 +62,10 @@ NPC visuals rebuild from their catalog profiles,
 and the player's from the [look](plutonian-appearance.md) saved with their identity.
 
 While the player is in one Area, the run keeps in-memory live records
-for absent Areas (exact actor health, poses, loot, merchants, pickups, and route progress).
+for absent Areas (exact actor health, poses, loot, merchants, pickups,
+and caravan/homeward progress).
+Repeating `NpcRoute` progress is transient and not recorded;
+a calm, living Ilo resets to his camp post on re-entry.
 Normal area transitions refill naturally recovering actors on re-entry,
 day turnover applies to both resident entities and absent records,
 and bed saves merge resident state with the checkpoint view of absent records.
