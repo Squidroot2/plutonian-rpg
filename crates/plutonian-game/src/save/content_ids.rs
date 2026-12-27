@@ -232,8 +232,7 @@ pub(super) fn parse_npcs(
 ) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
     npcs.into_iter()
         .map(|(key, npc)| {
-            let id = NpcId::persistent_id(&key)
-                .ok_or_else(|| invalid_save(format!("Unknown persistent NPC {key}")))?;
+            let id = NpcId::parse(&key).map_err(invalid_save)?;
             let corpse_loot = npc
                 .corpse_loot
                 .into_iter()
@@ -513,10 +512,7 @@ pub(super) fn into_snapshot(
                 .experience
                 .npc_contributions
                 .into_iter()
-                .map(|id| {
-                    NpcId::persistent_id(&id)
-                        .ok_or_else(|| invalid_save(format!("Unknown persistent NPC {id}")))
-                })
+                .map(|id| NpcId::parse(&id).map_err(invalid_save))
                 .collect::<io::Result<_>>()?,
             encounter_contributions: wire
                 .experience

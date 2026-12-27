@@ -9,6 +9,7 @@ mod appearance_swatches;
 mod backgrounds;
 mod content;
 mod enemies;
+mod ids;
 mod items;
 mod locations;
 mod npcs;

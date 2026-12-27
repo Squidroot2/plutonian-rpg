@@ -118,6 +118,7 @@ pub fn base_app(step: Duration) -> App {
 pub fn add_session_reset_resources(app: &mut App) {
     app.insert_resource(test_items().clone())
         .insert_resource(test_placements().clone())
+        .insert_resource(crate::content::test_npcs())
         .init_resource::<RunSave>()
         .init_resource::<Messages<Hit>>()
         .init_resource::<Messages<PowerHit>>()

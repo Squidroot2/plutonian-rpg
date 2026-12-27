@@ -3,6 +3,7 @@ use super::{
     plutonian_appearance, powers, recipes, skills, statuses,
 };
 
+pub(crate) use super::ids::catalog_id;
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
@@ -16,7 +17,7 @@ pub use locations::{
 pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
-pub use npcs::{NpcId, Npcs};
+pub use npcs::{NpcId, NpcRole, Npcs};
 #[allow(
     unused_imports,
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
@@ -388,9 +389,15 @@ pub fn load_catalogs_with_report(
             )
         })
         .transpose()?;
+    if let Some(quests) = &quests {
+        quests
+            .validate_references(&npcs)
+            .map_err(|error| format!("{}: {error}", crate::quest::QuestCatalog::PATH))?;
+    }
     if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
         dialogue
             .validate_references(crate::dialogue::DialogueReferences {
+                npcs: &npcs,
                 items: &items,
                 recipes: &recipes,
                 skills,
@@ -427,10 +434,11 @@ pub fn load_catalogs(
 /// skill graph used to check saved perk ranks.
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
-) -> io::Result<(Items, Placements, Powers, Recipes, Skills)> {
+) -> io::Result<(Items, Npcs, Placements, Powers, Recipes, Skills)> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
     Ok((
         catalogs.items,
+        catalogs.npcs,
         catalogs.placements,
         catalogs.powers,
         catalogs.recipes,

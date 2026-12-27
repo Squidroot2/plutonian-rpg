@@ -65,7 +65,7 @@ fn compass_pin_lasts_only_while_the_discovery_is_retained() {
     for quest in &tracked {
         app.world_mut()
             .resource_mut::<QuestJournal>()
-            .toggle_tracked(quest);
+            .toggle_tracked(*quest);
         app.update();
         assert_eq!(pinned(app.world_mut()), before);
     }

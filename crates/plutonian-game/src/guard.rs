@@ -462,7 +462,8 @@ mod tests {
 
         let mut app = crate::enemy::tests::test_app_builder();
         app.add_plugins(GuardPlugin)
-            .insert_resource(test_placements().clone());
+            .insert_resource(test_placements().clone())
+            .insert_resource(crate::content::test_npcs());
         app.finish();
         app.cleanup();
         let items = test_items();
@@ -592,7 +593,8 @@ mod tests {
         let origin = home + Vec3::Y * PLAYER_GROUND_OFFSET;
         let mut app = walled_app(home + Vec3::Z * FROM_WALL_M, |app| {
             app.add_plugins(GuardPlugin)
-                .insert_resource(test_placements().clone());
+                .insert_resource(test_placements().clone())
+                .insert_resource(crate::content::test_npcs());
         });
         let (ranks, bag, equipment) = crate::content::test_npcs()
             .loadout(crate::content::NpcId::Sella, crate::content::test_items());
@@ -756,6 +758,7 @@ mod tests {
         .insert_state(GameState::Playing)
         .init_asset::<StandardMaterial>()
         .init_resource::<Dialogue>()
+        .insert_resource(crate::content::test_npcs())
         .insert_resource(journal);
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Health::new(200.0))).id();

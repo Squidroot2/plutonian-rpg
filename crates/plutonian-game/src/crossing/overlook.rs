@@ -4,7 +4,7 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     combat::Dead,
-    content::NpcId,
+    content::{NpcId, Npcs},
     dialogue::{Dialogue, DialogueCatalog},
     enemy::{GroundMovement, clear_path},
     experience::ExperienceUpdates,
@@ -170,7 +170,7 @@ fn encounter(
     time: Res<Time>,
     spatial: SpatialQuery,
     journal: Res<QuestJournal>,
-    catalog: Res<DialogueCatalog>,
+    (catalog, npcs): (Res<DialogueCatalog>, Res<Npcs>),
     mut dialogue: ResMut<Dialogue>,
     menu: Option<Res<PlayerMenu>>,
     mut orbit: ResMut<Orbit>,
@@ -287,7 +287,7 @@ fn encounter(
         return;
     };
     *elapsed += time.delta_secs();
-    let speaker = village::speaker(NpcId::Auditor);
+    let speaker = village::speaker(&npcs, NpcId::Auditor);
     let delta = speaker.point(&traveler) - eye;
     if controller.grounded
         && delta.xz().length() <= ARRIVAL_M
@@ -301,7 +301,12 @@ fn encounter(
         *gait = NpcGait::Idle;
         orbit.yaw = (-delta.x).atan2(-delta.z) + TALK_OFFSET_RAD;
         orbit.pitch = TALK_PITCH;
-        dialogue.start(auditor, &speaker, profile, profile.topic(AUDITOR_MEETING));
+        dialogue.start(
+            auditor,
+            &speaker,
+            profile,
+            profile.topic(AUDITOR_MEETING.key()),
+        );
         commands.entity(auditor).insert(speaker);
         *scene = Encounter::Talking;
     } else if *elapsed >= RETRY_AFTER_S {

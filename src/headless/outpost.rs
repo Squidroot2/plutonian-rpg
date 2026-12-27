@@ -1885,7 +1885,7 @@ fn nemi_is_visible_from_tent_and_greets_on_exit() {
         ),
         "opening greeting must open Nemi's topic menu"
     );
-    assert_eq!(dialogue.selected_topic(), Some(LAST_LIGHT));
+    assert_eq!(dialogue.selected_topic(), Some(LAST_LIGHT.key()));
 
     // Dismissing the greeting without picking a topic must not immediately reopen it.
     tap_key(&mut app, KeyCode::Escape, "");

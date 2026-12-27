@@ -257,13 +257,14 @@ fn assemble_bed_snapshot(
     discovered_locations: &DiscoveredLocations,
     progression: SavedProgress,
     scrip: Scrip,
-    (security, shop_unlocks, next_clock, due, collected, placements, live): (
+    (security, shop_unlocks, next_clock, due, collected, placements, npcs, live): (
         &OutpostSecurity,
         &ShopUnlocks,
         &RespawnClock,
         &[Area],
         &CollectedPickups,
         &Placements,
+        &Npcs,
         &LiveAreaRecords,
     ),
     (encounters, pickups, caravan, resident_nemi, merchants): (
@@ -293,8 +294,9 @@ fn assemble_bed_snapshot(
     merged_encounters.extend(saved_encounters);
     let mut merged_loot = absent_loot;
     merged_loot.extend(saved_corpse_loot);
-    let mut merged_npcs = live.absent_npcs();
+    let mut merged_npcs = live.absent_npcs(npcs);
     merged_npcs.extend(capture_npcs(
+        npcs,
         caravan,
         resident_nemi.map(|(pose, flee, _, dead)| (pose, flee, dead)),
     ));
@@ -405,10 +407,11 @@ pub(crate) fn save_at_bed(
         ),
         (Without<Nemi>, Without<Player>),
     >,
-    (next, mut collected, placements, skills): (
+    (next, mut collected, placements, npcs, skills): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
         Res<Placements>,
+        Res<Npcs>,
         Res<Skills>,
     ),
     (mut journal, chests, weapon_rack, dungeon, waystones, security, shop_unlocks): (
@@ -541,6 +544,7 @@ pub(crate) fn save_at_bed(
             &due,
             &collected,
             &placements,
+            &npcs,
             &live,
         ),
         (
@@ -940,6 +944,7 @@ pub fn reset_session(world: &mut World) {
     });
     world.insert_resource(LiveAreaRecords::for_new_session(
         checkpoint.as_deref(),
+        world.resource::<Npcs>(),
         world.resource::<Placements>(),
         &due,
         startup,
@@ -971,7 +976,7 @@ pub fn reset_session(world: &mut World) {
 
 pub(super) fn restore_actors(
     run: Res<RunSave>,
-    journal: Res<QuestJournal>,
+    (journal, npcs): (Res<QuestJournal>, Res<Npcs>),
     mut security: ResMut<OutpostSecurity>,
     mut nemi: Query<
         (
@@ -1047,7 +1052,7 @@ pub(super) fn restore_actors(
         &mut stationed_speakers
     {
         if (matches!(id, NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo)
-            || id.area() == Area::ClaraAbbey)
+            || npcs.area(id) == Area::ClaraAbbey)
             && let Some(saved) = save.npcs.get(&id)
             && saved.authored_post(id).is_none()
         {

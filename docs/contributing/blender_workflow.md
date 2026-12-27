@@ -92,8 +92,9 @@ Rebuild the game to pick up a new bake.
 
 A new person needs no new art:
 
-1. Add their `NpcId` in `crates/plutonian-game/src/content/npcs.rs`.
-2. Add a `data/npcs/catalog.npc.ron` entry combining existing `scale`, `build`, `growth`, `marking`, and `tints` values from the registries beside `NpcId` (omit fields for neutral defaults; prefer a cue a helmet cannot hide if they wear one).
+1. Add a `data/npcs/catalog.npc.ron` entry with a new `id` key and `name`, combining existing `scale`, `build`, `growth`, `marking`, and `tints` values (omit fields for neutral defaults; prefer a cue a helmet cannot hide if they wear one).
+   No Rust edit is needed for the identity.
+2. Add a speaker profile under the same key in `data/dialogue/catalog.dialogue.ron`.
 3. Run the [recognition review](verification.md#recognition-review) to stage every catalogued person and compare against their nearest lookalike.
 
 ## Staging and clearance checks

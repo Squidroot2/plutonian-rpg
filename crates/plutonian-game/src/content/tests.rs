@@ -2,11 +2,11 @@ use super::items::ConsumableEffect;
 pub(crate) use super::test_support::variant_items;
 use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 use super::*;
+use strum::VariantArray;
 
 /// Every `NoticeId` variant as a RON notice entry, so a minimal dialogue
 /// fixture passes notice validation and reaches the check under test.
 fn all_notice_entries() -> String {
-    use strum::VariantArray;
     crate::dialogue::NoticeId::VARIANTS
         .iter()
         .map(|id| format!(r#"(id: {}, text: "Notice.")"#, id.key()))
@@ -505,7 +505,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
     }
 
     // The loader validates the first post's loadout before checking unrelated NPC definitions.
-    let unarmed = "[(id: sella, equipment: [])]";
+    let unarmed = r#"[(id: "sella", name: "Sella", role: guard, equipment: [])]"#;
     let parsed: Npcs = ron::from_str(unarmed).expect("an unarmed guard still parses");
     std::fs::write(temp.path().join(catalog_relative_path::<Npcs>()), unarmed)
         .expect("test NPC catalog writes");
@@ -654,13 +654,12 @@ fn dialogue_skill_requirements_fail_content_validation() {
     let above_cap =
         u8::try_from(known.max_rank() + 1).expect("the shipped rank cap fits a rank byte");
     let dialogue_with_requirement = |skill_id: &str, minimum_rank: u8| {
-        use strum::VariantArray;
-        let profiles = NpcId::VARIANTS
-            .iter()
+        let profiles = test_npcs()
+            .ids()
             .map(|id| {
-                if *id == NpcId::Nemi {
+                if id == NpcId::Nemi {
                     format!(
-                        r#"(id: {}, name: "Nemi", topics: [(
+                        r#"(id: "{}", name: "Nemi", topics: [(
                 id: "route",
                 label: "Ask about the route",
                 requires_skill: Some((id: "{skill_id}", minimum_rank: {minimum_rank})),
@@ -670,7 +669,7 @@ fn dialogue_skill_requirements_fail_content_validation() {
                     )
                 } else {
                     format!(
-                        r#"(id: {}, name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
+                        r#"(id: "{}", name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
                         id.key()
                     )
                 }
@@ -719,12 +718,11 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     let temp = TempDataRoot::copy_shipped("skill-inspect-requirement");
     // Replace dialogue with a skill-gate-free catalog so validation reaches
     // the code-authored inspection check instead of stopping at dialogue gates.
-    use strum::VariantArray;
-    let profiles = NpcId::VARIANTS
-        .iter()
+    let profiles = test_npcs()
+        .ids()
         .map(|id| {
             format!(
-                r#"(id: {}, name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
+                r#"(id: "{}", name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,
                 id.key()
             )
         })
@@ -1153,5 +1151,107 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
                 "{name}: expected {needle:?} in {error}"
             );
         }
+    }
+}
+
+/// Add one entry to the front of the dialogue catalog's speaker list.
+fn with_profile(dialogue: &str, profile: &str) -> String {
+    let (head, tail) = dialogue
+        .split_once("profiles: [")
+        .expect("the dialogue catalog lists speaker profiles");
+    format!("{head}profiles: [{profile}{tail}")
+}
+
+fn edit_catalog(temp: &TempDataRoot, relative: &str, edit: impl FnOnce(&str) -> String) {
+    let path = temp.path().join(relative);
+    let file = std::fs::read_to_string(&path).expect("temp catalog reads");
+    std::fs::write(path, edit(&file)).expect("temp catalog writes");
+}
+
+const QUARTERMASTER_PROFILE: &str = r#"(id: "quartermaster", name: "Quartermaster",
+    topics: [(id: "stores", label: "Ask about the stores", reply: Text("All counted."))]),"#;
+
+fn errand(depends_on: &str, starts_when: &str) -> String {
+    format!(
+        r#"(id: "count_stores", title: "Count the Stores", summary: "Count.", completion: "Counted.",
+        completion_xp: 10, depends_on: ["{depends_on}"], starts_when: [{starts_when}], first_objective: "count",
+        objectives: [(id: "count", title: "Count", directions: "Count the stores.",
+            transitions: [(when: Action(AcceptedFindYourFooting), to: Complete)])]),"#
+    )
+}
+
+fn root_with_quartermaster(name: &str, quest: &str) -> TempDataRoot {
+    let temp = TempDataRoot::copy_shipped(name);
+    edit_catalog(&temp, catalog_relative_path::<Npcs>(), |file| {
+        append_entry(file, r#"(id: "quartermaster", name: "Quartermaster"),"#)
+    });
+    edit_catalog(&temp, crate::dialogue::DialogueCatalog::PATH, |file| {
+        with_profile(file, QUARTERMASTER_PROFILE)
+    });
+    edit_catalog(&temp, crate::quest::QuestCatalog::PATH, |file| {
+        append_entry(file, quest)
+    });
+    temp
+}
+
+#[test]
+fn new_npc_and_quest_keys_need_no_rust_registration() {
+    let temp = root_with_quartermaster("new-identity", &errand("quartermaster", "SessionStart"));
+    let catalogs = load_catalogs(temp.path(), CatalogSelection::ALL).expect("authored keys load");
+    let npc = NpcId::parse("quartermaster").expect("a valid key");
+    let quest = crate::quest::QuestId::parse("count_stores").expect("a valid key");
+    assert!(catalogs.npcs.persists_in_checkpoint(npc));
+    let mut journal = crate::quest::QuestJournal::new_with_auto_track(
+        catalogs.quests.expect("quests were selected"),
+        crate::world::WorldLayout::Campaign,
+        true,
+    );
+    assert_eq!(
+        journal.status(quest),
+        Some(crate::quest::QuestStatus::Active)
+    );
+    journal.record_npc_death(npc, catalogs.npcs.name(npc));
+    assert_eq!(
+        journal.status(quest),
+        Some(crate::quest::QuestStatus::Failed)
+    );
+}
+
+#[test]
+fn broken_identity_references_name_the_record_and_field() {
+    let cases = [
+        // (dependency, start condition, expected parts of the error)
+        (
+            "ghost",
+            "SessionStart",
+            ["count_stores", "depends_on", "ghost"],
+        ),
+        // A quest key is not an NPC key, and the reverse.
+        (
+            "last_light",
+            "SessionStart",
+            ["count_stores", "depends_on", "last_light"],
+        ),
+        (
+            "nemi",
+            r#"QuestCompleted("quartermaster")"#,
+            ["count_stores", "starts_when", "quartermaster"],
+        ),
+    ];
+    for (depends_on, starts_when, expected) in cases {
+        let temp = root_with_quartermaster("broken-identity", &errand(depends_on, starts_when));
+        let error = validate_data_root(temp.path()).expect_err("the reference is broken");
+        for part in expected {
+            assert!(error.contains(part), "{error}");
+        }
+    }
+
+    let temp = TempDataRoot::copy_shipped("unknown-speaker");
+    edit_catalog(&temp, crate::dialogue::DialogueCatalog::PATH, |file| {
+        with_profile(file, QUARTERMASTER_PROFILE)
+    });
+    let error = validate_data_root(temp.path()).expect_err("no such NPC");
+    for part in ["Quartermaster", "field id", "quartermaster"] {
+        assert!(error.contains(part), "{error}");
     }
 }

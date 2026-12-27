@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     combat::Hit,
-    content::NpcId,
+    content::{NpcId, test_npcs},
     crossing::{GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, DialogueCatalog},
     guard::OutpostSecurity,
@@ -24,7 +24,6 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use std::collections::BTreeSet;
-use strum::VariantArray;
 
 const SETTLE_BUDGET: usize = 10_000;
 const RETURN_BUDGET: usize = 4_000;
@@ -183,10 +182,10 @@ fn every_spawned_plutonian_shares_the_humanoid_mesh_radius() {
         seen.insert(id.copied());
     }
     // The Order lives in its own Area, where its roster test checks the same.
-    let everyone = NpcId::VARIANTS
-        .iter()
-        .copied()
-        .filter(|id| !NpcId::CLARA_ABBEY.contains(id))
+    let npcs = test_npcs();
+    let everyone = npcs
+        .ids()
+        .filter(|&id| npcs.area(id) != Area::ClaraAbbey)
         .map(Some)
         .chain([None])
         .collect();

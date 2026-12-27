@@ -1419,7 +1419,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(", ");
         let catalog: DialogueCatalog = ron::from_str(&format!(
-            "(profiles: [(id: nemi, name: \"Traveller\", topics: [{topics}])])"
+            "(profiles: [(id: \"nemi\", name: \"Traveller\", topics: [{topics}])])"
         ))
         .expect("the traveller profile must parse");
         let mut app = dialogue_app();
@@ -1565,7 +1565,7 @@ mod tests {
         plutonian_game::test_app::finish_app(&mut app, 3);
         let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
-        (id: nemi, name: "Traveller", topics: [
+        (id: "nemi", name: "Traveller", topics: [
             (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
         ]),
@@ -1660,7 +1660,7 @@ mod tests {
         plutonian_game::test_app::finish_app(&mut app, 3);
         let catalog: DialogueCatalog = ron::from_str(
         r#"(profiles: [
-        (id: nemi, name: "Traveller", topics: [
+        (id: "nemi", name: "Traveller", topics: [
             (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)),
                 when: [Expects(ShowedTovanMycelium), HasItem(item: "mycelium", count: 1)],
                 reply: Outcomes([(
@@ -2139,7 +2139,7 @@ mod tests {
         plutonian_game::test_app::finish_app(&mut app, 3);
         let catalog: DialogueCatalog = ron::from_str(
             r#"(profiles: [
-        (id: nemi, name: "Traveller", topics: [
+        (id: "nemi", name: "Traveller", topics: [
             (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
         ]),
     ])"#,

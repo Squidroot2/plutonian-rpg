@@ -7,7 +7,7 @@ fn tracked_quests_survive_the_save_codec() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut checkpoint = read_save(&file).expect("bed checkpoint");
-    assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.to_owned()]);
+    assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.key().to_owned()]);
 
     let write_checkpoint = |snapshot: &Snapshot| {
         let npcs = content_ids::wire_npcs(&snapshot.npcs);
@@ -39,12 +39,16 @@ fn tracked_quests_survive_the_save_codec() {
     ] {
         journal.record(action);
     }
-    let full = ["worm_nest", crate::quest::OLD_RELAY, REST_BEFORE_THE_RELAY];
+    let full = [
+        "worm_nest",
+        crate::quest::OLD_RELAY.key(),
+        REST_BEFORE_THE_RELAY.key(),
+    ];
     assert_eq!(
         journal
             .tracked_quests()
             .iter()
-            .map(|id| id.as_str())
+            .map(|id| id.key())
             .collect::<Vec<_>>(),
         full,
         "the fixture journal tracks a full list of active quests"
@@ -61,7 +65,7 @@ fn tracked_quests_survive_the_save_codec() {
         restore_test_journal(&loaded.journal)
             .tracked_quests()
             .iter()
-            .map(|id| id.as_str())
+            .map(|id| id.key())
             .collect::<Vec<_>>(),
         full,
         "restoring the decoded checkpoint brings back the full tracked list"
@@ -93,6 +97,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
 
     let records = LiveAreaRecords::for_new_session(
         Some(&snapshot),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         &[],
         Area::WormNest,
@@ -136,6 +141,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
             0,
             &mut run,
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
@@ -206,6 +212,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         1,
         &mut run,
         test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
@@ -271,6 +278,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
         0,
         &mut RunSave::default(),
         test_items(),
+        &crate::content::test_npcs(),
         test_placements(),
         test_powers(),
         test_recipes(),
@@ -317,6 +325,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         bad,
         &mut run,
         test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
@@ -330,6 +339,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         0,
         &mut run,
         test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
