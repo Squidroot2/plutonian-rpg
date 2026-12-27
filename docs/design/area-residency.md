@@ -2,6 +2,8 @@
 
 ## One playable Area
 
+[Actor simulation levels](actor-simulation.md) govern decision frequency within the resident Area.
+
 An [Area](locations.md) is a mechanical space and the unit of world residency.
 Only the player's current Area is spawned during play:
 its terrain, props, lights, colliders, encounters, interactions, and local effects.
