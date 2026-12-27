@@ -13,12 +13,14 @@ use crate::{
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     simulation_level::ActorRelevance,
+    spatial::{SpatialBounds, SpatialGrid},
     terrain::{ground_heading, walkable_height},
     workload::{Counter, count},
     world::Area,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use std::cmp::Ordering;
 
 const ARRIVAL_RADIUS_M: f32 = 0.16;
 /// If another actor occupies the exact stop point, pause beside it within this radius.
@@ -150,6 +152,7 @@ impl Plugin for NpcRoutePlugin {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Blocker {
     entity: Entity,
     position: Vec3,
@@ -176,6 +179,39 @@ impl Blocker {
     }
 }
 
+/// Nearby-blocker index over the living blocker population, rebuilt when
+/// first needed in a `walk_routes` call (see [`crate::spatial`] for snapshot
+/// validity). Passing and occupied-stop checks query it instead of scanning
+/// every blocker; the exact eligibility tests still decide.
+#[derive(Default)]
+pub(crate) struct BlockerIndex {
+    grid: SpatialGrid<Blocker>,
+    /// Blocker entities, for the terrain filter's exclusions.
+    entities: Vec<Entity>,
+    /// Widest indexed blocker, bounding every nearby query.
+    max_half_width: f32,
+}
+
+impl BlockerIndex {
+    fn clear(&mut self) {
+        self.grid.clear();
+        self.entities.clear();
+        self.max_half_width = 0.0;
+    }
+
+    fn insert(&mut self, blocker: Blocker) {
+        let bounds = SpatialBounds::cylinder_xz(
+            blocker.position.xz(),
+            blocker.half_width,
+            blocker.bottom,
+            blocker.top,
+        );
+        self.max_half_width = self.max_half_width.max(blocker.half_width);
+        self.grid.insert(blocker.entity, bounds, blocker);
+        self.entities.push(blocker.entity);
+    }
+}
+
 pub(crate) fn walk_routes(
     time: Res<Time<Fixed>>,
     mut queue: ResMut<PathQueue>,
@@ -185,7 +221,7 @@ pub(crate) fn walk_routes(
         (Entity, &Transform, &Collider),
         (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
     >,
-    mut actor_blockers: Local<Vec<Blocker>>,
+    mut blocker_index: Local<BlockerIndex>,
     mut walker_entities: Local<Vec<Entity>>,
     mut walkers: Query<
         (
@@ -219,27 +255,28 @@ pub(crate) fn walk_routes(
                     || relevance.is_none_or(|state| state.is_active() || state.decision_due()))
         });
     let load_blockers = |loaded: &mut bool,
-                         cache: &mut Vec<Blocker>,
+                         cache: &mut BlockerIndex,
                          blockers: &Query<
         (Entity, &Transform, &Collider),
         (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
     >| {
         if !*loaded {
             cache.clear();
-            cache.extend(blockers.iter().map(|(entity, transform, collider)| {
-                Blocker::from_actor(entity, transform, collider)
-            }));
+            for (entity, transform, collider) in blockers.iter() {
+                cache.insert(Blocker::from_actor(entity, transform, collider));
+            }
             *loaded = true;
         }
     };
     let terrain_filter = needs_terrain.then(|| {
-        load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
+        load_blockers(&mut blockers_loaded, &mut blocker_index, &blockers);
         walker_entities.clear();
         walker_entities.extend(walkers.iter().map(|(entity, ..)| entity));
         SpatialQueryFilter::from_excluded_entities(
-            actor_blockers
+            blocker_index
+                .entities
                 .iter()
-                .map(|blocker| blocker.entity)
+                .copied()
                 .chain(walker_entities.iter().copied()),
         )
     });
@@ -270,8 +307,8 @@ pub(crate) fn walk_routes(
         let distance_to_stop = pose.translation.xz().distance(stop.position);
         let reached_stop = distance_to_stop <= ARRIVAL_RADIUS_M
             || (distance_to_stop <= OCCUPIED_STOP_ARRIVAL_M && {
-                load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
-                stop_occupied(&self_body, stop.position, &actor_blockers)
+                load_blockers(&mut blockers_loaded, &mut blocker_index, &blockers);
+                stop_occupied(&self_body, stop.position, &blocker_index)
             });
         if reached_stop {
             route.begin_pause();
@@ -313,7 +350,7 @@ pub(crate) fn walk_routes(
                     &self_body,
                     corner,
                     &movement,
-                    &actor_blockers,
+                    &blocker_index,
                     &spatial,
                     filter,
                 );
@@ -347,15 +384,28 @@ fn set_route_targets(
     }
 }
 
-fn stop_occupied(actor: &Blocker, stop: Vec2, blockers: &[Blocker]) -> bool {
-    blockers.iter().any(|other| {
+fn stop_occupied(actor: &Blocker, stop: Vec2, blockers: &BlockerIndex) -> bool {
+    // A blocker counts only within its clearance of the stop, and clearance
+    // <= actor + widest blocker + margin. The centre is inside its stored
+    // bounds, so this box yields every blocker that can count; the exact
+    // tests then decide.
+    let reach = actor.half_width + blockers.max_half_width + PASS_MARGIN_M;
+    let query = SpatialBounds::new(
+        Vec3::new(stop.x - reach, actor.bottom, stop.y - reach),
+        Vec3::new(stop.x + reach, actor.top, stop.y + reach),
+    );
+    let mut occupied = false;
+    blockers.grid.query_aabb(query, |_, _, other| {
         count(Counter::RouteCandidates);
         if other.entity == actor.entity || !other.vertically_overlaps(actor.bottom, actor.top) {
-            return false;
+            return;
         }
         let clearance = actor.half_width + other.half_width + PASS_MARGIN_M;
-        other.position.xz().distance(stop) <= clearance
-    })
+        if other.position.xz().distance(stop) <= clearance {
+            occupied = true;
+        }
+    });
+    occupied
 }
 
 fn next_corner(
@@ -401,7 +451,7 @@ fn passing_waypoint(
     actor: &Blocker,
     corner: Vec3,
     movement: &GroundMovement,
-    blockers: &[Blocker],
+    blockers: &BlockerIndex,
     spatial: &SpatialQuery,
     terrain: &SpatialQueryFilter,
 ) -> Option<Vec3> {
@@ -409,27 +459,58 @@ fn passing_waypoint(
     let (forward, distance) = Dir2::new_and_length(toward).ok()?;
     let forward = forward.as_vec2();
     let right = forward.perp();
-    let blocker = blockers
-        .iter()
-        .filter(|other| {
-            count(Counter::RouteCandidates);
-            if other.entity == actor.entity || !other.vertically_overlaps(actor.bottom, actor.top) {
-                return false;
+    // An eligible blocker sits ahead between the behind cutoff and
+    // PASS_LOOKAHEAD_MULTIPLIER * clearance with |lateral| < clearance, where
+    // clearance <= actor + widest blocker + margin, so its centre lies within
+    // sqrt(lookahead^2 + 1^2) * (actor + widest + margin) of the actor (the
+    // cutoff reaches only a fraction of a metre behind). The centre is inside
+    // its stored bounds, so this box yields every eligible blocker; the exact
+    // tests then decide.
+    let reach = (actor.half_width + blockers.max_half_width + PASS_MARGIN_M)
+        * (PASS_LOOKAHEAD_MULTIPLIER * PASS_LOOKAHEAD_MULTIPLIER + 1.0).sqrt();
+    let query = SpatialBounds::new(
+        Vec3::new(
+            actor.position.x - reach,
+            actor.bottom,
+            actor.position.z - reach,
+        ),
+        Vec3::new(
+            actor.position.x + reach,
+            actor.top,
+            actor.position.z + reach,
+        ),
+    );
+    let mut best: Option<(Entity, Blocker, f32)> = None;
+    blockers.grid.query_aabb(query, |_, _, other| {
+        count(Counter::RouteCandidates);
+        if other.entity == actor.entity || !other.vertically_overlaps(actor.bottom, actor.top) {
+            return;
+        }
+        let offset = other.position.xz() - actor.position.xz();
+        let clearance = actor.half_width + other.half_width + PASS_MARGIN_M;
+        let ahead = offset.dot(forward);
+        if !(ahead >= PASS_BEHIND_CUTOFF_M
+            && ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
+            && ahead < distance
+            && offset.dot(right).abs() < clearance)
+        {
+            return;
+        }
+        let blocker_distance = other.position.xz().distance_squared(actor.position.xz());
+        let wins = match best {
+            None => true,
+            Some((best_entity, _, best_distance)) => {
+                blocker_distance
+                    .total_cmp(&best_distance)
+                    .then_with(|| other.entity.cmp(&best_entity))
+                    == Ordering::Less
             }
-            let offset = other.position.xz() - actor.position.xz();
-            let clearance = actor.half_width + other.half_width + PASS_MARGIN_M;
-            let ahead = offset.dot(forward);
-            ahead >= PASS_BEHIND_CUTOFF_M
-                && ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
-                && ahead < distance
-                && offset.dot(right).abs() < clearance
-        })
-        .min_by(|a, b| {
-            let dist = |body: &Blocker| body.position.xz().distance_squared(actor.position.xz());
-            dist(a)
-                .total_cmp(&dist(b))
-                .then_with(|| a.entity.cmp(&b.entity))
-        })?;
+        };
+        if wins {
+            best = Some((other.entity, *other, blocker_distance));
+        }
+    });
+    let (_, blocker, _) = best?;
 
     let offset = blocker.position.xz() - actor.position.xz();
     let ahead = offset.dot(forward);
@@ -621,5 +702,525 @@ mod tests {
             let route = world.get::<NpcRoute>(walker).expect("route");
             route.current_stop() == 1 && !route.is_paused()
         });
+    }
+
+    #[test]
+    fn civilian_walks_around_a_stationary_player_on_its_route() {
+        const HEIGHT_M: f32 = 1.66;
+        const SOLE_CLEARANCE_M: f32 = 0.035;
+        let mut app = route_test_app();
+        let stops = vec![
+            RouteStop::new(Vec2::new(-2.0, 0.0), Vec3::Z, 0.4),
+            RouteStop::new(Vec2::new(4.0, 0.0), Vec3::NEG_X, 0.4),
+        ];
+        let walker = spawn_walker(
+            &mut app,
+            Vec3::new(-2.0, 0.0, 0.0),
+            NpcRoute::starting_at(Area::Surface, stops, 1),
+        );
+        // A stationary player standing on the walker's leg, at (1, 0).
+        app.world_mut().spawn((
+            Player::default(),
+            RigidBody::Static,
+            Collider::compound(vec![(
+                Vec3::Y * (HEIGHT_M * 0.5 + SOLE_CLEARANCE_M),
+                Quat::IDENTITY,
+                Collider::capsule(
+                    PLUTONIAN_COLLIDER_RADIUS_M,
+                    HEIGHT_M - 2.0 * PLUTONIAN_COLLIDER_RADIUS_M,
+                ),
+            )]),
+            Transform::from_xyz(1.0, 0.0, 0.0),
+        ));
+
+        let mut deviated_before_contact = false;
+        let mut reached_stop = false;
+        for _ in 0..1500 {
+            app.update();
+            let position = app
+                .world()
+                .get::<Transform>(walker)
+                .expect("walker pose")
+                .translation;
+            // The player occupies x ~ 1 +/- the sum of half-widths, so a
+            // lateral detour begun west of x = 0.3 precedes any contact:
+            // steering, not physics sliding, took the walker around.
+            if position.z.abs() > 0.4 && position.x < 0.3 {
+                deviated_before_contact = true;
+            }
+            let route = app.world().get::<NpcRoute>(walker).expect("route");
+            if route.current_stop() == 1 && route.is_paused() {
+                reached_stop = true;
+                break;
+            }
+        }
+        assert!(reached_stop, "walker never reached its stop");
+        assert!(
+            deviated_before_contact,
+            "walker must detour around the player before reaching them"
+        );
+        let at_stop = app
+            .world()
+            .get::<Transform>(walker)
+            .expect("walker pose")
+            .translation;
+        assert!(at_stop.xz().distance(Vec2::new(4.0, 0.0)) < 0.25);
+    }
+
+    /// Entities in ascending order, so `pool[i] < pool[j]` for `i < j`:
+    /// Entity ordering is not spawn order in this Bevy version.
+    fn sorted_entities(count: usize) -> Vec<Entity> {
+        let mut world = World::new();
+        let mut entities: Vec<Entity> = (0..count).map(|_| world.spawn_empty().id()).collect();
+        entities.sort_unstable();
+        entities
+    }
+
+    fn blocker_at(entity: Entity, position: Vec3, half_width: f32) -> Blocker {
+        Blocker {
+            entity,
+            position,
+            half_width,
+            bottom: position.y,
+            top: position.y + 1.7,
+        }
+    }
+
+    fn index_of(blockers: &[Blocker]) -> BlockerIndex {
+        let mut index = BlockerIndex::default();
+        for &blocker in blockers {
+            index.insert(blocker);
+        }
+        index
+    }
+
+    /// The original full-scan passing choice, kept as the oracle the nearby
+    /// query must reproduce exactly (#1169).
+    fn oracle_passing_waypoint(
+        actor: &Blocker,
+        corner: Vec3,
+        movement: &GroundMovement,
+        blockers: &[Blocker],
+        spatial: &SpatialQuery,
+        terrain: &SpatialQueryFilter,
+    ) -> Option<Vec3> {
+        let toward = corner.xz() - actor.position.xz();
+        let (forward, distance) = Dir2::new_and_length(toward).ok()?;
+        let forward = forward.as_vec2();
+        let right = forward.perp();
+        let blocker = blockers
+            .iter()
+            .filter(|other| {
+                if other.entity == actor.entity
+                    || !other.vertically_overlaps(actor.bottom, actor.top)
+                {
+                    return false;
+                }
+                let offset = other.position.xz() - actor.position.xz();
+                let clearance = actor.half_width + other.half_width + PASS_MARGIN_M;
+                let ahead = offset.dot(forward);
+                ahead >= PASS_BEHIND_CUTOFF_M
+                    && ahead < PASS_LOOKAHEAD_MULTIPLIER * clearance
+                    && ahead < distance
+                    && offset.dot(right).abs() < clearance
+            })
+            .min_by(|a, b| {
+                let dist =
+                    |body: &Blocker| body.position.xz().distance_squared(actor.position.xz());
+                dist(a)
+                    .total_cmp(&dist(b))
+                    .then_with(|| a.entity.cmp(&b.entity))
+            })?;
+
+        let offset = blocker.position.xz() - actor.position.xz();
+        let ahead = offset.dot(forward);
+        let clearance = actor.half_width + blocker.half_width + PASS_MARGIN_M;
+        let preferred_side = if offset.dot(right) > 0.0 {
+            -right
+        } else {
+            right
+        };
+        let forward_bias = (ahead - PASS_FORWARD_BIAS_START_M)
+            .clamp(0.0, PASS_FORWARD_BIAS_MAX_M)
+            .max(-ahead);
+        let lateral_distance = clearance + PASS_FLANK_EXTRA_M;
+
+        for side in [preferred_side, -preferred_side] {
+            let flank_xz = blocker.position.xz() + forward * forward_bias + side * lateral_distance;
+            let candidate = Vec3::new(flank_xz.x, actor.position.y, flank_xz.y);
+            if can_step_to(spatial, terrain, actor, movement, candidate) {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    fn lcg_unit(state: &mut u64) -> f32 {
+        use az::CheckedAs as _;
+        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let bits = (*state >> 40) & 0x00ff_ffff;
+        let raw = u32::try_from(bits).expect("24-bit mask fits in u32");
+        (f64::from(raw) / 16_777_216.0)
+            .checked_as::<f32>()
+            .expect("normalized value fits in f32")
+    }
+
+    fn lcg_range(state: &mut u64, min: f32, max: f32) -> f32 {
+        min + lcg_unit(state) * (max - min)
+    }
+
+    #[test]
+    fn nearby_route_query_matches_full_scan() {
+        let mut app = route_test_app();
+        let mut state = bevy::ecs::system::SystemState::<SpatialQuery>::new(app.world_mut());
+        let spatial = state.get(app.world()).expect("spatial query");
+        let pool = sorted_entities(16);
+        let movement = GroundMovement::new(WALK_SPEED, 0.0);
+        let actor = blocker_at(pool[0], Vec3::ZERO, 0.32);
+        let corner = Vec3::new(0.0, 0.0, 6.0);
+        let at = |entity: Entity, x: f32, y: f32, z: f32, half_width: f32| {
+            blocker_at(entity, Vec3::new(x, y, z), half_width)
+        };
+
+        let rows: Vec<(&str, Vec<Blocker>, Vec3, bool)> = vec![
+            ("clear", vec![], corner, false),
+            (
+                "blocker ahead",
+                vec![at(pool[1], 0.0, 0.0, 1.5, 0.32)],
+                corner,
+                true,
+            ),
+            (
+                "blocker slightly behind within cutoff",
+                vec![at(pool[1], 0.0, 0.0, -0.2, 0.32)],
+                corner,
+                true,
+            ),
+            (
+                "blocker behind beyond cutoff",
+                vec![at(pool[1], 0.0, 0.0, -0.5, 0.32)],
+                corner,
+                false,
+            ),
+            (
+                "beyond lookahead for its width",
+                vec![at(pool[1], 0.0, 0.0, 3.0, 0.32)],
+                corner,
+                false,
+            ),
+            (
+                "wide blocker within its own lookahead",
+                vec![at(pool[1], 0.0, 0.0, 3.2, 1.6)],
+                corner,
+                true,
+            ),
+            (
+                "stacked floor overhead",
+                vec![at(pool[1], 0.0, 2.5, 1.5, 0.32)],
+                corner,
+                false,
+            ),
+            (
+                "lateral beyond clearance",
+                vec![at(pool[1], 1.2, 0.0, 1.5, 0.32)],
+                corner,
+                false,
+            ),
+            (
+                "lateral just inside clearance",
+                vec![at(pool[1], 0.7, 0.0, 1.5, 0.32)],
+                corner,
+                true,
+            ),
+            (
+                "blocker beyond corner",
+                vec![at(pool[1], 0.0, 0.0, 2.5, 1.2)],
+                Vec3::new(0.0, 0.0, 2.0),
+                false,
+            ),
+            (
+                "nearest tie picks the lower entity",
+                vec![
+                    at(pool[1], 0.7, 0.0, 1.5, 0.32),
+                    at(pool[2], -0.7, 0.0, 1.5, 0.32),
+                ],
+                corner,
+                true,
+            ),
+            ("self in the index", vec![actor], corner, false),
+        ];
+        for (name, blockers, row_corner, expect_some) in rows {
+            let filter = SpatialQueryFilter::from_excluded_entities(
+                std::iter::once(actor.entity).chain(blockers.iter().map(|blocker| blocker.entity)),
+            );
+            let expected = oracle_passing_waypoint(
+                &actor, row_corner, &movement, &blockers, &spatial, &filter,
+            );
+            let actual = passing_waypoint(
+                &actor,
+                row_corner,
+                &movement,
+                &index_of(&blockers),
+                &spatial,
+                &filter,
+            );
+            assert_eq!(actual, expected, "{name}");
+            assert_eq!(actual.is_some(), expect_some, "{name}");
+        }
+
+        // The preferred flank steps off the arena floor edge eastward, so
+        // the walker must take the supported western flank instead.
+        let edge_actor = blocker_at(pool[0], Vec3::new(14.8, 0.0, 0.0), 0.32);
+        let edge_blockers = vec![blocker_at(pool[1], Vec3::new(14.5, 0.0, 1.5), 0.32)];
+        let edge_corner = Vec3::new(14.8, 0.0, 6.0);
+        let edge_filter = SpatialQueryFilter::from_excluded_entities(
+            std::iter::once(edge_actor.entity)
+                .chain(edge_blockers.iter().map(|blocker| blocker.entity)),
+        );
+        let expected = oracle_passing_waypoint(
+            &edge_actor,
+            edge_corner,
+            &movement,
+            &edge_blockers,
+            &spatial,
+            &edge_filter,
+        );
+        let actual = passing_waypoint(
+            &edge_actor,
+            edge_corner,
+            &movement,
+            &index_of(&edge_blockers),
+            &spatial,
+            &edge_filter,
+        );
+        assert_eq!(actual, expected, "unsupported preferred flank");
+        let detour = actual.expect("western flank is supported");
+        assert!(
+            detour.x < edge_actor.position.x,
+            "detour must stay on supported ground: {detour:?}"
+        );
+    }
+
+    #[test]
+    fn nearby_route_query_matches_full_scan_across_random_crowds() {
+        let mut app = route_test_app();
+        let mut state = bevy::ecs::system::SystemState::<SpatialQuery>::new(app.world_mut());
+        let spatial = state.get(app.world()).expect("spatial query");
+        let pool = sorted_entities(16);
+        let movement = GroundMovement::new(WALK_SPEED, 0.0);
+        let mut seed = 0x1169_0025_1169_0025_u64;
+        for case in 0..300_u32 {
+            let case_actor = blocker_at(
+                pool[0],
+                Vec3::new(
+                    lcg_range(&mut seed, -3.0, 3.0),
+                    0.0,
+                    lcg_range(&mut seed, -3.0, 3.0),
+                ),
+                lcg_range(&mut seed, 0.2, 0.5),
+            );
+            let mut blockers = Vec::new();
+            for index in 0..usize::try_from(case % 9).expect("small") {
+                let entity = pool[index + 1];
+                let half_width = if index % 6 == 4 {
+                    lcg_range(&mut seed, 1.2, 2.2)
+                } else {
+                    lcg_range(&mut seed, 0.2, 0.6)
+                };
+                blockers.push(blocker_at(
+                    entity,
+                    Vec3::new(
+                        case_actor.position.x + lcg_range(&mut seed, -5.0, 5.0),
+                        [0.0, 0.0, -0.5, 2.5][usize::try_from(
+                            (case + u32::try_from(index).expect("small")) % 4,
+                        )
+                        .expect("small")],
+                        case_actor.position.z + lcg_range(&mut seed, -5.0, 5.0),
+                    ),
+                    half_width,
+                ));
+            }
+            let case_corner = Vec3::new(
+                (case_actor.position.x + lcg_range(&mut seed, -7.0, 7.0)).clamp(-10.0, 10.0),
+                0.0,
+                (case_actor.position.z + lcg_range(&mut seed, -7.0, 7.0)).clamp(-10.0, 10.0),
+            );
+            if case_corner.xz() == case_actor.position.xz() {
+                continue;
+            }
+            let filter = SpatialQueryFilter::from_excluded_entities(
+                std::iter::once(case_actor.entity)
+                    .chain(blockers.iter().map(|blocker| blocker.entity)),
+            );
+            let expected = oracle_passing_waypoint(
+                &case_actor,
+                case_corner,
+                &movement,
+                &blockers,
+                &spatial,
+                &filter,
+            );
+            let actual = passing_waypoint(
+                &case_actor,
+                case_corner,
+                &movement,
+                &index_of(&blockers),
+                &spatial,
+                &filter,
+            );
+            assert_eq!(actual, expected, "random case {case}");
+        }
+    }
+
+    #[cfg(feature = "workload-counters")]
+    #[test]
+    fn distant_blockers_do_not_add_route_visits() {
+        use crate::workload::{Counter, record, take};
+        use strum::VariantArray as _;
+
+        let mut app = route_test_app();
+        let mut state = bevy::ecs::system::SystemState::<SpatialQuery>::new(app.world_mut());
+        let spatial = state.get(app.world()).expect("spatial query");
+        let pool = sorted_entities(512);
+        let movement = GroundMovement::new(WALK_SPEED, 0.0);
+        let actor = blocker_at(pool[0], Vec3::ZERO, 0.32);
+        let corner = Vec3::new(0.0, 0.0, 6.0);
+        let local = vec![blocker_at(pool[1], Vec3::new(0.0, 0.0, 1.5), 0.32)];
+        let mut dense = local.clone();
+        for (index, &entity) in pool[2..202].iter().enumerate() {
+            let column = f32::from(u8::try_from(index % 16).expect("small"));
+            let row = f32::from(u8::try_from(index / 16).expect("small"));
+            dense.push(blocker_at(
+                entity,
+                Vec3::new(80.0 + column * 3.0, 0.0, 80.0 + row * 3.0),
+                0.32,
+            ));
+        }
+        let visits = |blockers: &[Blocker]| {
+            let filter = SpatialQueryFilter::from_excluded_entities(
+                std::iter::once(actor.entity).chain(blockers.iter().map(|blocker| blocker.entity)),
+            );
+            record(true);
+            let waypoint = passing_waypoint(
+                &actor,
+                corner,
+                &movement,
+                &index_of(blockers),
+                &spatial,
+                &filter,
+            );
+            record(false);
+            let counts = take();
+            let counter_index = Counter::VARIANTS
+                .iter()
+                .position(|counter| *counter == Counter::RouteCandidates)
+                .expect("route counter exists");
+            (waypoint, counts[counter_index])
+        };
+        let (local_waypoint, local_visits) = visits(&local);
+        let (dense_waypoint, dense_visits) = visits(&dense);
+        eprintln!(
+            "route blocker visits: local={local_visits} with {} distant={dense_visits}",
+            dense.len() - local.len()
+        );
+        assert_eq!(dense_waypoint, local_waypoint, "choice unchanged");
+        assert_eq!(
+            dense_visits, local_visits,
+            "distant blockers must not add visits"
+        );
+        assert!(local_visits > 0, "the local blocker is visited");
+    }
+
+    #[test]
+    fn nearby_stop_query_matches_full_scan() {
+        let pool = sorted_entities(16);
+        let actor = blocker_at(pool[0], Vec3::ZERO, 0.32);
+        let at = |entity: Entity, x: f32, y: f32, z: f32, half_width: f32| {
+            blocker_at(entity, Vec3::new(x, y, z), half_width)
+        };
+        let oracle = |blockers: &[Blocker], stop: Vec2| {
+            blockers.iter().any(|other| {
+                if other.entity == actor.entity
+                    || !other.vertically_overlaps(actor.bottom, actor.top)
+                {
+                    return false;
+                }
+                let clearance = actor.half_width + other.half_width + PASS_MARGIN_M;
+                other.position.xz().distance(stop) <= clearance
+            })
+        };
+        let rows: Vec<(&str, Vec<Blocker>, Vec2, bool)> = vec![
+            ("empty", vec![], Vec2::ZERO, false),
+            (
+                "blocker at the stop",
+                vec![at(pool[1], 0.0, 0.0, 0.0, 0.32)],
+                Vec2::ZERO,
+                true,
+            ),
+            (
+                "blocker beyond clearance",
+                vec![at(pool[1], 2.0, 0.0, 0.0, 0.32)],
+                Vec2::ZERO,
+                false,
+            ),
+            (
+                "stacked floor overhead",
+                vec![at(pool[1], 0.0, 2.5, 0.0, 0.32)],
+                Vec2::ZERO,
+                false,
+            ),
+            (
+                "wide blocker within its clearance",
+                vec![at(pool[1], 2.2, 0.0, 0.0, 2.0)],
+                Vec2::ZERO,
+                true,
+            ),
+            ("self at the stop", vec![actor], Vec2::ZERO, false),
+        ];
+        for (name, blockers, stop, expect) in rows {
+            assert_eq!(
+                stop_occupied(&actor, stop, &index_of(&blockers)),
+                oracle(&blockers, stop),
+                "{name}"
+            );
+            assert_eq!(
+                stop_occupied(&actor, stop, &index_of(&blockers)),
+                expect,
+                "{name}"
+            );
+        }
+
+        let mut seed = 0x1169_0570_1169_0570_u64;
+        for case in 0..300_u32 {
+            let mut blockers = Vec::new();
+            for index in 0..usize::try_from(case % 9).expect("small") {
+                let half_width = if index % 6 == 4 {
+                    lcg_range(&mut seed, 1.2, 2.2)
+                } else {
+                    lcg_range(&mut seed, 0.2, 0.6)
+                };
+                blockers.push(blocker_at(
+                    pool[index + 1],
+                    Vec3::new(
+                        lcg_range(&mut seed, -3.0, 3.0),
+                        [0.0, 0.0, -0.5, 2.5][usize::try_from(
+                            (case + u32::try_from(index).expect("small")) % 4,
+                        )
+                        .expect("small")],
+                        lcg_range(&mut seed, -3.0, 3.0),
+                    ),
+                    half_width,
+                ));
+            }
+            let stop = Vec2::new(
+                lcg_range(&mut seed, -2.0, 2.0),
+                lcg_range(&mut seed, -2.0, 2.0),
+            );
+            assert_eq!(
+                stop_occupied(&actor, stop, &index_of(&blockers)),
+                oracle(&blockers, stop),
+                "random case {case}"
+            );
+        }
     }
 }

@@ -541,7 +541,7 @@ pub(crate) mod tests {
         combat::{ConfirmedHit, Health, Hit},
         content::{EnemyArchetype, test_enemies},
         enemy::{
-            EncounterClass, MeleePhase, MeleePursuit,
+            EncounterClass, Enemy, MeleePhase, MeleePursuit,
             tests::{test_app, test_app_builder},
         },
         loading::EnemyVisuals,
@@ -1346,6 +1346,77 @@ pub(crate) mod tests {
             phase::<MeleePursuit>(app.world(), lead).phase,
             app.world().get::<Transform>(trailer).map(|t| t.translation),
             phase::<MeleePursuit>(app.world(), trailer).phase,
+        );
+    }
+
+    #[test]
+    fn returning_melee_enemy_flanks_a_blocker_on_its_way_home() {
+        let species = &SPECIES[0];
+        let (mut app, player, actor, home) = loss_scenario_app(species, LossScenario::Approach);
+        drive_to_loss_phase(&mut app, species, LossScenario::Approach, actor, home);
+        // Start the return from well away from home so the blocker stands
+        // between the actor and home, not beside home itself.
+        step_until(&mut app, 600, |world| {
+            (species.approach)(world, actor)
+                && world
+                    .get::<Transform>(actor)
+                    .expect("actor pose")
+                    .translation
+                    .xz()
+                    .distance(home.xz())
+                    > 3.0
+        });
+        let start = app
+            .world()
+            .get::<Transform>(actor)
+            .expect("actor pose")
+            .translation;
+        let between = Vec3::new((start.x + home.x) * 0.5, start.y, (start.z + home.z) * 0.5);
+        // A stationary body standing on the straight way home: the return
+        // must flank it (crowd passing on the return path), not stall.
+        app.world_mut().spawn((
+            Enemy,
+            RigidBody::Static,
+            Collider::sphere(0.45),
+            Transform::from_translation(between),
+        ));
+        // The melee planner idles with no player at all, so break sight and
+        // leash by moving the player away instead of despawning them.
+        place(&mut app, player, Vec3::new(0.0, PLAYER_GROUND_OFFSET, 40.0));
+
+        let mut return_start: Option<Vec3> = None;
+        let mut max_deviation = 0.0f32;
+        let mut reached_waiting = false;
+        for _ in 0..RETURN_BUDGET {
+            app.update();
+            let world = app.world();
+            let position = world
+                .get::<Transform>(actor)
+                .expect("actor pose")
+                .translation;
+            if (species.returning)(world, actor) {
+                let origin = *return_start.get_or_insert(position);
+                let segment = home.xz() - origin.xz();
+                if segment.length_squared() > 1e-6 {
+                    let along =
+                        (position.xz() - origin.xz()).dot(segment) / segment.length_squared();
+                    let closest = origin.xz() + segment * along.clamp(0.0, 1.0);
+                    max_deviation = max_deviation.max(position.xz().distance(closest));
+                }
+            }
+            if (species.waiting)(world, actor) {
+                reached_waiting = true;
+                break;
+            }
+        }
+        assert!(
+            reached_waiting,
+            "returning enemy never got home past the blocker"
+        );
+        assert!(flat_distance(&app, actor, home) < 0.3, "is home");
+        assert!(
+            max_deviation > 0.2,
+            "returning enemy must flank the blocker, deviation {max_deviation}"
         );
     }
 }

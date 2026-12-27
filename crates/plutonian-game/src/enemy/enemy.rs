@@ -1,6 +1,7 @@
 use super::{
-    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, TargetPassing, follow_return_paths,
-    pursue_destination, ranged, snapshot_crowd, step_search, target_ground,
+    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, TargetPassing, clear_crowd,
+    clear_crowd_on_reset, follow_return_paths, pursue_destination, ranged, snapshot_crowd,
+    step_search, target_ground,
 };
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
@@ -510,7 +511,9 @@ impl Plugin for EnemyPlugin {
                 crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
+            .add_observer(clear_crowd_on_reset)
             .add_observer(cancel_slot_on_remove::<ReturnPath>(PathSlot::Return))
+            .add_systems(OnEnter(GameState::Transferring), clear_crowd)
             .add_systems(
                 FixedUpdate,
                 snapshot_crowd
