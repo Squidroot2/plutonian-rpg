@@ -37,6 +37,7 @@ include = [
     "scripts/trace_summary.py",
     "scripts/residency_bench.py",
     "scripts/test_residency_bench.py",
+    "scripts/population_bench.py",
 ]
 # scripts/blender is deliberately excluded: those scripts run inside
 # Blender and import bpy/mathutils, which have no standard type stubs.

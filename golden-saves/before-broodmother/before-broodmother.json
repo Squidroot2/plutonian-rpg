@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 55,
+  "format_version": 56,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -894,7 +894,7 @@
     "auditor_meeting_day": null,
     "clara_abbey_last_kill": null,
     "day": 1,
-    "guards_hostile": false,
+    "hostile_groups": {},
     "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": null,

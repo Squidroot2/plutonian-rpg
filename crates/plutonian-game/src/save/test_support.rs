@@ -9,7 +9,7 @@ use crate::{
     crossing::WaystoneRepairs,
     dungeon::DungeonProgress,
     experience::{ExperienceNotice, ExperienceReward},
-    guard::OutpostSecurity,
+    hostility::Hostility,
     interaction::CorpseLoot,
     inventory::ItemKind,
     nemi::Nemi,
@@ -79,7 +79,7 @@ pub fn bed_world_with_placements(
     world.insert_resource(test_journal());
     world.init_resource::<RunSave>();
     world.init_resource::<LiveAreaRecords>();
-    world.init_resource::<OutpostSecurity>();
+    world.init_resource::<Hostility>();
     world.init_resource::<ShopUnlocks>();
     world.init_resource::<SaveNotice>();
     world.init_resource::<ExperienceNotice>();

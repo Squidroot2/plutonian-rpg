@@ -359,7 +359,8 @@ pub(super) fn spawn_stationed_speakers(
     }
 }
 
-pub(crate) fn spawn_stationed_speaker(
+/// Spawn one civilian standing at `post`, with the villagers' body and behavior.
+pub fn spawn_stationed_speaker(
     commands: &mut Commands,
     npcs: &Npcs,
     items: &Items,
@@ -368,7 +369,7 @@ pub(crate) fn spawn_stationed_speaker(
     post: Vec3,
     facing: Vec3,
     key_issued: bool,
-) {
+) -> Entity {
     let (ranks, mut inventory, equipment) = npcs.loadout(id, items);
     let appearance = npcs.appearance(id);
     // An issued key lives with the player; a fresh spawn must not
@@ -427,6 +428,7 @@ pub(crate) fn spawn_stationed_speaker(
             .observe(bind_equipment_attachments)
             .observe(bind_actor_appearance);
     });
+    speaker.id()
 }
 
 /// Whether the single cellar key has left the keeper by handover or by
