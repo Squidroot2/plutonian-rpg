@@ -3,7 +3,8 @@ use crate::{
     GameState,
     combat::Hit,
     content::Placements,
-    guard::{GuardPost, OutpostSecurity},
+    guard::{GuardPost, OUTPOST_GROUP},
+    hostility::Hostility,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind},
     loading::PendingScene,
@@ -387,7 +388,11 @@ pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
         contact: None,
     });
     app.update();
-    assert!(app.world().resource::<OutpostSecurity>().hostile);
+    assert!(
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP)
+    );
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -465,7 +470,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
         contact: None,
     });
     step_until(&mut app, 150, |world| {
-        world.resource::<OutpostSecurity>().hostile
+        world.resource::<Hostility>().is_hostile(OUTPOST_GROUP)
             && guards.iter().all(|&(entity, home)| {
                 let pose = world.get::<Transform>(entity).expect("pursuing guard");
                 pose.translation.xz().distance(home.translation.xz()) > 1.0
@@ -517,7 +522,7 @@ fn assert_each_outpost_actor_raises_the_alarm(app: &mut App) {
             .expect("outpost has Nemi"),
     );
     for target in actors {
-        app.insert_resource(OutpostSecurity::default());
+        app.insert_resource(Hostility::default());
         app.world_mut().write_message(Hit {
             source: player,
             target,
@@ -525,9 +530,13 @@ fn assert_each_outpost_actor_raises_the_alarm(app: &mut App) {
             contact: None,
         });
         app.update();
-        assert!(app.world().resource::<OutpostSecurity>().hostile);
+        assert!(
+            app.world()
+                .resource::<Hostility>()
+                .is_hostile(OUTPOST_GROUP)
+        );
     }
-    app.insert_resource(OutpostSecurity::default());
+    app.insert_resource(Hostility::default());
 }
 
 #[test]

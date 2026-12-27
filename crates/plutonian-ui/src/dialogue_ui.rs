@@ -21,7 +21,8 @@ use plutonian_game::{
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
     },
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     interaction::InteractionSystems,
     inventory::Inventory,
     order::OrderRank,
@@ -314,14 +315,16 @@ fn render(
     mut texts: Query<(Entity, &mut Text, &TextKind)>,
     mut panes: Query<(Entity, &mut ScrollPosition, Option<&Children>), With<ScrollPane>>,
     mut continue_buttons: Query<(Entity, &mut ButtonChoice), With<ContinueButton>>,
-    security: Option<Res<OutpostSecurity>>,
+    hostility: Option<Res<Hostility>>,
     mut cache: Local<RenderCache>,
 ) {
     let journal_changed = cache.seen_journal != Some(journal.revision());
     // The guard alarm can close a topic before the journal mirror has
     // settled, so it joins the journal revision in the refresh gate.
-    let guards_hostile =
-        journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
+    let guards_hostile = journal.guard_hostile()
+        || hostility
+            .as_deref()
+            .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP));
     if !(state.is_changed()
         || dialogue.is_changed()
         || journal_changed
@@ -332,7 +335,9 @@ fn render(
         || order_rank.is_changed()
         || shop_unlocks.is_changed()
         || bindings.is_changed()
-        || security.as_ref().is_some_and(|alarm| alarm.is_changed()))
+        || hostility
+            .as_ref()
+            .is_some_and(|hostility| hostility.is_changed()))
     {
         return;
     }

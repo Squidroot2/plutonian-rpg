@@ -4,7 +4,8 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
     content::{BackgroundId, Items, NpcId},
     dialogue::{Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
     inventory::Inventory,
     npc_flight::FleeState,
@@ -85,7 +86,7 @@ fn initiate_opening_greeting(
     items: Res<Items>,
     journal: Res<QuestJournal>,
     catalog: Option<Res<DialogueCatalog>>,
-    security: Option<Res<OutpostSecurity>>,
+    hostility: Option<Res<Hostility>>,
     shop_unlocks: Option<Res<ShopUnlocks>>,
     mut dialogue: ResMut<Dialogue>,
     menu: Option<Res<PlayerMenu>>,
@@ -195,7 +196,9 @@ fn initiate_opening_greeting(
         background: background.copied(),
         can_trade,
         guards_hostile: journal.guard_hostile()
-            || security.as_deref().is_some_and(|alarm| alarm.hostile),
+            || hostility
+                .as_deref()
+                .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP)),
     };
     let first = profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));
     nemi_transform.rotation = ground_heading((player_pos - nemi_transform.translation).with_y(0.0));

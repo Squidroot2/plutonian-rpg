@@ -34,7 +34,10 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         .clone();
     assert_eq!(checkpoint.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(checkpoint.world.day, RESTOCK_DAYS);
-    assert!(checkpoint.world.guards_hostile, "absent record hostility");
+    assert!(
+        checkpoint.world.hostile_groups.is_hostile(OUTPOST_GROUP),
+        "hostility while the Surface is absent"
+    );
     assert!(checkpoint.world.tovan_shop_unlocked);
     assert_eq!(checkpoint.scrip.0, 42);
     assert!(checkpoint.inventory.count(ItemKind::Scrap) >= 2);

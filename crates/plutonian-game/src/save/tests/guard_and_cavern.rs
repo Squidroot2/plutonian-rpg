@@ -7,7 +7,7 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     let (mut world, bed, _, _) = bed_world(path.clone());
     let west = guard_entity(&mut world, GuardPost::West);
     let east = guard_entity(&mut world, GuardPost::East);
-    world.resource_mut::<OutpostSecurity>().hostile = true;
+    world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
     let fight_site = Vec3::new(3.0, 0.0, 1.0);
     let defeated_pose =
         Transform::from_translation(fight_site).with_rotation(Quat::from_rotation_y(1.0));
@@ -55,7 +55,7 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     rebuilt
         .run_system_once(restore_actors)
         .expect("restore guards");
-    assert!(rebuilt.resource::<OutpostSecurity>().hostile);
+    assert!(rebuilt.resource::<Hostility>().is_hostile(OUTPOST_GROUP));
     let health = rebuilt.get::<Health>(west).expect("west health");
     assert_eq!(health.current(), health.maximum());
     assert_eq!(
@@ -94,7 +94,7 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
     // journal, as its ordering before bed capture guarantees.
     journal.sync_guard_hostility(true);
     world.insert_resource(journal);
-    world.resource_mut::<OutpostSecurity>().hostile = true;
+    world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
     interact_with(&mut world, bed);
 
     let saved = read_save(&dir.path()).expect("hostile footing checkpoint");

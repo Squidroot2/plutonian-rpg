@@ -11,10 +11,10 @@ pub use plutonian_game::travel;
 pub(crate) use plutonian_game::{
     GameState, appearance, attributes, audio_mix, blocking, camera, cave, clara_abbey, combat,
     combat_audio, combat_feedback, config, consumables, content, crafting, crossing, dialogue,
-    dungeon, enemy, equipment, experience, footing_drill, guard, inn_cellar, interaction,
-    inventory, lantern, level, loading, music, navigation, nemi, npc_flight, npc_route, paths,
-    player, powers, practice_dummy, quest, ranged, save, skills, statuses, storage, trading,
-    weapon, world, worm, worm_nest,
+    dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
+    interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
+    npc_route, paths, player, powers, practice_dummy, quest, ranged, save, skills, statuses,
+    storage, trading, weapon, world, worm, worm_nest,
 };
 #[cfg(test)]
 pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
@@ -26,6 +26,8 @@ pub mod golden_capture;
 mod headless;
 #[cfg(any(test, feature = "headless"))]
 mod headless_harness;
+#[cfg(any(test, feature = "headless", feature = "smoke"))]
+mod population;
 #[cfg(test)]
 mod route_probe;
 /// Runtime declarations shared with workspace tools.
@@ -41,6 +43,12 @@ mod smoke;
 use bevy::window::{PresentMode, WindowMode, WindowResizeConstraints};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 pub(crate) use plutonian_ui as ui;
+
+/// Run the `plutonian-population` command line.
+#[cfg(feature = "headless")]
+pub fn population_cli(args: impl IntoIterator<Item = String>) -> std::process::ExitCode {
+    population::run_cli(args)
+}
 
 /// Process options needed to construct the game application.
 pub struct Options {
@@ -59,6 +67,8 @@ pub struct Options {
     pub bench: bool,
     /// Run the real-time world loading, memory and residency benchmark.
     pub residency: bool,
+    /// Run one actor population workload in real time and time its frames.
+    pub population: bool,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
@@ -87,6 +97,7 @@ impl Default for Options {
             console: false,
             bench: false,
             residency: false,
+            population: false,
             no_screenshots: false,
             windowed: false,
             diagnostics: cfg!(feature = "diagnostics"),
@@ -109,6 +120,7 @@ pub fn run(options: Options) {
         console,
         bench,
         residency,
+        population,
         windowed,
         diagnostics,
         save_dir,
@@ -124,9 +136,12 @@ pub fn run(options: Options) {
         || audio
         || console
         || bench
-        || residency;
-    // Both benchmarks measure uncapped frames in real time.
-    let uncapped = bench || residency;
+        || residency
+        || population;
+    // Benchmarks measure uncapped frames in real time.
+    let uncapped = bench || residency || population;
+    // Every run of a benchmark that compares frame times draws the same number of pixels.
+    let fixed_size = residency || population;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -142,10 +157,9 @@ pub fn run(options: Options) {
             resolution: (1280, 800).into(),
             mode,
             present_mode,
-            // A fixed size makes tiling window managers float the window,
-            // so every benchmark run draws the same number of pixels.
-            resizable: !residency,
-            resize_constraints: if residency {
+            // A fixed size makes tiling window managers float the window.
+            resizable: !fixed_size,
+            resize_constraints: if fixed_size {
                 WindowResizeConstraints {
                     min_width: 1280.0,
                     min_height: 800.0,
@@ -177,6 +191,8 @@ pub fn run(options: Options) {
     #[cfg(feature = "smoke")]
     if residency {
         app.add_plugins(smoke::ResidencyPlugin);
+    } else if population {
+        app.add_plugins(smoke::PopulationSmokePlugin);
     } else if smoke {
         app.add_plugins(smoke::SmokePlugin {
             arena,
@@ -311,6 +327,7 @@ fn add_game_plugins(
             worm_nest::WormNestPlugin,
         ))
         .add_plugins(statuses::StatusesPlugin)
+        .add_plugins(hostility::HostilityPlugin)
         .add_plugins(skills::SkillsPlugin)
         .add_plugins(appearance::AppearancePlugin)
         .add_plugins((inn_cellar::InnCellarPlugin, clara_abbey::ClaraAbbeyPlugin))

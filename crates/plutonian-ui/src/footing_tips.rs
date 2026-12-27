@@ -12,7 +12,8 @@ use plutonian_game::{
     content::ContentId,
     controls::Control,
     dialogue::Dialogue,
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     player::{Player, Stamina},
     quest::{FIND_YOUR_FOOTING, QuestJournal},
     world::{
@@ -186,7 +187,7 @@ fn retire_all_tips(tips: &mut TutorialTips) {
 /// completed drills let the visible tip finish its minimum hold.
 pub(super) fn sync_footing_tips(
     journal: Option<Res<QuestJournal>>,
-    security: Option<Res<OutpostSecurity>>,
+    hostility: Option<Res<Hostility>>,
     layout: Option<Res<WorldLayout>>,
     dialogue: Option<Res<Dialogue>>,
     players: Query<
@@ -207,7 +208,10 @@ pub(super) fn sync_footing_tips(
     let Some(journal) = journal.as_deref() else {
         return;
     };
-    let hostile = journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
+    let hostile = journal.guard_hostile()
+        || hostility
+            .as_deref()
+            .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP));
     let Some(tip) = journal
         .current_objective(FIND_YOUR_FOOTING)
         .and_then(movement_tip)
@@ -303,7 +307,7 @@ mod tests {
         app.insert_resource(journal)
             .insert_resource(WorldLayout::Campaign)
             .init_resource::<Dialogue>()
-            .init_resource::<OutpostSecurity>()
+            .init_resource::<Hostility>()
             .add_plugins(TutorialPlugin);
         let mut player = Player::default();
         player.grounded = true;
@@ -603,7 +607,9 @@ mod tests {
 
         // Hostility fails the drill: the alarm and its journal mirror
         // clear the current tip and every waiting entry with it.
-        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        app.world_mut()
+            .resource_mut::<Hostility>()
+            .raise(OUTPOST_GROUP);
         app.world_mut()
             .resource_mut::<QuestJournal>()
             .sync_guard_hostility(true);

@@ -11,6 +11,8 @@ workspace = true
 [features]
 default = []
 test-support = []
+# Counts of actor simulation work for the population benchmark.
+workload-counters = []
 
 [dependencies]
 az = "1"

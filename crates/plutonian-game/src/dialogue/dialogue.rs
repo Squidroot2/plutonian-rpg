@@ -302,7 +302,7 @@ pub struct DialogueContextRef<'a> {
     pub background: Option<BackgroundId>,
     pub can_trade: bool,
     /// Whether the shared guard alarm stands, sampled directly from
-    /// `OutpostSecurity` alongside the journal mirror so a topic can
+    /// the outpost's [`Hostility`](crate::hostility::Hostility) alongside the journal mirror so a topic can
     /// close on the alarm itself rather than a frame later.
     pub guards_hostile: bool,
 }
@@ -699,7 +699,7 @@ pub fn handle_input(
         Without<Dead>,
     >,
     spatial: SpatialQuery,
-    security: Option<Res<crate::guard::OutpostSecurity>>,
+    hostility: Option<Res<crate::hostility::Hostility>>,
 ) {
     let clicked = click
         .0
@@ -782,8 +782,10 @@ pub fn handle_input(
     };
 
     let can_trade = merchant_id.is_some_and(|id| shop_unlocks.is_unlocked(id));
-    let guards_hostile =
-        journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
+    let guards_hostile = journal.guard_hostile()
+        || hostility
+            .as_deref()
+            .is_some_and(|hostility| hostility.is_hostile(crate::guard::OUTPOST_GROUP));
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,

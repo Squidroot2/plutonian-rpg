@@ -43,6 +43,8 @@ workspace = true
 default = []
 headless = []
 smoke = []
+# The headless population benchmark, with its work counts.
+population = ["headless", "plutonian-game/workload-counters"]
 diagnostics = ["plutonian-ui/diagnostics"]
 trace = ["bevy/trace_tracy"]
 trace-memory = ["trace", "bevy/trace_tracy_memory"]
@@ -59,6 +61,11 @@ name = "plutonian-golden-capture"
 path = "src/bin/plutonian-golden-capture.rs"
 required-features = ["headless"]
 
+[[bin]]
+name = "plutonian-population"
+path = "src/bin/plutonian-population.rs"
+required-features = ["population"]
+
 [dependencies]
 plutonian-game = { path = "crates/plutonian-game" }
 plutonian-ui = { path = "crates/plutonian-ui" }
@@ -74,7 +81,7 @@ bevy_rerecast = { version = "0.6.1", default-features = false }
 
 [dev-dependencies]
 bevy_console = { version = "0.19", default-features = false }
-plutonian-game = { path = "crates/plutonian-game", features = ["test-support"] }
+plutonian-game = { path = "crates/plutonian-game", features = ["test-support", "workload-counters"] }
 plutonian-ui = { path = "crates/plutonian-ui", features = ["test-support"] }
 
 [profile.dev]

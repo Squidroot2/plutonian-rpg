@@ -98,6 +98,7 @@ pub struct GameAssets {
     pub clara_abbey: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub clara_pass: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub(crate) crossing: Option<CrossingAssets>,
+    pub(crate) abbey_sky: Option<Handle<Gltf>>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
     powers: BTreeMap<ContentId, Handle<Gltf>>,
@@ -111,6 +112,92 @@ pub struct GameAssets {
     pub unequip_sound: Handle<AudioSource>,
 }
 impl GameAssets {
+    /// Pin the active and incoming Areas. The last departure stays warm for
+    /// a reversal until a different destination needs its slot.
+    pub(crate) fn retain_areas(&mut self, keep: &[Area]) {
+        if !keep.contains(&Area::Surface) {
+            self.outpost = None;
+            self.south_basin = None;
+            self.clara_pass = None;
+            self.crossing = None;
+        }
+        if !keep.contains(&Area::OldRelay) {
+            self.relay = None;
+        }
+        if !keep.contains(&Area::WormNest) {
+            self.worm_nest_interior = None;
+        }
+        if !keep.contains(&Area::InnCellar) {
+            self.inn_cellar = None;
+        }
+        if !keep.contains(&Area::ClaraAbbey) {
+            self.clara_abbey = None;
+            self.abbey_sky = None;
+        }
+    }
+
+    /// Request local scenes without invalidating any live or rollback handles.
+    pub fn request_area(&mut self, area: Area, server: &AssetServer) {
+        match area {
+            Area::Surface => {
+                self.outpost.get_or_insert_with(|| {
+                    (
+                        server.load(OUTPOST_MODEL),
+                        server.load(OUTPOST_COLLISION_MODEL),
+                    )
+                });
+                self.south_basin.get_or_insert_with(|| {
+                    (
+                        server.load(SOUTH_BASIN_MODEL),
+                        server.load(SOUTH_BASIN_COLLISION_MODEL),
+                    )
+                });
+                self.clara_pass.get_or_insert_with(|| {
+                    (
+                        server.load(crate::clara_abbey::CLARA_PASS_MODEL),
+                        server.load(crate::clara_abbey::CLARA_PASS_COLLISION_MODEL),
+                    )
+                });
+                self.crossing
+                    .get_or_insert_with(|| CrossingAssets::load(server));
+            }
+            Area::OldRelay => {
+                self.relay.get_or_insert_with(|| {
+                    (
+                        server.load(RELAY_MODEL),
+                        server.load("models/old_relay_collision.glb"),
+                    )
+                });
+            }
+            Area::WormNest => {
+                self.worm_nest_interior.get_or_insert_with(|| {
+                    (
+                        server.load(WORM_NEST_INTERIOR_MODEL),
+                        server.load("models/worm_nest_interior_collision.glb"),
+                    )
+                });
+            }
+            Area::InnCellar => {
+                self.inn_cellar.get_or_insert_with(|| {
+                    (
+                        server.load(crate::inn_cellar::INN_CELLAR_MODEL),
+                        server.load(crate::inn_cellar::INN_CELLAR_COLLISION_MODEL),
+                    )
+                });
+            }
+            Area::ClaraAbbey => {
+                self.clara_abbey.get_or_insert_with(|| {
+                    (
+                        server.load(crate::clara_abbey::CLARA_ABBEY_MODEL),
+                        server.load(crate::clara_abbey::CLARA_ABBEY_COLLISION_MODEL),
+                    )
+                });
+                self.abbey_sky
+                    .get_or_insert_with(|| server.load(OUTPOST_MODEL));
+            }
+        }
+    }
+
     /// Whether every model `area` spawns has loaded with a scene, including
     /// the appearance pieces any of its characters may wear.
     pub(crate) fn area_assets_ready(
@@ -119,35 +206,45 @@ impl GameAssets {
         pieces: &AppearanceModels,
         server: &AssetServer,
         models: &Assets<Gltf>,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let terrain: &[&Option<(Handle<Gltf>, Handle<Gltf>)>] = match area {
             Area::Surface => &[&self.outpost, &self.south_basin, &self.clara_pass],
             Area::OldRelay => &[&self.relay],
             Area::WormNest => &[&self.worm_nest_interior],
             Area::InnCellar => &[&self.inn_cellar],
             // The high ice hangs the outpost's sky.
-            Area::ClaraAbbey => &[&self.clara_abbey, &self.outpost],
+            Area::ClaraAbbey => &[&self.clara_abbey],
         };
         let crossing = self.crossing.as_ref().filter(|_| area == Area::Surface);
-        (area != Area::Surface || crossing.is_some())
-            && terrain.iter().all(|pair| pair.is_some())
-            && terrain
-                .iter()
-                .flat_map(|pair| pair.iter())
-                .flat_map(|(visual, collision)| [visual, collision])
-                .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
-                .chain(self.pickups.values())
-                .chain(self.outcrops.values())
-                .chain(self.enemies.values())
-                .chain([&self.character, &self.core, &self.dummy])
-                .chain(self.worn.values())
-                .chain(pieces.handles())
-                .all(|handle| {
-                    server.is_loaded_with_dependencies(handle.id())
-                        && models
-                            .get(handle)
-                            .is_some_and(|model| !model.scenes.is_empty())
-                })
+        if (area == Area::Surface && crossing.is_none())
+            || (area == Area::ClaraAbbey && self.abbey_sky.is_none())
+            || terrain.iter().any(|pair| pair.is_none())
+        {
+            return Err(format!("Missing terrain for {area:?}"));
+        }
+        let mut ready = true;
+        for handle in terrain
+            .iter()
+            .flat_map(|pair| pair.iter())
+            .flat_map(|(visual, collision)| [visual, collision])
+            .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
+            .chain(self.abbey_sky.iter().filter(|_| area == Area::ClaraAbbey))
+            .chain(self.shared_models())
+            .chain(pieces.handles())
+        {
+            if let Some(error) = model_error(server, handle) {
+                return Err(error);
+            }
+            if !server.is_loaded_with_dependencies(handle.id()) {
+                ready = false;
+            } else if models
+                .get(handle)
+                .is_none_or(|model| model.scenes.is_empty())
+            {
+                return Err(format!("Missing scene in {:?}", handle.path()));
+            }
+        }
+        Ok(ready)
     }
 
     /// The aligned (visual, collision) scenes that make up the Surface terrain,
@@ -179,6 +276,7 @@ impl GameAssets {
             clara_abbey: None,
             clara_pass: None,
             crossing: None,
+            abbey_sky: None,
             core: Handle::default(),
             dummy: Handle::default(),
             powers: BTreeMap::new(),
@@ -203,10 +301,19 @@ impl GameAssets {
         }
     }
 
-    fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
+    fn shared_models(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
         [&self.character, &self.core, &self.dummy, &self.lantern_worn]
             .into_iter()
             .chain(self.powers.values())
+            .chain(self.enemies.values())
+            .chain(self.pickups.values())
+            .chain(self.outcrops.values())
+            .chain(self.worn.values())
+    }
+
+    fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
+        self.shared_models()
+            .chain(self.abbey_sky.iter())
             .chain(
                 self.outpost
                     .iter()
@@ -219,10 +326,6 @@ impl GameAssets {
                     .flat_map(|(visuals, collision)| [visuals, collision]),
             )
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
-            .chain(self.enemies.values())
-            .chain(self.pickups.values())
-            .chain(self.outcrops.values())
-            .chain(self.worn.values())
     }
 }
 
@@ -313,6 +416,7 @@ pub struct LoadStatus {
     pub started: Option<Instant>,
 }
 fn load(
+    run: Res<RunSave>,
     items: Res<Items>,
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -320,53 +424,21 @@ fn load(
     mut status: ResMut<LoadStatus>,
 ) {
     *status = LoadStatus::default();
-    commands.insert_resource(GameAssets {
+    // The previous actors are gone. Release their variants and source materials together.
+    commands.insert_resource(crate::appearance::AppearanceTintCache::default());
+    let mut assets = GameAssets {
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
         dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         character: server.load(CHARACTER_MODEL),
-        outpost: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(OUTPOST_MODEL),
-                server.load(OUTPOST_COLLISION_MODEL),
-            )
-        }),
-        relay: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(RELAY_MODEL),
-                server.load("models/old_relay_collision.glb"),
-            )
-        }),
-        south_basin: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(SOUTH_BASIN_MODEL),
-                server.load(SOUTH_BASIN_COLLISION_MODEL),
-            )
-        }),
-        worm_nest_interior: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(WORM_NEST_INTERIOR_MODEL),
-                server.load("models/worm_nest_interior_collision.glb"),
-            )
-        }),
-        inn_cellar: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(crate::inn_cellar::INN_CELLAR_MODEL),
-                server.load(crate::inn_cellar::INN_CELLAR_COLLISION_MODEL),
-            )
-        }),
-        clara_abbey: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(crate::clara_abbey::CLARA_ABBEY_MODEL),
-                server.load(crate::clara_abbey::CLARA_ABBEY_COLLISION_MODEL),
-            )
-        }),
-        clara_pass: (*layout == WorldLayout::Campaign).then(|| {
-            (
-                server.load(crate::clara_abbey::CLARA_PASS_MODEL),
-                server.load(crate::clara_abbey::CLARA_PASS_COLLISION_MODEL),
-            )
-        }),
-        crossing: (*layout == WorldLayout::Campaign).then(|| CrossingAssets::load(&server)),
+        outpost: None,
+        relay: None,
+        south_basin: None,
+        worm_nest_interior: None,
+        inn_cellar: None,
+        clara_abbey: None,
+        clara_pass: None,
+        crossing: None,
+        abbey_sky: None,
         core: server.load(items[ItemKind::BeaconCore].pickup_model.clone()),
         dummy: server.load("models/practice_dummy.glb"),
         powers: POWER_MODELS
@@ -408,7 +480,13 @@ fn load(
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),
-    });
+    };
+    // Must stay coupled to `WorldLayout::session_origin`: any layout whose spawn
+    // origin needs Area assets has to request them here or terrain observers return early.
+    if *layout == WorldLayout::Campaign {
+        assets.request_area(layout.session_origin(&run).area, &server);
+    }
+    commands.insert_resource(assets);
 }
 
 /// Build the journal for a run, honoring the auto-tracking preference
@@ -435,6 +513,18 @@ fn journal_for_run(
     crate::crossing::sync_crossing_discoveries(&mut journal, discovered, layout);
     journal.set_auto_track_enabled(auto_track_new_quests);
     Ok(journal)
+}
+
+fn model_error(server: &AssetServer, handle: &Handle<Gltf>) -> Option<String> {
+    if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
+        return Some(format!("Could not load game assets: {error}"));
+    }
+    if let Some(RecursiveDependencyLoadState::Failed(error)) =
+        server.get_recursive_dependency_load_state(handle.id())
+    {
+        return Some(format!("Could not load an asset dependency: {error}"));
+    }
+    None
 }
 
 fn check(
@@ -471,13 +561,8 @@ fn check(
     }
     let mut handles = assets.model_handles().chain(pieces.handles());
     for handle in handles.clone() {
-        if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
-            status.error = Some(format!("Could not load game assets: {error}"));
-        }
-        if let Some(RecursiveDependencyLoadState::Failed(error)) =
-            server.get_recursive_dependency_load_state(handle.id())
-        {
-            status.error = Some(format!("Could not load an asset dependency: {error}"));
+        if let Some(error) = model_error(&server, handle) {
+            status.error = Some(error);
         }
     }
     if let Some(LoadState::Failed(error)) = server.get_load_state(assets.quests.id()) {

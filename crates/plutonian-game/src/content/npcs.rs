@@ -42,7 +42,8 @@ impl NpcId {
     pub const Hollis: Self = Self::new("hollis");
     pub const Pim: Self = Self::new("pim");
 
-    pub(crate) const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
+    /// The traveling caravan's speakers.
+    pub const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
 }
 
 /// How an NPC behaves mechanically.

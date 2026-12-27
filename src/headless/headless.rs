@@ -13,7 +13,8 @@ use crate::{
     dungeon::{DungeonProgress, DungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
-    guard::{GuardPost, OutpostSecurity},
+    guard::{GuardPost, OUTPOST_GROUP},
+    hostility::Hostility,
     interaction::CorpseLoot,
     inventory::{EquippedConsumable, Inventory, ItemKind, Pickup, SelectConsumable},
     level::Level,
@@ -1648,7 +1649,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             .count(ItemKind::Battery),
         1
     );
-    assert!(!world.resource::<OutpostSecurity>().hostile);
+    assert!(!world.resource::<Hostility>().is_hostile(OUTPOST_GROUP));
     let quest = world.resource::<QuestJournal>();
     assert!(quest.is_complete(OLD_RELAY));
     assert!(quest.is_complete(REST_BEFORE_THE_RELAY));

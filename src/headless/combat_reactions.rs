@@ -7,8 +7,9 @@ use crate::{
     content::{Items, NpcId, Placements, Powers, Recipes, Skills},
     dialogue::{Choice, Dialogue},
     experience::Experience,
-    guard::{GuardPost, OutpostSecurity},
+    guard::{GuardPost, OUTPOST_GROUP},
     headless_harness::{load_session, place_player, tent_bed},
+    hostility::Hostility,
     nemi::Nemi,
     player::{CharacterProgress, PlayerWorldExt},
     quest::{
@@ -48,7 +49,7 @@ fn probe_reaction(
     probe: Res<ReactionProbe>,
     dead: Query<(), With<Dead>>,
     mut journal: ResMut<QuestJournal>,
-    mut security: ResMut<OutpostSecurity>,
+    mut hostility: ResMut<Hostility>,
     mut dialogue: ResMut<Dialogue>,
     mut observed: ResMut<ReactionObserved>,
 ) {
@@ -56,7 +57,7 @@ fn probe_reaction(
     match probe.case {
         ReactionCase::EngagementXpAndDialogue => {
             journal.record(QuestAction::ReportedFindYourFooting);
-            security.hostile = true;
+            hostility.raise(OUTPOST_GROUP);
             dialogue.show_notice_text(REACTION_NOTICE);
         }
         ReactionCase::EligibleBedCheckpoint => {
@@ -100,7 +101,9 @@ fn run_reaction_case(case: ReactionCase) {
         "{case:?}: combat starts clear"
     );
     assert!(
-        !app.world().resource::<OutpostSecurity>().hostile,
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP),
         "{case:?}: outpost starts friendly"
     );
     assert_eq!(
@@ -291,7 +294,11 @@ fn stage_active_footing(app: &mut App) {
         GameState::Playing
     );
     assert_eq!(*app.world().resource::<CombatState>(), CombatState::Clear);
-    assert!(!app.world().resource::<OutpostSecurity>().hostile);
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP)
+    );
     let journal = app.world().resource::<QuestJournal>();
     assert!(!journal.guard_hostile());
     assert!(!journal.has_occurred(QuestAction::AttackedNemi));
@@ -314,7 +321,9 @@ fn assert_bed_capture(
         Some("Game saved.")
     );
     assert!(
-        app.world().resource::<OutpostSecurity>().hostile,
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP),
         "{case:?}: the hit raised the shared guard alarm"
     );
     let world = app.world();
@@ -418,7 +427,7 @@ fn assert_restored_session(app: &mut App, case: BedHitCase, expected_reason: &st
         GameState::Playing
     );
     assert!(
-        world.resource::<OutpostSecurity>().hostile,
+        world.resource::<Hostility>().is_hostile(OUTPOST_GROUP),
         "{case:?}: reloaded session restores hostile alarm, not reset_session's default"
     );
     assert_eq!(
@@ -496,7 +505,8 @@ fn checkpoint_save_path(app: &App) -> PathBuf {
 fn persisted_guards_hostile(app: &App) -> bool {
     let json =
         crate::save::read_document(&checkpoint_save_path(app)).expect("read persisted checkpoint");
-    json["world"]["guards_hostile"]
-        .as_bool()
-        .expect("guards_hostile flag in checkpoint document")
+    json["world"]["hostile_groups"]
+        .as_object()
+        .expect("hostile groups in checkpoint document")
+        .contains_key(OUTPOST_GROUP.id.as_str())
 }

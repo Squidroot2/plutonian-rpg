@@ -139,7 +139,6 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
         world.despawn(entity);
     }
     let fresh = spawn_live_fresh(&mut world, &fixture);
-    world.resource_mut::<OutpostSecurity>().hostile = false;
 
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
     restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);

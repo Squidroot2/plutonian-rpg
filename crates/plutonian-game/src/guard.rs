@@ -4,16 +4,17 @@ use crate::{
     appearance::bind_actor_appearance,
     attributes::{CarryLimits, MeleeDamageMultiplier},
     combat::{
-        ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, LootedCorpseFade,
+        ActorDefeated, CombatSystems, Dead, Hit, HitReaction, LootedCorpseFade,
         RemoveColliderOnDeath,
     },
     content::{
         ActorCapability, ActorKind, ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements,
     },
     dialogue::{Dialogue, Speaker},
-    enemy::{self, Enemy, GroundMovement},
+    enemy::{self, EncounterClass, Enemy, GroundMovement},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     experience::ExperienceReward,
+    hostility::{DefenseGroup, Faction, Hostility},
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
@@ -54,30 +55,25 @@ impl GuardPost {
     }
 }
 
-/// A confirmed player hit on an actor carrying this raises the [`OutpostSecurity`] alarm.
-/// Spawn code declares it; [`GuardPost`] and story markers grant no protection.
-#[derive(Component)]
-pub(crate) struct OutpostProtected;
+/// The outpost's guards and residents answer one alarm.
+pub const OUTPOST_GROUP: DefenseGroup = DefenseGroup::new(
+    ContentId::new("nivalis_outpost"),
+    Faction::Nivalis,
+    Area::Surface,
+    EncounterClass::Consequential,
+);
 
-#[derive(Resource, Default)]
-pub struct OutpostSecurity {
-    pub hostile: bool,
-}
-
-impl OutpostSecurity {
-    pub(crate) fn defends(&self, target: Vec3) -> bool {
-        self.hostile
-            && target.xz().distance_squared(OUTPOST_CENTER_XZ)
-                <= OUTPOST_RADIUS_M * OUTPOST_RADIUS_M
-    }
+/// Whether the outpost's guards defend the ground at `target`.
+pub(crate) fn outpost_defends(hostility: &Hostility, target: Vec3) -> bool {
+    hostility.is_hostile(OUTPOST_GROUP)
+        && target.xz().distance_squared(OUTPOST_CENTER_XZ) <= OUTPOST_RADIUS_M * OUTPOST_RADIUS_M
 }
 
 pub struct GuardPlugin;
 
 impl Plugin for GuardPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OutpostSecurity>()
-            .add_observer(spawn_guards)
+        app.add_observer(spawn_guards)
             .add_systems(
                 FixedUpdate,
                 plan_guard_actions
@@ -104,7 +100,7 @@ impl Plugin for GuardPlugin {
             )
             .add_systems(
                 Update,
-                (react_to_player_hit, resolve_armed_loot)
+                resolve_armed_loot
                     .in_set(CombatSystems::React)
                     .before(crate::save::BedSaveSet)
                     .run_if(in_state(GameState::Playing)),
@@ -160,7 +156,7 @@ fn spawn_guards(
                     Enemy,
                     SessionEntity,
                     post,
-                    OutpostProtected,
+                    OUTPOST_GROUP,
                     EncounterId::Guard(post),
                     entry.class(),
                     npc,
@@ -229,7 +225,7 @@ fn plan_guard_actions(
     time: Res<Time<Fixed>>,
     items: Res<Items>,
     placements: Res<Placements>,
-    security: Res<OutpostSecurity>,
+    hostility: Res<Hostility>,
     spatial: SpatialQuery,
     navigation: Navigation,
     players: Query<(Entity, &Transform), (With<Player>, Without<GuardPost>, Without<Dead>)>,
@@ -271,7 +267,7 @@ fn plan_guard_actions(
         movement.speed =
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.ready = None;
-        if !security.defends(target.translation) {
+        if !outpost_defends(&hostility, target.translation) {
             if action.chasing {
                 action.chasing = false;
                 if let Some(path) = path.as_deref_mut() {
@@ -357,7 +353,7 @@ fn other_hand(hand: Hand) -> Hand {
 
 fn strike(
     items: Res<Items>,
-    security: Res<OutpostSecurity>,
+    hostility: Res<Hostility>,
     dialogue: Res<Dialogue>,
     time: Res<Time>,
     spatial: SpatialQuery,
@@ -379,7 +375,7 @@ fn strike(
     let target = player
         .single()
         .ok()
-        .filter(|(_, pose)| !dialogue.is_open() && security.defends(pose.translation));
+        .filter(|(_, pose)| !dialogue.is_open() && outpost_defends(&hostility, pose.translation));
     for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut guards {
         let Some((player, _)) = target else {
             attack.cancel();
@@ -440,33 +436,27 @@ fn resolve_armed_loot(
     }
 }
 
-fn react_to_player_hit(
-    mut hits: MessageReader<ConfirmedHit>,
-    players: Query<(), With<Player>>,
-    protected: Query<(), With<OutpostProtected>>,
-    mut security: ResMut<OutpostSecurity>,
-) {
-    for hit in hits.read() {
-        if !security.hostile && players.contains(hit.source) && protected.contains(hit.target) {
-            security.hostile = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         combat::{CombatPlugin, Dead, Health, Hit},
         dialogue::Dialogue,
+        hostility::HostilityPlugin,
     };
     use bevy::state::app::StatesPlugin;
+
+    fn outpost_hostile(app: &App) -> bool {
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(OUTPOST_GROUP)
+    }
 
     fn armed_encounter(dual_wield: bool) -> (App, Entity, Entity) {
         use crate::content::{NpcId, test_items, test_npcs, test_placements};
 
         let mut app = crate::enemy::tests::test_app_builder();
-        app.add_plugins(GuardPlugin)
+        app.add_plugins((GuardPlugin, HostilityPlugin))
             .insert_resource(test_placements().clone())
             .insert_resource(crate::content::test_npcs());
         app.finish();
@@ -499,7 +489,7 @@ mod tests {
             .get(EquipmentSlot::MainHand)
             .expect("guard is armed");
         let world = app.world_mut();
-        world.resource_mut::<OutpostSecurity>().hostile = true;
+        world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
         let player = world
             .spawn((
                 Player::default(),
@@ -597,7 +587,7 @@ mod tests {
             .translation;
         let origin = home + Vec3::Y * PLAYER_GROUND_OFFSET;
         let mut app = walled_app(home + Vec3::Z * FROM_WALL_M, |app| {
-            app.add_plugins(GuardPlugin)
+            app.add_plugins((GuardPlugin, HostilityPlugin))
                 .insert_resource(test_placements().clone())
                 .insert_resource(crate::content::test_npcs());
         });
@@ -648,7 +638,9 @@ mod tests {
         step_until(&mut app, 100, |world| !following(world, guard));
 
         place(&mut app, player, origin + Vec3::X * 4.0);
-        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        app.world_mut()
+            .resource_mut::<Hostility>()
+            .raise(OUTPOST_GROUP);
         step_until(&mut app, RETURN_BUDGET, |world| {
             world
                 .get::<Transform>(guard)
@@ -683,14 +675,20 @@ mod tests {
     #[test]
     fn only_confirmed_player_hits_on_protected_actors_raise_the_alarm() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, GuardPlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<Dialogue>();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            CombatPlugin,
+            GuardPlugin,
+            HostilityPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<Dialogue>();
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Transform::default())).id();
         let stranger = world.spawn_empty().id();
         let civilian = world.spawn(Health::new(10.0)).id();
-        let protected = world.spawn((OutpostProtected, Health::new(84.0))).id();
+        let protected = world.spawn((OUTPOST_GROUP, Health::new(84.0))).id();
         // Engagement needs a living guard to mobilize.
         world.spawn(GuardPost::East);
         for (source, target, damage) in [
@@ -706,7 +704,7 @@ mod tests {
             });
         }
         app.update();
-        assert!(!app.world().resource::<OutpostSecurity>().hostile);
+        assert!(!outpost_hostile(&app));
 
         for damage in [1, 140] {
             app.world_mut().write_message(Hit {
@@ -716,7 +714,7 @@ mod tests {
                 contact: None,
             });
             app.update();
-            assert!(app.world().resource::<OutpostSecurity>().hostile);
+            assert!(outpost_hostile(&app));
         }
         assert!(app.world().get::<Dead>(protected).is_some());
         assert_eq!(
@@ -748,6 +746,7 @@ mod tests {
             bevy::asset::AssetPlugin::default(),
             CombatPlugin,
             GuardPlugin,
+            HostilityPlugin,
             crate::quest::QuestPlugin,
         ))
         .insert_state(GameState::Playing)
@@ -757,7 +756,7 @@ mod tests {
         .insert_resource(journal);
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Health::new(200.0))).id();
-        let keeper = world.spawn((OutpostProtected, Health::new(84.0))).id();
+        let keeper = world.spawn((OUTPOST_GROUP, Health::new(84.0))).id();
         let orren = world
             .spawn((GuardPost::East, NpcId::Orren, Health::new(140.0)))
             .id();
@@ -771,7 +770,7 @@ mod tests {
         app.update();
 
         let world = app.world_mut();
-        assert!(world.resource::<OutpostSecurity>().hostile);
+        assert!(world.resource::<Hostility>().is_hostile(OUTPOST_GROUP));
         assert!(
             world.get::<Dead>(orren).is_none(),
             "the alarm needs no death and no pursuit of Orren"
@@ -806,7 +805,7 @@ mod tests {
         // clears the alarm together: the drill stands active again
         // until a fresh alarm ends it again with the same reason.
         let restored = restore_test_journal(&friendly);
-        world.insert_resource(OutpostSecurity::default());
+        world.insert_resource(Hostility::default());
         world.insert_resource(restored);
         app.update();
         let journal = app.world().resource::<crate::quest::QuestJournal>();
@@ -828,16 +827,22 @@ mod tests {
 
     #[test]
     fn the_alarm_survives_leaving_the_outpost_and_applies_again_on_return() {
-        let mut security = OutpostSecurity::default();
+        let mut hostility = Hostility::default();
         let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);
-        assert!(!security.defends(center));
-        security.hostile = true;
+        assert!(!outpost_defends(&hostility, center));
+        hostility.raise(OUTPOST_GROUP);
         for entry in crate::content::test_placements().guard_posts() {
-            assert!(security.defends(entry.home().translation));
+            assert!(outpost_defends(&hostility, entry.home().translation));
         }
-        assert!(security.defends(WorldLayout::Campaign.keeper()));
-        assert!(security.defends(center + Vec3::X * OUTPOST_RADIUS_M));
-        assert!(!security.defends(center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)));
-        assert!(security.defends(center));
+        assert!(outpost_defends(&hostility, WorldLayout::Campaign.keeper()));
+        assert!(outpost_defends(
+            &hostility,
+            center + Vec3::X * OUTPOST_RADIUS_M
+        ));
+        assert!(!outpost_defends(
+            &hostility,
+            center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)
+        ));
+        assert!(outpost_defends(&hostility, center));
     }
 }

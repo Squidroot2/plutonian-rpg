@@ -923,7 +923,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 55,
+  "format_version": 56,
   "inventory": {
     "entries": [
       {
@@ -1178,7 +1178,7 @@
   "world": {
     "auditor_meeting_day": 0,
     "day": 2,
-    "guards_hostile": false,
+    "hostile_groups": {},
     "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": 0,

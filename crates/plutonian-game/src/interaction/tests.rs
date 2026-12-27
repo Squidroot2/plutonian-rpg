@@ -15,7 +15,8 @@ use crate::{
     },
     dialogue::{self, Dialogue, DialogueCatalog, DialogueClick, NoticeId, Speaker},
     experience::{Experience, ExperiencePlugin},
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     inventory::{Inventory, ItemKind, Pickup},
     nemi,
     player::{CharacterProgress, Player, PlayerWorldExt as _},
@@ -435,7 +436,8 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
             "hostile_report_due" => {
                 footing_journal_to_report(&mut app.world_mut().resource_mut::<QuestJournal>());
                 app.world_mut()
-                    .insert_resource(OutpostSecurity { hostile: true });
+                    .get_resource_or_init::<Hostility>()
+                    .raise(OUTPOST_GROUP);
             }
             "dead_report_due" => {
                 let mut journal = app.world_mut().resource_mut::<QuestJournal>();
@@ -535,15 +537,16 @@ fn interaction_app() -> App {
 fn bed_refuses_combat_on_the_alarm_frame_and_opens_after_disengagement() {
     use crate::{combat::CombatPlugin, guard::GuardPost, save::SaveNotice};
     let mut app = interaction_app();
-    app.add_plugins(CombatPlugin)
-        .init_resource::<OutpostSecurity>();
+    app.add_plugins(CombatPlugin).init_resource::<Hostility>();
     let bed = app
         .world_mut()
         .spawn((Bed, Transform::from_xyz(0., 0.45, -2.)))
         .id();
     let guard = app.world_mut().spawn(GuardPost::West).id();
     finish_app(&mut app, 3);
-    app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+    app.world_mut()
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
     press_interact(&mut app);
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
@@ -820,8 +823,8 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
         _ => false,
     };
     let guards_hostile = world
-        .get_resource::<OutpostSecurity>()
-        .is_some_and(|security| security.hostile);
+        .get_resource::<Hostility>()
+        .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP));
     let context = dialogue::DialogueContextRef {
         journal: world.resource::<QuestJournal>(),
         inventory: world.actor_data::<Inventory>(),
