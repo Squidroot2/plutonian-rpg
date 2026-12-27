@@ -169,37 +169,41 @@ replay each sequence with the same inputs and fixed timestep against a full-freq
 ## Implementation inventory
 
 The shared activation mechanism lives in `crates/plutonian-game/src/simulation_level.rs`.
-`ActorRelevance` is attached transiently via `#[require(ActorRelevance)]` and starts `Active` on every spawn or restore.
+`ActorRelevance` is attached transiently via `#[require(ActorRelevance)]` and starts `Active` on every spawn,
+and in-place restore paths reset it back to `Active`.
 Population counts by level, decision counts (`route_decisions`, `enemy_decisions`),
 transitions (`level_promotions`, `level_demotions`) and urgent wakes (`urgent_wakes`)
 are reported through `plutonian-game::workload::Counter`.
 
-### Covered paths
+### Paths reading `ActorRelevance`
 
 - **`npc_route::walk_routes`.**
   Defers optional blocker-passing scans and flank probes (`passing_waypoint`) to the `Nearby` or `Distant` cadence,
   spreading distant refreshes across deterministic stagger slots.
   Pause timers, stop arrival, initial path acquisition, continuous path stepping, and dialogue facing stay at full frequency.
-- **`enemy::plan_actions` (ground melee: worm, centiworm, broodmother, roach, hushcap melee).**
+- **`enemy::plan_actions` (ground melee: worm, centiworm, broodmother, roach).**
   Skips per-tick sight checks for `Waiting` enemies at home outside `sight_range + ACTIVE_MARGIN_M` (and outside any chamber bounds).
   Pursuing, searching, returning, windup, recovery, displaced, and woken actors stay `Active` every tick.
-- **`npc_flight::move_fleeing_actors`.**
-  Peaceful stationary civilians without a route demote to `Dormant` while remaining detectable and collidable.
-  Hits, swept projectile paths, dialogue, and active flight or return wake and keep the actor `Active`.
 
-### Remaining full-rate paths
+### Tracked stationary actors
+
+- **`npc_flight::move_fleeing_actors`.**
+  Peaceful stationary civilians carry `ActorRelevance` and demote to `Dormant` in telemetry while remaining detectable and collidable.
+  `move_fleeing_actors` itself already skips peaceful route/homebound actors and evaluates active flight and return at full frequency.
+
+### Full-rate planners
 
 - **`charger_roach::plan_charger_actions` and `spitter_roach::plan_spitter_actions`.**
-  Pending shared disengagement and return refactor (#1165); kept at full frequency until migrated.
+  Run at full frequency on their shared disengagement and return path.
 - **`enemy::ranged::plan_shots` (hushcap ranged spit).**
-  Aiming and launch stay at full frequency; projectile travel (`advance_spit`) always runs and emits swept wakes.
+  Aiming and launch run at full frequency; projectile travel (`advance_spit`) emits swept wakes for non-`Active` actors.
 - **`gullet_moth::plan_moth_actions` / `move_moths`.**
-  Airborne 3D chamber AI with vertical swoops; kept at full frequency until vertical wake margins are verified.
+  Airborne 3D chamber AI with vertical swoops; runs at full frequency without vertical wake margins.
 - **`sawjaw::plan_sawjaw_actions` / `move_sawjaws`.**
-  Single boss encounter with multi-phase chamber mechanics; kept at full frequency.
+  Single boss encounter with multi-phase chamber mechanics; runs at full frequency.
 - **`guard::plan_guard_actions`.**
-  Outpost defense AI with faction hostility checks; kept at full frequency until faction alarm wake triggers are wired (#1111).
+  Outpost defense AI with faction hostility checks; runs at full frequency.
 - **`crossing::village::walk_home` (`Homebound`) and `crossing::caravan::move_caravan`.**
   Scripted arrival and progression-gating travel; kept `Active` as required above.
 - **Skeletal animation (`bevy_animation::animate_targets`).**
-  Separate presentation budget and out of scope for decision-level throttling.
+  Separate presentation budget from decision-level cadence.

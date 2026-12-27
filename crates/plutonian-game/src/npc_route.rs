@@ -181,6 +181,7 @@ pub(crate) fn walk_routes(
         (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
     >,
     mut actor_blockers: Local<Vec<Blocker>>,
+    mut walker_entities: Local<Vec<Entity>>,
     mut walkers: Query<
         (
             Entity,
@@ -200,8 +201,23 @@ pub(crate) fn walk_routes(
     }
     let delta = time.delta_secs();
     let mut blockers_loaded = false;
-    let mut terrain_filter: Option<SpatialQueryFilter> = None;
-    let ensure_blockers = |loaded: &mut bool, cache: &mut Vec<Blocker>| {
+    let needs_terrain = walkers
+        .iter()
+        .any(|(_, _, _, _, route, _, flee, relevance)| {
+            flee.is_none_or(FleeState::can_talk)
+                && route
+                    .pause_remaining
+                    .is_none_or(|remaining| remaining <= delta)
+                && (route.goal.is_none()
+                    || !route.path.is_following()
+                    || relevance.is_none_or(|state| state.is_active() || state.decision_due()))
+        });
+    let load_blockers = |loaded: &mut bool,
+                         cache: &mut Vec<Blocker>,
+                         blockers: &Query<
+        (Entity, &Transform, &Collider),
+        (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
+    >| {
         if !*loaded {
             cache.clear();
             cache.extend(blockers.iter().map(|(entity, transform, collider)| {
@@ -210,33 +226,17 @@ pub(crate) fn walk_routes(
             *loaded = true;
         }
     };
-    let walker_entities: Vec<Entity> = walkers.iter().map(|(entity, ..)| entity).collect();
-    fn ensure_terrain<'a>(
-        filter: &'a mut Option<SpatialQueryFilter>,
-        loaded: &mut bool,
-        cache: &mut Vec<Blocker>,
-        walkers: &[Entity],
-        blockers: &Query<
-            (Entity, &Transform, &Collider),
-            (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
-        >,
-    ) -> &'a SpatialQueryFilter {
-        if !*loaded {
-            cache.clear();
-            cache.extend(blockers.iter().map(|(entity, transform, collider)| {
-                Blocker::from_actor(entity, transform, collider)
-            }));
-            *loaded = true;
-        }
-        filter.get_or_insert_with(|| {
-            SpatialQueryFilter::from_excluded_entities(
-                cache
-                    .iter()
-                    .map(|blocker| blocker.entity)
-                    .chain(walkers.iter().copied()),
-            )
-        })
-    }
+    let terrain_filter = needs_terrain.then(|| {
+        load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
+        walker_entities.clear();
+        walker_entities.extend(walkers.iter().map(|(entity, ..)| entity));
+        SpatialQueryFilter::from_excluded_entities(
+            actor_blockers
+                .iter()
+                .map(|blocker| blocker.entity)
+                .chain(walker_entities.iter().copied()),
+        )
+    });
 
     for (entity, id, pose, collider, mut route, mut movement, flee, mut relevance) in &mut walkers {
         let mut destination = None;
@@ -263,7 +263,7 @@ pub(crate) fn walk_routes(
         let distance_to_stop = pose.translation.xz().distance(stop.position);
         let reached_stop = distance_to_stop <= ARRIVAL_RADIUS_M
             || (distance_to_stop <= OCCUPIED_STOP_ARRIVAL_M && {
-                ensure_blockers(&mut blockers_loaded, &mut actor_blockers);
+                load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
                 stop_occupied(&self_body, stop.position, &actor_blockers)
             });
         if reached_stop {
@@ -274,13 +274,9 @@ pub(crate) fn walk_routes(
         }
 
         if route.goal.is_none() {
-            let filter = ensure_terrain(
-                &mut terrain_filter,
-                &mut blockers_loaded,
-                &mut actor_blockers,
-                &walker_entities,
-                &blockers,
-            );
+            let filter = terrain_filter
+                .as_ref()
+                .expect("terrain filter loaded when a walker has no goal");
             let probe = Vec3::new(
                 stop.position.x,
                 pose.translation.y + ACTOR_PROBE_LIFT_M,
@@ -300,13 +296,9 @@ pub(crate) fn walk_routes(
                     .is_none_or(|state| state.is_active() || state.decision_due());
             if check_blockers {
                 count(Counter::RouteDecisions);
-                let filter = ensure_terrain(
-                    &mut terrain_filter,
-                    &mut blockers_loaded,
-                    &mut actor_blockers,
-                    &walker_entities,
-                    &blockers,
-                );
+                let filter = terrain_filter
+                    .as_ref()
+                    .expect("terrain filter loaded when a walker checks blockers");
                 let detour = passing_waypoint(
                     &self_body,
                     corner,

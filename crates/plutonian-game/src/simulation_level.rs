@@ -23,8 +23,8 @@ use bevy::prelude::*;
 
 /// Default distance within which an actor enters [`SimulationLevel::Active`].
 ///
-/// Covers the default enemy sight range (7.0 m) plus [`ACTIVE_MARGIN_M`].
-pub(crate) const DEFAULT_ACTIVE_ENTER_M: f32 = 11.0;
+/// Derived from [`enemy::SIGHT_RANGE`] plus [`ACTIVE_MARGIN_M`].
+pub(crate) const DEFAULT_ACTIVE_ENTER_M: f32 = enemy::SIGHT_RANGE + ACTIVE_MARGIN_M;
 /// Approach margin beyond an actor's sight range before entering `Active`.
 ///
 /// Covers closing distance over a full distant decision interval at sprint
@@ -46,7 +46,7 @@ pub(crate) const NEARBY_DECISION_INTERVAL_S: f32 = 0.125;
 /// Optional decision cadence for [`SimulationLevel::Distant`] actors (16 ticks at 64 Hz).
 pub(crate) const DISTANT_DECISION_INTERVAL_S: f32 = 0.25;
 /// Number of deterministic stagger slots used to spread distant refreshes across ticks.
-const STAGGER_SLOTS: u32 = 16;
+const STAGGER_SLOTS: u16 = 16;
 /// Extra threat radius around an actor when checking a projectile's swept path.
 const WAKE_RADIUS_MARGIN_M: f32 = 1.0;
 /// Default actor radius when no collider is present on a projectile wake check.
@@ -110,7 +110,7 @@ pub struct ActorRelevance {
     decision_elapsed_s: f32,
     decision_due: bool,
     wake_pending: bool,
-    stagger_initialized: bool,
+    last_status_revision: Option<u64>,
 }
 
 impl Default for ActorRelevance {
@@ -128,7 +128,7 @@ impl ActorRelevance {
             decision_elapsed_s: 0.0,
             decision_due: true,
             wake_pending: false,
-            stagger_initialized: false,
+            last_status_revision: None,
         }
     }
 
@@ -147,7 +147,6 @@ impl ActorRelevance {
     /// Promote immediately to [`SimulationLevel::Active`], canceling any pending demotion.
     pub fn wake_now(&mut self) {
         let was_lower = self.level != SimulationLevel::Active;
-        let already_pending = self.wake_pending;
         self.level = SimulationLevel::Active;
         self.quiet_elapsed_s = 0.0;
         self.decision_elapsed_s = 0.0;
@@ -155,8 +154,6 @@ impl ActorRelevance {
         self.wake_pending = true;
         if was_lower {
             count(Counter::LevelPromotions);
-        }
-        if was_lower || !already_pending {
             count(Counter::UrgentWakes);
         }
     }
@@ -167,15 +164,10 @@ impl ActorRelevance {
         self.decision_due = false;
     }
 
-    fn seed_stagger(&mut self, entity: Entity) {
-        if self.stagger_initialized {
-            return;
-        }
-        self.stagger_initialized = true;
-        let slot = entity.index_u32() % STAGGER_SLOTS;
-        let fraction =
-            f32::from(u16::try_from(slot).expect("slot fits in u16")) / f32::from(16_u16);
-        self.decision_elapsed_s = DISTANT_DECISION_INTERVAL_S * fraction;
+    fn stagger_offset_s(entity: Entity, interval_s: f32) -> f32 {
+        let slot = u16::try_from(entity.index_u32() % u32::from(STAGGER_SLOTS))
+            .expect("modulo STAGGER_SLOTS fits in u16");
+        interval_s * (f32::from(slot) / f32::from(STAGGER_SLOTS))
     }
 
     fn advance_decision_clock(&mut self, delta_s: f32) {
@@ -193,19 +185,29 @@ impl ActorRelevance {
         }
     }
 
-    fn apply_demand(&mut self, demand: SimulationLevel, delta_s: f32) {
+    fn apply_demand(&mut self, entity: Entity, demand: SimulationLevel, delta_s: f32) {
         let previous = self.level;
         let (next, quiet) = step_level(previous, self.quiet_elapsed_s, demand, delta_s);
         self.level = next;
         self.quiet_elapsed_s = quiet;
-        if next > previous {
-            count(Counter::LevelPromotions);
-            if next == SimulationLevel::Active {
-                self.decision_elapsed_s = 0.0;
-                self.decision_due = true;
+        if next != previous {
+            if next > previous {
+                count(Counter::LevelPromotions);
+            } else {
+                count(Counter::LevelDemotions);
             }
-        } else if next < previous {
-            count(Counter::LevelDemotions);
+            match next.decision_interval_s() {
+                // Re-seed when entering a cadence tier so actors demoting in lockstep
+                // spread their refreshes across ticks instead of spiking together.
+                Some(interval_s) => {
+                    self.decision_elapsed_s = Self::stagger_offset_s(entity, interval_s);
+                    self.decision_due = false;
+                }
+                None => {
+                    self.decision_elapsed_s = 0.0;
+                    self.decision_due = next == SimulationLevel::Active;
+                }
+            }
         }
         self.wake_pending = false;
     }
@@ -325,44 +327,53 @@ pub(crate) fn segment_enters_threat_volume(
     closest.distance_squared(actor_center) <= radius * radius
 }
 
-/// Bounding radius for a collider around its local origin.
+/// Half-extent bounding radius for a collider around its bounds center.
 pub(crate) fn collider_radius(collider: &Collider) -> f32 {
     let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
-    bounds
-        .max
-        .x
-        .max(-bounds.min.x)
-        .max(bounds.max.y)
-        .max(-bounds.min.y)
+    let half = (bounds.max - bounds.min) * 0.5;
+    half.max_element()
 }
 
-fn actor_threat_radius(collider: Option<&Collider>, shot_radius: f32) -> f32 {
-    let actor_radius = collider.map_or(DEFAULT_ACTOR_RADIUS_M, collider_radius);
-    actor_radius + shot_radius + WAKE_RADIUS_MARGIN_M
+fn actor_threat_bounds(
+    transform: &Transform,
+    collider: Option<&Collider>,
+    shot_radius: f32,
+) -> (Vec3, f32) {
+    let (center, actor_radius) =
+        collider.map_or((transform.translation, DEFAULT_ACTOR_RADIUS_M), |shape| {
+            let bounds = shape.aabb(Vec3::ZERO, transform.rotation, 0.0);
+            let center = transform.translation + (bounds.min + bounds.max) * 0.5;
+            let radius = ((bounds.max - bounds.min) * 0.5).max_element();
+            (center, radius)
+        });
+    (center, actor_radius + shot_radius + WAKE_RADIUS_MARGIN_M)
 }
 
-/// Queue immediate wakes for any living tracked actors whose threat volume
-/// intersects a projectile's swept segment `[from, to]`.
+/// Queue immediate wakes for any living non-`Active` tracked actors whose threat
+/// volume intersects a projectile's swept segment `[from, to]`.
 pub(crate) fn wake_along_segment<'a>(
     from: Vec3,
     to: Vec3,
     shot_radius: f32,
     exclude: Entity,
-    actors: impl IntoIterator<Item = (Entity, &'a Transform, Option<&'a Collider>)>,
+    actors: impl IntoIterator<
+        Item = (
+            Entity,
+            &'a Transform,
+            Option<&'a Collider>,
+            &'a ActorRelevance,
+        ),
+    >,
     wakes: &mut Option<ResMut<Messages<WakeRequest>>>,
 ) {
     let Some(wakes) = wakes.as_mut() else {
         return;
     };
-    for (entity, transform, collider) in actors {
-        if entity == exclude {
+    for (entity, transform, collider, relevance) in actors {
+        if entity == exclude || relevance.is_active() {
             continue;
         }
-        let radius = actor_threat_radius(collider, shot_radius);
-        let center = collider.map_or(transform.translation, |shape| {
-            let bounds = shape.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
-            transform.translation + bounds.center()
-        });
+        let (center, radius) = actor_threat_bounds(transform, collider, shot_radius);
         if segment_enters_threat_volume(from, to, center, radius) {
             wakes.write(WakeRequest { entity });
         }
@@ -406,7 +417,6 @@ fn classify_levels(
 
     for (entity, transform, mut relevance, route, flee, pursuit, movement, homebound) in &mut actors
     {
-        relevance.seed_stagger(entity);
         let position = transform.translation;
         let demand = if policy.force_active
             || relevance.wake_pending
@@ -433,7 +443,7 @@ fn classify_levels(
             proximity.max(activity)
         };
 
-        relevance.apply_demand(demand, delta_s);
+        relevance.apply_demand(entity, demand, delta_s);
         relevance.advance_decision_clock(delta_s);
         count_level(relevance.level);
     }
@@ -472,7 +482,7 @@ fn wake_from_requests(
 ) {
     for request in requests.read() {
         if let Ok(mut relevance) = actors.get_mut(request.entity)
-            && (!relevance.is_active() || !relevance.wake_pending)
+            && !relevance.is_active()
         {
             relevance.wake_now();
         }
@@ -492,10 +502,19 @@ fn wake_dialogue_speaker(
 }
 
 fn wake_on_status_change(
-    mut actors: Query<&mut ActorRelevance, (Changed<ActorStatuses>, Without<Dead>)>,
+    mut actors: Query<
+        (&ActorStatuses, &mut ActorRelevance),
+        (Changed<ActorStatuses>, Without<Dead>),
+    >,
 ) {
-    for mut relevance in &mut actors {
-        if !relevance.is_active() {
+    for (statuses, mut relevance) in &mut actors {
+        let revision = statuses.composition_revision();
+        let previous = relevance.last_status_revision;
+        if previous == Some(revision) {
+            continue;
+        }
+        relevance.last_status_revision = Some(revision);
+        if previous.is_some() && !relevance.is_active() {
             relevance.wake_now();
         }
     }
@@ -679,35 +698,81 @@ mod tests {
 
     #[test]
     fn distance_demand_uses_hysteresis_and_respects_sight_range() {
+        let eps = 0.1;
+        let active_enter = DEFAULT_ACTIVE_ENTER_M;
+        let active_exit = active_enter + ACTIVE_HYSTERESIS_M;
+        let nearby_enter = NEARBY_ENTER_M.max(active_exit + 1.0);
+        let nearby_exit = nearby_enter + NEARBY_HYSTERESIS_M;
+        let large_sight = active_exit + ACTIVE_MARGIN_M + 2.0;
+        let large_enter = large_sight + ACTIVE_MARGIN_M;
+        let large_exit = large_enter + ACTIVE_HYSTERESIS_M;
         let cases = [
-            // Default range (0.0 -> DEFAULT_ACTIVE_ENTER_M = 11.0, exit = 14.0)
-            (SimulationLevel::Dormant, 10.9, 0.0, SimulationLevel::Active),
-            (SimulationLevel::Dormant, 12.0, 0.0, SimulationLevel::Nearby),
-            (SimulationLevel::Active, 13.5, 0.0, SimulationLevel::Active),
-            (SimulationLevel::Active, 14.5, 0.0, SimulationLevel::Nearby),
-            (SimulationLevel::Dormant, 23.9, 0.0, SimulationLevel::Nearby),
             (
                 SimulationLevel::Dormant,
-                25.0,
+                active_enter - eps,
                 0.0,
-                SimulationLevel::Dormant,
-            ),
-            (SimulationLevel::Nearby, 27.5, 0.0, SimulationLevel::Nearby),
-            (SimulationLevel::Nearby, 28.5, 0.0, SimulationLevel::Dormant),
-            // Large sight range (16.0 -> active enter = 20.0, exit = 23.0)
-            (
-                SimulationLevel::Dormant,
-                19.5,
-                16.0,
                 SimulationLevel::Active,
             ),
             (
                 SimulationLevel::Dormant,
-                21.0,
-                16.0,
+                active_enter + eps,
+                0.0,
                 SimulationLevel::Nearby,
             ),
-            (SimulationLevel::Active, 22.5, 16.0, SimulationLevel::Active),
+            (
+                SimulationLevel::Active,
+                active_exit - eps,
+                0.0,
+                SimulationLevel::Active,
+            ),
+            (
+                SimulationLevel::Active,
+                active_exit + eps,
+                0.0,
+                SimulationLevel::Nearby,
+            ),
+            (
+                SimulationLevel::Dormant,
+                nearby_enter - eps,
+                0.0,
+                SimulationLevel::Nearby,
+            ),
+            (
+                SimulationLevel::Dormant,
+                nearby_enter + eps,
+                0.0,
+                SimulationLevel::Dormant,
+            ),
+            (
+                SimulationLevel::Nearby,
+                nearby_exit - eps,
+                0.0,
+                SimulationLevel::Nearby,
+            ),
+            (
+                SimulationLevel::Nearby,
+                nearby_exit + eps,
+                0.0,
+                SimulationLevel::Dormant,
+            ),
+            (
+                SimulationLevel::Dormant,
+                large_enter - eps,
+                large_sight,
+                SimulationLevel::Active,
+            ),
+            (
+                SimulationLevel::Dormant,
+                large_enter + eps,
+                large_sight,
+                SimulationLevel::Nearby,
+            ),
+            (
+                SimulationLevel::Active,
+                large_exit - eps,
+                large_sight,
+                SimulationLevel::Active,
+            ),
         ];
         for (current, distance, sight, expected) in cases {
             assert_eq!(
@@ -716,6 +781,89 @@ mod tests {
                 "current={current:?} distance={distance} sight={sight}"
             );
         }
+    }
+
+    #[test]
+    fn stagger_spreads_lockstep_demotions_and_ignores_active_active_wakes() {
+        let mut due_ticks = std::collections::BTreeSet::new();
+        let delta_s = STEP.as_secs_f32();
+        for index in 0..u32::from(STAGGER_SLOTS) {
+            let entity = Entity::from_raw_u32(index + 1).expect("valid test entity");
+            let mut relevance = ActorRelevance::active();
+            // Starting Active must clear the clock without erasing the stagger re-seed on demotion.
+            relevance.apply_demand(entity, SimulationLevel::Active, delta_s);
+            relevance.advance_decision_clock(delta_s);
+            // Demote Active -> Nearby -> Distant in lockstep.
+            relevance.apply_demand(entity, SimulationLevel::Distant, QUIET_TO_DEMOTE_S);
+            relevance.apply_demand(entity, SimulationLevel::Distant, QUIET_TO_DEMOTE_S);
+            assert_eq!(relevance.level(), SimulationLevel::Distant);
+            let mut ticks = 0;
+            while !relevance.decision_due() && ticks < 100 {
+                relevance.advance_decision_clock(delta_s);
+                ticks += 1;
+            }
+            assert!(relevance.decision_due());
+            due_ticks.insert(ticks);
+        }
+        assert!(
+            due_ticks.len() >= 4,
+            "stagger must spread distant refreshes across multiple ticks, got {due_ticks:?}"
+        );
+    }
+
+    #[test]
+    fn timed_status_countdown_keeps_dormant_actor_asleep_until_composition_changes() {
+        let (mut app, _player) = sim_test_app(SimulationLevelPolicy::default());
+        let actor = app
+            .world_mut()
+            .spawn((
+                FleeState::civilian(),
+                ActorStatuses::default(),
+                Health::new(40.0),
+                NpcGait::Idle,
+                RigidBody::Kinematic,
+                CustomPositionIntegration,
+                civilian_collider(),
+                Transform::from_translation(FAR_POS),
+            ))
+            .id();
+        step_until(&mut app, 250, |world| {
+            level_of(world, actor) == SimulationLevel::Dormant
+        });
+
+        // A routine component mutation without a composition revision change must not wake.
+        app.world_mut()
+            .get_mut::<ActorStatuses>(actor)
+            .expect("statuses")
+            .advance(0.01);
+        app.update();
+        assert_eq!(level_of(app.world(), actor), SimulationLevel::Dormant);
+
+        // Clearing an empty ActorStatuses keeps revision unchanged and stays Dormant.
+        app.world_mut()
+            .get_mut::<ActorStatuses>(actor)
+            .expect("statuses")
+            .clear();
+        app.update();
+        assert_eq!(level_of(app.world(), actor), SimulationLevel::Dormant);
+
+        // An actual status admission increments composition_revision and wakes the actor.
+        let catalog = crate::content::test_statuses();
+        let def = catalog.statuses.first().expect("shipped status");
+        let group = catalog.group(def.group).expect("status group");
+        let source = app.world_mut().spawn_empty().id();
+        let key = crate::statuses::StatusSourceKey {
+            effect_id: def.id,
+            source_actor: source,
+            grant_id: def.id,
+        };
+        let _ = app
+            .world_mut()
+            .get_mut::<ActorStatuses>(actor)
+            .expect("statuses")
+            .admit(def, group, key);
+        app.update();
+        assert_eq!(level_of(app.world(), actor), SimulationLevel::Active);
     }
 
     #[test]
@@ -740,6 +888,26 @@ mod tests {
             Vec3::new(20.0, 1.0, 0.0),
             1.0
         ));
+
+        // A raised civilian capsule uses its half-height (not top y) and includes z extents.
+        let collider = civilian_collider();
+        let pose = Transform::from_xyz(0.0, 0.0, 0.0);
+        let (center, radius) = actor_threat_bounds(&pose, Some(&collider), 0.1);
+        assert!(
+            center.y > 0.5 && center.y < 1.2,
+            "unexpected center {center}"
+        );
+        assert!(
+            radius < 1.0 + 0.1 + WAKE_RADIUS_MARGIN_M,
+            "capsule radius should be half-height, not top y: {radius}"
+        );
+        // Rotated elongated box along Z gets its full bounding radius.
+        let beam = Collider::cuboid(0.2, 0.2, 4.0);
+        let (_, beam_radius) = actor_threat_bounds(&pose, Some(&beam), 0.0);
+        assert!(
+            beam_radius >= 2.0 + WAKE_RADIUS_MARGIN_M - 1e-3,
+            "z-elongated collider must include z extent: {beam_radius}"
+        );
     }
 
     #[test]

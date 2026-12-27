@@ -300,12 +300,13 @@ fn advance_spit(
     player: Query<Entity, (With<Player>, Without<Dead>)>,
     sources: Query<(), (With<SpitSource>, Without<Dead>)>,
     tracked: Query<
-        (Entity, &Transform, Option<&Collider>),
         (
-            With<crate::simulation_level::ActorRelevance>,
-            Without<Dead>,
-            Without<SpitProjectile>,
+            Entity,
+            &Transform,
+            Option<&Collider>,
+            &crate::simulation_level::ActorRelevance,
         ),
+        (Without<Dead>, Without<SpitProjectile>),
     >,
     mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
     mut projectiles: Query<(Entity, &mut SpitProjectile, &mut Transform)>,

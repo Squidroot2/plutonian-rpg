@@ -147,7 +147,12 @@ fn distant_population_demotes_actors_and_reduces_optional_decisions() {
 
 fn distant_population_saves_work() {
     let workload = workload::find("distant-125").expect("shipped distant workload");
-    let outcome = counted(workload, 128, 192);
+    let walkers = match workload.scenario {
+        Scenario::Crowd(crowd) => u64::from(crowd.walkers),
+        _ => panic!("distant-125 must be a crowd scenario"),
+    };
+    let measure_ticks: u32 = 192;
+    let outcome = counted(workload, 128, measure_ticks);
     assert_eq!(outcome.failures, Vec::<String>::new());
     assert!(
         total(&outcome, Counter::LevelDormant) > 0,
@@ -162,10 +167,11 @@ fn distant_population_saves_work() {
         0,
         "dormant waiting enemies must not run per-tick sight checks"
     );
-    // 25 walkers * 192 ticks = 4,800 decisions at full rate; Distant cadence cuts this steeply.
+    // Distant cadence cuts route blocker checks well below full rate (one per walker per tick).
+    let full_rate = walkers * u64::from(measure_ticks);
     let route_decisions = total(&outcome, Counter::RouteDecisions);
     assert!(
-        route_decisions < 1_000,
-        "expected far fewer than 4,800 route blocker checks, got {route_decisions}"
+        route_decisions < full_rate / 4,
+        "expected far fewer than {full_rate} full-rate route decisions, got {route_decisions}"
     );
 }

@@ -837,12 +837,13 @@ fn advance_shots(
     players: Query<(), (With<Player>, Without<Dead>)>,
     casters: Query<(), (With<PowerCaster>, Without<Dead>)>,
     tracked: Query<
-        (Entity, &Transform, Option<&Collider>),
         (
-            With<crate::simulation_level::ActorRelevance>,
-            Without<Dead>,
-            Without<RangedShot>,
+            Entity,
+            &Transform,
+            Option<&Collider>,
+            &crate::simulation_level::ActorRelevance,
         ),
+        (Without<Dead>, Without<RangedShot>),
     >,
     mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
