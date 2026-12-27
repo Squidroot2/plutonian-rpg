@@ -466,6 +466,8 @@ mod tests {
 
     /// The original full-scan passing choice, kept as the oracle the nearby
     /// query must reproduce exactly (#1169).
+    /// If this ever needs modifying, delete it and its callers instead:
+    /// a changed oracle no longer proves anything.
     fn oracle_passing_waypoint(
         bodies: &[(Entity, Body)],
         entity: Entity,
