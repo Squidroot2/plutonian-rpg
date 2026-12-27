@@ -47,6 +47,9 @@ using a terrain- and width-checked flank waypoint.
 
 ## Readiness and caching
 
+[Cell streaming](cells.md) keeps routes connected across residency boundaries.
+Walkers need ready collision along the next leg even when the mesh already describes the whole route.
+
 Mesh generation runs off the main thread,
 and [loading and transfers](area-residency.md) hold their covering screen
 until the Area's meshes are ready so play never begins without navigation.
