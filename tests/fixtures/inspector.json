@@ -611,6 +611,7 @@
       }
     }
   },
+  "order_rank": "novice",
   "pickups": [
     {
       "area": "Surface",
@@ -901,7 +902,6 @@
       }
     }
   ],
-  "order_rank": "novice",
   "player_name": "Smoke",
   "powers": {
     "active": null,

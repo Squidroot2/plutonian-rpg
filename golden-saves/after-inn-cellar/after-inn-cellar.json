@@ -1135,8 +1135,8 @@
       }
     }
   },
-  "pickups": [],
   "order_rank": "none",
+  "pickups": [],
   "player_name": "Inn Guest",
   "powers": {
     "active": "heal",

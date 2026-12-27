@@ -82,6 +82,10 @@ enum CharacterText {
 #[derive(Component)]
 struct AttributeDetails(AttributeId);
 
+/// The Order standing row, hidden for non-members.
+#[derive(Component)]
+struct OrderStandingRow;
+
 /// Which half of the Character tab is showing.
 /// The tab always opens on [`CharacterSubtab::Attributes`].
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
@@ -401,6 +405,7 @@ fn spawn_attributes_pane(body: &mut ChildSpawnerCommands) {
         pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
         pane.spawn((
             CharacterText::OrderStanding,
+            OrderStandingRow,
             Text::default(),
             text_style(18.0),
             Node {
@@ -619,7 +624,8 @@ fn refresh_character(
         (With<Player>, Without<Dead>),
     >,
     backgrounds: Option<Res<plutonian_game::content::Backgrounds>>,
-    mut texts: Query<(&CharacterText, &mut Text, &mut Node)>,
+    mut texts: Query<(&CharacterText, &mut Text)>,
+    mut order_row: Query<&mut Node, With<OrderStandingRow>>,
 ) {
     let Ok((ranks, progress, skills, xp, name, background, order_rank)) = players.single() else {
         return;
@@ -635,7 +641,10 @@ fn refresh_character(
         return;
     }
     let skill_unspent = progress.skill_unspent;
-    for (label, mut text, mut node) in &mut texts {
+    for mut node in &mut order_row {
+        set_display(&mut node, order_rank.title().is_some());
+    }
+    for (label, mut text) in &mut texts {
         let value = match *label {
             CharacterText::Name => name.0.clone(),
             CharacterText::Progress => {
@@ -667,13 +676,9 @@ fn refresh_character(
                     .unwrap_or("—");
                 format!("Profession: {profession}")
             }
-            CharacterText::OrderStanding => {
-                let title = order_rank.title();
-                set_display(&mut node, title.is_some());
-                title.map_or_else(String::new, |title| {
-                    format!("The Order of The Creator: {title}")
-                })
-            }
+            CharacterText::OrderStanding => order_rank.title().map_or_else(String::new, |title| {
+                format!("The Order of The Creator: {title}")
+            }),
             CharacterText::AttributeName(id) => id.name().to_string(),
             CharacterText::AttributeRank(id) => ranks.rank(id).to_string(),
         };

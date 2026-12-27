@@ -48,6 +48,7 @@ so live morning state and saved checkpoints always agree:
 Checkpoints persist durable run state by stable content IDs:
 checkpoint bed, player identity, look, and background, quest journal and tracked list,
 progression ranks and unspent pools, learned Powers and recipes,
+standing in [The Order of The Creator](mystic-order.md),
 inventory, equipment, individual ranged weapon chamber states, chests, weapon rack,
 scrip, dungeon state, world day and respawn timers, merchant state,
 loose pickups and collected authored pickups,

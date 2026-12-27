@@ -924,8 +924,8 @@
       }
     }
   },
-  "pickups": [],
   "order_rank": "none",
+  "pickups": [],
   "player_name": "Nest Aftermath",
   "powers": {
     "active": "heal",

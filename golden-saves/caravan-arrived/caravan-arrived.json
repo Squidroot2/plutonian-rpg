@@ -995,8 +995,8 @@
       }
     }
   },
-  "pickups": [],
   "order_rank": "none",
+  "pickups": [],
   "player_name": "Caravan Arrived",
   "powers": {
     "active": null,
