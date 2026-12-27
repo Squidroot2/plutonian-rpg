@@ -3,13 +3,12 @@
 //! Any actor carrying [`FleeState`] flees a nearby player, waits until it
 //! feels safe, then walks its captured home back before resuming normal
 //! interaction. Character-specific configuration (such as the keeper's
-//! ground offset and refusal on return) is supplied at spawn; hit
-//! consequences that start a flight stay with their owners for now.
+//! ground offset and refusal on return) is supplied at spawn.
 
 use crate::{
     GameState,
     attributes::CarryLimits,
-    combat::Dead,
+    combat::{CombatSystems, ConfirmedHit, Dead},
     content::{Items, NpcId, Npcs, Statuses},
     crossing::village::Homebound,
     dialogue::{Availability, Speaker},
@@ -165,6 +164,11 @@ impl FleeState {
         matches!(self.behavior, Behavior::Refuses)
     }
 
+    #[cfg(test)]
+    pub(crate) fn home(&self) -> Option<Vec3> {
+        self.home
+    }
+
     /// Advance flee and return behavior, then choose the desired ground motion.
     fn plan_motion(
         &mut self,
@@ -230,18 +234,44 @@ pub struct NpcFlightPlugin;
 
 impl Plugin for NpcFlightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            sync_speaker
-                .before(InteractionSystems)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            FixedUpdate,
-            move_fleeing_actors
-                .after(crate::player::movement)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.add_message::<ConfirmedHit>()
+            .add_systems(
+                Update,
+                sync_speaker
+                    .before(InteractionSystems)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                flee_on_player_hit
+                    .in_set(CombatSystems::React)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                FixedUpdate,
+                move_fleeing_actors
+                    .after(crate::player::movement)
+                    .run_if(in_state(GameState::Playing)),
+            );
+    }
+}
+
+pub(crate) fn flee_on_player_hit(
+    mut hits: MessageReader<ConfirmedHit>,
+    players: Query<(), With<Player>>,
+    mut actors: Query<(&mut FleeState, &Transform, Has<Dead>)>,
+) {
+    for hit in hits.read() {
+        if !players.contains(hit.source) {
+            continue;
+        }
+        let Ok((mut flee, transform, dead)) = actors.get_mut(hit.target) else {
+            continue;
+        };
+        if !dead {
+            flee.capture_home(transform.translation);
+            flee.flee();
+        }
     }
 }
 

@@ -766,7 +766,9 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
         ));
     } else {
         let speaker = crate::crossing::village::speaker(world.resource::<Npcs>(), id);
-        world.entity_mut(entity).insert(speaker);
+        world
+            .entity_mut(entity)
+            .insert((speaker, crate::dialogue::InterruptDialogueOnPlayerHit));
     }
 }
 
