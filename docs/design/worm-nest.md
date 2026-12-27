@@ -79,7 +79,7 @@ Creature stats, levels, and regeneration tuning live in
 [`data/enemies/catalog.enemy.ron`](../../data/enemies/catalog.enemy.ron),
 caste drops in [`data/items/catalog.item.ron`](../../data/items/catalog.item.ron),
 placements and consequential flags in [`data/world/catalog.placement.ron`](../../data/world/catalog.placement.ron),
-and quest transitions in [`data/quests/catalog.quest.ron`](../../data/quests/catalog.quest.ron).
+and quest transitions in [`data/quests/campaign.quest.ron`](../../data/quests/campaign.quest.ron).
 Nest sighting, encounter wiring, and Broodmother rules live in
 [`crates/plutonian-game/src/worm_nest.rs`](../../crates/plutonian-game/src/worm_nest.rs),
 alongside shared enemy combat in `crates/plutonian-game/src/enemy/enemy.rs` and throat-fade behavior in `crates/plutonian-game/src/worm.rs`.

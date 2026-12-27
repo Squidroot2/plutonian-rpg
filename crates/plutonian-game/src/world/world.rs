@@ -9,6 +9,7 @@ use crate::{
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
+    guard::OutpostProtected,
     interaction::Target,
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -422,13 +423,17 @@ fn spawn_outpost(
     gltfs: &Assets<Gltf>,
     outpost: &(Handle<Gltf>, Handle<Gltf>),
 ) {
-    spawn_static_scenes(
+    for root in spawn_static_scenes(
         commands,
         gltfs,
         outpost,
         ("Outpost visuals", "Outpost collision"),
         Vec3::ZERO,
-    );
+    ) {
+        commands
+            .entity(root)
+            .insert(crate::content::SurfaceScene::Outpost);
+    }
     commands.spawn((
         SessionEntity,
         CheckpointBed(STARTING_TENT_BED),
@@ -597,6 +602,7 @@ fn spawn_nemi(
             nemi::speaker(),
             Nemi,
             NpcId::Nemi,
+            OutpostProtected,
             ranks.actor_components(),
             (
                 inventory,

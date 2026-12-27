@@ -174,6 +174,13 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
             },
         ))
         .id();
+    // Bare physics worlds can build an instance without any authored content.
+    if *world.resource::<WorldLayout>() == WorldLayout::Campaign
+        && let Some(placements) = world.get_resource::<crate::content::Placements>()
+    {
+        let manifest = super::CellManifest::new(area, placements);
+        world.entity_mut(instance).insert(manifest);
+    }
     world.insert_resource(BuildingArea(AreaMember(instance)));
     world.trigger(SpawnAreaContent {
         area,
@@ -251,7 +258,16 @@ fn mark_tree(world: &mut World, entity: Entity, owner: AreaMember) {
     if root.contains::<AreaMember>() {
         return;
     }
+    // Scene membership follows the logical owner even after detachment.
+    let parent = root.get::<ChildOf>().map(ChildOf::parent);
     root.insert(owner);
+    if let Some(scene) = parent
+        .and_then(|p| world.get::<crate::content::SurfaceScene>(p))
+        .copied()
+    {
+        world.entity_mut(entity).insert(scene);
+    }
+    let root = world.entity(entity);
     let children: Vec<_> = root
         .get::<Children>()
         .into_iter()

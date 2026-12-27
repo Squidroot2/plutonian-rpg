@@ -32,6 +32,7 @@ pub const CHARACTER_MODEL: &str = "models/plutonian.glb";
 pub const OUTPOST_MODEL: &str = "models/outpost.glb";
 pub const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
 pub const RELAY_MODEL: &str = "models/old_relay.glb";
+pub const SOUTH_BASIN_COLLISION_MODEL: &str = "models/south_basin_collision.glb";
 pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
 pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
 pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
@@ -148,7 +149,7 @@ impl GameAssets {
                 self.south_basin.get_or_insert_with(|| {
                     (
                         server.load(SOUTH_BASIN_MODEL),
-                        server.load("models/south_basin_collision.glb"),
+                        server.load(SOUTH_BASIN_COLLISION_MODEL),
                     )
                 });
                 self.clara_pass.get_or_insert_with(|| {
@@ -365,7 +366,7 @@ pub fn spawn_static_scenes(
     handles: &(Handle<Gltf>, Handle<Gltf>),
     names: (&'static str, &'static str),
     origin: Vec3,
-) {
+) -> [Entity; 2] {
     let scene = |handle| {
         WorldAssetRoot(
             models
@@ -375,7 +376,7 @@ pub fn spawn_static_scenes(
                 .clone(),
         )
     };
-    commands
+    let visual = commands
         .spawn((
             SessionEntity,
             Name::new(names.0),
@@ -383,8 +384,9 @@ pub fn spawn_static_scenes(
             scene(&handles.0),
             Transform::from_translation(origin),
         ))
-        .observe(scene_ready);
-    commands
+        .observe(scene_ready)
+        .id();
+    let collision = commands
         .spawn((
             SessionEntity,
             Name::new(names.1),
@@ -402,7 +404,9 @@ pub fn spawn_static_scenes(
             |event: On<ColliderConstructorHierarchyReady>, mut commands: Commands| {
                 commands.entity(event.entity).try_remove::<PendingTerrain>();
             },
-        );
+        )
+        .id();
+    [visual, collision]
 }
 
 #[derive(Resource, Default)]
@@ -424,7 +428,7 @@ fn load(
     commands.insert_resource(crate::appearance::AppearanceTintCache::default());
     let mut assets = GameAssets {
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
-        dialogue: server.load("data://dialogue/catalog.dialogue.ron"),
+        dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         character: server.load(CHARACTER_MODEL),
         outpost: None,
         relay: None,
@@ -477,6 +481,8 @@ fn load(
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),
     };
+    // Must stay coupled to `WorldLayout::session_origin`: any layout whose spawn
+    // origin needs Area assets has to request them here or terrain observers return early.
     if *layout == WorldLayout::Campaign {
         assets.request_area(layout.session_origin(&run).area, &server);
     }
@@ -878,8 +884,7 @@ fn animation_node(
 
 #[cfg(test)]
 fn shipped_quest_catalog() -> QuestCatalog {
-    ron::from_str(include_str!("../../../data/quests/catalog.quest.ron"))
-        .expect("shipped quest catalog")
+    crate::content::composition::shipped()
 }
 
 #[cfg(test)]

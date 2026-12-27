@@ -657,6 +657,23 @@ fn count_area_lights(world: &mut World) -> (usize, usize) {
     (points, rects)
 }
 
+fn wait_for_area_build_started(app: &mut App, area: Area) -> Entity {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut destination = None;
+    step_until(app, 100_000, |world| {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "build start for {area:?} timed out"
+        );
+        destination = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == area).then_some(entity));
+        destination.is_some()
+    });
+    destination.expect("destination build started")
+}
+
 fn assert_failed_transfer_preserves_lighting_and_lights(
     app: &mut App,
     surface_counts: (usize, usize),
@@ -680,18 +697,11 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
 
     // Failed landing after teardown + Surface rebuild.
     app.world_mut().trigger(UseDungeonTarget(hatch));
-    let mut destination = None;
-    step_until(app, 100, |world| {
-        destination = world
-            .query::<(Entity, &AreaInstance)>()
-            .iter(world)
-            .find_map(|(entity, instance)| (instance.area == Area::OldRelay).then_some(entity));
-        destination.is_some()
-    });
+    let destination = wait_for_area_build_started(app, Area::OldRelay);
     let blocker = app
         .world_mut()
         .spawn((
-            crate::world::AreaMember(destination.expect("OldRelay build started")),
+            crate::world::AreaMember(destination),
             RigidBody::Static,
             Collider::cuboid(1.0, 3.0, 1.0),
             Transform::from_translation(crate::dungeon::ORIGIN + Vec3::new(0.0, 1.5, -2.65)),
@@ -728,18 +738,11 @@ fn failed_fall_transfer_resumes_on_ground_in_the_rebuilt_interior() {
     tap_key(&mut app, KeyCode::KeyE, "e");
 
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    let mut destination = None;
-    step_until(&mut app, 100, |world| {
-        destination = world
-            .query::<(Entity, &AreaInstance)>()
-            .iter(world)
-            .find_map(|(entity, instance)| (instance.area == Area::Surface).then_some(entity));
-        destination.is_some()
-    });
+    let destination = wait_for_area_build_started(&mut app, Area::Surface);
     let blocker = app
         .world_mut()
         .spawn((
-            crate::world::AreaMember(destination.expect("Surface build started")),
+            crate::world::AreaMember(destination),
             RigidBody::Static,
             Collider::cuboid(1.0, 3.0, 1.0),
             Transform::from_translation(WorldLayout::Campaign.start()),

@@ -18,7 +18,6 @@ use crate::{
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
     navigation::{AgentSize, Navigation},
-    nemi::Nemi,
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
         PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player, bind_actor_animation,
@@ -54,6 +53,11 @@ impl GuardPost {
         Self::VARIANTS.iter().copied().find(|post| post.key() == id)
     }
 }
+
+/// A confirmed player hit on an actor carrying this raises the [`OutpostSecurity`] alarm.
+/// Spawn code declares it; [`GuardPost`] and story markers grant no protection.
+#[derive(Component)]
+pub(crate) struct OutpostProtected;
 
 #[derive(Resource, Default)]
 pub struct OutpostSecurity {
@@ -156,6 +160,7 @@ fn spawn_guards(
                     Enemy,
                     SessionEntity,
                     post,
+                    OutpostProtected,
                     EncounterId::Guard(post),
                     entry.class(),
                     npc,
@@ -438,7 +443,7 @@ fn resolve_armed_loot(
 fn react_to_player_hit(
     mut hits: MessageReader<ConfirmedHit>,
     players: Query<(), With<Player>>,
-    protected: Query<(), Or<(With<GuardPost>, With<Nemi>)>>,
+    protected: Query<(), With<OutpostProtected>>,
     mut security: ResMut<OutpostSecurity>,
 ) {
     for hit in hits.read() {
@@ -674,58 +679,48 @@ mod tests {
     }
 
     #[test]
-    fn only_confirmed_player_hits_on_the_keeper_or_either_guard_raise_the_alarm() {
-        for target_index in 0..3 {
-            let mut app = App::new();
-            app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, GuardPlugin))
-                .insert_state(GameState::Playing)
-                .init_resource::<Dialogue>();
-            let world = app.world_mut();
-            let player = world.spawn((Player::default(), Transform::default())).id();
-            let stranger = world.spawn_empty().id();
-            let other_target = world.spawn(Health::new(10.0)).id();
-            let protected = [
-                world.spawn((Nemi, Health::new(84.0))).id(),
-                world.spawn((GuardPost::West, Health::new(140.0))).id(),
-                world.spawn((GuardPost::East, Health::new(140.0))).id(),
-            ];
-            let target = protected[target_index];
-            for (source, target, damage) in [
-                (player, target, 0),
-                (stranger, target, 1),
-                (player, other_target, 1),
-            ] {
-                world.write_message(Hit {
-                    source,
-                    target,
-                    damage,
-                    contact: None,
-                });
-            }
-            app.update();
-            assert!(!app.world().resource::<OutpostSecurity>().hostile);
+    fn only_confirmed_player_hits_on_protected_actors_raise_the_alarm() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, GuardPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<Dialogue>();
+        let world = app.world_mut();
+        let player = world.spawn((Player::default(), Transform::default())).id();
+        let stranger = world.spawn_empty().id();
+        let civilian = world.spawn(Health::new(10.0)).id();
+        let protected = world.spawn((OutpostProtected, Health::new(84.0))).id();
+        // Engagement needs a living guard to mobilize.
+        world.spawn(GuardPost::East);
+        for (source, target, damage) in [
+            (player, protected, 0),
+            (stranger, protected, 1),
+            (player, civilian, 1),
+        ] {
+            world.write_message(Hit {
+                source,
+                target,
+                damage,
+                contact: None,
+            });
+        }
+        app.update();
+        assert!(!app.world().resource::<OutpostSecurity>().hostile);
 
+        for damage in [1, 140] {
             app.world_mut().write_message(Hit {
                 source: player,
-                target,
-                damage: 140,
+                target: protected,
+                damage,
                 contact: None,
             });
             app.update();
-            let world = app.world();
-            assert!(world.resource::<OutpostSecurity>().hostile);
-            assert_eq!(
-                *world.resource::<crate::combat::CombatState>(),
-                crate::combat::CombatState::Engaged
-            );
-            assert!(world.get::<Dead>(target).is_some());
-            assert!(
-                protected
-                    .iter()
-                    .any(|&entity| world.get::<GuardPost>(entity).is_some()
-                        && world.get::<Dead>(entity).is_none())
-            );
+            assert!(app.world().resource::<OutpostSecurity>().hostile);
         }
+        assert!(app.world().get::<Dead>(protected).is_some());
+        assert_eq!(
+            *app.world().resource::<crate::combat::CombatState>(),
+            crate::combat::CombatState::Engaged
+        );
     }
 
     #[test]
@@ -759,14 +754,14 @@ mod tests {
         .insert_resource(journal);
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Health::new(200.0))).id();
-        let nemi = world.spawn((Nemi, Health::new(84.0))).id();
+        let keeper = world.spawn((OutpostProtected, Health::new(84.0))).id();
         let orren = world
             .spawn((GuardPost::East, NpcId::Orren, Health::new(140.0)))
             .id();
 
         world.write_message(Hit {
             source: player,
-            target: nemi,
+            target: keeper,
             damage: 10,
             contact: None,
         });
@@ -786,7 +781,7 @@ mod tests {
         assert_eq!(
             journal.status(FIND_YOUR_FOOTING),
             Some(QuestStatus::Failed),
-            "hitting Nemi raises the same shared alarm as hitting a guard"
+            "any protected actor raises the alarm the guards share"
         );
         assert!(matches!(
             &journal
@@ -819,7 +814,7 @@ mod tests {
 
         app.world_mut().write_message(Hit {
             source: player,
-            target: nemi,
+            target: keeper,
             damage: 10,
             contact: None,
         });

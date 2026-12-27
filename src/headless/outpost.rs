@@ -482,6 +482,54 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
     });
 }
 
+/// The spawned guards and Nemi each declare outpost protection, whichever
+/// path built them: a new session, an Area return or a session reload.
+#[test]
+fn hitting_any_outpost_actor_raises_the_alarm_after_every_way_of_spawning_them() {
+    let mut app = playing_game();
+    assert_each_outpost_actor_raises_the_alarm(&mut app);
+
+    // Combat from those hits would block the hatch, so leave from a clean session.
+    super::load_session(&mut app);
+    super::power_relay(app.world_mut());
+    super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, crate::world::Area::OldRelay);
+    super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Exit);
+    super::wait_for_transfer(&mut app, crate::world::Area::Surface);
+    assert_each_outpost_actor_raises_the_alarm(&mut app);
+
+    super::load_session(&mut app);
+    assert_each_outpost_actor_raises_the_alarm(&mut app);
+}
+
+fn assert_each_outpost_actor_raises_the_alarm(app: &mut App) {
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let mut actors: Vec<_> = world
+        .query_filtered::<Entity, With<GuardPost>>()
+        .iter(world)
+        .collect();
+    assert_eq!(actors.len(), 2);
+    actors.push(
+        world
+            .query_filtered::<Entity, With<crate::nemi::Nemi>>()
+            .single(world)
+            .expect("outpost has Nemi"),
+    );
+    for target in actors {
+        app.insert_resource(OutpostSecurity::default());
+        app.world_mut().write_message(Hit {
+            source: player,
+            target,
+            damage: 1,
+            contact: None,
+        });
+        app.update();
+        assert!(app.world().resource::<OutpostSecurity>().hostile);
+    }
+    app.insert_resource(OutpostSecurity::default());
+}
+
 #[test]
 fn shipped_worms_are_grounded_and_leave_the_surface_route_clear() {
     let mut app = playing_game();
