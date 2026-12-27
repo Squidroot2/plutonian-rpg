@@ -1,4 +1,4 @@
-//! The vocabulary `data/dialogue/catalog.dialogue.ron` authors gameplay topics with:
+//! The vocabulary the `data/dialogue/` catalog authors gameplay topics with:
 //! conditions that decide what is offered, and outcomes that apply effects and reply.
 //!
 //! A new quest conversation should need only RON.

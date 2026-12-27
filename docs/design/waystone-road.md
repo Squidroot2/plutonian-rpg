@@ -76,6 +76,8 @@ The Sawjaws are too much for him, and he says so plainly.
 
 Ilo explains the failure, hands over one working battery, and teaches the battery recipe.
 The player lights the dead waystones and reports back.
+Ilo's [quest](../../data/quests/waystone_road.quest.ron)
+and [dialogue](../../data/dialogue/waystone_road.dialogue.ron) are authored in their own modules.
 
 A battery is a small methane cell, and each ingredient has a source on this road:
 

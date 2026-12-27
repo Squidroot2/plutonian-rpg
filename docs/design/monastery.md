@@ -86,7 +86,7 @@ every member carries a distinct combination of scale, build, head growth, markin
 under [plutonian-appearance.md](plutonian-appearance.md),
 so that each stays recognizable in both lamplight and darkness.
 Exact profiles, equipment, and dialogue topics live in `data/npcs/catalog.npc.ron`
-and `data/dialogue/catalog.dialogue.ron`.
+and `data/dialogue/campaign.dialogue.ron`.
 
 In each recognition image below, front views are on the left and rear views on the right.
 The top row is four villagers with Aumer at the right end,

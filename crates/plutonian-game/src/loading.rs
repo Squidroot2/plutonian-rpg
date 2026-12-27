@@ -318,7 +318,7 @@ fn load(
     *status = LoadStatus::default();
     commands.insert_resource(GameAssets {
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
-        dialogue: server.load("data://dialogue/catalog.dialogue.ron"),
+        dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         character: server.load(CHARACTER_MODEL),
         outpost: (*layout == WorldLayout::Campaign).then(|| {
             (
@@ -795,8 +795,7 @@ fn animation_node(
 
 #[cfg(test)]
 fn shipped_quest_catalog() -> QuestCatalog {
-    ron::from_str(include_str!("../../../data/quests/catalog.quest.ron"))
-        .expect("shipped quest catalog")
+    crate::content::composition::shipped()
 }
 
 #[cfg(test)]

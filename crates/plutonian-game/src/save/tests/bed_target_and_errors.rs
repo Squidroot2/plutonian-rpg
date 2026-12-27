@@ -83,8 +83,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
             )))
     );
 
-    let catalog = ron::from_str(include_str!("../../../../../data/quests/catalog.quest.ron"))
-        .expect("quest catalog");
+    let catalog = crate::content::composition::shipped::<crate::quest::QuestCatalog>();
     let journal = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &save.journal)
         .expect("saved quest progress");
     assert!(journal.beacon_powered());

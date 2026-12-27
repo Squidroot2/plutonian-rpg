@@ -12,7 +12,7 @@ Completing quests and discovering locations award full XP without level falloff
 (see [quests.md](quests.md) and [locations.md](locations.md)).
 
 Per-enemy kill XP lives in `data/enemies/catalog.enemy.ron`,
-quest XP lives in `data/quests/catalog.quest.ron`,
+quest XP lives in the quest modules under `data/quests/`,
 and location discovery XP lives in `data/locations/catalog.location.ron`.
 
 ## Level pacing and rewards
