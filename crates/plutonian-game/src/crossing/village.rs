@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::NpcId,
+    content::{NpcId, Npcs},
     dialogue::{Dialogue, Speaker},
     enemy::{self, GroundMovement},
     navigation::{AgentSize, Navigation, PathFollower},
@@ -161,6 +161,7 @@ fn walk_home(
     time: Res<Time<Fixed>>,
     navigation: Navigation,
     spatial: SpatialQuery,
+    npcs: Res<Npcs>,
     actors: Query<Entity, Or<(With<Player>, With<FleeState>)>>,
     mut residents: Query<
         (
@@ -210,7 +211,7 @@ fn walk_home(
                     rotation: ground_heading(walk.residence.facing),
                     ..*pose
                 },
-                speaker(*id),
+                speaker(&npcs, *id),
                 crate::dialogue::InterruptDialogueOnPlayerHit,
                 NpcGait::Idle,
             ));
@@ -264,8 +265,8 @@ pub fn travel() -> GroundMovement {
     GroundMovement::new(WALK_SPEED_MPS, 0.0)
 }
 
-pub(crate) fn speaker(id: NpcId) -> Speaker {
-    Speaker::new(id, id.area(), SPEAKER_HEIGHT_M)
+pub(crate) fn speaker(npcs: &Npcs, id: NpcId) -> Speaker {
+    Speaker::new(id, npcs.area(id), SPEAKER_HEIGHT_M)
 }
 
 pub(crate) fn light_homes(commands: &mut Commands) {

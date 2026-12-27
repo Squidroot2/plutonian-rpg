@@ -19,7 +19,7 @@ use crate::{
     },
     inn_cellar,
     player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET},
-    quest::{INN_DEBRIEF, INN_INFESTATION, QuestAction, QuestJournal},
+    quest::{INN_DEBRIEF, INN_INFESTATION, QuestAction, QuestId, QuestJournal},
     save::{CROSSING_INN_BED, EncounterId, RunSave, SaveSlot, checkpoint_origin},
     world::{Area, WorldLayout},
 };
@@ -311,7 +311,7 @@ fn require_occurred(app: &App, action: QuestAction) -> Result<(), String> {
     }
 }
 
-fn require_complete(app: &App, quest: &str) -> Result<(), String> {
+fn require_complete(app: &App, quest: QuestId) -> Result<(), String> {
     if app.world().resource::<QuestJournal>().is_complete(quest) {
         Ok(())
     } else {

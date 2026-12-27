@@ -93,7 +93,8 @@ fn the_manifest_alone_orders_assembled_content() {
     let reordered: QuestCatalog = compose_from_root(rewritten.path()).expect("quests compose");
     let (mut expected, mut actual) = (quests.authored_order(), reordered.authored_order());
     assert_ne!(expected, actual, "the manifest decides the order");
-    assert_eq!(reordered.source_of(&actual[0]), Some(QUEST_STORY));
+    let first = crate::quest::QuestId::parse(&actual[0]).expect("an authored ID");
+    assert_eq!(reordered.source_of(first), Some(QUEST_STORY));
     expected.sort();
     actual.sort();
     assert_eq!(expected, actual);
@@ -259,7 +260,7 @@ fn references_across_files_are_checked_after_assembly() {
         DIALOGUE_STORY,
         &format!(
             r#"(
-                profiles: [(id: ilo, name: "Ilo", topics: [(
+                profiles: [(id: "ilo", name: "Ilo", topics: [(
                     id: "lost_road", label: "Ask", reply: Text("No."),
                     when: [CanStart(quest: "lost_road", action: AcceptedWaystoneRepair)],
                 )])],

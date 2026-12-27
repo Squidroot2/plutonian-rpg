@@ -7,10 +7,10 @@
 
 use super::{DialogueContextMut, DialogueContextRef};
 use crate::{
-    content::{BackgroundId, ContentId, Items, Powers, Recipes, Skills},
+    content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, Skills},
     inventory::{Inventory, ItemKind},
     order::OrderRank,
-    quest::{QuestAction, QuestCatalog, QuestStatus},
+    quest::{QuestAction, QuestCatalog, QuestId, QuestStatus},
     trading::{ShopId, item_prices},
 };
 use bevy::prelude::DetectChangesMut;
@@ -21,11 +21,11 @@ use std::collections::BTreeSet;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Condition {
-    QuestActive(String),
-    QuestComplete(String),
+    QuestActive(QuestId),
+    QuestComplete(QuestId),
     /// The quest has not started, and recording `action` would start it now.
     CanStart {
-        quest: String,
+        quest: QuestId,
         action: QuestAction,
     },
     /// An active quest's current objective advances on this action.
@@ -101,6 +101,7 @@ pub(super) struct Outcome {
 /// The catalogs that dialogue rules refer to by ID.
 #[derive(Clone, Copy)]
 pub(crate) struct DialogueReferences<'a> {
+    pub(crate) npcs: &'a Npcs,
     pub(crate) items: &'a Items,
     pub(crate) recipes: &'a Recipes,
     pub(crate) skills: &'a Skills,
@@ -135,9 +136,9 @@ impl Condition {
     fn holds(&self, context: &DialogueContextRef<'_>) -> bool {
         let journal = context.journal;
         match self {
-            Self::QuestActive(quest) => journal.status(quest) == Some(QuestStatus::Active),
-            Self::QuestComplete(quest) => journal.is_complete(quest),
-            Self::CanStart { quest, action } => journal.can_start(quest, *action),
+            Self::QuestActive(quest) => journal.status(*quest) == Some(QuestStatus::Active),
+            Self::QuestComplete(quest) => journal.is_complete(*quest),
+            Self::CanStart { quest, action } => journal.can_start(*quest, *action),
             Self::Expects(action) => journal.expects(*action),
             Self::Occurred(action) => journal.has_occurred(*action),
             Self::BeaconPowered => journal.beacon_powered(),
@@ -189,16 +190,21 @@ impl Condition {
     fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
         let quests = references.quests;
         match self {
-            Self::QuestActive(quest) | Self::QuestComplete(quest) => {
-                if !quests.contains(quest) {
-                    return Err(format!("names unknown quest {quest}"));
+            Self::QuestActive(quest) => {
+                if !quests.contains(*quest) {
+                    return Err(format!("field QuestActive names unknown quest {quest}"));
+                }
+            }
+            Self::QuestComplete(quest) => {
+                if !quests.contains(*quest) {
+                    return Err(format!("field QuestComplete names unknown quest {quest}"));
                 }
             }
             Self::CanStart { quest, action } => {
-                if !quests.contains(quest) {
-                    return Err(format!("names unknown quest {quest}"));
+                if !quests.contains(*quest) {
+                    return Err(format!("field CanStart.quest names unknown quest {quest}"));
                 }
-                if !quests.starts_on(quest, *action) {
+                if !quests.starts_on(*quest, *action) {
                     return Err(format!("can never hold: {action:?} does not start {quest}"));
                 }
             }

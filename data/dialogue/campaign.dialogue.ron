@@ -3,7 +3,7 @@
 (
     profiles: [
         (
-            id: sella,
+            id: "sella",
             name: "Sella",
             refusal: Some("I have a post to keep. Make it quick."),
             topics: [
@@ -11,7 +11,7 @@
             ],
         ),
         (
-            id: orren,
+            id: "orren",
             name: "Orren",
             refusal: Some("I'm on watch. Keep moving."),
             topics: [
@@ -44,7 +44,7 @@
             ],
         ),
         (
-            id: nemi,
+            id: "nemi",
             name: "Nemi",
             refusal: Some("Stay away from me."),
             topics: [
@@ -217,7 +217,7 @@
             ],
         ),
         (
-            id: isera,
+            id: "isera",
             name: "Isera",
             topics: [
                 (
@@ -260,7 +260,7 @@
             ],
         ),
         (
-            id: tovan,
+            id: "tovan",
             name: "Tovan",
             topics: [
                 (
@@ -336,7 +336,7 @@
             ],
         ),
         (
-            id: vey,
+            id: "vey",
             name: "Vey",
             topics: [
                 (
@@ -355,7 +355,7 @@
             ],
         ),
         (
-            id: orla,
+            id: "orla",
             name: "Orla",
             topics: [
                 (
@@ -398,7 +398,7 @@
             ],
         ),
         (
-            id: auditor,
+            id: "auditor",
             name: "Auditor",
             topics: [
                 (
@@ -430,7 +430,7 @@
             ],
         ),
         (
-            id: innkeeper,
+            id: "innkeeper",
             name: "Innkeeper",
             topics: [
                 (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching his pace. He stopped to mend a strap and it waited for him. I wrote that down in his own words. If you saw something on the way here, tell me while it’s fresh.")),
@@ -493,7 +493,7 @@
             ],
         ),
         (
-            id: aumer,
+            id: "aumer",
             name: "Master Aumer",
             topics: [
                 (id: "the_order", label: "What is The Order of The Creator?", reply: Text("A house of people who ask what can be known by looking carefully. Whatever has being receives it from The Creator, who is good. We did not need a light on the ice to learn that. We learned it from ice, breath, and the fact that there is anything here at all.")),
@@ -502,7 +502,7 @@
             ],
         ),
         (
-            id: ysolde,
+            id: "ysolde",
             name: "Elder Ysolde",
             topics: [
                 (id: "study", label: "What do you teach here?", reply: Text("Attention, chiefly. The scriptorium holds slates on Uumma that other hands cut long ago, and every Novice wants the last chapter first. Uumma answers a settled mind better than a hungry one, so we begin with what is already inside you.")),
@@ -511,7 +511,7 @@
             ],
         ),
         (
-            id: brannoc,
+            id: "brannoc",
             name: "Elder Brannoc",
             topics: [
                 (id: "study", label: "What do you do in this room?", reply: Text("Sit, mostly. Then I ask the others what they noticed while sitting. A Power that reaches outward is only as true as your sight of what it reaches for. Look first. Most people find that the harder lesson.")),
@@ -520,7 +520,7 @@
             ],
         ),
         (
-            id: cael,
+            id: "cael",
             name: "Fellow Cael",
             topics: [
                 (id: "daily_life", label: "What is a day like here?", reply: Text("Lamps first. Then study, then whatever has frozen that should not have, then study again. The chimes down the ridge need their cords checked whenever the wind has been bold.")),
@@ -528,7 +528,7 @@
             ],
         ),
         (
-            id: maren,
+            id: "maren",
             name: "Fellow Maren",
             topics: [
                 (id: "stores", label: "How does the house get by up here?", reply: Text("By counting. Oil, meal, lamp crystal, and patience, in that order. We make what we can and waste as little as we are able. A contemplative life still wants someone to see that the jars are sealed.")),
@@ -536,7 +536,7 @@
             ],
         ),
         (
-            id: hollis,
+            id: "hollis",
             name: "Fellow Hollis",
             topics: [
                 (id: "the_order", label: "You wear the dress of The Order.", reply: Text("I am a Fellow of Clara Abbey. I study, I mend, and I ask more questions than is restful for the others. We hold that The Creator is good and gives being to all that is. Keeping hold of that is easier beside a hearth.")),
@@ -544,7 +544,7 @@
             ],
         ),
         (
-            id: pim,
+            id: "pim",
             name: "Novice Pim",
             topics: [
                 (id: "guest_bed", label: "May a traveler rest here?", reply: Text("The bed by the far wall is yours. No errand, no fee, and nobody asks where you have been until you have slept. That is older than any rule I have had to memorize.")),

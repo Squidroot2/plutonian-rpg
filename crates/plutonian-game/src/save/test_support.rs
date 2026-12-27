@@ -93,6 +93,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<WeaponRackStorage>();
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
+    world.insert_resource(crate::content::test_npcs());
     world.insert_resource(crate::content::test_skills().clone());
     world.init_resource::<DungeonProgress>();
     world.init_resource::<WaystoneRepairs>();

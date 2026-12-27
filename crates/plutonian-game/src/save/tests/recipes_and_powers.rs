@@ -117,6 +117,7 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         index,
         &mut run,
         test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
@@ -181,6 +182,7 @@ fn known_and_active_powers_survive_save_round_trip() {
     saved
         .apply_catalogs(
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
@@ -228,6 +230,7 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
             index,
             run,
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),

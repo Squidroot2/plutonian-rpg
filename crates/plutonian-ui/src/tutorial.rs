@@ -26,7 +26,7 @@ use plutonian_game::{
     experience::ExperienceUpdates,
     interaction::InteractionSystems,
     player::Player,
-    quest::QuestJournal,
+    quest::{QuestId, QuestJournal},
     save::BedSaveSet,
 };
 
@@ -142,12 +142,12 @@ impl TipPriority {
 /// generic and retire only through withdraw/retire/clear rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TipObjective {
-    pub quest: &'static str,
+    pub quest: QuestId,
     pub objective: &'static str,
 }
 
 impl TipObjective {
-    pub const fn new(quest: &'static str, objective: &'static str) -> Self {
+    pub const fn new(quest: QuestId, objective: &'static str) -> Self {
         Self { quest, objective }
     }
 }
@@ -1099,7 +1099,7 @@ mod tests {
         let mut app = tip_app();
         app.insert_resource(test_journal());
         let mut bound = movement_tip();
-        bound.objective = Some(TipObjective::new("last_light", "meet_nemi"));
+        bound.objective = Some(TipObjective::new(QuestId::new("last_light"), "meet_nemi"));
         assert!(request(&mut app, bound));
         app.update();
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
@@ -1118,7 +1118,10 @@ mod tests {
         // journal restored at a later objective (as after loading a
         // checkpoint past this step) holds then clears it in turn.
         let mut next = movement_tip();
-        next.objective = Some(TipObjective::new("last_light", "recover_core"));
+        next.objective = Some(TipObjective::new(
+            QuestId::new("last_light"),
+            "recover_core",
+        ));
         assert!(request(&mut app, next));
         app.update();
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
@@ -1128,7 +1131,7 @@ mod tests {
         later.record(QuestAction::RecoveredCore);
         let restored = plutonian_game::quest::restore_test_journal(&later.snapshot());
         assert_eq!(
-            restored.current_objective("last_light"),
+            restored.current_objective(QuestId::new("last_light")),
             Some("return_core")
         );
         app.insert_resource(restored);

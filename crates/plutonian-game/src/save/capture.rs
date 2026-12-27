@@ -91,6 +91,7 @@ pub(super) fn capture_experience(
 }
 
 pub(super) fn capture_npcs(
+    npcs: &Npcs,
     caravan: &Query<
         (
             &NpcId,
@@ -105,7 +106,7 @@ pub(super) fn capture_npcs(
 ) -> BTreeMap<NpcId, SavedNpc> {
     caravan
         .iter()
-        .filter(|(id, ..)| id.persists_in_checkpoint())
+        .filter(|(id, ..)| npcs.persists_in_checkpoint(**id))
         .map(|(&id, pose, flee, dead, loot)| {
             (
                 id,

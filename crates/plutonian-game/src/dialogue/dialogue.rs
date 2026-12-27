@@ -257,15 +257,6 @@ impl DialogueCatalog {
                 .validate_content()
                 .map_err(|error| format!("{}: {error}", profile.source))?;
         }
-        for id in NpcId::VARIANTS {
-            if !profiles.contains_key(id) {
-                return Err(format!(
-                    "{}: Missing speaker profile for {}",
-                    Self::PATH,
-                    id.key()
-                ));
-            }
-        }
         Ok(())
     }
 
@@ -274,6 +265,16 @@ impl DialogueCatalog {
         &self,
         references: DialogueReferences<'_>,
     ) -> Result<(), String> {
+        let npcs = references.npcs;
+        if let Some(profile) = self.profiles.iter().find(|p| !npcs.contains(p.id)) {
+            return Err(format!(
+                "{}: Speaker {} field id names unknown NPC {}",
+                profile.source, profile.name, profile.id
+            ));
+        }
+        if let Some(id) = npcs.ids().find(|&id| self.profile(id).is_none()) {
+            return Err(format!("{}: Missing speaker profile for {id}", Self::PATH));
+        }
         for profile in &self.profiles {
             for topic in &profile.topics {
                 topic.validate_references(references).map_err(|error| {
@@ -981,7 +982,9 @@ mod tests {
 
     fn shipped_references() -> DialogueReferences<'static> {
         static QUESTS: std::sync::OnceLock<QuestCatalog> = std::sync::OnceLock::new();
+        static NPCS: std::sync::OnceLock<crate::content::Npcs> = std::sync::OnceLock::new();
         DialogueReferences {
+            npcs: NPCS.get_or_init(crate::content::test_npcs),
             items: crate::content::test_items(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
@@ -1317,7 +1320,7 @@ mod tests {
         let mut catalog = test_catalog();
         catalog.profiles.retain(|profile| profile.id != NpcId::Vey);
         let error = catalog
-            .validate_content()
+            .validate_references(shipped_references())
             .expect_err("a missing speaker profile must fail loading");
         assert!(error.contains("Missing") && error.contains("vey"));
     }

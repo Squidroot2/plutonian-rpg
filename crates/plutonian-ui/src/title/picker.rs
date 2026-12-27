@@ -126,6 +126,7 @@ fn process(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     items: Option<Res<Items>>,
+    npcs: Option<Res<plutonian_game::content::Npcs>>,
     placements: Option<Res<Placements>>,
     powers: Option<Res<plutonian_game::content::Powers>>,
     recipes: Option<Res<plutonian_game::content::Recipes>>,
@@ -141,13 +142,20 @@ fn process(
     match action {
         PickerAction::Select(index) => picker.selected = index,
         PickerAction::Load(index) if !picker.confirming => {
-            if let (Some(items), Some(placements), Some(powers), Some(recipes), Some(skills)) =
-                (items, placements, powers, recipes, skills)
+            if let (
+                Some(items),
+                Some(npcs),
+                Some(placements),
+                Some(powers),
+                Some(recipes),
+                Some(skills),
+            ) = (items, npcs, placements, powers, recipes, skills)
             {
                 if slot.load_into(
                     index,
                     &mut run,
                     &items,
+                    &npcs,
                     &placements,
                     &powers,
                     &recipes,

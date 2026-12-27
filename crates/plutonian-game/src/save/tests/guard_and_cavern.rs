@@ -154,7 +154,7 @@ fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps()
             .journal
             .tracked
             .iter()
-            .any(|id| id == FIND_YOUR_FOOTING),
+            .any(|id| id == FIND_YOUR_FOOTING.key()),
         "tracking is captured beside the credited steps"
     );
 
@@ -199,7 +199,7 @@ fn dead_orren_guard_checkpoint_hides_the_footing_drill_on_restore() {
         .set_current(0.0);
     world.entity_mut(east).insert(Dead);
     let mut journal = test_journal();
-    assert!(!journal.record_npc_death(NpcId::Orren));
+    assert!(!journal.record_npc_death(NpcId::Orren, "Orren"));
     world.insert_resource(journal);
     interact_with(&mut world, bed);
 

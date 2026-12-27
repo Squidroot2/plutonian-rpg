@@ -33,7 +33,7 @@ const DODGE_OBJECTIVE: &str = "dodge_beside_dummy";
 const NARROW_OBJECTIVE: &str = "jump_narrow_end";
 const WIDE_OBJECTIVE: &str = "sprint_jump_wide_end";
 
-const TIP_LESSON: ContentId = ContentId::new(FIND_YOUR_FOOTING);
+const TIP_LESSON: ContentId = FIND_YOUR_FOOTING.id();
 /// Toggling run for the beacon run.
 pub const RUN_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("toggle_run"));
 /// Holding sprint for the dummy sprint.

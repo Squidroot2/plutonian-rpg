@@ -2,7 +2,7 @@
 (
     profiles: [
         (
-            id: ilo,
+            id: "ilo",
             name: "Ilo",
             topics: [
                 (

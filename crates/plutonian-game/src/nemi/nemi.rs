@@ -486,6 +486,7 @@ mod tests {
         ))
         .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
         .insert_resource(test_statuses().clone())
+        .insert_resource(crate::content::test_npcs())
         .insert_resource(test_journal())
         .init_resource::<Dialogue>()
         // No meshes, so a return heads straight home.
