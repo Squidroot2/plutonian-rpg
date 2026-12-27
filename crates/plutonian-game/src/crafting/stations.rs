@@ -3,12 +3,16 @@ use bevy::prelude::*;
 
 use crate::{content::RecipeStation, world::SessionEntity};
 
-// Both pairs sit on the authored decks, clear of the beds, storage, and doorways.
+// Both Nivalis pairs sit on the authored decks, clear of the beds, storage, and doorways.
+// Ilo's camp bench sits on the Listening Flats floor outside his tent.
 const CAMP_DECK_Y: f32 = -0.825;
 const WORKSHOP_DECK_Y: f32 = -1.01548;
-const BENCH_SITES: [Vec3; 2] = [
+/// Ground center of the crafting station outside Ilo's tent.
+pub const ILO_BENCH_SITE: Vec3 = Vec3::new(-107.6, -1.46, 163.2);
+const BENCH_SITES: [Vec3; 3] = [
     Vec3::new(11.65, CAMP_DECK_Y, -4.65),
     Vec3::new(-11.25, WORKSHOP_DECK_Y, 5.60),
+    ILO_BENCH_SITE,
 ];
 const POT_SITES: [Vec3; 2] = [
     Vec3::new(11.30, CAMP_DECK_Y, -1.30),

@@ -19,10 +19,12 @@ pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{
     GameState,
+    dialogue::NoticeId,
+    interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::{QuestAction, QuestJournal},
-    save::{CROSSING_INN_BED, CheckpointBed},
-    world::{SessionEntity, SpawnAreaContent},
+    save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
+    world::{Area, SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -42,6 +44,13 @@ pub const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 pub const INNKEEPER_POST: Vec3 = Vec3::new(-105.0, -1.46, 507.0);
 pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
 pub const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
+/// Ilo's standing post outside his camp tent in the first wide basin.
+pub const ILO_POST: Vec3 = Vec3::new(-109.2, -1.46, 161.2);
+pub(crate) const ILO_FACING: Vec3 = Vec3::new(0.45, 0.0, -0.89);
+/// Interaction anchor on the aisle edge of the travelers' cot inside Ilo's tent.
+pub(crate) const ILO_CAMP_BED_POS: Vec3 = Vec3::new(-112.45, -0.82, 165.4);
+/// Interaction anchor for Ilo's count book on the stand inside his tent.
+pub const ILO_COUNT_BOOK_POS: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
 pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
@@ -215,6 +224,7 @@ fn spawn_crossing(
     );
 
     spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials, &journal);
+    spawn_ilo_camp_fixtures(&mut commands);
 
     let model = models
         .get(&crossing.gate)
@@ -336,6 +346,25 @@ fn spawn_inn_fixtures(
             intensity: 28_000.0,
             ..default()
         },
+    ));
+}
+
+fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
+    commands.spawn((
+        SessionEntity,
+        CheckpointBed(ILO_CAMP_BED),
+        Name::new("Travelers' cot"),
+        Transform::from_translation(ILO_CAMP_BED_POS),
+    ));
+    commands.spawn((
+        SessionEntity,
+        Name::new("Ilo's count book"),
+        ReadableNotice {
+            area: Area::Surface,
+            label: "Read the count book",
+            notice: NoticeId::IloCountBook,
+        },
+        Transform::from_translation(ILO_COUNT_BOOK_POS),
     ));
 }
 

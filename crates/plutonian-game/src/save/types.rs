@@ -17,6 +17,9 @@ pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 /// The stable authored identity of Clara Abbey's travelers' guest bed,
 /// which is open from arrival and asks for no quest or favor.
 pub const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
+/// The stable authored identity of the travelers' cot in Ilo's camp,
+/// open from the start without any quest.
+pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
 /// without exposing a new save point in the shipped world.
@@ -53,6 +56,14 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         return Some(CheckpointOrigin {
             area: Area::ClaraAbbey,
             arrival: crate::clara_abbey::guest_bed_arrival(),
+        });
+    }
+    if bed == ILO_CAMP_BED {
+        // Derive the arrival from the authored cot so the two move together:
+        // the safe pose sits in the tent aisle just east of the cot.
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
         });
     }
     #[cfg(any(test, feature = "test-support"))]
