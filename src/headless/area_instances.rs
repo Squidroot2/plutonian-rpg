@@ -191,10 +191,14 @@ fn surface_scene_ownership_survives_detachment_and_region_edits() {
             .expect("grid")
     };
     let before = coverage(world, surface);
-    assert_eq!(
-        before[&PlacementKey::Scene(SurfaceScene::Outpost)],
-        Coverage::AreaWide
-    );
+    let placements = world.resource::<Placements>();
+    for scene in [SurfaceScene::Outpost, SurfaceScene::SouthBasin] {
+        assert_eq!(
+            before[&PlacementKey::Scene(scene)] == Coverage::AreaWide,
+            placements.scene_bounds(scene).is_none(),
+            "only scenes without authored bounds stay Area-wide: {scene:?}"
+        );
+    }
     let child = world
         .query_filtered::<(Entity, &SurfaceScene), (With<ChildOf>, With<Collider>)>()
         .iter(world)
