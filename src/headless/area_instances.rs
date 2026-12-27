@@ -1129,6 +1129,13 @@ fn cell_eviction_matches_uninterrupted_recovery_loot_and_chest_state() {
         .expect("evict drop cell");
     }
 
+    // Advance both worlds with exactly one FixedUpdate tick per frame:
+    // async loading in `playing_campaign` can leave the two apps' fixed-time
+    // accumulators out of phase, causing one extra or fewer recovery tick
+    // when stepping by a 20 ms manual duration.
+    control.insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1));
+    evicted.insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1));
+
     // Advance both worlds in lockstep until the uninterrupted control guard
     // has genuinely begun recovering (strictly between wounded and max HP).
     let mut recovered = false;
