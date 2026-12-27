@@ -138,7 +138,7 @@ fn spawn_high_ice(
     if event.area != Area::ClaraAbbey || *layout != WorldLayout::Campaign {
         return;
     }
-    let (Some(scenes), Some((outpost, _))) = (&assets.clara_abbey, &assets.outpost) else {
+    let (Some(scenes), Some(outpost)) = (&assets.clara_abbey, &assets.abbey_sky) else {
         return;
     };
     spawn_static_scenes(

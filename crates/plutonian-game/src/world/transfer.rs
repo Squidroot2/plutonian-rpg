@@ -203,6 +203,7 @@ pub struct Transaction {
 
 enum Phase {
     FadeOut(f32),
+    Preparing,
     Build {
         instance: Entity,
         deadline: Instant,
@@ -234,7 +235,7 @@ impl Transfer {
                 Phase::FadeOut(elapsed) => TransferProgress::Fade {
                     alpha: (elapsed / FADE_SECONDS).clamp(0.0, 1.0),
                 },
-                Phase::Build { .. } => TransferProgress::Building,
+                Phase::Preparing | Phase::Build { .. } => TransferProgress::Building,
                 Phase::Failed => TransferProgress::Failed,
                 Phase::FadeIn(elapsed) => TransferProgress::Fade {
                     alpha: (1.0 - elapsed / FADE_SECONDS).clamp(0.0, 1.0),
@@ -305,6 +306,10 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
     if departure.area == arrival.area || !world.get::<AreaInstance>(source)?.ready() {
         return None;
     }
+    let server = world.resource::<AssetServer>().clone();
+    let mut assets = world.resource_mut::<GameAssets>();
+    assets.retain_areas(&[departure.area, arrival.area]);
+    assets.request_area(arrival.area, &server);
     clear_transients(world, entity);
     let rollback_statuses = RollbackStatuses::capture(world, source);
     world
@@ -371,7 +376,7 @@ impl Transaction {
             Phase::FadeOut(elapsed) if elapsed + delta < FADE_SECONDS => {
                 self.phase = Phase::FadeOut(elapsed + delta);
             }
-            Phase::FadeOut(_) => self.prepare(world),
+            Phase::FadeOut(_) | Phase::Preparing => self.prepare(world),
             Phase::Build {
                 instance,
                 deadline,
@@ -394,10 +399,21 @@ impl Transaction {
     }
 
     fn prepare(&mut self, world: &mut World) {
-        if !assets_ready(world, self.arrival.area) {
-            warn!("Could not prepare {:?} transfer assets", self.arrival.area);
-            self.report_failure(world);
-            return;
+        match assets_ready(world, self.arrival.area) {
+            Ok(true) => {}
+            Ok(false) if self.started.elapsed() < BUILD_TIMEOUT => {
+                self.phase = Phase::Preparing;
+                return;
+            }
+            result => {
+                let reason = result.err().unwrap_or_else(|| "timed out".into());
+                warn!(
+                    "Could not prepare {:?} transfer assets: {reason}",
+                    self.arrival.area
+                );
+                self.report_failure(world);
+                return;
+            }
         }
         let source = find_instance(world, self.departure.area)
             .expect("the source remains resident until destination preparation succeeds");
@@ -412,7 +428,7 @@ impl Transaction {
         } else {
             LiveRestoreMode::Reentry
         };
-        self.phase = if assets_ready(world, area)
+        self.phase = if matches!(assets_ready(world, area), Ok(true))
             && let Some(instance) = build_area(world, area, mode)
         {
             Phase::Build {
@@ -475,6 +491,9 @@ impl Transaction {
     }
 
     fn report_failure(&mut self, world: &mut World) {
+        world
+            .resource_mut::<GameAssets>()
+            .retain_areas(&[self.departure.area]);
         let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
         let (mut player, mut dodge, mut pose) = players
             .single_mut(world)
@@ -511,7 +530,7 @@ impl Transaction {
     }
 }
 
-fn assets_ready(world: &World, area: Area) -> bool {
+pub fn assets_ready(world: &World, area: Area) -> Result<bool, String> {
     world.resource::<GameAssets>().area_assets_ready(
         area,
         world.resource::<AppearanceModels>(),
