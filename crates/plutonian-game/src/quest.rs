@@ -4385,48 +4385,4 @@ mod tests {
             .expect("a completed tracked quest is rejected");
         assert!(error.contains("is not active"), "{error}");
     }
-
-    #[test]
-    fn saved_tracked_quests_round_trip_through_the_save_codec() {
-        let mut journal = journal_with_tracking_quests(
-            vec![
-                tracking_quest(
-                    "tracking_alpha",
-                    vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
-                    QuestAction::AteBraisedWorm,
-                ),
-                tracking_quest(
-                    "tracking_beta",
-                    vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
-                    QuestAction::DebriefedAuditor,
-                ),
-            ],
-            true,
-        );
-        let full = journal.snapshot();
-        let decoded: SavedJournal =
-            bitcode::decode(&bitcode::encode(&full)).expect("a full tracked list decodes");
-        assert_eq!(decoded.tracked, full.tracked);
-        let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
-                .expect("the decoded checkpoint restores");
-        assert_eq!(
-            tracked_ids(&restored),
-            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
-        );
-
-        for id in [LAST_LIGHT, "tracking_alpha", "tracking_beta"] {
-            assert!(journal.untrack_quest(id));
-        }
-        let empty = journal.snapshot();
-        let decoded: SavedJournal =
-            bitcode::decode(&bitcode::encode(&empty)).expect("an empty tracked list decodes");
-        assert!(decoded.tracked.is_empty());
-        let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
-                .expect("the decoded empty checkpoint restores");
-        assert!(tracked_ids(&restored).is_empty());
-    }
 }

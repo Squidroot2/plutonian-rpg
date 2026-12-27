@@ -1869,18 +1869,7 @@ mod tests {
     }
 
     #[test]
-    fn double_clicking_strength_gated_gear_shows_notice_without_equipping() {
-        assert_double_click_gated_item_shows_warning(
-            test_items().clone(),
-            AttributeRanks::default().with_rank(AttributeId::Strength, 5),
-            ItemKind::ReinforcedArmor,
-            EquipmentSlot::Body,
-            |world| world.spawn((StrengthWarning, Visibility::Hidden)).id(),
-        );
-    }
-
-    #[test]
-    fn double_clicking_marksmanship_gated_musket_shows_notice_without_equipping() {
+    fn double_clicking_gated_gear_shows_notice_without_equipping() {
         const HUNTER_MUSKET: &str = r#"
     (
         id: "hunter_musket",
@@ -1898,18 +1887,41 @@ mod tests {
             .trim_end()
             .strip_suffix(']')
             .expect("fixture list ends at its closing bracket");
-        let items: plutonian_game::content::Items =
+        let musket_items: plutonian_game::content::Items =
             ron::from_str(&format!("{file}{HUNTER_MUSKET}]")).expect("variant musket parses");
-        items.validate().expect("variant musket validates");
-
+        musket_items.validate().expect("variant musket validates");
         let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
-        assert_double_click_gated_item_shows_warning(
-            items,
-            AttributeRanks::default().with_rank(AttributeId::Marksmanship, 5),
-            musket,
-            EquipmentSlot::MainHand,
-            |world| world.spawn((MarksmanshipWarning, Visibility::Hidden)).id(),
-        );
+
+        type SpawnWarning = Box<dyn FnOnce(&mut World) -> Entity>;
+        let cases: Vec<(
+            plutonian_game::content::Items,
+            AttributeRanks,
+            ItemKind,
+            EquipmentSlot,
+            SpawnWarning,
+        )> = vec![
+            (
+                test_items().clone(),
+                AttributeRanks::default().with_rank(AttributeId::Strength, 5),
+                ItemKind::ReinforcedArmor,
+                EquipmentSlot::Body,
+                Box::new(|world: &mut World| {
+                    world.spawn((StrengthWarning, Visibility::Hidden)).id()
+                }),
+            ),
+            (
+                musket_items,
+                AttributeRanks::default().with_rank(AttributeId::Marksmanship, 5),
+                musket,
+                EquipmentSlot::MainHand,
+                Box::new(|world: &mut World| {
+                    world.spawn((MarksmanshipWarning, Visibility::Hidden)).id()
+                }),
+            ),
+        ];
+        for (items, ranks, item, slot, spawn_warning) in cases {
+            assert_double_click_gated_item_shows_warning(items, ranks, item, slot, spawn_warning);
+        }
     }
 
     #[test]

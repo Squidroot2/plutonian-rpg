@@ -3201,61 +3201,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_track_toggles_from_title_settings_and_persists() {
-        // The title-screen entry point shares the same Settings panel.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .init_state::<GameState>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                test_plugin(),
-            ));
-        let _window = title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow))
-            .id();
-        let press = |app: &mut App, keys: &[KeyCode]| {
-            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.reset_all();
-            for &key in keys {
-                input.press(key);
-            }
-            app.update();
-        };
-        title_app.update();
-        assert!(title_app.world().resource::<AutoTrackNewQuests>().0);
-        press(&mut title_app, &[KeyCode::KeyS, KeyCode::Enter]);
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut title_app, KeyCode::KeyS);
-        press_key(&mut title_app, KeyCode::Enter);
-        press_key(&mut title_app, KeyCode::Enter);
-        assert!(!title_app.world().resource::<AutoTrackNewQuests>().0);
-        let path = title_app
-            .world()
-            .resource::<ConfigFile>()
-            .0
-            .clone()
-            .expect("test config file");
-        assert!(!config::load_auto_track_new_quests(Some(&path)));
-        press_key(&mut title_app, KeyCode::Escape);
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut title_app, KeyCode::Escape);
-        assert!(!title_app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            *title_app.world().resource::<State<GameState>>().get(),
-            GameState::Title
-        );
-    }
-
-    #[test]
     fn title_settings_open_without_toggling_and_return_to_title() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
@@ -4031,31 +3976,9 @@ mod tests {
     }
 
     #[test]
-    fn tutorials_defaults_existing_config_and_relaunch_with_isolated_config() {
-        // Fresh installation defaults Tutorials to on.
-        let fresh_dir = IsolatedConfigDir::new("fresh");
-        let fresh = tutorial_settings_app(Some(fresh_dir.0.clone()), GameState::Playing);
-        assert!(fresh.world().resource::<TutorialsEnabled>().0);
-        assert!(fresh.world().resource::<TutorialTips>().is_enabled());
-
-        // Existing config missing `tutorials` defaults on while keeping its
-        // recorded settings intact.
-        let legacy_dir = IsolatedConfigDir::new("legacy");
-        std::fs::write(
-            legacy_dir.file(),
-            "vsync = false\nauto_track_new_quests = false\n[keybinds]\njump = \"KeyJ\"\n",
-        )
-        .expect("write existing config without tutorials");
-        let legacy = tutorial_settings_app(Some(legacy_dir.0.clone()), GameState::Playing);
-        assert!(legacy.world().resource::<TutorialsEnabled>().0);
-        assert!(legacy.world().resource::<TutorialTips>().is_enabled());
-        assert!(!legacy.world().resource::<VsyncEnabled>().0);
-        assert!(!legacy.world().resource::<AutoTrackNewQuests>().0);
-        assert_eq!(
-            legacy.world().resource::<Keybinds>().get(Control::Jump),
-            Some(Binding::Key(KeyCode::KeyJ))
-        );
-
+    fn tutorials_disabled_config_survives_relaunch_and_session_replacement() {
+        // Fresh and legacy-default loading is owned by the config loader tests
+        // (`volume_and_bool_settings_load_defaults_clamp_and_reject_bad_values`).
         // Existing config with `tutorials = false` starts disabled regardless
         // of plugin registration order, rejects requests, and survives
         // relaunch and session replacement across characters.
@@ -4244,28 +4167,19 @@ mod tests {
     }
 
     #[test]
-    fn disabling_tutorials_mid_lesson_clears_help_and_reenabling_only_shows_current_help() {
+    fn disabling_tutorials_via_settings_persists_and_relaunch_respects_it() {
+        // Clearing/resurrection of tips on toggle is owned by
+        // `tutorial.rs::disabling_clears_everything_and_reenabling_reshows_no_backlog`;
+        // this test pins only the Settings-menu wiring, config persistence,
+        // and relaunch behavior.
         let dir = IsolatedConfigDir::new("mid_lesson");
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
-        let first_lesson = sample_tip("narrow_jump");
-        let waiting_lesson = sample_tip("wide_jump");
-        let current_lesson = sample_tip("dodge");
-
         assert!(
             app.world_mut()
                 .resource_mut::<TutorialTips>()
-                .request(first_lesson)
-        );
-        assert!(
-            app.world_mut()
-                .resource_mut::<TutorialTips>()
-                .request(waiting_lesson)
+                .request(sample_tip("narrow_jump"))
         );
         app.update();
-        assert!(
-            crate::tutorial_popup::displayed_popup(app.world_mut()).is_some(),
-            "unfinished lesson popup shows while Tutorials is on"
-        );
 
         // Pause, open Settings -> Gameplay, and disable Tutorials mid-lesson.
         open_paused_settings(&mut app);
@@ -4275,68 +4189,16 @@ mod tests {
         assert!(!app.world().resource::<TutorialTips>().is_enabled());
         assert!(!config::load_tutorials(Some(&dir.file())));
 
-        // Return to play: cleared tips stay gone and new requests are ignored.
-        resume_playing_from_settings(&mut app);
-        assert_eq!(
-            crate::tutorial_popup::displayed_popup(app.world_mut()),
-            None
-        );
-        assert!(
-            !app.world_mut()
-                .resource_mut::<TutorialTips>()
-                .request(current_lesson),
-            "requests stay suppressed while Tutorials is off"
-        );
-        app.update();
-        assert_eq!(
-            crate::tutorial_popup::displayed_popup(app.world_mut()),
-            None
-        );
-
-        // Re-enable from pause Settings and return to play: cleared lessons
-        // do not resurrect, and only a fresh current request appears.
-        open_paused_settings(&mut app);
-        click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
+        // Re-enable from the same Settings page: the preference flips back on
+        // and persists.
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
         assert!(app.world().resource::<TutorialsEnabled>().0);
+        assert!(app.world().resource::<TutorialTips>().is_enabled());
         assert!(config::load_tutorials(Some(&dir.file())));
-        resume_playing_from_settings(&mut app);
-        assert_eq!(
-            crate::tutorial_popup::displayed_popup(app.world_mut()),
-            None,
-            "re-enabling must not resurrect previously cleared lessons"
-        );
-        assert!(
-            app.world_mut()
-                .resource_mut::<TutorialTips>()
-                .request(current_lesson)
-        );
-        app.update();
-        assert_eq!(
-            app.world()
-                .resource::<TutorialTips>()
-                .visible_tip()
-                .map(|tip| tip.id),
-            Some(current_lesson.id)
-        );
-        assert!(crate::tutorial_popup::displayed_popup(app.world_mut()).is_some());
-
-        // Disabling and immediately re-enabling before resuming still clears
-        // the interrupted lesson rather than resurrecting it.
-        open_paused_settings(&mut app);
-        click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
-        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
-        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
-        resume_playing_from_settings(&mut app);
-        assert_eq!(
-            crate::tutorial_popup::displayed_popup(app.world_mut()),
-            None
-        );
 
         // Persist off and verify a fresh launch respects the isolated config.
-        open_paused_settings(&mut app);
-        click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        assert!(!config::load_tutorials(Some(&dir.file())));
         let relaunched = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
         assert!(!relaunched.world().resource::<TutorialsEnabled>().0);
         assert!(!relaunched.world().resource::<TutorialTips>().is_enabled());
@@ -5472,7 +5334,6 @@ mod tests {
     }
 
     fn verify_ssao_setting_in_pause_settings(dir: &IsolatedConfigDir) {
-        use bevy::anti_alias::smaa::Smaa;
         use plutonian_game::camera::{GAMEPLAY_SSAO, SsaoSupport};
 
         let mut app = App::new();
@@ -5503,19 +5364,18 @@ mod tests {
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
         // The choice saved from Title loads here and applies to the camera.
+        // (The MSAA/SMAA fallback cycle is owned by the anti-aliasing test.)
         assert!(!app.world().resource::<SsaoPreference>().0);
         assert!(
             app.world()
                 .get::<ScreenSpaceAmbientOcclusion>(cam)
                 .is_none()
         );
-        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
         press_key(&mut app, KeyCode::Enter);
         assert!(action_label_text(&mut app, Action::ToggleSsao).contains(": Off"));
 
-        // Repeated pointer and keyboard toggles attach and remove SSAO,
-        // restore the saved MSAA 4x each time they turn it off, and leave
-        // the other camera effects in place.
+        // Repeated pointer and keyboard toggles attach and remove SSAO and
+        // leave the other camera effects in place.
         for _ in 0..2 {
             click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Secondary);
             assert!(
@@ -5529,8 +5389,6 @@ mod tests {
                 app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
                 Some(&GAMEPLAY_SSAO)
             );
-            assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
-            assert!(app.world().get::<Smaa>(cam).is_some());
             assert!(
                 app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
                 "other camera effects survive toggling SSAO on"
@@ -5544,8 +5402,6 @@ mod tests {
                     .get::<ScreenSpaceAmbientOcclusion>(cam)
                     .is_none()
             );
-            assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
-            assert!(app.world().get::<Smaa>(cam).is_none());
             assert!(
                 app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
                 "other camera effects survive toggling SSAO off"
@@ -5570,7 +5426,6 @@ mod tests {
                 .get::<ScreenSpaceAmbientOcclusion>(cam)
                 .is_none()
         );
-        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
         click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
         assert!(
             app.world().resource::<SsaoPreference>().0,

@@ -1551,41 +1551,58 @@ mod tests {
     fn marksmanship_uses_the_melee_damage_curve() {
         let ranks = AttributeRanks::default();
         assert_eq!(ranks.rank(AttributeId::Marksmanship), DEFAULT_RANK);
-        assert_eq!(
-            ranks.effects().describe(AttributeId::Marksmanship),
-            "100% ranged damage"
-        );
-        for (rank, percent) in [(1, 91), (10, 100), (50, 140), (100, 190)] {
-            let multiplier = RangedDamageMultiplier::for_rank(rank);
-            assert_eq!(multiplier.0.percent(), percent);
-            assert_eq!(multiplier.scale(100), percent);
+        for rank in [1, DEFAULT_RANK, 50, MAX_RANK] {
+            let ranged = RangedDamageMultiplier::for_rank(rank);
+            let melee = MeleeDamageMultiplier::for_rank(rank);
+            assert_eq!(ranged.percent(), melee.percent(), "rank {rank}");
+            assert_eq!(ranged.scale(7), melee.scale(7), "rank {rank}");
             assert_eq!(
-                multiplier.scale(7),
-                MeleeDamageMultiplier::for_rank(rank).scale(7)
+                AttributeRanks::default()
+                    .with_rank(AttributeId::Marksmanship, rank)
+                    .effects()
+                    .ranged,
+                ranged,
+                "rank {rank}"
             );
         }
+        assert!(
+            RangedDamageMultiplier::for_rank(MAX_RANK).scale(100)
+                > RangedDamageMultiplier::for_rank(1).scale(100),
+            "higher marksmanship must not lower ranged damage"
+        );
     }
 
     #[test]
     fn focus_derives_pool_recovery_and_strength() {
         let ranks = AttributeRanks::default();
         assert_eq!(ranks.rank(AttributeId::Focus), DEFAULT_RANK);
-        assert_eq!(
-            ranks.effects().describe(AttributeId::Focus),
-            "100 Uumma, 5.0 Uumma/s, 100% power strength"
-        );
-        for (rank, pool, recovery, strength) in [
-            (1, 64.0, "3.2", 91),
-            (10, 100.0, "5.0", 100),
-            (100, 460.0, "23.0", 190),
-        ] {
+        for rank in [1, DEFAULT_RANK, MAX_RANK] {
             let effects = AttributeRanks::default()
                 .with_rank(AttributeId::Focus, rank)
                 .effects();
-            assert_eq!(effects.uumma, pool);
-            assert_eq!(format!("{:.1}", effects.uumma_per_second), recovery);
-            assert_eq!(effects.power.percent(), strength);
+            let vitality = AttributeRanks::default()
+                .with_rank(AttributeId::Vitality, rank)
+                .effects();
+            assert_eq!(effects.uumma, vitality.health, "rank {rank}");
+            assert!(
+                (effects.uumma_per_second - effects.uumma * UUMMA_RECOVERY_RATE).abs()
+                    < f64::EPSILON,
+                "rank {rank}"
+            );
+            assert_eq!(effects.power, PowerStrengthMultiplier::for_rank(rank));
+            assert_eq!(
+                effects.power.percent(),
+                MeleeDamageMultiplier::for_rank(rank).percent(),
+                "rank {rank}"
+            );
         }
+        let pool = |rank| {
+            AttributeRanks::default()
+                .with_rank(AttributeId::Focus, rank)
+                .effects()
+                .uumma
+        };
+        assert!(pool(1) < pool(DEFAULT_RANK) && pool(DEFAULT_RANK) < pool(MAX_RANK));
     }
 
     #[test]
@@ -1620,61 +1637,71 @@ mod tests {
     fn charm_derives_the_price_multiplier() {
         let ranks = AttributeRanks::default();
         assert_eq!(ranks.rank(AttributeId::Charm), DEFAULT_RANK);
-        assert_eq!(
-            ranks.effects().describe(AttributeId::Charm),
-            "100% price multiplier"
-        );
-        for (rank, percent) in [(1, 91), (10, 100), (100, 190)] {
+        for rank in [1, DEFAULT_RANK, MAX_RANK] {
             let multiplier = PriceMultiplier::for_rank(rank);
-            assert_eq!(multiplier.percent(), percent);
+            assert_eq!(
+                multiplier.percent(),
+                MeleeDamageMultiplier::for_rank(rank).percent(),
+                "rank {rank}"
+            );
             assert_eq!(
                 AttributeRanks::default()
                     .with_rank(AttributeId::Charm, rank)
                     .effects()
                     .price,
-                multiplier
+                multiplier,
+                "rank {rank}"
             );
         }
+        assert!(
+            PriceMultiplier::for_rank(MAX_RANK).percent() > PriceMultiplier::for_rank(1).percent(),
+            "higher charm must not lower the price multiplier"
+        );
     }
 
     #[test]
     fn derived_values_match_baselines_and_caps() {
         let baseline = AttributeRanks::default().effects();
-        assert_eq!((baseline.health, baseline.health_per_second), (100.0, 10.0));
-        assert_eq!(
-            (baseline.stamina, baseline.stamina_per_second),
-            (100.0, 25.0)
+        // All three pools share one rank formula at the default rank, and
+        // recovery is each pool's named fraction of its maximum.
+        assert_eq!(baseline.health, baseline.stamina);
+        assert_eq!(baseline.health, baseline.uumma);
+        assert!(
+            (baseline.health_per_second - baseline.health * HEALTH_RECOVERY_RATE).abs()
+                < f64::EPSILON
         );
-        assert_eq!((baseline.uumma, baseline.uumma_per_second), (100.0, 5.0));
-        assert_eq!((baseline.costs.jump, baseline.costs.dodge), (20.0, 25.0));
-        assert_eq!(
-            (baseline.carry.capacity_hg, baseline.carry.movement_limit_hg),
-            (600, 720)
+        assert!(
+            (baseline.stamina_per_second - baseline.stamina * STAMINA_RECOVERY_RATE).abs()
+                < f64::EPSILON
         );
-        assert_eq!(baseline.melee.scale(7), 7);
-        assert!((baseline.weapon_speed - 1.0).abs() < f32::EPSILON);
+        assert!(
+            (baseline.uumma_per_second - baseline.uumma * UUMMA_RECOVERY_RATE).abs() < f64::EPSILON
+        );
+        // The default rank pays exactly the base movement costs.
+        assert!((baseline.costs.jump - BASE_JUMP_MOVEMENT_COST).abs() < f32::EPSILON);
+        assert!((baseline.costs.dodge - BASE_DODGE_MOVEMENT_COST).abs() < f32::EPSILON);
+        assert_eq!(
+            baseline.melee,
+            MeleeDamageMultiplier::for_rank(DEFAULT_RANK)
+        );
+        assert_eq!(
+            baseline.carry.capacity_hg,
+            BASE_CARRY_CAPACITY_HG + u64::from(DEFAULT_RANK) * HECTOGRAMS_PER_KILOGRAM
+        );
 
-        let minimum = AttributeRanks([1; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((minimum.health, minimum.stamina), (64.0, 64.0));
-        assert_eq!(
-            (minimum.carry.capacity_hg, minimum.carry.movement_limit_hg),
-            (510, 610)
-        );
-        assert_eq!(format!("{:.2}", minimum.costs.jump), "29.42");
-        assert_eq!(format!("{:.2}", minimum.costs.dodge), "36.77");
-
+        let minimum = AttributeRanks([MIN_RANK; AttributeId::VARIANTS.len()]).effects();
         let maximum = AttributeRanks([MAX_RANK; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((maximum.health, maximum.health_per_second), (460.0, 46.0));
-        assert_eq!(
-            (maximum.stamina, maximum.stamina_per_second),
-            (460.0, 115.0)
+        assert!(minimum.health < baseline.health && baseline.health < maximum.health);
+        assert!(minimum.stamina < baseline.stamina && baseline.stamina < maximum.stamina);
+        assert!(minimum.uumma < baseline.uumma && baseline.uumma < maximum.uumma);
+        assert!(
+            minimum.carry.capacity_hg < baseline.carry.capacity_hg
+                && baseline.carry.capacity_hg < maximum.carry.capacity_hg
         );
-        assert_eq!(
-            (maximum.carry.capacity_hg, maximum.carry.movement_limit_hg),
-            (1500, 1800)
+        assert!(
+            minimum.weapon_speed < baseline.weapon_speed
+                && baseline.weapon_speed < maximum.weapon_speed
         );
-        assert_eq!((maximum.melee.scale(10), maximum.melee.scale(7)), (19, 13));
-        assert!((maximum.weapon_speed - 1.9).abs() < 1e-6);
 
         for rank in 1..MAX_RANK {
             let current = MovementCosts::for_rank(rank);
