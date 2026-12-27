@@ -225,10 +225,17 @@ Reject ambiguous writers instead of relying on system execution order.
 The game and [offline validator](../../crates/plutonian-validate/src/main.rs) use the same composition and validation rules.
 Tools selecting only part of the data must include the dependencies needed to resolve it.
 Collect definitions before checking references so forward references work.
-Check kinds, ownership, capabilities, condition contexts, effect guards and progression before publishing the catalog.
-Reject missing sources, dangling references, impossible effects and provably unreachable required objectives.
-Warn when a dynamic trigger prevents a proof of reachability.
-An externally triggered branch can provide an entry into an otherwise circular chain.
+Check kinds, ownership, capabilities, condition contexts and effect guards before publishing the catalog.
+Reject missing sources, dangling references and impossible effects.
+Within each quest, check for disconnected objectives and paths with no legal exit.
+Account for early credit, failure outcomes and branches that require a fresh event.
+A dynamic trigger alone warrants no warning.
+
+Content authors are responsible for making progression work across systems.
+For example, the validator checks that a quest names an existing speaker.
+The author checks that the player can meet that speaker before the quest requires their help.
+Use playtesting and focused gameplay tests for important paths
+so those checks exercise the actual dialogue, spawning and quest rules.
 
 Identify the source path, owning key, field and offending value in diagnostics.
 Include a source location when available and both definitions for conflicts.
