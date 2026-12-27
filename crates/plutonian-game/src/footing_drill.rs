@@ -26,7 +26,8 @@
 
 use crate::{
     GameState,
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     player::{Dodge, PLAYER_GROUND_OFFSET, Pace, Player},
     quest::{QuestAction, QuestJournal},
     world::{
@@ -277,7 +278,7 @@ fn clear_tracker(mut tracker: ResMut<FootingDrillTracker>) {
 /// also sampled directly, so an attempt drops on the alarm itself.
 fn credit_footing_drill(
     layout: Res<WorldLayout>,
-    security: Option<Res<OutpostSecurity>>,
+    hostility: Option<Res<Hostility>>,
     journal: Option<ResMut<QuestJournal>>,
     mut tracker: ResMut<FootingDrillTracker>,
     players: Query<(
@@ -306,7 +307,9 @@ fn credit_footing_drill(
             && player.area == Area::Surface
             && !dead
             && !journal.guard_hostile()
-            && !security.as_deref().is_some_and(|alarm| alarm.hostile),
+            && !hostility
+                .as_deref()
+                .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP)),
     };
     if let Some(action) = tracker.tick(sample, expected)
         && journal.expects(action)

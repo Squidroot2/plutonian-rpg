@@ -11,10 +11,10 @@ pub use plutonian_game::travel;
 pub(crate) use plutonian_game::{
     GameState, appearance, attributes, audio_mix, blocking, camera, cave, clara_abbey, combat,
     combat_audio, combat_feedback, config, consumables, content, crafting, crossing, dialogue,
-    dungeon, enemy, equipment, experience, footing_drill, guard, inn_cellar, interaction,
-    inventory, lantern, level, loading, music, navigation, nemi, npc_flight, npc_route, paths,
-    player, powers, practice_dummy, quest, ranged, save, skills, statuses, storage, trading,
-    weapon, world, worm, worm_nest,
+    dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
+    interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
+    npc_route, paths, player, powers, practice_dummy, quest, ranged, save, skills, statuses,
+    storage, trading, weapon, world, worm, worm_nest,
 };
 #[cfg(test)]
 pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
@@ -311,6 +311,7 @@ fn add_game_plugins(
             worm_nest::WormNestPlugin,
         ))
         .add_plugins(statuses::StatusesPlugin)
+        .add_plugins(hostility::HostilityPlugin)
         .add_plugins(skills::SkillsPlugin)
         .add_plugins(appearance::AppearancePlugin)
         .add_plugins((inn_cellar::InnCellarPlugin, clara_abbey::ClaraAbbeyPlugin))

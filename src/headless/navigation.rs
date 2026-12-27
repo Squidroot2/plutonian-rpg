@@ -220,7 +220,8 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
 fn hostile_guard_paths_around_building_to_reach_player() {
     use crate::{
         combat::ConfirmedHit,
-        guard::{GuardPost, OutpostSecurity},
+        guard::{GuardPost, OUTPOST_GROUP},
+        hostility::Hostility,
         player::{PLAYER_GROUND_OFFSET, PlayerWorldExt as _},
     };
 
@@ -231,7 +232,9 @@ fn hostile_guard_paths_around_building_to_reach_player() {
     let target = ground(app.world_mut(), surface, Vec3::new(-8.15, 0.6, -1.0))
         + Vec3::Y * PLAYER_GROUND_OFFSET;
     super::outpost::place_player(&mut app, target);
-    app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+    app.world_mut()
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
 
     let player = app.world().player_entity();
     let mut cursor = app

@@ -291,7 +291,7 @@ impl<I> SavedNpc<I> {
 )]
 #[schemars(deny_unknown_fields)]
 pub(super) struct SavedWorld {
-    pub(super) guards_hostile: bool,
+    pub(super) hostile_groups: Hostility,
     pub(super) tovan_shop_unlocked: bool,
     pub(super) day: u32,
     pub(super) surface_last_kill: Option<u32>,

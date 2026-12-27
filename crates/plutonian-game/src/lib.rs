@@ -27,6 +27,7 @@ pub mod food;
 pub mod footing_drill;
 pub mod guard;
 pub mod gullet_moth;
+pub mod hostility;
 pub mod hushcap;
 pub mod inn_cellar;
 pub mod interaction;

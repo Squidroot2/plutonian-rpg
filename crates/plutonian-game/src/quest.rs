@@ -5,7 +5,8 @@ use crate::{
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Placements},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
@@ -582,7 +583,7 @@ pub struct QuestJournal {
     occurred: BTreeSet<QuestAction>,
     dead_npcs: BTreeSet<NpcId>,
     /// Whether the outpost guards currently stand hostile, mirrored from
-    /// the shared alarm in `OutpostSecurity`. Runtime-only on purpose:
+    /// the outpost's alarm in [`Hostility`]. Runtime-only on purpose:
     /// checkpoints carry the flag in the saved world state beside the
     /// journal, and restoring re-derives this mirror from it (see
     /// [`Self::sync_guard_hostility`]) instead of saving a second copy.
@@ -1518,15 +1519,12 @@ fn sync_dead_npcs(
 /// alarm's. The journal's own flag is the comparison, so a journal
 /// restored from a checkpoint re-syncs on its first frame
 /// even though this system has already seen the alarm state.
-fn react_to_guard_hostility(
-    security: Option<Res<OutpostSecurity>>,
-    mut journal: ResMut<QuestJournal>,
-) {
-    // Apps without the guard plugin carry no alarm to mirror.
-    if let Some(security) = security.as_deref()
-        && journal.guard_hostile() != security.hostile
+fn react_to_guard_hostility(hostility: Option<Res<Hostility>>, mut journal: ResMut<QuestJournal>) {
+    // Apps without the hostility plugin carry no alarm to mirror.
+    if let Some(hostility) = hostility.as_deref()
+        && journal.guard_hostile() != hostility.is_hostile(OUTPOST_GROUP)
     {
-        journal.sync_guard_hostility(security.hostile);
+        journal.sync_guard_hostility(hostility.is_hostile(OUTPOST_GROUP));
     }
 }
 
@@ -2687,13 +2685,15 @@ mod tests {
             .add_plugins(bevy::state::app::StatesPlugin)
             .insert_state(GameState::Playing)
             .add_message::<ActorDefeated>()
-            .insert_resource(OutpostSecurity::default())
+            .insert_resource(Hostility::default())
             .insert_resource(journal)
             .add_systems(
                 Update,
                 react_to_guard_hostility.run_if(in_state(GameState::Playing)),
             );
-        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        app.world_mut()
+            .resource_mut::<Hostility>()
+            .raise(OUTPOST_GROUP);
         app.update();
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
@@ -2703,7 +2703,7 @@ mod tests {
         // own and clears the alarm: the restored drill is active again
         // and the reaction re-derives its state from the pair.
         let restored = restore_test_journal(&friendly);
-        app.world_mut().insert_resource(OutpostSecurity::default());
+        app.world_mut().insert_resource(Hostility::default());
         app.world_mut().insert_resource(restored);
         app.update();
         let journal = app.world().resource::<QuestJournal>();

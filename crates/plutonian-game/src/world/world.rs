@@ -9,7 +9,7 @@ use crate::{
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
-    guard::OutpostProtected,
+    guard::OUTPOST_GROUP,
     interaction::Target,
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -596,7 +596,7 @@ fn spawn_nemi(
             nemi::speaker(),
             Nemi,
             NpcId::Nemi,
-            OutpostProtected,
+            OUTPOST_GROUP,
             ranks.actor_components(),
             (
                 inventory,

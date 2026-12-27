@@ -323,3 +323,59 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
     // The morning checkpoint likewise restores no temporary effects.
     assert_checkpoint_restoration_starts_clean(&dir, morning);
 }
+
+/// Surface renews on the night the clock reaches `RESPAWN_DAYS`; only then
+/// does a disposable group there forget the player.
+#[test]
+fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
+    use crate::{
+        enemy::EncounterClass,
+        hostility::{DefenseGroup, Faction},
+    };
+
+    let camp =
+        |id, class| DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::Surface, class);
+    let story = camp("story_camp", EncounterClass::Consequential);
+    let patrol = camp("patrol", EncounterClass::Disposable);
+    let bystanders = camp("other_camp", EncounterClass::Consequential);
+    let alarms = |world: &World| {
+        let hostility = world.resource::<Hostility>();
+        [story, patrol, bystanders, OUTPOST_GROUP].map(|group| hostility.is_hostile(group))
+    };
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    world.resource_mut::<Hostility>().raise(story);
+    world.resource_mut::<Hostility>().raise(patrol);
+    world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
+    let reload = |world: &World| {
+        let checkpoint = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved");
+        let saved = read_save(&dir.path()).expect("written checkpoint");
+        assert_eq!(checkpoint.world.hostile_groups, saved.world.hostile_groups);
+        let (mut rebuilt, ..) = bed_world(dir.path());
+        rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
+        rebuilt
+            .run_system_once(restore_actors)
+            .expect("restore alarms");
+        rebuilt
+    };
+
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&world), [true, true, false, false]);
+    assert_eq!(alarms(&reload(&world)), [true, true, false, false]);
+
+    world.resource_mut::<RespawnClock>().day = RESPAWN_DAYS - 1;
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&world), [true, false, false, false]);
+    let mut reloaded = reload(&world);
+    assert_eq!(alarms(&reloaded), [true, false, false, false]);
+
+    init_session_reset_resources(&mut reloaded);
+    reloaded.insert_resource(test_items().clone());
+    reloaded.insert_resource(RunSave::default());
+    reset_session(&mut reloaded);
+    assert_eq!(alarms(&reloaded), [false; 4]);
+}

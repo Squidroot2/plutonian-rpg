@@ -1346,7 +1346,7 @@ pub(crate) fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
     world.init_resource::<LiveAreaRecords>();
-    world.init_resource::<OutpostSecurity>();
+    world.init_resource::<Hostility>();
     world.init_resource::<Messages<ActorDefeated>>();
     world.insert_resource(test_journal());
     insert_pickup_stubs(&mut world);
@@ -1739,7 +1739,7 @@ pub(crate) fn stage_live_originals(world: &mut World) -> LiveFixture {
         captured_flee,
         vey_homebound,
     ) = stage_live_people(world, &placements);
-    world.resource_mut::<OutpostSecurity>().hostile = true;
+    world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
     LiveFixture {
         worm,
         moth,
@@ -2155,7 +2155,7 @@ pub(crate) fn assert_live_people_rebuilt(
             distance: 12.5,
         }
     );
-    assert!(world.resource::<OutpostSecurity>().hostile);
+    assert!(world.resource::<Hostility>().is_hostile(OUTPOST_GROUP));
     assert_eq!(
         world
             .get::<Experience>(fixture.player)
@@ -2219,7 +2219,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
         .next()
         .expect("a renewing Surface pickup")
         .id;
-    world.resource_mut::<OutpostSecurity>().hostile = true;
+    world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
     world.resource_mut::<ShopUnlocks>().tovan = true;
     world.actor_data_mut::<Scrip>().0 = 42;
     let mut experience = *world.actor_data::<Experience>();
@@ -2364,9 +2364,6 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     ] {
         world.despawn(entity);
     }
-    // The absent record, not the resident resource, is authoritative
-    // for guard hostility while the Surface is absent.
-    world.resource_mut::<OutpostSecurity>().hostile = false;
     world
         .get_mut::<Player>(player)
         .expect("fixture player")

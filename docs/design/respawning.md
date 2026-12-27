@@ -13,6 +13,13 @@ Every placed actor is either disposable or consequential:
   such as outpost guards, Nemi, the Broodmother, and the inn infestation.
   They never respawn, and their deaths, hostility, and remaining corpse loot are permanent.
 
+Hostility belongs to a defending group, not to a faction:
+hitting one member turns only that group against the player,
+so two camps of the same faction react independently.
+A consequential group stays hostile for the rest of the run;
+a disposable group forgets when its area renews.
+A new game starts with every group friendly.
+
 Quest records are never bodies:
 even when disposable cavern creatures renew,
 completed cavern defeats and journal progress never move backwards.
