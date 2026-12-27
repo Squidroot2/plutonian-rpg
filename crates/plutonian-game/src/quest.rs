@@ -1,6 +1,6 @@
 use crate::{
     GameState,
-    combat::{ActorDefeated, CombatSystems, Dead, Health},
+    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Npcs, Placements, catalog_id},
     crafting::Crafted,
@@ -1458,12 +1458,21 @@ pub fn restore_test_journal(saved: &SavedJournal) -> QuestJournal {
 pub struct Beacon;
 #[derive(Component)]
 struct BeaconLens;
+/// System set for recording [`QuestActionOnPlayerHit`] on confirmed player hits.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PlayerHitQuestActionSystems;
+
+/// Records the configured [`QuestAction`] when the player lands a confirmed hit on this actor.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestActionOnPlayerHit(pub QuestAction);
+
 #[derive(Event)]
 pub struct SpawnBeaconLens(pub Vec3);
 impl Plugin for QuestPlugin {
     fn build(&self, app: &mut App) {
         register_modular::<QuestCatalog>(app)
             .init_resource::<QuestJournal>()
+            .add_message::<ConfirmedHit>()
             .add_observer(spawn_lens)
             .add_observer(credit_crafted_output)
             .add_systems(
@@ -1476,7 +1485,10 @@ impl Plugin for QuestPlugin {
             .add_systems(
                 Update,
                 (
-                    react_to_npc_deaths
+                    (
+                        react_to_npc_deaths,
+                        react_to_player_hits.in_set(PlayerHitQuestActionSystems),
+                    )
                         .in_set(CombatSystems::React)
                         .run_if(in_state(GameState::Playing)),
                     // The shared alarm is the trigger, so this runs after
@@ -1499,6 +1511,22 @@ impl Plugin for QuestPlugin {
 
 fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) {
     journal.record_craft(event.item, event.quantity);
+}
+
+pub(crate) fn react_to_player_hits(
+    mut hits: MessageReader<ConfirmedHit>,
+    players: Query<(), With<crate::player::Player>>,
+    targets: Query<&QuestActionOnPlayerHit>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    for hit in hits.read() {
+        if !players.contains(hit.source) {
+            continue;
+        }
+        if let Ok(&QuestActionOnPlayerHit(action)) = targets.get(hit.target) {
+            journal.record(action);
+        }
+    }
 }
 
 fn sync_dead_npcs(

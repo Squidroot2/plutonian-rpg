@@ -80,6 +80,13 @@ impl Health {
     }
 }
 
+/// Captured natural health recovery state for an actor unloaded while alive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LiveHealthRecovery {
+    pub(crate) wait: Duration,
+    pub(crate) points_per_second: f64,
+}
+
 #[derive(Component)]
 pub(crate) struct HealthRecovery {
     delay: Duration,
@@ -172,6 +179,17 @@ impl HealthRecovery {
 
     pub(crate) fn set_rate(&mut self, points_per_second: f64) {
         self.points_per_second = points_per_second;
+    }
+
+    pub(crate) fn snapshot(&self) -> LiveHealthRecovery {
+        LiveHealthRecovery {
+            wait: self.wait,
+            points_per_second: self.points_per_second,
+        }
+    }
+
+    pub(crate) fn set_wait(&mut self, wait: Duration) {
+        self.wait = wait;
     }
 
     fn active_delta(&self, delta: Duration) -> Duration {
@@ -332,7 +350,17 @@ impl Plugin for CombatPlugin {
                 FixedUpdate,
                 (
                     tick_protection,
-                    (recover_health, recover_uumma, tick_recovery_wait).chain(),
+                    (
+                        recover_health,
+                        recover_uumma,
+                        tick_recovery_wait,
+                        advance_absent_recovery.run_if(
+                            |records: Option<Res<crate::save::LiveAreaRecords>>| {
+                                records.is_some_and(|r| r.has_evicted_recovery())
+                            },
+                        ),
+                    )
+                        .chain(),
                     expire_corpses,
                 )
                     .run_if(in_state(GameState::Playing))
@@ -553,6 +581,13 @@ fn tick_recovery_wait(
     for mut recovery in &mut actors {
         recovery.tick_wait(delta);
     }
+}
+
+fn advance_absent_recovery(
+    time: Res<Time<Fixed>>,
+    mut records: ResMut<crate::save::LiveAreaRecords>,
+) {
+    records.advance_evicted_recovery(time.delta());
 }
 
 fn tick_protection(time: Res<Time<Fixed>>, mut windows: Query<&mut HitProtection>) {

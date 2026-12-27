@@ -85,6 +85,14 @@ pub struct Pickup<I = ItemKind> {
 /// alongside their [`PlacedPickup`] placement.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickupArea(pub Area);
+
+/// Stable in-run identity for a loose pickup stack.
+///
+/// Assigned when a loose pickup spawns and preserved across Cell eviction
+/// and reload so identical stacks or pickups moved across Cell boundaries
+/// stay distinct and are never duplicated. Never serialized in checkpoints.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LoosePickupId(pub u64);
 #[derive(Event)]
 pub struct DropRequest {
     pub key: InventoryKey,
@@ -364,7 +372,7 @@ fn spawn_placed_pickup(
     placement: &crate::content::PickupPlacement,
     position: Vec3,
 ) -> Entity {
-    let entity = spawn_pickup_with_scene(
+    let entity = spawn_pickup_entity(
         commands,
         placement_scene(assets, gltfs, placement),
         items[placement.stack.item].name().to_owned(),
@@ -434,8 +442,49 @@ pub fn spawn_pickup(
 /// Spawn a pickup entity from a pre-resolved scene and display name, for
 /// callers that hold a `World` rather than asset resources (live-record
 /// restoration). The entity carries the same session, ownership, scene,
-/// and readiness components as [`spawn_pickup`].
+/// and readiness components as [`spawn_pickup`], plus a fresh in-run
+/// [`LoosePickupId`] once queued commands flush.
 pub fn spawn_pickup_with_scene(
+    commands: &mut Commands,
+    scene: Handle<bevy::world_serialization::WorldAsset>,
+    name: String,
+    pickup: Pickup,
+    area: Area,
+    position: Vec3,
+) -> Entity {
+    let entity = spawn_pickup_entity(commands, scene, name, pickup, area, position);
+    commands.queue(move |world: &mut World| {
+        if world.get::<PlacedPickup>(entity).is_some()
+            || world.get::<LoosePickupId>(entity).is_some()
+        {
+            return;
+        }
+        if let Some(mut records) = world.get_resource_mut::<crate::save::LiveAreaRecords>() {
+            let id = records.alloc_pickup_id();
+            if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
+                entity_mut.insert(id);
+            }
+        }
+    });
+    entity
+}
+
+/// Spawn a restored loose pickup with its preserved in-run identity.
+pub(crate) fn spawn_pickup_with_id(
+    commands: &mut Commands,
+    scene: Handle<bevy::world_serialization::WorldAsset>,
+    name: String,
+    pickup: Pickup,
+    area: Area,
+    position: Vec3,
+    id: LoosePickupId,
+) -> Entity {
+    let entity = spawn_pickup_entity(commands, scene, name, pickup, area, position);
+    commands.entity(entity).insert(id);
+    entity
+}
+
+fn spawn_pickup_entity(
     commands: &mut Commands,
     scene: Handle<bevy::world_serialization::WorldAsset>,
     name: String,

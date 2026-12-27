@@ -58,6 +58,7 @@ pub mod save;
 pub mod sawjaw;
 pub mod simulation_level;
 pub mod skills;
+pub mod spatial;
 pub mod spitter_roach;
 pub mod statuses;
 pub mod storage;

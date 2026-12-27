@@ -55,24 +55,23 @@ impl CellManifest {
     /// Project once per grid configuration. Inclusive ranges avoid expanding a large
     /// scene into a potentially unbounded list of individual Cell references.
     pub fn coverage(&self, width_m: f32) -> Result<BTreeMap<PlacementKey, Coverage>, String> {
-        if !width_m.is_finite() || width_m <= 0.0 {
-            return Err(format!("Invalid Cell width {width_m} m"));
-        }
+        validate_cell_width(width_m)?;
         self.owners
             .iter()
             .map(|(&key, bounds)| {
                 let Some(bounds) = bounds else {
                     return Ok((key, Coverage::AreaWide));
                 };
-                let cell = |value: f32| {
-                    (f64::from(value) / f64::from(width_m))
-                        .floor()
-                        .checked_as::<i64>()
-                        .ok_or_else(|| {
+                let corner = |[x, z]: [f32; 2]| -> Result<_, String> {
+                    Ok([
+                        axis_cell(x, width_m).ok_or_else(|| {
                             format!("{key:?} outside Cell coordinate range at width {width_m} m")
-                        })
+                        })?,
+                        axis_cell(z, width_m).ok_or_else(|| {
+                            format!("{key:?} outside Cell coordinate range at width {width_m} m")
+                        })?,
+                    ])
                 };
-                let corner = |[x, z]: [f32; 2]| -> Result<_, String> { Ok([cell(x)?, cell(z)?]) };
                 Ok((
                     key,
                     Coverage::Cells {
@@ -83,6 +82,33 @@ impl CellManifest {
             })
             .collect()
     }
+}
+
+fn validate_cell_width(width_m: f32) -> Result<(), String> {
+    if !width_m.is_finite() || width_m <= 0.0 {
+        return Err(format!("Invalid Cell width {width_m} m"));
+    }
+    Ok(())
+}
+
+fn axis_cell(value: f32, width_m: f32) -> Option<i64> {
+    (f64::from(value) / f64::from(width_m))
+        .floor()
+        .checked_as::<i64>()
+}
+
+/// Horizontal Cell coordinates for a live world position, using the same
+/// lower-edge-inclusive floor division as [`CellManifest::coverage`].
+pub fn cell_of(position: Vec3, width_m: f32) -> Result<[i64; 2], String> {
+    validate_cell_width(width_m)?;
+    Ok([
+        axis_cell(position.x, width_m).ok_or_else(|| {
+            format!("position {position:?} outside Cell range at width {width_m} m")
+        })?,
+        axis_cell(position.z, width_m).ok_or_else(|| {
+            format!("position {position:?} outside Cell range at width {width_m} m")
+        })?,
+    ])
 }
 
 /// Cell addresses are local to the manifest's Area. An exact boundary point

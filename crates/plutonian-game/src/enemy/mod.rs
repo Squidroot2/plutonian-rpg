@@ -8,6 +8,7 @@ pub use pursuit::{BiteApproach, PursuitCrowd, snapshot_crowd, target_ground};
 #[cfg(test)]
 pub(crate) use returning::tests as returning_tests;
 pub use returning::{
-    ReturnPath, SearchStep, TargetPassing, follow_return_paths, ground_under, pursue_destination,
-    step_search,
+    Disengagement, HomeDisposition, ReturnPath, SearchOrHome, SearchStep, TargetPassing,
+    TargetSighting, disengage_without_target, follow_return_paths, ground_under, head_home,
+    pursue_destination, sight_target, step_search, step_search_or_head_home,
 };

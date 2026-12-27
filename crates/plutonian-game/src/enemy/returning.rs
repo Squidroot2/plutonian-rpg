@@ -6,8 +6,37 @@
 //! [`follow_return_paths`] turns `homeward` into the next corner (with crowd passing)
 //! and drops the path on any tick that uses neither,
 //! so reacquiring with clear sight, attacking, arriving, and dying all clear it.
+//!
+//! # Losing the target: opting a planner in
+//!
+//! A planner that wants the shared disengagement behavior (as the Charger
+//! and Spitter roaches do) resolves target availability itself, then:
+//!
+//! 1. For an available target, computes [`sight_target`] from its position
+//!    before deciding whether to engage or search. The helper takes the
+//!    target position as an `Option` and never assumes it is the player, so
+//!    an allied-target planner can pass its own target (or `None`).
+//! 2. With no available target, calls [`disengage_without_target`] with
+//!    `Some(remaining)` only while in post-attack recovery — a committed
+//!    attack passes `None` and is cancelled into the return home — and maps
+//!    the [`Disengagement`] outcome onto its own phase enum, clearing its
+//!    last-seen position on the `AtHome`/`Returning` outcomes.
+//! 3. With a target it cannot currently reacquire ([`TargetSighting::can_reacquire`]),
+//!    builds its search candidate from its own approach phase
+//!    (`Some((last_seen, SEARCH_SECONDS))` on first losing sight) and calls
+//!    [`step_search_or_head_home`], mapping `Searching`/`Home` onto its
+//!    phases and clearing its last-seen position on `Home`.
+//!
+//! Locked attacks, aim, attack timing, and presentation stay with the
+//! planner; only the loss-of-target decision, recovery progression, and
+//! return movement are shared. A planner whose search is conditional (the
+//! melee planner in a chamber) can simply not call these helpers on the
+//! ticks where its own rules apply.
 
-use super::{GroundMovement, PursuitCrowd};
+use super::{
+    AttackStep, GroundMovement, HOME_ARRIVAL_RADIUS, PursuitCrowd, SIGHT_ORIGIN_HEIGHT,
+    step_recovery,
+};
 use crate::{
     combat::Dead,
     navigation::{AgentSize, Navigation, PathError, PathFollower},
@@ -214,6 +243,208 @@ pub fn step_search(
     }
 }
 
+/// Where [`head_home`] left an actor relative to its home anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeDisposition {
+    /// Within [`HOME_ARRIVAL_RADIUS`] of home; the anchor's height was synced
+    /// to the actor and no homeward destination was set.
+    AtHome,
+    /// A homeward destination was set on the actor's [`GroundMovement`], for
+    /// [`follow_return_paths`] to walk along the navigation mesh.
+    Returning,
+}
+
+/// Send one tick of return-home movement, shared by disengaging planners.
+///
+/// `speed` restores the planner's approach speed when `Some` (a planner that
+/// raised its speed for a committed attack passes the approach speed here;
+/// one that never changes speed passes `None`). The caller records the
+/// returned [`HomeDisposition`] in its own phase enum and clears its own
+/// last-seen position; this helper owns only the home anchor and movement.
+pub fn head_home(
+    home: &mut Transform,
+    motion: &mut GroundMovement,
+    position: Vec3,
+    speed: Option<f32>,
+) -> HomeDisposition {
+    if let Some(speed) = speed {
+        motion.speed = speed;
+    }
+    if position.xz().distance(home.translation.xz()) < HOME_ARRIVAL_RADIUS {
+        home.translation.y = position.y;
+        HomeDisposition::AtHome
+    } else {
+        motion.homeward = Some(home.translation);
+        HomeDisposition::Returning
+    }
+}
+
+/// One tick's decision after the target became unavailable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Disengagement {
+    /// Post-attack recovery is still running; the caller keeps its recovery
+    /// phase with the new remaining time and sets no destination this tick.
+    Recovering(f32),
+    /// Recovery finished this tick (or none was running): the caller is at
+    /// home and should idle there.
+    AtHome,
+    /// Recovery finished this tick (or none was running): the caller is
+    /// walking home.
+    Returning,
+}
+
+/// Advance one tick with no available target, shared by disengaging planners.
+///
+/// `recovery_remaining` is `Some` only while the planner is in its
+/// post-attack recovery; every other state — approach, search, return, and
+/// any committed attack — passes `None`, so a committed attack is cancelled
+/// immediately instead of producing its hit or projectile. Recovery always
+/// finishes before the return home starts, so a recovering actor neither
+/// moves home early nor resumes its attack. Disengagement itself does not
+/// touch already-released projectiles; their own systems govern them (the
+/// spit advance system clears them when no living player remains).
+pub fn disengage_without_target(
+    recovery_remaining: Option<f32>,
+    delta: f32,
+    home: &mut Transform,
+    motion: &mut GroundMovement,
+    position: Vec3,
+    speed: Option<f32>,
+) -> Disengagement {
+    if let Some(remaining) = recovery_remaining
+        && let AttackStep::Recovery(next) = step_recovery(remaining, delta)
+    {
+        return Disengagement::Recovering(next);
+    }
+    match head_home(home, motion, position, speed) {
+        HomeDisposition::AtHome => Disengagement::AtHome,
+        HomeDisposition::Returning => Disengagement::Returning,
+    }
+}
+
+/// One tick's sight and leash decision for a possible target.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TargetSighting {
+    /// The target is within sight range with a clear path to it.
+    pub has_sight: bool,
+    /// Both actor and target are within the leash of home and the actor has sight.
+    pub sees_target: bool,
+    /// The actor is within [`HOME_ARRIVAL_RADIUS`] of home.
+    pub near_home: bool,
+}
+
+impl TargetSighting {
+    /// Whether the target may be (re)acquired this tick: a returning actor
+    /// must first arrive home, a waiting or engaged one may act at once.
+    pub fn can_reacquire(self, returning: bool) -> bool {
+        self.sees_target && (!returning || self.near_home)
+    }
+}
+
+/// Compute the shared sight/leash decision for `target` this tick.
+///
+/// `target` is `None` when the caller has no available target; the caller
+/// owns that availability decision, so this helper does not assume the
+/// target is the player. `sight_range` and `leash_radius` are the planner's
+/// own tuning. `near_home` is computed even without a target.
+pub fn sight_target(
+    spatial: &SpatialQuery,
+    sight_filter: &SpatialQueryFilter,
+    position: Vec3,
+    target: Option<Vec3>,
+    home: Vec3,
+    sight_range: f32,
+    leash_radius: f32,
+) -> TargetSighting {
+    let near_home = position.xz().distance(home.xz()) < HOME_ARRIVAL_RADIUS;
+    let Some(target) = target else {
+        return TargetSighting {
+            has_sight: false,
+            sees_target: false,
+            near_home,
+        };
+    };
+    let has_sight = (target - position).length_squared() < sight_range * sight_range
+        && super::clear_path(
+            spatial,
+            sight_filter,
+            position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
+            target,
+        );
+    let sees_target = has_sight
+        && position.xz().distance(home.xz()) < leash_radius
+        && target.xz().distance(home.xz()) < leash_radius;
+    TargetSighting {
+        has_sight,
+        sees_target,
+        near_home,
+    }
+}
+
+/// Outcome of [`step_search_or_head_home`] for one tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SearchOrHome {
+    /// Keep searching with the updated timer and the destination to walk to.
+    Searching { remaining: f32, destination: Vec3 },
+    /// The search gave up (or never started): head home instead.
+    Home(HomeDisposition),
+}
+
+/// Search toward the last seen position while sight is broken, or head home
+/// when the search gives up, times out, or never started.
+///
+/// `search` is the planner's candidate — `Some((last_seen, remaining))` from
+/// its approach phase on first losing sight, or from its searching phase
+/// thereafter — and `was_searching` whether it is currently in that phase,
+/// so a finished search drops its held path before heading home. `speed` is
+/// forwarded to [`head_home`].
+pub fn step_search_or_head_home(
+    entity: Entity,
+    position: Vec3,
+    home: &mut Transform,
+    leash_radius: f32,
+    search: Option<(Vec3, f32)>,
+    was_searching: bool,
+    delta: f32,
+    navigation: &Navigation,
+    crowd: &PursuitCrowd,
+    spatial: &SpatialQuery,
+    motion: &mut GroundMovement,
+    speed: Option<f32>,
+    mut path: Option<&mut ReturnPath>,
+) -> SearchOrHome {
+    if let Some((last_seen, remaining)) = search
+        && let SearchStep::Continue {
+            remaining,
+            destination,
+        } = step_search(
+            entity,
+            position,
+            home.translation,
+            leash_radius,
+            last_seen,
+            remaining,
+            delta,
+            navigation,
+            crowd,
+            spatial,
+            motion,
+            path.as_deref_mut(),
+        )
+    {
+        motion.destination = Some(destination);
+        motion.path_active = true;
+        return SearchOrHome::Searching {
+            remaining,
+            destination,
+        };
+    }
+    if was_searching && let Some(path) = path {
+        path.clear();
+    }
+    SearchOrHome::Home(head_home(home, motion, position, speed))
+}
+
 pub fn follow_return_paths(
     time: Res<Time<Fixed>>,
     navigation: Navigation,
@@ -265,15 +496,18 @@ pub(crate) mod tests {
     use crate::{
         GameState,
         charger_roach::{self, ChargerPhase, ChargerPursuit},
-        combat::{Health, Hit},
+        combat::{ConfirmedHit, Health, Hit},
         content::{EnemyArchetype, test_enemies},
-        enemy::{EncounterClass, MeleePhase, MeleePursuit, tests::test_app_builder},
+        enemy::{
+            EncounterClass, MeleePhase, MeleePursuit,
+            tests::{test_app, test_app_builder},
+        },
         loading::EnemyVisuals,
         navigation::NavigationPlugin,
         player::{PLAYER_GROUND_OFFSET, Player},
         roach,
         spitter_roach::{self, SpitterPhase, SpitterPursuit},
-        test_app::{finish_app, step_until},
+        test_app::{STEP, finish_app, step_until},
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };
 
@@ -345,9 +579,15 @@ pub(crate) mod tests {
         ground_offset: f32,
         waiting: fn(&World, Entity) -> bool,
         engaged: fn(&World, Entity) -> bool,
+        approach: fn(&World, Entity) -> bool,
         searching: fn(&World, Entity) -> bool,
         returning: fn(&World, Entity) -> bool,
         attacking: fn(&World, Entity) -> bool,
+        /// The committed part of the attack, past any telegraph (Brace, for the Charger).
+        committed: fn(&World, Entity) -> bool,
+        recovery_remaining: fn(&World, Entity) -> Option<f32>,
+        /// Player distance (metres along +Z from home) for the committed-attack scenario.
+        committed_distance_m: f32,
     }
 
     fn spawn_roach(commands: &mut Commands, home: Transform) -> Entity {
@@ -422,6 +662,20 @@ pub(crate) mod tests {
                     MeleePhase::Windup(_) | MeleePhase::Recovery(_)
                 )
             },
+            committed: |world, actor| {
+                matches!(
+                    phase::<MeleePursuit>(world, actor).phase,
+                    MeleePhase::Windup(_)
+                )
+            },
+            approach: |world, actor| {
+                phase::<MeleePursuit>(world, actor).phase == MeleePhase::Pursuing
+            },
+            recovery_remaining: |world, actor| match phase::<MeleePursuit>(world, actor).phase {
+                MeleePhase::Recovery(remaining) => Some(remaining),
+                _ => None,
+            },
+            committed_distance_m: 2.0,
         },
         Species {
             name: "charger",
@@ -451,6 +705,20 @@ pub(crate) mod tests {
                     ChargerPhase::Brace(_) | ChargerPhase::Rush { .. }
                 )
             },
+            committed: |world, actor| {
+                matches!(
+                    phase::<ChargerPursuit>(world, actor).phase,
+                    ChargerPhase::Rush { .. }
+                )
+            },
+            approach: |world, actor| {
+                phase::<ChargerPursuit>(world, actor).phase == ChargerPhase::Pursuing
+            },
+            recovery_remaining: |world, actor| match phase::<ChargerPursuit>(world, actor).phase {
+                ChargerPhase::Recovery(remaining) => Some(remaining),
+                _ => None,
+            },
+            committed_distance_m: 3.0,
         },
         Species {
             name: "spitter",
@@ -480,8 +748,262 @@ pub(crate) mod tests {
                     SpitterPhase::Windup { .. }
                 )
             },
+            committed: |world, actor| {
+                matches!(
+                    phase::<SpitterPursuit>(world, actor).phase,
+                    SpitterPhase::Windup { .. }
+                )
+            },
+            approach: |world, actor| {
+                phase::<SpitterPursuit>(world, actor).phase == SpitterPhase::Repositioning
+            },
+            recovery_remaining: |world, actor| match phase::<SpitterPursuit>(world, actor).phase {
+                SpitterPhase::Recovery(remaining) => Some(remaining),
+                _ => None,
+            },
+            committed_distance_m: 3.5,
         },
     ];
+
+    fn projectile_count(app: &mut App) -> usize {
+        let mut shots = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::enemy::ranged::SpitProjectile>>();
+        shots.iter(app.world()).count()
+    }
+
+    fn actor_hit_since(
+        app: &App,
+        cursor: &mut bevy::ecs::message::MessageCursor<ConfirmedHit>,
+        actor: Entity,
+    ) -> bool {
+        cursor
+            .read(app.world().resource::<Messages<ConfirmedHit>>())
+            .any(|hit| hit.source == actor)
+    }
+
+    /// The phase a species is in when the test target is taken away.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum LossScenario {
+        Approach,
+        Committed,
+        Recovery,
+    }
+
+    fn drive_to_loss_phase(
+        app: &mut App,
+        species: &Species,
+        scenario: LossScenario,
+        actor: Entity,
+        home: Vec3,
+    ) {
+        match scenario {
+            LossScenario::Approach => {
+                step_until(app, 600, |world| (species.approach)(world, actor));
+                // Away from home, so disengaging must walk it back rather
+                // than finding itself already arrived.
+                step_until(app, 600, |world| {
+                    (species.approach)(world, actor)
+                        && world
+                            .get::<Transform>(actor)
+                            .expect("actor pose")
+                            .translation
+                            .xz()
+                            .distance(home.xz())
+                            > 1.0
+                });
+            }
+            LossScenario::Committed => {
+                step_until(app, 600, |world| (species.committed)(world, actor));
+            }
+            LossScenario::Recovery => {
+                step_until(app, 2_000, |world| {
+                    (species.recovery_remaining)(world, actor).is_some()
+                });
+            }
+        }
+    }
+
+    fn loss_scenario_app(species: &Species, scenario: LossScenario) -> (App, Entity, Entity, Vec3) {
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            RigidBody::Static,
+            Collider::cuboid(30.0, 1.0, 30.0),
+            Transform::from_xyz(0.0, -0.5, 0.0),
+        ));
+        let player_z = match scenario {
+            LossScenario::Committed => species.committed_distance_m,
+            LossScenario::Approach | LossScenario::Recovery => 5.5,
+        };
+        let player = world
+            .spawn((
+                Player::default(),
+                Health::new(500.0),
+                Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, player_z),
+            ))
+            .id();
+        let home = Vec3::new(0.0, species.ground_offset, 0.0);
+        let actor = (species.spawn)(&mut world.commands(), Transform::from_translation(home));
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+        (app, player, actor, home)
+    }
+
+    #[test]
+    fn losing_the_target_cancels_attacks_finishes_recovery_and_reacquires() {
+        // Only the Charger and Spitter planners adopt the shared
+        // disengagement; the melee planner keeps its own no-target behavior.
+        for species in SPECIES.iter().filter(|species| species.name != "melee") {
+            for scenario in [
+                LossScenario::Approach,
+                LossScenario::Committed,
+                LossScenario::Recovery,
+            ] {
+                let name = species.name;
+                let (mut app, player, actor, home) = loss_scenario_app(species, scenario);
+
+                let spawn_speed = app
+                    .world()
+                    .get::<GroundMovement>(actor)
+                    .expect("actor movement")
+                    .speed;
+                drive_to_loss_phase(&mut app, species, scenario, actor, home);
+
+                let recovery_at_loss = (species.recovery_remaining)(app.world(), actor);
+                if scenario == LossScenario::Recovery {
+                    assert!(
+                        recovery_at_loss.is_some(),
+                        "{name}: the recovery scenario must start in recovery"
+                    );
+                }
+                let projectiles_at_loss = projectile_count(&mut app);
+                app.world_mut().despawn(player);
+                let mut hit_cursor = app
+                    .world()
+                    .resource::<Messages<ConfirmedHit>>()
+                    .get_cursor_current();
+
+                let mut previous_remaining = recovery_at_loss;
+                let mut recovery_ticks = 0usize;
+                let mut saw_recovery_end = scenario != LossScenario::Recovery;
+                let mut reached_waiting = false;
+                for tick in 0..RETURN_BUDGET {
+                    app.update();
+                    assert!(
+                        !actor_hit_since(&app, &mut hit_cursor, actor),
+                        "{name} {scenario:?}: an abandoned attack must not hit after losing the target"
+                    );
+                    assert!(
+                        projectile_count(&mut app) <= projectiles_at_loss,
+                        "{name} {scenario:?}: losing the target must not release a new projectile"
+                    );
+                    if tick == 0 && projectiles_at_loss > 0 {
+                        // A shot released before the loss follows its existing
+                        // behavior: `advance_spit` clears in-flight shots when
+                        // no living player remains. Disengagement neither
+                        // releases nor hits with it.
+                        assert_eq!(
+                            projectile_count(&mut app),
+                            0,
+                            "{name} {scenario:?}: the already-released shot must be cleared with the target gone"
+                        );
+                    }
+                    match scenario {
+                        LossScenario::Approach if tick == 0 => {
+                            assert!(
+                                !(species.approach)(app.world(), actor)
+                                    && !(species.attacking)(app.world(), actor),
+                                "{name}: losing the target during approach must cancel it at once"
+                            );
+                        }
+                        LossScenario::Committed if tick == 0 => {
+                            assert!(
+                                !(species.attacking)(app.world(), actor),
+                                "{name}: losing the target during a committed attack must cancel it at once"
+                            );
+                            assert_eq!(
+                                app.world()
+                                    .get::<GroundMovement>(actor)
+                                    .expect("actor movement")
+                                    .speed,
+                                spawn_speed,
+                                "{name}: cancelling a committed attack must restore approach speed"
+                            );
+                        }
+                        LossScenario::Recovery => {
+                            if let Some(remaining) =
+                                (species.recovery_remaining)(app.world(), actor)
+                            {
+                                recovery_ticks += 1;
+                                assert!(
+                                    remaining <= previous_remaining.expect("recovery is running"),
+                                    "{name}: recovery without a target must keep counting down"
+                                );
+                                previous_remaining = Some(remaining);
+                            } else if !saw_recovery_end {
+                                saw_recovery_end = true;
+                                assert!(
+                                    (species.returning)(app.world(), actor)
+                                        || (species.waiting)(app.world(), actor),
+                                    "{name}: finishing recovery without a target must head home"
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                    if (species.waiting)(app.world(), actor) {
+                        reached_waiting = true;
+                        break;
+                    }
+                }
+                assert!(
+                    reached_waiting,
+                    "{name} {scenario:?}: losing the target must eventually bring it home"
+                );
+                assert!(
+                    flat_distance(&app, actor, home) < 0.3,
+                    "{name} {scenario:?}: it must arrive home"
+                );
+                if scenario == LossScenario::Recovery {
+                    assert!(saw_recovery_end, "{name}: its recovery must finish");
+                    // Recovery lasts its remaining time at one harness fixed
+                    // step per update, plus slack for the finishing tick.
+                    use az::CheckedAs as _;
+                    let budget = (recovery_at_loss.expect("recovery is running")
+                        / STEP.as_secs_f32())
+                    .ceil()
+                    .checked_as::<usize>()
+                    .expect("recovery tick budget fits in usize")
+                        + 2;
+                    assert!(
+                        recovery_ticks <= budget,
+                        "{name}: recovery without a target lasted {recovery_ticks} ticks, budget {budget}"
+                    );
+                }
+                assert_eq!(
+                    app.world()
+                        .get::<GroundMovement>(actor)
+                        .expect("actor movement")
+                        .speed,
+                    spawn_speed,
+                    "{name} {scenario:?}: returning home must leave approach speed set"
+                );
+
+                // A fresh target near home is reacquired after arriving.
+                app.world_mut().spawn((
+                    Player::default(),
+                    Health::new(500.0),
+                    Transform::from_translation(home.with_y(PLAYER_GROUND_OFFSET) + Vec3::X * 3.0),
+                ));
+                step_until(&mut app, 600, |world| (species.engaged)(world, actor));
+            }
+        }
+    }
 
     #[test]
     fn enemies_walk_round_a_wall_to_get_home_and_can_reacquire() {
