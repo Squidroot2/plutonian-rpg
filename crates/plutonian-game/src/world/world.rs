@@ -617,7 +617,8 @@ fn spawn_nemi(
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
     ));
-    npcs.hit_behaviors(NpcId::Nemi).insert_into(&mut keeper);
+    npcs.hit_behaviors(NpcId::Nemi, nemi::GROUND_OFFSET)
+        .insert_into(&mut keeper);
     keeper.with_children(|parent| {
         parent
             .spawn((

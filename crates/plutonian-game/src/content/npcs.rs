@@ -644,13 +644,14 @@ impl Npcs {
     /// Assemble `id`'s authored hit behaviors into gameplay components.
     /// Placement-specific protection resolves here, from the stable group
     /// key the catalog names to the registered [`DefenseGroup`].
-    pub(crate) fn hit_behaviors(&self, id: NpcId) -> NpcHitBehaviors {
+    /// The ground offset follows the actor's spawn origin for either profile.
+    pub(crate) fn hit_behaviors(&self, id: NpcId, ground_offset_m: f32) -> NpcHitBehaviors {
         let npc = self.require(id);
         NpcHitBehaviors {
             flee: match npc.flight.resolved(npc.role) {
                 FlightProfile::None => None,
-                FlightProfile::Civilian => Some(FleeState::civilian()),
-                FlightProfile::Refusing => Some(FleeState::refusing()),
+                FlightProfile::Civilian => Some(FleeState::new(ground_offset_m, false)),
+                FlightProfile::Refusing => Some(FleeState::new(ground_offset_m, true)),
                 FlightProfile::Unset => {
                     unreachable!("resolved flight profiles are concrete")
                 }
@@ -979,34 +980,42 @@ mod tests {
 
     fn catalog_hit_app(npcs: &Npcs, items: &Items) -> (App, Entity, Entity) {
         use crate::{
-            GameState,
             combat::{CombatPlugin, CombatSystems},
             dialogue::{Dialogue, interrupt_on_player_hit},
             hostility::HostilityPlugin,
-            npc_flight::flee_on_player_hit,
+            navigation::NavigationMeshes,
+            npc_flight::NpcFlightPlugin,
             player::Player,
             quest::{self, test_journal},
+            save::LiveAreaRecords,
+            test_app::{STEP, base_app, finish_app, spawn_static_floor},
+            world::WorldLayout,
         };
-        use bevy::state::app::StatesPlugin;
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, HostilityPlugin))
-            .insert_state(GameState::Playing)
+        let mut app = base_app(STEP);
+        app.add_plugins((CombatPlugin, HostilityPlugin, NpcFlightPlugin))
+            .insert_resource(npcs.clone())
+            .insert_resource(Time::<Fixed>::from_duration(STEP))
+            .insert_resource(WorldLayout::SmokeArena)
+            .init_resource::<NavigationMeshes>()
+            .init_resource::<LiveAreaRecords>()
             .insert_resource(test_journal())
             .init_resource::<Dialogue>()
             .add_systems(
                 Update,
-                (
-                    interrupt_on_player_hit,
-                    flee_on_player_hit,
-                    quest::react_to_player_hits,
-                )
-                    .in_set(CombatSystems::React),
+                (interrupt_on_player_hit, quest::react_to_player_hits).in_set(CombatSystems::React),
             );
         let player = app
             .world_mut()
-            .spawn((Player::default(), Transform::default()))
+            .spawn((Player::default(), Transform::from_translation(-Vec3::Z)))
             .id();
-        let mut commands = app.world_mut().commands();
+        spawn_static_floor(&mut app);
+        let target = spawn_catalog_hit_target(app.world_mut(), npcs, items);
+        finish_app(&mut app, 1);
+        (app, player, target)
+    }
+
+    fn spawn_catalog_hit_target(world: &mut World, npcs: &Npcs, items: &Items) -> Entity {
+        let mut commands = world.commands();
         let target = crate::crossing::spawn_stationed_speaker(
             &mut commands,
             npcs,
@@ -1017,27 +1026,20 @@ mod tests {
             Vec3::Z,
             false,
         );
-        app.update();
-        (app, player, target)
+        world.flush();
+        target
     }
 
     #[test]
     fn catalog_hit_behaviors_fire_only_as_configured() {
-        use crate::{
-            combat::Hit,
-            dialogue::{Dialogue, Speaker, test_catalog},
-            guard::OUTPOST_GROUP,
-            hostility::Hostility,
-            npc_flight::FleeState,
-            quest::{QuestAction, QuestJournal},
-        };
+        use crate::guard::OUTPOST_GROUP;
         let items = crate::content::test_items();
         // (label, flight, interrupt dialogue, quest credit, protection):
         // each row is the shipped Ilo combination or a recombination of
         // it a catalog author could write in RON alone.
         let cases = [
             ("shipped", FlightProfile::Civilian, true, false, false),
-            ("recombined", FlightProfile::Refusing, false, true, true),
+            ("recombined", FlightProfile::Refusing, true, true, true),
             ("flight only", FlightProfile::Civilian, false, false, false),
         ];
         for (label, flight, interrupt, quest, protection) in cases {
@@ -1054,47 +1056,116 @@ mod tests {
             npcs.validate(items)
                 .expect("the fixture combination must validate");
             let (mut app, player, target) = catalog_hit_app(&npcs, items);
-            let catalog = test_catalog();
-            let profile = catalog
-                .profile(NpcId::Nemi)
-                .expect("the shipped Nemi profile");
-            let talker = Speaker::new(NpcId::Ilo, Area::Surface, 0.35);
-            app.world_mut()
-                .resource_mut::<Dialogue>()
-                .start(target, &talker, profile, None);
-            app.world_mut().write_message(Hit {
-                source: player,
-                target,
-                damage: 1,
-                contact: None,
-            });
-            app.update();
-            assert!(
-                !app.world()
-                    .get::<FleeState>(target)
-                    .expect("Ilo flee state")
-                    .can_talk(),
-                "{label}: the configured flight must fire"
+            assert_catalog_hit(
+                &mut app, player, target, label, interrupt, quest, protection,
+            );
+
+            let wait_for_motion = |world: &mut World| {
+                world
+                    .get::<Transform>(target)
+                    .expect("Ilo pose")
+                    .translation
+                    .xz()
+                    .length()
+                    > 0.1
+            };
+            crate::test_app::step_until(&mut app, 60, wait_for_motion);
+
+            let world = app.world_mut();
+            let saved_flight = world
+                .get::<FleeState>(target)
+                .expect("Ilo flight")
+                .snapshot();
+            crate::save::capture_area_records(world, Area::Surface);
+            assert!(world.despawn(target));
+            let rebuilt = spawn_catalog_hit_target(world, &npcs, items);
+            // Exercise a rebuild that relies on restore to supply every hit component.
+            world.entity_mut(rebuilt).remove::<(
+                FleeState,
+                InterruptDialogueOnPlayerHit,
+                DefenseGroup,
+                QuestActionOnPlayerHit,
+            )>();
+            crate::save::restore_area_records(
+                world,
+                Area::Surface,
+                crate::save::LiveRestoreMode::Reentry,
             );
             assert_eq!(
-                app.world().resource::<Dialogue>().is_closing(),
-                interrupt,
-                "{label}: dialogue interruption mismatch"
+                world
+                    .get::<FleeState>(rebuilt)
+                    .expect("restored Ilo flight")
+                    .snapshot(),
+                saved_flight,
+                "{label}: Area re-entry must preserve flight in progress"
             );
-            assert_eq!(
-                app.world()
-                    .resource::<QuestJournal>()
-                    .has_occurred(QuestAction::AttackedNemi),
-                quest,
-                "{label}: quest credit mismatch"
-            );
-            assert_eq!(
-                app.world()
-                    .resource::<Hostility>()
-                    .is_hostile(OUTPOST_GROUP),
-                protection,
-                "{label}: protection alarm mismatch"
+
+            // Clear the first hit's effects so the second hit must produce them again.
+            world.insert_resource(crate::quest::test_journal());
+            world.insert_resource(crate::hostility::Hostility::default());
+            world.insert_resource(crate::dialogue::Dialogue::default());
+            assert_catalog_hit(
+                &mut app, player, rebuilt, label, interrupt, quest, protection,
             );
         }
+    }
+
+    fn assert_catalog_hit(
+        app: &mut App,
+        player: Entity,
+        target: Entity,
+        label: &str,
+        interrupt: bool,
+        quest: bool,
+        protection: bool,
+    ) {
+        use crate::{
+            combat::Hit,
+            dialogue::{Dialogue, Speaker, test_catalog},
+            guard::OUTPOST_GROUP,
+            hostility::Hostility,
+            quest::{QuestAction, QuestJournal},
+        };
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile(NpcId::Nemi)
+            .expect("the shipped Nemi profile");
+        let talker = Speaker::new(NpcId::Ilo, Area::Surface, 0.35);
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .start(target, &talker, profile, None);
+        app.world_mut().write_message(Hit {
+            source: player,
+            target,
+            damage: 1,
+            contact: None,
+        });
+        app.update();
+        assert!(
+            !app.world()
+                .get::<FleeState>(target)
+                .expect("Ilo flee state")
+                .can_talk(),
+            "{label}: the configured flight must fire"
+        );
+        assert_eq!(
+            app.world().resource::<Dialogue>().is_closing(),
+            interrupt,
+            "{label}: dialogue interruption mismatch"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::AttackedNemi),
+            quest,
+            "{label}: quest credit mismatch"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<Hostility>()
+                .is_hostile(OUTPOST_GROUP),
+            protection,
+            "{label}: protection alarm mismatch"
+        );
     }
 }

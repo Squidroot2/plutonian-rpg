@@ -395,7 +395,7 @@ pub fn spawn_stationed_speaker(
         Transform::from_translation(post).with_rotation(ground_heading(facing)),
         Visibility::default(),
     ));
-    npcs.hit_behaviors(id).insert_into(&mut speaker);
+    npcs.hit_behaviors(id, 0.0).insert_into(&mut speaker);
     if post != OFFSTAGE {
         speaker.insert(village::speaker(npcs, id));
     }
@@ -1026,7 +1026,7 @@ pub(super) fn settle_villagers(
         };
         let mut pose = wagon.mul_transform(*local);
         let residence = village::residence(id);
-        let mut behaviors = npcs.hit_behaviors(id);
+        let mut behaviors = npcs.hit_behaviors(id, 0.0);
         let mut flee = behaviors
             .flee
             .take()

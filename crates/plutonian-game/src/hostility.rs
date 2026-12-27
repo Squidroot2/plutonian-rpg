@@ -47,7 +47,7 @@ pub enum AlarmLifetime {
 
 /// The actors that answer one alarm together.
 /// A confirmed player hit on an actor carrying this raises the group's alarm;
-/// spawn code declares it, and roles or story markers grant no protection.
+/// named NPCs opt in through the catalog's `protection` field.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefenseGroup {
     /// Stable across sessions and saves, so never derived from an entity.

@@ -62,12 +62,13 @@ never catalog fields.
 
 - `flight` picks the flee profile:
   `civilian` flees, returns home and talks again;
-  `refusing` is the keeper's profile,
-  which refuses dialogue after returning home.
+  `refusing` follows the same flight and return,
+  then refuses dialogue.
+  Both profiles use the actor's own ground origin.
   Omitting the field gives a civilian the civilian profile and a guard none,
   so a new person loads with no flight field at all.
   An explicit `none` on a civilian fails validation,
-  as does any profile on a guard, who holds their post instead,
+  as does either fleeing profile on a guard, who holds their post instead,
   naming the NPC and the `flight` field.
 - `interrupt_dialogue: true` closes the actor's open conversation on hit.
   It defaults to false.

@@ -52,21 +52,11 @@ pub struct FleeState {
     path: PathFollower,
 }
 
-/// Ground offset of the refusing flight profile: the keeper stands on the
-/// raised origin other Plutonians use, unlike floor-origin civilians.
-pub(crate) const REFUSING_GROUND_OFFSET_M: f32 = 0.9;
-
 impl FleeState {
     /// An ordinary civilian: grounded on the floor and talkable again
     /// once it reaches home.
     pub(crate) fn civilian() -> Self {
         Self::new(0.0, false)
-    }
-
-    /// The keeper's profile: raised ground offset, and refuses dialogue
-    /// once it reaches home after fleeing.
-    pub(crate) fn refusing() -> Self {
-        Self::new(REFUSING_GROUND_OFFSET_M, true)
     }
 
     pub(crate) fn new(ground_offset_m: f32, refuses_on_return: bool) -> Self {

@@ -25,7 +25,7 @@ use bevy::prelude::*;
 const INTERACTION_HEIGHT: f32 = 0.35;
 const HIT_REACTION_SECONDS: f32 = 0.16;
 const EXPERIENCE_REWARD: u16 = 35;
-pub const GROUND_OFFSET: f32 = crate::npc_flight::REFUSING_GROUND_OFFSET_M;
+pub const GROUND_OFFSET: f32 = 0.9;
 /// Nemi stands taller than other Plutonians.
 const COLLIDER_HEIGHT_M: f32 = 2.06;
 /// Starting shelter bounds (Bevy coordinates, matching `starting_tent` in `assets.py`).
@@ -271,7 +271,7 @@ mod tests {
             Collider::sphere(0.4),
         ));
         crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi)
+            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
             .insert_into_world(&mut keeper_entity);
         let keeper = keeper_entity.id();
         start_conversation(&mut app, keeper);
@@ -533,7 +533,7 @@ mod tests {
             CustomPositionIntegration,
         ));
         crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi)
+            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
             .insert_into_world(&mut keeper);
         keeper.insert((
             NpcGait::default(),
