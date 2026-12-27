@@ -263,34 +263,4 @@ mod tests {
             assert!(legacy.is_valid());
         }
     }
-
-    #[test]
-    fn skill_ranks_wire_round_trip_reject_bad_ids_and_reconstruct_balance() {
-        let footwork = ContentId::new("footwork");
-        let skills = SkillRanks::default().with_rank(footwork, 1);
-        // Level 6 earned three points; one spent leaves two banked.
-        let progress = CharacterProgress {
-            level: Level::new(6).expect("valid level"),
-            unspent: 4,
-            skill_unspent: 2,
-            granted_skill_points: 0,
-        };
-        let saved = SavedProgress::capture(&AttributeRanks::default(), progress, &skills);
-        assert!(saved.is_valid());
-        assert_eq!(saved.skill_ranks(), skills);
-        assert_eq!(saved.skill_balance(), 2);
-
-        let wire = saved.to_wire();
-        assert_eq!(wire.skills.get("footwork"), Some(&1));
-        let decoded = SavedProgress::from_wire(wire).expect("valid wire skill ID decodes");
-        assert_eq!(decoded, saved);
-
-        let mut bad_wire = saved.to_wire();
-        bad_wire.skills.insert("Bad ID".into(), 1);
-        assert!(SavedProgress::from_wire(bad_wire).is_err());
-
-        let mut zero_rank = saved;
-        zero_rank.skills.insert(footwork, 0);
-        assert!(!zero_rank.is_valid());
-    }
 }

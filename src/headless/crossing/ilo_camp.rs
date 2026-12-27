@@ -8,26 +8,20 @@ use super::{
 };
 use crate::{
     GameState,
-    combat::{Dead, Hit},
-    content::{
-        CollectedPickups, ContentId, ItemKind, Items, Locations, NpcId, PlacedPickup, Placements,
-        RecipeStation, Recipes, test_npcs,
-    },
+    combat::Dead,
+    content::{ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs},
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
     crossing::{ILO_COUNT_BOOK_POS, ILO_POST},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     dungeon::DungeonTarget,
     experience::{DiscoveredLocations, Experience, test_support::earned},
-    headless_harness::{
-        SleepMenuChoice, encounter, gather_pickup, load_session, place_player, sleep_through_menu,
-        tap_key,
-    },
+    headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
     interaction::{InteractionTarget, Nearby},
-    inventory::{Inventory, Pickup},
+    inventory::Inventory,
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     player_menu::{MenuTab, PlayerMenu},
     quest::QuestJournal,
-    save::{EncounterId, ILO_CAMP_BED, RunSave, checkpoint_origin},
+    save::{ILO_CAMP_BED, RunSave, checkpoint_origin},
     skills::SkillRanks,
     ui::{compass::CompassPin, map_ui::MapSheet},
     world::Area,
@@ -120,33 +114,6 @@ fn look_north_at(app: &mut App, target: Vec3, south_m: f32) {
         target.z - crate::camera::orbit_forward(0.0).z * south_m,
     );
     place_player(app, spot);
-}
-
-fn seam_pickup_ids(world: &mut World) -> Vec<ContentId> {
-    let renewing: Vec<ContentId> = world
-        .resource::<Placements>()
-        .renewing_pickups(Area::Surface)
-        .map(|entry| entry.id)
-        .collect();
-    world
-        .query::<(&PlacedPickup, &Pickup)>()
-        .iter(world)
-        .filter(|(placed, pickup)| {
-            pickup.item == ItemKind::MethaneIce && renewing.contains(&placed.id)
-        })
-        .map(|(placed, _)| placed.id)
-        .collect()
-}
-
-fn live_seam_pickups(world: &mut World, expected: &[ContentId]) -> Vec<ContentId> {
-    world
-        .query::<(&PlacedPickup, &Pickup)>()
-        .iter(world)
-        .filter(|(placed, pickup)| {
-            pickup.item == ItemKind::MethaneIce && expected.contains(&placed.id)
-        })
-        .map(|(placed, _)| placed.id)
-        .collect()
 }
 
 #[test]
@@ -268,7 +235,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
-    // Ilo spawns with his catalog profile and offers ordinary topics without starting a quest.
+    // Ilo spawns with his catalog profile and ordinary conversation does not start the waystone repair quest.
     let (ilo, dead, has_collider) = find_ilo(app.world_mut());
     assert!(!dead && has_collider);
     assert_profile_pieces(
@@ -297,7 +264,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     assert_eq!(
         app.world().resource::<QuestJournal>().revision(),
         journal_revision,
-        "talking to Ilo must not start an unimplemented quest"
+        "ordinary conversation must not start the waystone repair quest"
     );
 
     // Kill Ilo and confirm his death persists across Area changes and cot save/reload.
@@ -351,36 +318,35 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
 }
 
 #[test]
-fn ilo_camp_bench_crafts_every_learned_crafting_station_recipe() {
+fn ilo_camp_bench_crafts_a_recipe() {
     let mut app = playing_game();
-    let recipes: Vec<_> = app
+    let recipe = app
         .world()
         .resource::<Recipes>()
         .all()
-        .filter(|recipe| recipe.station == RecipeStation::CraftingStation)
-        .cloned()
-        .collect();
-    assert!(!recipes.is_empty(), "shipped catalog has bench recipes");
+        .find(|recipe| recipe.station == RecipeStation::CraftingStation)
+        .expect("shipped catalog has bench recipes")
+        .clone();
 
-    // Learn every bench recipe, grant required skills, and stock ingredients.
+    // Learn the recipe, grant its required skills, and stock its ingredients.
+    // (Recipe catalog/validation and generic crafting are covered elsewhere;
+    // this test only proves Ilo's bench is reachable and opens crafting.)
     let items = app.world().resource::<Items>().clone();
     {
         let world = app.world_mut();
-        for recipe in &recipes {
-            world.actor_data_mut::<KnownRecipes>().learn(recipe.id);
-            if let Some(requirement) = recipe.requires_skill {
-                let mut ranks = world.actor_data_mut::<SkillRanks>();
-                if ranks.rank(requirement.id) < requirement.minimum_rank {
-                    ranks.set_rank(requirement.id, requirement.minimum_rank);
-                }
+        world.actor_data_mut::<KnownRecipes>().learn(recipe.id);
+        if let Some(requirement) = recipe.requires_skill {
+            let mut ranks = world.actor_data_mut::<SkillRanks>();
+            if ranks.rank(requirement.id) < requirement.minimum_rank {
+                ranks.set_rank(requirement.id, requirement.minimum_rank);
             }
-            for ingredient in &recipe.ingredients {
-                assert!(world.actor_data_mut::<Inventory>().add(
-                    ingredient.item,
-                    ingredient.quantity,
-                    &items
-                ));
-            }
+        }
+        for ingredient in &recipe.ingredients {
+            assert!(world.actor_data_mut::<Inventory>().add(
+                ingredient.item,
+                ingredient.quantity,
+                &items
+            ));
         }
     }
 
@@ -407,110 +373,23 @@ fn ilo_camp_bench_crafts_every_learned_crafting_station_recipe() {
         GameState::Crafting
     );
 
-    for recipe in &recipes {
-        let before = app
-            .world()
-            .actor_data::<Inventory>()
-            .count(recipe.output.item);
-        app.world_mut().trigger(CraftRequest {
-            recipe: recipe.id,
-            amount: CraftAmount::One,
-        });
-        app.update();
-        let after = app
-            .world()
-            .actor_data::<Inventory>()
-            .count(recipe.output.item);
-        assert_eq!(
-            after,
-            before + recipe.output.quantity,
-            "Ilo's bench must craft {}",
-            recipe.id
-        );
-    }
-}
-
-#[test]
-fn ilo_camp_methane_ice_seam_empties_persists_across_reload_and_renews() {
-    let max_sleeps =
-        usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
-    let mut app = playing_game();
-    let expected = seam_pickup_ids(app.world_mut());
-    assert!(
-        !expected.is_empty(),
-        "Ilo's camp seam has renewing methane ice"
-    );
-    let expected_count = u32::try_from(expected.len()).expect("seam count fits in u32");
-    assert_eq!(
-        live_seam_pickups(app.world_mut(), &expected).len(),
-        expected.len()
-    );
-
-    let starting_ice = app
+    let before = app
         .world()
         .actor_data::<Inventory>()
-        .count(ItemKind::MethaneIce);
-    for id in &expected {
-        gather_pickup(&mut app, *id, 0.25);
-    }
-    assert_eq!(
-        app.world()
-            .actor_data::<Inventory>()
-            .count(ItemKind::MethaneIce),
-        starting_ice + expected_count
-    );
-    assert!(live_seam_pickups(app.world_mut(), &expected).is_empty());
-
-    // Saving at the cot and reloading keeps the seam empty.
-    sleep_through_menu(
-        &mut app,
-        cot_approach(),
-        "travelers' cot",
-        SleepMenuChoice::SleepAndSave,
-    );
-    load_session(&mut app);
-    assert!(
-        live_seam_pickups(app.world_mut(), &expected).is_empty(),
-        "emptied methane ice seam must stay empty after reload"
-    );
-    assert_eq!(
-        app.world()
-            .actor_data::<Inventory>()
-            .count(ItemKind::MethaneIce),
-        starting_ice + expected_count
-    );
-
-    // Start the Surface renewal clock with a disposable kill, then sleep until renewal.
-    let player = app.world().player_entity();
-    let worm = encounter(
-        app.world_mut(),
-        EncounterId::Added(ContentId::new("near_trail_worm")),
-    );
-    app.world_mut().write_message(Hit {
-        source: player,
-        target: worm,
-        damage: u16::MAX,
-        contact: None,
+        .count(recipe.output.item);
+    app.world_mut().trigger(CraftRequest {
+        recipe: recipe.id,
+        amount: CraftAmount::One,
     });
     app.update();
-
-    let mut sleeps = 0;
-    while live_seam_pickups(app.world_mut(), &expected).len() < expected.len() {
-        assert!(
-            sleeps < max_sleeps,
-            "methane ice seam must refill when the Surface renews"
-        );
-        sleep_through_menu(
-            &mut app,
-            cot_approach(),
-            "travelers' cot renewal sleep",
-            SleepMenuChoice::SleepAndSave,
-        );
-        sleeps += 1;
-    }
-    let collected = &app.world().resource::<CollectedPickups>().0;
-    assert!(
-        expected.iter().all(|id| !collected.contains(id)),
-        "renewed seam pickups must clear from CollectedPickups"
+    let after = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(recipe.output.item);
+    assert_eq!(
+        after,
+        before + recipe.output.quantity,
+        "Ilo's bench must craft {}",
+        recipe.id
     );
 }

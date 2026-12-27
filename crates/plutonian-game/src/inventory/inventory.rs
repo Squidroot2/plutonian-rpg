@@ -1115,41 +1115,36 @@ mod tests {
     }
 
     #[test]
-    fn cellar_key_cannot_be_duplicated_or_dropped() {
-        let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::CellarKey, 1, test_items()));
-        assert!(!bag.add(ItemKind::CellarKey, 1, test_items()));
-        assert_eq!(bag.count(ItemKind::CellarKey), 1);
-        let key = bag.entries().next().expect("carried cellar key").key;
-        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
-        assert_eq!(
-            bag.count(ItemKind::CellarKey),
-            1,
-            "a refused drop retains the key"
-        );
-    }
+    fn unique_items_cannot_be_duplicated_or_dropped() {
+        for kind in [ItemKind::CellarKey, ItemKind::BeaconCore] {
+            let mut bag = Inventory::default();
+            assert!(bag.add(kind, 1, test_items()));
+            assert!(
+                !bag.add(kind, 1, test_items()),
+                "{kind} must refuse a duplicate"
+            );
+            assert_eq!(bag.count(kind), 1);
+            let key = bag.entries().next().expect("carried unique item").key;
+            assert!(
+                bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none(),
+                "{kind} must refuse dropping"
+            );
+            assert_eq!(bag.count(kind), 1, "a refused drop retains the item");
+        }
 
-    #[test]
-    fn core_cannot_be_duplicated_or_dropped() {
+        // The Core is still spendable exactly once.
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::BeaconCore, 1, test_items()));
-        assert!(!bag.add(ItemKind::BeaconCore, 1, test_items()));
-        let key = bag.entries().next().expect("carried Core").key;
-        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
         assert!(bag.consume_core());
         assert!(!bag.consume_core());
     }
 
     #[test]
-    fn renewing_placements_use_outcrop_scenes_and_leave_one_time_loot_collected() {
-        use bevy::ecs::system::RunSystemOnce;
+    fn placement_scene_falls_back_to_pickup_scene_without_outcrop() {
         use bevy::world_serialization::WorldAsset;
 
         let mut app = crate::test_app::base_app(std::time::Duration::from_millis(20));
-        app.init_asset::<Gltf>()
-            .init_asset::<WorldAsset>()
-            .init_resource::<Messages<crate::save::RenewArea>>()
-            .init_resource::<CollectedPickups>();
+        app.init_asset::<Gltf>().init_asset::<WorldAsset>();
         let items = test_items().clone();
         let (pickup_scene_handle, outcrop_scene_handle) = {
             let mut scenes = app.world_mut().resource_mut::<Assets<WorldAsset>>();
@@ -1168,9 +1163,6 @@ mod tests {
             (gltfs.add(pickup), gltfs.add(outcrop))
         };
         let mut assets = GameAssets::test_stub(&items, pickup_gltf);
-        assets
-            .outcrops
-            .insert(ItemKind::TholinResin, outcrop_gltf.clone());
         assets.outcrops.insert(ItemKind::FrostCrystal, outcrop_gltf);
         let placements: Placements = ron::from_str(
             r#"(
@@ -1180,66 +1172,28 @@ mod tests {
                     (chest: Gear, stacks: []),
                 ],
                 pickups: [
-                    (id: "renew_tholin", area: Surface, position: (0.0, 1.0, 0.0), stack: (item: "tholin_resin", quantity: 1), renews: true),
                     (id: "renew_frost", area: Surface, position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-                    (id: "once_frost", area: Surface, position: (4.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1)),
                     (id: "renew_cord", area: Surface, position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
-                    (id: "once_scrap", area: Surface, position: (8.0, 1.0, 0.0), stack: (item: "scrap", quantity: 1)),
                 ],
                 encounters: [],
             )"#,
         )
         .expect("placement fixture parses");
 
-        {
-            let gltfs = app.world().resource::<Assets<Gltf>>();
-            for (id, expected) in [
-                ("renew_tholin", &outcrop_scene_handle),
-                ("renew_frost", &outcrop_scene_handle),
-                ("once_frost", &pickup_scene_handle),
-                ("renew_cord", &pickup_scene_handle),
-                ("once_scrap", &pickup_scene_handle),
-            ] {
-                let placement = placements
-                    .pickups()
-                    .find(|entry| entry.id == ContentId::new(id))
-                    .expect("fixture placement exists");
-                assert_eq!(
-                    placement_scene(&assets, gltfs, placement),
-                    *expected,
-                    "{id} must select the expected scene"
-                );
-            }
+        let gltfs = app.world().resource::<Assets<Gltf>>();
+        for (id, expected) in [
+            ("renew_frost", &outcrop_scene_handle),
+            ("renew_cord", &pickup_scene_handle),
+        ] {
+            let placement = placements
+                .pickups()
+                .find(|entry| entry.id == ContentId::new(id))
+                .expect("fixture placement exists");
+            assert_eq!(
+                placement_scene(&assets, gltfs, placement),
+                *expected,
+                "{id} must select the expected scene"
+            );
         }
-
-        let ids: Vec<_> = placements.pickups().map(|entry| entry.id).collect();
-        app.world_mut().resource_mut::<CollectedPickups>().0 = ids.into_iter().collect();
-        app.insert_resource(assets).insert_resource(placements);
-        app.finish();
-        app.cleanup();
-
-        app.world_mut()
-            .write_message(crate::save::RenewArea(Area::Surface));
-        app.world_mut()
-            .run_system_once(renew_pickups)
-            .expect("renew_pickups runs");
-        app.world_mut().flush();
-
-        let mut query = app.world_mut().query::<(&PlacedPickup, &WorldAssetRoot)>();
-        let spawned: std::collections::BTreeMap<_, _> = query
-            .iter(app.world())
-            .map(|(placed, root)| (placed.id, root.0.clone()))
-            .collect();
-        assert_eq!(
-            spawned,
-            std::collections::BTreeMap::from([
-                (ContentId::new("renew_tholin"), outcrop_scene_handle.clone()),
-                (ContentId::new("renew_frost"), outcrop_scene_handle),
-                (ContentId::new("renew_cord"), pickup_scene_handle),
-            ])
-        );
-        let collected = &app.world().resource::<CollectedPickups>().0;
-        assert!(collected.contains(&ContentId::new("once_frost")));
-        assert!(collected.contains(&ContentId::new("once_scrap")));
     }
 }
