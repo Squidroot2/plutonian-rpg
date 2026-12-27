@@ -75,12 +75,34 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     snapshot
         .apply_catalogs(
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
             crate::content::test_skills(),
         )
         .expect("loading prunes invalid corpse records");
+
+    // A civilian record the catalog no longer defines rejects the checkpoint.
+    let mut stranger = snapshot.clone();
+    let record = stranger
+        .caravan_speaker(crate::content::NpcId::Nemi)
+        .expect("the checkpoint records Nemi")
+        .clone();
+    stranger
+        .npcs
+        .insert(crate::content::NpcId::new("retired_person"), record);
+    let error = stranger
+        .apply_catalogs(
+            test_items(),
+            &crate::content::test_npcs(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+            crate::content::test_skills(),
+        )
+        .expect_err("an unknown NPC cannot be restored");
+    assert!(error.contains("retired_person"), "{error}");
     for pruned in [unknown, live_disposable, dead_disposable] {
         assert!(!snapshot.corpse_loot.contains_key(&pruned));
     }

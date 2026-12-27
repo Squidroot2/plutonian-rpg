@@ -274,6 +274,7 @@ impl LiveAreaRecords {
 
     pub(super) fn for_new_session(
         checkpoint: Option<&Snapshot>,
+        npcs: &Npcs,
         placements: &Placements,
         due: &[Area],
         startup: Area,
@@ -332,9 +333,10 @@ impl LiveAreaRecords {
             );
         }
         for (&id, saved) in &save.npcs {
-            if id.area() != startup {
+            let area = npcs.area(id);
+            if area != startup {
                 let contributed = save.experience.npc_contributions.contains(&id);
-                records.seed_npc(id, saved, contributed);
+                records.seed_npc(area, id, saved, contributed);
             }
         }
         if startup != Area::Surface {
@@ -354,8 +356,8 @@ impl LiveAreaRecords {
 
     /// Seed an absent Area with one checkpoint NPC record for its first
     /// build to restore.
-    fn seed_npc(&mut self, id: NpcId, saved: &SavedNpc, player_contributed: bool) {
-        let state = self.state_mut(id.area());
+    fn seed_npc(&mut self, area: Area, id: NpcId, saved: &SavedNpc, player_contributed: bool) {
+        let state = self.state_mut(area);
         state.checkpoint_npcs.insert(id);
         state.npcs.insert(
             id,
@@ -478,11 +480,11 @@ impl LiveAreaRecords {
         pickups
     }
 
-    pub(super) fn absent_npcs(&self) -> BTreeMap<NpcId, SavedNpc> {
+    pub(super) fn absent_npcs(&self, catalog: &Npcs) -> BTreeMap<NpcId, SavedNpc> {
         let mut npcs = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
             for (&id, record) in &self.active_absent_state(area).npcs {
-                if !id.persists_in_checkpoint() {
+                if !catalog.persists_in_checkpoint(id) {
                     continue;
                 }
                 npcs.insert(
@@ -585,9 +587,10 @@ fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState)
         Option<&Homebound>,
         Option<&CorpseLoot>,
     )>();
+    let npcs = world.resource::<Npcs>();
     for (id, transform, health, recovery, flee, dead, reward, homebound, loot) in query.iter(world)
     {
-        if id.area() != area || (flee.is_none() && homebound.is_none()) {
+        if npcs.area(*id) != area || (flee.is_none() && homebound.is_none()) {
             continue;
         }
         state.npcs.insert(
@@ -1009,7 +1012,8 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
             crate::crossing::village::travel(),
         ));
     } else {
-        commands.insert(crate::crossing::village::speaker(id));
+        let speaker = crate::crossing::village::speaker(world.resource::<Npcs>(), id);
+        world.entity_mut(entity).insert(speaker);
     }
 }
 

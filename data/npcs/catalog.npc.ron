@@ -1,6 +1,8 @@
 [
     (
-        id: sella,
+        id: "sella",
+        name: "Sella",
+        role: guard,
         attributes: (vitality: 15, strength: 98),
         appearance: (scale: 1.03, build: broad, marking: Some(shoulder_band)),
         equipment: [
@@ -10,7 +12,9 @@
         ],
     ),
     (
-        id: orren,
+        id: "orren",
+        name: "Orren",
+        role: guard,
         attributes: (vitality: 15, strength: 98),
         appearance: (scale: 1.08, build: slim, marking: Some(centre_stripe)),
         equipment: [
@@ -20,7 +24,8 @@
         ],
     ),
     (
-        id: nemi,
+        id: "nemi",
+        name: "Nemi",
         attributes: (vitality: 1),
         appearance: (
             scale: 1.12,
@@ -29,7 +34,8 @@
         ),
     ),
     (
-        id: isera,
+        id: "isera",
+        name: "Isera",
         appearance: (
             scale: 1.09,
             growth: Some(swept_fan),
@@ -37,7 +43,8 @@
         ),
     ),
     (
-        id: vey,
+        id: "vey",
+        name: "Vey",
         appearance: (
             scale: 0.97,
             build: slim,
@@ -46,7 +53,8 @@
         ),
     ),
     (
-        id: tovan,
+        id: "tovan",
+        name: "Tovan",
         appearance: (
             scale: 0.98,
             build: broad,
@@ -55,21 +63,24 @@
         ),
     ),
     (
-        id: orla,
+        id: "orla",
+        name: "Orla",
         appearance: (
             scale: 0.88,
             growth: Some(tall_crest),
             tints: [(role: cloak, color: (0.35, 0.24, 0.37))],
         ),
     ),
-    (id: auditor, appearance: (growth: Some(narrow_fan), marking: Some(high_collar))),
+    (id: "auditor", name: "Auditor", appearance: (growth: Some(narrow_fan), marking: Some(high_collar))),
     (
-        id: innkeeper,
+        id: "innkeeper",
+        name: "Innkeeper",
         appearance: (build: broad, growth: Some(broad_fan), marking: Some(torso_wrap)),
         inventory: [(item: "cellar_key", quantity: 1)],
     ),
     (
-        id: ilo,
+        id: "ilo",
+        name: "Ilo",
         appearance: (
             scale: 0.92,
             build: slim,
@@ -85,7 +96,9 @@
         ),
     ),
     (
-        id: aumer,
+        id: "aumer",
+        name: "Master Aumer",
+        area: ClaraAbbey,
         appearance: (
             scale: 1.15,
             build: slim,
@@ -99,7 +112,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: ysolde,
+        id: "ysolde",
+        name: "Elder Ysolde",
+        area: ClaraAbbey,
         appearance: (
             scale: 0.93,
             build: broad,
@@ -113,7 +128,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: brannoc,
+        id: "brannoc",
+        name: "Elder Brannoc",
+        area: ClaraAbbey,
         appearance: (
             scale: 1.06,
             build: broad,
@@ -127,7 +144,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: cael,
+        id: "cael",
+        name: "Fellow Cael",
+        area: ClaraAbbey,
         appearance: (
             scale: 1.00,
             build: slim,
@@ -141,7 +160,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: maren,
+        id: "maren",
+        name: "Fellow Maren",
+        area: ClaraAbbey,
         appearance: (
             scale: 0.94,
             build: broad,
@@ -155,7 +176,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: hollis,
+        id: "hollis",
+        name: "Fellow Hollis",
+        area: ClaraAbbey,
         appearance: (
             scale: 1.04,
             growth: Some(asymmetric_ridge),
@@ -168,7 +191,9 @@
         equipment: [(slot: Body, item: "robes")],
     ),
     (
-        id: pim,
+        id: "pim",
+        name: "Novice Pim",
+        area: ClaraAbbey,
         appearance: (
             scale: 0.86,
             build: slim,

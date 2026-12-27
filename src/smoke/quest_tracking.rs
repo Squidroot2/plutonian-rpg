@@ -22,8 +22,8 @@ use crate::{
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     player_menu::{MenuTab, PlayerMenu},
     quest::{
-        AUDITOR_MEETING, AutoTrackNewQuests, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal,
-        QuestOutcome, QuestStatus, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
+        AUDITOR_MEETING, AutoTrackNewQuests, LAST_LIGHT, OLD_RELAY, QuestAction, QuestId,
+        QuestJournal, QuestOutcome, QuestStatus, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
     },
     save::{RespawnClock, RunSave, STARTING_TENT_BED, SaveSlot},
     terrain::walkable_height,
@@ -61,7 +61,7 @@ const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 const COURTYARD_PITCH_RAD: f32 = 0.14;
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 
-const ALL_ACTIVE_FOUR: [&str; 4] = [LAST_LIGHT, OLD_RELAY, WORM_NEST, AUDITOR_MEETING];
+const ALL_ACTIVE_FOUR: [QuestId; 4] = [LAST_LIGHT, OLD_RELAY, WORM_NEST, AUDITOR_MEETING];
 
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub(super) enum QuestTrackingCheck {
@@ -104,10 +104,10 @@ pub(super) enum QuestTrackingCheck {
     OpenLogForEviction,
     VerifyInitialLog,
     ClickEvictionToggle {
-        quest: &'static str,
+        quest: QuestId,
         click: ClickPhase,
     },
-    VerifyEvictionToggle(&'static str),
+    VerifyEvictionToggle(QuestId),
     CaptureLog,
     WaitLogCapture(Entity),
     CloseLogAfterEviction,
@@ -128,10 +128,10 @@ pub(super) enum QuestTrackingCheck {
     OpenLogToDiverge,
     VerifyLogBeforeDiverge,
     ClickDivergeToggle {
-        quest: &'static str,
+        quest: QuestId,
         click: ClickPhase,
     },
-    VerifyDivergeToggle(&'static str),
+    VerifyDivergeToggle(QuestId),
     CloseLogAfterDiverge,
     SettleHudAfterDiverge,
     VerifyHudAfterDiverge,
@@ -652,7 +652,7 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
                 .expect("Sleep and Save must write a tent checkpoint");
             assert_eq!(
                 saved.journal.tracked,
-                [WORM_NEST, OLD_RELAY, AUDITOR_MEETING]
+                [WORM_NEST.key(), OLD_RELAY.key(), AUDITOR_MEETING.key()]
             );
             assert_eq!(
                 ctx.journal.tracked_quests(),
@@ -1313,7 +1313,7 @@ fn aim_polearm(orbit: &mut Orbit, from: Vec3, target: Vec3) {
     orbit.yaw = delta.x.atan2(delta.z) + offset - std::f32::consts::PI;
 }
 
-fn active_hud_pair<'a>(journal: &'a QuestJournal, id: &str) -> (&'a str, &'a str) {
+fn active_hud_pair(journal: &QuestJournal, id: QuestId) -> (&str, &str) {
     let (quest, progress) = journal
         .entries()
         .find(|(quest, _)| quest.id == id)
@@ -1324,7 +1324,7 @@ fn active_hud_pair<'a>(journal: &'a QuestJournal, id: &str) -> (&'a str, &'a str
     (quest.title.as_str(), quest.objectives[index].title.as_str())
 }
 
-fn assert_objective_advanced(journal: &QuestJournal, id: &str, expected_action: QuestAction) {
+fn assert_objective_advanced(journal: &QuestJournal, id: QuestId, expected_action: QuestAction) {
     assert!(
         journal.expects(expected_action),
         "expected quest {id} to advance to {expected_action:?}"
@@ -1349,14 +1349,10 @@ fn assert_objective_advanced(journal: &QuestJournal, id: &str, expected_action: 
 fn assert_hud_matches(
     hud: &TrackedQuestHudRead<'_, '_>,
     journal: &QuestJournal,
-    expected_newest_first: &[&str],
+    expected_newest_first: &[QuestId],
 ) {
-    let tracked_newest_first: Vec<&str> = journal
-        .tracked_quests()
-        .iter()
-        .rev()
-        .map(String::as_str)
-        .collect();
+    let tracked_newest_first: Vec<QuestId> =
+        journal.tracked_quests().iter().rev().copied().collect();
     assert_eq!(tracked_newest_first, expected_newest_first);
     let expected_pairs: Vec<(&str, &str)> = expected_newest_first
         .iter()
@@ -1370,11 +1366,11 @@ fn assert_hud_matches(
     assert_eq!(hud.displayed_pairs(), expected_owned);
 }
 
-fn assert_active_rows(rows: &Query<&QuestRow>, expected: &[&str]) {
-    let actual: Vec<&str> = rows
+fn assert_active_rows(rows: &Query<&QuestRow>, expected: &[QuestId]) {
+    let actual: Vec<QuestId> = rows
         .iter()
         .filter(|row| row.status == QuestStatus::Active)
-        .map(|row| row.id.as_str())
+        .map(|row| row.id)
         .collect();
     for id in expected {
         assert!(actual.contains(id), "missing active quest row {id}");
@@ -1384,11 +1380,11 @@ fn assert_active_rows(rows: &Query<&QuestRow>, expected: &[&str]) {
 
 fn assert_toggles(
     toggles: &Query<(Entity, &QuestTrackToggle, &ComputedNode, &UiGlobalTransform)>,
-    expected: &[(&str, bool)],
+    expected: &[(QuestId, bool)],
 ) {
-    let actual: Vec<(&str, bool)> = toggles
+    let actual: Vec<(QuestId, bool)> = toggles
         .iter()
-        .map(|(_, toggle, _, _)| (toggle.id.as_str(), toggle.tracked))
+        .map(|(_, toggle, _, _)| (toggle.id, toggle.tracked))
         .collect();
     for &(id, tracked) in expected {
         assert!(

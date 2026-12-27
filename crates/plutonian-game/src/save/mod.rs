@@ -48,8 +48,8 @@ use crate::{
     camera::Orbit,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit, PowerHit},
     content::{
-        BackgroundId, CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers,
-        Recipes, Skills,
+        BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
+        Powers, Recipes, Skills,
     },
     crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueClick},

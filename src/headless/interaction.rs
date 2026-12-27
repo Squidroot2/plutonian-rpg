@@ -492,7 +492,7 @@ fn a_dead_auditor_does_not_force_dialogue() {
 
 fn wait_for_auditor(app: &mut App) {
     step_until(app, 600, |world| {
-        world.resource::<Dialogue>().selected_topic() == Some(AUDITOR_MEETING)
+        world.resource::<Dialogue>().selected_topic() == Some(AUDITOR_MEETING.key())
     });
 }
 

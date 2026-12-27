@@ -297,6 +297,7 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
         0,
         &mut app.world_mut().resource_mut::<RunSave>(),
         crate::content::test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
@@ -358,8 +359,16 @@ fn is_dead(app: &mut App, id: NpcId) -> bool {
     world.get::<Dead>(entity).is_some()
 }
 
+/// Everyone the catalog houses in Clara Abbey.
+fn order_members() -> Vec<NpcId> {
+    let npcs = crate::content::test_npcs();
+    npcs.ids()
+        .filter(|&id| npcs.area(id) == crate::world::Area::ClaraAbbey)
+        .collect()
+}
+
 fn assert_dead_members(app: &mut App, dead: &[NpcId]) {
-    for id in NpcId::CLARA_ABBEY {
+    for id in order_members() {
         assert_eq!(is_dead(app, id), dead.contains(&id), "{id:?}");
     }
 }
@@ -406,7 +415,7 @@ fn every_member_of_the_order_keeps_a_clear_walkable_post_and_speaks() {
     let instance = instance_of(world, Area::ClaraAbbey);
     let landing = ground(world, instance, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
     let mut robe_colors = Vec::new();
-    for id in NpcId::CLARA_ABBEY {
+    for id in order_members() {
         let world = app.world_mut();
         let person = member(world, id);
         let robe = robe_color(world, person);

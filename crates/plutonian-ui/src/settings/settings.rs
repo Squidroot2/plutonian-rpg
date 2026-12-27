@@ -1813,6 +1813,7 @@ mod tests {
     use crate::title::TitlePlugin;
     use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
     use plutonian_game::GameState;
+    use plutonian_game::quest::QuestId;
 
     /// Settings under test use an isolated temporary config file so
     /// rebinding never touches the player's real configuration.
@@ -3112,16 +3113,13 @@ mod tests {
         app.update();
         assert!(app.world().resource::<AutoTrackNewQuests>().0);
         assert!(app.world().resource::<QuestJournal>().auto_track_enabled());
-        let tracked = |app: &App| -> Vec<String> {
+        let tracked = |app: &App| -> Vec<QuestId> {
             app.world()
                 .resource::<QuestJournal>()
                 .tracked_quests()
                 .to_vec()
         };
-        assert_eq!(
-            tracked(&app),
-            [plutonian_game::quest::LAST_LIGHT.to_owned()]
-        );
+        assert_eq!(tracked(&app), [plutonian_game::quest::LAST_LIGHT]);
 
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
@@ -3137,7 +3135,7 @@ mod tests {
         assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
         assert_eq!(
             tracked(&app),
-            [plutonian_game::quest::LAST_LIGHT.to_owned()],
+            [plutonian_game::quest::LAST_LIGHT],
             "toggling off never rewrites current tracking"
         );
         let path = app
@@ -3152,9 +3150,9 @@ mod tests {
         // manually, and unchecking a quest sticks for now.
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
         journal.record(plutonian_game::quest::QuestAction::DiscoveredWormNest);
-        assert!(journal.status("worm_nest").is_some());
-        assert!(!journal.is_tracked("worm_nest"));
-        assert!(journal.track_quest("worm_nest"));
+        assert!(journal.status(QuestId::new("worm_nest")).is_some());
+        assert!(!journal.is_tracked(QuestId::new("worm_nest")));
+        assert!(journal.track_quest(QuestId::new("worm_nest")));
         assert!(journal.untrack_quest(plutonian_game::quest::LAST_LIGHT));
         let revision = journal.revision();
 
@@ -3170,7 +3168,7 @@ mod tests {
         );
         assert_eq!(
             tracked(&app),
-            ["worm_nest".to_owned()],
+            [QuestId::new("worm_nest")],
             "enabling rewrites nothing that is already tracked or untracked"
         );
         assert!(!journal.is_tracked(plutonian_game::quest::LAST_LIGHT));
@@ -3178,7 +3176,7 @@ mod tests {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
         journal.record(plutonian_game::quest::QuestAction::DiscoveredOverlook);
         assert!(
-            journal.is_tracked("auditor_meeting"),
+            journal.is_tracked(QuestId::new("auditor_meeting")),
             "only subsequent starts auto-track"
         );
         assert!(!journal.is_tracked(plutonian_game::quest::LAST_LIGHT));
@@ -4340,7 +4338,7 @@ mod tests {
         assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
         assert_eq!(journal.pending_completion_xp(), expected_xp);
         assert!(
-            journal.is_tracked("worm_nest"),
+            journal.is_tracked(QuestId::new("worm_nest")),
             "Auto-track still tracks new quests while Tutorials is off"
         );
 
@@ -4349,7 +4347,7 @@ mod tests {
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
         assert_eq!(journal.pending_completion_xp(), expected_xp);
-        assert!(journal.is_tracked("worm_nest"));
+        assert!(journal.is_tracked(QuestId::new("worm_nest")));
         assert!(config::load_tutorials(Some(&dir.file())));
         assert!(config::load_auto_track_new_quests(Some(&dir.file())));
     }

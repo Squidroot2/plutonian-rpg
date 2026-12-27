@@ -1127,6 +1127,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         0,
         &mut run,
         crate::content::test_items(),
+        &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),

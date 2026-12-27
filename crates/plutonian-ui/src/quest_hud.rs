@@ -319,7 +319,7 @@ mod tests {
         dialogue::Dialogue,
         player::Player,
         player_menu::{MenuTab, PlayerMenu},
-        quest::{QuestAction, QuestCatalog},
+        quest::{QuestAction, QuestCatalog, QuestId},
         test_app::{base_app, finish_app},
         world::WorldLayout,
     };
@@ -489,7 +489,7 @@ mod tests {
             app.world_mut()
                 .resource_mut::<QuestJournal>()
                 .bypass_change_detection()
-                .track_quest("beta")
+                .track_quest(QuestId::new("beta"))
         );
         app.update();
         assert_displayed(&mut app, &[BETA_PAIR]);
@@ -499,7 +499,7 @@ mod tests {
             app.world_mut()
                 .resource_mut::<QuestJournal>()
                 .bypass_change_detection()
-                .untrack_quest("beta")
+                .untrack_quest(QuestId::new("beta"))
         );
         app.update();
         assert_displayed(&mut app, &[]);

@@ -24,7 +24,6 @@ use bevy::{
     input::keyboard::KeyCode, prelude::*, render::view::screenshot::Screenshot,
 };
 use std::{collections::hash_map::RandomState, fmt::Write, fs, hash::BuildHasher};
-use strum::VariantArray;
 
 const KEY_FILE: &str = "roster-key.csv";
 /// Camera distance to the subjects: the follow camera's reach past the
@@ -94,12 +93,12 @@ pub(super) struct Roster {
 }
 
 /// Everybody in their usual kit, then the helmeted again without it.
-fn subjects(helmeted: impl Fn(NpcId) -> bool) -> Vec<Subject> {
-    let usual = NpcId::VARIANTS.iter().map(|&id| Subject {
+fn subjects(everyone: &[NpcId], helmeted: impl Fn(NpcId) -> bool) -> Vec<Subject> {
+    let usual = everyone.iter().map(|&id| Subject {
         id,
         bareheaded: false,
     });
-    let bareheaded = NpcId::VARIANTS
+    let bareheaded = everyone
         .iter()
         .filter(|&&id| helmeted(id))
         .map(|&id| Subject {
@@ -112,7 +111,7 @@ fn subjects(helmeted: impl Fn(NpcId) -> bool) -> Vec<Subject> {
 /// The named lineups in catalog order, then one solo view of each subject in
 /// every condition, ordered by `rank`.
 fn plan(subjects: &[Subject], rank: impl Fn(usize) -> u64) -> Vec<Shot> {
-    let everyone: Vec<usize> = (0..NpcId::VARIANTS.len()).collect();
+    let everyone: Vec<usize> = (0..subjects.iter().filter(|s| !s.bareheaded).count()).collect();
     let rows: Vec<_> = everyone.chunks(LINEUP_SIZE).collect();
     let mut lineups = Vec::new();
     let mut solos = Vec::new();
@@ -319,7 +318,8 @@ fn stage_outfits(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(),
 
 /// Everybody in the NPC catalog, with the answers written beside the views.
 fn stage_residents(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
-    let subjects = subjects(|id| {
+    let everyone: Vec<NpcId> = drive.npcs.ids().collect();
+    let subjects = subjects(&everyone, |id| {
         let (_, _, kit) = drive.npcs.loadout(id, &drive.items);
         kit.get(EquipmentSlot::Helmet).is_some()
     });
@@ -445,8 +445,9 @@ mod tests {
     #[test]
     fn the_review_shows_each_subject_once_per_condition_and_keys_every_view() {
         let guards = [NpcId::Sella, NpcId::Orren];
-        let subjects = subjects(|id| guards.contains(&id));
-        assert_eq!(subjects.len(), NpcId::VARIANTS.len() + guards.len());
+        let everyone: Vec<NpcId> = plutonian_game::content::test_npcs().ids().collect();
+        let subjects = subjects(&everyone, |id| guards.contains(&id));
+        assert_eq!(subjects.len(), everyone.len() + guards.len());
 
         // Any ranking is a permutation; reversing proves the order follows it.
         let shots = plan(&subjects, |index| {

@@ -623,7 +623,13 @@ fn check(
     let Some(dialogue_catalog) = dialogue_catalogs.get(&assets.dialogue) else {
         return;
     };
+    if let Err(error) = catalog.validate_references(&npcs) {
+        status.error = Some(format!("Invalid quest catalog: {error}"));
+        next.set(GameState::Failed);
+        return;
+    }
     if let Err(error) = dialogue_catalog.validate_references(DialogueReferences {
+        npcs: &npcs,
         items: &items,
         recipes: &recipes,
         skills: &skills,
@@ -928,19 +934,23 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             journal.has_occurred(crate::quest::QuestAction::DiscoveredWormNest),
             "the load-time discovery sync still records the discovery"
         );
-        assert!(journal.status("worm_nest").is_some());
+        assert!(
+            journal
+                .status(crate::quest::QuestId::new("worm_nest"))
+                .is_some()
+        );
         assert!(
             journal.is_tracked(crate::quest::LAST_LIGHT),
             "the saved tracked list survives loading"
         );
         assert!(
-            !journal.is_tracked("worm_nest"),
+            !journal.is_tracked(crate::quest::QuestId::new("worm_nest")),
             "starting during restore must not auto-track the quest, tracked: {:?}",
             journal.tracked_quests()
         );
         journal.record(crate::quest::QuestAction::DiscoveredOverlook);
         assert_eq!(
-            journal.is_tracked("auditor_meeting"),
+            journal.is_tracked(crate::quest::QuestId::new("auditor_meeting")),
             expected_flag,
             "only future activations after loading honor the preference"
         );
