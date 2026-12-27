@@ -2,9 +2,9 @@
 
 Measured on 2026-12-27 with the workloads in [profiling.md](profiling.md#actor-populations).
 Tables come from `scripts/population_bench.py report`.
-The runs were measured before the benchmark was rebased onto `22455934`;
-a headless rerun after the rebase did identical work in every workload.
 Work counts repeated exactly between the two counting runs of every workload.
+The headless build compiles the work counters in,
+but only counting runs record, so the timing runs do not pay for them.
 `allied-20v20` is unavailable until allied faction combat exists (#1111).
 
 ## Host, build and settings
@@ -12,9 +12,10 @@ Work counts repeated exactly between the two counting runs of every workload.
 - cpu: AMD Ryzen 7 5800X3D 8-Core Processor
 - memory: 24501820 kB
 - os: Linux-7.3.9-1-cachyos-x86_64-with-glibc2.44
-- commit: a3d3f722 plus the benchmark
-- build: cargo build --profile profiling --locked
+- commit: 47e3e268
+- build: cargo build --profile profiling --locked --features population --bin plutonian-population
 - MESA_VK_WSI_HEADLESS_SWAPCHAIN: 1
+- desktop_build: cargo build --profile profiling --locked --features smoke --bin plutonian-rpg
 - seed: 1
 - fixed_timestep_ms: 15.625
 - warmup_ticks: 128
@@ -23,9 +24,6 @@ Work counts repeated exactly between the two counting runs of every workload.
 - backend: Vulkan
 - driver: radv Mesa 26.3.3-arch3.1
 - resolution: [1280, 800]
-
-- headless build features: `population`, which compiles the work counters in
-- desktop build features: `smoke`, which does not
 - window: 1280x800, default High directional shadows, VSync off
 
 ## Findings
@@ -34,20 +32,20 @@ Work counts repeated exactly between the two counting runs of every workload.
 
 | Workload | Headless tick p50 / p99 | Desktop frame p50 / p95 / p99 |
 | --- | --- | --- |
-| `normal` | 0.42 / 0.54 ms | 2.66 / 3.29 / 3.66 ms |
-| `idle-civilians-100` | 0.41 / 0.49 ms | 3.58 / 4.16 / 4.37 ms |
-| `pursuers-50` | 1.22 / 1.48 ms | 2.09 / 3.43 / 3.63 ms |
-| `mixed-100` | 0.76 / 0.94 ms | 3.07 / 4.01 / 4.28 ms |
-| `distant-500` | 1.14 / 1.54 ms | 9.27 / 10.61 / 11.20 ms |
-| `dense-pursuers-100` | 2.53 / 3.05 ms | 2.22 / 5.06 / 5.32 ms |
+| `normal` | 0.40 / 0.49 ms | 2.54 / 3.10 / 3.28 ms |
+| `idle-civilians-100` | 0.39 / 0.46 ms | 3.50 / 4.06 / 4.26 ms |
+| `pursuers-50` | 1.19 / 1.45 ms | 2.05 / 3.35 / 3.54 ms |
+| `mixed-100` | 0.74 / 0.90 ms | 3.00 / 3.94 / 4.23 ms |
+| `distant-500` | 1.15 / 1.47 ms | 9.38 / 11.41 / 12.99 ms |
+| `dense-pursuers-100` | 2.47 / 2.89 ms | 2.20 / 5.04 / 5.41 ms |
 
 Only `normal` runs in the campaign world,
 so the other rows differ from it in scenery as well as population.
 Compare them with each other first.
 
-- No workload comes near the 15.6 ms fixed step; the slowest headless p99 is 3.1 ms.
+- No workload comes near the 15.6 ms fixed step; the slowest headless p99 is 2.9 ms.
 - On the desktop an idle civilian costs about 17 µs a frame
-  (2.3 ms p50 with 25, 5.5 ms with 200), and about 1.5 µs a tick headless.
+  (2.2 ms p50 with 25, 5.3 ms with 200), and about 1.3 µs a tick headless.
   Most of its cost is therefore outside the fixed step.
 - Distant actors are not cheap:
   500 of them, all 40 m or more away, cost more frame time than any other workload.
@@ -66,7 +64,8 @@ Route outcomes were all found: these fields have no unreachable destinations.
 
 ### Desktop trace
 
-A `trace-chrome` capture of the profiling build, on the same commit and host.
+A `trace-chrome` capture of the profiling build on the same host,
+made before the benchmark was rebased onto `22455934`.
 Tracing slows the run, and these figures cover the whole run with loading and warm-up,
 so compare them only with each other.
 
@@ -134,67 +133,67 @@ so compare them only with each other.
 
 | workload | p50 ms | p95 ms | p99 ms | max ms |
 | --- | --- | --- | --- | --- |
-| dense-civilians-100 | 0.41 | 0.47 | 0.50 | 0.5 |
-| dense-pursuers-100 | 2.53 | 2.89 | 3.05 | 3.2 |
-| distant-125 | 0.50 | 0.57 | 0.62 | 0.8 |
-| distant-250 | 0.75 | 0.86 | 0.93 | 1.1 |
-| distant-500 | 1.14 | 1.37 | 1.54 | 2.6 |
-| idle-civilians-25 | 0.30 | 0.34 | 0.37 | 1.4 |
-| idle-civilians-50 | 0.35 | 0.40 | 0.46 | 1.0 |
-| idle-civilians-100 | 0.41 | 0.46 | 0.49 | 0.6 |
-| idle-civilians-200 | 0.56 | 0.65 | 0.69 | 2.1 |
-| mixed-25 | 0.39 | 0.44 | 0.49 | 0.5 |
-| mixed-50 | 0.53 | 0.60 | 0.66 | 2.2 |
-| mixed-100 | 0.76 | 0.85 | 0.94 | 1.0 |
-| mixed-200 | 1.37 | 1.52 | 1.65 | 1.7 |
-| normal | 0.42 | 0.49 | 0.54 | 0.6 |
-| path-requests-30 | 0.39 | 0.45 | 0.51 | 1.5 |
-| pursuers-10 | 0.43 | 0.50 | 0.54 | 0.6 |
-| pursuers-25 | 0.69 | 0.82 | 0.92 | 1.3 |
-| pursuers-50 | 1.22 | 1.42 | 1.48 | 1.5 |
+| dense-civilians-100 | 0.40 | 0.44 | 0.46 | 0.5 |
+| dense-pursuers-100 | 2.47 | 2.79 | 2.89 | 3.1 |
+| distant-125 | 0.49 | 0.55 | 0.60 | 0.8 |
+| distant-250 | 0.73 | 0.85 | 0.90 | 1.1 |
+| distant-500 | 1.15 | 1.35 | 1.47 | 2.0 |
+| idle-civilians-25 | 0.29 | 0.32 | 0.35 | 0.8 |
+| idle-civilians-50 | 0.34 | 0.37 | 0.38 | 0.5 |
+| idle-civilians-100 | 0.39 | 0.44 | 0.46 | 0.5 |
+| idle-civilians-200 | 0.52 | 0.61 | 0.65 | 1.1 |
+| mixed-25 | 0.40 | 0.45 | 0.48 | 0.5 |
+| mixed-50 | 0.53 | 0.59 | 0.65 | 1.2 |
+| mixed-100 | 0.74 | 0.83 | 0.90 | 1.2 |
+| mixed-200 | 1.35 | 1.49 | 1.60 | 2.4 |
+| normal | 0.40 | 0.46 | 0.49 | 0.6 |
+| path-requests-30 | 0.37 | 0.42 | 0.48 | 1.4 |
+| pursuers-10 | 0.42 | 0.48 | 0.51 | 0.6 |
+| pursuers-25 | 0.68 | 0.77 | 0.82 | 0.9 |
+| pursuers-50 | 1.19 | 1.37 | 1.45 | 1.5 |
 
 ## Desktop frame times
 
 | workload | p50 ms | p95 ms | p99 ms | max ms |
 | --- | --- | --- | --- | --- |
-| dense-civilians-100 | 3.62 | 4.20 | 4.43 | 5.2 |
-| dense-pursuers-100 | 2.22 | 5.06 | 5.32 | 5.9 |
-| distant-125 | 3.64 | 4.38 | 4.66 | 6.0 |
-| distant-250 | 5.47 | 6.46 | 6.84 | 7.2 |
-| distant-500 | 9.27 | 10.61 | 11.20 | 11.7 |
-| idle-civilians-25 | 2.31 | 2.79 | 3.06 | 4.7 |
-| idle-civilians-50 | 2.70 | 3.23 | 3.46 | 8.8 |
-| idle-civilians-100 | 3.58 | 4.16 | 4.37 | 4.9 |
-| idle-civilians-200 | 5.45 | 6.37 | 6.58 | 7.0 |
-| mixed-25 | 2.22 | 2.80 | 2.98 | 3.9 |
-| mixed-50 | 2.48 | 3.20 | 3.36 | 4.2 |
-| mixed-100 | 3.07 | 4.01 | 4.28 | 6.8 |
-| mixed-200 | 4.28 | 5.83 | 6.11 | 7.0 |
-| normal | 2.66 | 3.29 | 3.66 | 20.5 |
-| path-requests-30 | 2.37 | 2.93 | 3.10 | 4.2 |
-| pursuers-10 | 2.03 | 2.61 | 2.78 | 3.6 |
-| pursuers-25 | 2.05 | 2.88 | 3.04 | 4.0 |
-| pursuers-50 | 2.09 | 3.43 | 3.63 | 5.2 |
+| dense-civilians-100 | 3.56 | 4.16 | 4.48 | 10.6 |
+| dense-pursuers-100 | 2.20 | 5.04 | 5.41 | 8.8 |
+| distant-125 | 3.56 | 4.29 | 4.52 | 5.0 |
+| distant-250 | 5.41 | 6.41 | 6.95 | 9.9 |
+| distant-500 | 9.38 | 11.41 | 12.99 | 15.8 |
+| idle-civilians-25 | 2.23 | 2.68 | 2.84 | 4.1 |
+| idle-civilians-50 | 2.68 | 3.19 | 3.41 | 4.0 |
+| idle-civilians-100 | 3.50 | 4.06 | 4.26 | 4.5 |
+| idle-civilians-200 | 5.28 | 6.23 | 6.48 | 9.8 |
+| mixed-25 | 2.17 | 2.75 | 2.91 | 4.3 |
+| mixed-50 | 2.43 | 3.14 | 3.34 | 6.6 |
+| mixed-100 | 3.00 | 3.94 | 4.23 | 5.6 |
+| mixed-200 | 4.19 | 5.69 | 5.97 | 6.8 |
+| normal | 2.54 | 3.10 | 3.28 | 4.3 |
+| path-requests-30 | 2.36 | 2.95 | 3.25 | 4.1 |
+| pursuers-10 | 1.98 | 2.53 | 2.66 | 3.7 |
+| pursuers-25 | 1.98 | 2.79 | 2.95 | 3.3 |
+| pursuers-50 | 2.05 | 3.35 | 3.54 | 3.9 |
 
 ## Desktop fixed tick times
 
 | workload | p50 ms | p95 ms | p99 ms | max ms |
 | --- | --- | --- | --- | --- |
-| dense-civilians-100 | 0.54 | 0.65 | 0.70 | 0.8 |
-| dense-pursuers-100 | 2.77 | 3.14 | 3.25 | 3.4 |
-| distant-125 | 0.67 | 0.82 | 0.95 | 1.7 |
-| distant-250 | 0.92 | 1.07 | 1.18 | 1.3 |
-| distant-500 | 1.37 | 1.68 | 1.90 | 2.1 |
-| idle-civilians-25 | 0.43 | 0.56 | 0.71 | 1.0 |
-| idle-civilians-50 | 0.49 | 0.63 | 0.76 | 1.0 |
-| idle-civilians-100 | 0.54 | 0.62 | 0.66 | 0.7 |
-| idle-civilians-200 | 0.62 | 0.75 | 0.86 | 1.0 |
-| mixed-25 | 0.55 | 0.71 | 0.86 | 1.7 |
-| mixed-50 | 0.70 | 0.87 | 0.95 | 1.0 |
-| mixed-100 | 0.94 | 1.16 | 1.31 | 1.5 |
-| mixed-200 | 1.61 | 1.85 | 2.00 | 2.2 |
-| normal | 0.59 | 0.71 | 0.91 | 1.7 |
-| path-requests-30 | 0.52 | 0.70 | 0.83 | 1.8 |
-| pursuers-10 | 0.58 | 0.76 | 0.84 | 1.0 |
-| pursuers-25 | 0.84 | 1.01 | 1.11 | 1.5 |
-| pursuers-50 | 1.38 | 1.62 | 1.74 | 2.2 |
+| dense-civilians-100 | 0.55 | 0.64 | 0.77 | 0.9 |
+| dense-pursuers-100 | 2.76 | 3.17 | 3.49 | 4.3 |
+| distant-125 | 0.67 | 0.81 | 0.88 | 1.1 |
+| distant-250 | 0.92 | 1.09 | 1.21 | 1.4 |
+| distant-500 | 1.38 | 1.77 | 2.24 | 2.6 |
+| idle-civilians-25 | 0.42 | 0.53 | 0.64 | 2.0 |
+| idle-civilians-50 | 0.50 | 0.61 | 0.70 | 0.8 |
+| idle-civilians-100 | 0.53 | 0.60 | 0.66 | 0.8 |
+| idle-civilians-200 | 0.60 | 0.73 | 0.85 | 1.5 |
+| mixed-25 | 0.54 | 0.71 | 0.80 | 0.9 |
+| mixed-50 | 0.69 | 0.87 | 0.96 | 1.2 |
+| mixed-100 | 0.92 | 1.14 | 1.31 | 1.6 |
+| mixed-200 | 1.59 | 1.83 | 1.89 | 2.0 |
+| normal | 0.57 | 0.66 | 0.72 | 0.9 |
+| path-requests-30 | 0.54 | 0.72 | 0.82 | 1.5 |
+| pursuers-10 | 0.56 | 0.72 | 0.78 | 0.8 |
+| pursuers-25 | 0.82 | 1.02 | 1.15 | 1.2 |
+| pursuers-50 | 1.36 | 1.58 | 1.67 | 1.8 |
