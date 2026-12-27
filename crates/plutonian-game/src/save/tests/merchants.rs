@@ -74,6 +74,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     reloaded
         .apply_catalogs(
             items,
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
@@ -176,6 +177,7 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
     let error = snapshot
         .apply_catalogs(
             test_items(),
+            &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),

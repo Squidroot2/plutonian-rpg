@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs};
+use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, NpcRole, Npcs};
 use crate::{
     enemy,
     guard::GuardPost,
@@ -234,7 +234,7 @@ impl PlacedEncounter {
 #[serde(deny_unknown_fields)]
 pub struct GuardPostPlacement {
     pub(crate) id: ContentId,
-    npc: ContentId,
+    npc: NpcId,
     position: [f32; 3],
     facing_xz: [f32; 2],
     pub interaction_height_m: f32,
@@ -248,7 +248,7 @@ impl GuardPostPlacement {
     }
 
     pub fn npc(&self) -> NpcId {
-        NpcId::from_key(self.npc.as_str()).expect("guard assignment must be validated at boot")
+        self.npc
     }
 
     pub fn home(&self) -> Transform {
@@ -520,18 +520,17 @@ impl Placements {
                     "Guard post {id} must set consequential: true; dedicated NPC posts do not renew"
                 ));
             }
-            let Some(npc @ (NpcId::Sella | NpcId::Orren)) = NpcId::from_key(entry.npc.as_str())
-            else {
+            let npc = entry.npc;
+            if !npcs.contains(npc) {
+                return Err(format!("Guard post {id} field npc names unknown NPC {npc}"));
+            }
+            if npcs.role(npc) != NpcRole::Guard {
                 return Err(format!(
-                    "Guard post {id} must assign Sella or Orren, found {}",
-                    entry.npc
+                    "Guard post {id} field npc must name a guard, found {npc}"
                 ));
-            };
+            }
             if !guards.insert(npc) {
-                return Err(format!(
-                    "Guard post {id} repeats guard assignment {}",
-                    entry.npc
-                ));
+                return Err(format!("Guard post {id} repeats guard assignment {npc}"));
             }
             let facing = Vec2::from_array(entry.facing_xz);
             if !Vec3::from_array(entry.position).is_finite()
@@ -544,12 +543,21 @@ impl Placements {
                 ));
             }
             npcs.try_loadout(npc, items)
-                .map_err(|error| format!("Guard post {id} ({}): {error}", entry.npc))?;
+                .map_err(|error| format!("Guard post {id} ({npc}): {error}"))?;
         }
         for post in GuardPost::VARIANTS {
             if !ids.contains(&post.key()) {
                 return Err(format!("Missing guard post {}", post.key()));
             }
+        }
+        // A guard is spawned only by its post, so an unposted one never appears.
+        if let Some(npc) = npcs
+            .ids()
+            .find(|&npc| npcs.role(npc) == NpcRole::Guard && !guards.contains(&npc))
+        {
+            return Err(format!(
+                "NPC {npc} field role is guard but no guard post names it"
+            ));
         }
         Ok(())
     }

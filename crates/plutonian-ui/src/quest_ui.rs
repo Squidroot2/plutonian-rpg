@@ -12,8 +12,8 @@ use plutonian_game::{
     player::PlayerRead,
     player_menu::{MenuTab, PlayerMenu},
     quest::{
-        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
-        QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
+        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestId,
+        QuestJournal, QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
     save::SessionReset,
 };
@@ -22,11 +22,11 @@ use strum::VariantArray;
 pub struct QuestUiPlugin;
 
 #[derive(Resource, Default)]
-pub struct QuestSelection(Option<String>);
+pub struct QuestSelection(Option<QuestId>);
 
 impl QuestSelection {
-    pub fn selected(&self) -> Option<&str> {
-        self.0.as_deref()
+    pub fn selected(&self) -> Option<QuestId> {
+        self.0
     }
 }
 
@@ -77,7 +77,7 @@ pub struct QuestSubtabButton(pub QuestSubtab);
 /// clicking toggles the journal, whose revision bump rebuilds the rows.
 #[derive(Component)]
 pub struct QuestTrackToggle {
-    pub id: String,
+    pub id: QuestId,
     pub tracked: bool,
 }
 #[derive(Component)]
@@ -91,7 +91,7 @@ enum QuestCounter {
 }
 #[derive(Component)]
 pub struct QuestRow {
-    pub id: String,
+    pub id: QuestId,
     pub status: QuestStatus,
 }
 impl Plugin for QuestUiPlugin {
@@ -214,13 +214,13 @@ fn rebuild_list(
             let mut row = list.spawn((
                 button(),
                 QuestRow {
-                    id: quest.id.clone(),
+                    id: quest.id,
                     status: progress.status(),
                 },
             ));
             row.insert(background).observe(select).with_children(|row| {
                 if progress.status() == QuestStatus::Active {
-                    spawn_track_toggle(row, &quest.id, journal.is_tracked(&quest.id));
+                    spawn_track_toggle(row, quest.id, journal.is_tracked(quest.id));
                 }
                 row.spawn((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
             });
@@ -231,12 +231,9 @@ fn rebuild_list(
 /// A checkbox showing one active quest's tracked state.
 /// Only active rows spawn one; completed and failed rows stay free of
 /// tracking controls.
-fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: &str, tracked: bool) {
+fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: QuestId, tracked: bool) {
     let mut toggle = parent.spawn((
-        QuestTrackToggle {
-            id: id.to_owned(),
-            tracked,
-        },
+        QuestTrackToggle { id, tracked },
         Node {
             width: px(20.0),
             height: px(20.0),
@@ -270,7 +267,7 @@ fn sync(
     mut details: Query<(Entity, Option<&Children>, &mut ScrollPosition), With<QuestDetails>>,
     mut rows: Query<(&QuestRow, &mut BackgroundColor), Without<QuestSubtabButton>>,
     mut buttons: Query<(&QuestSubtabButton, &mut BackgroundColor)>,
-    mut previous: Local<Option<String>>,
+    mut previous: Local<Option<QuestId>>,
     mut seen_journal: Local<Option<u64>>,
 ) {
     let journal_changed = *seen_journal != Some(journal.revision());
@@ -287,7 +284,7 @@ fn sync(
         .iter()
         .any(|(quest, _)| Some(&quest.id) == selection.0.as_ref())
     {
-        selection.0 = visible.first().map(|(quest, _)| quest.id.clone());
+        selection.0 = visible.first().map(|(quest, _)| quest.id);
     }
     if (journal_changed || subtab.is_changed())
         && let Ok((entity, children)) = list.single()
@@ -426,7 +423,7 @@ fn select(
         && click.button == PointerButton::Primary
         && let Ok(row) = rows.get(click.entity)
     {
-        selection.0 = Some(row.id.clone());
+        selection.0 = Some(row.id);
     }
 }
 
@@ -447,8 +444,8 @@ fn toggle_tracking(
         return;
     };
     click.propagate(false);
-    let id = toggle.id.clone();
-    journal.toggle_tracked(&id);
+    let id = toggle.id;
+    journal.toggle_tracked(id);
 }
 
 fn select_subtab(
@@ -498,11 +495,11 @@ mod tests {
         app.add_plugins(QuestUiPlugin);
         {
             let world = app.world_mut();
-            world.resource_mut::<QuestSelection>().0 = Some("previous-session".into());
+            world.resource_mut::<QuestSelection>().0 = Some(QuestId::new("previous_session"));
             *world.resource_mut::<QuestSubtab>() = QuestSubtab::Completed;
             assert_eq!(
-                world.resource::<QuestSelection>().0.as_deref(),
-                Some("previous-session")
+                world.resource::<QuestSelection>().0,
+                Some(QuestId::new("previous_session"))
             );
             assert_eq!(*world.resource::<QuestSubtab>(), QuestSubtab::Completed);
         }
@@ -542,13 +539,10 @@ mod tests {
         app
     }
 
-    fn rows(app: &mut App) -> Vec<(String, QuestStatus)> {
+    fn rows(app: &mut App) -> Vec<(QuestId, QuestStatus)> {
         let world = app.world_mut();
         let mut query = world.query::<&QuestRow>();
-        query
-            .iter(world)
-            .map(|row| (row.id.clone(), row.status))
-            .collect()
+        query.iter(world).map(|row| (row.id, row.status)).collect()
     }
 
     fn subtab(app: &App) -> QuestSubtab {
@@ -568,8 +562,8 @@ mod tests {
         }
     }
 
-    fn selection(app: &App) -> Option<String> {
-        app.world().resource::<QuestSelection>().0.clone()
+    fn selection(app: &App) -> Option<QuestId> {
+        app.world().resource::<QuestSelection>().0
     }
 
     fn detail_texts(app: &mut App) -> Vec<String> {
@@ -603,30 +597,30 @@ mod tests {
         app.update();
     }
 
-    fn toggles(app: &mut App) -> BTreeMap<String, bool> {
+    fn toggles(app: &mut App) -> BTreeMap<QuestId, bool> {
         let world = app.world_mut();
         let mut query = world.query::<&QuestTrackToggle>();
         query
             .iter(world)
-            .map(|toggle| (toggle.id.clone(), toggle.tracked))
+            .map(|toggle| (toggle.id, toggle.tracked))
             .collect()
     }
 
-    fn toggle_state(app: &mut App, id: &str) -> bool {
+    fn toggle_state(app: &mut App, id: QuestId) -> bool {
         toggles(app)
-            .get(id)
+            .get(&id)
             .copied()
             .expect("the quest must have a tracking checkbox")
     }
 
-    fn tracked_ids(app: &App) -> Vec<String> {
+    fn tracked_ids(app: &App) -> Vec<QuestId> {
         app.world()
             .resource::<QuestJournal>()
             .tracked_quests()
             .to_vec()
     }
 
-    fn journal_is_tracked(app: &App, id: &str) -> bool {
+    fn journal_is_tracked(app: &App, id: QuestId) -> bool {
         app.world().resource::<QuestJournal>().is_tracked(id)
     }
 
@@ -652,7 +646,7 @@ mod tests {
         app.update();
     }
 
-    fn click_toggle(app: &mut App, id: &str) {
+    fn click_toggle(app: &mut App, id: QuestId) {
         let entity = {
             let world = app.world_mut();
             let mut query = world.query::<(Entity, &QuestTrackToggle)>();
@@ -665,7 +659,7 @@ mod tests {
         click_entity(app, entity);
     }
 
-    fn click_row(app: &mut App, id: &str) {
+    fn click_row(app: &mut App, id: QuestId) {
         let entity = {
             let world = app.world_mut();
             let mut query = world.query::<(Entity, &QuestRow)>();
@@ -689,33 +683,30 @@ mod tests {
         assert_eq!(
             rows(&mut app),
             [
-                (OLD_RELAY.into(), QuestStatus::Active),
-                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+                (OLD_RELAY, QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY, QuestStatus::Active),
             ]
         );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
 
         click_subtab(&mut app, QuestSubtab::Completed);
         assert_highlighted_subtab(&mut app, QuestSubtab::Completed);
-        assert_eq!(
-            rows(&mut app),
-            [(RELIGHT_BEACON.into(), QuestStatus::Completed)]
-        );
-        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
+        assert_eq!(rows(&mut app), [(RELIGHT_BEACON, QuestStatus::Completed)]);
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON));
 
         click_subtab(&mut app, QuestSubtab::Failed);
-        assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Failed)]);
-        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
+        assert_eq!(rows(&mut app), [(LAST_LIGHT, QuestStatus::Failed)]);
+        assert_eq!(selection(&app), Some(LAST_LIGHT));
 
         click_subtab(&mut app, QuestSubtab::Active);
         assert_eq!(
             rows(&mut app),
             [
-                (OLD_RELAY.into(), QuestStatus::Active),
-                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+                (OLD_RELAY, QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY, QuestStatus::Active),
             ]
         );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
     }
 
     #[test]
@@ -738,9 +729,9 @@ mod tests {
         app.update();
         assert_eq!(
             rows(&mut app),
-            [(CONTAIN_THE_HUSHCAPS.into(), QuestStatus::Active)]
+            [(CONTAIN_THE_HUSHCAPS, QuestStatus::Active)]
         );
-        assert_eq!(selection(&app), Some(CONTAIN_THE_HUSHCAPS.into()));
+        assert_eq!(selection(&app), Some(CONTAIN_THE_HUSHCAPS));
         assert!(
             detail_texts(&mut app).contains(&format!("Hushcaps defeated  0/{CAVERN_HUSHCAP_GOAL}"))
         );
@@ -749,7 +740,7 @@ mod tests {
     #[test]
     fn recording_through_the_bypass_rebuilds_the_rows_and_details() {
         let mut app = quest_log_app(test_journal());
-        assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Active)]);
+        assert_eq!(rows(&mut app), [(LAST_LIGHT, QuestStatus::Active)]);
 
         // Record through the bypass so only the revision bump can
         // refresh the log; a change tick would not fire here.
@@ -767,11 +758,11 @@ mod tests {
         assert_eq!(
             rows(&mut app),
             [
-                (OLD_RELAY.into(), QuestStatus::Active),
-                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+                (OLD_RELAY, QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY, QuestStatus::Active),
             ]
         );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
     }
 
     #[test]
@@ -789,7 +780,7 @@ mod tests {
         press(&mut app, KeyCode::KeyD);
         assert_eq!(subtab(&app), QuestSubtab::Completed);
         assert_highlighted_subtab(&mut app, QuestSubtab::Completed);
-        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON));
         press(&mut app, KeyCode::ArrowRight);
         assert_eq!(subtab(&app), QuestSubtab::Failed);
         press(&mut app, KeyCode::ArrowRight);
@@ -812,7 +803,7 @@ mod tests {
         }
         app.update();
         assert_eq!(subtab(&app), QuestSubtab::Active);
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_highlighted_subtab(&mut app, QuestSubtab::Active);
     }
 
@@ -821,13 +812,10 @@ mod tests {
         let mut app = quest_log_app(three_status_journal());
         assert_eq!(
             toggles(&mut app),
-            BTreeMap::from([
-                (OLD_RELAY.to_owned(), true),
-                (REST_BEFORE_THE_RELAY.to_owned(), true),
-            ]),
+            BTreeMap::from([(OLD_RELAY, true), (REST_BEFORE_THE_RELAY, true),]),
             "both active quests start auto-tracked"
         );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         let details_before = details_texts(&mut app);
 
         // Uncheck the nonselected row: only tracking changes.
@@ -835,7 +823,7 @@ mod tests {
         assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
         assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
         assert!(journal_is_tracked(&app, OLD_RELAY));
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
         // An idle frame leaves the checkbox and details untouched.
@@ -847,14 +835,14 @@ mod tests {
         click_toggle(&mut app, REST_BEFORE_THE_RELAY);
         assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
         assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
         // The selected row's own checkbox also toggles tracking only.
         click_toggle(&mut app, OLD_RELAY);
         assert!(!journal_is_tracked(&app, OLD_RELAY));
         assert!(!toggle_state(&mut app, OLD_RELAY));
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
         // Completed and Failed rows carry no tracking controls, and
@@ -866,10 +854,7 @@ mod tests {
         click_subtab(&mut app, QuestSubtab::Active);
         assert_eq!(
             toggles(&mut app),
-            BTreeMap::from([
-                (OLD_RELAY.to_owned(), false),
-                (REST_BEFORE_THE_RELAY.to_owned(), true),
-            ])
+            BTreeMap::from([(OLD_RELAY, false), (REST_BEFORE_THE_RELAY, true),])
         );
     }
 
@@ -877,10 +862,10 @@ mod tests {
     fn clicking_a_title_selects_the_quest_without_changing_tracking() {
         let mut app = quest_log_app(three_status_journal());
         click_toggle(&mut app, REST_BEFORE_THE_RELAY);
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
 
         click_row(&mut app, REST_BEFORE_THE_RELAY);
-        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY.into()));
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY));
         assert!(
             !journal_is_tracked(&app, REST_BEFORE_THE_RELAY),
             "selecting a quest must not check its box"
@@ -928,14 +913,14 @@ mod tests {
     #[test]
     fn checking_a_fourth_quest_replaces_the_oldest_and_updates_both_rows() {
         let mut app = quest_log_app(four_active_journal());
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(
             toggles(&mut app),
             BTreeMap::from([
-                (OLD_RELAY.to_owned(), false),
-                (REST_BEFORE_THE_RELAY.to_owned(), false),
-                (CONTAIN_THE_HUSHCAPS.to_owned(), false),
-                (WORM_NEST.to_owned(), false),
+                (OLD_RELAY, false),
+                (REST_BEFORE_THE_RELAY, false),
+                (CONTAIN_THE_HUSHCAPS, false),
+                (WORM_NEST, false),
             ])
         );
 
@@ -961,6 +946,6 @@ mod tests {
             toggle_state(&mut app, CONTAIN_THE_HUSHCAPS),
             "the new row checks"
         );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(selection(&app), Some(OLD_RELAY));
     }
 }

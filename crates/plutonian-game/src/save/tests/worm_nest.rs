@@ -140,6 +140,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         0,
         &mut loaded_run,
         test_items(),
+        &crate::content::test_npcs(),
         &placements,
         crate::content::test_powers(),
         crate::content::test_recipes(),

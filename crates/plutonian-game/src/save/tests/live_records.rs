@@ -5,6 +5,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     use crate::sawjaw::{CORPSE_GROUND_OFFSET, Sawjaw, SawjawFlight};
 
     let mut world = World::new();
+    world.insert_resource(crate::content::test_npcs());
     world.init_resource::<LiveAreaRecords>();
     let chamber = crate::content::test_placements()
         .sawjaw_chamber(ContentId::new("bat_cave"))

@@ -2,7 +2,7 @@
 use super::{ShotStep, fail};
 use crate::{
     GameState,
-    content::{Items, Placements, Powers, Recipes, Skills},
+    content::{Items, Npcs, Placements, Powers, Recipes, Skills},
     save::{RunSave, SaveSlot},
 };
 use bevy::{app::AppExit, ecs::system::SystemParam, prelude::*};
@@ -43,6 +43,7 @@ pub(super) struct CheckpointLoader<'w> {
     slot: ResMut<'w, SaveSlot>,
     run: ResMut<'w, RunSave>,
     items: Res<'w, Items>,
+    npcs: Res<'w, Npcs>,
     placements: Res<'w, Placements>,
     powers: Res<'w, Powers>,
     recipes: Res<'w, Recipes>,
@@ -63,6 +64,7 @@ impl CheckpointLoader<'_> {
                 index,
                 &mut self.run,
                 &self.items,
+                &self.npcs,
                 &self.placements,
                 &self.powers,
                 &self.recipes,

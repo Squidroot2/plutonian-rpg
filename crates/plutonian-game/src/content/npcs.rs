@@ -11,117 +11,149 @@ use crate::{
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::{collections::BTreeMap, ops::RangeInclusive};
-use strum::VariantArray;
 
-#[derive(
-    Component, Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray,
+super::ids::catalog_id!(
+    /// A person's identity. Membership comes from the NPC catalog;
+    /// the constants here are only the people Rust mechanics single out.
+    #[derive(Component)]
+    NpcId
+);
+
+#[expect(
+    non_upper_case_globals,
+    reason = "Story hooks are written as PascalCase constants matching the catalog keys."
 )]
-#[serde(rename_all = "snake_case")]
-pub enum NpcId {
-    Sella,
-    Orren,
-    Nemi,
-    Isera,
-    Vey,
-    Tovan,
-    Orla,
-    Auditor,
-    Innkeeper,
-    Ilo,
-    Aumer,
-    Ysolde,
-    Brannoc,
-    Cael,
-    Maren,
-    Hollis,
-    Pim,
-}
-
 impl NpcId {
+    pub const Sella: Self = Self::new("sella");
+    pub const Orren: Self = Self::new("orren");
+    pub const Nemi: Self = Self::new("nemi");
+    pub const Isera: Self = Self::new("isera");
+    pub const Vey: Self = Self::new("vey");
+    pub const Tovan: Self = Self::new("tovan");
+    pub const Orla: Self = Self::new("orla");
+    pub const Auditor: Self = Self::new("auditor");
+    pub const Innkeeper: Self = Self::new("innkeeper");
+    pub const Ilo: Self = Self::new("ilo");
+    pub const Aumer: Self = Self::new("aumer");
+    pub const Ysolde: Self = Self::new("ysolde");
+    pub const Brannoc: Self = Self::new("brannoc");
+    pub const Cael: Self = Self::new("cael");
+    pub const Maren: Self = Self::new("maren");
+    pub const Hollis: Self = Self::new("hollis");
+    pub const Pim: Self = Self::new("pim");
+
     /// The traveling caravan's speakers.
     pub const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
-    /// The Order of The Creator's house: the Master, two Elders, two resident
-    /// Fellows, the missing Fellow (Hollis), and the Novice.
-    pub const CLARA_ABBEY: [Self; 7] = [
-        Self::Aumer,
-        Self::Ysolde,
-        Self::Brannoc,
-        Self::Cael,
-        Self::Maren,
-        Self::Hollis,
-        Self::Pim,
-    ];
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Sella => "sella",
-            Self::Orren => "orren",
-            Self::Nemi => "nemi",
-            Self::Isera => "isera",
-            Self::Vey => "vey",
-            Self::Tovan => "tovan",
-            Self::Orla => "orla",
-            Self::Auditor => "auditor",
-            Self::Innkeeper => "innkeeper",
-            Self::Ilo => "ilo",
-            Self::Aumer => "aumer",
-            Self::Ysolde => "ysolde",
-            Self::Brannoc => "brannoc",
-            Self::Cael => "cael",
-            Self::Maren => "maren",
-            Self::Hollis => "hollis",
-            Self::Pim => "pim",
-        }
-    }
-
-    pub(crate) const fn display_name(self) -> &'static str {
-        match self {
-            Self::Sella => "Sella",
-            Self::Orren => "Orren",
-            Self::Nemi => "Nemi",
-            Self::Isera => "Isera",
-            Self::Vey => "Vey",
-            Self::Tovan => "Tovan",
-            Self::Orla => "Orla",
-            Self::Auditor => "Auditor",
-            Self::Innkeeper => "Innkeeper",
-            Self::Ilo => "Ilo",
-            Self::Aumer => "Master Aumer",
-            Self::Ysolde => "Elder Ysolde",
-            Self::Brannoc => "Elder Brannoc",
-            Self::Cael => "Fellow Cael",
-            Self::Maren => "Fellow Maren",
-            Self::Hollis => "Fellow Hollis",
-            Self::Pim => "Novice Pim",
-        }
-    }
-
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        Self::VARIANTS.iter().copied().find(|id| id.key() == key)
-    }
-
-    /// The Area this person lives in: where they spawn, speak, flee, and
-    /// keep their live record while it is absent.
-    pub(crate) fn area(self) -> Area {
-        if Self::CLARA_ABBEY.contains(&self) {
-            Area::ClaraAbbey
-        } else {
-            Area::Surface
-        }
-    }
-
-    pub(crate) fn persists_in_checkpoint(self) -> bool {
-        matches!(
-            self,
-            Self::Nemi | Self::Auditor | Self::Innkeeper | Self::Ilo
-        ) || Self::CARAVAN.contains(&self)
-            || Self::CLARA_ABBEY.contains(&self)
-    }
-
-    pub(crate) fn persistent_id(key: &str) -> Option<Self> {
-        Self::from_key(key).filter(|id| id.persists_in_checkpoint())
-    }
 }
+
+/// How an NPC behaves mechanically.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcRole {
+    /// Persists in checkpoints as an NPC record.
+    #[default]
+    Civilian,
+    /// Holds a guard post, which persists it as an encounter instead,
+    /// and needs a melee weapon.
+    Guard,
+}
+
+/// People Rust mechanics name, so the catalog has to supply each one
+/// with the role and Area the mechanic relies on.
+const HOOKS: [(NpcId, NpcRole, Area, &str); 17] = [
+    (
+        NpcId::Sella,
+        NpcRole::Guard,
+        Area::Surface,
+        "the combat simulator",
+    ),
+    (
+        NpcId::Orren,
+        NpcRole::Guard,
+        Area::Surface,
+        "the footing drill",
+    ),
+    (
+        NpcId::Nemi,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the beacon keeper",
+    ),
+    (
+        NpcId::Isera,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the caravan",
+    ),
+    (NpcId::Vey, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Tovan,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the caravan shop",
+    ),
+    (NpcId::Orla, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Auditor,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the overlook meeting",
+    ),
+    (
+        NpcId::Innkeeper,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the Crossing inn",
+    ),
+    (
+        NpcId::Ilo,
+        NpcRole::Civilian,
+        Area::Surface,
+        "the waystone road",
+    ),
+    (
+        NpcId::Aumer,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Ysolde,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Brannoc,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Cael,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Maren,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Hollis,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+    (
+        NpcId::Pim,
+        NpcRole::Civilian,
+        Area::ClaraAbbey,
+        "the Order's posts",
+    ),
+];
 
 #[derive(Asset, TypePath, Resource, Clone, Deserialize)]
 #[serde(transparent)]
@@ -136,6 +168,13 @@ impl Catalog for Npcs {
 #[serde(deny_unknown_fields)]
 struct NpcDefinition {
     id: NpcId,
+    name: String,
+    /// The Area this person lives in: where they spawn, speak, flee, and
+    /// keep their live record while it is absent.
+    #[serde(default)]
+    area: Area,
+    #[serde(default)]
+    role: NpcRole,
     #[serde(default)]
     attributes: Ranks,
     #[serde(default)]
@@ -301,7 +340,7 @@ impl NpcDefinition {
                 return Err(format!("Invalid inventory quantity for {}", stack.item));
             }
         }
-        if matches!(self.id, NpcId::Sella | NpcId::Orren)
+        if self.role == NpcRole::Guard
             && equipment
                 .get(EquipmentSlot::MainHand)
                 .and_then(|item| items[item].attack())
@@ -320,6 +359,9 @@ impl Npcs {
             let key = npc.id.key();
             if !seen.insert(npc.id) {
                 return Err(format!("{}: duplicate NPC {key}", Self::PATH));
+            }
+            if npc.name.trim().is_empty() {
+                return Err(format!("{} entry {key}: field name is blank", Self::PATH));
             }
             npc.build(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
@@ -343,23 +385,61 @@ impl Npcs {
                 ));
             }
         }
-        for id in [
-            NpcId::Sella,
-            NpcId::Orren,
-            NpcId::Nemi,
-            NpcId::Auditor,
-            NpcId::Innkeeper,
-            NpcId::Ilo,
-        ]
-        .into_iter()
-        .chain(NpcId::CARAVAN)
-        .chain(NpcId::CLARA_ABBEY)
-        {
-            if !seen.contains(&id) {
-                return Err(format!("{}: missing NPC {}", Self::PATH, id.key()));
+        for (id, role, area, hook) in HOOKS {
+            let npc = self
+                .definition(id)
+                .ok_or_else(|| format!("{}: missing NPC {id}, needed by {hook}", Self::PATH))?;
+            if npc.role != role {
+                return Err(format!(
+                    "{} entry {id}: field role must be {role:?} for {hook}",
+                    Self::PATH
+                ));
+            }
+            if npc.area != area {
+                return Err(format!(
+                    "{} entry {id}: field area must be {area:?} for {hook}",
+                    Self::PATH
+                ));
             }
         }
         Ok(())
+    }
+
+    fn definition(&self, id: NpcId) -> Option<&NpcDefinition> {
+        self.0.iter().find(|entry| entry.id == id)
+    }
+
+    /// Every authored identity, in catalog order.
+    pub fn ids(&self) -> impl Iterator<Item = NpcId> + '_ {
+        self.0.iter().map(|entry| entry.id)
+    }
+
+    pub fn contains(&self, id: NpcId) -> bool {
+        self.definition(id).is_some()
+    }
+
+    fn require(&self, id: NpcId) -> &NpcDefinition {
+        self.definition(id)
+            .expect("NPC identities are validated against the catalog")
+    }
+
+    pub fn name(&self, id: NpcId) -> &str {
+        &self.require(id).name
+    }
+
+    pub fn area(&self, id: NpcId) -> Area {
+        self.require(id).area
+    }
+
+    pub fn role(&self, id: NpcId) -> NpcRole {
+        self.require(id).role
+    }
+
+    /// Whether checkpoints keep an NPC record for `id`. Guards persist as
+    /// encounters, and identities outside the catalog not at all.
+    pub(crate) fn persists_in_checkpoint(&self, id: NpcId) -> bool {
+        self.definition(id)
+            .is_some_and(|npc| npc.role == NpcRole::Civilian)
     }
 
     /// The validated presentation profile for `id`, or the neutral
@@ -574,11 +654,11 @@ mod tests {
         // keep the neutral defaults: an unknown role, an unknown
         // build, and an unknown appearance field fail to parse at all.
         for snippet in [
-            "[(id: nemi, appearance: (tints: [(role: bogus, color: (0.0, 0.0, 0.0))]))]",
-            "[(id: nemi, appearance: (build: bogus))]",
-            "[(id: nemi, appearance: (bogus: 1.0))]",
-            "[(id: nemi, appearance: (growth: Some(bogus)))]",
-            "[(id: nemi, appearance: (marking: Some(bogus)))]",
+            r#"[(id: "nemi", name: "Nemi", appearance: (tints: [(role: bogus, color: (0.0, 0.0, 0.0))]))]"#,
+            r#"[(id: "nemi", name: "Nemi", appearance: (build: bogus))]"#,
+            r#"[(id: "nemi", name: "Nemi", appearance: (bogus: 1.0))]"#,
+            r#"[(id: "nemi", name: "Nemi", appearance: (growth: Some(bogus)))]"#,
+            r#"[(id: "nemi", name: "Nemi", appearance: (marking: Some(bogus)))]"#,
         ] {
             let parsed: Result<Npcs, _> = ron::from_str(snippet);
             assert!(parsed.is_err(), "unknown appearance keys must not parse");
@@ -621,5 +701,24 @@ mod tests {
         assert_eq!(neutral, PlutonianAppearance::default());
         assert_eq!(neutral.scale(), 1.0);
         assert!(neutral.choices().tints.is_empty());
+    }
+
+    #[test]
+    fn declaration_order_does_not_change_who_an_id_names() {
+        let items = crate::content::test_items();
+        let npcs = test_npcs();
+        let mut reversed = test_npcs();
+        reversed.0.reverse();
+        reversed.validate(items).expect("order carries no meaning");
+        for id in npcs.ids() {
+            assert_eq!(reversed.name(id), npcs.name(id));
+            assert_eq!(reversed.area(id), npcs.area(id));
+            assert_eq!(reversed.role(id), npcs.role(id));
+            assert_eq!(reversed.appearance(id), npcs.appearance(id));
+            assert_eq!(
+                reversed.loadout(id, items).1.entries().count(),
+                npcs.loadout(id, items).1.entries().count()
+            );
+        }
     }
 }

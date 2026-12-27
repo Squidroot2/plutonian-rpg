@@ -1300,6 +1300,7 @@ pub(crate) fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, S
                 0,
                 &mut run,
                 test_items(),
+                &crate::content::test_npcs(),
                 test_placements(),
                 test_powers(),
                 test_recipes(),
@@ -1345,6 +1346,7 @@ pub(crate) fn insert_pickup_stubs(world: &mut World) {
 pub(crate) fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
+    world.insert_resource(crate::content::test_npcs());
     world.init_resource::<LiveAreaRecords>();
     world.init_resource::<Hostility>();
     world.init_resource::<Messages<ActorDefeated>>();

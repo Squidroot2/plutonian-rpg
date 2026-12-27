@@ -36,7 +36,7 @@ const NIVALIS_REGION: ContentId = ContentId::new("nivalis");
 
 /// Identity of the contextual rest tip for *Rest Before the Relay*.
 pub const REST_TIP_ID: TipId = TipId::new(
-    ContentId::new(REST_BEFORE_THE_RELAY),
+    REST_BEFORE_THE_RELAY.id(),
     ContentId::new(REST_BEFORE_THE_RELAY_OBJECTIVE),
 );
 
