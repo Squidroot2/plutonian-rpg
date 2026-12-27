@@ -1,5 +1,9 @@
 use super::{Bite, ChamberBounds, Enemy};
-use crate::{combat::Dead, player::Player};
+use crate::{
+    combat::Dead,
+    player::Player,
+    workload::{Counter, count},
+};
 use avian3d::prelude::*;
 use bevy::{ecs::entity::EntityHashMap, prelude::*};
 
@@ -105,6 +109,7 @@ impl PursuitCrowd {
             .bodies
             .iter()
             .filter(|&(other, body)| {
+                count(Counter::PursuitCandidates);
                 if *other == entity || body.bottom >= actor.top || body.top <= actor.bottom {
                     return false;
                 }

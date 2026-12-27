@@ -10,6 +10,7 @@ use crate::{
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
+    workload::{Counter, count},
     world::Area,
 };
 use avian3d::prelude::*;
@@ -280,6 +281,7 @@ fn set_route_targets(
 
 fn stop_occupied(actor: &Blocker, stop: Vec2, blockers: &[Blocker]) -> bool {
     blockers.iter().any(|other| {
+        count(Counter::RouteCandidates);
         if other.entity == actor.entity || !other.vertically_overlaps(actor.bottom, actor.top) {
             return false;
         }
@@ -332,6 +334,7 @@ fn passing_waypoint(
     let blocker = blockers
         .iter()
         .filter(|other| {
+            count(Counter::RouteCandidates);
             if other.entity == actor.entity || !other.vertically_overlaps(actor.bottom, actor.top) {
                 return false;
             }

@@ -65,6 +65,7 @@ pub mod trading;
 /// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
 pub mod travel;
 pub mod weapon;
+pub mod workload;
 pub mod world;
 pub mod worm;
 pub mod worm_nest;

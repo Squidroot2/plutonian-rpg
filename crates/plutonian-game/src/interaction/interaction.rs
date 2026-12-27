@@ -1,3 +1,4 @@
+use crate::workload::{Counter, count};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -459,6 +460,7 @@ fn find_target(
     let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
     let mut closest = INTERACT_RANGE;
     for candidate in &targets {
+        count(Counter::InteractionCandidates);
         let Some((interaction, point)) = candidate.interaction(
             player.area,
             caravan_parked,
@@ -493,6 +495,7 @@ pub fn unobstructed(
     player: Entity,
     target: Entity,
 ) -> bool {
+    count(Counter::LineProbes);
     Dir3::new(delta).is_ok_and(|direction| {
         interaction_blocker(spatial, origin, direction, distance, player, target).is_none()
     })
