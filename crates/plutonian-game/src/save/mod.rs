@@ -67,6 +67,7 @@ use crate::{
     loading::GameAssets,
     nemi::Nemi,
     npc_flight::{FleeState, SavedFleeState},
+    order::OrderRank,
     player::{CharacterProgress, MovementInput, Player, SavedProgress, request_game_over},
     player_menu::PlayerMenu,
     powers::KnownPowers,

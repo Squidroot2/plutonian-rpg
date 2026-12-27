@@ -149,6 +149,15 @@ impl GameAssets {
                 })
     }
 
+    /// The aligned (visual, collision) scenes that make up the Surface terrain,
+    /// for drivers that measure or scale it.
+    pub fn surface_terrain(&self) -> impl Iterator<Item = &(Handle<Gltf>, Handle<Gltf>)> {
+        [&self.outpost, &self.south_basin, &self.clara_pass]
+            .into_iter()
+            .flatten()
+            .chain(self.crossing.iter().map(|crossing| &crossing.terrain))
+    }
+
     fn audio_handles(&self) -> [&Handle<AudioSource>; 3] {
         [&self.footstep_sound, &self.equip_sound, &self.unequip_sound]
     }
@@ -247,7 +256,7 @@ pub fn scene_ready(event: On<WorldInstanceReady>, mut commands: Commands) {
 }
 
 /// Instantiate aligned terrain scenes and track hierarchy completion on the collision root.
-pub(crate) fn spawn_static_scenes(
+pub fn spawn_static_scenes(
     commands: &mut Commands,
     models: &Assets<Gltf>,
     handles: &(Handle<Gltf>, Handle<Gltf>),
@@ -434,7 +443,13 @@ fn check(
         ResMut<Assets<Mesh>>,
     ),
     (catalogs, dialogue_catalogs): (Res<Assets<QuestCatalog>>, Res<Assets<DialogueCatalog>>),
-    (items, recipes, skills, npcs): (Res<Items>, Res<Recipes>, Res<Skills>, Res<Npcs>),
+    (items, recipes, skills, powers, npcs): (
+        Res<Items>,
+        Res<Recipes>,
+        Res<Skills>,
+        Res<crate::content::Powers>,
+        Res<Npcs>,
+    ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     clips: Res<Assets<AnimationClip>>,
@@ -523,6 +538,7 @@ fn check(
         items: &items,
         recipes: &recipes,
         skills: &skills,
+        powers: &powers,
         quests: catalog,
     }) {
         status.error = Some(format!("Invalid dialogue catalogue: {error}"));

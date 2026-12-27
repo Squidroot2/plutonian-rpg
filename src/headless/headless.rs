@@ -92,6 +92,7 @@ fn explicit_new_player_name_survives_load_session_and_a_checkpoint_reload_restor
         "Explicit Name"
     );
 
+    *app.world_mut().actor_data_mut::<crate::order::OrderRank>() = crate::order::OrderRank::Novice;
     save_at_checkpoint_bed(&mut app);
     let saved_name = app
         .world()
@@ -107,7 +108,13 @@ fn explicit_new_player_name_survives_load_session_and_a_checkpoint_reload_restor
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Changed Name".into();
+    *app.world_mut().actor_data_mut::<crate::order::OrderRank>() = crate::order::OrderRank::Master;
     load_session(&mut app);
+    assert_eq!(
+        app.world().actor_data::<crate::order::OrderRank>(),
+        &crate::order::OrderRank::Novice,
+        "an unsaved promotion is dropped with the replaced session"
+    );
     assert_eq!(
         app.world().actor_data::<crate::player::PlayerName>().0,
         "Explicit Name",

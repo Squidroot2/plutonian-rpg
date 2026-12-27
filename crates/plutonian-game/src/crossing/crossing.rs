@@ -106,7 +106,7 @@ const GATE_LIFT_M: f32 = 8.7;
 const GATE_TRAVEL_SECONDS: f32 = 3.0;
 
 pub(crate) struct CrossingAssets {
-    terrain: (Handle<Gltf>, Handle<Gltf>),
+    pub(crate) terrain: (Handle<Gltf>, Handle<Gltf>),
     gate: Handle<Gltf>,
     pub(crate) vellik: Handle<Gltf>,
     pub(crate) wagon: Handle<Gltf>,

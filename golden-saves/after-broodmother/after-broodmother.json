@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 54,
+  "format_version": 55,
   "inventory": {
     "entries": [
       {
@@ -924,6 +924,7 @@
       }
     }
   },
+  "order_rank": "none",
   "pickups": [],
   "player_name": "Nest Aftermath",
   "powers": {

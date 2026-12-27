@@ -16,7 +16,7 @@ use plutonian_game::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{CombatSystems, Dead},
-    content::Items,
+    content::{BackgroundId, Items},
     controls::{Control, Keybinds, binding_labels},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
@@ -24,7 +24,9 @@ use plutonian_game::{
     guard::OutpostSecurity,
     interaction::InteractionSystems,
     inventory::Inventory,
-    player::PlayerRead,
+    order::OrderRank,
+    player::{Player, PlayerRead},
+    powers::KnownPowers,
     quest::QuestJournal,
     skills::SkillRanks,
     trading::{Merchant, ShopUnlocks},
@@ -187,6 +189,7 @@ fn desired_panel(
     inventory: &Inventory,
     ranks: &AttributeRanks,
     skills: &SkillRanks,
+    (known_powers, order_rank, background): (&KnownPowers, OrderRank, Option<BackgroundId>),
     shop_unlocks: &ShopUnlocks,
     merchants: &Query<&Merchant, Without<Dead>>,
     bindings: &Keybinds,
@@ -217,6 +220,9 @@ fn desired_panel(
             inventory,
             items,
             skills,
+            known_powers,
+            order_rank,
+            background,
             can_trade,
             guards_hostile,
         };
@@ -293,10 +299,13 @@ fn render(
     catalog: Res<DialogueCatalog>,
     items: Res<Items>,
     journal: Res<QuestJournal>,
-    (inventory, ranks, skills): (
+    (inventory, ranks, skills, known_powers, order_rank, background): (
         PlayerRead<Inventory>,
         PlayerRead<AttributeRanks>,
         PlayerRead<SkillRanks>,
+        PlayerRead<KnownPowers>,
+        PlayerRead<OrderRank>,
+        Single<Option<&BackgroundId>, With<Player>>,
     ),
     shop_unlocks: Res<ShopUnlocks>,
     merchants: Query<&Merchant, Without<Dead>>,
@@ -319,6 +328,8 @@ fn render(
         || inventory.is_changed()
         || ranks.is_changed()
         || skills.is_changed()
+        || known_powers.is_changed()
+        || order_rank.is_changed()
         || shop_unlocks.is_changed()
         || bindings.is_changed()
         || security.as_ref().is_some_and(|alarm| alarm.is_changed()))
@@ -344,6 +355,7 @@ fn render(
         &inventory,
         &ranks,
         &skills,
+        (&known_powers, **order_rank, background.copied()),
         &shop_unlocks,
         &merchants,
         &bindings,
@@ -1144,6 +1156,9 @@ mod tests {
             inventory: &inventory,
             items: plutonian_game::content::test_items(),
             skills: &skills,
+            known_powers: &Default::default(),
+            order_rank: Default::default(),
+            background: None,
             can_trade: false,
             guards_hostile: false,
         };
