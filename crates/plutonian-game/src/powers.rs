@@ -1,5 +1,5 @@
 //! Powers: known/active selection, the shared casting cycle, and
-//! Power effects (self-heals, projectiles, and outward pulses).
+//! Power effects (on the caster, as projectiles, and as outward pulses).
 //!
 //! Casting follows the ranged firing cycle's architecture: one state machine
 //! parameterized by the cast Power's definition, cost spent only on
@@ -35,7 +35,10 @@ use crate::{
         spawn_power_projectile,
     },
     skills::{SkillContext, SkillModifiers},
-    statuses::{ActorStatuses, StatusInstanceId, StatusQuantityEvaluation},
+    statuses::{
+        ActorStatuses, ConfirmedStatusCast, StatusInstanceId, StatusProfile,
+        StatusQuantityEvaluation,
+    },
     weapon::WeaponAttack,
     world::Area,
 };
@@ -102,7 +105,7 @@ impl KnownPowers {
 ///
 /// Spawn one with [`caster_components`].
 #[derive(Component, Clone, Copy, Debug)]
-#[require(CastCycle, Transform)]
+#[require(CastCycle, Transform, Stamina)]
 pub struct PowerCaster {
     /// The Area that holds the caster, and therefore owns its projectiles.
     pub area: Area,
@@ -111,6 +114,10 @@ pub struct PowerCaster {
 /// The components a [`PowerCaster`] needs to cast `known` Powers:
 /// the shared actor pools for `ranks`, plus the Focus-derived Uumma pool and
 /// Power strength.
+///
+/// A caster that knows a status-granting Power also needs `ActorStatuses`
+/// and a `StatusProfile` with the `Casting` capability;
+/// without them the cast is refused.
 pub fn caster_components(ranks: AttributeRanks, known: KnownPowers, area: Area) -> impl Bundle {
     let (uumma, strength) = ranks.effects().focus_components();
     (
@@ -367,14 +374,14 @@ fn request_cast(
             &KnownPowers,
             &mut CastCycle,
             Option<&SkillModifiers>,
-            Option<&mut ActorStatuses>,
+            (Option<&StatusProfile>, Option<&mut ActorStatuses>),
             Option<&GroundMovement>,
             Option<&WeaponAttack>,
         ),
         (With<PowerCaster>, Without<Dead>),
     >,
 ) {
-    let Ok((ranks, uumma, known, mut cycle, modifiers, statuses, movement, attack)) =
+    let Ok((ranks, uumma, known, mut cycle, modifiers, (profile, statuses), movement, attack)) =
         casters.get_mut(request.caster)
     else {
         return;
@@ -396,6 +403,7 @@ fn request_cast(
         modifiers,
         &context,
         catalog.as_deref(),
+        profile,
         statuses,
         &mut cycle,
     );
@@ -460,6 +468,7 @@ fn finish_cast(
             &Transform,
             &mut Uumma,
             &mut Health,
+            &mut Stamina,
             &PowerStrengthMultiplier,
             Option<&mut ActorStatuses>,
         ),
@@ -467,8 +476,16 @@ fn finish_cast(
     >,
     mut commands: Commands,
 ) {
-    let Ok((player, caster, transform, mut uumma, mut health, multiplier, mut statuses)) =
-        actors.get_mut(trigger.caster)
+    let Ok((
+        player,
+        caster,
+        transform,
+        mut uumma,
+        mut health,
+        mut stamina,
+        multiplier,
+        mut statuses,
+    )) = actors.get_mut(trigger.caster)
     else {
         return;
     };
@@ -496,6 +513,18 @@ fn finish_cast(
     match definition.targeting {
         PowerTargeting::SelfHeal { strength } => {
             health.recover(f64::from(multiplier.scale(strength)));
+        }
+        PowerTargeting::SelfStamina { strength } => {
+            stamina.recover(f64::from(multiplier.scale(strength)));
+        }
+        PowerTargeting::SelfStatus { status } => {
+            // Granted once this observer has settled the cast's own costs.
+            commands.trigger(ConfirmedStatusCast {
+                caster: trigger.caster,
+                power: trigger.power,
+                status,
+                strength: *multiplier,
+            });
         }
         PowerTargeting::Projectile {
             damage,
@@ -581,7 +610,7 @@ fn start_player_cast(
             &Uumma,
             (&KnownPowers, Option<&SkillModifiers>),
             &mut CastCycle,
-            Option<&mut ActorStatuses>,
+            (Option<&StatusProfile>, Option<&mut ActorStatuses>),
             Has<Aiming>,
             Option<&RangedCycle>,
             Option<&WeaponAttack>,
@@ -601,7 +630,7 @@ fn start_player_cast(
         uumma,
         (known, modifiers),
         mut cycle,
-        statuses,
+        (profile, statuses),
         aiming,
         ranged_cycle,
         weapon_attack,
@@ -640,6 +669,7 @@ fn start_player_cast(
         modifiers,
         &power_cast_context(player),
         catalog.as_deref(),
+        profile,
         statuses,
         &mut cycle,
     );
@@ -721,12 +751,24 @@ fn try_start_cast(
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
     catalog: Option<&Statuses>,
+    profile: Option<&StatusProfile>,
     statuses: Option<Mut<'_, ActorStatuses>>,
     cycle: &mut CastCycle,
 ) {
     let Ok(definition) = powers.get(power_id) else {
         return;
     };
+    // Never charge an actor for a status it cannot carry.
+    if let PowerTargeting::SelfStatus { status } = definition.targeting {
+        let granted = catalog.and_then(|catalog| catalog.get(status));
+        let carries = statuses.is_some()
+            && granted
+                .zip(profile)
+                .is_some_and(|(granted, profile)| profile.ineligibility(granted).is_none());
+        if !carries {
+            return;
+        }
+    }
     // A discount never waives the minimum Focus.
     if ranks.rank(AttributeId::Focus) < definition.min_focus {
         return;
@@ -746,7 +788,9 @@ fn try_start_cast(
     *cycle = CastCycle::Casting {
         power: power_id,
         aim: match definition.targeting {
-            PowerTargeting::SelfHeal { .. } => CastAim::Caster,
+            PowerTargeting::SelfHeal { .. }
+            | PowerTargeting::SelfStamina { .. }
+            | PowerTargeting::SelfStatus { .. } => CastAim::Caster,
             PowerTargeting::Projectile { .. } => projectile_aim,
             PowerTargeting::OutwardPulse { .. } => CastAim::Surroundings,
         },
@@ -789,6 +833,9 @@ mod tests {
     const STEP: Duration = Duration::from_millis(50);
     const HEAL: ContentId = ContentId::new("heal");
     const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
+    const CRYSTALLINE_WARD: ContentId = ContentId::new("crystalline_ward");
+    const SECOND_WIND: ContentId = ContentId::new("second_wind");
+    const MENDING: ContentId = ContentId::new("mending");
     const FROST_PULSE: ContentId = ContentId::new("frost_pulse");
     const RIME_BOLT: ContentId = ContentId::new("rime_bolt");
     const CRYSTAL_LANCE: ContentId = ContentId::new("crystal_lance");
@@ -2281,6 +2328,227 @@ mod tests {
         assert!(lance_damage > bolt_damage, "the lance hits harder");
     }
 
+    /// [`ready_power`] at a Focus high enough that scaling strengthens the Power,
+    /// whatever its minimum is tuned to. The caller sets the pool.
+    fn ready_scaled_power(app: &mut App, player: Entity, power: ContentId) -> PowerDefinition {
+        const STRENGTHENING_FOCUS: u8 = 60;
+        let power = ready_power(app, player, power);
+        set_focus_rank(app, power.min_focus.max(STRENGTHENING_FOCUS));
+        power
+    }
+
+    /// Leave only hits and Powers able to move the player's health,
+    /// with no protection window between hits.
+    fn steady_health(app: &mut App, player: Entity) {
+        app.world_mut()
+            .entity_mut(player)
+            .insert((HitProtection::new(0.0), HealthRecovery::character(0.0)));
+    }
+
+    fn set_health(app: &mut App, player: Entity, amount: f64) {
+        app.world_mut()
+            .get_mut::<Health>(player)
+            .expect("health")
+            .set_current(amount);
+    }
+
+    /// Cast the active Power, checking that only completion pays for it.
+    fn cast_to_completion(app: &mut App, player: Entity, cost: f64) {
+        let before = uumma_current(app, player);
+        press_key(app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(uumma_current(app, player), before, "nothing spent mid-cast");
+        step_until(app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(app, player), before - cost);
+    }
+
+    /// The status `power` grants, scaled by the player's current Focus.
+    fn scaled_self_status(app: &App, power: &PowerDefinition) -> StatusDefinition {
+        let PowerTargeting::SelfStatus { status } = power.targeting else {
+            panic!("{} grants a status", power.name);
+        };
+        let strength = *app.world().actor_data::<PowerStrengthMultiplier>();
+        let authored = app
+            .world()
+            .resource::<Statuses>()
+            .get(status)
+            .expect("shipped status");
+        let scaled = authored.scaled_by(strength);
+        assert!(
+            scaled.strength.amount > authored.strength.amount,
+            "Focus scales the status"
+        );
+        scaled
+    }
+
+    fn duration_ticks(status: &StatusDefinition) -> u32 {
+        let duration = Duration::from_secs_f32(status.duration_s.expect("timed status"));
+        u32::try_from(duration.as_millis() / STEP.as_millis()).expect("few ticks")
+    }
+
+    fn kill(app: &mut App, player: Entity) {
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: player,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+    }
+
+    #[test]
+    fn crystalline_ward_absorbs_part_of_each_hit_until_it_ends() {
+        let (mut app, player) = powers_test_app();
+        let ward = ready_scaled_power(&mut app, player, CRYSTALLINE_WARD);
+        let cost = f64::from(ward.cost);
+        freeze_uumma_pool(&mut app, player, cost * 2.0);
+        steady_health(&mut app, player);
+        let status = scaled_self_status(&app, &ward);
+        let absorbed = f64::from(status.strength.amount).round();
+        let loss = |app: &mut App| {
+            let full = app.world().get::<Health>(player).expect("health").maximum();
+            set_health(app, player, full);
+            app.world_mut().write_message(Hit {
+                source: player,
+                target: player,
+                damage: 30,
+                contact: None,
+            });
+            app.update();
+            full - health_of(app, player)
+        };
+
+        let bare = loss(&mut app);
+        cast_to_completion(&mut app, player, cost);
+        assert_eq!(loss(&mut app), bare - absorbed);
+        assert_eq!(loss(&mut app), bare - absorbed, "a hit does not spend it");
+
+        // A recast renews the ward instead of stacking a second one.
+        for _ in 0..duration_ticks(&status) / 2 {
+            app.update();
+        }
+        cast_to_completion(&mut app, player, cost);
+        assert_eq!(actor_statuses(&app, player).instances().len(), 1);
+        assert_eq!(loss(&mut app), bare - absorbed);
+        for _ in 0..duration_ticks(&status) * 3 / 4 {
+            app.update();
+        }
+        assert_eq!(loss(&mut app), bare - absorbed, "renewed for its full time");
+        for _ in 0..=duration_ticks(&status) / 4 {
+            app.update();
+        }
+        assert!(actor_statuses(&app, player).is_empty());
+        assert_eq!(loss(&mut app), bare, "the ward wore off");
+
+        freeze_uumma_pool(&mut app, player, cost);
+        cast_to_completion(&mut app, player, cost);
+        kill(&mut app, player);
+        assert!(actor_statuses(&app, player).is_empty(), "death ends it");
+    }
+
+    #[test]
+    fn second_wind_restores_focus_scaled_stamina_up_to_the_maximum_at_the_orbit_price() {
+        let (mut app, player) = powers_test_app();
+        let wind = ready_scaled_power(&mut app, player, SECOND_WIND);
+        let PowerTargeting::SelfStamina { strength } = wind.targeting else {
+            panic!("Second Wind restores stamina");
+        };
+        let restored = app
+            .world()
+            .actor_data::<PowerStrengthMultiplier>()
+            .scale(strength);
+        assert!(restored > strength, "Focus scales it");
+        *app.world_mut().actor_data_mut::<SkillModifiers>() = stationary_discount_modifiers();
+        let price = player_quote(&app).cost;
+        assert!(
+            price < f64::from(wind.cost),
+            "the fixture perk discounts it"
+        );
+        freeze_uumma_pool(&mut app, player, price * 2.0);
+        let maximum = app.world().actor_data::<Stamina>().maximum();
+
+        for (before, expected) in [
+            (0.0, f64::from(restored)),
+            (maximum - f64::from(restored) / 2.0, maximum),
+        ] {
+            let mut stamina = app.world_mut().actor_data_mut::<Stamina>();
+            stamina.set_tuning(maximum, 0.0);
+            stamina.set_current(before);
+            cast_to_completion(&mut app, player, price);
+            assert_eq!(app.world().actor_data::<Stamina>().current(), expected);
+        }
+    }
+
+    #[test]
+    fn mending_heals_over_gameplay_time_through_hits_and_stops_with_it() {
+        let (mut app, player) = powers_test_app();
+        let mending = ready_scaled_power(&mut app, player, MENDING);
+        let cost = f64::from(mending.cost);
+        freeze_uumma_pool(&mut app, player, cost * 2.0);
+        steady_health(&mut app, player);
+        let status = scaled_self_status(&app, &mending);
+        let per_tick = f64::from(status.strength.amount) * STEP.as_secs_f64();
+        // The frame that completes a cast, or ends a status, may heal once more or less.
+        let slack = per_tick * 2.0;
+        let ticks = duration_ticks(&status);
+        let low = 20.0;
+        set_health(&mut app, player, low);
+
+        cast_to_completion(&mut app, player, cost);
+        for _ in 0..ticks / 2 {
+            app.update();
+        }
+        let halfway = health_of(&app, player);
+        let expected = low + per_tick * f64::from(ticks / 2);
+        assert!(
+            (halfway - expected).abs() <= slack,
+            "{halfway} vs {expected}"
+        );
+
+        // A hit costs its damage and no healing time.
+        strike(&mut app, player, player);
+        let struck = health_of(&app, player);
+        app.update();
+        assert!(health_of(&app, player) > struck);
+
+        // A pause freezes both the healing and its clock.
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        let paused = health_of(&app, player);
+        let remaining = actor_statuses(&app, player).instances()[0].remaining_s;
+        for _ in 0..ticks {
+            app.update();
+        }
+        assert_eq!(health_of(&app, player), paused);
+        assert_eq!(
+            actor_statuses(&app, player).instances()[0].remaining_s,
+            remaining
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+
+        for _ in 0..=ticks / 2 {
+            app.update();
+        }
+        assert!(actor_statuses(&app, player).is_empty());
+        let healed = health_of(&app, player);
+        let expected = low + per_tick * f64::from(ticks) - 5.0;
+        assert!((healed - expected).abs() <= slack, "{healed} vs {expected}");
+        app.update();
+        assert_eq!(health_of(&app, player), healed, "expired");
+
+        cast_to_completion(&mut app, player, cost);
+        kill(&mut app, player);
+        app.update();
+        assert!(actor_statuses(&app, player).is_empty());
+        assert_eq!(health_of(&app, player), 0.0, "never revives");
+    }
+
     /// A rank-default caster at `position` that knows `power`, with Focus `focus`.
     fn spawn_caster(app: &mut App, position: Vec3, power: ContentId, focus: u8) -> Entity {
         let mut known = KnownPowers::default();
@@ -2501,6 +2769,47 @@ mod tests {
         app.insert_resource(gated);
         request(&mut app, caster, HEAL, Dir3::Z);
         assert!(!is_casting(app.world(), caster), "unmet Focus");
+    }
+
+    #[test]
+    fn a_caster_pays_for_a_ward_only_when_it_can_carry_one() {
+        let casting = StatusProfile::new(ActorKind::Enemy, [ActorCapability::Casting]);
+        let moving = StatusProfile::new(ActorKind::Enemy, [ActorCapability::Movement]);
+        for (case, profile, statuses, carries) in [
+            ("bare", None, None, false),
+            ("no profile", None, Some(ActorStatuses::default()), false),
+            ("no statuses", Some(casting.clone()), None, false),
+            (
+                "no Casting capability",
+                Some(moving),
+                Some(ActorStatuses::default()),
+                false,
+            ),
+            (
+                "complete",
+                Some(casting),
+                Some(ActorStatuses::default()),
+                true,
+            ),
+        ] {
+            let (mut app, player) = powers_test_app();
+            let focus = definition(&app, CRYSTALLINE_WARD).min_focus;
+            let caster = spawn_caster(&mut app, Vec3::new(8.0, 1.0, 8.0), CRYSTALLINE_WARD, focus);
+            let mut entity = app.world_mut().entity_mut(caster);
+            if let Some(profile) = profile {
+                entity.insert(profile);
+            }
+            if let Some(statuses) = statuses {
+                entity.insert(statuses);
+            }
+            request(&mut app, caster, CRYSTALLINE_WARD, Dir3::Z);
+            assert_eq!(is_casting(app.world(), caster), carries, "{case}");
+            if carries {
+                step_until(&mut app, 40, |world| !is_casting(world, caster));
+                assert_eq!(actor_statuses(&app, caster).instances().len(), 1);
+                assert!(actor_statuses(&app, player).is_empty());
+            }
+        }
     }
 
     #[test]

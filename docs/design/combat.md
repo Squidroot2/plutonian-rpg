@@ -72,8 +72,9 @@ while only selected creatures (such as the Broodmother in [worm-nest.md](worm-ne
 The post-hit delay is load-bearing:
 while blows keep landing, passive recovery contributes nothing, so fights are decided by the exchange;
 once combat breaks off, recovery quietly restores health so exploration is not a slow war of attrition.
-Active healing — [Heal](powers.md) and [consumable potions](consumables.md) —
+Active healing — [Heal, Mending](powers.md), and [consumable potions](consumables.md) —
 is therefore aimed squarely at the mid-fight window that passive recovery leaves open.
+Mending heals over time but skips the post-hit delay, so it works inside that window too.
 
 ## Outpost guards and settlement deterrence
 

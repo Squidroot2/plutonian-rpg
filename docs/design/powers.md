@@ -118,6 +118,26 @@ and the optional Novice Focus lessons at Clara Abbey
   so their own silhouette does not obscure it;
   a non-player caster releases it from the centre line.
 
+## Inward Novice Powers
+
+The Order's Inward Elder teaches three self-targeting Powers across the Novice Focus band
+(see [The Order of The Creator](mystic-order.md)):
+
+- **Crystalline Ward**: a brief shell that takes a flat amount off every hit while it lasts.
+  Hits do not wear it out, so it is worth most against many small blows,
+  and a hit always deals at least the shared minimum damage.
+  It holds from every side and through a broken guard, unlike a raised shield.
+- **Second Wind**: restores stamina at once, scaled by Focus rather than maximum stamina,
+  trading the slower pool for the one that pays for dodges, blocks, and sprints.
+- **Mending**: heals steadily for a while.
+  It restores more health for its Uumma than Heal but takes time to do it,
+  so Heal stays the answer to an emergency.
+  Unlike natural recovery, it keeps healing through hits.
+
+Focus scales the strength of a granted status, never its duration.
+Recasting a ward or Mending replaces the running one instead of stacking.
+The status HUD shows what is active and for how long.
+
 ## Outward Novice Powers
 
 The Order's Outward Elder teaches three Powers across the Novice Focus band
@@ -140,6 +160,8 @@ Focus derivations live alongside the other attributes in
 [`crates/plutonian-game/src/attributes.rs`](../../crates/plutonian-game/src/attributes.rs).
 Power definitions live in the power catalog under `data/powers/`,
 and casting reuses the shared ranged projectile and combat hit resolution.
+A `SelfStatus` Power names a status in `data/statuses/catalog.status.ron`,
+which must use the `ConfirmedCast` trigger.
 The outward burst lives in
 [`crates/plutonian-game/src/outward_pulse.rs`](../../crates/plutonian-game/src/outward_pulse.rs).
 A projectile or pulse may name an `on_hit_status`,
@@ -152,5 +174,7 @@ Hostile Clan casters share this same catalog, casting cycle, and post-hit Uumma 
 A non-player caster is spawned with `caster_components`
 in [`crates/plutonian-game/src/powers.rs`](../../crates/plutonian-game/src/powers.rs),
 and its AI triggers `RequestCast` where the player presses the cast control.
+It also needs actor statuses and a matching status profile to cast a status-granting Power;
+without them the cast is refused rather than paid for nothing.
 Its `CastCycle` reports the progress and whether the cast is offensive or defensive,
 for presentation to read.

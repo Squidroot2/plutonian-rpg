@@ -302,6 +302,11 @@ impl PowerStrengthMultiplier {
     pub fn scale(self, damage: u16) -> u16 {
         self.0.scale(damage)
     }
+
+    /// Scale a status strength, which keeps its fraction.
+    pub fn scale_amount(self, amount: f32) -> f32 {
+        amount * f32::from(self.percent()) / 100.0
+    }
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]

@@ -868,8 +868,8 @@ pub(crate) struct SeededSleepStatuses {
 }
 
 /// Give the player, Nemi, and a guard live temporary statuses (a reserved
-/// limited-use discount on the player, timed slows with admission
-/// cooldowns on all three) plus an eaten meal, mirroring the statuses a
+/// limited-use discount and both cast-granted statuses on the player, timed
+/// slows with admission cooldowns on all three) plus an eaten meal, mirroring the statuses a
 /// night must clear or preserve. Values come from the shipped catalog;
 /// assertions compare snapshots, never catalog numbers.
 pub(crate) fn seed_sleep_statuses(
@@ -919,6 +919,15 @@ pub(crate) fn seed_sleep_statuses(
         statuses
             .admit(slow, slow_group, key(slow.id, "nemi_slow", nemi))
             .expect("player slow admitted");
+        for power in ["crystalline_ward", "mending"] {
+            let status = catalog
+                .get(ContentId::new(power))
+                .expect("shipped cast status");
+            let group = catalog.group(status.group).expect("cast status group");
+            statuses
+                .admit(status, group, key(status.id, power, player))
+                .expect("cast status admitted");
+        }
     }
     world
         .get_mut::<ActorStatuses>(nemi)
