@@ -82,7 +82,7 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
                 .targets
                 .iter()
                 .find_map(|(entity, target)| (*target == DungeonTarget::Hatch).then_some(entity))
-                .expect("the Surface outpost has its Relay hatch");
+                .expect("the Nivalis Basin outpost has its Relay hatch");
             drive.commands.trigger(UseDungeonTarget(hatch));
             *drive.step = ShotStep::Relay(Step::WaitDescend);
         }

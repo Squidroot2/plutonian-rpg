@@ -244,11 +244,11 @@ impl Transfer {
         }
     }
 
-    /// Recover a fall out of `area` on the Surface: outside the Clara pass for
+    /// Recover a fall in the starting Area: outside the Clara pass for
     /// the high ice, whose way back is a long road, and at the start otherwise.
     pub(crate) fn request_fall(&mut self, layout: WorldLayout, area: Area) {
         self.request(Arrival {
-            area: Area::Surface,
+            area: Area::default(),
             probe: if area == Area::ClaraAbbey {
                 crate::clara_abbey::surface_return_probe()
             } else {
@@ -296,8 +296,8 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         area: player.area,
         pose: if arrival.portal.is_none() {
             player
-                .interior_ground
-                .expect("interior entry seeds a grounded recovery pose")
+                .fall_recovery_ground
+                .expect("entry away from the starting Area seeds a grounded recovery pose")
         } else {
             *pose
         },
@@ -501,7 +501,7 @@ impl Transaction {
         if self.arrival.portal.is_none() {
             player.respawn(&mut dodge, &mut pose, self.departure.pose.translation);
             player.area = self.departure.area;
-            player.interior_ground = Some(self.departure.pose);
+            player.fall_recovery_ground = Some(self.departure.pose);
             player.grounded = true;
         }
         *pose = self.departure.pose;
@@ -584,8 +584,8 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
     player.respawn(&mut dodge, &mut pose, position);
     player.area = arrival.area;
     player.grounded = true;
-    if arrival.area != Area::Surface {
-        player.interior_ground = Some(*pose);
+    if !arrival.area.recovers_at_start() {
+        player.fall_recovery_ground = Some(*pose);
     }
     discard_outgoing_statuses(world);
     if let Some(yaw) = arrival.yaw {
@@ -600,7 +600,7 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
         Some(DungeonTarget::Exit) => journal.offer_cavern_report(),
         Some(DungeonTarget::WormNestEntrance) => journal.record(QuestAction::EnteredWormNest),
         // The inn cellar records no entry action and discovers nothing:
-        // the crossing inn remains the single Surface discovery.
+        // the crossing inn remains the single Nivalis Basin discovery.
         Some(DungeonTarget::InnCellarEntrance | DungeonTarget::InnCellarExit) => {}
         _ => {}
     }

@@ -684,7 +684,7 @@ mod tests {
                 .get(EnemyArchetype::ChargerRoach.id())
                 .expect("shipped Charger definition"),
             Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
-            Area::Surface,
+            Area::NivalisBasin,
             enemy::EncounterClass::Disposable,
         );
         world

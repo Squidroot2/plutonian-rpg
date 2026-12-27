@@ -2557,7 +2557,7 @@ mod tests {
         let caster = app
             .world_mut()
             .spawn((
-                caster_components(ranks, known, Area::Surface),
+                caster_components(ranks, known, Area::NivalisBasin),
                 Transform::from_translation(position),
             ))
             .id();

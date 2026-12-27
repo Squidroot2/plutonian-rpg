@@ -350,7 +350,7 @@ fn approach_tent_bed(drive: &mut Drive) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         TENT_BED_APPROACH,
         TENT_BED_POS,
         0.2,

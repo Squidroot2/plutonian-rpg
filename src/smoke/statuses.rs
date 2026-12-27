@@ -396,7 +396,7 @@ fn drive_setup(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    if !ctx.player.1.grounded || ctx.player.1.area != Area::Surface {
+    if !ctx.player.1.grounded || ctx.player.1.area != Area::NivalisBasin {
         return;
     }
     let (base_cost, discounted_cost) = cost_pair(powers, catalog);

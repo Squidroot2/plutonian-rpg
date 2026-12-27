@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 57,
+  "format_version": 58,
   "inventory": {
     "entries": [
       {
@@ -973,7 +973,7 @@
     "inn_cellar_last_kill": null,
     "clara_abbey_last_kill": null,
     "relay_last_kill": null,
-    "surface_last_kill": null,
+    "nivalis_basin_last_kill": null,
     "tovan_shop_unlocked": false,
     "worm_nest_last_kill": null
   }

@@ -1,4 +1,4 @@
-//! Real-time walk and transfer benchmark across Surface and the Worm Nest.
+//! Real-time walk and transfer benchmark across Nivalis Basin and the Worm Nest.
 
 use super::{directional_shadows_env_override, percentile};
 use crate::{
@@ -90,7 +90,7 @@ impl BenchPhase {
             Self::FirstEntry | Self::WarmEntry => {
                 Some((DungeonTarget::WormNestEntrance, Area::WormNest))
             }
-            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, Area::Surface)),
+            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, Area::NivalisBasin)),
             _ => None,
         }
     }
@@ -268,7 +268,7 @@ fn drive_transfer(
         state.saw_fade,
         "destination build must be covered by the fade"
     );
-    let label = if destination == Area::Surface {
+    let label = if destination == Area::NivalisBasin {
         "WORM NEST"
     } else {
         "THE WORM NEST"

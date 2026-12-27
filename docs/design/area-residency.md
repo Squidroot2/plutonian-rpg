@@ -27,7 +27,6 @@ Nivalis Basin is the outdoor Area where the game starts.
 It holds Nivalis, South Basin, Hushcap Caverns, the Listening Flats, the Crossing Inn
 and the ground outside the Worm Nest.
 It is one place among several and has no special standing as "the outdoors".
-Code and some other documents still call it the Surface.
 [Clara Abbey](monastery.md) and its high ice are the second outdoor Area, beyond the pass behind the inn.
 
 ### Laying out neighbors

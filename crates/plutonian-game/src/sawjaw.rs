@@ -1626,7 +1626,7 @@ mod tests {
             &visuals,
             definition,
             Transform::from_translation(ceiling_anchor),
-            Area::Surface,
+            Area::NivalisBasin,
             enemy::EncounterClass::Disposable,
             TEST_FLOOR_Y,
             test_bounds(),
@@ -2088,8 +2088,8 @@ mod tests {
                     ),
                 ],
                 encounters: [
-                    (id: "west_bat", enemy: "sawjaw", area: Surface, position: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
-                    (id: "east_bat", enemy: "sawjaw", area: Surface, position: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
+                    (id: "west_bat", enemy: "sawjaw", area: NivalisBasin, position: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
+                    (id: "east_bat", enemy: "sawjaw", area: NivalisBasin, position: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
                 ],
                 guard_posts: [
                     (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),

@@ -1,6 +1,6 @@
 //! Authored watch training ground fissure and crossing zones behind the Nivalis Barracks.
 //!
-//! Coordinates match `scripts/blender/training_ground.py` in Bevy world metres on the Surface
+//! Coordinates match `scripts/blender/training_ground.py` in Bevy world metres in Nivalis Basin
 //! `Ice shelf` (`Y(Z) = -0.980 - 0.015 * Z`). Shared by traversal checks (#730) and
 //! Find Your Footing drill crediting (#732).
 
@@ -17,12 +17,12 @@ pub const TRAINING_WATCH_LAMP_COUNT: usize = 8;
 /// Depth of the flat fissure catch floor below the inclined `Ice shelf` top plane.
 pub const FISSURE_DEPTH_M: f32 = 2.55;
 
-/// Surface `Ice shelf` elevation `Y(Z)` at Bevy world `z` (level east-to-west).
+/// Nivalis Basin `Ice shelf` elevation `Y(Z)` at Bevy world `z` (level east-to-west).
 pub fn shelf_height_at_z(z: f32) -> f32 {
     -0.980 - 0.015 * z
 }
 
-/// Axis-aligned horizontal zone on the Surface shelf in Bevy world `(X, Z)` metres.
+/// Axis-aligned horizontal zone in Nivalis Basin shelf in Bevy world `(X, Z)` metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceRect {
     pub min_x: f32,

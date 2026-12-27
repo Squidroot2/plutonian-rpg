@@ -1,6 +1,6 @@
 # The Waystone Road
 
-The road from the overlook turn to the [Crossing Inn](crossing.md) is the longest walk on the Surface,
+The road from the overlook turn to the [Crossing Inn](crossing.md) is the longest walk in Nivalis Basin,
 and the player makes it more than once.
 It should feel lonely without feeling unfinished.
 Its lamps are failing, one person is trying to keep them lit,
@@ -34,7 +34,7 @@ Its cloth glows amber from the lamp inside, making it the first warm shape after
 The camp holds:
 
 - **A crafting station**, so repairs never require a walk back to Nivalis.
-- **A methane ice seam**, which renews with the Surface
+- **A methane ice seam**, which renews with Nivalis Basin
   and keeps the repair independent of Tovan's shop, or of Tovan being alive.
 - **His count book**, readable in the tent:
   years of nightly tallies in the same careful hand.
@@ -134,7 +134,7 @@ so a player who looks up counts points of light before seeing bodies.
 Darkness hides how many there are, never what they are doing.
 A waking Sawjaw, its windup, and its swoop stay readable without a lantern,
 and the floor stays visible enough to dodge across.
-The cave has its own lighting mood, darker than other Surface caverns.
+The cave has its own lighting mood, darker than other Nivalis Basin caverns.
 
 ![Three amber Sawjaw heads among the gallery columns](images/bat-cave.jpg)
 

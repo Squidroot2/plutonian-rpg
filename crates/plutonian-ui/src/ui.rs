@@ -981,13 +981,11 @@ fn refresh_hud(
         region_cache.invalidate();
     }
     let player = player.single().ok();
-    let area = player.map_or(Area::Surface, |(player, _)| player.area);
+    let area = player.map_or_else(Area::default, |(player, _)| player.area);
     let label = match (state.get(), *layout) {
         (GameState::Boot | GameState::Title | GameState::Loading | GameState::GameOver, _) => "",
-        (_, WorldLayout::SmokeArena) => match area {
-            Area::Surface => "SMOKE ARENA",
-            _ => area.hud_label(),
-        },
+        (_, WorldLayout::SmokeArena) if area == Area::default() => "SMOKE ARENA",
+        (_, WorldLayout::SmokeArena) => area.hud_label(),
         (_, WorldLayout::Campaign) => match (player, locations.as_deref()) {
             (Some((_, pose)), Some(locations)) => {
                 region_cache.hud_label(locations, area, pose.translation)
@@ -2183,7 +2181,7 @@ mod tests {
                 plutonian_game::content::RegionDefinition {
                     id: plutonian_game::content::ContentId::new("vault"),
                     label: "VAULT".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: Some(4.0),
                     bounds: plutonian_game::content::RegionBounds::Box {
@@ -2194,7 +2192,7 @@ mod tests {
                 plutonian_game::content::RegionDefinition {
                     id: plutonian_game::content::ContentId::new("town"),
                     label: "TOWN".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: plutonian_game::content::RegionBounds::Box {
@@ -2228,12 +2226,20 @@ mod tests {
         assert_eq!(hud_text(&app), "TOWN");
 
         for (area, position, expected) in [
-            (Area::Surface, Vec3::new(0.0, 0.0, -20.0), "SURFACE"),
-            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
-            (Area::Surface, Vec3::new(15.0, 8.0, 25.0), "SURFACE"),
-            (Area::Surface, Vec3::ZERO, "TOWN"),
+            (
+                Area::NivalisBasin,
+                Vec3::new(0.0, 0.0, -20.0),
+                "NIVALIS BASIN",
+            ),
+            (Area::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (
+                Area::NivalisBasin,
+                Vec3::new(15.0, 8.0, 25.0),
+                "NIVALIS BASIN",
+            ),
+            (Area::NivalisBasin, Vec3::ZERO, "TOWN"),
             (Area::OldRelay, Vec3::ZERO, "THE OLD RELAY"),
-            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (Area::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
         ] {
             let mut entity = app.world_mut().entity_mut(player);
             entity.get_mut::<Player>().expect("player").area = area;
@@ -2250,7 +2256,7 @@ mod tests {
             .entity_mut(player)
             .get_mut::<Player>()
             .expect("player")
-            .area = Area::Surface;
+            .area = Area::NivalisBasin;
         app.update();
         assert_eq!(hud_text(&app), "SMOKE ARENA");
 

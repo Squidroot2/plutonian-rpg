@@ -113,7 +113,7 @@ fn reenter_surface(app: &mut App) {
     use_dungeon(app, DungeonTarget::Hatch);
     wait_for_transfer(app, crate::world::Area::OldRelay);
     use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, crate::world::Area::Surface);
+    wait_for_transfer(app, crate::world::Area::NivalisBasin);
 }
 
 /// Every growth and marking mounted under one actor, with its visibility.
@@ -314,8 +314,8 @@ fn round_trip_during_convoy_movement(app: &mut App) {
         "convoy cannot tick while absent"
     );
     use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, Area::Surface);
-    assert_resident(app.world_mut(), Area::Surface);
+    wait_for_transfer(app, Area::NivalisBasin);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
     let (rebuilt, caravan) = caravans.single(app.world()).expect("restored convoy");
     assert_ne!(old, rebuilt);
     let resumed = caravan.snapshot().distance;

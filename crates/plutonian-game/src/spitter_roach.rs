@@ -576,7 +576,7 @@ mod tests {
                 .get(EnemyArchetype::SpitterRoach.id())
                 .expect("shipped Spitter definition"),
             Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
-            Area::Surface,
+            Area::NivalisBasin,
             enemy::EncounterClass::Disposable,
         );
         let barrier = cover_z.map(|z| {
@@ -1012,17 +1012,17 @@ mod tests {
     #[test]
     fn area_departure_clears_the_shot() {
         let (mut app, _player, _spitter) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 3.5));
-        // Build the real Surface instance so `spawn_spit`'s area ownership
+        // Build the real Nivalis Basin instance so `spawn_spit`'s area ownership
         // attaches the shot to it; a wrong area passed at spawn would attach
         // nothing and fail the ownership assertion below.
         app.world_mut()
             .init_resource::<crate::save::LiveAreaRecords>();
         let instance = crate::world::build_area(
             app.world_mut(),
-            Area::Surface,
+            Area::NivalisBasin,
             crate::save::LiveRestoreMode::Reentry,
         )
-        .expect("the Surface instance builds");
+        .expect("the Nivalis Basin instance builds");
         for _ in 0..400 {
             if projectile_count(&mut app) > 0 {
                 break;

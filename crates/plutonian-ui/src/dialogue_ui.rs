@@ -1046,10 +1046,10 @@ mod tests {
         world
             .entity_mut(player)
             .insert(Transform::from_translation(far));
-        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
         let speaker_entity = world
             .spawn((
-                Speaker::new(NpcId::Nemi, Area::Surface, 0.0),
+                Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0),
                 Transform::from_translation(far + Vec3::new(0.0, 0.0, -2.0)),
             ))
             .id();
@@ -1178,7 +1178,7 @@ mod tests {
 
         let mut world = World::new();
         world.insert_resource(State::new(GameState::Playing));
-        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
         world.insert_resource(dialogue);
@@ -1448,7 +1448,7 @@ mod tests {
             .profile(NpcId::Nemi)
             .expect("the traveller profile must exist")
             .clone();
-        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
         app.world_mut().insert_resource(dialogue);
@@ -1596,7 +1596,7 @@ mod tests {
         *world.actor_data_mut::<AttributeRanks>() =
             AttributeRanks::default().with_rank(AttributeId::Charm, 5);
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 
@@ -1715,7 +1715,7 @@ mod tests {
         }
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
         (app, ContentId::new(ALPHA))
@@ -1981,7 +1981,7 @@ mod tests {
         plutonian_game::test_app::finish_app(&mut app, 3);
         let alpha = ContentId::new(ALPHA);
         let site = SkillInspect {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             height: 0.0,
             label: "Inspect the crate",
             requires: HasSkill {
@@ -2085,7 +2085,7 @@ mod tests {
         app.world_mut()
             .get_mut::<SkillInspect>(chest)
             .expect("the inspection site")
-            .area = Area::Surface;
+            .area = Area::NivalisBasin;
         settle(&mut app);
         assert_eq!(nearby(&app), inspect);
 
@@ -2167,7 +2167,7 @@ mod tests {
         let world = app.world_mut();
         world.insert_resource(catalog);
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 

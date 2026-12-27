@@ -19,7 +19,7 @@ pub const INN_CELLAR_COLLISION_MODEL: &str = "models/inn_cellar_collision.glb";
 
 /// World-space origin of the Crossing Inn cellar, positioned so `ORIGIN + HATCH_EXIT_LOCAL`
 /// (`(-92.5, -10.0, 512.2)`) sits directly beneath `INN_CELLAR_HATCH` while staying well
-/// inside `WorldLayout::Campaign` recovery bounds and below the Surface floor.
+/// inside `WorldLayout::Campaign` recovery bounds and below the Nivalis Basin floor.
 pub const ORIGIN: Vec3 = Vec3::new(-92.5, -10.0, 510.0);
 
 /// Upper hatch vestibule floor height (local to [`ORIGIN`]).

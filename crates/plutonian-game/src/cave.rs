@@ -56,7 +56,7 @@ fn spawn_basin(
     models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
-    if event.area != crate::world::Area::Surface {
+    if event.area != crate::world::Area::NivalisBasin {
         return;
     }
     let Some(scenes) = &assets.south_basin else {

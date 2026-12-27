@@ -582,7 +582,7 @@ pub(crate) mod tests {
         finish_app(&mut app, 3);
         app.world_mut()
             .entity_mut(instance)
-            .insert(AreaInstance::awaiting_navigation(Area::Surface));
+            .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
         step_until(&mut app, 100_000, |world| {
             world
                 .get::<AreaInstance>(instance)
@@ -640,7 +640,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::Roach.id())
                 .expect("shipped roach"),
             home,
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         )
     }
@@ -653,7 +653,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::ChargerRoach.id())
                 .expect("shipped Charger"),
             home,
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         )
     }
@@ -666,7 +666,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::SpitterRoach.id())
                 .expect("shipped Spitter"),
             home,
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         )
     }

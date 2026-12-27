@@ -53,7 +53,7 @@ impl AreaInstance {
     }
 
     /// A build that waits only on its meshes, for tests that stage bare geometry.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn awaiting_navigation(area: Area) -> Self {
         Self {
             area,
@@ -100,7 +100,7 @@ pub(crate) struct GroundArea;
 pub(crate) struct GroundingArea {
     pub(crate) member: AreaMember,
     pub(crate) player: bool,
-    pub(crate) rebuild_surface: bool,
+    pub(crate) rebuild_basin: bool,
 }
 
 impl GroundingArea {
@@ -141,7 +141,7 @@ pub fn build_area(world: &mut World, area: Area, mode: LiveRestoreMode) -> Optio
 }
 
 fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option<Entity> {
-    if *world.resource::<WorldLayout>() == WorldLayout::SmokeArena && area != Area::Surface {
+    if *world.resource::<WorldLayout>() == WorldLayout::SmokeArena && area != Area::default() {
         return None;
     }
     if let Some(instance) = find_instance(world, area) {
@@ -320,7 +320,7 @@ fn finish_build(world: &mut World, entity: Entity) {
     world.insert_resource(GroundingArea {
         member: AreaMember(entity),
         player: startup,
-        rebuild_surface: restore.is_some() && area == Area::Surface,
+        rebuild_basin: restore.is_some() && area == Area::NivalisBasin,
     });
     world.run_schedule(GroundArea);
     world.remove_resource::<GroundingArea>();

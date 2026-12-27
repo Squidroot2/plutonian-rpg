@@ -269,7 +269,7 @@ fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         probe,
         target,
         0.18,

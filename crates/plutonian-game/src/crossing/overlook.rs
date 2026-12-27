@@ -77,7 +77,7 @@ fn spawn_light(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::Surface || *layout != WorldLayout::Campaign {
+    if event.area != Area::NivalisBasin || *layout != WorldLayout::Campaign {
         return;
     }
     commands.spawn((
@@ -203,7 +203,7 @@ fn encounter(
     else {
         return;
     };
-    if controller.area != Area::Surface {
+    if controller.area != Area::NivalisBasin {
         return;
     }
     let position = pose.translation;

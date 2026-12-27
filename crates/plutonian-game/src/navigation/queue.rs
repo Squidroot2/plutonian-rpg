@@ -595,7 +595,7 @@ mod tests {
 
     fn req(priority: PathPriority, goal_x: f32) -> PathRequest {
         PathRequest {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             size: AgentSize::Humanoid,
             start: Vec3::ZERO,
             goal: Vec3::new(goal_x, 0.0, 0.0),
@@ -639,7 +639,7 @@ mod tests {
         assert_eq!(stats.invalidated, 0);
         for (key, ticket) in tickets {
             assert!(matches!(
-                queue.poll(key, ticket, Area::Surface, None),
+                queue.poll(key, ticket, Area::NivalisBasin, None),
                 PollResult::Completed(_)
             ));
         }
@@ -666,7 +666,7 @@ mod tests {
             }
             queue.dispatch_with(|_| Ok(vec![Vec3::X]));
             if matches!(
-                queue.poll(waiting_key, waiting_ticket, Area::Surface, None),
+                queue.poll(waiting_key, waiting_ticket, Area::NivalisBasin, None),
                 PollResult::Completed(_)
             ) {
                 served_waiting = true;
@@ -713,15 +713,15 @@ mod tests {
             ]
         );
         assert!(matches!(
-            queue.poll(combat, t_combat, Area::Surface, None),
+            queue.poll(combat, t_combat, Area::NivalisBasin, None),
             PollResult::Completed(_)
         ));
         assert!(matches!(
-            queue.poll(observable, t_obs, Area::Surface, None),
+            queue.poll(observable, t_obs, Area::NivalisBasin, None),
             PollResult::Completed(_)
         ));
         assert!(matches!(
-            queue.poll(routine, t_routine, Area::Surface, None),
+            queue.poll(routine, t_routine, Area::NivalisBasin, None),
             PollResult::Completed(_)
         ));
     }
@@ -740,7 +740,7 @@ mod tests {
 
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.poll(key, first, Area::Surface, None),
+            queue.poll(key, first, Area::NivalisBasin, None),
             PollResult::Missing,
             "old ticket must not read newer result"
         );
@@ -758,24 +758,24 @@ mod tests {
         queue.cancel_entity(entity);
         assert_eq!(queue.pending_len(), 0);
         assert_eq!(
-            queue.poll(key, fourth, Area::Surface, None),
+            queue.poll(key, fourth, Area::NivalisBasin, None),
             PollResult::Missing,
             "cancelled ticket reports Missing so callers never wait forever"
         );
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.poll(key, fourth, Area::Surface, None),
+            queue.poll(key, fourth, Area::NivalisBasin, None),
             PollResult::Missing
         );
 
         let fifth = queue.submit(key, req(PathPriority::Combat, 15.0));
         assert_eq!(
-            queue.poll(key, fifth, Area::Surface, None),
+            queue.poll(key, fifth, Area::NivalisBasin, None),
             PollResult::Pending
         );
         queue.clear();
         assert_eq!(
-            queue.poll(key, fifth, Area::Surface, None),
+            queue.poll(key, fifth, Area::NivalisBasin, None),
             PollResult::Missing,
             "cleared queue reports Missing so callers resubmit after failed transfer"
         );

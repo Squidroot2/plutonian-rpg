@@ -141,7 +141,7 @@ Check that each reads clearly against the dark and that no two could be confused
 
 ### Arbitrary views
 
-`--view` captures one Surface spot per flag, from a new game unless `--save` names a fixture.
+`--view` captures one Nivalis Basin spot per flag, from a new game unless `--save` names a fixture.
 A view takes `file`, `spot`, and one of `look` or `bearing`, plus optional `pitch`, `distance`, `probe_y`, `settle`,
 and `player=<shown|hidden>`.
 `hidden` removes the player and everything they wear or carry from that view only,

@@ -117,7 +117,7 @@ impl GameAssets {
     /// Pin the active and incoming Areas. The last departure stays warm for
     /// a reversal until a different destination needs its slot.
     pub(crate) fn retain_areas(&mut self, keep: &[Area]) {
-        if !keep.contains(&Area::Surface) {
+        if !keep.contains(&Area::NivalisBasin) {
             self.outpost = None;
             self.south_basin = None;
             self.clara_pass = None;
@@ -141,7 +141,7 @@ impl GameAssets {
     /// Request local scenes without invalidating any live or rollback handles.
     pub fn request_area(&mut self, area: Area, server: &AssetServer) {
         match area {
-            Area::Surface => {
+            Area::NivalisBasin => {
                 self.outpost.get_or_insert_with(|| {
                     (
                         server.load(OUTPOST_MODEL),
@@ -210,15 +210,18 @@ impl GameAssets {
         models: &Assets<Gltf>,
     ) -> Result<bool, String> {
         let terrain: &[&Option<(Handle<Gltf>, Handle<Gltf>)>] = match area {
-            Area::Surface => &[&self.outpost, &self.south_basin, &self.clara_pass],
+            Area::NivalisBasin => &[&self.outpost, &self.south_basin, &self.clara_pass],
             Area::OldRelay => &[&self.relay],
             Area::WormNest => &[&self.worm_nest_interior],
             Area::InnCellar => &[&self.inn_cellar],
             // The high ice hangs the outpost's sky.
             Area::ClaraAbbey => &[&self.clara_abbey],
         };
-        let crossing = self.crossing.as_ref().filter(|_| area == Area::Surface);
-        if (area == Area::Surface && crossing.is_none())
+        let crossing = self
+            .crossing
+            .as_ref()
+            .filter(|_| area == Area::NivalisBasin);
+        if (area == Area::NivalisBasin && crossing.is_none())
             || (area == Area::ClaraAbbey && self.abbey_sky.is_none())
             || terrain.iter().any(|pair| pair.is_none())
         {
@@ -249,7 +252,7 @@ impl GameAssets {
         Ok(ready)
     }
 
-    /// The aligned (visual, collision) scenes that make up the Surface terrain,
+    /// The aligned (visual, collision) scenes that make up the Nivalis Basin terrain,
     /// for drivers that measure or scale it.
     pub fn surface_terrain(&self) -> impl Iterator<Item = &(Handle<Gltf>, Handle<Gltf>)> {
         [&self.outpost, &self.south_basin, &self.clara_pass]

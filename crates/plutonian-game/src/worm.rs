@@ -106,7 +106,7 @@ fn spawn_nest_lights(
     layout: Res<WorldLayout>,
     mut commands: Commands,
 ) {
-    if event.area != crate::world::Area::Surface {
+    if event.area != crate::world::Area::NivalisBasin {
         return;
     }
     if *layout != WorldLayout::Campaign {
@@ -449,7 +449,7 @@ mod tests {
                 &visuals,
                 definition,
                 Transform::default(),
-                Area::Surface,
+                Area::NivalisBasin,
                 enemy::EncounterClass::Disposable,
             );
             world.flush();

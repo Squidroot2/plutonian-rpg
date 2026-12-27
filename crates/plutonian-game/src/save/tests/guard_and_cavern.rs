@@ -34,7 +34,7 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     };
     world
         .entity_mut(east)
-        .insert((Dead, CorpseLoot::new(weapon, Area::Surface)));
+        .insert((Dead, CorpseLoot::new(weapon, Area::NivalisBasin)));
     world
         .get_mut::<ExperienceReward>(west)
         .expect("west XP")

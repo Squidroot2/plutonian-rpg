@@ -4,7 +4,7 @@
 //! - `PLUTONIAN_RESIDENCY_OUT`: output directory (required).
 //! - `PLUTONIAN_RESIDENCY_SCENARIO`: `full` (default), `startup` or `trips`.
 //! - `PLUTONIAN_RESIDENCY_ROUNDS`: round trips through every interior (default 4).
-//! - `PLUTONIAN_RESIDENCY_COPIES`: extra Surface terrain copies (default 0).
+//! - `PLUTONIAN_RESIDENCY_COPIES`: extra Nivalis Basin terrain copies (default 0).
 //! - `PLUTONIAN_RESIDENCY_NAV_CACHE`: navigation disk cache directory (default none).
 //! - `PLUTONIAN_RESIDENCY_SAVE`: JSON save fixture for checkpoint loads.
 //! - `PLUTONIAN_RESIDENCY_SETTLE_MS`: pause before each settled sample (default 3000).
@@ -46,7 +46,7 @@ use std::{
 const DEFAULT_SETTLE_MS: u64 = 3000;
 /// The last pause is this many ordinary ones.
 const FINAL_SETTLES: u32 = 3;
-/// Long enough for an expanded Surface to generate its navigation meshes.
+/// Long enough for an expanded Nivalis Basin to generate its navigation meshes.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 /// How far above the planned floor the tour looks for the real one, and how far down.
 const PROBE_UP_M: f32 = 3.0;
@@ -78,7 +78,7 @@ const INTERIORS: [(Area, DungeonTarget, DungeonTarget); 4] = [
 enum Scenario {
     /// Start, reload a checkpoint and stop.
     Startup,
-    /// Interior round trips without the Surface tour.
+    /// Interior round trips without the Nivalis Basin tour.
     Trips,
     Full,
 }
@@ -108,7 +108,7 @@ fn plan(scenario: Scenario, rounds: u16, checkpoint: bool, settle: Duration) -> 
     if scenario != Scenario::Startup {
         for round in 1..=rounds {
             for (area, enter, leave) in INTERIORS {
-                for (destination, target) in [(area, enter), (Area::Surface, leave)] {
+                for (destination, target) in [(area, enter), (Area::NivalisBasin, leave)] {
                     steps.extend([
                         Step::Travel {
                             round,

@@ -134,7 +134,7 @@ fn seed(drive: &mut Drive) {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         COURTYARD_SPOT,
         COURTYARD_LOOK_TARGET,
         0.14,

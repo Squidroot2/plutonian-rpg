@@ -33,7 +33,7 @@ const LANTERN_PICKUP_ID: ContentId = ContentId::new("deep_roost_ilos_lantern");
 
 fn cot_approach() -> Vec3 {
     checkpoint_origin(ILO_CAMP_BED)
-        .expect("Ilo's camp cot resolves to a Surface origin")
+        .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }
 
@@ -42,7 +42,7 @@ fn ilo_approach(world: &mut World) -> Vec3 {
         .query::<(&NpcId, &Transform)>()
         .iter(world)
         .find_map(|(&id, transform)| (id == NpcId::Ilo).then_some(transform.translation))
-        .expect("Ilo spawns on the Surface");
+        .expect("Ilo spawns in Nivalis Basin");
     Vec3::new(pos.x + 1.2, FLATS_FLOOR + PLAYER_GROUND_OFFSET, pos.z - 1.2)
 }
 
@@ -51,7 +51,7 @@ fn find_ilo(world: &mut World) -> Entity {
         .query::<(Entity, &NpcId)>()
         .iter(world)
         .find_map(|(entity, &id)| (id == NpcId::Ilo).then_some(entity))
-        .expect("Ilo spawns on the Surface")
+        .expect("Ilo spawns in Nivalis Basin")
 }
 
 fn close_dialogue(app: &mut App) {

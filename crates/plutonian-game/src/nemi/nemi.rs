@@ -46,7 +46,7 @@ pub(crate) fn collider() -> Collider {
 pub struct NemiPlugin;
 
 pub fn speaker() -> Speaker {
-    Speaker::new(NpcId::Nemi, Area::Surface, INTERACTION_HEIGHT)
+    Speaker::new(NpcId::Nemi, Area::NivalisBasin, INTERACTION_HEIGHT)
 }
 
 /// Nemi's story identity. Hit behaviors (refusing flight, dialogue
@@ -138,7 +138,7 @@ fn initiate_opening_greeting(
     else {
         return;
     };
-    if greeting.done || controller.area != Area::Surface {
+    if greeting.done || controller.area != Area::NivalisBasin {
         return;
     }
     let player_pos = player_transform.translation;

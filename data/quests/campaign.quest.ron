@@ -87,13 +87,13 @@
             (
                 id: "open_gate",
                 title: "Open the archive gate",
-                directions: "If you're on the surface, reenter through the round hatch northwest of the beacon tower. From the vestibule, head north to the junction and follow the amber floor lights east. The maintenance switch is on the plinth against the far wall.",
+                directions: "If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower. From the vestibule, head north to the junction and follow the amber floor lights east. The maintenance switch is on the plinth against the far wall.",
                 transitions: [(when: Action(OpenedArchiveGate), to: Objective("read_log"))],
             ),
             (
                 id: "read_log",
                 title: "Read the archive survey log",
-                directions: "Return west to the junction, then head north through the raised gate between the blue lights. The survey log is on the central pedestal in front of the wall map. If you're on the surface, reenter through the round hatch northwest of the beacon tower.",
+                directions: "Return west to the junction, then head north through the raised gate between the blue lights. The survey log is on the central pedestal in front of the wall map. If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower.",
                 transitions: [(when: Action(ReadSurveyLog), to: Complete)],
             ),
         ],
@@ -306,7 +306,7 @@
             (
                 id: "defeat_broodmother",
                 title: "Defeat the worm queen",
-                directions: "Slay the Broodmother in the amber-lit chamber at the end of the bend. Use the bend for cover if you need breathing room, and return to the ice chimney in the entry vestibule whenever you need the surface.",
+                directions: "Slay the Broodmother in the amber-lit chamber at the end of the bend. Use the bend for cover if you need breathing room, and return to the ice chimney in the entry vestibule whenever you need to return to Nivalis Basin.",
                 transitions: [(when: Occurred(DefeatedBroodmother), to: Complete)],
             ),
         ],

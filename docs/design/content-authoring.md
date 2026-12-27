@@ -43,9 +43,9 @@ Rust names constants only for the people and quests its mechanics single out,
 and catalog validation requires each of them.
 
 An NPC entry states the facts a mechanic reads about them:
-`name`, `area` (Surface unless stated) and `role`.
+`name`, `area` (Nivalis Basin unless stated) and `role`.
 A `civilian` persists in checkpoints as an NPC record.
-Every `guard` holds exactly one guard post on the Surface,
+Every `guard` holds exactly one guard post in Nivalis Basin,
 persists as that encounter
 and needs a melee weapon.
 Creating a person in the catalog does not place them;
