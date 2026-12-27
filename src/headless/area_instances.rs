@@ -175,6 +175,56 @@ fn spawn_loose_stack(world: &mut World) -> Entity {
 }
 
 #[test]
+fn surface_scene_ownership_survives_detachment_and_region_edits() {
+    use crate::{
+        content::{Locations, RegionBounds, SurfaceScene},
+        world::{CellManifest, Coverage, PlacementKey},
+    };
+    let mut app = campaign();
+    let world = app.world_mut();
+    let surface = instance(world, Area::Surface);
+    let coverage = |world: &World, entity| {
+        world
+            .get::<CellManifest>(entity)
+            .expect("campaign manifest")
+            .coverage(32.0)
+            .expect("grid")
+    };
+    let before = coverage(world, surface);
+    assert_eq!(
+        before[&PlacementKey::Scene(SurfaceScene::Outpost)],
+        Coverage::AreaWide
+    );
+    let child = world
+        .query_filtered::<(Entity, &SurfaceScene), (With<ChildOf>, With<Collider>)>()
+        .iter(world)
+        .find(|(_, scene)| **scene == SurfaceScene::SouthBasin)
+        .expect("Basin collision descendant")
+        .0;
+    world.entity_mut(child).remove::<ChildOf>();
+    assert_eq!(
+        world.get::<SurfaceScene>(child),
+        Some(&SurfaceScene::SouthBasin)
+    );
+    assert_eq!(world.get::<AreaMember>(child), Some(&AreaMember(surface)));
+    capture_area_records(world, Area::Surface);
+    remove_area(world, surface);
+    assert!(world.get_entity(child).is_err());
+    let mut locations = world.resource_mut::<Locations>();
+    locations.regions.reverse();
+    for region in &mut locations.regions {
+        if let RegionBounds::Polygon(vertices) = &mut region.bounds {
+            for vertex in vertices {
+                vertex[0] += 1000.0;
+            }
+        }
+    }
+    let rebuilt =
+        build_area(world, Area::Surface, LiveRestoreMode::Reentry).expect("Surface rebuild");
+    assert_eq!(before, coverage(world, rebuilt));
+}
+
+#[test]
 fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     let mut app = campaign();
     assert!(

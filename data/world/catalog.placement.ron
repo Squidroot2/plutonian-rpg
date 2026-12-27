@@ -1,4 +1,8 @@
 (
+    // Conservative world XZ envelope of both South Basin GLBs. Outpost stays Area-wide.
+    scene_bounds: [
+        (scene: south_basin, bounds: (min: (-30.0, -8.0), max: (33.0, 162.0))),
+    ],
     starter_stock: [
         (chest: Lamp, stacks: [(item: "battery", quantity: 2), (item: "methane_pouch", quantity: 2)]),
         (chest: Supply, stacks: [(item: "scrap", quantity: 2), (item: "field_armor", quantity: 1), (item: "scatter_pistol", quantity: 1)]),

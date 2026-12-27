@@ -24,7 +24,8 @@ pub use npcs::{NpcId, Npcs};
 pub(crate) use placements::EncounterGroup;
 pub use placements::InnInfestationRoster;
 pub use placements::{
-    ChamberFootprint, CollectedPickups, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
+    CollectedPickups, Footprint, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
+    SurfaceScene,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
