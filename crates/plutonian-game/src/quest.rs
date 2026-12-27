@@ -1,4 +1,5 @@
 pub use crate::quest_history::{FactCatalog, FactId, QuestEvent};
+pub use crate::quest_predicate::QuestPredicate;
 
 use crate::{
     GameState,
@@ -146,19 +147,31 @@ enum Condition {
     HasFact(FactId),
     QuestCompleted(QuestId),
     QuestFailed(QuestId),
+    Predicate(QuestPredicate),
     Crafted { item: ItemKind, quantity: u32 },
 }
 
 impl Condition {
     fn is_persistent(&self) -> bool {
-        matches!(
-            self,
-            Self::Occurred(_)
-                | Self::Remembered(_)
-                | Self::HasFact(_)
-                | Self::QuestCompleted(_)
-                | Self::QuestFailed(_)
-        )
+        matches!(self, Self::Predicate(_)) || self.legacy_predicate().is_some()
+    }
+
+    fn with_predicate<T>(&self, use_predicate: impl FnOnce(&QuestPredicate) -> T) -> Option<T> {
+        match self {
+            Self::Predicate(predicate) => Some(use_predicate(predicate)),
+            legacy => legacy.legacy_predicate().as_ref().map(use_predicate),
+        }
+    }
+
+    fn legacy_predicate(&self) -> Option<QuestPredicate> {
+        Some(match *self {
+            Self::Occurred(action) => QuestPredicate::Occurred(action),
+            Self::Remembered(event) => QuestPredicate::Remembered(event),
+            Self::HasFact(fact) => QuestPredicate::HasFact(fact),
+            Self::QuestCompleted(id) => QuestPredicate::QuestCompleted(id),
+            Self::QuestFailed(id) => QuestPredicate::QuestFailed(id),
+            _ => return None,
+        })
     }
 }
 
@@ -344,10 +357,11 @@ impl QuestDefinition {
                 ));
             }
             if transition.credit_early
-                && (!matches!(
-                    transition.when,
-                    Condition::Occurred(_) | Condition::Remembered(_) | Condition::HasFact(_)
-                ) || !transition.credit
+                && (!transition
+                    .when
+                    .with_predicate(QuestPredicate::is_history_leaf)
+                    .unwrap_or(false)
+                    || !transition.credit
                     || matches!(transition.to, Destination::Fail(_)))
             {
                 return Err(format!(
@@ -357,13 +371,10 @@ impl QuestDefinition {
             }
         }
         for (field, condition) in self.conditions() {
-            if let Condition::QuestCompleted(id) | Condition::QuestFailed(id) = condition
-                && (!ids.contains(id) || *id == self.id)
-            {
-                return Err(format!(
-                    "Quest {} field {field} has an invalid quest reference: {id}",
-                    self.id
-                ));
+            if let Some(result) = condition.with_predicate(|predicate| {
+                predicate.validate_quests(&|id| ids.contains(&id) && id != self.id)
+            }) {
+                result.map_err(|error| format!("Quest {} field {field} {error}", self.id))?;
             }
         }
 
@@ -417,9 +428,10 @@ impl QuestCatalog {
             }
             for (field, condition) in quest.conditions() {
                 let result = match *condition {
-                    Condition::Event(event) | Condition::Remembered(event) => event.validate(npcs),
-                    Condition::HasFact(fact) => facts.require(fact),
-                    _ => Ok(()),
+                    Condition::Event(event) => event.validate(npcs),
+                    _ => condition
+                        .with_predicate(|predicate| predicate.validate_history(npcs, facts))
+                        .unwrap_or(Ok(())),
                 };
                 result.map_err(|error| {
                     format!(
@@ -1420,14 +1432,9 @@ impl QuestJournal {
     }
 
     fn persistent(&self, condition: &Condition) -> bool {
-        match condition {
-            Condition::Occurred(action) => self.has_occurred(*action),
-            Condition::Remembered(event) => self.remembers(*event),
-            Condition::HasFact(fact) => self.has_fact(*fact),
-            Condition::QuestCompleted(id) => self.is_complete(*id),
-            Condition::QuestFailed(id) => self.status(*id) == Some(QuestStatus::Failed),
-            _ => false,
-        }
+        condition
+            .with_predicate(|predicate| predicate.holds(self))
+            .unwrap_or(false)
     }
 
     // Resolve persistent conditions against a snapshot each pass so a catalog's
@@ -2241,7 +2248,9 @@ mod tests {
                 (id: "greet", title: "Greet Ilo", directions: "Speak with the keeper.",
                     transitions: [(when: Event(Greeted("ilo")), to: Objective("listen"))]),
                 (id: "listen", title: "Hear the story", directions: "Listen to the keeper.",
-                    transitions: [(when: HasFact("heard_ilo_story"), to: Complete)]),
+                    transitions: [(when: Predicate(All([HasFact("heard_ilo_story"),
+                        Any([Remembered(Greeted("ilo")), Not(QuestUnstarted("last_light"))])])),
+                        to: Complete)]),
             ],
         )"#,
         )
@@ -2266,6 +2275,32 @@ mod tests {
             QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
         let greeting = QuestEvent::Greeted(NpcId::Ilo);
         let fact = FactId::new("heard_ilo_story");
+        let states = [
+            QuestPredicate::QuestUnstarted(id),
+            QuestPredicate::QuestActive(id),
+            QuestPredicate::QuestCompleted(id),
+            QuestPredicate::QuestFailed(id),
+        ];
+        let assert_state = |journal: &QuestJournal, expected| {
+            for (index, predicate) in states.iter().enumerate() {
+                assert_eq!(predicate.holds(journal), index == expected);
+            }
+        };
+        assert_state(&journal, 0);
+        for invalid in [
+            "All([Not(HasItem(item: \"battery\", count: 1))])",
+            "Any([Event(Greeted(\"ilo\"))])",
+            "Not(Expects(AcceptedGreetCaravan))",
+        ] {
+            assert!(
+                ron::from_str::<QuestPredicate>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
+        let invalid = QuestPredicate::Not(Box::new(QuestPredicate::Any(vec![
+            QuestPredicate::HasFact(FactId::new("unknown_fact")),
+        ])));
+        assert!(invalid.validate(&catalog, &npcs, &facts).is_err());
         journal.record_event(greeting);
         journal.record_fact(fact);
         journal.record(QuestAction::AcceptedGreetCaravan);
@@ -2280,10 +2315,18 @@ mod tests {
         .expect("authored history restores");
         assert!(journal.remembers(greeting));
         assert!(journal.has_fact(fact));
+        assert_state(&journal, 1);
+        let mut failed = journal.clone();
+        failed
+            .progress
+            .get_mut(&id)
+            .expect("active quest")
+            .fail("fixture");
+        assert_state(&failed, 3);
         assert_eq!(journal.current_objective(id), Some("greet"));
         assert_eq!(journal.take_completion_xp(), 0);
         journal.record_event(greeting);
-        assert!(journal.is_complete(id));
+        assert_state(&journal, 2);
         assert_eq!(
             journal.take_completion_xp(),
             journal.completion_reward(id).expect("fixture reward")
