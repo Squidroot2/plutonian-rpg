@@ -77,8 +77,7 @@ pub enum FlightProfile {
     None,
     /// Flees, then returns home and talks again.
     Civilian,
-    /// The keeper's profile: flees from the raised ground offset, then
-    /// refuses dialogue once home.
+    /// Flees like a civilian, then refuses dialogue once home.
     Refusing,
 }
 

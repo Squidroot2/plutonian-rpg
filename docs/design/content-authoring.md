@@ -64,7 +64,8 @@ never catalog fields.
   `civilian` flees, returns home and talks again;
   `refusing` follows the same flight and return,
   then refuses dialogue.
-  Both profiles use the actor's own ground origin.
+  Every fleeing actor's origin is at its feet,
+  so flight needs no per-person ground configuration.
   Omitting the field gives a civilian the civilian profile and a guard none,
   so a new person loads with no flight field at all.
   An explicit `none` on a civilian fails validation,
