@@ -173,6 +173,7 @@ impl Snapshot {
 
     pub(super) fn valid_state(&self) -> bool {
         crate::player::PlayerName::valid(&self.player_name)
+            && self.world.hostile_groups.is_valid()
             && self
                 .world
                 .surface_last_kill

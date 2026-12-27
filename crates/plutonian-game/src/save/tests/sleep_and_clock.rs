@@ -328,25 +328,17 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
 /// does a disposable group there forget the player.
 #[test]
 fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
-    use crate::{
-        enemy::EncounterClass,
-        hostility::{DefenseGroup, Faction},
-    };
+    use crate::hostility::tests::{PATROL_CAMP, STORY_CAMP};
 
-    let camp =
-        |id, class| DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::Surface, class);
-    let story = camp("story_camp", EncounterClass::Consequential);
-    let patrol = camp("patrol", EncounterClass::Disposable);
-    let bystanders = camp("other_camp", EncounterClass::Consequential);
     let alarms = |world: &World| {
         let hostility = world.resource::<Hostility>();
-        [story, patrol, bystanders, OUTPOST_GROUP].map(|group| hostility.is_hostile(group))
+        [STORY_CAMP, PATROL_CAMP, OUTPOST_GROUP].map(|group| hostility.is_hostile(group))
     };
 
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
-    world.resource_mut::<Hostility>().raise(story);
-    world.resource_mut::<Hostility>().raise(patrol);
+    world.resource_mut::<Hostility>().raise(STORY_CAMP);
+    world.resource_mut::<Hostility>().raise(PATROL_CAMP);
     world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
     let reload = |world: &World| {
         let checkpoint = world
@@ -364,18 +356,31 @@ fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
     };
 
     interact_with(&mut world, bed);
-    assert_eq!(alarms(&world), [true, true, false, false]);
-    assert_eq!(alarms(&reload(&world)), [true, true, false, false]);
+    assert_eq!(alarms(&world), [true, true, false]);
+    assert_eq!(alarms(&reload(&world)), [true, true, false]);
 
     world.resource_mut::<RespawnClock>().day = RESPAWN_DAYS - 1;
     interact_with(&mut world, bed);
-    assert_eq!(alarms(&world), [true, false, false, false]);
+    assert_eq!(alarms(&world), [true, false, false]);
     let mut reloaded = reload(&world);
-    assert_eq!(alarms(&reloaded), [true, false, false, false]);
+    assert_eq!(alarms(&reloaded), [true, false, false]);
+
+    // Plain sleep renews through its own path: the next bed save, on a night
+    // with nothing due, must not bring the forgotten alarm back.
+    world.resource_mut::<Hostility>().raise(PATROL_CAMP);
+    let mut clock = world.resource_mut::<RespawnClock>();
+    clock.surface_last_kill = Some(clock.day + 1 - RESPAWN_DAYS);
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain sleep");
+    assert_eq!(alarms(&world), [true, false, false]);
+    interact_with(&mut world, bed);
+    assert_eq!(alarms(&reload(&world)), [true, false, false]);
 
     init_session_reset_resources(&mut reloaded);
     reloaded.insert_resource(test_items().clone());
     reloaded.insert_resource(RunSave::default());
     reset_session(&mut reloaded);
-    assert_eq!(alarms(&reloaded), [false; 4]);
+    assert_eq!(alarms(&reloaded), [false; 3]);
 }

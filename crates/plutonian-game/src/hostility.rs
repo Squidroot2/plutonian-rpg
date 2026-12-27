@@ -11,6 +11,7 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit},
     content::ContentId,
     enemy::EncounterClass,
+    guard::OUTPOST_GROUP,
     player::Player,
     world::Area,
 };
@@ -72,6 +73,16 @@ impl DefenseGroup {
     }
 }
 
+/// Every group a save may record.
+/// A new camp is added here, or a checkpoint with its alarm is refused.
+const KNOWN_GROUPS: &[DefenseGroup] = &[
+    OUTPOST_GROUP,
+    #[cfg(test)]
+    tests::STORY_CAMP,
+    #[cfg(test)]
+    tests::PATROL_CAMP,
+];
+
 /// The groups currently hostile to the player, keyed by group ID.
 /// Saves store this as it is, so IDs stay strings as they do on the wire.
 #[derive(
@@ -97,6 +108,15 @@ impl Hostility {
 
     pub fn is_hostile(&self, group: DefenseGroup) -> bool {
         self.0.contains_key(group.id.as_str())
+    }
+
+    /// Whether every recorded alarm names a known group with its own lifetime.
+    pub(crate) fn is_valid(&self) -> bool {
+        self.0.iter().all(|(id, &lifetime)| {
+            KNOWN_GROUPS
+                .iter()
+                .any(|group| group.id.as_str() == id && group.lifetime == lifetime)
+        })
     }
 
     /// Forget the alarms of groups replaced by the renewal of a `due` Area.
@@ -140,18 +160,21 @@ fn react_to_player_hit(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         combat::{CombatPlugin, Health, Hit},
         dialogue::Dialogue,
-        guard::OUTPOST_GROUP,
     };
     use bevy::state::app::StatesPlugin;
 
-    fn camp(id: &str, class: EncounterClass) -> DefenseGroup {
+    const fn camp(id: &str, class: EncounterClass) -> DefenseGroup {
         DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::Surface, class)
     }
+
+    /// Fixture camps, standing in until Clan content registers its own.
+    pub(crate) const STORY_CAMP: DefenseGroup = camp("story_camp", EncounterClass::Consequential);
+    pub(crate) const PATROL_CAMP: DefenseGroup = camp("patrol_camp", EncounterClass::Disposable);
 
     #[test]
     fn a_hit_provokes_only_the_struck_group_whatever_its_faction() {
@@ -186,6 +209,23 @@ mod tests {
                     group.id
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_record_is_valid_only_for_known_groups_with_their_own_lifetime() {
+        let renamed = DefenseGroup {
+            id: ContentId::new("nivalis_outpost_typo"),
+            ..OUTPOST_GROUP
+        };
+        let renewing = DefenseGroup {
+            lifetime: AlarmLifetime::UntilRenewal(Area::Surface),
+            ..OUTPOST_GROUP
+        };
+        for (group, valid) in [(OUTPOST_GROUP, true), (renamed, false), (renewing, false)] {
+            let mut hostility = Hostility::default();
+            hostility.raise(group);
+            assert_eq!(hostility.is_valid(), valid, "{group:?}");
         }
     }
 
