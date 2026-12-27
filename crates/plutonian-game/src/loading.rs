@@ -32,6 +32,7 @@ pub const CHARACTER_MODEL: &str = "models/plutonian.glb";
 pub const OUTPOST_MODEL: &str = "models/outpost.glb";
 pub const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
 pub const RELAY_MODEL: &str = "models/old_relay.glb";
+pub const SOUTH_BASIN_COLLISION_MODEL: &str = "models/south_basin_collision.glb";
 pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
 pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
 pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
@@ -262,7 +263,7 @@ pub fn spawn_static_scenes(
     handles: &(Handle<Gltf>, Handle<Gltf>),
     names: (&'static str, &'static str),
     origin: Vec3,
-) {
+) -> [Entity; 2] {
     let scene = |handle| {
         WorldAssetRoot(
             models
@@ -272,7 +273,7 @@ pub fn spawn_static_scenes(
                 .clone(),
         )
     };
-    commands
+    let visual = commands
         .spawn((
             SessionEntity,
             Name::new(names.0),
@@ -280,8 +281,9 @@ pub fn spawn_static_scenes(
             scene(&handles.0),
             Transform::from_translation(origin),
         ))
-        .observe(scene_ready);
-    commands
+        .observe(scene_ready)
+        .id();
+    let collision = commands
         .spawn((
             SessionEntity,
             Name::new(names.1),
@@ -299,7 +301,9 @@ pub fn spawn_static_scenes(
             |event: On<ColliderConstructorHierarchyReady>, mut commands: Commands| {
                 commands.entity(event.entity).try_remove::<PendingTerrain>();
             },
-        );
+        )
+        .id();
+    [visual, collision]
 }
 
 #[derive(Resource, Default)]
@@ -335,7 +339,7 @@ fn load(
         south_basin: (*layout == WorldLayout::Campaign).then(|| {
             (
                 server.load(SOUTH_BASIN_MODEL),
-                server.load("models/south_basin_collision.glb"),
+                server.load(SOUTH_BASIN_COLLISION_MODEL),
             )
         }),
         worm_nest_interior: (*layout == WorldLayout::Campaign).then(|| {

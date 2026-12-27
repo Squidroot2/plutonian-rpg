@@ -19,7 +19,10 @@ Git LFS (`git-lfs`) is required for binary assets; set `lfs: true` on every GitH
 - See [verification.md](docs/contributing/verification.md) for all verification commands.
 - Agents run smoke scenarios as `pwsh scripts/smoke.ps1 <scenario>`, unsandboxed: the agent sandbox hides GPU devices, so a missing-GPU failure inside it is a sandbox artifact, not a host property.
 - Before committing, check `git branch --show-current`; never commit directly to `master`.
-- Avoid creating new worktrees unless specifically needed, since each requires a full rebuild.
+- Avoid creating new worktrees unless specifically asked for
+    - Each worktree requires a full rebuild. 
+    - Builds take a significant amount of time and storage space
+    - Prefer simply switching branches so the same target directory can be reused
 
 ## Coding Style & Naming Conventions
 

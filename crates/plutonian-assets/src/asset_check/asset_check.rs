@@ -125,6 +125,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
     }
+    areas::check_scene_bounds(root, &models, &mut failures);
     areas::check(&paths, &models, &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     check_roach_variant_continuity(&models, &mut failures);
