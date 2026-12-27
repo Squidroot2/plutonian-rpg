@@ -1,21 +1,18 @@
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks, CarryLimits},
+    attributes::{AttributeId, AttributeRanks},
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
-    content::{Items, NpcId, Statuses},
-    crossing::village::Homebound,
-    dialogue::{Availability, Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
-    equipment::Equipment,
+    content::{Items, NpcId},
+    dialogue::{Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     guard::OutpostSecurity,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
     inventory::Inventory,
-    navigation::{AgentSize, Navigation, PathFollower},
-    player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player},
+    npc_flight::FleeState,
+    player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     player_menu::PlayerMenu,
     quest::{QuestAction, QuestJournal},
     skills::SkillRanks,
-    statuses::ActorStatuses,
-    terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
+    terrain::ground_heading,
     trading::{Merchant, ShopUnlocks},
     world::{Area, WorldLayout},
 };
@@ -23,16 +20,6 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 const INTERACTION_HEIGHT: f32 = 0.35;
-const FLEE_SPEED: f32 = 4.5;
-const RETURN_SPEED: f32 = 3.0;
-const SAFE_DISTANCE: f32 = 8.0;
-const PURSUED_DISTANCE: f32 = 4.0;
-const SAFE_TIME: f32 = 3.0;
-const HOME_ARRIVAL_RADIUS_SQUARED: f32 = 0.04;
-const AVOIDANCE_ANGLES_DEGREES: [f32; 7] = [0.0, 45.0, -45.0, 75.0, -75.0, 100.0, -100.0];
-const MIN_TRAVEL_FRACTION: f32 = 0.35;
-const GROUND_PROBE_MARGIN_M: f32 = 0.6;
-const TURN_SPEED: f32 = 12.0;
 const HIT_REACTION_SECONDS: f32 = 0.16;
 const EXPERIENCE_REWARD: u16 = 35;
 pub const GROUND_OFFSET: f32 = 0.9;
@@ -60,7 +47,7 @@ pub fn speaker() -> Speaker {
 }
 
 #[derive(Component, Default)]
-#[require(HitReaction = HitReaction::new(HIT_REACTION_SECONDS), RemoveColliderOnDeath = RemoveColliderOnDeath, FleeState = FleeState::keeper(), OpeningGreeting)]
+#[require(HitReaction = HitReaction::new(HIT_REACTION_SECONDS), RemoveColliderOnDeath = RemoveColliderOnDeath, FleeState = FleeState::new(GROUND_OFFSET, true), OpeningGreeting)]
 #[require(crate::experience::ExperienceReward = crate::experience::ExperienceReward::new(EXPERIENCE_REWARD))]
 pub struct Nemi;
 
@@ -71,192 +58,12 @@ pub(crate) struct OpeningGreeting {
     done: bool,
 }
 
-#[derive(Component)]
-pub struct FleeState {
-    home: Option<Vec3>,
-    behavior: Behavior,
-    ground_offset: f32,
-    refuses_on_return: bool,
-    /// The way home while returning. Transient, so never saved.
-    path: PathFollower,
-}
-
-impl FleeState {
-    pub(crate) fn civilian() -> Self {
-        Self {
-            home: None,
-            behavior: Behavior::Peaceful,
-            ground_offset: 0.0,
-            refuses_on_return: false,
-            path: PathFollower::new(AgentSize::Humanoid),
-        }
-    }
-
-    fn keeper() -> Self {
-        Self {
-            ground_offset: GROUND_OFFSET,
-            refuses_on_return: true,
-            ..Self::civilian()
-        }
-    }
-}
-
-#[derive(
-    Default,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-enum Behavior {
-    #[default]
-    Peaceful,
-    Fleeing {
-        safe_for: f32,
-    },
-    Returning,
-    Refuses,
-}
-
-#[derive(
-    Clone,
-    Debug,
-    PartialEq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[schemars(deny_unknown_fields)]
-pub struct SavedFleeState {
-    home: Option<[f32; 3]>,
-    behavior: Behavior,
-}
-
-impl SavedFleeState {
-    pub(crate) fn is_valid(&self) -> bool {
-        self.home
-            .is_none_or(|home| Vec3::from_array(home).is_finite())
-            && match self.behavior {
-                Behavior::Peaceful => true,
-                Behavior::Fleeing { safe_for } => {
-                    self.home.is_some() && (0.0..SAFE_TIME).contains(&safe_for)
-                }
-                Behavior::Returning | Behavior::Refuses => self.home.is_some(),
-            }
-    }
-
-    pub(crate) fn is_calm(&self) -> bool {
-        matches!(self.behavior, Behavior::Peaceful | Behavior::Refuses)
-    }
-}
-
-impl FleeState {
-    pub fn snapshot(&self) -> SavedFleeState {
-        SavedFleeState {
-            home: self.home.map(|home| home.to_array()),
-            behavior: self.behavior,
-        }
-    }
-
-    pub fn restore(&mut self, state: &SavedFleeState) {
-        self.home = state.home.map(Vec3::from_array);
-        self.behavior = state.behavior;
-        self.path.clear();
-    }
-
-    pub(crate) fn set_residence(&mut self, home: Vec3) {
-        self.home = Some(home);
-    }
-
-    /// Start running away, dropping any path so the next return plans afresh.
-    fn flee(&mut self) {
-        self.behavior = Behavior::Fleeing { safe_for: 0.0 };
-        self.path.clear();
-    }
-
-    pub fn can_talk(&self) -> bool {
-        matches!(self.behavior, Behavior::Peaceful | Behavior::Refuses)
-    }
-
-    pub fn refuses(&self) -> bool {
-        matches!(self.behavior, Behavior::Refuses)
-    }
-
-    /// Advance flee and return behavior, then choose the desired ground motion.
-    fn plan_motion(
-        &mut self,
-        navigation: &Navigation,
-        position: Vec3,
-        away: Vec3,
-        delta: f32,
-    ) -> Option<(Vec3, f32)> {
-        let home = self.home?;
-        let distance = away.length();
-        if matches!(self.behavior, Behavior::Returning) && distance < PURSUED_DISTANCE {
-            self.flee();
-        }
-        match self.behavior {
-            Behavior::Fleeing { safe_for } if distance >= SAFE_DISTANCE => {
-                let safe_for = safe_for + delta;
-                self.behavior = if safe_for >= SAFE_TIME {
-                    Behavior::Returning
-                } else {
-                    Behavior::Fleeing { safe_for }
-                };
-                None
-            }
-            Behavior::Fleeing { .. } => {
-                self.behavior = Behavior::Fleeing { safe_for: 0.0 };
-                Some((away.try_normalize().unwrap_or(Vec3::Z), FLEE_SPEED))
-            }
-            Behavior::Returning => {
-                let toward_home = (home - position).with_y(0.0);
-                if toward_home.length_squared() < HOME_ARRIVAL_RADIUS_SQUARED {
-                    self.behavior = if self.refuses_on_return {
-                        Behavior::Refuses
-                    } else {
-                        Behavior::Peaceful
-                    };
-                    return None;
-                }
-                let waypoint = self.path.next_point(
-                    navigation,
-                    Area::Surface,
-                    position,
-                    home,
-                    self.ground_offset,
-                    delta,
-                );
-                let toward_waypoint = (waypoint - position).with_y(0.0);
-                Some((
-                    toward_waypoint.normalize_or_zero(),
-                    RETURN_SPEED.min(toward_waypoint.length() / delta),
-                ))
-            }
-            Behavior::Peaceful | Behavior::Refuses => None,
-        }
-    }
-}
-
 impl Plugin for NemiPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            sync_speaker
-                .before(InteractionSystems)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            Update,
             initiate_opening_greeting
-                .after(sync_speaker)
+                .after(crate::npc_flight::sync_speaker)
                 .after(InteractionSystems)
                 .run_if(in_state(GameState::Playing))
                 .run_if(crate::world::transfer::input_unlocked),
@@ -266,28 +73,7 @@ impl Plugin for NemiPlugin {
             react_to_player_hit
                 .after(CombatSystems::Resolve)
                 .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            FixedUpdate,
-            move_fleeing_actors
-                .after(crate::player::movement)
-                .run_if(in_state(GameState::Playing)),
         );
-    }
-}
-
-fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
-    for (nemi, mut speaker) in &mut speakers {
-        let availability = if nemi.refuses() {
-            Availability::Refuses
-        } else if nemi.can_talk() {
-            Availability::Friendly
-        } else {
-            Availability::Unavailable
-        };
-        if speaker.availability != availability {
-            speaker.availability = availability;
-        }
     }
 }
 
@@ -418,124 +204,9 @@ pub fn react_to_player_hit(
         }
         dialogue.interrupt(hit.target);
         if !dead {
-            flee.home.get_or_insert(transform.translation);
+            flee.capture_home(transform.translation);
             flee.flee();
         }
-    }
-}
-
-pub(crate) fn move_fleeing_actors(
-    time: Res<Time<Fixed>>,
-    items: Res<Items>,
-    catalog: Option<Res<Statuses>>,
-    players: Query<(Entity, &Transform), (With<Player>, Without<FleeState>)>,
-    mut actors: Query<
-        (
-            Entity,
-            &mut FleeState,
-            &mut Transform,
-            &Collider,
-            &mut NpcGait,
-            Has<Homebound>,
-            Has<crate::npc_route::NpcRoute>,
-            &CarryLimits,
-            &Inventory,
-            &Equipment,
-            Option<&ActorStatuses>,
-        ),
-        (Without<Dead>, Without<Player>),
-    >,
-    spatial: SpatialQuery,
-    mover: MoveAndSlide,
-    navigation: Navigation,
-) {
-    let Ok((player, player_transform)) = players.single() else {
-        return;
-    };
-    let delta = time.delta_secs();
-    for (
-        entity,
-        mut flee,
-        mut transform,
-        collider,
-        mut gait,
-        homebound,
-        on_route,
-        limits,
-        bag,
-        equipment,
-        statuses,
-    ) in &mut actors
-    {
-        if (homebound || on_route) && flee.can_talk() {
-            continue;
-        }
-        let mut next_gait = NpcGait::Idle;
-        let position = transform.translation;
-        let away = (position - player_transform.translation).with_y(0.0);
-        let Some((direction, speed)) =
-            flee.bypass_change_detection()
-                .plan_motion(&navigation, position, away, delta)
-        else {
-            gait.set_if_neq(next_gait);
-            continue;
-        };
-        let speed = limits.ground_speed(bag.carried_weight_hg(equipment, &items), speed);
-        let (factor, flat_delta) = match (catalog.as_deref(), statuses) {
-            (Some(catalog), Some(statuses)) => statuses.movement_adjustment(catalog),
-            _ => (1.0, 0.0),
-        };
-        let speed = crate::enemy::effective_ground_speed(speed, factor, flat_delta);
-        if speed == 0.0 {
-            gait.set_if_neq(next_gait);
-            continue;
-        }
-        let collision = SpatialQueryFilter::from_excluded_entities([entity]);
-        let support = SpatialQueryFilter::from_excluded_entities([entity, player]);
-        // Sample alternate headings if a wall or the shelf's edge blocks the direct route.
-        for angle in AVOIDANCE_ANGLES_DEGREES {
-            let direction = Quat::from_rotation_y(angle.to_radians()) * direction;
-            let velocity = direction * speed;
-            let output = mover.move_and_slide(
-                collider,
-                position,
-                transform.rotation,
-                velocity,
-                time.delta(),
-                &MoveAndSlideConfig::default(),
-                &collision,
-                |_| MoveAndSlideHitResponse::Accept,
-            );
-            let movement = (output.position - position).with_y(0.0);
-            if movement.dot(direction) < speed * delta * MIN_TRAVEL_FRACTION {
-                continue;
-            }
-            let Some(height) = walkable_height(
-                &spatial,
-                &support,
-                output.position + Vec3::Y * MAX_GROUND_STEP,
-                flee.ground_offset + GROUND_PROBE_MARGIN_M,
-                flee.ground_offset,
-            ) else {
-                continue;
-            };
-            if (height - position.y).abs() > MAX_GROUND_STEP {
-                continue;
-            }
-            transform.translation = output.position.with_y(height);
-            transform.rotation = transform
-                .rotation
-                .slerp(ground_heading(movement), (TURN_SPEED * delta).min(1.0));
-            next_gait = if matches!(flee.behavior, Behavior::Fleeing { .. })
-                && speed > Pace::Walk.speed()
-            {
-                NpcGait::Run(speed)
-            } else {
-                NpcGait::Walk(speed)
-            };
-            break;
-        }
-        gait.set_if_neq(next_gait);
     }
 }
 
@@ -545,9 +216,12 @@ mod tests {
     use std::time::Duration;
 
     use crate::{
+        attributes::CarryLimits,
         combat::{CombatPlugin, Health, Hit},
         content::{ActorCapability, ActorKind, ContentId, ItemKind, test_items, test_statuses},
+        equipment::Equipment,
         navigation::NavigationMeshes,
+        player::NpcGait,
         quest::{LAST_LIGHT, QuestStatus, test_journal},
         statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_static_floor},
@@ -626,14 +300,19 @@ mod tests {
 
     fn flee_app(armed: bool) -> (App, Entity, Entity) {
         let mut app = base_app(Duration::from_millis(20));
-        app.add_plugins((CombatPlugin, StatusesPlugin, NemiPlugin))
-            .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
-            .insert_resource(test_statuses().clone())
-            .insert_resource(test_journal())
-            .init_resource::<Dialogue>()
-            // No meshes, so a return heads straight home.
-            .insert_resource(WorldLayout::SmokeArena)
-            .init_resource::<NavigationMeshes>();
+        app.add_plugins((
+            CombatPlugin,
+            StatusesPlugin,
+            NemiPlugin,
+            crate::npc_flight::NpcFlightPlugin,
+        ))
+        .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
+        .insert_resource(test_statuses().clone())
+        .insert_resource(test_journal())
+        .init_resource::<Dialogue>()
+        // No meshes, so a return heads straight home.
+        .insert_resource(WorldLayout::SmokeArena)
+        .init_resource::<NavigationMeshes>();
         finish_app(&mut app, 0);
         spawn_static_floor(&mut app);
         let mut equipment = Equipment::default();

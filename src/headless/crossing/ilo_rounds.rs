@@ -15,7 +15,7 @@ use crate::{
     headless_harness::{
         SleepMenuChoice, load_session, place_player, sleep_through_menu, step_until, tap_key,
     },
-    nemi::FleeState,
+    npc_flight::FleeState,
     npc_route::NpcRoute,
     player::{NpcGait, PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},

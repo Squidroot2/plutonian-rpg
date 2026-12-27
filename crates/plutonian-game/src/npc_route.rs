@@ -7,7 +7,7 @@ use crate::{
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, clear_path},
     navigation::{AgentSize, Navigation, PathFollower},
-    nemi::{self, FleeState},
+    npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
     world::Area,
@@ -131,7 +131,7 @@ impl Plugin for NpcRoutePlugin {
                 face_route_speaker_in_dialogue.before(enemy::move_ground_enemies),
                 animate_routes
                     .after(enemy::move_ground_enemies)
-                    .before(nemi::move_fleeing_actors),
+                    .before(npc_flight::move_fleeing_actors),
             )
                 .run_if(in_state(GameState::Playing)),
         );

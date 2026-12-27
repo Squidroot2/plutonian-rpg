@@ -862,7 +862,7 @@ fn ground_encounters(
             With<Player>,
             With<Enemy>,
             With<crate::nemi::Nemi>,
-            With<crate::nemi::FleeState>,
+            With<crate::npc_flight::FleeState>,
         )>,
     >,
     mut enemies: Query<(
@@ -903,7 +903,7 @@ pub(crate) fn ground_new_encounters(
             With<Player>,
             With<Enemy>,
             With<crate::nemi::Nemi>,
-            With<crate::nemi::FleeState>,
+            With<crate::npc_flight::FleeState>,
         )>,
     >,
     mut enemies: Query<
@@ -1246,7 +1246,7 @@ pub(crate) fn move_ground_enemies(
         Or<(
             With<Player>,
             With<Enemy>,
-            With<crate::nemi::FleeState>,
+            With<crate::npc_flight::FleeState>,
             With<GroundMovement>,
         )>,
     >,
@@ -2196,7 +2196,7 @@ pub(crate) mod tests {
         if enemy {
             actor.insert(Enemy);
         } else {
-            actor.insert(crate::nemi::FleeState::civilian());
+            actor.insert(crate::npc_flight::FleeState::civilian());
         }
         actor.id()
     }
