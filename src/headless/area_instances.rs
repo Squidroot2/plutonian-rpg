@@ -915,3 +915,745 @@ fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
         .expect("the caster's cast released a bolt");
     (caster, shot)
 }
+
+const TEST_CELL_WIDTH_M: f32 = 32.0;
+
+fn surface_encounter(world: &mut World, id: EncounterId) -> Entity {
+    world
+        .query::<(Entity, &EncounterId)>()
+        .iter(world)
+        .find_map(|(entity, found)| (*found == id).then_some(entity))
+        .expect("encounter exists on Surface")
+}
+
+fn spawn_surface_drop(world: &mut World, item: ItemKind, position: Vec3) -> Entity {
+    let stack = Pickup { item, quantity: 1 };
+    let scene = pickup_scene(
+        world.resource::<GameAssets>(),
+        world.resource::<Assets<Gltf>>(),
+        stack.item,
+    );
+    let pickup = spawn_pickup_with_scene(
+        &mut world.commands(),
+        scene,
+        format!("Dropped {item:?}"),
+        stack,
+        Area::Surface,
+        position,
+    );
+    world.flush();
+    pickup
+}
+
+fn spawn_fresh_guard(
+    world: &mut World,
+    id: EncounterId,
+    position: Vec3,
+    max_hp: f64,
+    xp: u16,
+) -> Entity {
+    let entity = world
+        .spawn((
+            SessionEntity,
+            id,
+            crate::enemy::EncounterClass::Consequential,
+            Transform::from_translation(position),
+            Health::new(max_hp),
+            crate::interaction::CorpseLoot::empty(Area::Surface),
+            crate::experience::ExperienceReward::new(xp),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    own_in_area(&mut world.commands(), entity, Area::Surface);
+    world.flush();
+    entity
+}
+
+fn spawn_fresh_disposable(
+    world: &mut World,
+    id: EncounterId,
+    position: Vec3,
+    max_hp: f64,
+    xp: u16,
+) -> Entity {
+    let entity = world
+        .spawn((
+            SessionEntity,
+            id,
+            crate::enemy::EncounterClass::Disposable,
+            Transform::from_translation(position),
+            Health::new(max_hp),
+            crate::interaction::CorpseLoot::empty(Area::Surface),
+            crate::experience::ExperienceReward::new(xp),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    own_in_area(&mut world.commands(), entity, Area::Surface);
+    world.flush();
+    entity
+}
+
+fn spawn_fresh_tovan(
+    world: &mut World,
+    position: Vec3,
+    max_hp: f64,
+    stock: std::collections::BTreeMap<ItemKind, u32>,
+    purse: u64,
+) -> Entity {
+    let tovan_id = crate::content::ContentId::new("tovan");
+    let entity = world
+        .spawn((
+            SessionEntity,
+            crate::content::NpcId::Tovan,
+            Transform::from_translation(position),
+            Health::new(max_hp),
+            crate::trading::Merchant::new(tovan_id, stock, purse),
+        ))
+        .id();
+    own_in_area(&mut world.commands(), entity, Area::Surface);
+    world.flush();
+    entity
+}
+
+fn wound_and_advance_setup(app: &mut App) -> (EncounterId, Vec3, Vec3, u32) {
+    use crate::storage::{ChestId, ChestStorage};
+    let world = app.world_mut();
+    let guard_id = EncounterId::Guard(crate::guard::GuardPost::West);
+    let guard = surface_encounter(world, guard_id);
+    let guard_pos = world
+        .get::<Transform>(guard)
+        .expect("guard transform")
+        .translation;
+    let player = world.player_entity();
+    world.write_message(Hit {
+        source: player,
+        target: guard,
+        damage: 30,
+        contact: None,
+    });
+    let drop_pos = guard_pos + Vec3::new(1.5, 0.0, 0.0);
+    spawn_surface_drop(world, ItemKind::FieldSpear, drop_pos);
+    let before_chest = world
+        .resource::<ChestStorage>()
+        .get(ChestId::Supply)
+        .count(ItemKind::Battery);
+    if before_chest > 0 {
+        world
+            .resource_mut::<ChestStorage>()
+            .get_mut(ChestId::Supply)
+            .remove(ItemKind::Battery, before_chest);
+    }
+    let after_chest = world
+        .resource::<ChestStorage>()
+        .get(ChestId::Supply)
+        .count(ItemKind::Battery);
+    app.update();
+    // Clear hostility alarm so the uninterrupted control run stays in Playing
+    // while measuring pure elapsed health recovery rather than dying to guards.
+    *app.world_mut()
+        .resource_mut::<crate::hostility::Hostility>() = crate::hostility::Hostility::default();
+    (guard_id, guard_pos, drop_pos, after_chest)
+}
+
+fn assert_shot_retains_target(world: &mut World, shot_pos: Vec3, max_hp: f64, xp: u16) {
+    use crate::{save::evict_cell, world::cell_of};
+    let shot_cell = cell_of(shot_pos, TEST_CELL_WIDTH_M).expect("shot cell");
+    let target_id = EncounterId::Added(crate::content::ContentId::new("shot_target_fixture"));
+    let target = spawn_fresh_disposable(world, target_id, shot_pos + Vec3::X * 0.5, max_hp, xp);
+    let shot = outgoing_shot(world);
+    world
+        .get_mut::<Transform>(shot)
+        .expect("shot transform")
+        .translation = shot_pos;
+    let report =
+        evict_cell(world, Area::Surface, shot_cell, TEST_CELL_WIDTH_M).expect("evict shot cell");
+    assert!(
+        report.retained >= 2,
+        "both projectile and eligible swept-path target must stay resident"
+    );
+    assert!(world.get_entity(shot).is_ok());
+    assert!(world.get_entity(target).is_ok());
+}
+
+#[test]
+fn cell_eviction_matches_uninterrupted_recovery_loot_and_chest_state() {
+    use crate::{
+        save::{evict_cell, reload_cell_records},
+        storage::{ChestId, ChestStorage},
+        world::cell_of,
+    };
+    let mut control = playing_campaign();
+    let mut evicted = playing_campaign();
+
+    let (guard_id, guard_pos, drop_pos, expected_chest) = wound_and_advance_setup(&mut control);
+    let _ = wound_and_advance_setup(&mut evicted);
+    let c_guard = surface_encounter(control.world_mut(), guard_id);
+    let wounded_hp = control
+        .world()
+        .get::<Health>(c_guard)
+        .expect("wounded health")
+        .current();
+    let max_hp = control
+        .world()
+        .get::<Health>(c_guard)
+        .expect("max health")
+        .maximum();
+    let guard_xp = 1u16;
+
+    let guard_cell = cell_of(guard_pos, TEST_CELL_WIDTH_M).expect("guard cell");
+    let drop_cell = cell_of(drop_pos, TEST_CELL_WIDTH_M).expect("drop cell");
+
+    // In-flight projectile retention: a shot in a separate remote Cell must
+    // retain both itself AND an eligible target along its swept corridor.
+    assert_shot_retains_target(
+        evicted.world_mut(),
+        guard_pos + Vec3::new(TEST_CELL_WIDTH_M * 6.0, 0.0, 0.0),
+        max_hp,
+        guard_xp,
+    );
+
+    let _ = evict_cell(
+        evicted.world_mut(),
+        Area::Surface,
+        guard_cell,
+        TEST_CELL_WIDTH_M,
+    )
+    .expect("evict guard cell");
+    if drop_cell != guard_cell {
+        let _ = evict_cell(
+            evicted.world_mut(),
+            Area::Surface,
+            drop_cell,
+            TEST_CELL_WIDTH_M,
+        )
+        .expect("evict drop cell");
+    }
+
+    // Advance both worlds in lockstep until the uninterrupted control guard
+    // has genuinely begun recovering (strictly between wounded and max HP).
+    let mut recovered = false;
+    for _ in 0..2_000 {
+        control.update();
+        evicted.update();
+        let control_guard = surface_encounter(control.world_mut(), guard_id);
+        let hp = control
+            .world()
+            .get::<Health>(control_guard)
+            .expect("control health")
+            .current();
+        if hp > wounded_hp && hp < max_hp {
+            recovered = true;
+            break;
+        }
+    }
+    assert!(recovered, "control guard must begin natural recovery");
+
+    // Reload the evicted cells with a fresh guard entity using the real max HP.
+    let fresh_guard = spawn_fresh_guard(
+        evicted.world_mut(),
+        guard_id,
+        guard_pos + Vec3::X * 5.0,
+        max_hp,
+        guard_xp,
+    );
+    let restored = reload_cell_records(
+        evicted.world_mut(),
+        Area::Surface,
+        guard_cell,
+        TEST_CELL_WIDTH_M,
+        &[fresh_guard],
+    )
+    .expect("reload guard cell");
+    assert!(restored >= 1);
+    if drop_cell != guard_cell {
+        let _ = reload_cell_records(
+            evicted.world_mut(),
+            Area::Surface,
+            drop_cell,
+            TEST_CELL_WIDTH_M,
+            &[],
+        )
+        .expect("reload drop cell");
+    }
+
+    let control_guard = surface_encounter(control.world_mut(), guard_id);
+    let control_hp = control
+        .world()
+        .get::<Health>(control_guard)
+        .expect("control health")
+        .current();
+    let evicted_hp = evicted
+        .world()
+        .get::<Health>(fresh_guard)
+        .expect("evicted health")
+        .current();
+    assert!(
+        evicted_hp > wounded_hp && evicted_hp < max_hp,
+        "expected partial recovery between {wounded_hp} and {max_hp}, got {evicted_hp}"
+    );
+    assert!(
+        (control_hp - evicted_hp).abs() < 1e-4,
+        "evicted regen must match uninterrupted run: control={control_hp}, evicted={evicted_hp}"
+    );
+    assert_eq!(
+        evicted
+            .world()
+            .get::<Transform>(fresh_guard)
+            .expect("guard pose")
+            .translation,
+        guard_pos,
+        "Cell reload must keep captured pose instead of resetting to authored post"
+    );
+    assert_eq!(
+        evicted
+            .world_mut()
+            .query::<(&Pickup, &PickupArea)>()
+            .iter(evicted.world())
+            .filter(|(stack, owner)| stack.item == ItemKind::FieldSpear && owner.0 == Area::Surface)
+            .count(),
+        1,
+        "dropped sword must exist exactly once after eviction and return"
+    );
+    assert_eq!(
+        evicted
+            .world()
+            .resource::<ChestStorage>()
+            .get(ChestId::Supply)
+            .count(ItemKind::Battery),
+        expected_chest,
+        "looted chest must stay looted"
+    );
+}
+
+fn assert_moved_lookup_and_stale_origin_drops(
+    world: &mut World,
+    guard_id: EncounterId,
+    origin_pos: Vec3,
+    origin_cell: [i64; 2],
+    dest_cell: [i64; 2],
+    max_hp: f64,
+) {
+    let tovan_id = crate::content::ContentId::new("tovan");
+    let dest_actors =
+        crate::save::evicted_actors_in_cell(world, Area::Surface, dest_cell, TEST_CELL_WIDTH_M)
+            .expect("dest actors");
+    assert!(dest_actors.encounters.contains(&guard_id));
+    assert!(dest_actors.merchants.contains(&tovan_id));
+    let origin_actors =
+        crate::save::evicted_actors_in_cell(world, Area::Surface, origin_cell, TEST_CELL_WIDTH_M)
+            .expect("origin actors");
+    assert!(!origin_actors.encounters.contains(&guard_id));
+    assert!(!origin_actors.merchants.contains(&tovan_id));
+
+    let stale_guard = spawn_fresh_guard(world, guard_id, origin_pos, max_hp, 1);
+    let stale_tovan = spawn_fresh_tovan(
+        world,
+        origin_pos,
+        max_hp,
+        std::collections::BTreeMap::from([(ItemKind::MethanePouch, 4)]),
+        250,
+    );
+    let _ = crate::save::reload_cell_records(
+        world,
+        Area::Surface,
+        origin_cell,
+        TEST_CELL_WIDTH_M,
+        &[stale_guard, stale_tovan],
+    )
+    .expect("reload origin cell while evicted elsewhere");
+    assert!(world.get_entity(stale_guard).is_err());
+    assert!(world.get_entity(stale_tovan).is_err());
+}
+
+fn assert_moved_cell_state(
+    world: &mut World,
+    fresh_guard: Entity,
+    moved_pos: Vec3,
+    sword_id: crate::inventory::LoosePickupId,
+    fresh_corpse: Entity,
+    remaining_loot: &[Pickup],
+    fresh_tovan: Entity,
+    player: Entity,
+    xp_before: crate::experience::Experience,
+    discovery_before: &crate::experience::DiscoveredLocations,
+    defeats: &mut bevy::ecs::message::MessageCursor<crate::combat::ActorDefeated>,
+) {
+    use crate::{
+        combat::ActorDefeated,
+        experience::{DiscoveredLocations, Experience},
+        trading::Merchant,
+    };
+    assert_eq!(
+        world
+            .get::<Transform>(fresh_guard)
+            .expect("moved guard")
+            .translation,
+        moved_pos
+    );
+    let restored_sword = world
+        .query::<(&crate::inventory::LoosePickupId, &Transform)>()
+        .iter(world)
+        .filter(|(id, _)| **id == sword_id)
+        .collect::<Vec<_>>();
+    assert_eq!(restored_sword.len(), 1);
+    assert_eq!(restored_sword[0].1.translation, moved_pos + Vec3::Z);
+    assert!(world.get::<Dead>(fresh_corpse).is_some());
+    assert_eq!(
+        world
+            .get::<crate::interaction::CorpseLoot>(fresh_corpse)
+            .expect("corpse loot")
+            .stacks,
+        remaining_loot
+    );
+    let restored_merchant = world
+        .get::<Merchant>(fresh_tovan)
+        .expect("restored merchant");
+    assert_eq!(restored_merchant.stock_of(ItemKind::MethanePouch), 1);
+    assert_eq!(restored_merchant.purse(), 123);
+    assert_eq!(
+        *world.get::<Experience>(player).expect("player XP"),
+        xp_before
+    );
+    assert_eq!(
+        world
+            .get::<DiscoveredLocations>(player)
+            .expect("player discoveries"),
+        discovery_before
+    );
+    assert_eq!(
+        defeats
+            .read(world.resource::<Messages<ActorDefeated>>())
+            .count(),
+        0,
+        "reloading a corpse must never emit ActorDefeated"
+    );
+}
+
+#[test]
+fn cell_eviction_preserves_moved_actors_pickups_merchants_corpses_and_idempotence() {
+    use crate::{
+        combat::ActorDefeated,
+        experience::{DiscoveredLocations, Experience},
+        save::{evict_cell, reload_cell_records},
+        world::cell_of,
+    };
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let guard_id = EncounterId::Guard(crate::guard::GuardPost::West);
+    let guard = surface_encounter(world, guard_id);
+    let guard_max = world.get::<Health>(guard).expect("guard hp").maximum();
+    let guard_xp = 1u16;
+    let origin_pos = world
+        .get::<Transform>(guard)
+        .expect("guard transform")
+        .translation;
+    let moved_pos = origin_pos + Vec3::new(TEST_CELL_WIDTH_M * 3.0, 0.0, 0.0);
+    let origin_cell = cell_of(origin_pos, TEST_CELL_WIDTH_M).expect("origin cell");
+    let dest_cell = cell_of(moved_pos, TEST_CELL_WIDTH_M).expect("dest cell");
+    assert_ne!(origin_cell, dest_cell);
+
+    // Move both an enemy and a dropped loose pickup across a Cell boundary.
+    world
+        .get_mut::<Transform>(guard)
+        .expect("guard transform")
+        .translation = moved_pos;
+    let sword = spawn_surface_drop(world, ItemKind::FieldSpear, origin_pos);
+    let sword_id = *world
+        .get::<crate::inventory::LoosePickupId>(sword)
+        .expect("loose pickup gets in-run ID");
+    world
+        .get_mut::<Transform>(sword)
+        .expect("sword transform")
+        .translation = moved_pos + Vec3::Z;
+
+    // Stage a partially looted corpse and a modified merchant in `dest_cell`.
+    let corpse_id = EncounterId::Added(crate::content::ContentId::new("cell_test_corpse"));
+    let remaining_loot = vec![Pickup {
+        item: ItemKind::Scrap,
+        quantity: 1,
+    }];
+    let corpse = spawn_fresh_disposable(world, corpse_id, moved_pos + Vec3::X, guard_max, 1);
+    world.entity_mut(corpse).insert((
+        Dead,
+        crate::interaction::CorpseLoot {
+            stacks: remaining_loot.clone(),
+            area: Area::Surface,
+        },
+    ));
+    let tovan = spawn_fresh_tovan(
+        world,
+        moved_pos + Vec3::Z * 2.0,
+        guard_max,
+        std::collections::BTreeMap::from([(ItemKind::MethanePouch, 1)]),
+        123,
+    );
+
+    let xp_before = *world.get::<Experience>(player).expect("player XP");
+    let discovery_before = world
+        .get::<DiscoveredLocations>(player)
+        .expect("player discoveries")
+        .clone();
+    let mut defeats = world
+        .resource::<Messages<ActorDefeated>>()
+        .get_cursor_current();
+
+    // Evicting the original cell leaves moved actors and pickups resident.
+    let _ = evict_cell(world, Area::Surface, origin_cell, TEST_CELL_WIDTH_M)
+        .expect("evict origin cell");
+    assert!(world.get_entity(guard).is_ok());
+    assert!(world.get_entity(sword).is_ok());
+
+    // Reloading the original cell while the guard is live despawns duplicates.
+    let dup_guard = spawn_fresh_guard(world, guard_id, origin_pos, guard_max, guard_xp);
+    let _ = reload_cell_records(
+        world,
+        Area::Surface,
+        origin_cell,
+        TEST_CELL_WIDTH_M,
+        &[dup_guard],
+    )
+    .expect("reload origin cell");
+    assert!(world.get_entity(dup_guard).is_err());
+
+    // Evicting the destination cell captures moved entities, corpse, and merchant.
+    let dest_evict =
+        evict_cell(world, Area::Surface, dest_cell, TEST_CELL_WIDTH_M).expect("evict dest cell");
+    assert_eq!(dest_evict.evicted, 4);
+    assert!(world.get_entity(guard).is_err());
+    assert!(world.get_entity(sword).is_err());
+    assert!(world.get_entity(corpse).is_err());
+    assert!(world.get_entity(tovan).is_err());
+
+    assert_moved_lookup_and_stale_origin_drops(
+        world,
+        guard_id,
+        origin_pos,
+        origin_cell,
+        dest_cell,
+        guard_max,
+    );
+
+    // Reload destination cell WITHOUT hand-spawning the moved guard: encounters
+    // reconstruct automatically from catalogs; repeat reload is idempotent.
+    let fresh_corpse = spawn_fresh_disposable(world, corpse_id, origin_pos, guard_max, 1);
+    let fresh_tovan = spawn_fresh_tovan(
+        world,
+        origin_pos,
+        guard_max,
+        std::collections::BTreeMap::from([(ItemKind::MethanePouch, 4)]),
+        250,
+    );
+    let _ = reload_cell_records(
+        world,
+        Area::Surface,
+        dest_cell,
+        TEST_CELL_WIDTH_M,
+        &[fresh_corpse, fresh_tovan],
+    )
+    .expect("first dest reload");
+    let fresh_guard = surface_encounter(world, guard_id);
+    let second = reload_cell_records(world, Area::Surface, dest_cell, TEST_CELL_WIDTH_M, &[])
+        .expect("second dest reload");
+    assert_eq!(second, 0);
+
+    assert_moved_cell_state(
+        world,
+        fresh_guard,
+        moved_pos,
+        sword_id,
+        fresh_corpse,
+        &remaining_loot,
+        fresh_tovan,
+        player,
+        xp_before,
+        &discovery_before,
+        &mut defeats,
+    );
+}
+
+fn stage_evicted_merge_cell(
+    world: &mut World,
+    remote: Vec3,
+    cell: [i64; 2],
+) -> (EncounterId, Vec<Pickup>, EncounterId, f64) {
+    use crate::save::evict_cell;
+    let guard_id = EncounterId::Guard(crate::guard::GuardPost::West);
+    let guard = surface_encounter(world, guard_id);
+    let guard_loot = vec![Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    }];
+    world
+        .get_mut::<Transform>(guard)
+        .expect("guard transform")
+        .translation = remote;
+    world
+        .get_mut::<Health>(guard)
+        .expect("guard hp")
+        .set_current(0.0);
+    world.entity_mut(guard).insert((
+        Dead,
+        crate::interaction::CorpseLoot {
+            stacks: guard_loot.clone(),
+            area: Area::Surface,
+        },
+    ));
+    let worm_id = EncounterId::Added(crate::content::ContentId::new("near_trail_worm"));
+    let worm = surface_encounter(world, worm_id);
+    let worm_max = world.get::<Health>(worm).expect("worm hp").maximum();
+    world
+        .get_mut::<Transform>(worm)
+        .expect("worm transform")
+        .translation = remote + Vec3::X;
+    world
+        .get_mut::<Health>(worm)
+        .expect("worm hp")
+        .set_current(12.0);
+    spawn_surface_drop(world, ItemKind::FieldSpear, remote + Vec3::Z);
+    spawn_fresh_tovan(
+        world,
+        remote + Vec3::X * 2.0,
+        worm_max,
+        std::collections::BTreeMap::from([(ItemKind::MethanePouch, 1)]),
+        77,
+    );
+
+    let report = evict_cell(world, Area::Surface, cell, TEST_CELL_WIDTH_M).expect("evict cell");
+    assert_eq!(report.evicted, 4);
+    assert!(
+        world
+            .resource::<crate::save::LiveAreaRecords>()
+            .has_evicted(Area::Surface)
+    );
+    (guard_id, guard_loot, worm_id, worm_max)
+}
+
+fn count_surface_spears(world: &mut World) -> usize {
+    world
+        .query::<(&Pickup, &PickupArea)>()
+        .iter(world)
+        .filter(|(stack, owner)| stack.item == ItemKind::FieldSpear && owner.0 == Area::Surface)
+        .count()
+}
+
+fn assert_dead_guard_loot(world: &mut World, guard_id: EncounterId, expected: &[Pickup]) {
+    let guard = surface_encounter(world, guard_id);
+    assert!(world.get::<Dead>(guard).is_some());
+    assert_eq!(
+        world
+            .get::<crate::interaction::CorpseLoot>(guard)
+            .expect("guard loot")
+            .stacks,
+        expected
+    );
+}
+
+#[test]
+fn absent_cells_merge_through_sleep_bed_save_load_rollback_and_transfers() {
+    use crate::{
+        save::{evict_cell, reload_cell_records},
+        world::cell_of,
+    };
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    power_relay(world);
+    let remote = Vec3::new(TEST_CELL_WIDTH_M * 4.0, 1.0, TEST_CELL_WIDTH_M * 2.0);
+    let cell = cell_of(remote, TEST_CELL_WIDTH_M).expect("remote cell");
+    let (guard_id, guard_loot, worm_id, worm_max) = stage_evicted_merge_cell(world, remote, cell);
+
+    // 1. Failed transfer before teardown keeps both source and evicted records intact.
+    let source = instance(world, Area::Surface);
+    let hatch = dungeon_entity(world, DungeonTarget::Hatch);
+    break_destination(world, Area::OldRelay);
+    world.trigger(UseDungeonTarget(hatch));
+    wait_for_transfer(&mut app, Area::Surface);
+    assert_eq!(instance(app.world_mut(), Area::Surface), source);
+    assert!(
+        app.world()
+            .resource::<crate::save::LiveAreaRecords>()
+            .has_evicted(Area::Surface)
+    );
+
+    // 2. Sleep (non-renewal) merges evicted state into the bed checkpoint.
+    let bed = tent_bed(app.world_mut());
+    app.world_mut().write_message(SaveAtBed::new(bed));
+    app.update();
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save merges absent cells")
+        .clone();
+    assert_eq!(
+        checkpoint
+            .pickups
+            .iter()
+            .filter(|p| p.area == Area::Surface && p.stack.item == ItemKind::FieldSpear)
+            .count(),
+        1,
+        "bed save must include the evicted loose sword exactly once"
+    );
+
+    // Sleep healed the evicted living worm record.
+    let fresh_worm =
+        spawn_fresh_disposable(app.world_mut(), worm_id, remote + Vec3::X, worm_max, 1);
+    let _ = reload_cell_records(
+        app.world_mut(),
+        Area::Surface,
+        cell,
+        TEST_CELL_WIDTH_M,
+        &[fresh_worm],
+    )
+    .expect("reload worm after sleep");
+    assert!(
+        app.world()
+            .get::<Health>(fresh_worm)
+            .expect("worm health")
+            .is_full(),
+        "sleep must heal evicted living actors"
+    );
+
+    // 3. Failed transfer after teardown merges resident + evicted and recovers exact state.
+    app.world_mut()
+        .get_mut::<Health>(fresh_worm)
+        .expect("worm health")
+        .set_current(9.0);
+    let _ =
+        evict_cell(app.world_mut(), Area::Surface, cell, TEST_CELL_WIDTH_M).expect("re-evict worm");
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area: Area::OldRelay,
+            probe: Vec3::new(999.0, 999.0, 999.0),
+            yaw: None,
+            notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
+            portal: Some(DungeonTarget::Hatch),
+        });
+    wait_for_transfer(&mut app, Area::Surface);
+    assert!(
+        !app.world()
+            .resource::<crate::save::LiveAreaRecords>()
+            .has_evicted(Area::Surface),
+        "departure capture merges evicted records into whole-Area state"
+    );
+    assert_eq!(count_surface_spears(app.world_mut()), 1);
+
+    // 4. Successful transfer and return preserve merged evicted state.
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, Area::OldRelay);
+    use_dungeon(&mut app, DungeonTarget::Exit);
+    wait_for_transfer(&mut app, Area::Surface);
+    assert_dead_guard_loot(app.world_mut(), guard_id, &guard_loot);
+
+    // 5. Death rollback / checkpoint load resets all evicted state and rebuilds cleanly.
+    let _ = evict_cell(app.world_mut(), Area::Surface, cell, TEST_CELL_WIDTH_M);
+    load_session(&mut app);
+    assert!(
+        !app.world()
+            .resource::<crate::save::LiveAreaRecords>()
+            .has_evicted(Area::Surface)
+    );
+    assert_dead_guard_loot(app.world_mut(), guard_id, &guard_loot);
+    assert_eq!(count_surface_spears(app.world_mut()), 1);
+}
