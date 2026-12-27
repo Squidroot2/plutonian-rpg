@@ -270,7 +270,7 @@ fn assemble_bed_snapshot(
     ),
     (encounters, pickups, caravan, resident_nemi, merchants): (
         &Query<EncounterToSave>,
-        &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
+        &Query<(&Pickup, &Transform, &PickupArea, Option<&LoosePickupId>), Without<PlacedPickup>>,
         &Query<
             (
                 &NpcId,
@@ -406,7 +406,10 @@ pub(crate) fn save_at_bed(
     >,
     nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
-    pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
+    pickups: Query<
+        (&Pickup, &Transform, &PickupArea, Option<&LoosePickupId>),
+        Without<PlacedPickup>,
+    >,
     caravan: Query<
         (
             &NpcId,
@@ -616,26 +619,36 @@ pub(crate) fn save_at_bed(
 }
 
 /// Merge resident loose pickups into the absent Areas' live records.
-/// Stacks carry no key, so each resident capture removes one matching
-/// absent entry (resident capture supersedes a stale record) before being
-/// appended, and a stack is never counted twice. Matching is one-to-one,
-/// so two identical stacks at one pose stay two stacks.
+/// Keyed stacks match by in-run [`LoosePickupId`] so a moved pickup never
+/// duplicates; unkeyed stacks fall back to one-to-one matching by
+/// `(stack, area, position)` so two identical stacks at one pose stay two.
 fn merge_loose_pickups(
     live: &LiveAreaRecords,
-    pickups: &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
+    pickups: &Query<
+        (&Pickup, &Transform, &PickupArea, Option<&LoosePickupId>),
+        Without<PlacedPickup>,
+    >,
 ) -> Vec<SavedPickup> {
-    let mut merged = live.absent_pickups();
-    for (&stack, transform, owner) in pickups.iter() {
+    let mut absent = live.absent_pickups();
+    let mut resident_pickups = Vec::new();
+    for (&stack, transform, owner, id) in pickups.iter() {
         let resident = SavedPickup {
             stack,
             area: owner.0,
             position: transform.translation.to_array(),
         };
-        if let Some(index) = merged.iter().position(|saved| saved == &resident) {
-            merged.remove(index);
+        if let Some(&id) = id {
+            absent.retain(|entry| entry.id != Some(id));
+        } else if let Some(index) = absent
+            .iter()
+            .position(|entry| entry.id.is_none() && entry.saved == resident)
+        {
+            absent.remove(index);
         }
-        merged.push(resident);
+        resident_pickups.push(resident);
     }
+    let mut merged: Vec<SavedPickup> = absent.into_iter().map(|entry| entry.saved).collect();
+    merged.extend(resident_pickups);
     merged
 }
 

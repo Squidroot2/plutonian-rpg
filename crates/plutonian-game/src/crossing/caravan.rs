@@ -6,7 +6,7 @@ use crate::{
     appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
     content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
-    dialogue::Dialogue,
+    dialogue::{Dialogue, InterruptDialogueOnPlayerHit},
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
@@ -389,6 +389,7 @@ pub fn spawn_stationed_speaker(
         WeaponStance::Holstered,
         WeaponAttack::default(),
         FleeState::civilian(),
+        InterruptDialogueOnPlayerHit,
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
         village::travel(),
@@ -1053,7 +1054,7 @@ pub(super) fn settle_villagers(
             }
             entity.insert(merchant);
         }
-        entity.insert((pose, flee));
+        entity.insert((pose, flee, InterruptDialogueOnPlayerHit));
     }
 }
 

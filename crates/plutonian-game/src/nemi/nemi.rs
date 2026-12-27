@@ -1,9 +1,11 @@
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
-    combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
+    combat::{Dead, HitReaction, RemoveColliderOnDeath},
     content::{BackgroundId, Items, NpcId},
-    dialogue::{Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
+    dialogue::{
+        Dialogue, DialogueCatalog, DialogueContextRef, InterruptDialogueOnPlayerHit, Speaker,
+    },
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
@@ -13,7 +15,7 @@ use crate::{
     player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     player_menu::PlayerMenu,
     powers::KnownPowers,
-    quest::{QuestAction, QuestJournal},
+    quest::{QuestAction, QuestActionOnPlayerHit, QuestJournal},
     skills::SkillRanks,
     terrain::ground_heading,
     trading::{Merchant, ShopUnlocks},
@@ -50,7 +52,14 @@ pub fn speaker() -> Speaker {
 }
 
 #[derive(Component, Default)]
-#[require(HitReaction = HitReaction::new(HIT_REACTION_SECONDS), RemoveColliderOnDeath = RemoveColliderOnDeath, FleeState = FleeState::new(GROUND_OFFSET, true), OpeningGreeting)]
+#[require(
+    HitReaction = HitReaction::new(HIT_REACTION_SECONDS),
+    RemoveColliderOnDeath = RemoveColliderOnDeath,
+    FleeState = FleeState::new(GROUND_OFFSET, true),
+    InterruptDialogueOnPlayerHit,
+    QuestActionOnPlayerHit = QuestActionOnPlayerHit(QuestAction::AttackedNemi),
+    OpeningGreeting,
+)]
 #[require(crate::experience::ExperienceReward = crate::experience::ExperienceReward::new(EXPERIENCE_REWARD))]
 pub struct Nemi;
 
@@ -70,12 +79,6 @@ impl Plugin for NemiPlugin {
                 .after(InteractionSystems)
                 .run_if(in_state(GameState::Playing))
                 .run_if(crate::world::transfer::input_unlocked),
-        )
-        .add_systems(
-            Update,
-            react_to_player_hit
-                .in_set(CombatSystems::React)
-                .run_if(in_state(GameState::Playing)),
         );
     }
 }
@@ -206,31 +209,6 @@ fn initiate_opening_greeting(
     greeting.done = true;
 }
 
-fn react_to_player_hit(
-    mut hits: MessageReader<ConfirmedHit>,
-    players: Query<(), With<Player>>,
-    mut keepers: Query<(&mut FleeState, &Transform, Has<Nemi>, Has<Dead>)>,
-    mut journal: ResMut<QuestJournal>,
-    mut dialogue: ResMut<Dialogue>,
-) {
-    for hit in hits.read() {
-        if !players.contains(hit.source) {
-            continue;
-        }
-        let Ok((mut flee, transform, keeper, dead)) = keepers.get_mut(hit.target) else {
-            continue;
-        };
-        if keeper {
-            journal.record(QuestAction::AttackedNemi);
-        }
-        dialogue.interrupt(hit.target);
-        if !dead {
-            flee.capture_home(transform.translation);
-            flee.flee();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,12 +216,14 @@ mod tests {
 
     use crate::{
         attributes::CarryLimits,
-        combat::{CombatPlugin, Health, Hit},
+        combat::{CombatPlugin, CombatSystems, Health, Hit},
         content::{ActorCapability, ActorKind, ContentId, ItemKind, test_items, test_statuses},
+        dialogue::{interrupt_on_player_hit, test_catalog},
         equipment::Equipment,
         navigation::NavigationMeshes,
+        npc_flight::flee_on_player_hit,
         player::NpcGait,
-        quest::{LAST_LIGHT, QuestStatus, test_journal},
+        quest::{self, LAST_LIGHT, QuestStatus, test_journal},
         statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_static_floor},
         weapon::{Hand, WeaponAttack},
@@ -251,33 +231,57 @@ mod tests {
     };
     use bevy::state::app::StatesPlugin;
 
-    #[test]
-    fn only_confirmed_player_damage_fails_the_keeper_quest() {
+    fn reaction_app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
             .insert_state(GameState::Playing)
             .insert_resource(test_journal())
             .init_resource::<Dialogue>()
-            .add_systems(Update, react_to_player_hit.in_set(CombatSystems::React));
+            .add_systems(
+                Update,
+                (
+                    interrupt_on_player_hit,
+                    flee_on_player_hit,
+                    quest::react_to_player_hits,
+                )
+                    .in_set(CombatSystems::React),
+            );
+        app
+    }
+
+    fn start_conversation(app: &mut App, entity: Entity) {
+        let catalog = test_catalog();
+        let profile = catalog.profile(NpcId::Nemi).expect("shipped Nemi profile");
+        let talker = speaker();
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .start(entity, &talker, profile, None);
+    }
+
+    #[test]
+    fn only_confirmed_player_damage_fails_the_keeper_quest() {
+        let mut app = reaction_app();
         let world = app.world_mut();
         let player = world.spawn(Player::default()).id();
         let other = world.spawn_empty().id();
+        let initial_home = Vec3::new(1.0, 0.0, 2.0);
         let keeper = world
             .spawn((
                 Nemi,
                 Health::new(84.0),
-                Transform::default(),
+                Transform::from_translation(initial_home),
                 Collider::sphere(0.4),
             ))
             .id();
+        start_conversation(&mut app, keeper);
         let strike = Hit {
             source: player,
             target: keeper,
             damage: 0,
             contact: None,
         };
-        world.write_message(strike);
-        world.write_message(Hit {
+        app.world_mut().write_message(strike);
+        app.world_mut().write_message(Hit {
             source: other,
             damage: 1,
             ..strike
@@ -287,6 +291,13 @@ mod tests {
             app.world().resource::<QuestJournal>().status(LAST_LIGHT),
             Some(QuestStatus::Active)
         );
+        assert!(
+            app.world()
+                .get::<FleeState>(keeper)
+                .expect("Nemi flee state")
+                .can_talk()
+        );
+        assert!(!app.world().resource::<Dialogue>().is_closing());
         assert_eq!(
             app.world()
                 .get::<Health>(keeper)
@@ -304,12 +315,36 @@ mod tests {
             app.world().resource::<QuestJournal>().status(LAST_LIGHT),
             Some(QuestStatus::Failed)
         );
-        assert!(
-            !app.world()
+        assert!(app.world().resource::<Dialogue>().is_closing());
+        let flee = app
+            .world()
+            .get::<FleeState>(keeper)
+            .expect("Nemi flee state");
+        assert!(!flee.can_talk());
+        assert_eq!(flee.home(), Some(initial_home));
+
+        // Repeated confirmed hits preserve the first captured home and journal state.
+        app.world_mut()
+            .get_mut::<Transform>(keeper)
+            .expect("Nemi transform")
+            .translation = Vec3::new(9.0, 0.0, -4.0);
+        app.world_mut().write_message(Hit {
+            damage: 5,
+            ..strike
+        });
+        app.update();
+        assert_eq!(
+            app.world()
                 .get::<FleeState>(keeper)
-                .expect("Nemi")
-                .can_talk()
+                .expect("Nemi flee state")
+                .home(),
+            Some(initial_home)
         );
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(LAST_LIGHT),
+            Some(QuestStatus::Failed)
+        );
+
         app.world_mut().write_message(Hit {
             damage: u16::MAX,
             ..strike
@@ -317,6 +352,128 @@ mod tests {
         app.update();
         assert!(app.world().get::<Dead>(keeper).is_some());
         assert!(app.world().get::<Collider>(keeper).is_none());
+    }
+
+    #[test]
+    fn player_hit_capabilities_act_independently_without_nemi_marker() {
+        let cases = [
+            ("interrupt only", true, false, false, false, false),
+            (
+                "interrupt leaves another speaker open",
+                true,
+                false,
+                false,
+                false,
+                true,
+            ),
+            ("flee only", false, true, false, false, false),
+            ("quest credit only", false, false, true, false, false),
+            ("combined non-lethal", true, true, true, false, false),
+            (
+                "combined lethal interrupts and credits without fleeing",
+                true,
+                true,
+                true,
+                true,
+                false,
+            ),
+        ];
+        for (name, interrupt, flee, credit, lethal, talk_to_other) in cases {
+            let mut app = reaction_app();
+            let world = app.world_mut();
+            let player = world.spawn(Player::default()).id();
+            let other = world.spawn_empty().id();
+            let home = Vec3::new(2.0, 0.0, 3.0);
+            let mut entity = world.spawn((Health::new(20.0), Transform::from_translation(home)));
+            if interrupt {
+                entity.insert(InterruptDialogueOnPlayerHit);
+            }
+            if flee {
+                entity.insert(FleeState::civilian());
+            }
+            if credit {
+                entity.insert(QuestActionOnPlayerHit(QuestAction::AttackedNemi));
+            }
+            let target = entity.id();
+            assert!(
+                app.world().get::<Nemi>(target).is_none(),
+                "{name}: test actor must not carry Nemi"
+            );
+            let active_speaker = if talk_to_other {
+                app.world_mut().spawn_empty().id()
+            } else {
+                target
+            };
+            start_conversation(&mut app, active_speaker);
+
+            // Rejected (0-damage) and non-player hits trigger no player-only reactions.
+            app.world_mut().write_message(Hit {
+                source: player,
+                target,
+                damage: 0,
+                contact: None,
+            });
+            app.world_mut().write_message(Hit {
+                source: other,
+                target,
+                damage: 1,
+                contact: None,
+            });
+            app.update();
+            assert!(
+                !app.world().resource::<Dialogue>().is_closing(),
+                "{name}: rejected/non-player hits must not interrupt"
+            );
+            if flee {
+                assert!(
+                    app.world()
+                        .get::<FleeState>(target)
+                        .expect("flee state")
+                        .can_talk(),
+                    "{name}: rejected/non-player hits must not trigger flight"
+                );
+            }
+            assert!(
+                !app.world()
+                    .resource::<QuestJournal>()
+                    .has_occurred(QuestAction::AttackedNemi),
+                "{name}: rejected/non-player hits must not award quest credit"
+            );
+
+            // Confirmed player hit triggers only the opted-in capabilities.
+            app.world_mut().write_message(Hit {
+                source: player,
+                target,
+                damage: if lethal { u16::MAX } else { 5 },
+                contact: None,
+            });
+            app.update();
+            assert_eq!(
+                app.world().resource::<Dialogue>().is_closing(),
+                interrupt && !talk_to_other,
+                "{name}: dialogue interruption mismatch"
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<QuestJournal>()
+                    .has_occurred(QuestAction::AttackedNemi),
+                credit,
+                "{name}: quest credit mismatch"
+            );
+            if flee {
+                let state = app.world().get::<FleeState>(target).expect("flee state");
+                assert_eq!(
+                    state.can_talk(),
+                    lethal,
+                    "{name}: flight must start only while living"
+                );
+                assert_eq!(
+                    state.home(),
+                    if lethal { None } else { Some(home) },
+                    "{name}: home capture mismatch"
+                );
+            }
+        }
     }
 
     fn flee_app(armed: bool) -> (App, Entity, Entity) {
