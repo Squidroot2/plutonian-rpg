@@ -76,10 +76,12 @@ impl AreaInstance {
     }
 }
 
+/// Triggered while an Area instance is built:
+/// entities spawned by its observers become members of that instance.
 #[derive(Event)]
-pub(crate) struct SpawnAreaContent {
-    pub(crate) area: Area,
-    pub(crate) seed_pickups: bool,
+pub struct SpawnAreaContent {
+    pub area: Area,
+    pub seed_pickups: bool,
 }
 
 #[derive(Component)]

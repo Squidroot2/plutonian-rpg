@@ -57,6 +57,8 @@ pub struct Options {
     pub console: bool,
     /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
     pub bench: bool,
+    /// Run the real-time world loading, memory and residency benchmark.
+    pub residency: bool,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
@@ -84,6 +86,7 @@ impl Default for Options {
             audio: false,
             console: false,
             bench: false,
+            residency: false,
             no_screenshots: false,
             windowed: false,
             diagnostics: cfg!(feature = "diagnostics"),
@@ -105,20 +108,31 @@ pub fn run(options: Options) {
         audio,
         console,
         bench,
+        residency,
         windowed,
         diagnostics,
         save_dir,
         config_dir,
         ..
     } = options;
-    let smoke =
-        arena || world || nemi || quest_tracking || drill || statuses || audio || console || bench;
+    let smoke = arena
+        || world
+        || nemi
+        || quest_tracking
+        || drill
+        || statuses
+        || audio
+        || console
+        || bench
+        || residency;
+    // Both benchmarks measure uncapped frames in real time.
+    let uncapped = bench || residency;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
         ui::settings::FULLSCREEN_MODE
     };
-    let present_mode = initial_present_mode(bench, smoke, config_dir.as_deref());
+    let present_mode = initial_present_mode(uncapped, smoke, config_dir.as_deref());
 
     let mut app = App::new();
     add_desktop_rendering(
@@ -145,10 +159,12 @@ pub fn run(options: Options) {
         config_dir,
         CombatAudio::Enabled,
         diagnostics && !smoke,
-        bench.then_some(false),
+        uncapped.then_some(false),
     );
     #[cfg(feature = "smoke")]
-    if smoke {
+    if residency {
+        app.add_plugins(smoke::ResidencyPlugin);
+    } else if smoke {
         app.add_plugins(smoke::SmokePlugin {
             arena,
             world,
