@@ -224,11 +224,17 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     sprint_route(&mut app, ORIGIN + CAMP_LOCAL + Vec3::new(0.0, 2.0, -8.0));
     assert!(discovered(app.world(), camp.id));
 
-    // Coming back past the abbey pays nothing more, and both places stay pinned.
-    sprint_route(&mut app, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
+    // Walk back into the abbey to check the revisit. The route probes above
+    // cover the remaining ridge to the pass, where the transfer test takes over.
+    sprint_route(&mut app, ORIGIN + HALL_LOCAL + Vec3::Y * 2.0);
     assert_eq!(
         super::inn_cellar::earned_xp(app.world()),
         start_xp + u64::from(abbey.xp) + u64::from(camp.xp)
+    );
+    // The compass is checked from the pass, with both sites ahead of the player.
+    place_player(
+        &mut app,
+        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
     );
     app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
     app.update();
