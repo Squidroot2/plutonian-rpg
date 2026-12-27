@@ -57,6 +57,7 @@ pub mod runtime;
 pub mod save;
 pub mod sawjaw;
 pub mod skills;
+pub mod spatial;
 pub mod spitter_roach;
 pub mod statuses;
 pub mod storage;
