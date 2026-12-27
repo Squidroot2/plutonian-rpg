@@ -3354,9 +3354,9 @@ def background_armor_model(name, frames):
     export_equipment(name)
 
 
-def build_background_armor():
+def build_background_armor(names=background_armor.NAMES):
     frames = attachment_frames(('spine', 'head'))
-    for name in background_armor.NAMES:
+    for name in names:
         background_armor_model(name, frames)
 
 
@@ -3837,6 +3837,13 @@ ASSET_REGISTRY = (
         '--background-gear',
         background_gear.NAMES,
         build_background_gear,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--clan-attire',
+        background_armor.CLAN,
+        lambda: build_background_armor(background_armor.CLAN),
         export_selector=True,
         export_all=False,
     ),

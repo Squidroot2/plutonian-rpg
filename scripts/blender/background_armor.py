@@ -1,6 +1,6 @@
 """Procedural Blender art for the backgrounds roster armor and headgear.
 
-Ten pieces across four weight classes, authored in Pluto's constructed-gear
+Pieces across four weight classes, authored in Pluto's constructed-gear
 vocabulary (glacier ceramic slabs, salvaged Relay alloy, woven basalt fibre,
 fired stone, and restrained amber/cyan accents) rather than medieval Earth forms.
 """
@@ -23,7 +23,13 @@ EXPLORER_HAT = 'explorer_hat'
 ROBES = 'robes'
 FINE_CLOTHES = 'fine_clothes'
 
+CLAN_CASTER_ROBES = 'clan_caster_robes'
+CLAN_HUNTER_ARMOR = 'clan_hunter_armor'
+CLAN = (CLAN_CASTER_ROBES, CLAN_HUNTER_ARMOR)
+
 BONES = {
+    CLAN_CASTER_ROBES: 'spine',
+    CLAN_HUNTER_ARMOR: 'spine',
     HEAVY_ARMOR: 'spine',
     HEAVY_HELMET: 'head',
     MINING_GEAR: 'spine',
@@ -40,14 +46,26 @@ NAMES = tuple(BONES.keys())
 
 
 def frustum_shell(
-    name, z_bottom, z_top, rx_bottom, ry_bottom, rx_top, ry_top, mat, segments=12, offset_y=0.0
+    name,
+    z_bottom,
+    z_top,
+    rx_bottom,
+    ry_bottom,
+    rx_top,
+    ry_top,
+    mat,
+    segments=12,
+    offset_y=0.0,
+    *,
+    slope=0.0,
 ):
     """Build a closed faceted elliptical frustum shell wrapping the Plutonian mantle."""
     vertices = []
     for z, rx, ry in [(z_bottom, rx_bottom, ry_bottom), (z_top, rx_top, ry_top)]:
         for idx in range(segments):
             angle = 2 * math.pi * idx / segments + math.pi / segments
-            vertices.append((rx * math.cos(angle), offset_y + ry * math.sin(angle), z))
+            x = rx * math.cos(angle)
+            vertices.append((x, offset_y + ry * math.sin(angle), z + slope * x))
     bottom_cap = len(vertices)
     vertices.append((0.0, offset_y, z_bottom))
     top_cap = len(vertices)
@@ -597,7 +615,82 @@ def fine_clothes():
     sliver('Crystal lapel pin', (0.11, -0.386, 1.12), (0.045, 0.042, 0.058), crystals)
 
 
+def clan_attire(*, hunter):
+    """A shared basalt robe cut to a slant, or cropped for a hunter's stride."""
+    cloth = material('Clan charcoal weave', (0.042, 0.036, 0.050))
+    wrap = material('Split shale wrap', (0.135, 0.105, 0.122))
+    strap = material('Bound hide', (0.090, 0.047, 0.028))
+    trim = material('Ochre selvage', (0.65, 0.245, 0.038), emission=0.24)
+    clasp = material('Hammered copper catch', (0.52, 0.228, 0.066), metal=0.48)
+
+    # The low side of the caster's hem follows the fall of the shoulder wrap.
+    hem, slope = (0.645, 0.0) if hunter else (0.535, 0.27)
+    radius = 0.430 if hunter else 0.455
+    frustum_shell('Clan robe', hem, 1.24, radius, radius - 0.02, 0.30, 0.28, cloth, slope=slope)
+    frustum_shell(
+        'Bound hem',
+        hem - 0.01,
+        hem + 0.033,
+        radius + 0.008,
+        radius - 0.012,
+        radius,
+        radius - 0.020,
+        trim,
+        slope=slope,
+    )
+    frustum_shell('Hide waist strap', 0.725, 0.811, 0.428, 0.406, 0.409, 0.387, strap)
+    for side in (-1, 1):
+        chamfered_plate('Belt catch', (0, side * 0.387, 0.77), (0.115, 0.034, 0.072), clasp, 0.01)
+
+    if hunter:
+        plate = material('Flaked ironstone', (0.245, 0.195, 0.172), metal=0.30)
+        frustum_shell('Hunter neck wrap', 1.16, 1.28, 0.34, 0.32, 0.275, 0.255, wrap)
+        for side in (-1, 1):
+            shoulder = chamfered_plate(
+                'Hunter shoulder shell',
+                (side * 0.321, 0, 1.232),
+                (0.218, 0.36, 0.098),
+                plate,
+                0.022,
+            )
+            shoulder.rotation_euler.y = side * 0.34
+            # Three short overlapping lames on each face leave both arms free.
+            for i in range(3):
+                z = 0.867 + i * 0.114
+                y = side * (0.365 - i * 0.020)
+                lame = chamfered_plate(
+                    'Hunter lame', (0, y, z), (0.345 + i * 0.059, 0.064, 0.14), plate, 0.016
+                )
+                lame.rotation_euler.x = side * 0.31
+                for x in (-0.112, 0.112):
+                    box(
+                        'Lame binding', (x, y + side * 0.035, z), (0.041, 0.018, 0.116), strap
+                    ).rotation_euler.x = side * 0.31
+            chamfered_plate(
+                'Ochre throat guard', (0, side * 0.32, 1.183), (0.28, 0.048, 0.061), trim, 0.012
+            )
+    else:
+        # Stagger the folds down one shoulder. Carry the bias onto the back.
+        frustum_shell(
+            'Caster shoulder wrap', 1.055, 1.235, 0.39, 0.35, 0.315, 0.29, wrap, slope=0.24
+        )
+        frustum_shell('Fold binding', 1.048, 1.096, 0.396, 0.356, 0.38, 0.342, trim, slope=0.24)
+        frustum_shell('Rolled collar', 1.163, 1.283, 0.362, 0.323, 0.27, 0.252, cloth, slope=0.11)
+        for side in (-1, 1):
+            sling = chamfered_plate(
+                'Caster sling', (0, side * 0.352, 0.945), (0.096, 0.041, 0.48), strap, 0.008
+            )
+            sling.rotation_euler.y = -0.68
+            sling.rotation_euler.x = side * 0.18
+            catch = chamfered_plate(
+                'Sling catch', (-0.065, side * 0.367, 1.024), (0.118, 0.038, 0.063), clasp, 0.009
+            )
+            catch.rotation_euler.y = -0.68
+
+
 BUILDERS = {
+    CLAN_CASTER_ROBES: lambda: clan_attire(hunter=False),
+    CLAN_HUNTER_ARMOR: lambda: clan_attire(hunter=True),
     HEAVY_ARMOR: heavy_armor,
     HEAVY_HELMET: heavy_helmet,
     MINING_GEAR: mining_gear,
