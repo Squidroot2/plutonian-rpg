@@ -56,7 +56,7 @@ use crate::{
         LastDiscovery, LevelGained,
     },
     food::Meal,
-    guard::{self, GuardPost, OutpostSecurity},
+    guard::{GuardPost, OutpostSecurity},
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
     },
@@ -65,7 +65,7 @@ use crate::{
         spawn_pickup_with_scene,
     },
     loading::GameAssets,
-    nemi::{self, FleeState, Nemi, SavedFleeState},
+    nemi::{FleeState, Nemi, SavedFleeState},
     player::{CharacterProgress, MovementInput, Player, SavedProgress, request_game_over},
     player_menu::PlayerMenu,
     powers::KnownPowers,

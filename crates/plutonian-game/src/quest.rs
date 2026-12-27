@@ -4,7 +4,6 @@ use crate::{
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Placements},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    experience::ExperienceUpdates,
     guard::OutpostSecurity,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
@@ -1443,18 +1442,16 @@ impl Plugin for QuestPlugin {
                 Update,
                 (
                     react_to_npc_deaths
-                        .after(CombatSystems::Resolve)
-                        .before(ExperienceUpdates)
+                        .in_set(CombatSystems::React)
                         .run_if(in_state(GameState::Playing)),
                     // The shared alarm is the trigger, so this runs after
-                    // the guard reaction that raises it and before bed
+                    // the React phase that raises it and before bed
                     // checkpoints capture the journal: a save taken later
                     // the same night cannot carry a drill the alarm has
-                    // already ended. NPC deaths settle first, so a drill
-                    // Orren's own death ended keeps the death reason.
+                    // already ended. NPC deaths settle inside React first,
+                    // so a drill Orren's own death ended keeps the death reason.
                     react_to_guard_hostility
-                        .after(react_to_npc_deaths)
-                        .after(crate::guard::react_to_player_hit)
+                        .after(CombatSystems::React)
                         .before(crate::save::BedSaveSet)
                         .run_if(in_state(GameState::Playing)),
                     effects
@@ -1498,10 +1495,12 @@ fn sync_dead_npcs(
     }
 }
 
-/// Mirror the shared guard alarm into the journal on the frame it
-/// changes, failing Orren's active drill before bed checkpoints
-/// capture the journal. The journal's own flag is the comparison, so
-/// a journal restored from a checkpoint re-syncs on its first frame
+/// Mirror the shared guard alarm into the journal after the React phase
+/// settles, failing Orren's active drill before bed checkpoints
+/// capture the journal. NPC deaths are recorded inside React first,
+/// so a drill Orren's own death ended keeps the death reason over the
+/// alarm's. The journal's own flag is the comparison, so a journal
+/// restored from a checkpoint re-syncs on its first frame
 /// even though this system has already seen the alarm state.
 fn react_to_guard_hostility(
     security: Option<Res<OutpostSecurity>>,
