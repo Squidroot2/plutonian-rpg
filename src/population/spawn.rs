@@ -27,7 +27,6 @@ const FIELD_MIN_HALF_M: f32 = 14.0;
 const FIELD_TOP_M: f32 = -0.001;
 const LANE_WALL_HEIGHT_M: f32 = 2.0;
 const WALKER_PAUSE_S: f32 = 0.5;
-const CIVILIANS: [NpcId; 4] = [NpcId::Isera, NpcId::Vey, NpcId::Tovan, NpcId::Orla];
 
 /// One actor the workload added, and what it has been seen to do.
 #[derive(Component)]
@@ -118,7 +117,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
         .enemies
         .get(EnemyArchetype::Roach.id())
         .expect("the roach definition is validated");
-    let mut civilians = CIVILIANS.iter().copied().cycle();
+    let mut civilians = NpcId::CARAVAN.into_iter().cycle();
     for placement in placements {
         let height = match placement.kind {
             Kind::Idle | Kind::Walker => 0.0,

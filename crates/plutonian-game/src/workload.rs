@@ -2,6 +2,8 @@
 //!
 //! [`count`] does nothing unless the `workload-counters` feature is on,
 //! so ordinary builds pay nothing for it.
+//! With the feature, a thread counts only once it asks to with [`record`],
+//! so timing runs from the same build only test a flag.
 //! Counts belong to the calling thread,
 //! so run every schedule single-threaded to see all of them,
 //! and run one app in the process:
@@ -44,21 +46,30 @@ pub type Counts = [u64; Counter::VARIANTS.len()];
 
 #[cfg(feature = "workload-counters")]
 thread_local! {
+    static RECORDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static COUNTS: std::cell::Cell<Counts> =
         const { std::cell::Cell::new([0; Counter::VARIANTS.len()]) };
+}
+
+/// Start or stop counting the work this thread does. It starts stopped.
+pub fn record(on: bool) {
+    #[cfg(feature = "workload-counters")]
+    RECORDING.set(on);
+    #[cfg(not(feature = "workload-counters"))]
+    let _ = on;
 }
 
 /// Record one piece of work.
 #[inline]
 pub fn count(counter: Counter) {
     #[cfg(feature = "workload-counters")]
-    COUNTS.with(|cell| {
-        let mut counts = cell.get();
+    if RECORDING.get() {
+        let mut counts = COUNTS.get();
         for (total, &known) in counts.iter_mut().zip(Counter::VARIANTS) {
             *total += u64::from(known == counter);
         }
-        cell.set(counts);
-    });
+        COUNTS.set(counts);
+    }
     #[cfg(not(feature = "workload-counters"))]
     let _ = counter;
 }
@@ -70,4 +81,26 @@ pub fn take() -> Counts {
     return COUNTS.with(|cell| cell.replace([0; Counter::VARIANTS.len()]));
     #[cfg(not(feature = "workload-counters"))]
     [0; Counter::VARIANTS.len()]
+}
+
+#[cfg(all(test, feature = "workload-counters"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_is_counted_only_while_recording() {
+        count(Counter::LineProbes);
+        record(true);
+        count(Counter::GroundProbes);
+        record(false);
+        count(Counter::LineProbes);
+        let counts = take();
+        for (&counter, total) in Counter::VARIANTS.iter().zip(counts) {
+            assert_eq!(
+                total,
+                u64::from(counter == Counter::GroundProbes),
+                "{counter:?}"
+            );
+        }
+    }
 }

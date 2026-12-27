@@ -32,12 +32,11 @@ TIMING_QUANTILES = (0.5, 0.95, 0.99)
 
 
 def build(features, binary):
-    subprocess.run(
-        ['cargo', 'build', '--profile', PROFILE, '--locked', '--features', features]
-        + ['--bin', binary],
-        cwd=ROOT,
-        check=True,
-    )
+    """Build `binary` and return the command that did."""
+    command = ['cargo', 'build', '--profile', PROFILE, '--locked']
+    command += ['--features', features, '--bin', binary]
+    subprocess.run(command, cwd=ROOT, check=True)
+    return ' '.join(command)
 
 
 def listed_workloads():
@@ -59,15 +58,19 @@ def run_process(command, out, environment):
     out.mkdir(parents=True, exist_ok=True)
     print(f'running {out.parent.name} {out.name}', flush=True)
     with open(out / 'game.log', 'w', encoding='utf-8') as log:
-        result = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=environment,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            timeout=RUN_TIMEOUT_S,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=environment,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=RUN_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            print(f'error: ran over {RUN_TIMEOUT_S} s; see {out}/game.log', file=sys.stderr)
+            return False
     if result.returncode != 0:
         print(f'error: exited with {result.returncode}; see {out}/game.log', file=sys.stderr)
     return result.returncode == 0
@@ -90,15 +93,16 @@ def run(args):
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         sys.exit(f'error: {out} is not empty')
-    build('population', 'plutonian-population')
-    if args.desktop:
-        build('smoke', 'plutonian-rpg')
+    headless_build = build('population', 'plutonian-population')
+    desktop_build = build('smoke', 'plutonian-rpg') if args.desktop else None
     available, unavailable = listed_workloads()
     names = args.workloads or available
     if unknown := set(names) - set(available):
         sys.exit(f'error: unknown or unavailable workloads: {", ".join(sorted(unknown))}')
     out.mkdir(parents=True, exist_ok=True)
-    host = host_description(f'cargo build --profile {PROFILE} --locked')
+    host = host_description(headless_build)
+    if desktop_build:
+        host['desktop_build'] = desktop_build
     host['unavailable'] = unavailable
     (out / 'host.json').write_text(json.dumps(host, indent=2), encoding='utf-8')
 

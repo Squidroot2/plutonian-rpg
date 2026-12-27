@@ -6,6 +6,7 @@
 use super::driver::{self, Outcome, PopulationConfig, PopulationRun};
 use crate::{GameState, headless_harness, loading::LoadStatus};
 use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateStrategy};
+use plutonian_game::workload as work;
 use std::time::{Duration, Instant};
 
 /// Far longer than any workload takes, to end a run that stopped ticking.
@@ -15,6 +16,7 @@ pub(super) fn measure(config: PopulationConfig) -> Outcome {
     let mut app = headless_harness::game();
     driver::install(&mut app, config.clone());
     app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    work::record(config.counting);
     if config.counting {
         for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
             schedule.set_executor(SingleThreadedExecutor::new());
