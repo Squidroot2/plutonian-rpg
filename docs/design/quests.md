@@ -7,6 +7,9 @@ The HUD may display only tracked quest title pairs —
 the quest title with its current objective title beneath it —
 with no compass markers, directions, or progress counters.
 
+See [content authoring](content-authoring.md) for how a quest identifies its subjects
+and distinguishes a fresh event from remembered progress.
+
 ## Progression and nonlinearity
 
 Quests are data-driven definitions loaded and validated before play.

@@ -2,7 +2,10 @@
 
 ## One playable Area
 
-An [Area](locations.md) is a mechanical space and the unit of world residency.
+[Actor simulation levels](actor-simulation.md) govern decision frequency within the resident Area.
+
+An [Area](locations.md) is the mechanical boundary for world residency.
+Within it, [Cells](cells.md) can manage partial residency without triggering Area transfers.
 Only the player's current Area is spawned during play:
 its terrain, props, lights, colliders, encounters, interactions, and local effects.
 An absent Area has no entities and no gameplay simulation.
@@ -19,6 +22,9 @@ Unloading interiors removes their render, animation, and physics work
 without changing the Surface's own entities.
 
 ## Reconstructing an Area
+
+See [content authoring](content-authoring.md) for stable placement keys
+and how to restore ongoing behavior without replaying one-time effects.
 
 An Area is rebuilt from authored content and the current run's state.
 Rebuilding the same state produces the same gameplay result,
@@ -78,5 +84,6 @@ The HUD derives its place label from the committed Area and player position,
 and the map retains discoveries from all Areas.
 Time-of-day and sun settings are session-wide,
 while each Area applies its own lighting, local fixtures, and sky elements when active.
-Asset handles stay warm in the loading layer and navigation meshes remain cached across visits,
+The current whole-Area implementation keeps asset handles warm in the loading layer
+and caches navigation meshes across visits,
 avoiding redundant disk loads while keeping world instances strictly scoped to the resident Area.

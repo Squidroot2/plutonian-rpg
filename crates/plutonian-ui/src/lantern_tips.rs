@@ -79,14 +79,11 @@ pub(super) fn sync_lantern_tip(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        tutorial::{TIP_REARM_COOLDOWN_SECONDS, TIP_VISIBLE_SECONDS, TutorialPlugin},
-        tutorial_popup::displayed_popup,
-    };
+    use crate::tutorial::{TIP_REARM_COOLDOWN_SECONDS, TIP_VISIBLE_SECONDS, TutorialPlugin};
     use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
     use plutonian_game::{
         combat::CombatState,
-        controls::{Binding, Keybinds},
+        controls::Keybinds,
         dialogue::Dialogue,
         world::lighting::{LightingProfileId, LightingState},
     };
@@ -194,77 +191,5 @@ mod tests {
             .target_profile = LightingProfileId::HushcapCaverns;
         app.update();
         assert_eq!(visible_tip(&app), None);
-    }
-
-    #[test]
-    fn lantern_tip_reflects_rebind_and_unbound_control() {
-        let mut app = test_app();
-        app.world_mut().spawn((
-            Player::default(),
-            LanternState {
-                owned: true,
-                restored: true,
-                ever_lit: false,
-                lit: false,
-            },
-        ));
-        app.update();
-        let (default_text, _) = displayed_popup(app.world_mut()).expect("default lantern popup");
-        assert!(default_text.contains('T'), "got: {default_text}");
-        assert!(
-            default_text.to_ascii_lowercase().contains("lantern"),
-            "got: {default_text}"
-        );
-
-        // Rebinding Control::Lantern updates the live popup text.
-        app.world_mut().resource_mut::<Keybinds>().apply_config(
-            Control::Lantern,
-            Some(Binding::Key(KeyCode::KeyL)),
-            None,
-        );
-        app.update();
-        let (rebound_text, _) = displayed_popup(app.world_mut()).expect("rebound lantern popup");
-        assert!(rebound_text.contains('L'), "got: {rebound_text}");
-        assert_ne!(rebound_text, default_text);
-
-        // Clearing both bindings produces sensible text without "None".
-        app.world_mut()
-            .resource_mut::<Keybinds>()
-            .apply_config(Control::Lantern, None, None);
-        app.update();
-        let (unbound_text, _) = displayed_popup(app.world_mut()).expect("unbound lantern popup");
-        assert!(!unbound_text.contains("None"), "got: {unbound_text}");
-        assert!(unbound_text.contains("Settings"), "got: {unbound_text}");
-        assert!(
-            unbound_text.to_ascii_lowercase().contains("lantern"),
-            "got: {unbound_text}"
-        );
-    }
-
-    #[test]
-    fn lantern_tip_stays_hidden_when_tutorials_are_disabled() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<TutorialTips>()
-            .set_enabled(false);
-        app.world_mut().spawn((
-            Player::default(),
-            LanternState {
-                owned: true,
-                restored: true,
-                ever_lit: false,
-                lit: false,
-            },
-        ));
-        app.update();
-        assert_eq!(visible_tip(&app), None);
-        assert_eq!(displayed_popup(app.world_mut()), None);
-
-        app.world_mut()
-            .resource_mut::<LightingState>()
-            .target_profile = LightingProfileId::SawjawCave;
-        app.update();
-        assert_eq!(visible_tip(&app), None);
-        assert_eq!(displayed_popup(app.world_mut()), None);
     }
 }

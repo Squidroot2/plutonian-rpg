@@ -1,22 +1,16 @@
-use super::super::{
-    playing_game,
-    transfer::{power_relay, use_dungeon, wait_for_transfer},
-};
+use super::super::playing_game;
 use super::FLATS_FLOOR;
 use crate::{
     content::ContentId,
     crossing::{REPAIRABLE_WAYSTONES, RepairableWaystone, WaystoneRepairs, WaystoneState},
     dialogue::Dialogue,
-    dungeon::DungeonTarget,
     headless_harness::{
         gather_pickup, load_session, place_player, save_at_checkpoint_bed, tap_key,
     },
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{PLAYER_GROUND_OFFSET, PlayerWorldExt},
-    quest::{QuestAction, QuestJournal},
     route_probe::check_route,
-    world::Area,
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -105,8 +99,13 @@ pub(super) fn interact(app: &mut App) {
 
 #[test]
 fn dead_waystones_are_repaired_in_two_steps_and_stay_lit() {
+    // The full repair/save/reload/light-all road loop is owned by
+    // `waystone_quest_full_road_loop_with_saves_at_each_objective` and the
+    // unit waystone tests; this test keeps the unique glass/light visuals,
+    // spent-cell visibility, road clearance, interaction prompt, and
+    // refusal-notice checks.
     let mut app = playing_game();
-    let [first, rest @ ..] = REPAIRABLE_WAYSTONES;
+    let first = REPAIRABLE_WAYSTONES[0];
     app.world_mut()
         .run_system_once(check_inn_track)
         .expect("the Surface collision is ready for road probes");
@@ -125,17 +124,20 @@ fn dead_waystones_are_repaired_in_two_steps_and_stay_lit() {
     assert!(!app.world().resource::<Dialogue>().is_open());
     interact(&mut app);
     assert_eq!(state(&app, first), WaystoneState::Empty);
-    assert!(app.world().resource::<Dialogue>().is_open());
+    assert!(
+        app.world().resource::<Dialogue>().is_open(),
+        "an empty housing must refuse with a notice"
+    );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
+    // The spent cell stays gone across a save/reload.
     save_at_checkpoint_bed(&mut app);
     load_session(&mut app);
     assert!(!cell_visible(app.world_mut(), first));
     assert!(!matches_working(app.world_mut(), first));
     assert_eq!(approach(&mut app, first), Some(WaystoneState::Empty));
-    assert_eq!(carried(&app, ItemKind::Scrap), scrap + 1);
 
-    // Batteries already in the world light it for good.
+    // A battery lights it for good.
     // The rim pickups sit about a metre apart, so stand close to this one.
     gather_pickup(&mut app, ContentId::new("worm_nest_batteries"), 0.2);
     let batteries = carried(&app, ItemKind::Battery);
@@ -143,42 +145,6 @@ fn dead_waystones_are_repaired_in_two_steps_and_stay_lit() {
     interact(&mut app);
     assert_eq!(carried(&app, ItemKind::Battery), batteries - 1);
     assert_lit(&mut app, first);
-
-    // Leaving the Surface rebuilds the road from the same progress.
-    power_relay(app.world_mut());
-    use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
-    use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
-    assert_lit(&mut app, first);
-
-    let missing = u32::try_from(rest.len()).expect("a short road") - (batteries - 1);
-    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
-        ItemKind::Battery,
-        missing,
-        crate::content::test_items()
-    ));
-    for id in rest {
-        assert!(!road_recorded(&app));
-        assert_eq!(approach(&mut app, id), Some(WaystoneState::Spent));
-        interact(&mut app);
-        interact(&mut app);
-        assert_lit(&mut app, id);
-    }
-    assert!(road_recorded(&app));
-
-    save_at_checkpoint_bed(&mut app);
-    load_session(&mut app);
-    assert!(road_recorded(&app));
-    for id in REPAIRABLE_WAYSTONES {
-        assert_lit(&mut app, id);
-    }
-}
-
-fn road_recorded(app: &App) -> bool {
-    app.world()
-        .resource::<QuestJournal>()
-        .has_occurred(QuestAction::LitRoadWaystones)
 }
 
 fn assert_lit(app: &mut App, id: ContentId) {

@@ -1101,207 +1101,141 @@ mod tests {
     }
 
     #[test]
-    fn anti_aliasing_setting_loads_defaults_round_trips_and_rejects_bad_values() {
-        let dir = TestDirectory::new();
-        assert_eq!(load_anti_aliasing(Some(&dir.file())), AntiAliasing::Msaa4);
-        assert_eq!(load_anti_aliasing(None), AntiAliasing::Msaa4);
+    fn render_settings_load_defaults_round_trip_and_reject_bad_values() {
+        fn check<T>(
+            default: T,
+            values: &[T],
+            load: fn(Option<&std::path::Path>) -> T,
+            save: fn(&ConfigFile, T),
+            config_value: fn(T) -> &'static str,
+            key: &str,
+            unknown: &str,
+            bad_number_line: &str,
+        ) where
+            T: Copy + Eq + std::fmt::Debug,
+        {
+            let dir = TestDirectory::new();
+            assert_eq!(load(Some(&dir.file())), default);
+            assert_eq!(load(None), default);
 
-        fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
-            .expect("write config without anti_aliasing");
-        assert_eq!(
-            load_anti_aliasing(Some(&dir.file())),
-            AntiAliasing::Msaa4,
-            "an existing config missing anti_aliasing keeps the MSAA 4x default"
+            fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
+                .expect("write config without the setting");
+            assert_eq!(
+                load(Some(&dir.file())),
+                default,
+                "an existing config missing {key} keeps the default"
+            );
+
+            let config = ConfigFile(Some(dir.file()));
+            for value in values {
+                save(&config, *value);
+                assert_eq!(load(Some(&dir.file())), *value);
+                let text = fs::read_to_string(dir.file()).expect("read saved config");
+                assert!(
+                    text.contains(&format!("{key} = \"{}\"", config_value(*value))),
+                    "{text}"
+                );
+                assert!(text.contains("vsync = false"), "{text}");
+                assert!(text.contains("[other]"), "other sections survive: {text}");
+                assert!(text.contains("future = true"), "{text}");
+            }
+
+            for (written, expected_problem) in [
+                (
+                    format!("{key} = \"{unknown}\"\n"),
+                    format!("unknown {key} '{unknown}'"),
+                ),
+                (format!("{key} = \"\"\n"), format!("unknown {key} ''")),
+                (
+                    bad_number_line.to_owned(),
+                    format!("{key} must be a string"),
+                ),
+                (format!("{key} = true\n"), format!("{key} must be a string")),
+            ] {
+                fs::write(dir.file(), written).expect("write broken setting value");
+                let message = panic_message(&dir.file(), || {
+                    load(Some(&dir.file()));
+                });
+                assert!(
+                    message.contains(&dir.file().display().to_string()),
+                    "{message}"
+                );
+                assert!(message.contains(&expected_problem), "{message}");
+                assert!(message.contains("delete the file"), "{message}");
+            }
+        }
+
+        check(
+            AntiAliasing::default(),
+            &[
+                AntiAliasing::Off,
+                AntiAliasing::Msaa4,
+                AntiAliasing::Smaa,
+                AntiAliasing::Taa,
+            ],
+            load_anti_aliasing,
+            ConfigFile::save_anti_aliasing,
+            AntiAliasing::config_value,
+            "anti_aliasing",
+            "fxaa",
+            "anti_aliasing = 4\n",
         );
-
-        let config = ConfigFile(Some(dir.file()));
-        for mode in [
-            AntiAliasing::Off,
-            AntiAliasing::Msaa4,
-            AntiAliasing::Smaa,
-            AntiAliasing::Taa,
-        ] {
-            config.save_anti_aliasing(mode);
-            assert_eq!(load_anti_aliasing(Some(&dir.file())), mode);
-            let text = fs::read_to_string(dir.file()).expect("read saved config");
-            assert!(
-                text.contains(&format!("anti_aliasing = \"{}\"", mode.config_value())),
-                "{text}"
-            );
-            assert!(text.contains("vsync = false"), "{text}");
-            assert!(text.contains("[other]"), "other sections survive: {text}");
-            assert!(text.contains("future = true"), "{text}");
-        }
-
-        for (written, expected_problem) in [
-            ("anti_aliasing = \"fxaa\"\n", "unknown anti_aliasing 'fxaa'"),
-            ("anti_aliasing = \"\"\n", "unknown anti_aliasing ''"),
-            ("anti_aliasing = 4\n", "anti_aliasing must be a string"),
-            ("anti_aliasing = true\n", "anti_aliasing must be a string"),
-        ] {
-            fs::write(dir.file(), written).expect("write broken anti_aliasing value");
-            let message = panic_message(&dir.file(), || {
-                load_anti_aliasing(Some(&dir.file()));
-            });
-            assert!(
-                message.contains(&dir.file().display().to_string()),
-                "{message}"
-            );
-            assert!(message.contains(expected_problem), "{message}");
-            assert!(message.contains("delete the file"), "{message}");
-        }
+        check(
+            BloomQuality::default(),
+            &[BloomQuality::Off, BloomQuality::Low, BloomQuality::High],
+            load_bloom,
+            ConfigFile::save_bloom,
+            BloomQuality::config_value,
+            "bloom",
+            "medium",
+            "bloom = 256\n",
+        );
+        check(
+            DirectionalShadowQuality::default(),
+            &[
+                DirectionalShadowQuality::Off,
+                DirectionalShadowQuality::Low,
+                DirectionalShadowQuality::High,
+            ],
+            load_directional_shadows,
+            ConfigFile::save_directional_shadows,
+            DirectionalShadowQuality::config_value,
+            "directional_shadows",
+            "medium",
+            "directional_shadows = 90\n",
+        );
     }
 
     #[test]
-    fn bloom_setting_loads_defaults_round_trips_and_rejects_bad_values() {
-        let dir = TestDirectory::new();
-        assert_eq!(load_bloom(Some(&dir.file())), BloomQuality::High);
-        assert_eq!(load_bloom(None), BloomQuality::High);
-
-        fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
-            .expect("write config without bloom");
-        assert_eq!(
-            load_bloom(Some(&dir.file())),
-            BloomQuality::High,
-            "an existing config missing bloom keeps the High default"
-        );
-
-        let config = ConfigFile(Some(dir.file()));
-        for quality in [BloomQuality::Off, BloomQuality::Low, BloomQuality::High] {
-            config.save_bloom(quality);
-            assert_eq!(load_bloom(Some(&dir.file())), quality);
-            let text = fs::read_to_string(dir.file()).expect("read saved config");
-            assert!(
-                text.contains(&format!("bloom = \"{}\"", quality.config_value())),
-                "{text}"
-            );
-            assert!(text.contains("vsync = false"), "{text}");
-            assert!(text.contains("[other]"), "other sections survive: {text}");
-            assert!(text.contains("future = true"), "{text}");
-        }
-
-        for (written, expected_problem) in [
-            ("bloom = \"medium\"\n", "unknown bloom 'medium'"),
-            ("bloom = \"\"\n", "unknown bloom ''"),
-            ("bloom = 256\n", "bloom must be a string"),
-            ("bloom = true\n", "bloom must be a string"),
-        ] {
-            fs::write(dir.file(), written).expect("write broken bloom value");
-            let message = panic_message(&dir.file(), || {
-                load_bloom(Some(&dir.file()));
-            });
-            assert!(
-                message.contains(&dir.file().display().to_string()),
-                "{message}"
-            );
-            assert!(message.contains(expected_problem), "{message}");
-            assert!(message.contains("delete the file"), "{message}");
-        }
-    }
-
-    #[test]
-    fn directional_shadows_setting_loads_defaults_round_trips_and_rejects_bad_values() {
-        let dir = TestDirectory::new();
-        assert_eq!(
-            load_directional_shadows(Some(&dir.file())),
-            DirectionalShadowQuality::High
-        );
-        assert_eq!(
-            load_directional_shadows(None),
-            DirectionalShadowQuality::High
-        );
-
-        fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
-            .expect("write config without directional_shadows");
-        assert_eq!(
-            load_directional_shadows(Some(&dir.file())),
-            DirectionalShadowQuality::High,
-            "an existing config missing directional_shadows keeps the High default"
-        );
-
-        let config = ConfigFile(Some(dir.file()));
-        for quality in [
-            DirectionalShadowQuality::Off,
-            DirectionalShadowQuality::Low,
-            DirectionalShadowQuality::High,
-        ] {
-            config.save_directional_shadows(quality);
-            assert_eq!(load_directional_shadows(Some(&dir.file())), quality);
-            let text = fs::read_to_string(dir.file()).expect("read saved config");
-            assert!(
-                text.contains(&format!(
-                    "directional_shadows = \"{}\"",
-                    quality.config_value()
-                )),
-                "{text}"
-            );
-            assert!(text.contains("vsync = false"), "{text}");
-            assert!(text.contains("[other]"), "other sections survive: {text}");
-            assert!(text.contains("future = true"), "{text}");
-        }
-
-        for (written, expected_problem) in [
+    fn saving_bool_settings_preserves_unknown_sections() {
+        let cases: [(
+            &str,
+            fn(Option<&std::path::Path>) -> bool,
+            fn(&ConfigFile, bool),
+        ); 2] = [
+            ("tutorials", load_tutorials, ConfigFile::save_tutorials),
             (
-                "directional_shadows = \"medium\"\n",
-                "unknown directional_shadows 'medium'",
+                "auto_track_new_quests",
+                load_auto_track_new_quests,
+                ConfigFile::save_auto_track_new_quests,
             ),
-            (
-                "directional_shadows = \"\"\n",
-                "unknown directional_shadows ''",
-            ),
-            (
-                "directional_shadows = 90\n",
-                "directional_shadows must be a string",
-            ),
-            (
-                "directional_shadows = true\n",
-                "directional_shadows must be a string",
-            ),
-        ] {
-            fs::write(dir.file(), written).expect("write broken directional_shadows value");
-            let message = panic_message(&dir.file(), || {
-                load_directional_shadows(Some(&dir.file()));
-            });
-            assert!(
-                message.contains(&dir.file().display().to_string()),
-                "{message}"
-            );
-            assert!(message.contains(expected_problem), "{message}");
-            assert!(message.contains("delete the file"), "{message}");
-        }
-    }
-
-    #[test]
-    fn saving_tutorials_preserves_unknown_sections() {
-        let dir = TestDirectory::new();
-        fs::write(dir.file(), "tutorials = false\n[other]\nfuture = true\n")
+        ];
+        for (key, load, save) in cases {
+            let dir = TestDirectory::new();
+            fs::write(
+                dir.file(),
+                format!("{key} = false\n[other]\nfuture = true\n"),
+            )
             .expect("write the hand-edited config");
-        assert!(!load_tutorials(Some(&dir.file())));
-        let config = ConfigFile(Some(dir.file()));
-        config.save_tutorials(true);
-        assert!(load_tutorials(Some(&dir.file())));
-        let text = fs::read_to_string(dir.file()).expect("read saved config");
-        assert!(text.contains("tutorials = true"), "{text}");
-        assert!(text.contains("[other]"), "other sections survive: {text}");
-        assert!(text.contains("future = true"), "{text}");
-    }
-
-    #[test]
-    fn saving_auto_track_preserves_unknown_sections() {
-        let dir = TestDirectory::new();
-        fs::write(
-            dir.file(),
-            "auto_track_new_quests = false\n[other]\nfuture = true\n",
-        )
-        .expect("write the hand-edited config");
-        assert!(!load_auto_track_new_quests(Some(&dir.file())));
-        let config = ConfigFile(Some(dir.file()));
-        config.save_auto_track_new_quests(true);
-        assert!(load_auto_track_new_quests(Some(&dir.file())));
-        let text = fs::read_to_string(dir.file()).expect("read saved config");
-        assert!(text.contains("auto_track_new_quests = true"), "{text}");
-        assert!(text.contains("[other]"), "other sections survive: {text}");
-        assert!(text.contains("future = true"), "{text}");
+            assert!(!load(Some(&dir.file())));
+            let config = ConfigFile(Some(dir.file()));
+            save(&config, true);
+            assert!(load(Some(&dir.file())));
+            let text = fs::read_to_string(dir.file()).expect("read saved config");
+            assert!(text.contains(&format!("{key} = true")), "{text}");
+            assert!(text.contains("[other]"), "other sections survive: {text}");
+            assert!(text.contains("future = true"), "{text}");
+        }
     }
 
     #[test]

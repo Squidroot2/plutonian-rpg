@@ -81,10 +81,7 @@ impl Plugin for SavePlugin {
                 )
                     .chain()
                     .after(InteractionSystems)
-                    .after(CombatSystems::Resolve)
                     .after(ExperienceUpdates)
-                    .after(nemi::react_to_player_hit)
-                    .after(guard::react_to_player_hit)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(
@@ -93,10 +90,7 @@ impl Plugin for SavePlugin {
                     .in_set(BedSaveSet)
                     .after(CombatSystems::Engagement)
                     .after(InteractionSystems)
-                    .after(CombatSystems::Resolve)
                     .after(ExperienceUpdates)
-                    .after(nemi::react_to_player_hit)
-                    .after(guard::react_to_player_hit)
                     .after(request_game_over)
                     .after(SleepFadeSet)
                     .run_if(playing_or_sleeping),

@@ -264,7 +264,7 @@ pub fn travel() -> GroundMovement {
 }
 
 pub(crate) fn speaker(id: NpcId) -> Speaker {
-    Speaker::new(id, Area::Surface, SPEAKER_HEIGHT_M)
+    Speaker::new(id, id.area(), SPEAKER_HEIGHT_M)
 }
 
 pub(crate) fn light_homes(commands: &mut Commands) {

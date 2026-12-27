@@ -836,72 +836,6 @@ mod tests {
         }
     }
 
-    /// Points are spent only at a bed: the Character tab shows the banked
-    /// balance and offers no spend control.
-    #[test]
-    fn character_tab_shows_banked_points_without_a_spend_control() {
-        use bevy::ecs::system::RunSystemOnce;
-        use plutonian_game::{player::PlayerName, player_menu::PlayerMenu};
-
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            AttributesPlugin,
-            CharacterUiPlugin,
-        ))
-        .insert_state(GameState::Playing)
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<Keybinds>()
-        .init_resource::<PlayerMenu>();
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
-        let player = world
-            .spawn((
-                Player::default(),
-                PlayerName("Smoke".into()),
-                CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
-                    unspent: 3,
-                    skill_unspent: 1,
-                    granted_skill_points: 0,
-                },
-            ))
-            .id();
-        world
-            .run_system_once(|mut commands: Commands| {
-                commands
-                    .spawn(Node::default())
-                    .with_children(|page| spawn_character(page, &Keybinds::default()));
-            })
-            .expect("spawn the Character tab");
-        app.update();
-        let mut texts = app.world_mut().query::<&Text>();
-        let shown: Vec<String> = texts.iter(app.world()).map(|text| text.0.clone()).collect();
-        assert!(
-            shown.iter().any(|text| text.contains("3 unspent points")),
-            "the Character tab must show the banked attribute balance, got {shown:?}"
-        );
-        assert!(
-            shown
-                .iter()
-                .any(|text| text.starts_with("1 unspent skill point")),
-            "the Character tab must show the banked skill balance separately, got {shown:?}"
-        );
-        let world = app.world();
-        assert_eq!(
-            world.get::<AttributeRanks>(player),
-            Some(&AttributeRanks::default())
-        );
-        assert_eq!(
-            world
-                .get::<CharacterProgress>(player)
-                .expect("progress")
-                .unspent,
-            3
-        );
-    }
-
     #[test]
     fn session_reset_restores_attributes_subtab() {
         let mut app = App::new();
@@ -1044,7 +978,8 @@ mod tests {
             (3, capped, footwork, true),
         ] {
             let skill_unspent = 1 - skills.spent_points();
-            let (mut app, _) = character_ui_test_app(unspent, ranks, skills);
+            let expected_ranks = ranks.clone();
+            let (mut app, player) = character_ui_test_app(unspent, ranks, skills);
             // The reminder is ordinary feedback: disabling tutorial popups
             // must never hide it.
             app.world_mut().insert_resource(TutorialTips::default());
@@ -1079,6 +1014,18 @@ mod tests {
                     "only a banked capped balance explains the cap, got {line:?}"
                 );
             }
+            // Showing the tab spends nothing: ranks and the banked balance stay put.
+            assert_eq!(
+                app.world().get::<AttributeRanks>(player),
+                Some(&expected_ranks)
+            );
+            assert_eq!(
+                app.world()
+                    .get::<CharacterProgress>(player)
+                    .expect("player progress")
+                    .unspent,
+                unspent
+            );
         }
     }
 

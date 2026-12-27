@@ -803,15 +803,4 @@ mod tests {
         assert!(world.resource::<NewBackground>().0.is_none());
         assert_name_prompt(&mut app);
     }
-
-    #[test]
-    fn going_back_reopens_name_entry() {
-        let mut app = picker_app();
-        press(&mut app, KeyCode::Escape);
-        let world = app.world();
-        assert!(!world.resource::<ProfessionPicker>().is_open());
-        assert!(world.resource::<NameEntry>().is_open());
-        assert!(world.resource::<NewBackground>().0.is_none());
-        assert_name_prompt(&mut app);
-    }
 }

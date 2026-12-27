@@ -17,7 +17,9 @@ use crate::{
     body_build,
     combat::CombatSystems,
     content::{AppearancePiece, GrowthStyle, PlutonianAppearance, SurfaceRole},
-    equipment::{Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, equipment_bones, sync_worn},
+    equipment::{
+        Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, WornEquipment, equipment_bones, sync_worn,
+    },
     inventory::ItemKind,
     loading::{PendingScene, scene_ready},
 };
@@ -41,6 +43,7 @@ impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AppearanceTintCache>()
             .add_observer(bind_piece_mounts)
+            .add_observer(bind_worn_tint)
             .add_systems(
                 Update,
                 (
@@ -188,6 +191,24 @@ fn bind_piece_tint(
 ) {
     if let Ok(mounted) = pieces.get(ready.entity)
         && let Ok(appearance) = appearances.get(mounted.visual)
+    {
+        tints.apply(ready.entity, appearance);
+    }
+}
+
+/// The same tint rule for worn gear, so vestments that cover the body's own
+/// cloak still take its colour.
+fn bind_worn_tint(
+    ready: On<WorldInstanceReady>,
+    worn: Query<(), With<WornEquipment>>,
+    parents: Query<&ChildOf>,
+    appearances: Query<&PlutonianAppearance>,
+    mut tints: SceneTints,
+) {
+    if worn.contains(ready.entity)
+        && let Some(appearance) = parents
+            .iter_ancestors(ready.entity)
+            .find_map(|ancestor| appearances.get(ancestor).ok())
     {
         tints.apply(ready.entity, appearance);
     }

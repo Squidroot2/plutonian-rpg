@@ -12,6 +12,10 @@ use strum::VariantArray;
 /// material directly.
 pub const GROWTH_FACET_MATERIAL: &str = "Crystalline growth";
 
+/// The main weave of the worn robes, which covers the body's cloak and so
+/// takes the cloak tint too.
+pub const ROBE_WEAVE_MATERIAL: &str = "Nocturnal indigo weave";
+
 /// Stable semantic key for a reusable crystalline head growth mounted on
 /// the shared Plutonian `head` bone. Paths and mesh details stay private
 /// to this registry.
@@ -280,6 +284,9 @@ impl SurfaceRole {
     }
 
     pub(crate) fn from_material_name(name: &str) -> Option<Self> {
+        if name == ROBE_WEAVE_MATERIAL {
+            return Some(Self::Cloak);
+        }
         Self::ALL
             .into_iter()
             .find(|role| role.material_name() == name)

@@ -580,6 +580,34 @@ mod tests {
             );
         }
 
+        // The lantern tip names its bound key and, unbound, still names the lantern.
+        bindings.apply_config(Control::Lantern, Some(Binding::Key(KeyCode::KeyL)), None);
+        let lantern_bound = format_tip_text(
+            &tip(
+                super::super::lantern_tips::LANTERN_TIP_ID,
+                TipPriority::Normal,
+                &[Control::Lantern],
+            ),
+            &bindings,
+        );
+        assert!(
+            lantern_bound.contains("lantern"),
+            "bound lantern tip must name the lantern: {lantern_bound}"
+        );
+        bindings.apply_config(Control::Lantern, None, None);
+        let lantern_unbound = format_tip_text(
+            &tip(
+                super::super::lantern_tips::LANTERN_TIP_ID,
+                TipPriority::Normal,
+                &[Control::Lantern],
+            ),
+            &bindings,
+        );
+        assert!(
+            lantern_unbound.to_ascii_lowercase().contains("lantern"),
+            "unbound lantern tip must name the lantern: {lantern_unbound}"
+        );
+
         // Mixed sprint-jump: one bound, one unbound.
         bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
         let mixed = format_tip_text(

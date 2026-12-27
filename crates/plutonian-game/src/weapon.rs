@@ -1011,6 +1011,12 @@ mod tests {
                 .reset_all();
         }
 
+        fn updates(app: &mut App, count: usize) {
+            for _ in 0..count {
+                app.update();
+            }
+        }
+
         let mut app = test_app();
         let world = app.world_mut();
         world.spawn((
@@ -1042,6 +1048,7 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
 
+        let undamaged_health = health(&app);
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::Shortsword, 2, test_items()));
         assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
@@ -1051,9 +1058,7 @@ mod tests {
             Ok(true)
         );
         app.world_mut().set_player_data(equipment.clone());
-        for _ in 0..3 {
-            app.update();
-        }
+        updates(&mut app, 3);
         click(&mut app, &[Right]);
         assert!(!player_attack(&app, player).active());
 
@@ -1068,10 +1073,13 @@ mod tests {
         assert!(!player_attack(&app, player).active());
         click(&mut app, &[Right]);
         assert!(player_attack(&app, player).current(Hand::Off).is_some());
-        for _ in 0..30 {
-            app.update();
-        }
-        assert_eq!(health(&app), 53.0);
+        updates(&mut app, 30);
+        let after_single_hit = health(&app);
+        assert!(
+            after_single_hit < undamaged_health,
+            "off-hand swing must land"
+        );
+        let single_hit_damage = undamaged_health - after_single_hit;
 
         assert_eq!(
             equipment.equip_in(
@@ -1098,15 +1106,16 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .clear_just_pressed(KeyCode::KeyX);
-        for _ in 0..11 {
-            app.update();
-        }
-        assert_eq!(health(&app), 39.0);
+        updates(&mut app, 11);
+        let after_both_hits = health(&app);
+        assert_eq!(after_both_hits, after_single_hit - 2.0 * single_hit_damage);
         click(&mut app, &[Left, Right]);
-        for _ in 0..30 {
-            app.update();
-        }
-        assert_eq!(health(&app), 39.0);
+        updates(&mut app, 30);
+        assert_eq!(
+            health(&app),
+            after_both_hits,
+            "re-clicks during recovery must not land"
+        );
         assert!(!player_attack(&app, player).active());
         assert_eq!(
             app.world().get::<WeaponStance>(player),
@@ -1117,9 +1126,7 @@ mod tests {
             .reset_all();
 
         click(&mut app, &[Left]);
-        for _ in 0..4 {
-            app.update();
-        }
+        updates(&mut app, 4);
         click(&mut app, &[Right]);
         let attack = player_attack(&app, player);
         let main = attack
@@ -1130,14 +1137,10 @@ mod tests {
             .expect("the off-hand click must start a swing");
         assert!(main.elapsed > 0.0);
         assert_eq!(off.elapsed, 0.0);
-        for _ in 0..7 {
-            app.update();
-        }
-        assert_eq!(health(&app), 32.0);
-        for _ in 0..14 {
-            app.update();
-        }
-        assert_eq!(health(&app), 25.0);
+        updates(&mut app, 7);
+        assert_eq!(health(&app), after_both_hits - single_hit_damage);
+        updates(&mut app, 14);
+        assert_eq!(health(&app), after_both_hits - 2.0 * single_hit_damage);
         let attack = player_attack(&app, player);
         assert!(attack.current(Hand::Main).is_none());
         assert!(attack.current(Hand::Off).is_some());
@@ -1149,10 +1152,8 @@ mod tests {
         app.insert_resource(menu);
         app.world_mut().trigger(UnequipRequest(MainHand));
         assert!(!player_attack(&app, player).active());
-        for _ in 0..30 {
-            app.update();
-        }
-        assert_eq!(health(&app), 25.0);
+        updates(&mut app, 30);
+        assert_eq!(health(&app), after_both_hits - 2.0 * single_hit_damage);
     }
 
     #[test]

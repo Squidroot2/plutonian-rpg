@@ -982,32 +982,12 @@ mod tests {
         app.update();
         assert!(app.world().get::<DepthPrepass>(follow).is_none());
 
-        // SSAO fallback substitutes SMAA High for saved MSAA 4x and restores MSAA 4x when removed.
+        // Back to MSAA 4x to close the mode cycle. (The SSAO fallback that
+        // substitutes SMAA for MSAA 4x is owned by the SSAO capability test.)
         app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Msaa4;
         app.update();
         assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
-
-        app.world_mut()
-            .entity_mut(follow)
-            .insert(ScreenSpaceAmbientOcclusion::default());
-        app.update();
-        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
-        assert!(matches!(
-            app.world().get::<Smaa>(follow),
-            Some(Smaa {
-                preset: SmaaPreset::High
-            })
-        ));
-        assert!(app.world().get::<DepthPrepass>(follow).is_some());
-        assert!(app.world().get::<NormalPrepass>(follow).is_some());
-
-        app.world_mut()
-            .entity_mut(follow)
-            .remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>();
-        app.update();
-        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
         assert!(app.world().get::<Smaa>(follow).is_none());
-        assert!(app.world().get::<DepthPrepass>(follow).is_none());
 
         // Bloom, DistanceFog, and the separate preview camera remained intact throughout.
         assert!(app.world().get::<Bloom>(follow).is_some());

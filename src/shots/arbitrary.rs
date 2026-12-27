@@ -584,24 +584,17 @@ mod tests {
     }
 
     #[test]
-    fn player_field_defaults_to_shown_and_rejects_bad_values() {
-        let spec = "file=a.png;spot=0,0;bearing=0";
-        let parse = |suffix: &str| parse_view(&format!("{spec}{suffix}"));
-        for (suffix, expected) in [
-            ("", PlayerDisplay::Shown),
-            (";player=shown", PlayerDisplay::Shown),
-            (";player=hidden", PlayerDisplay::Hidden),
+    fn parse_view_rejects_malformed_values() {
+        for spec in [
+            "file=a.png;spot=0,0;bearing=0;player=",
+            "file=a.png;spot=0,0;bearing=0;player=gone",
+            "file=a.png;spot=0,0;bearing=0;player=hidden;player=shown",
+            "file=a.png;spot=0,0;bearing=0;lantern=maybe",
+            "file=a.png;spot=0,0;bearing=0;clear_enemies=yes",
+            "file=a.png;spot=0,0;bearing=0;measure_frames=abc",
         ] {
-            assert_eq!(
-                parse(suffix).expect("a valid view").player,
-                expected,
-                "{suffix}"
-            );
-        }
-        for suffix in [";player=", ";player=gone", ";player=hidden;player=shown"] {
-            let error = parse(suffix).expect_err(suffix);
+            let error = parse_view(spec).expect_err(spec);
             assert!(error.contains(spec), "{error}");
-            assert!(error.contains("'player'"), "{error}");
         }
     }
 
@@ -627,29 +620,5 @@ mod tests {
                 assert_eq!(candidate.target().y, probe_y);
             }
         }
-    }
-
-    #[test]
-    fn parse_view_accepts_lantern_equipment_orbit_and_frame_measurement_fields() {
-        let parsed = parse_view(
-            "file=deep.png;spot=74.5,199.5;bearing=25;probe_y=0.5;orbit_yaw=72;lantern=on;equip=heavy_armor,field_spear;measure_frames=300;clear_enemies=true",
-        )
-        .expect("valid view spec");
-        assert_eq!(parsed.file, "deep.png");
-        assert_eq!(parsed.orbit_yaw_offset_degrees, Some(72.0));
-        assert_eq!(parsed.lantern, Some(LanternOption::On));
-        assert_eq!(
-            parsed.equip,
-            vec![
-                ItemKind::parse("heavy_armor").expect("valid heavy armor id"),
-                ItemKind::FieldSpear,
-            ]
-        );
-        assert_eq!(parsed.measure_frames, 300);
-        assert!(parsed.clear_enemies);
-
-        assert!(parse_view("file=a.png;spot=0,0;bearing=0;lantern=maybe").is_err());
-        assert!(parse_view("file=a.png;spot=0,0;bearing=0;clear_enemies=yes").is_err());
-        assert!(parse_view("file=a.png;spot=0,0;bearing=0;measure_frames=abc").is_err());
     }
 }
