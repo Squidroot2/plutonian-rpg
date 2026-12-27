@@ -170,8 +170,8 @@
                 title: "Greet Isera",
                 directions: "Find Isera in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
-                    (when: Action(GreetedIsera), to: Objective("greet_vey")),
-                    (when: Occurred(GreetedIsera), to: Objective("greet_vey"), credit_early: true),
+                    (when: Event(Greeted("isera")), to: Objective("greet_vey")),
+                    (when: Remembered(Greeted("isera")), to: Objective("greet_vey"), credit_early: true),
                 ],
             ),
             (
@@ -179,8 +179,8 @@
                 title: "Greet Vey",
                 directions: "Find Vey in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
-                    (when: Action(GreetedVey), to: Objective("greet_tovan")),
-                    (when: Occurred(GreetedVey), to: Objective("greet_tovan"), credit_early: true),
+                    (when: Event(Greeted("vey")), to: Objective("greet_tovan")),
+                    (when: Remembered(Greeted("vey")), to: Objective("greet_tovan"), credit_early: true),
                 ],
             ),
             (
@@ -188,8 +188,8 @@
                 title: "Greet Tovan",
                 directions: "Find Tovan in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
-                    (when: Action(GreetedTovan), to: Objective("greet_orla")),
-                    (when: Occurred(GreetedTovan), to: Objective("greet_orla"), credit_early: true),
+                    (when: Event(Greeted("tovan")), to: Objective("greet_orla")),
+                    (when: Remembered(Greeted("tovan")), to: Objective("greet_orla"), credit_early: true),
                 ],
             ),
             (
@@ -197,8 +197,8 @@
                 title: "Greet Orla",
                 directions: "Find Orla in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
-                    (when: Action(GreetedOrla), to: Complete),
-                    (when: Occurred(GreetedOrla), to: Complete, credit_early: true),
+                    (when: Event(Greeted("orla")), to: Complete),
+                    (when: Remembered(Greeted("orla")), to: Complete, credit_early: true),
                 ],
             ),
         ],

@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 56,
+  "format_version": 57,
   "inventory": {
     "entries": [
       {
@@ -801,6 +801,7 @@
     "next_key": 11
   },
   "journal": {
+    "facts": [],
     "occurred": [
       "DiscoveredWormNest",
       "EnteredWormNest",
@@ -826,6 +827,7 @@
         "outcome": "Completed"
       }
     },
+    "remembered": [],
     "tracked": [
       "last_light"
     ]

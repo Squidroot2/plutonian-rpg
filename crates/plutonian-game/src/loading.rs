@@ -1,7 +1,9 @@
 use crate::{
     GameState,
     appearance::AppearanceModels,
-    content::{AppearancePiece, ContentId, Items, Npcs, Recipes, Skills},
+    content::{
+        AppearancePiece, ContentId, Items, Npcs, Recipes, Skills, composition::ModularCatalog,
+    },
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
@@ -9,7 +11,7 @@ use crate::{
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     powers::PowerVisuals,
-    quest::{AutoTrackNewQuests, QuestCatalog, QuestJournal, SavedJournal},
+    quest::{AutoTrackNewQuests, FactCatalog, QuestCatalog, QuestJournal, SavedJournal},
     save::{self, RunSave, SaveSlot},
     world::{
         Area, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
@@ -88,6 +90,7 @@ impl Plugin for LoadingPlugin {
 #[derive(Resource)]
 pub struct GameAssets {
     quests: Handle<QuestCatalog>,
+    facts: Handle<FactCatalog>,
     dialogue: Handle<DialogueCatalog>,
     pub character: Handle<Gltf>,
     pub outpost: Option<(Handle<Gltf>, Handle<Gltf>)>,
@@ -266,6 +269,7 @@ impl GameAssets {
     pub(crate) fn test_stub(items: &Items, pickup_handle: Handle<Gltf>) -> Self {
         Self {
             quests: Handle::default(),
+            facts: Handle::default(),
             dialogue: Handle::default(),
             character: Handle::default(),
             outpost: None,
@@ -428,6 +432,7 @@ fn load(
     commands.insert_resource(crate::appearance::AppearanceTintCache::default());
     let mut assets = GameAssets {
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
+        facts: server.load(format!("data://{}", FactCatalog::PATH)),
         dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         character: server.load(CHARACTER_MODEL),
         outpost: None,
@@ -499,6 +504,8 @@ fn journal_for_run(
     layout: WorldLayout,
     checkpoint: Option<(&SavedJournal, &DiscoveredLocations)>,
     auto_track_new_quests: bool,
+    npcs: &Npcs,
+    facts: &FactCatalog,
 ) -> Result<QuestJournal, String> {
     let Some((saved, discovered)) = checkpoint else {
         return Ok(QuestJournal::new_with_auto_track(
@@ -507,7 +514,7 @@ fn journal_for_run(
             auto_track_new_quests,
         ));
     };
-    let mut journal = QuestJournal::from_snapshot(catalog, layout, saved)?;
+    let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts)?;
     journal.set_auto_track_enabled(false);
     crate::worm_nest::sync_discovery_quest(&mut journal, discovered, layout);
     crate::crossing::sync_crossing_discoveries(&mut journal, discovered, layout);
@@ -536,7 +543,11 @@ fn check(
         Res<Assets<GltfMesh>>,
         ResMut<Assets<Mesh>>,
     ),
-    (catalogs, dialogue_catalogs): (Res<Assets<QuestCatalog>>, Res<Assets<DialogueCatalog>>),
+    (catalogs, dialogue_catalogs, fact_catalogs): (
+        Res<Assets<QuestCatalog>>,
+        Res<Assets<DialogueCatalog>>,
+        Res<Assets<FactCatalog>>,
+    ),
     (items, recipes, skills, powers, npcs): (
         Res<Items>,
         Res<Recipes>,
@@ -565,11 +576,14 @@ fn check(
             status.error = Some(error);
         }
     }
-    if let Some(LoadState::Failed(error)) = server.get_load_state(assets.quests.id()) {
-        status.error = Some(format!("Could not load the quest catalog: {error}"));
-    }
-    if let Some(LoadState::Failed(error)) = server.get_load_state(assets.dialogue.id()) {
-        status.error = Some(format!("Could not load the dialogue catalogue: {error}"));
+    for (id, name) in [
+        (assets.quests.id().untyped(), "quest"),
+        (assets.dialogue.id().untyped(), "dialogue"),
+        (assets.facts.id().untyped(), "fact"),
+    ] {
+        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
+            status.error = Some(format!("Could not load the {name} catalog: {error}"));
+        }
     }
     for handle in assets.audio_handles() {
         if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
@@ -623,7 +637,10 @@ fn check(
     let Some(dialogue_catalog) = dialogue_catalogs.get(&assets.dialogue) else {
         return;
     };
-    if let Err(error) = catalog.validate_references(&npcs) {
+    let Some(facts) = fact_catalogs.get(&assets.facts) else {
+        return;
+    };
+    if let Err(error) = catalog.validate_references(&npcs, facts) {
         status.error = Some(format!("Invalid quest catalog: {error}"));
         next.set(GameState::Failed);
         return;
@@ -635,6 +652,7 @@ fn check(
         skills: &skills,
         powers: &powers,
         quests: catalog,
+        facts,
     }) {
         status.error = Some(format!("Invalid dialogue catalogue: {error}"));
         next.set(GameState::Failed);
@@ -645,7 +663,14 @@ fn check(
     let checkpoint = run
         .checkpoint()
         .map(|save| (&save.journal, &save.discovered_locations));
-    let journal = match journal_for_run(catalog.clone(), *layout, checkpoint, auto_track) {
+    let journal = match journal_for_run(
+        catalog.clone(),
+        *layout,
+        checkpoint,
+        auto_track,
+        &npcs,
+        facts,
+    ) {
         Ok(journal) => journal,
         Err(error) => {
             slot.reject(error);
@@ -896,8 +921,15 @@ fn shipped_quest_catalog() -> QuestCatalog {
 #[cfg(test)]
 #[test]
 fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
-    let journal = journal_for_run(shipped_quest_catalog(), WorldLayout::Campaign, None, false)
-        .expect("fresh journal builds");
+    let journal = journal_for_run(
+        shipped_quest_catalog(),
+        WorldLayout::Campaign,
+        None,
+        false,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+    )
+    .expect("fresh journal builds");
     assert!(!journal.auto_track_enabled());
     assert!(journal.status(crate::quest::LAST_LIGHT).is_some());
     assert!(
@@ -905,8 +937,15 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
         "auto-track off before the run leaves session-start quests untracked"
     );
 
-    let journal = journal_for_run(shipped_quest_catalog(), WorldLayout::Campaign, None, true)
-        .expect("fresh journal builds");
+    let journal = journal_for_run(
+        shipped_quest_catalog(),
+        WorldLayout::Campaign,
+        None,
+        true,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+    )
+    .expect("fresh journal builds");
     assert!(journal.auto_track_enabled());
     assert!(
         journal.is_tracked(crate::quest::LAST_LIGHT),
@@ -927,6 +966,8 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             WorldLayout::Campaign,
             Some((&saved, &discovered)),
             preference,
+            &crate::content::test_npcs(),
+            &crate::content::composition::shipped(),
         )
         .expect("restored journal builds");
         assert_eq!(journal.auto_track_enabled(), expected_flag);

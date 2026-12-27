@@ -768,12 +768,13 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 56,
+  "format_version": 57,
   "inventory": {
     "entries": [],
     "next_key": 2
   },
   "journal": {
+    "facts": [],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -831,6 +832,11 @@
         "outcome": "Completed"
       }
     },
+    "remembered": [
+      {
+        "Greeted": "tovan"
+      }
+    ],
     "tracked": []
   },
   "lantern": {
