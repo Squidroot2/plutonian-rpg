@@ -3,17 +3,21 @@
 # Only the `ci` profile is defined, for GitHub Actions
 # (`.github/workflows/ci.yml`); local `cargo nextest run` keeps the
 # defaults. The CI profile runs every test even after a failure so the
-# JUnit report is complete, flags tests slower than a minute, and
-# terminates a test that hangs for ten of those minutes instead of
-# burning the whole job timeout. The report lands in
-# `target/nextest/ci/junit.xml` and feeds the slowest-tests summary
-# (`scripts/ci_timing.py slow-tests`).
+# JUnit report is complete, and flags tests slower than a minute in
+# the log. The report lands in `target/nextest/ci/junit.xml` and
+# feeds the slowest-tests summary (`scripts/ci_timing.py slow-tests`).
+#
+# There is deliberately no `terminate-after`: the slowest legitimate
+# headless scenarios take several minutes (421s locally), so killing
+# "slow" tests could fail a merely slow runner. A genuinely hung test
+# is still bounded by the job timeout, and the stage-timing snapshot
+# shows where the job stopped.
 #
 # Nextest does not run doctests; CI covers them with a separate
 # `cargo test --doc` step, so keep that step if doctests are added.
 [profile.ci]
 fail-fast = false
-slow-timeout = { period = "60s", terminate-after = 10 }
+slow-timeout = { period = "60s" }
 
 [profile.ci.junit]
 path = "junit.xml"
