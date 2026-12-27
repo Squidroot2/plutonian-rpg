@@ -416,7 +416,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 56,
+  "format_version": 57,
   "inventory": {
     "entries": [
       {
@@ -450,6 +450,7 @@
     "next_key": 4
   },
   "journal": {
+    "facts": [],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -499,6 +500,7 @@
         "outcome": "Completed"
       }
     },
+    "remembered": [],
     "tracked": [
       "contain_the_hushcaps"
     ]

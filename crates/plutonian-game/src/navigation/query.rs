@@ -35,6 +35,10 @@ pub struct Navigation<'w, 's> {
 }
 
 impl Navigation<'_, '_> {
+    pub(crate) fn layout(&self) -> WorldLayout {
+        *self.layout
+    }
+
     /// The corners to walk, in order, ending at the goal.
     ///
     /// `start` and `goal` are ground positions: an actor's origin less its ground offset.

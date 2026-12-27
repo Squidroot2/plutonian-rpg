@@ -1,6 +1,4 @@
 pub mod ambient;
-mod cells;
-pub use cells::*;
 mod instances;
 pub mod lighting;
 pub(crate) mod sky;

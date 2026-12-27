@@ -229,6 +229,7 @@ player, camera and the other enemy species probe without being counted.
 | `movement_probes` | Collider sweeps and overlap tests that move a ground actor. |
 | `route_attempts` | Navigation path queries. |
 | `routes_found`, `routes_off_mesh`, `routes_unconnected` | Their outcomes. |
+| `routes_invalidated`, `routes_coalesced` | Queued path requests dropped as stale or replaced in place. |
 | `level_active`, `level_nearby`, `level_distant`, `level_dormant` | Tracked actors classified at each simulation level on the tick. |
 | `route_decisions`, `enemy_decisions` | Optional civilian route blocker checks and melee enemy planning evaluations executed. |
 | `level_promotions`, `level_demotions`, `urgent_wakes` | Simulation level transitions and immediate wake requests. |

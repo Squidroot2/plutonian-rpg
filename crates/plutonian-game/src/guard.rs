@@ -18,7 +18,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
-    navigation::{AgentSize, Navigation},
+    navigation::{AgentSize, PathQueue},
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
         PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player, bind_actor_animation,
@@ -131,7 +131,7 @@ fn spawn_guards(
         return;
     }
     for entry in placements.guard_posts() {
-        let _ = spawn_guard_post(
+        spawn_guard_post(
             &mut commands,
             entry,
             &assets,
@@ -143,8 +143,8 @@ fn spawn_guards(
     }
 }
 
-/// Spawn one authored guard post instance and return its entity.
-pub(crate) fn spawn_guard_post(
+/// Spawn one authored guard post.
+fn spawn_guard_post(
     commands: &mut Commands,
     entry: &crate::content::GuardPostPlacement,
     assets: &GameAssets,
@@ -152,7 +152,7 @@ pub(crate) fn spawn_guard_post(
     enemies: &Enemies,
     npcs: &Npcs,
     items: &Items,
-) -> Entity {
+) {
     let scene = models
         .get(&assets.character)
         .expect("the loaded character rig must remain available")
@@ -169,74 +169,72 @@ pub(crate) fn spawn_guard_post(
         .get(EquipmentSlot::MainHand)
         .expect("a validated guard must have a main-hand weapon");
     let appearance = npcs.appearance(npc);
-    commands
-        .spawn((
-            (
-                Enemy,
-                SessionEntity,
-                post,
-                OUTPOST_GROUP,
-                EncounterId::Guard(post),
-                entry.class(),
-                npc,
-                Name::new(name.to_owned()),
+    let mut guard = commands.spawn((
+        (
+            Enemy,
+            SessionEntity,
+            post,
+            EncounterId::Guard(post),
+            entry.class(),
+            npc,
+            Name::new(name.to_owned()),
+        ),
+        (
+            ranks.actor_components(),
+            inventory,
+            equipment,
+            WeaponAttack::default(),
+            WeaponStance::Drawn,
+            NpcGait::default(),
+        ),
+        (
+            Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            entry.home(),
+            Visibility::default(),
+        ),
+        (
+            StatusProfile::new(
+                ActorKind::Enemy,
+                [ActorCapability::Movement, ActorCapability::MeleeAttack],
             ),
-            (
-                ranks.actor_components(),
-                inventory,
-                equipment,
-                WeaponAttack::default(),
-                WeaponStance::Drawn,
-                NpcGait::default(),
-            ),
-            (
-                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
-                RigidBody::Kinematic,
-                CustomPositionIntegration,
-                entry.home(),
-                Visibility::default(),
-            ),
-            (
-                StatusProfile::new(
-                    ActorKind::Enemy,
-                    [ActorCapability::Movement, ActorCapability::MeleeAttack],
-                ),
-                ActorStatuses::default(),
-                GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
-                enemy::ReturnPath::new(AgentSize::Humanoid, Area::Surface),
-                GuardAction {
-                    chase_speed,
-                    next_hand: Hand::Main,
-                    ready: None,
-                    chasing: false,
-                },
-                HitReaction::new(enemy::HIT_REACTION_SECONDS),
-                RemoveColliderOnDeath,
-                ExperienceReward::new(xp),
-                CorpseLoot {
-                    stacks: vec![Pickup { item, quantity: 1 }],
-                    area: Area::Surface,
-                },
-                Speaker::new(npc, Area::Surface, entry.interaction_height_m),
-            ),
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    ActorVisual::Npc,
-                    PendingScene,
-                    WorldAssetRoot(scene.clone()),
-                    Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
-                        .with_scale(Vec3::splat(appearance.scale())),
-                    appearance,
-                ))
-                .observe(scene_ready)
-                .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments)
-                .observe(bind_actor_appearance);
-            enemy::spawn_hit_glow(parent);
-        })
-        .id()
+            ActorStatuses::default(),
+            GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
+            enemy::ReturnPath::new(AgentSize::Humanoid, Area::Surface),
+            GuardAction {
+                chase_speed,
+                next_hand: Hand::Main,
+                ready: None,
+                chasing: false,
+            },
+            HitReaction::new(enemy::HIT_REACTION_SECONDS),
+            RemoveColliderOnDeath,
+            ExperienceReward::new(xp),
+            CorpseLoot {
+                stacks: vec![Pickup { item, quantity: 1 }],
+                area: Area::Surface,
+            },
+            Speaker::new(npc, Area::Surface, entry.interaction_height_m),
+        ),
+    ));
+    npcs.hit_behaviors(npc, 0.0).insert_into(&mut guard);
+    guard.with_children(|parent| {
+        parent
+            .spawn((
+                ActorVisual::Npc,
+                PendingScene,
+                WorldAssetRoot(scene.clone()),
+                Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
+                    .with_scale(Vec3::splat(appearance.scale())),
+                appearance,
+            ))
+            .observe(scene_ready)
+            .observe(bind_actor_animation)
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance);
+        enemy::spawn_hit_glow(parent);
+    });
 }
 
 fn plan_guard_actions(
@@ -246,7 +244,8 @@ fn plan_guard_actions(
     placements: Res<Placements>,
     hostility: Res<Hostility>,
     spatial: SpatialQuery,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<GuardPost>, Without<Dead>)>,
     mut guards: Query<
         (
@@ -268,6 +267,7 @@ fn plan_guard_actions(
         return;
     };
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     let shared_target_ground = enemy::target_ground(&crowd, &spatial, target.translation);
     for (
         entity,
@@ -330,7 +330,8 @@ fn plan_guard_actions(
                 target.translation,
                 shared_target_ground,
                 delta,
-                &navigation,
+                &mut queue,
+                layout,
                 &crowd,
                 &spatial,
                 &mut movement,

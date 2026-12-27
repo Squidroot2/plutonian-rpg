@@ -10,7 +10,7 @@ use crate::{
     content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, Skills},
     inventory::{Inventory, ItemKind},
     order::OrderRank,
-    quest::{QuestAction, QuestCatalog, QuestId, QuestStatus},
+    quest::{FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestStatus},
     trading::{ShopId, item_prices},
 };
 use bevy::prelude::DetectChangesMut;
@@ -31,6 +31,8 @@ pub(super) enum Condition {
     /// An active quest's current objective advances on this action.
     Expects(QuestAction),
     Occurred(QuestAction),
+    Remembered(QuestEvent),
+    HasFact(FactId),
     BeaconPowered,
     HasItem {
         item: ItemKind,
@@ -60,6 +62,8 @@ pub(super) enum Condition {
 #[serde(deny_unknown_fields)]
 pub(super) enum Effect {
     Record(QuestAction),
+    Emit(QuestEvent),
+    RecordFact(FactId),
     LearnRecipe(ContentId),
     TakeItem {
         item: ItemKind,
@@ -107,6 +111,7 @@ pub(crate) struct DialogueReferences<'a> {
     pub(crate) skills: &'a Skills,
     pub(crate) powers: &'a Powers,
     pub(crate) quests: &'a QuestCatalog,
+    pub(crate) facts: &'a FactCatalog,
 }
 
 pub(super) fn all_hold(conditions: &[Condition], context: &DialogueContextRef<'_>) -> bool {
@@ -141,6 +146,8 @@ impl Condition {
             Self::CanStart { quest, action } => journal.can_start(*quest, *action),
             Self::Expects(action) => journal.expects(*action),
             Self::Occurred(action) => journal.has_occurred(*action),
+            Self::Remembered(event) => journal.remembers(*event),
+            Self::HasFact(fact) => journal.has_fact(*fact),
             Self::BeaconPowered => journal.beacon_powered(),
             Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
             Self::CanCarry { item, count } => {
@@ -227,6 +234,13 @@ impl Condition {
                     return Err(format!("names unknown power {power}"));
                 }
             }
+            Self::Remembered(event) => event
+                .validate(references.npcs)
+                .map_err(|error| format!("field Remembered: {error}"))?,
+            Self::HasFact(fact) => references
+                .facts
+                .require(*fact)
+                .map_err(|error| format!("field HasFact: {error}"))?,
             Self::Occurred(_)
             | Self::BeaconPowered
             | Self::OrderRankAtLeast(_)
@@ -242,6 +256,8 @@ impl Effect {
     fn apply(&self, context: &mut DialogueContextMut<'_>) {
         match *self {
             Self::Record(action) => context.journal.record(action),
+            Self::Emit(event) => context.journal.record_event(event),
+            Self::RecordFact(fact) => context.journal.record_fact(fact),
             Self::LearnRecipe(recipe) => context.known_recipes.learn(recipe),
             Self::TakeItem { item, count } => take_items(context, item, count),
             Self::EnsureItem { item, count } => {
@@ -280,6 +296,8 @@ impl Effect {
             | Self::GiveItem { item, count }
             | Self::SellItem { item, count } => Some((item, count)),
             Self::Record(_)
+            | Self::Emit(_)
+            | Self::RecordFact(_)
             | Self::LearnRecipe(_)
             | Self::UnlockShop(_)
             | Self::SetOrderRank(_) => None,
@@ -309,6 +327,13 @@ impl Effect {
             references.items.require(item)?;
         }
         match self {
+            Self::Emit(event) => event
+                .validate(references.npcs)
+                .map_err(|error| format!("effect Emit: {error}")),
+            Self::RecordFact(fact) => references
+                .facts
+                .require(*fact)
+                .map_err(|error| format!("effect RecordFact: {error}")),
             Self::LearnRecipe(recipe) if references.recipes.get(*recipe).is_none() => {
                 Err(format!("teaches unknown recipe {recipe}"))
             }

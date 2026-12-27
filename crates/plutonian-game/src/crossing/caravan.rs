@@ -6,7 +6,7 @@ use crate::{
     appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
     content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
-    dialogue::{Dialogue, InterruptDialogueOnPlayerHit},
+    dialogue::Dialogue,
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
@@ -388,8 +388,6 @@ pub fn spawn_stationed_speaker(
         equipment,
         WeaponStance::Holstered,
         WeaponAttack::default(),
-        FleeState::civilian(),
-        InterruptDialogueOnPlayerHit,
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
         village::travel(),
@@ -397,6 +395,7 @@ pub fn spawn_stationed_speaker(
         Transform::from_translation(post).with_rotation(ground_heading(facing)),
         Visibility::default(),
     ));
+    npcs.hit_behaviors(id, 0.0).insert_into(&mut speaker);
     if post != OFFSTAGE {
         speaker.insert(village::speaker(npcs, id));
     }
@@ -1027,7 +1026,11 @@ pub(super) fn settle_villagers(
         };
         let mut pose = wagon.mul_transform(*local);
         let residence = village::residence(id);
-        let mut flee = FleeState::civilian();
+        let mut behaviors = npcs.hit_behaviors(id, 0.0);
+        let mut flee = behaviors
+            .flee
+            .take()
+            .expect("validated caravan villagers carry a flight profile");
         let mut entity = commands.entity(entity);
         entity
             .remove::<ChildOf>()
@@ -1054,7 +1057,9 @@ pub(super) fn settle_villagers(
             }
             entity.insert(merchant);
         }
-        entity.insert((pose, flee, InterruptDialogueOnPlayerHit));
+        entity.insert(pose);
+        behaviors.flee = Some(flee);
+        behaviors.insert_into(&mut entity);
     }
 }
 

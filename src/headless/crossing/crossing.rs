@@ -18,8 +18,8 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::{ActorVisual, NpcGait, Player, PlayerWorldExt},
     quest::{
-        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestJournal,
-        QuestStatus, TOVANS_MYCELIUM,
+        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestEvent,
+        QuestJournal, QuestStatus, TOVANS_MYCELIUM,
     },
     save::{EncounterId, RunSave},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
@@ -397,7 +397,7 @@ fn report_cavern_hushcaps_to_nemi(app: &mut App) {
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
     }
     tap_key(app, KeyCode::Escape, "");
     // Return to the gate approach so the staged caravan starts moving.

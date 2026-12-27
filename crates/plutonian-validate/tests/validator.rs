@@ -25,6 +25,7 @@ fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
         "statuses/catalog.status.ron",
         "dialogue/catalog.dialogue.ron",
         "quests/catalog.quest.ron",
+        "facts/catalog.fact.ron",
     ];
     let output = run();
     assert!(
@@ -127,8 +128,7 @@ fn reports_a_broken_module_of_a_custom_data_root_by_path() {
 }
 
 fn copy_data(root: &Path) {
-    // Every catalog the loader validates up to and including the skill
-    // graph, plus dialogue and quests for a fully valid root.
+    // Copy the catalogs the validator needs for a fully valid root.
     for directory in [
         "items",
         "enemies",
@@ -142,6 +142,7 @@ fn copy_data(root: &Path) {
         "statuses",
         "dialogue",
         "quests",
+        "facts",
     ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../data")

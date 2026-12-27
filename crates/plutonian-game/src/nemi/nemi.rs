@@ -3,9 +3,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, HitReaction, RemoveColliderOnDeath},
     content::{BackgroundId, Items, NpcId},
-    dialogue::{
-        Dialogue, DialogueCatalog, DialogueContextRef, InterruptDialogueOnPlayerHit, Speaker,
-    },
+    dialogue::{Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
@@ -15,7 +13,7 @@ use crate::{
     player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     player_menu::PlayerMenu,
     powers::KnownPowers,
-    quest::{QuestAction, QuestActionOnPlayerHit, QuestJournal},
+    quest::{QuestAction, QuestJournal},
     skills::SkillRanks,
     terrain::ground_heading,
     trading::{Merchant, ShopUnlocks},
@@ -51,13 +49,14 @@ pub fn speaker() -> Speaker {
     Speaker::new(NpcId::Nemi, Area::Surface, INTERACTION_HEIGHT)
 }
 
+/// Nemi's story identity. Hit behaviors (refusing flight, dialogue
+/// interruption, the attacked-keeper quest fact and outpost protection)
+/// are catalog choices assembled at spawn like every other NPC's; only
+/// greeting, hit reaction, collider removal and XP are intrinsic here.
 #[derive(Component, Default)]
 #[require(
     HitReaction = HitReaction::new(HIT_REACTION_SECONDS),
     RemoveColliderOnDeath = RemoveColliderOnDeath,
-    FleeState = FleeState::new(GROUND_OFFSET, true),
-    InterruptDialogueOnPlayerHit,
-    QuestActionOnPlayerHit = QuestActionOnPlayerHit(QuestAction::AttackedNemi),
     OpeningGreeting,
 )]
 #[require(crate::experience::ExperienceReward = crate::experience::ExperienceReward::new(EXPERIENCE_REWARD))]
@@ -218,12 +217,12 @@ mod tests {
         attributes::CarryLimits,
         combat::{CombatPlugin, CombatSystems, Health, Hit},
         content::{ActorCapability, ActorKind, ContentId, ItemKind, test_items, test_statuses},
-        dialogue::{interrupt_on_player_hit, test_catalog},
+        dialogue::{InterruptDialogueOnPlayerHit, interrupt_on_player_hit, test_catalog},
         equipment::Equipment,
         navigation::NavigationMeshes,
         npc_flight::flee_on_player_hit,
         player::NpcGait,
-        quest::{self, LAST_LIGHT, QuestStatus, test_journal},
+        quest::{self, LAST_LIGHT, QuestActionOnPlayerHit, QuestStatus, test_journal},
         statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_static_floor},
         weapon::{Hand, WeaponAttack},
@@ -265,14 +264,16 @@ mod tests {
         let player = world.spawn(Player::default()).id();
         let other = world.spawn_empty().id();
         let initial_home = Vec3::new(1.0, 0.0, 2.0);
-        let keeper = world
-            .spawn((
-                Nemi,
-                Health::new(84.0),
-                Transform::from_translation(initial_home),
-                Collider::sphere(0.4),
-            ))
-            .id();
+        let mut keeper_entity = world.spawn((
+            Nemi,
+            Health::new(84.0),
+            Transform::from_translation(initial_home),
+            Collider::sphere(0.4),
+        ));
+        crate::content::test_npcs()
+            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
+            .insert_into_world(&mut keeper_entity);
+        let keeper = keeper_entity.id();
         start_conversation(&mut app, keeper);
         let strike = Hit {
             source: player,
@@ -483,6 +484,7 @@ mod tests {
             StatusesPlugin,
             NemiPlugin,
             crate::npc_flight::NpcFlightPlugin,
+            crate::navigation::PathQueuePlugin,
         ))
         .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
         .insert_resource(test_statuses().clone())
@@ -531,6 +533,9 @@ mod tests {
             RigidBody::Kinematic,
             CustomPositionIntegration,
         ));
+        crate::content::test_npcs()
+            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
+            .insert_into_world(&mut keeper);
         keeper.insert((
             NpcGait::default(),
             CarryLimits::default(),

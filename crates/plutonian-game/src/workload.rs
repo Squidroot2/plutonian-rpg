@@ -39,6 +39,10 @@ pub enum Counter {
     RoutesOffMesh,
     /// Queries whose ends no walkable ground connects.
     RoutesUnconnected,
+    /// Queued path requests cancelled before dispatch or discarded as stale.
+    RoutesInvalidated,
+    /// Pending path requests replaced in place by a newer goal for the same follower.
+    RoutesCoalesced,
     /// Resident actors classified at [`SimulationLevel::Active`](crate::simulation_level::SimulationLevel::Active) this tick.
     LevelActive,
     /// Resident actors classified at [`SimulationLevel::Nearby`](crate::simulation_level::SimulationLevel::Nearby) this tick.

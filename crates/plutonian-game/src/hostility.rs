@@ -47,7 +47,7 @@ pub enum AlarmLifetime {
 
 /// The actors that answer one alarm together.
 /// A confirmed player hit on an actor carrying this raises the group's alarm;
-/// spawn code declares it, and roles or story markers grant no protection.
+/// named NPCs opt in through the catalog's `protection` field.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefenseGroup {
     /// Stable across sessions and saves, so never derived from an entity.
@@ -57,6 +57,11 @@ pub struct DefenseGroup {
 }
 
 impl DefenseGroup {
+    /// The registered group named `id`, if a save or catalog may refer to it.
+    pub(crate) fn by_id(id: ContentId) -> Option<Self> {
+        KNOWN_GROUPS.iter().copied().find(|group| group.id == id)
+    }
+
     /// A group stationed in `area`, whose alarm lasts as long as its members'
     /// deaths do under the renewal rules for `class`.
     pub const fn new(id: ContentId, faction: Faction, area: Area, class: EncounterClass) -> Self {

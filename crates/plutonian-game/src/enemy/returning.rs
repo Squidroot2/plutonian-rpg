@@ -39,10 +39,12 @@ use super::{
 };
 use crate::{
     combat::Dead,
-    navigation::{AgentSize, Navigation, PathError, PathFollower},
+    navigation::{
+        AgentSize, FollowOutcome, PathFollower, PathKey, PathPriority, PathQueue, PathSlot,
+    },
     player::PLAYER_GROUND_OFFSET,
     terrain::walkable_height,
-    world::Area,
+    world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -67,21 +69,35 @@ impl ReturnPath {
         }
     }
 
-    /// Follow a navigation path to `goal_ground` (on the floor), returning the
+    /// Follow a queued navigation path to `goal_ground` (on the floor), returning the
     /// next corner at the actor's origin height (`ground_offset` above the floor),
-    /// `Ok(None)` on arrival, or `Err(PathError)` when no route exists.
+    /// [`FollowOutcome::Arrived`] on arrival, [`FollowOutcome::Pending`] when waiting
+    /// safely for a queued search, or [`FollowOutcome::Failed`] when no route exists.
     pub(crate) fn step_toward_ground(
         &mut self,
-        navigation: &Navigation,
+        entity: Entity,
+        queue: &mut PathQueue,
+        priority: PathPriority,
         position: Vec3,
         goal_ground: Vec3,
         ground_offset: f32,
         delta: f32,
-    ) -> Result<Option<Vec3>, PathError> {
+        layout: Option<WorldLayout>,
+    ) -> FollowOutcome {
         let offset = Vec3::Y * ground_offset;
-        self.follower
-            .follow(navigation, self.area, position - offset, goal_ground, delta)
-            .map(|corner| corner.map(|point| point + offset))
+        match self.follower.follow(
+            queue,
+            PathKey::new(entity, PathSlot::Return),
+            self.area,
+            priority,
+            position - offset,
+            goal_ground,
+            delta,
+            layout,
+        ) {
+            FollowOutcome::Corner(point) => FollowOutcome::Corner(point + offset),
+            other => other,
+        }
     }
 
     /// Forget any held path so the next query plans immediately.
@@ -135,15 +151,17 @@ pub enum TargetPassing {
 }
 
 /// Choose the movement destination toward a visible target: direct (with
-/// crowd passing) when the body corridor is unobstructed, or the next
-/// navigation corner (with crowd passing) when a wall grazes the straight line.
+/// crowd passing) when the body corridor is unobstructed, the next
+/// navigation corner (with crowd passing) when a wall grazes the straight line,
+/// or `position` to wait safely while a queued search is pending.
 pub fn pursue_destination(
     entity: Entity,
     position: Vec3,
     target: Vec3,
     target_ground: Vec3,
     delta: f32,
-    navigation: &Navigation,
+    queue: &mut PathQueue,
+    layout: Option<WorldLayout>,
     crowd: &PursuitCrowd,
     spatial: &SpatialQuery,
     motion: &mut GroundMovement,
@@ -159,16 +177,20 @@ pub fn pursue_destination(
             path.radius_m(),
         ) {
         motion.path_active = true;
-        path.step_toward_ground(
-            navigation,
+        match path.step_toward_ground(
+            entity,
+            queue,
+            PathPriority::Combat,
             position,
             target_ground,
             motion.ground_offset,
             delta,
-        )
-        .ok()
-        .flatten()
-        .unwrap_or(target)
+            layout,
+        ) {
+            FollowOutcome::Corner(corner) => corner,
+            FollowOutcome::Pending => return position,
+            FollowOutcome::Arrived | FollowOutcome::Failed(_) => target,
+        }
     } else {
         target
     };
@@ -201,7 +223,8 @@ pub fn step_search(
     last_seen_ground: Vec3,
     remaining: f32,
     delta: f32,
-    navigation: &Navigation,
+    queue: &mut PathQueue,
+    layout: Option<WorldLayout>,
     crowd: &PursuitCrowd,
     spatial: &SpatialQuery,
     motion: &GroundMovement,
@@ -213,7 +236,7 @@ pub fn step_search(
         || last_seen_ground.xz().distance(home.xz()) >= leash_radius
     {
         if let Some(path) = path {
-            path.clear();
+            path.follower.clear_in(queue);
         }
         return SearchStep::GiveUp;
     }
@@ -221,13 +244,16 @@ pub fn step_search(
         return SearchStep::GiveUp;
     };
     match path.step_toward_ground(
-        navigation,
+        entity,
+        queue,
+        PathPriority::Combat,
         position,
         last_seen_ground,
         motion.ground_offset,
         delta,
+        layout,
     ) {
-        Ok(Some(corner)) => {
+        FollowOutcome::Corner(corner) => {
             let waypoint = crowd.passing_waypoint(entity, corner, None, |point| {
                 motion.can_pass(spatial, &crowd.sight, position, point)
             });
@@ -236,8 +262,12 @@ pub fn step_search(
                 destination: waypoint.unwrap_or(corner),
             }
         }
-        Ok(None) | Err(_) => {
-            path.clear();
+        FollowOutcome::Pending => SearchStep::Continue {
+            remaining: next_remaining,
+            destination: position,
+        },
+        FollowOutcome::Arrived | FollowOutcome::Failed(_) => {
+            path.follower.clear_in(queue);
             SearchStep::GiveUp
         }
     }
@@ -406,7 +436,8 @@ pub fn step_search_or_head_home(
     search: Option<(Vec3, f32)>,
     was_searching: bool,
     delta: f32,
-    navigation: &Navigation,
+    queue: &mut PathQueue,
+    layout: Option<WorldLayout>,
     crowd: &PursuitCrowd,
     spatial: &SpatialQuery,
     motion: &mut GroundMovement,
@@ -425,7 +456,8 @@ pub fn step_search_or_head_home(
             last_seen,
             remaining,
             delta,
-            navigation,
+            queue,
+            layout,
             crowd,
             spatial,
             motion,
@@ -440,14 +472,15 @@ pub fn step_search_or_head_home(
         };
     }
     if was_searching && let Some(path) = path {
-        path.clear();
+        path.follower.clear_in(queue);
     }
     SearchOrHome::Home(head_home(home, motion, position, speed))
 }
 
 pub fn follow_return_paths(
     time: Res<Time<Fixed>>,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<WorldLayout>>,
     crowd: Res<PursuitCrowd>,
     spatial: SpatialQuery,
     mut actors: Query<(
@@ -459,6 +492,7 @@ pub fn follow_return_paths(
     )>,
 ) {
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     for (entity, transform, mut motion, path, dead) in &mut actors {
         let home = motion.homeward.take().filter(|_| !dead);
         let active = std::mem::take(&mut motion.path_active) && !dead;
@@ -470,19 +504,27 @@ pub fn follow_return_paths(
         };
         let Some(home) = home else {
             if !active {
-                path.clear();
+                path.follower.clear_in(&mut queue);
+            } else {
+                path.follower.sync_cancellation(&mut queue);
             }
             continue;
         };
         let area = path.area;
-        let corner = path.follower.next_point(
-            &navigation,
+        let Some(corner) = path.follower.next_point(
+            &mut queue,
+            PathKey::new(entity, PathSlot::Return),
             area,
+            PathPriority::Routine,
             transform.translation,
             home,
             motion.ground_offset,
             delta,
-        );
+            layout,
+        ) else {
+            motion.destination = None;
+            continue;
+        };
         let waypoint = crowd.passing_waypoint(entity, corner, None, |point| {
             motion.can_pass(&spatial, &crowd.sight, transform.translation, point)
         });

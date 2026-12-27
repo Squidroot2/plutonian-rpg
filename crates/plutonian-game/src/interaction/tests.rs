@@ -22,10 +22,10 @@ use crate::{
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     player_menu::PlayerMenu,
     quest::{
-        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON,
-        GREET_THE_CARAVAN, LAST_LIGHT, MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestJournal,
-        QuestOutcome, QuestPlugin, QuestProgress, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-        restore_test_journal, test_relay_journal,
+        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON, FactId,
+        GREET_THE_CARAVAN, LAST_LIGHT, MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestEvent,
+        QuestJournal, QuestOutcome, QuestPlugin, QuestProgress, QuestStatus, TOVANS_CRAFTING,
+        TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
     },
     save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
     storage::{ChestId, ChestStorage},
@@ -1201,7 +1201,7 @@ fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
         .id()
 }
 
-fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, outcome: &'static str) {
+fn greet_member(app: &mut App, npc: NpcId, outcome: &'static str) {
     let speaker = spawn_named_speaker(app, npc);
     app.update();
     press_interact(app);
@@ -1209,7 +1209,11 @@ fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, outcome: &'stati
     {
         let world = app.world();
         assert_reply(world, npc, ("greetings", outcome));
-        assert!(world.resource::<QuestJournal>().has_occurred(action));
+        assert!(
+            world
+                .resource::<QuestJournal>()
+                .remembers(QuestEvent::Greeted(npc))
+        );
     }
     // Back at the topics, greetings has disappeared from the list:
     // it is no longer the selected (first) topic, and choosing it again
@@ -1221,7 +1225,11 @@ fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, outcome: &'stati
     );
     choose_topic(app, "greetings");
     assert!(app.world().resource::<Dialogue>().text().is_none());
-    assert!(app.world().resource::<QuestJournal>().has_occurred(action));
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .remembers(QuestEvent::Greeted(npc))
+    );
     app.world_mut().resource_mut::<Dialogue>().clear();
     app.world_mut().despawn(speaker);
 }
@@ -1253,7 +1261,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
                 !orla_dead
             );
             if !orla_dead {
-                assert!(journal.expects(QuestAction::GreetedIsera));
+                assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
             }
         }
         if !orla_dead {
@@ -1275,7 +1283,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
 }
 
 #[test]
-fn caravan_greetings_credit_each_member_in_any_order_and_pay_once() {
+fn caravan_greetings_settle_in_order_across_checkpoint_restore() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
     journal.record(QuestAction::ReportedCavernHushcaps);
@@ -1284,38 +1292,71 @@ fn caravan_greetings_credit_each_member_in_any_order_and_pay_once() {
     journal.take_completion_xp();
     app.insert_resource(journal);
 
-    greet_member(
-        &mut app,
-        NpcId::Orla,
-        QuestAction::GreetedOrla,
-        "orla_greeted",
-    );
-    greet_member(
-        &mut app,
-        NpcId::Isera,
-        QuestAction::GreetedIsera,
-        "isera_greeted",
-    );
-    greet_member(
-        &mut app,
-        NpcId::Tovan,
-        QuestAction::GreetedTovan,
-        "mycelium_offered",
-    );
+    greet_member(&mut app, NpcId::Orla, "orla_greeted");
     assert_eq!(
         app.world()
             .resource::<QuestJournal>()
-            .status(TOVANS_MYCELIUM),
-        Some(QuestStatus::Active)
+            .current_objective(GREET_THE_CARAVAN),
+        Some("greet_isera")
     );
-    greet_member(&mut app, NpcId::Vey, QuestAction::GreetedVey, "vey_greeted");
+    greet_member(&mut app, NpcId::Tovan, "mycelium_offered");
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
+    assert!(journal.is_tracked(TOVANS_MYCELIUM));
+    let tracked = journal.tracked_quests().to_vec();
+    let snapshot = journal.snapshot();
+    app.insert_resource(restore_test_journal(&snapshot));
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.tracked_quests(), tracked);
+    assert_eq!(journal.pending_completion_xp(), 0);
+    assert!(journal.remembers(QuestEvent::Greeted(NpcId::Orla)));
+    assert!(journal.remembers(QuestEvent::Greeted(NpcId::Tovan)));
+
+    greet_member(&mut app, NpcId::Isera, "isera_greeted");
+    greet_member(&mut app, NpcId::Vey, "vey_greeted");
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
     assert!(journal.is_complete(GREET_THE_CARAVAN));
+    assert!(!journal.is_tracked(GREET_THE_CARAVAN));
+    assert!(journal.is_tracked(TOVANS_MYCELIUM));
     let reward = journal
         .completion_reward(GREET_THE_CARAVAN)
         .expect("greeting reward");
     assert_eq!(journal.take_completion_xp(), reward);
-    assert_eq!(journal.take_completion_xp(), 0);
+    let restored = restore_test_journal(&journal.snapshot());
+    assert!(restored.is_complete(GREET_THE_CARAVAN));
+    assert_eq!(restored.pending_completion_xp(), 0);
+}
+
+#[test]
+fn unavailable_topics_cannot_record_greetings_or_meeting_facts() {
+    let mut app = test_app();
+    let speaker = spawn_named_speaker(&mut app, NpcId::Orla);
+    app.update();
+    press_interact(&mut app);
+    stale_topic_choice(&mut app, "greetings");
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .remembers(QuestEvent::Greeted(NpcId::Orla))
+    );
+    close_dialogue(&mut app);
+    app.world_mut().despawn(speaker);
+
+    let met_ilo = FactId::new("met_ilo");
+    spawn_named_speaker(&mut app, NpcId::Ilo);
+    app.update();
+    press_interact(&mut app);
+    stale_topic_choice(&mut app, "accept_waystones");
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert!(!app.world().resource::<QuestJournal>().has_fact(met_ilo));
+    choose_topic(&mut app, "ask_waystones");
+    assert_reply(
+        app.world(),
+        NpcId::Ilo,
+        ("ask_waystones", "waystones_briefed"),
+    );
+    assert!(app.world().resource::<QuestJournal>().has_fact(met_ilo));
 }
 
 #[test]
@@ -1331,15 +1372,10 @@ fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
     journal.take_completion_xp();
     app.insert_resource(journal);
 
-    greet_member(
-        &mut app,
-        NpcId::Tovan,
-        QuestAction::GreetedTovan,
-        "tovan_greeted",
-    );
+    greet_member(&mut app, NpcId::Tovan, "tovan_greeted");
     let journal = app.world().resource::<QuestJournal>();
     assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-    assert!(journal.expects(QuestAction::GreetedIsera));
+    assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
 }
 
 #[test]
@@ -1349,12 +1385,7 @@ fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
     journal.record(QuestAction::CaravanArrived);
     app.insert_resource(journal);
 
-    greet_member(
-        &mut app,
-        NpcId::Tovan,
-        QuestAction::GreetedTovan,
-        "mycelium_offered",
-    );
+    greet_member(&mut app, NpcId::Tovan, "mycelium_offered");
     assert_eq!(
         app.world()
             .resource::<QuestJournal>()
@@ -1369,7 +1400,7 @@ fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
     choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
     let journal = app.world().resource::<QuestJournal>();
     assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-    assert!(journal.expects(QuestAction::GreetedIsera));
+    assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
     let completed = journal
         .entries()
         .find(|(quest, _)| quest.id == GREET_THE_CARAVAN)

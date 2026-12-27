@@ -9,7 +9,6 @@ use crate::{
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
-    guard::OUTPOST_GROUP,
     interaction::Target,
     inventory::ItemKind,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -423,17 +422,13 @@ fn spawn_outpost(
     gltfs: &Assets<Gltf>,
     outpost: &(Handle<Gltf>, Handle<Gltf>),
 ) {
-    for root in spawn_static_scenes(
+    spawn_static_scenes(
         commands,
         gltfs,
         outpost,
         ("Outpost visuals", "Outpost collision"),
         Vec3::ZERO,
-    ) {
-        commands
-            .entity(root)
-            .insert(crate::content::SurfaceScene::Outpost);
-    }
+    );
     commands.spawn((
         SessionEntity,
         CheckpointBed(STARTING_TENT_BED),
@@ -595,47 +590,47 @@ fn spawn_nemi(
         .clone();
     let (ranks, inventory, equipment) = npcs.loadout(NpcId::Nemi, items);
     let appearance = npcs.appearance(NpcId::Nemi);
-    commands
-        .spawn((
-            SessionEntity,
-            Name::new("Keeper Nemi"),
-            nemi::speaker(),
-            Nemi,
-            NpcId::Nemi,
-            OUTPOST_GROUP,
-            ranks.actor_components(),
-            (
-                inventory,
-                equipment,
-                crate::weapon::WeaponStance::Holstered,
-                crate::weapon::WeaponAttack::default(),
-                crate::player::NpcGait::default(),
-            ),
-            Transform::from_translation(layout.keeper() + Vec3::Y * nemi::GROUND_OFFSET)
-                .with_rotation(Quat::from_rotation_y(0.5)),
-            Visibility::default(),
-            RigidBody::Kinematic,
-            CustomPositionIntegration,
-            nemi::collider(),
-            StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
-            ActorStatuses::default(),
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    ActorVisual::Npc,
-                    PendingScene,
-                    WorldAssetRoot(character),
-                    // Scale lives on the visual child only, so the actor's
-                    // collider and restored poses never change size.
-                    Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
-                    appearance,
-                ))
-                .observe(scene_ready)
-                .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments)
-                .observe(bind_actor_appearance);
-        });
+    let mut keeper = commands.spawn((
+        SessionEntity,
+        Name::new("Keeper Nemi"),
+        nemi::speaker(),
+        Nemi,
+        NpcId::Nemi,
+        ranks.actor_components(),
+        (
+            inventory,
+            equipment,
+            crate::weapon::WeaponStance::Holstered,
+            crate::weapon::WeaponAttack::default(),
+            crate::player::NpcGait::default(),
+        ),
+        Transform::from_translation(layout.keeper() + Vec3::Y * nemi::GROUND_OFFSET)
+            .with_rotation(Quat::from_rotation_y(0.5)),
+        Visibility::default(),
+        RigidBody::Kinematic,
+        CustomPositionIntegration,
+        nemi::collider(),
+        StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
+        ActorStatuses::default(),
+    ));
+    npcs.hit_behaviors(NpcId::Nemi, nemi::GROUND_OFFSET)
+        .insert_into(&mut keeper);
+    keeper.with_children(|parent| {
+        parent
+            .spawn((
+                ActorVisual::Npc,
+                PendingScene,
+                WorldAssetRoot(character),
+                // Scale lives on the visual child only, so the actor's
+                // collider and restored poses never change size.
+                Transform::from_xyz(0.0, -0.9, 0.0).with_scale(Vec3::splat(appearance.scale())),
+                appearance,
+            ))
+            .observe(scene_ready)
+            .observe(bind_actor_animation)
+            .observe(bind_equipment_attachments)
+            .observe(bind_actor_appearance);
+    });
 }
 
 fn spawn_core(

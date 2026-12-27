@@ -19,16 +19,16 @@ pub use locations::{
 pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
-pub use npcs::{NpcId, NpcRole, Npcs};
+pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
 #[allow(
     unused_imports,
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
 )]
 pub(crate) use placements::EncounterGroup;
+pub(crate) use placements::GuardPostPlacement;
 pub use placements::InnInfestationRoster;
 pub use placements::{
-    CollectedPickups, Footprint, GuardPostPlacement, PickupPlacement, PlacedPickup, Placements,
-    SawjawChamber, SurfaceScene,
+    CollectedPickups, Footprint, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
@@ -55,7 +55,12 @@ pub use statuses::{
     Statuses,
 };
 
-use crate::{GameState, dialogue::DialogueCatalog, loading::LoadStatus, quest::QuestCatalog};
+use crate::{
+    GameState,
+    dialogue::DialogueCatalog,
+    loading::LoadStatus,
+    quest::{FactCatalog, QuestCatalog},
+};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
     prelude::*,
@@ -379,10 +384,16 @@ pub fn load_catalogs_with_report(
         .quests
         .then(|| load_modular_catalog::<QuestCatalog>(root, &mut on_validated))
         .transpose()?;
-    if let Some(quests) = &quests {
-        quests.validate_references(&npcs)?;
+    let facts = selection
+        .quests
+        .then(|| load_modular_catalog::<FactCatalog>(root, &mut on_validated))
+        .transpose()?;
+    if let (Some(quests), Some(facts)) = (&quests, &facts) {
+        quests.validate_references(&npcs, facts)?;
     }
-    if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
+    if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =
+        (&dialogue, &skills, &quests, &facts)
+    {
         dialogue.validate_references(crate::dialogue::DialogueReferences {
             npcs: &npcs,
             items: &items,
@@ -390,6 +401,7 @@ pub fn load_catalogs_with_report(
             skills,
             powers: &powers,
             quests,
+            facts,
         })?;
     }
 

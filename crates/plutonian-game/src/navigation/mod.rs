@@ -8,6 +8,7 @@ mod disk;
 mod follow;
 mod mesh;
 mod query;
+mod queue;
 #[cfg(any(test, feature = "test-support"))]
 mod shared;
 mod size;
@@ -16,8 +17,12 @@ mod size;
 mod tests;
 
 pub use disk::player_cache_dir;
-pub(crate) use follow::PathFollower;
+pub(crate) use follow::{FollowOutcome, PathFollower};
 pub use mesh::{CachedNavigation, NavigationMeshes};
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};
 pub use query::{Navigation, PathError};
+#[cfg(test)]
+pub(crate) use queue::PathQueuePlugin;
+pub use queue::{DEFAULT_SEARCHES_PER_TICK, PathPriority, PathQueue, PathQueueStats};
+pub(crate) use queue::{PathKey, PathSlot, cancel_slot_on_remove};
 pub use size::AgentSize;

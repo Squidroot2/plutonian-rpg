@@ -57,7 +57,7 @@ Compare them with each other first.
 | Pursuit candidates | Square of the pursuers: 69, 515, 2,229 and 8,747 a tick for 10, 25, 50 and 100. | #1168, #1169 |
 | Route candidates | Walkers times civilians, as far as they are apart: 45,099 a tick on average and 80,400 at most in `distant-500`. | #1168, #1169 |
 | Interaction candidates | Every target every tick, near or not: 517 in `distant-500`. | #1170 |
-| Route attempts | Bursts on one tick: 100 in `distant-500` and 30 in `path-requests-30`. | #1171 |
+| Route attempts | Pre-#1171 baseline bursts on one tick: 100 in `distant-500` and 30 in `path-requests-30` (now budgeted by `PathQueue` at `DEFAULT_SEARCHES_PER_TICK = 8`). | #1171 (baseline) |
 | Ground and movement probes | Distant walkers probe as much as nearby ones. | #1173 |
 
 Route outcomes were all found: these fields have no unreachable destinations.
@@ -106,7 +106,9 @@ so compare them only with each other.
 | pursuers-25 | pursuer 25: 25 moved, 25 engaged | 12 | 0 |
 | pursuers-50 | pursuer 50: 50 moved, 50 engaged | 25 | 0 |
 
-## Work per fixed tick (mean / max)
+## Work per fixed tick (mean / max, pre-#1171 baseline)
+
+Route-attempt max values below reflect the unbudgeted pre-#1171 baseline; after #1171, runtime follower searches are capped per fixed tick by `PathQueue::budget()`.
 
 | workload | pursuit candidates | route candidates | interaction candidates | ground probes | line probes | movement probes | route attempts | routes found | routes off mesh | routes unconnected |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

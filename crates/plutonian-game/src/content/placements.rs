@@ -17,8 +17,6 @@ use strum::VariantArray;
 #[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placements {
-    #[serde(default)]
-    scene_bounds: Vec<SceneBounds>,
     starter_stock: Vec<Stock>,
     pickups: Vec<PickupPlacement>,
     encounters: Vec<PlacedEncounter>,
@@ -114,34 +112,6 @@ impl InnInfestationRoster {
     }
 }
 
-/// Campaign terrain pairs positioned at the Surface origin.
-/// Each variant identifies one placement, shared by its visual and collision trees.
-#[derive(
-    Component, Clone, Copy, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd, VariantArray,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum SurfaceScene {
-    Outpost,
-    SouthBasin,
-}
-
-impl SurfaceScene {
-    pub fn models(self) -> [&'static str; 2] {
-        use crate::loading::*;
-        match self {
-            Self::Outpost => [OUTPOST_MODEL, OUTPOST_COLLISION_MODEL],
-            Self::SouthBasin => [SOUTH_BASIN_MODEL, SOUTH_BASIN_COLLISION_MODEL],
-        }
-    }
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SceneBounds {
-    scene: SurfaceScene,
-    bounds: Footprint,
-}
-
 /// Closed horizontal bounds in world XZ coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -233,7 +203,7 @@ impl PlacedEncounter {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GuardPostPlacement {
-    pub(crate) id: ContentId,
+    id: ContentId,
     npc: NpcId,
     position: [f32; 3],
     facing_xz: [f32; 2],
@@ -281,36 +251,6 @@ impl Catalog for Placements {
 }
 
 impl Placements {
-    /// Omitted footprints retain the whole scene for the Area lifetime.
-    pub fn scene_bounds(&self, scene: SurfaceScene) -> Option<Footprint> {
-        self.scene_bounds
-            .iter()
-            .find(|entry| entry.scene == scene)
-            .map(|entry| entry.bounds)
-    }
-
-    pub fn bounded_scenes(&self) -> impl Iterator<Item = (SurfaceScene, Footprint)> {
-        self.scene_bounds
-            .iter()
-            .map(|entry| (entry.scene, entry.bounds))
-    }
-
-    fn validate_scene_bounds(&self) -> Result<(), String> {
-        let mut seen = BTreeSet::new();
-        for entry in &self.scene_bounds {
-            let model = entry.scene.models()[0];
-            if !seen.insert(entry.scene) {
-                return Err(format!("Duplicate scene_bounds owner for {model}"));
-            }
-            if !entry.bounds.is_finite() || !entry.bounds.is_ordered() {
-                return Err(format!(
-                    "Invalid scene_bounds for {model}: expected finite min < max on X and Z"
-                ));
-            }
-        }
-        Ok(())
-    }
-
     pub fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
     }
@@ -413,8 +353,7 @@ impl Placements {
         npcs: &Npcs,
     ) -> Result<(), String> {
         let mut encounter_ids = BTreeSet::new();
-        self.validate_scene_bounds()
-            .and_then(|()| self.stock(items))
+        self.stock(items)
             .and_then(|_| self.validate_sawjaw_chambers())
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
@@ -873,112 +812,6 @@ mod tests {
         roach,
     };
     use bevy::ecs::system::RunSystemOnce;
-
-    #[test]
-    fn scene_bounds_reject_invalid_and_duplicate_owners() {
-        let mut placements = test_placements().clone();
-        let scene = SurfaceScene::SouthBasin;
-        for min in [[f32::NAN, 0.0], [1.0, 0.0], [0.0, 2.0]] {
-            placements.scene_bounds = vec![SceneBounds {
-                scene,
-                bounds: Footprint { min, max: [1.0; 2] },
-            }];
-            let error = placements
-                .validate_scene_bounds()
-                .expect_err("invalid footprint");
-            assert!(error.contains("south_basin"), "{error}");
-        }
-        let valid = SceneBounds {
-            scene,
-            bounds: Footprint {
-                min: [0.0; 2],
-                max: [1.0; 2],
-            },
-        };
-        placements.scene_bounds = vec![valid.clone(), valid];
-        let error = placements
-            .validate_scene_bounds()
-            .expect_err("duplicate owner");
-        assert!(
-            error.contains("Duplicate") && error.contains("south_basin"),
-            "{error}"
-        );
-        let error = ron::from_str::<SurfaceScene>("missing_scene").expect_err("unknown scene");
-        assert!(error.to_string().contains("missing_scene"), "{error}");
-    }
-
-    #[test]
-    fn cell_coverage_keeps_one_owner_per_placement_across_grid_sizes() {
-        use crate::world::{CellManifest, Coverage, PlacementKey};
-        let mut placements = test_placements().clone();
-        let mut pickup = placements.pickups[0].clone();
-        pickup.area = Area::Surface;
-        pickup.position = [-10.0, -5.0, -0.5];
-        let mut upper = pickup.clone();
-        upper.id = ContentId::new("upper");
-        upper.position[1] = 50.0;
-        let mut remote = pickup.clone();
-        remote.id = ContentId::new("remote");
-        remote.position = [1000.0, 0.0, 1000.0];
-        let mut interior = pickup.clone();
-        interior.area = Area::OldRelay;
-        interior.id = ContentId::new("interior");
-        placements.pickups = vec![
-            pickup.clone(),
-            upper.clone(),
-            remote.clone(),
-            interior.clone(),
-        ];
-        placements.scene_bounds = vec![
-            SceneBounds {
-                scene: SurfaceScene::Outpost,
-                bounds: Footprint {
-                    min: [-10.0, -1.0],
-                    max: [10.0, 1.0],
-                },
-            },
-            SceneBounds {
-                scene: SurfaceScene::SouthBasin,
-                bounds: Footprint {
-                    min: [-1.0, -1.0],
-                    max: [11.0, 11.0],
-                },
-            },
-        ];
-        let manifest = CellManifest::new(Area::Surface, &placements);
-        let cells = manifest.coverage(10.0).expect("grid");
-        let small = manifest.coverage(5.0).expect("smaller grid");
-        assert!(cells.keys().eq(small.keys()));
-        assert_eq!(
-            cells.len(),
-            3 + 2
-                + placements.guard_posts.len()
-                + placements
-                    .encounters()
-                    .filter(|p| p.area == Area::Surface)
-                    .count()
-        );
-        assert!(!cells.contains_key(&PlacementKey::Pickup(interior.id)));
-        for id in [pickup.id, upper.id] {
-            assert_eq!(
-                cells[&PlacementKey::Pickup(id)],
-                Coverage::Cells {
-                    min: [-1, -1],
-                    max: [-1, -1]
-                }
-            );
-            assert!(small[&PlacementKey::Pickup(id)].needs([-2, -1]));
-        }
-        assert!(cells[&PlacementKey::Pickup(remote.id)].needs([100, 100]));
-        for scene in SurfaceScene::VARIANTS {
-            let span = cells[&PlacementKey::Scene(*scene)];
-            assert!(span.needs([0, 0]) && span.needs([1, 0]));
-            assert!(!span.needs([2, 0]));
-        }
-        for width in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::MIN_POSITIVE] {
-            assert!(manifest.coverage(width).is_err());
-        }
-    }
 
     #[test]
     fn ron_enemy_spawns_attacks_and_awards_its_configured_loot_and_experience() {

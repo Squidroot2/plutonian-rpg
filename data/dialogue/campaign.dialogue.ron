@@ -183,7 +183,7 @@
                 (
                     id: "waystone_keeper",
                     label: "Who keeps the road beyond the gate?",
-                    when: [Occurred(DefeatedFiveCavernHushcaps), Not(Occurred(MetIlo))],
+                    when: [Occurred(DefeatedFiveCavernHushcaps), Not(HasFact("met_ilo"))],
                     reply: Text("Ilo tends the waystones between the overlook turn and the Crossing Inn, same as I keep the beacon here. He camps in the first wide basin past the turn, before the cave. He has not checked in for a while, and I worry the road is giving him trouble — if you walk south toward the inn, look for the amber glow of his tent."),
                 ),
                 (
@@ -223,11 +223,11 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedIsera))],
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("isera")))],
                     reply: Outcomes([
                         (
                             id: "isera_greeted",
-                            effects: [Record(GreetedIsera)],
+                            effects: [Emit(Greeted("isera"))],
                             text: "You kept the beacon lit. We walked behind that light the whole way home.",
                         ),
                     ]),
@@ -268,18 +268,18 @@
                     label: "Greetings",
                     when: [Any([
                         All([Occurred(CaravanArrived), CanStart(quest: "tovans_mycelium", action: AcceptedTovanMycelium)]),
-                        All([QuestActive("greet_the_caravan"), Not(Occurred(GreetedTovan))]),
+                        All([QuestActive("greet_the_caravan"), Not(Remembered(Greeted("tovan")))]),
                     ])],
                     reply: Outcomes([
                         (
                             id: "mycelium_offered",
                             when: [Occurred(CaravanArrived), CanStart(quest: "tovans_mycelium", action: AcceptedTovanMycelium)],
-                            effects: [Record(GreetedTovan), Record(AcceptedTovanMycelium)],
+                            effects: [Emit(Greeted("tovan")), Record(AcceptedTovanMycelium)],
                             text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade.",
                         ),
                         (
                             id: "tovan_greeted",
-                            effects: [Record(GreetedTovan), Record(AcceptedTovanMycelium)],
+                            effects: [Emit(Greeted("tovan")), Record(AcceptedTovanMycelium)],
                             text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through.",
                         ),
                     ]),
@@ -342,11 +342,11 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedVey))],
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("vey")))],
                     reply: Outcomes([
                         (
                             id: "vey_greeted",
-                            effects: [Record(GreetedVey)],
+                            effects: [Emit(Greeted("vey"))],
                             text: "The velliks came through the gate by sound alone. Thank you for clearing the way.",
                         ),
                     ]),
@@ -361,11 +361,11 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Occurred(GreetedOrla))],
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("orla")))],
                     reply: Outcomes([
                         (
                             id: "orla_greeted",
-                            effects: [Record(GreetedOrla)],
+                            effects: [Emit(Greeted("orla"))],
                             text: "Home, at last. The kettle is already missed less than the quiet is.",
                         ),
                     ]),

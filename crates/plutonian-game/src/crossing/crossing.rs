@@ -221,6 +221,11 @@ impl Plugin for CrossingPlugin {
                     .in_set(CaravanArrivalSystems)
                     .run_if(in_state(GameState::Playing)),
             )
+            .add_observer(
+                crate::navigation::cancel_slot_on_remove::<village::Homebound>(
+                    crate::navigation::PathSlot::Homebound,
+                ),
+            )
             .add_systems(FixedUpdate, village::movement_systems())
             .add_systems(
                 FixedUpdate,

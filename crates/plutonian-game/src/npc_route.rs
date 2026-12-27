@@ -6,7 +6,10 @@ use crate::{
     content::NpcId,
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, clear_path},
-    navigation::{AgentSize, Navigation, PathFollower},
+    navigation::{
+        AgentSize, FollowOutcome, PathFollower, PathKey, PathPriority, PathQueue, PathSlot,
+        cancel_slot_on_remove,
+    },
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     simulation_level::ActorRelevance,
@@ -130,19 +133,20 @@ pub struct NpcRoutePlugin;
 
 impl Plugin for NpcRoutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            FixedUpdate,
-            (
-                walk_routes
-                    .before(enemy::move_ground_enemies)
-                    .run_if(enemy::no_dialogue),
-                face_route_speaker_in_dialogue.before(enemy::move_ground_enemies),
-                animate_routes
-                    .after(enemy::move_ground_enemies)
-                    .before(npc_flight::move_fleeing_actors),
-            )
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.add_observer(cancel_slot_on_remove::<NpcRoute>(PathSlot::Route))
+            .add_systems(
+                FixedUpdate,
+                (
+                    walk_routes
+                        .before(enemy::move_ground_enemies)
+                        .run_if(enemy::no_dialogue),
+                    face_route_speaker_in_dialogue.before(enemy::move_ground_enemies),
+                    animate_routes
+                        .after(enemy::move_ground_enemies)
+                        .before(npc_flight::move_fleeing_actors),
+                )
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
 
@@ -174,7 +178,8 @@ impl Blocker {
 
 pub(crate) fn walk_routes(
     time: Res<Time<Fixed>>,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<crate::world::WorldLayout>>,
     spatial: SpatialQuery,
     blockers: Query<
         (Entity, &Transform, &Collider),
@@ -200,6 +205,7 @@ pub(crate) fn walk_routes(
         return;
     }
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     let mut blockers_loaded = false;
     let needs_terrain = walkers
         .iter()
@@ -243,13 +249,14 @@ pub(crate) fn walk_routes(
         let mut face_target = None;
         if !flee.is_none_or(FleeState::can_talk) {
             // Fleeing can end anywhere, so plan afresh once calm.
-            route.path.clear();
+            route.path.clear_in(&mut queue);
             route.held_detour = None;
             set_route_targets(&mut movement, destination, face_target);
             continue;
         }
         if let Some(remaining) = route.pause_remaining {
             if remaining > delta {
+                route.path.sync_cancellation(&mut queue);
                 route.pause_remaining = Some(remaining - delta);
                 face_target = Some(pose.translation + route.stops[route.index].facing);
                 set_route_targets(&mut movement, destination, face_target);
@@ -268,6 +275,7 @@ pub(crate) fn walk_routes(
             });
         if reached_stop {
             route.begin_pause();
+            route.path.sync_cancellation(&mut queue);
             face_target = Some(pose.translation + stop.facing);
             set_route_targets(&mut movement, destination, face_target);
             continue;
@@ -289,7 +297,9 @@ pub(crate) fn walk_routes(
             .goal
             .unwrap_or_else(|| Vec3::new(stop.position.x, pose.translation.y, stop.position.y));
         let needs_initial_path = !route.path.is_following();
-        if let Some(corner) = next_corner(&navigation, id, &mut route, pose, goal, delta) {
+        if let Some(corner) = next_corner(
+            entity, &mut queue, layout, id, &mut route, pose, goal, delta,
+        ) {
             let check_blockers = needs_initial_path
                 || relevance
                     .as_deref()
@@ -349,20 +359,30 @@ fn stop_occupied(actor: &Blocker, stop: Vec2, blockers: &[Blocker]) -> bool {
 }
 
 fn next_corner(
-    navigation: &Navigation,
+    entity: Entity,
+    queue: &mut PathQueue,
+    layout: Option<crate::world::WorldLayout>,
     id: Option<&NpcId>,
     route: &mut NpcRoute,
     pose: &Transform,
     goal: Vec3,
     delta: f32,
 ) -> Option<Vec3> {
-    match route
-        .path
-        .follow(navigation, route.area, pose.translation, goal, delta)
-    {
+    match route.path.follow(
+        queue,
+        PathKey::new(entity, PathSlot::Route),
+        route.area,
+        PathPriority::Routine,
+        pose.translation,
+        goal,
+        delta,
+        layout,
+    ) {
         // A path can end just short of the stop, so close the last step directly.
-        Ok(corner) => Some(corner.unwrap_or(goal)),
-        Err(error) => {
+        FollowOutcome::Corner(corner) => Some(corner),
+        FollowOutcome::Arrived => Some(goal),
+        FollowOutcome::Pending => None,
+        FollowOutcome::Failed(error) => {
             if !route.warned {
                 warn!(
                     "{id:?} has no route to stop {} ({goal}) from {}: {error:?}",

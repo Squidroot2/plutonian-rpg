@@ -23,10 +23,20 @@ The mesh uses the same step-height and slope limits as ground movement,
 so offered routes are always walkable.
 
 Followers keep transient progress along their corners
-and replan on a rate limit when goals shift or progress stalls.
+and submit replans through a shared, tunable per-fixed-tick queue (`PathQueue`).
+The queue budgets runtime searches, coalesces superseded requests for the same actor slot,
+staggers retries past the minimum per-follower interval,
+prioritizes combat pursuit and observable movement over routine travel,
+and reserves fairness capacity so waiting lower-priority requests still progress.
+While a request is pending, followers distinguish it from `OffMesh` and `NoRoute`:
+they continue along a still-valid route when only a distant goal drifted,
+or wait safely in place when no safe route is available.
+Stale requests are invalidated on target changes, death, despawn, Area changes,
+transfers, and reloads.
 Path state is never saved; restored actors plan fresh from where they stand.
-Queries distinguish off-mesh endpoints from disconnected walkable regions
-and snap only across short distances on the same floor.
+Direct validation queries remain available via `Navigation::find_path`
+and distinguish off-mesh endpoints from disconnected walkable regions,
+snapping only across short distances on the same floor.
 
 ## Size classes and dynamic blockers
 
@@ -46,9 +56,6 @@ which steer around a blocking actor ahead (including a stationary player)
 using a terrain- and width-checked flank waypoint.
 
 ## Readiness and caching
-
-[Cell streaming](cells.md) keeps routes connected across residency boundaries.
-Walkers need ready collision along the next leg even when the mesh already describes the whole route.
 
 Mesh generation runs off the main thread,
 and [loading and transfers](area-residency.md) hold their covering screen

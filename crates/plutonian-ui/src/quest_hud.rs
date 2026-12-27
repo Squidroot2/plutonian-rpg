@@ -510,8 +510,12 @@ mod tests {
     fn journal_replacement_with_a_matching_revision_refreshes_the_displayed_pairs() {
         fn restored(journal: &QuestJournal) -> QuestJournal {
             let snapshot = journal.snapshot();
-            QuestJournal::from_snapshot(synthetic_catalog(), WorldLayout::Campaign, &snapshot)
-                .expect("synthetic snapshot restores")
+            plutonian_game::quest::restore_test_journal_from(
+                synthetic_catalog(),
+                WorldLayout::Campaign,
+                &snapshot,
+            )
+            .expect("synthetic snapshot restores")
         }
 
         let mut advanced = synthetic_journal(true);
