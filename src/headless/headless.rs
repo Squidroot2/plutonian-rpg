@@ -972,6 +972,9 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
 fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_one_time_loot() {
     use bevy::gltf::Gltf;
 
+    // The generic gather/save/reload/renewal lifecycle is owned by
+    // `gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews`;
+    // this test keeps only the outcrop-scene and one-time-loot checks.
     let max_sleeps =
         usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
     let directory = std::env::temp_dir().join(format!(
@@ -1043,38 +1046,17 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
         1
     );
 
-    // Move back to the tent and let alerted cave/ridge enemies drop combat before saving.
+    // Return to the tent bed and let alerted cave enemies drop combat so the
+    // bed sleep can advance the day. (The checkpoint/reload persistence
+    // phases are owned by the tuber renewal test.)
     place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
     step_until(&mut app, 300, |world| {
         *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
     });
-    save_at_checkpoint_bed(&mut app);
-    let saved_collected = app
-        .world()
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("bed save")
-        .collected_pickups
-        .clone();
-    assert!(
-        seams.iter().all(|id| saved_collected.contains(id))
-            && saved_collected.contains(&one_time_id),
-        "checkpoint must record gathered seams and one-time loot"
-    );
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    let world = app.world_mut();
-    assert!(
-        placed_pickups(world)
-            .into_iter()
-            .all(|(placement, ..)| !seams.contains(&placement.id) && placement.id != one_time_id),
-        "gathered seams and one-time loot must stay collected across checkpoint reload"
-    );
 
+    // Start the renewal clock with a disposable kill, then sleep until the
+    // seams return as outcrops while the one-time loot stays collected.
+    let world = app.world_mut();
     let player = world.player_entity();
     let worm = encounter(
         world,

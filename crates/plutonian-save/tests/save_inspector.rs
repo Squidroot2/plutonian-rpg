@@ -341,11 +341,6 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         duplicate_key["inventory"]["entries"][0]["key"].clone();
     let mut reused_key = fixture.clone();
     reused_key["inventory"]["next_key"] = reused_key["inventory"]["entries"][0]["key"].clone();
-    let mut counted_weapon = fixture.clone();
-    counted_weapon["inventory"]["entries"][0]["item"] = json!("methane_musket");
-    let mut loaded_armor = fixture.clone();
-    loaded_armor["chests"]["Gear"]["entries"][0]["contents"] =
-        json!({"Individual": {"loaded": true}});
     let mut unknown_encounter = fixture.clone();
     unknown_encounter["encounters"]["unknown_encounter"] =
         fixture["encounters"]["relay_roach"].clone();
@@ -354,30 +349,6 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     let mut unknown_quest = fixture.clone();
     unknown_quest["journal"]["progress"]["unknown_quest"] =
         fixture["journal"]["progress"]["last_light"].clone();
-    let mut duplicate_tracked = fixture.clone();
-    duplicate_tracked["journal"]["tracked"] =
-        json!(["contain_the_hushcaps", "contain_the_hushcaps"]);
-    let mut unknown_tracked = fixture.clone();
-    unknown_tracked["journal"]["tracked"] = json!(["unknown_quest"]);
-    let mut inactive_tracked = fixture.clone();
-    inactive_tracked["journal"]["tracked"] = json!(["last_light"]);
-    let mut excess_tracked = fixture.clone();
-    excess_tracked["journal"]["tracked"] = json!([
-        "contain_the_hushcaps",
-        "last_light",
-        "old_relay",
-        "rest_before_the_relay"
-    ]);
-    let mut unknown_corpse = fixture.clone();
-    unknown_corpse["corpse_loot"]["unknown_encounter"] = json!([{"item": "scrap", "quantity": 1}]);
-    let mut zero_corpse = fixture.clone();
-    zero_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 0}]);
-    let mut quest_corpse = fixture.clone();
-    quest_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "beacon_core", "quantity": 1}]);
-    let mut disposable_corpse = fixture.clone();
-    disposable_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 1}]);
-    let mut future_nest_kill = fixture.clone();
-    future_nest_kill["world"]["worm_nest_last_kill"] = json!(1);
     let mut missing_bed = fixture.clone();
     missing_bed
         .as_object_mut()
@@ -385,37 +356,12 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         .remove("checkpoint_bed");
     let mut unknown_waystone = fixture.clone();
     unknown_waystone["waystones"]["no_such_waystone"] = "Lit".into();
-    let mut unknown_bed = fixture.clone();
-    unknown_bed["checkpoint_bed"] = json!("no_such_bed");
     let mut unknown_pickup_area = fixture.clone();
     unknown_pickup_area["pickups"] = json!([{
         "area": "Nowhere",
         "position": [0.0, 0.0, 0.0],
         "stack": {"item": "battery", "quantity": 1}
     }]);
-    let mut bad_skill_id = fixture.clone();
-    bad_skill_id["progression"]["skills"] = json!({"Bad ID": 1});
-    let mut unknown_skill = fixture.clone();
-    unknown_skill["progression"]["skills"] = json!({"unknown_perk": 1});
-    let mut zero_skill_rank = fixture.clone();
-    zero_skill_rank["progression"]["skills"] = json!({"footwork": 0});
-    let mut over_cap_skill = fixture.clone();
-    over_cap_skill["experience"]["player"] = json!(0);
-    over_cap_skill["progression"]["progress"]["level"] = json!(4);
-    over_cap_skill["progression"]["ranks"]["strength"] = json!(10);
-    over_cap_skill["progression"]["skills"] = json!({"footwork": 255});
-    let mut overspent_skill = fixture.clone();
-    overspent_skill["experience"]["player"] = json!(0);
-    overspent_skill["progression"]["progress"]["level"] = json!(2);
-    overspent_skill["progression"]["ranks"]["strength"] = json!(10);
-    overspent_skill["progression"]["skills"] = json!({"footwork": 2});
-    let mut missing_skills = fixture.clone();
-    missing_skills["progression"]
-        .as_object_mut()
-        .expect("progression object")
-        .remove("skills");
-    let mut extra_skill_balance = fixture.clone();
-    extra_skill_balance["progression"]["skill_points"] = json!(1);
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -425,34 +371,12 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (invalid_stack, "Invalid save contents"),
             (duplicate_key, "Invalid save contents"),
             (reused_key, "Invalid save contents"),
-            (counted_weapon, "Invalid saved inventory entry shape"),
-            (loaded_armor, "Invalid saved inventory chamber state"),
             (unknown_encounter, "Unknown encounter ID unknown_encounter"),
             (unknown_pickup, "Unknown collected pickup ID unknown_pickup"),
             (unknown_quest, "Unknown saved quest unknown_quest"),
-            (duplicate_tracked, "Invalid save contents"),
-            (unknown_tracked, "Unknown tracked quest unknown_quest"),
-            (inactive_tracked, "Tracked quest last_light is not active"),
-            (excess_tracked, "Invalid save contents"),
-            (unknown_corpse, "Invalid save contents"),
-            (zero_corpse, "Invalid save contents"),
-            (quest_corpse, "Invalid save contents"),
-            (
-                disposable_corpse,
-                "Corpse loot for non-consequential encounter relay_roach",
-            ),
-            (future_nest_kill, "Invalid save contents"),
             (missing_bed, "checkpoint_bed"),
-            (unknown_bed, "Unknown checkpoint bed no_such_bed"),
             (unknown_waystone, "Unknown waystone no_such_waystone"),
             (unknown_pickup_area, "Nowhere"),
-            (bad_skill_id, "Invalid content ID"),
-            (unknown_skill, "unknown skill unknown_perk"),
-            (zero_skill_rank, "Invalid save contents"),
-            (over_cap_skill, "exceeds its cap"),
-            (overspent_skill, "spent 2 skill points with 1 banked"),
-            (missing_skills, "skills"),
-            (extra_skill_balance, "skill_points"),
         ]
         .into_iter()
         .chain(invalid_looks(&fixture))

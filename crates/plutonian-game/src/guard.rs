@@ -101,7 +101,7 @@ impl Plugin for GuardPlugin {
             .add_systems(
                 Update,
                 (react_to_player_hit, resolve_armed_loot)
-                    .after(CombatSystems::Resolve)
+                    .in_set(CombatSystems::React)
                     .before(crate::save::BedSaveSet)
                     .run_if(in_state(GameState::Playing)),
             );
@@ -435,7 +435,7 @@ fn resolve_armed_loot(
     }
 }
 
-pub(crate) fn react_to_player_hit(
+fn react_to_player_hit(
     mut hits: MessageReader<ConfirmedHit>,
     players: Query<(), With<Player>>,
     protected: Query<(), Or<(With<GuardPost>, With<Nemi>)>>,

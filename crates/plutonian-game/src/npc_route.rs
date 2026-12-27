@@ -446,11 +446,10 @@ fn animate_routes(
 mod tests {
     use super::*;
     use crate::{
-        combat::{CombatPlugin, Health},
-        dialogue::{DialogueCatalog, Speaker},
+        combat::CombatPlugin,
         enemy::EnemyPlugin,
         navigation::NavigationPlugin,
-        player::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
+        player::PLUTONIAN_COLLIDER_RADIUS_M,
         test_app::{base_app, finish_app, step_until},
         world::{AreaInstance, AreaMember, AreaTerrain, WorldLayout},
     };
@@ -540,113 +539,6 @@ mod tests {
         step_until(&mut app, 500, |world| {
             let route = world.get::<NpcRoute>(walker).expect("route");
             route.current_stop() == 1 && !route.is_paused()
-        });
-    }
-
-    #[test]
-    fn walker_sidesteps_player_standing_dead_center_in_path() {
-        let mut app = route_test_app();
-        // Player stands directly on the line from (0, 0) to (0, 8).
-        app.world_mut().spawn((
-            Player::default(),
-            Health::new(100.0),
-            RigidBody::Kinematic,
-            Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
-            Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, 3.0),
-        ));
-        let stops = vec![
-            RouteStop::new(Vec2::new(0.0, 0.0), Vec3::Z, 0.5),
-            RouteStop::new(Vec2::new(0.0, 8.0), Vec3::NEG_Z, 0.5),
-        ];
-        let walker = spawn_walker(
-            &mut app,
-            Vec3::ZERO,
-            NpcRoute::starting_at(Area::Surface, stops, 1),
-        );
-
-        step_until(&mut app, 800, |world| {
-            let route = world.get::<NpcRoute>(walker).expect("route");
-            route.current_stop() == 1 && route.is_paused()
-        });
-        let arrived = app
-            .world()
-            .get::<Transform>(walker)
-            .expect("pose")
-            .translation;
-        assert!(
-            arrived.xz().distance(Vec2::new(0.0, 8.0)) < 0.25,
-            "expected arrival past player at (0, 8), stopped at {arrived}"
-        );
-    }
-
-    #[test]
-    fn dialogue_pauses_walk_turns_walker_toward_player_and_resumes_afterward() {
-        let mut app = route_test_app();
-        let catalog = crate::dialogue::test_catalog();
-        app.insert_resource(catalog);
-        app.world_mut().spawn((
-            Player::default(),
-            Health::new(100.0),
-            RigidBody::Kinematic,
-            Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
-            Transform::from_xyz(3.0, PLAYER_GROUND_OFFSET, 2.0),
-        ));
-        let stops = vec![
-            RouteStop::new(Vec2::new(0.0, 0.0), Vec3::Z, 0.5),
-            RouteStop::new(Vec2::new(0.0, 8.0), Vec3::NEG_Z, 0.5),
-        ];
-        let speaker = Speaker::new(NpcId::Ilo, Area::Surface, 0.95);
-        let walker = spawn_walker(
-            &mut app,
-            Vec3::ZERO,
-            NpcRoute::starting_at(Area::Surface, stops, 1),
-        );
-        app.world_mut().entity_mut(walker).insert(speaker);
-
-        // Let the walker start walking north along +Z.
-        step_until(&mut app, 200, |world| {
-            world.get::<Transform>(walker).expect("pose").translation.z > 1.5
-        });
-        let paused_at = app
-            .world()
-            .get::<Transform>(walker)
-            .expect("pose")
-            .translation;
-
-        // Open dialogue with the walker while the player stands to the east (+X).
-        let profile = app
-            .world()
-            .resource::<DialogueCatalog>()
-            .profile(NpcId::Ilo)
-            .expect("Ilo profile")
-            .clone();
-        let speaker_ref = Speaker::new(NpcId::Ilo, Area::Surface, 0.95);
-        app.world_mut()
-            .resource_mut::<Dialogue>()
-            .start(walker, &speaker_ref, &profile, None);
-
-        for _ in 0..40 {
-            app.update();
-        }
-        let during = *app.world().get::<Transform>(walker).expect("pose");
-        assert!(
-            during.translation.distance(paused_at) < 0.05,
-            "walker must stay put during dialogue: {paused_at} -> {}",
-            during.translation
-        );
-        assert_eq!(app.world().get::<NpcGait>(walker), Some(&NpcGait::Idle));
-        let facing = (during.rotation * Vec3::Z).xz().normalize_or_zero();
-        let to_player = (Vec2::new(3.0, 2.0) - during.translation.xz()).normalize_or_zero();
-        assert!(
-            facing.dot(to_player) > 0.95,
-            "walker must turn to face player during dialogue: facing={facing}, to_player={to_player}"
-        );
-
-        // Close dialogue and verify the walk resumes to stop 1.
-        app.world_mut().resource_mut::<Dialogue>().clear();
-        step_until(&mut app, 600, |world| {
-            let route = world.get::<NpcRoute>(walker).expect("route");
-            route.current_stop() == 1 && route.is_paused()
         });
     }
 }

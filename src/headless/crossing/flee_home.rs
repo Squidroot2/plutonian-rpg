@@ -159,7 +159,7 @@ fn walk_until_away_from(app: &mut App, actor: Entity, start: Vec3, distance: f32
 
 /// Radius of an upright actor capsule in world units,
 /// so a scaled actor transform would show up.
-fn capsule_radius_m(collider: &Collider) -> f32 {
+pub(in crate::headless) fn capsule_radius_m(collider: &Collider) -> f32 {
     let shape = collider.shape_scaled();
     // Villagers raise their capsule inside a compound.
     let shape = shape
@@ -183,9 +183,11 @@ fn every_spawned_plutonian_shares_the_humanoid_mesh_radius() {
         );
         seen.insert(id.copied());
     }
+    // The Order lives in its own Area, where its roster test checks the same.
     let everyone = NpcId::VARIANTS
         .iter()
         .copied()
+        .filter(|id| !NpcId::CLARA_ABBEY.contains(id))
         .map(Some)
         .chain([None])
         .collect();

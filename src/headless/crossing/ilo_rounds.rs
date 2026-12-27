@@ -168,18 +168,10 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         "north waystone -> south waystone",
     );
 
-    // Stop 0: back to camp, pausing there before starting the next loop.
+    // Stop 0: back to camp, closing the loop. The generic repeat/pause cycle
+    // is owned by `generic_npc_repeats_route_and_pauses_at_each_stop`; this
+    // test pins Ilo's stops and pause timing.
     wait_for_stop_pause(&mut app, ilo, 0, ILO_POST.xz(), "south waystone -> camp");
-    let camp_pause_start = app.world().resource::<Time<Fixed>>().elapsed_secs();
-    step_until(&mut app, WALK_BUDGET, |world| {
-        let route = world.get::<NpcRoute>(ilo).expect("route");
-        route.current_stop() == 1 && !route.is_paused()
-    });
-    let camp_paused = app.world().resource::<Time<Fixed>>().elapsed_secs() - camp_pause_start;
-    assert!(
-        (camp_paused - ILO_ROUNDS_PAUSE_SECONDS).abs() < 0.5,
-        "expected ~{ILO_ROUNDS_PAUSE_SECONDS}s pause at camp, got {camp_paused:.2}s"
-    );
 }
 
 #[test]

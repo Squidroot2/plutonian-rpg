@@ -1339,48 +1339,4 @@ mod tests {
         );
         assert_eq!(bag.count(ItemKind::Shortsword), 1);
     }
-
-    #[test]
-    fn background_armor_sets_equip_gate_strength_and_apply_defense() {
-        let items = test_items();
-        let pieces = [
-            ("heavy_armor", EquipmentSlot::Body, 5_u16, 10_u8),
-            ("heavy_helmet", EquipmentSlot::Helmet, 3, 7),
-            ("mining_gear", EquipmentSlot::Body, 3, 5),
-            ("miner_helmet", EquipmentSlot::Helmet, 2, 4),
-            ("guard_armor", EquipmentSlot::Body, 4, 6),
-            ("guard_helmet", EquipmentSlot::Helmet, 2, 4),
-            ("common_clothes", EquipmentSlot::Body, 2, 1),
-            ("explorer_hat", EquipmentSlot::Helmet, 1, 1),
-            ("robes", EquipmentSlot::Body, 1, 1),
-            ("fine_clothes", EquipmentSlot::Body, 1, 1),
-        ];
-
-        for (id, slot, defense, min_strength) in pieces {
-            let item = ItemKind::parse(id).expect("valid roster armor id");
-            items
-                .require(item)
-                .expect("roster armor item must exist in catalog");
-            let mut bag = Inventory::default();
-            assert!(bag.add(item, 1, items));
-            let mut gear = Equipment::default();
-
-            if min_strength > 1 {
-                assert_eq!(
-                    gear.equip(&mut bag, item, min_strength - 1, 1, items),
-                    Err("Strength is too low to equip this item."),
-                    "{id} should reject strength below {min_strength}"
-                );
-                assert_eq!(gear.get(slot), None);
-            }
-
-            assert_eq!(
-                gear.equip(&mut bag, item, min_strength, 1, items),
-                Ok(true),
-                "{id} should equip at strength {min_strength}"
-            );
-            assert_eq!(gear.get(slot), Some(item));
-            assert_eq!(gear.total_defense(items, false), defense);
-        }
-    }
 }

@@ -71,7 +71,7 @@ impl Plugin for NemiPlugin {
         .add_systems(
             Update,
             react_to_player_hit
-                .after(CombatSystems::Resolve)
+                .in_set(CombatSystems::React)
                 .run_if(in_state(GameState::Playing)),
         );
     }
@@ -185,7 +185,7 @@ fn initiate_opening_greeting(
     greeting.done = true;
 }
 
-pub fn react_to_player_hit(
+fn react_to_player_hit(
     mut hits: MessageReader<ConfirmedHit>,
     players: Query<(), With<Player>>,
     mut keepers: Query<(&mut FleeState, &Transform, Has<Nemi>, Has<Dead>)>,
@@ -237,7 +237,7 @@ mod tests {
             .insert_state(GameState::Playing)
             .insert_resource(test_journal())
             .init_resource::<Dialogue>()
-            .add_systems(Update, react_to_player_hit.after(CombatSystems::Resolve));
+            .add_systems(Update, react_to_player_hit.in_set(CombatSystems::React));
         let world = app.world_mut();
         let player = world.spawn(Player::default()).id();
         let other = world.spawn_empty().id();

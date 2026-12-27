@@ -17,6 +17,9 @@ Completed or unavailable quest choices disappear automatically.
 
 ## Data-driven authoring
 
+[Content authoring](content-authoring.md) explains how ordered outcomes, shared conditions
+and atomic exchanges work together.
+
 Speaker profiles, topics, refusals, and world notices (such as readable logs)
 live in `data/dialogue/catalog.dialogue.ron`.
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation

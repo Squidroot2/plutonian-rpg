@@ -1688,40 +1688,31 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
 }
 
 #[test]
-fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
-    let mut app = playing_game();
-    let keeper = innkeeper(app.world_mut());
-    defeat(&mut app, keeper);
-    step_until(&mut app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .is_npc_dead(NpcId::Innkeeper)
-    });
-    assert_eq!(journal(&app).status(INN_INFESTATION), None);
-    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
-    // The tent bed stays open on its own terms.
-    sleep_through_menu(
-        &mut app,
-        Vec3::new(9.45, 0.08, -3.55),
-        "tent cot",
-        SleepMenuChoice::Sleep,
-    );
-}
-
-#[test]
-fn inn_bed_refuses_when_keeper_death_fails_the_hunt() {
-    let mut app = playing_game();
-    accept_infestation(&mut app);
-    let keeper = innkeeper(app.world_mut());
-    defeat(&mut app, keeper);
-    step_until(&mut app, 50, |world| {
-        world.resource::<QuestJournal>().status(INN_INFESTATION) == Some(QuestStatus::Failed)
-    });
-    assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
-    sleep_through_menu(
-        &mut app,
-        Vec3::new(9.45, 0.08, -3.55),
-        "tent cot",
-        SleepMenuChoice::Sleep,
-    );
+fn inn_bed_refuses_when_keeper_dies() {
+    for accept_first in [false, true] {
+        let mut app = playing_game();
+        if accept_first {
+            accept_infestation(&mut app);
+        }
+        let keeper = innkeeper(app.world_mut());
+        defeat(&mut app, keeper);
+        step_until(&mut app, 50, |world| {
+            world
+                .resource::<QuestJournal>()
+                .is_npc_dead(NpcId::Innkeeper)
+        });
+        assert_eq!(
+            journal(&app).status(INN_INFESTATION),
+            accept_first.then_some(QuestStatus::Failed),
+            "keeper death before acceptance starts no hunt; after acceptance it fails it"
+        );
+        assert_inn_bed_refused(&mut app, NoticeId::InnBedKeeperGone);
+        // The tent bed stays open on its own terms.
+        sleep_through_menu(
+            &mut app,
+            Vec3::new(9.45, 0.08, -3.55),
+            "tent cot",
+            SleepMenuChoice::Sleep,
+        );
+    }
 }

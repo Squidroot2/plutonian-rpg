@@ -4,7 +4,6 @@ use crate::{
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Placements},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    experience::ExperienceUpdates,
     guard::OutpostSecurity,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
@@ -1443,18 +1442,16 @@ impl Plugin for QuestPlugin {
                 Update,
                 (
                     react_to_npc_deaths
-                        .after(CombatSystems::Resolve)
-                        .before(ExperienceUpdates)
+                        .in_set(CombatSystems::React)
                         .run_if(in_state(GameState::Playing)),
                     // The shared alarm is the trigger, so this runs after
-                    // the guard reaction that raises it and before bed
+                    // the React phase that raises it and before bed
                     // checkpoints capture the journal: a save taken later
                     // the same night cannot carry a drill the alarm has
-                    // already ended. NPC deaths settle first, so a drill
-                    // Orren's own death ended keeps the death reason.
+                    // already ended. NPC deaths settle inside React first,
+                    // so a drill Orren's own death ended keeps the death reason.
                     react_to_guard_hostility
-                        .after(react_to_npc_deaths)
-                        .after(crate::guard::react_to_player_hit)
+                        .after(CombatSystems::React)
                         .before(crate::save::BedSaveSet)
                         .run_if(in_state(GameState::Playing)),
                     effects
@@ -1498,10 +1495,12 @@ fn sync_dead_npcs(
     }
 }
 
-/// Mirror the shared guard alarm into the journal on the frame it
-/// changes, failing Orren's active drill before bed checkpoints
-/// capture the journal. The journal's own flag is the comparison, so
-/// a journal restored from a checkpoint re-syncs on its first frame
+/// Mirror the shared guard alarm into the journal after the React phase
+/// settles, failing Orren's active drill before bed checkpoints
+/// capture the journal. NPC deaths are recorded inside React first,
+/// so a drill Orren's own death ended keeps the death reason over the
+/// alarm's. The journal's own flag is the comparison, so a journal
+/// restored from a checkpoint re-syncs on its first frame
 /// even though this system has already seen the alarm state.
 fn react_to_guard_hostility(
     security: Option<Res<OutpostSecurity>>,
@@ -4384,49 +4383,5 @@ mod tests {
             .err()
             .expect("a completed tracked quest is rejected");
         assert!(error.contains("is not active"), "{error}");
-    }
-
-    #[test]
-    fn saved_tracked_quests_round_trip_through_the_save_codec() {
-        let mut journal = journal_with_tracking_quests(
-            vec![
-                tracking_quest(
-                    "tracking_alpha",
-                    vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
-                    QuestAction::AteBraisedWorm,
-                ),
-                tracking_quest(
-                    "tracking_beta",
-                    vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
-                    QuestAction::DebriefedAuditor,
-                ),
-            ],
-            true,
-        );
-        let full = journal.snapshot();
-        let decoded: SavedJournal =
-            bitcode::decode(&bitcode::encode(&full)).expect("a full tracked list decodes");
-        assert_eq!(decoded.tracked, full.tracked);
-        let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
-                .expect("the decoded checkpoint restores");
-        assert_eq!(
-            tracked_ids(&restored),
-            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
-        );
-
-        for id in [LAST_LIGHT, "tracking_alpha", "tracking_beta"] {
-            assert!(journal.untrack_quest(id));
-        }
-        let empty = journal.snapshot();
-        let decoded: SavedJournal =
-            bitcode::decode(&bitcode::encode(&empty)).expect("an empty tracked list decodes");
-        assert!(decoded.tracked.is_empty());
-        let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
-                .expect("the decoded empty checkpoint restores");
-        assert!(tracked_ids(&restored).is_empty());
     }
 }

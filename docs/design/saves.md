@@ -5,6 +5,9 @@ and rebuilds the ECS session from it rather than serializing the live world.
 Each checkpoint records the stable identity of the bed where it was saved,
 resolving through authored content to that bed's Area and a safe arrival pose.
 
+[Content authoring](content-authoring.md) defines how checkpoints refer to authored content
+and how to handle missing identities.
+
 ## Multi-bed checkpoint model
 
 - Every open bed offers **Sleep** and **Sleep and Save**,

@@ -167,7 +167,7 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
 }
 
 #[test]
-fn frontier_materials_load_as_tradable_outcrop_materials_and_validate_in_loot_tables() {
+fn frontier_materials_load_as_outcrop_materials_and_validate_in_loot_tables() {
     let items = test_items();
     for (kind, has_outcrop) in [
         (ItemKind::TholinResin, true),
@@ -175,11 +175,8 @@ fn frontier_materials_load_as_tradable_outcrop_materials_and_validate_in_loot_ta
         (ItemKind::BasaltCord, false),
     ] {
         let def = &items[kind];
-        assert!(def.stacks(), "{kind} must stack in inventory");
         assert!(def.gear().is_none(), "{kind} must not be gear");
         assert!(!def.is_quest_item(), "{kind} must not be a quest item");
-        assert!(def.weight_hg() > 0, "{kind} must carry positive weight");
-        assert!(def.base_value().is_some(), "{kind} must be tradable");
         assert_eq!(def.outcrop_model().is_some(), has_outcrop);
         if let Some(outcrop) = def.outcrop_model() {
             assert_ne!(

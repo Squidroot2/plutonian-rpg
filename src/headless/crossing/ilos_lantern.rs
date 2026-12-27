@@ -24,6 +24,7 @@ use crate::{
         settings::TutorialsEnabled,
         storage_ui::{StorageAction, StorageRow, StorageSide, TransferAmount},
         tutorial::TutorialTips,
+        tutorial_popup::TutorialPopupRow,
     },
 };
 use bevy::prelude::*;
@@ -168,6 +169,25 @@ fn lantern_full_lifecycle_pick_up_dead_toggle_restore_toggle_save_reload_and_ref
     assert!(active_lantern_lights(app.world_mut()).is_empty());
 
     assert_lantern_refuses_drop_sale_and_storage(&mut app, &items);
+
+    // With no battery in the bag, restoring is refused and the lantern stays dead.
+    let batteries_before = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(ItemKind::Battery);
+    app.world_mut().trigger(RestoreLantern);
+    app.update();
+    assert!(
+        !app.world().actor_data::<LanternState>().restored,
+        "restoring without a battery must be refused"
+    );
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::Battery),
+        batteries_before,
+        "a refused restore spends nothing"
+    );
 
     // Give two batteries and restore: spends exactly one battery, still dark, cannot repeat.
     assert!(
@@ -621,6 +641,15 @@ fn lantern_tutorial_tip_returns_on_reload_only_if_never_lit_and_respects_tutoria
             .map(|tip| tip.id),
         None,
         "lantern tip must not appear when tutorials are disabled"
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<&Node, With<TutorialPopupRow>>()
+            .single(app.world())
+            .expect("tutorial popup row")
+            .display,
+        Display::None,
+        "no tutorial popup may be displayed while tutorials are disabled"
     );
 
     // Re-enabling tutorials makes the tip appear because the lantern is still unlit.

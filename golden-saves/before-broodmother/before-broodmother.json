@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 53,
+  "format_version": 54,
   "inventory": {
     "entries": [],
     "next_key": 1

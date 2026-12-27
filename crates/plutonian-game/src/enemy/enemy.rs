@@ -528,7 +528,7 @@ impl Plugin for EnemyPlugin {
             .add_systems(
                 Update,
                 roll_corpse_loot
-                    .after(CombatSystems::Resolve)
+                    .in_set(CombatSystems::React)
                     .before(crate::save::BedSaveSet)
                     .run_if(in_state(GameState::Playing)),
             );

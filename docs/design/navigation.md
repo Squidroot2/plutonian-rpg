@@ -11,6 +11,9 @@ as fleeing villagers or chasing enemies move freely.
 
 ## Pathing, movement, and crowding
 
+[Actor simulation levels](actor-simulation.md) describe when a walker can reuse a plan
+and how movement continues while a new route is pending.
+
 The mesh supplies only the corners to walk toward.
 Ground movement still owns collision, footing, and turning,
 and pursuit crowding still spaces enemies apart.
@@ -43,6 +46,9 @@ which steer around a blocking actor ahead (including a stationary player)
 using a terrain- and width-checked flank waypoint.
 
 ## Readiness and caching
+
+[Cell streaming](cells.md) keeps routes connected across residency boundaries.
+Walkers need ready collision along the next leg even when the mesh already describes the whole route.
 
 Mesh generation runs off the main thread,
 and [loading and transfers](area-residency.md) hold their covering screen
