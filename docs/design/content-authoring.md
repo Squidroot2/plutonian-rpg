@@ -7,8 +7,8 @@ The catalogs choose who sells what, which choices advance the story and when the
 
 This design guides the incremental conversion of the existing RON catalogs.
 The examples describe gameplay decisions.
-For syntax supported today, see the [quest](../../data/quests/catalog.quest.ron)
-and [dialogue](../../data/dialogue/catalog.dialogue.ron) catalogs.
+For syntax supported today, see the [quest](../../data/quests/campaign.quest.ron)
+and [dialogue](../../data/dialogue/campaign.dialogue.ron) modules.
 
 ## Adding a quest giver and an encounter
 
@@ -114,6 +114,25 @@ Filesystem enumeration and asynchronous completion order have no influence.
 Keep each definition whole.
 A duplicate key in the same scope is an error even when both definitions agree.
 Moving a definition between files must preserve its position wherever order affects play.
+
+Quest and dialogue catalogs can be split today.
+Their entry files, [`catalog.quest.ron`](../../data/quests/catalog.quest.ron)
+and [`catalog.dialogue.ron`](../../data/dialogue/catalog.dialogue.ron),
+either hold the whole catalog or list its modules in composition order:
+
+```ron
+Modules([
+    "campaign.quest.ron",
+    "waystone_road.quest.ron",
+])
+```
+
+Each module sits in the entry's folder and has the same shape as a whole catalog.
+A quest module is a list of quests.
+A dialogue module holds `profiles`, `notices` or both.
+A module cannot list further modules,
+and a file beside the entry that it does not list is ignored.
+A speaker's profile is one definition, so all of its topics stay in one module.
 
 For first-match lists such as dialogue outcomes and [Region labels](locations.md),
 the earlier eligible entry wins, including intentional overlap.

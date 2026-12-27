@@ -21,7 +21,8 @@ Completed or unavailable quest choices disappear automatically.
 and atomic exchanges work together.
 
 Speaker profiles, topics, refusals, and world notices (such as readable logs)
-live in `data/dialogue/catalog.dialogue.ron`.
+live in the modules that `data/dialogue/catalog.dialogue.ron` lists
+(see [content authoring](content-authoring.md#one-catalog-view-for-the-game-and-tools)).
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation
 requires only catalog edits rather than per-topic Rust handlers.
 

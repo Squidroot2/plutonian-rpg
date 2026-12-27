@@ -9,7 +9,7 @@ use crate::{
     enemy::{GroundMovement, clear_path},
     experience::ExperienceUpdates,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
-    nemi::FleeState,
+    npc_flight::FleeState,
     player::{NpcGait, Player},
     player_menu::PlayerMenu,
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal, QuestStatus},

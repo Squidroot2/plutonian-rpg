@@ -5,7 +5,7 @@ use crate::{
     dialogue::{Dialogue, Speaker},
     enemy::{self, GroundMovement},
     navigation::{AgentSize, Navigation, PathFollower},
-    nemi::{self, FleeState},
+    npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
     world::{Area, SessionEntity},
@@ -152,7 +152,7 @@ pub(super) fn movement_systems() -> ScheduleConfigs<ScheduleSystem> {
             .run_if(enemy::no_dialogue),
         animate_homeward
             .after(enemy::move_ground_enemies)
-            .before(nemi::move_fleeing_actors),
+            .before(npc_flight::move_fleeing_actors),
     )
         .run_if(in_state(GameState::Playing))
 }

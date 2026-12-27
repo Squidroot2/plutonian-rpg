@@ -13,7 +13,7 @@ use crate::{
     interaction::CorpseLoot,
     inventory::{Inventory, ItemKind, Pickup},
     loading::GameAssets,
-    nemi::FleeState,
+    npc_flight::FleeState,
     player::{ActorVisual, NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Player, bind_actor_animation},
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal},
     save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},

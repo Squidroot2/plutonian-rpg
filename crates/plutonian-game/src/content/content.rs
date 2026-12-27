@@ -1,6 +1,8 @@
 use super::{
-    appearance_swatches, backgrounds, enemies, items, locations, npcs, placements,
-    plutonian_appearance, powers, recipes, skills, statuses,
+    appearance_swatches, backgrounds,
+    composition::{ModularCatalog, compose_from_root},
+    enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, skills,
+    statuses,
 };
 
 pub(crate) use super::ids::catalog_id;
@@ -52,7 +54,7 @@ pub use statuses::{
     Statuses,
 };
 
-use crate::{GameState, loading::LoadStatus};
+use crate::{GameState, dialogue::DialogueCatalog, loading::LoadStatus, quest::QuestCatalog};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
     prelude::*,
@@ -270,8 +272,8 @@ pub struct LoadedCatalogs {
             reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
         )
     )]
-    pub(crate) dialogue: Option<crate::dialogue::DialogueCatalog>,
-    pub quests: Option<crate::quest::QuestCatalog>,
+    pub(crate) dialogue: Option<DialogueCatalog>,
+    pub quests: Option<QuestCatalog>,
 }
 
 pub fn catalog_relative_path<T: Catalog>() -> &'static str {
@@ -280,12 +282,12 @@ pub fn catalog_relative_path<T: Catalog>() -> &'static str {
         .expect("catalog uses the data asset source")
 }
 
-fn load_one_catalog<T: serde::de::DeserializeOwned>(
+fn load_asset_catalog<T: Catalog>(
     root: &std::path::Path,
-    relative_path: &str,
     validate: impl FnOnce(&T) -> Result<(), String>,
     on_validated: &mut impl FnMut(&str),
 ) -> Result<T, String> {
+    let relative_path = catalog_relative_path::<T>();
     let catalog: T =
         read_ron(root.join(relative_path)).map_err(|error| format!("{relative_path}: {error}"))?;
     validate(&catalog).map_err(|error| format!("{relative_path}: {error}"))?;
@@ -293,12 +295,13 @@ fn load_one_catalog<T: serde::de::DeserializeOwned>(
     Ok(catalog)
 }
 
-fn load_asset_catalog<T: Catalog>(
+fn load_modular_catalog<T: ModularCatalog>(
     root: &std::path::Path,
-    validate: impl FnOnce(&T) -> Result<(), String>,
     on_validated: &mut impl FnMut(&str),
 ) -> Result<T, String> {
-    load_one_catalog(root, catalog_relative_path::<T>(), validate, on_validated)
+    let catalog = compose_from_root(root)?;
+    on_validated(T::PATH);
+    Ok(catalog)
 }
 
 /// Read and validate the selected authored catalogs beneath `root`, invoking `on_validated`
@@ -366,45 +369,27 @@ pub fn load_catalogs_with_report(
     }
     let dialogue = selection
         .dialogue
-        .then(|| {
-            load_one_catalog(
-                root,
-                crate::dialogue::DialogueCatalog::PATH,
-                crate::dialogue::DialogueCatalog::validate_content,
-                &mut on_validated,
-            )
-        })
+        .then(|| load_modular_catalog::<DialogueCatalog>(root, &mut on_validated))
         .transpose()?;
     if let Some(skill_catalog) = &skills {
         crate::dungeon::validate_skill_inspects(skill_catalog)?;
     }
     let quests = selection
         .quests
-        .then(|| {
-            load_one_catalog(
-                root,
-                crate::quest::QuestCatalog::PATH,
-                crate::quest::QuestCatalog::validate,
-                &mut on_validated,
-            )
-        })
+        .then(|| load_modular_catalog::<QuestCatalog>(root, &mut on_validated))
         .transpose()?;
     if let Some(quests) = &quests {
-        quests
-            .validate_references(&npcs)
-            .map_err(|error| format!("{}: {error}", crate::quest::QuestCatalog::PATH))?;
+        quests.validate_references(&npcs)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests)) = (&dialogue, &skills, &quests) {
-        dialogue
-            .validate_references(crate::dialogue::DialogueReferences {
-                npcs: &npcs,
-                items: &items,
-                recipes: &recipes,
-                skills,
-                powers: &powers,
-                quests,
-            })
-            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
+        dialogue.validate_references(crate::dialogue::DialogueReferences {
+            npcs: &npcs,
+            items: &items,
+            recipes: &recipes,
+            skills,
+            powers: &powers,
+            quests,
+        })?;
     }
 
     Ok(LoadedCatalogs {

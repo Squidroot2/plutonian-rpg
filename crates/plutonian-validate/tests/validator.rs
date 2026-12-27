@@ -103,6 +103,29 @@ fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn reports_a_broken_module_of_a_custom_data_root_by_path() {
+    let root =
+        std::env::temp_dir().join(format!("plutonian-validate-modules-{}", std::process::id()));
+    copy_data(&root);
+    let module = root.join("quests/waystone_road.quest.ron");
+    fs::remove_file(&module).expect("remove shipped module");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(&root)
+        .output()
+        .expect("run validator");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    for expected in [
+        &module.display().to_string(),
+        "listed in quests/catalog.quest.ron",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+    fs::remove_dir_all(root).expect("remove validator fixture");
+}
+
 fn copy_data(root: &Path) {
     // Every catalog the loader validates up to and including the skill
     // graph, plus dialogue and quests for a fully valid root.

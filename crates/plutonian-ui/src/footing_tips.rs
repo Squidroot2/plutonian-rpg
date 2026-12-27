@@ -23,7 +23,7 @@ use plutonian_game::{
     },
 };
 
-/// Objective IDs in `data/quests/catalog.quest.ron` for the steps that
+/// Objective IDs in `data/quests/campaign.quest.ron` for the steps that
 /// teach a movement action. Reaching the training ground and reporting
 /// teach nothing new, so neither carries a tip.
 const RUN_OBJECTIVE: &str = "run_to_beacon";

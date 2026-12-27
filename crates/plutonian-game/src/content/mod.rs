@@ -7,6 +7,7 @@
 //! save data.
 mod appearance_swatches;
 mod backgrounds;
+pub(crate) mod composition;
 mod content;
 mod enemies;
 mod ids;

@@ -1,6 +1,7 @@
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, Dead, Health},
+    content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Npcs, Placements, catalog_id},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
@@ -8,10 +9,7 @@ use crate::{
     save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
-use bevy::{
-    asset::{AssetLoader, LoadContext, io::Reader},
-    prelude::*,
-};
+use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -234,6 +232,8 @@ pub struct QuestDefinition {
     #[serde(default)]
     interrupts: Vec<Interrupt>,
     pub objectives: Vec<Objective>,
+    #[serde(skip)]
+    source: SourcePath,
 }
 
 impl QuestDefinition {
@@ -400,8 +400,8 @@ impl QuestCatalog {
         for quest in &self.0 {
             if let Some(npc) = quest.depends_on.iter().find(|&&npc| !npcs.contains(npc)) {
                 return Err(format!(
-                    "Quest {} field depends_on names unknown NPC {npc}",
-                    quest.id
+                    "{}: Quest {} field depends_on names unknown NPC {npc}",
+                    quest.source, quest.id
                 ));
             }
         }
@@ -436,13 +436,33 @@ impl QuestCatalog {
         self.get(id).map(|quest| quest.completion_xp)
     }
 
+    #[cfg(test)]
+    pub(crate) fn authored_order(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|quest| quest.id.key().to_owned())
+            .collect()
+    }
+
+    /// The data-root-relative file that authored the quest.
+    pub fn source_of(&self, id: QuestId) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|quest| quest.id == id)
+            .map(|quest| quest.source.as_str())
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
-        let mut ids = BTreeSet::new();
+        let mut sources = BTreeMap::new();
         for quest in &self.0 {
-            if !ids.insert(quest.id) {
-                return Err(format!("Catalog has a duplicate quest ID: {}", quest.id));
+            if let Some(first) = sources.insert(quest.id, &quest.source) {
+                return Err(format!(
+                    "Duplicate quest ID {} in {first} and {}",
+                    quest.id, quest.source
+                ));
             }
         }
+        let ids: BTreeSet<QuestId> = sources.into_keys().collect();
         for required in [
             LAST_LIGHT,
             OLD_RELAY,
@@ -462,39 +482,37 @@ impl QuestCatalog {
             WAYSTONE_REPAIR,
         ] {
             if !ids.contains(&required) {
-                return Err(format!("The quest catalog is missing {required}"));
+                return Err(format!(
+                    "{}: The quest catalog is missing {required}",
+                    Self::PATH
+                ));
             }
         }
         for quest in &self.0 {
-            quest.validate(&ids)?;
+            quest
+                .validate(&ids)
+                .map_err(|error| format!("{}: {error}", quest.source))?;
         }
         Ok(())
     }
 }
 
-#[derive(Default, TypePath)]
-struct QuestCatalogLoader;
+impl ModularCatalog for QuestCatalog {
+    const PATH: &'static str = Self::PATH;
+    const EXTENSION: &'static str = "quest.ron";
 
-impl AssetLoader for QuestCatalogLoader {
-    type Asset = QuestCatalog;
-    type Settings = ();
-    type Error = std::io::Error;
-
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _: &(),
-        _: &mut LoadContext<'_>,
-    ) -> Result<QuestCatalog, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let catalog: QuestCatalog = ron::de::from_bytes(&bytes).map_err(std::io::Error::other)?;
-        catalog.validate().map_err(std::io::Error::other)?;
-        Ok(catalog)
+    fn set_source(&mut self, source: &SourcePath) {
+        for quest in &mut self.0 {
+            quest.source = source.clone();
+        }
     }
 
-    fn extensions(&self) -> &[&str] {
-        &["quest.ron"]
+    fn append(&mut self, later: Self) {
+        self.0.extend(later.0);
+    }
+
+    fn validate_assembled(&self) -> Result<(), String> {
+        self.validate()
     }
 }
 
@@ -1407,8 +1425,7 @@ impl QuestJournal {
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_journal() -> QuestJournal {
-    let catalog = ron::from_str(include_str!("../../../data/quests/catalog.quest.ron"))
-        .expect("shipped quest catalog");
+    let catalog = crate::content::composition::shipped::<QuestCatalog>();
     QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
 }
 
@@ -1444,8 +1461,7 @@ struct BeaconLens;
 pub struct SpawnBeaconLens(pub Vec3);
 impl Plugin for QuestPlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<QuestCatalog>()
-            .init_asset_loader::<QuestCatalogLoader>()
+        register_modular::<QuestCatalog>(app)
             .init_resource::<QuestJournal>()
             .add_observer(spawn_lens)
             .add_observer(credit_crafted_output)
@@ -2775,7 +2791,7 @@ mod tests {
             catalog
                 .validate()
                 .expect_err("duplicate ID")
-                .contains("duplicate")
+                .contains(catalog.0[0].id.key())
         );
         catalog.0.pop();
         catalog.0[0].objectives.clear();
@@ -3267,6 +3283,7 @@ mod tests {
         critical: bool,
     ) -> QuestDefinition {
         QuestDefinition {
+            source: SourcePath::default(),
             id,
             title: "Sample Dependency Quest".into(),
             summary: "Summary".into(),
@@ -3627,6 +3644,7 @@ mod tests {
         complete_on: QuestAction,
     ) -> QuestDefinition {
         QuestDefinition {
+            source: SourcePath::default(),
             id,
             title: "Tracking Quest".into(),
             summary: "Summary".into(),
@@ -3670,6 +3688,7 @@ mod tests {
     /// so it resolves within the same action that started it.
     fn immediately_resolving_quest(id: QuestId, to: Destination) -> QuestDefinition {
         QuestDefinition {
+            source: SourcePath::default(),
             id,
             title: "Transient Quest".into(),
             summary: "Summary".into(),

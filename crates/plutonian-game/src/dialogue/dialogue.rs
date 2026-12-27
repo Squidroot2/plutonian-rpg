@@ -5,6 +5,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
     content::BackgroundId,
+    content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{Items, NpcId},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
@@ -19,20 +20,16 @@ use crate::{
     world::Area,
 };
 use avian3d::prelude::SpatialQuery;
-use bevy::{
-    asset::{AssetLoader, LoadContext, io::Reader},
-    prelude::*,
-};
+use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use strum::VariantArray;
 
 pub struct DialoguePlugin;
 
 impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<DialogueCatalog>()
-            .init_asset_loader::<DialogueLoader>()
+        register_modular::<DialogueCatalog>(app)
             .init_resource::<ShopUnlocks>()
             .init_resource::<ActiveMerchant>();
     }
@@ -41,6 +38,7 @@ impl Plugin for DialoguePlugin {
 #[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DialogueCatalog {
+    #[serde(default)]
     profiles: Vec<Profile>,
     #[serde(default)]
     notices: Vec<NoticeLine>,
@@ -51,6 +49,8 @@ pub struct DialogueCatalog {
 struct NoticeLine {
     id: NoticeId,
     text: String,
+    #[serde(skip)]
+    source: SourcePath,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
@@ -114,18 +114,30 @@ impl NoticeId {
 }
 
 fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
-    let mut ids = BTreeSet::new();
+    let mut sources = BTreeMap::new();
     for line in lines {
-        if !ids.insert(line.id) {
-            return Err(format!("Duplicate notice ID {}", line.id.key()));
+        if let Some(first) = sources.insert(line.id, &line.source) {
+            return Err(format!(
+                "Duplicate notice ID {} in {first} and {}",
+                line.id.key(),
+                line.source
+            ));
         }
         if line.text.trim().is_empty() {
-            return Err(format!("Blank text for notices/{}", line.id.key()));
+            return Err(format!(
+                "{}: Blank text for notices/{}",
+                line.source,
+                line.id.key()
+            ));
         }
     }
     for id in NoticeId::VARIANTS {
-        if !ids.contains(id) {
-            return Err(format!("Missing notice {}", id.key()));
+        if !sources.contains_key(id) {
+            return Err(format!(
+                "{}: Missing notice {}",
+                DialogueCatalog::PATH,
+                id.key()
+            ));
         }
     }
     Ok(())
@@ -139,6 +151,8 @@ pub struct Profile {
     #[serde(default)]
     refusal: Option<String>,
     topics: Vec<Topic>,
+    #[serde(skip)]
+    source: SourcePath,
 }
 
 #[derive(Clone, Deserialize)]
@@ -181,38 +195,42 @@ impl DialogueCatalog {
             .expect("dialogue loading must validate every notice ID")
     }
 
+    /// Every topic and outcome in precedence order.
+    #[cfg(test)]
+    pub(crate) fn authored_order(&self) -> Vec<String> {
+        let mut order = Vec::new();
+        for profile in &self.profiles {
+            for topic in &profile.topics {
+                let key = format!("{}/{}", profile.id.key(), topic.id);
+                if let Reply::Outcomes(outcomes) = &topic.reply {
+                    order.extend(outcomes.iter().map(|entry| format!("{key}/{}", entry.id)));
+                } else {
+                    order.push(key);
+                }
+            }
+        }
+        order
+    }
+
+    /// The data-root-relative file that authored the speaker's profile.
+    pub fn source_of(&self, id: NpcId) -> Option<&str> {
+        self.profile(id).map(|profile| profile.source.as_str())
+    }
+
     pub(crate) fn validate_content(&self) -> Result<(), String> {
         validate_notices(&self.notices)?;
-        let mut profiles = BTreeSet::new();
+        let mut profiles = BTreeMap::new();
         for profile in &self.profiles {
-            if !profiles.insert(profile.id) {
-                return Err(format!("Duplicate speaker ID: {}", profile.id.key()));
-            }
-            if profile.name.trim().is_empty()
-                || profile.topics.is_empty()
-                || profile
-                    .refusal
-                    .as_ref()
-                    .is_some_and(|text| text.trim().is_empty())
-            {
+            if let Some(first) = profiles.insert(profile.id, &profile.source) {
                 return Err(format!(
-                    "Speaker {} needs a name and topics, and any refusal must have text",
-                    profile.id.key()
+                    "Duplicate speaker ID {} in {first} and {}",
+                    profile.id.key(),
+                    profile.source
                 ));
             }
-            let mut topics = BTreeSet::new();
-            for topic in &profile.topics {
-                if topic.id.trim().is_empty() || !topics.insert(&topic.id) {
-                    return Err(format!(
-                        "Blank or duplicate topic ID {:?} for {}",
-                        topic.id,
-                        profile.id.key()
-                    ));
-                }
-                topic
-                    .validate_content()
-                    .map_err(|error| format!("Topic {}/{} {error}", profile.id.key(), topic.id))?;
-            }
+            profile
+                .validate_content()
+                .map_err(|error| format!("{}: {error}", profile.source))?;
         }
         Ok(())
     }
@@ -225,48 +243,49 @@ impl DialogueCatalog {
         let npcs = references.npcs;
         if let Some(profile) = self.profiles.iter().find(|p| !npcs.contains(p.id)) {
             return Err(format!(
-                "Speaker {} field id names unknown NPC {}",
-                profile.name, profile.id
+                "{}: Speaker {} field id names unknown NPC {}",
+                profile.source, profile.name, profile.id
             ));
         }
         if let Some(id) = npcs.ids().find(|&id| self.profile(id).is_none()) {
-            return Err(format!("Missing speaker profile for {id}"));
+            return Err(format!("{}: Missing speaker profile for {id}", Self::PATH));
         }
         for profile in &self.profiles {
             for topic in &profile.topics {
-                topic
-                    .validate_references(references)
-                    .map_err(|error| format!("Topic {}/{} {error}", profile.id.key(), topic.id))?;
+                topic.validate_references(references).map_err(|error| {
+                    format!(
+                        "{}: Topic {}/{} {error}",
+                        profile.source,
+                        profile.id.key(),
+                        topic.id
+                    )
+                })?;
             }
         }
         Ok(())
     }
 }
 
-#[derive(Default, TypePath)]
-struct DialogueLoader;
+impl ModularCatalog for DialogueCatalog {
+    const PATH: &'static str = Self::PATH;
+    const EXTENSION: &'static str = "dialogue.ron";
 
-impl AssetLoader for DialogueLoader {
-    type Asset = DialogueCatalog;
-    type Settings = ();
-    type Error = std::io::Error;
-
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _: &(),
-        _: &mut LoadContext<'_>,
-    ) -> Result<DialogueCatalog, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let catalog: DialogueCatalog =
-            ron::de::from_bytes(&bytes).map_err(std::io::Error::other)?;
-        catalog.validate_content().map_err(std::io::Error::other)?;
-        Ok(catalog)
+    fn set_source(&mut self, source: &SourcePath) {
+        for profile in &mut self.profiles {
+            profile.source = source.clone();
+        }
+        for notice in &mut self.notices {
+            notice.source = source.clone();
+        }
     }
 
-    fn extensions(&self) -> &[&str] {
-        &["dialogue.ron"]
+    fn append(&mut self, later: Self) {
+        self.profiles.extend(later.profiles);
+        self.notices.extend(later.notices);
+    }
+
+    fn validate_assembled(&self) -> Result<(), String> {
+        self.validate_content()
     }
 }
 
@@ -383,6 +402,35 @@ impl Topic {
 }
 
 impl Profile {
+    fn validate_content(&self) -> Result<(), String> {
+        if self.name.trim().is_empty()
+            || self.topics.is_empty()
+            || self
+                .refusal
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty())
+        {
+            return Err(format!(
+                "Speaker {} needs a name and topics, and any refusal must have text",
+                self.id.key()
+            ));
+        }
+        let mut topics = BTreeSet::new();
+        for topic in &self.topics {
+            if topic.id.trim().is_empty() || !topics.insert(&topic.id) {
+                return Err(format!(
+                    "Blank or duplicate topic ID {:?} for {}",
+                    topic.id,
+                    self.id.key()
+                ));
+            }
+            topic
+                .validate_content()
+                .map_err(|error| format!("Topic {}/{} {error}", self.id.key(), topic.id))?;
+        }
+        Ok(())
+    }
+
     /// The authored text of one outcome, for checking which one a conversation reached.
     pub fn outcome_text(&self, topic: &str, outcome: &str) -> &str {
         let Some(Reply::Outcomes(outcomes)) = self.topic(topic).map(|topic| &topic.reply) else {
@@ -866,10 +914,7 @@ fn handle_topics(
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_catalog() -> DialogueCatalog {
-    ron::from_str(include_str!(
-        "../../../../data/dialogue/catalog.dialogue.ron"
-    ))
-    .expect("the shipped dialogue catalogue must parse")
+    crate::content::composition::shipped()
 }
 
 /// Choose a shipped topic as its open conversation would.
@@ -912,10 +957,7 @@ mod tests {
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
             powers: crate::content::test_powers(),
-            quests: QUESTS.get_or_init(|| {
-                ron::from_str(include_str!("../../../../data/quests/catalog.quest.ron"))
-                    .expect("the shipped quest catalog must parse")
-            }),
+            quests: QUESTS.get_or_init(crate::content::composition::shipped),
         }
     }
 
@@ -1230,10 +1272,10 @@ mod tests {
         catalog
             .notices
             .retain(|line| line.id != NoticeId::OldRelaySurveyLog);
-        assert_eq!(
-            catalog.validate_content(),
-            Err("Missing notice old_relay_survey_log".into())
-        );
+        let error = catalog
+            .validate_content()
+            .expect_err("a missing notice must fail loading");
+        assert!(error.contains(NoticeId::OldRelaySurveyLog.key()), "{error}");
 
         let mut catalog = test_catalog();
         let nemi = profile_mut(&mut catalog, NpcId::Nemi).clone();

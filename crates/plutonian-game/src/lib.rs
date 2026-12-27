@@ -37,6 +37,7 @@ pub mod loading;
 pub mod music;
 pub mod navigation;
 pub mod nemi;
+pub mod npc_flight;
 pub mod npc_route;
 pub mod order;
 pub mod outward_pulse;

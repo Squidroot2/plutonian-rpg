@@ -80,7 +80,11 @@ pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
 
 /// Validate a current-version fixture against the shipped catalogs before writing it atomically.
 pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
-    use crate::{content, quest::QuestCatalog, world::WorldLayout};
+    use crate::{
+        content::{self, composition::compose_from_root},
+        quest::QuestCatalog,
+        world::WorldLayout,
+    };
 
     let source = fs::read(input)?;
     let json: serde_json::Value = serde_json::from_slice(&source).map_err(invalid_save)?;
@@ -114,8 +118,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         .clone()
         .apply_catalogs(&items, &npcs, &placements, &powers, &recipes, &skills)
         .map_err(invalid_save)?;
-    let quests: QuestCatalog = content::read_ron(data.join(QuestCatalog::PATH))?;
-    quests.validate().map_err(invalid_save)?;
+    let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
     quests.validate_references(&npcs).map_err(invalid_save)?;
     QuestJournal::from_snapshot(quests, WorldLayout::Campaign, &snapshot.journal)
         .map_err(invalid_save)?;
