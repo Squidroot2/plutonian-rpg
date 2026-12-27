@@ -436,6 +436,7 @@ mod tests {
         app.add_plugins(NpcFlightPlugin)
             .insert_resource(Time::<Fixed>::from_duration(STEP))
             .insert_resource(WorldLayout::SmokeArena)
+            .insert_resource(crate::content::test_npcs())
             .init_resource::<NavigationMeshes>();
         finish_app(&mut app, 0);
         spawn_static_floor(&mut app);

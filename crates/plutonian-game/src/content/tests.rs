@@ -1185,10 +1185,10 @@ fn root_with_quartermaster(name: &str, quest: &str) -> TempDataRoot {
     edit_catalog(&temp, catalog_relative_path::<Npcs>(), |file| {
         append_entry(file, r#"(id: "quartermaster", name: "Quartermaster"),"#)
     });
-    edit_catalog(&temp, crate::dialogue::DialogueCatalog::PATH, |file| {
+    edit_catalog(&temp, "dialogue/campaign.dialogue.ron", |file| {
         with_profile(file, QUARTERMASTER_PROFILE)
     });
-    edit_catalog(&temp, crate::quest::QuestCatalog::PATH, |file| {
+    edit_catalog(&temp, "quests/campaign.quest.ron", |file| {
         append_entry(file, quest)
     });
     temp
@@ -1264,7 +1264,7 @@ fn broken_identity_references_name_the_record_and_field() {
     }
 
     let temp = TempDataRoot::copy_shipped("unknown-speaker");
-    edit_catalog(&temp, crate::dialogue::DialogueCatalog::PATH, |file| {
+    edit_catalog(&temp, "dialogue/campaign.dialogue.ron", |file| {
         with_profile(file, QUARTERMASTER_PROFILE)
     });
     let error = validate_data_root(temp.path()).expect_err("no such NPC");
