@@ -983,7 +983,7 @@ mod tests {
             combat::{CombatPlugin, CombatSystems},
             dialogue::{Dialogue, interrupt_on_player_hit},
             hostility::HostilityPlugin,
-            navigation::NavigationMeshes,
+            navigation::{NavigationMeshes, PathQueuePlugin},
             npc_flight::NpcFlightPlugin,
             player::Player,
             quest::{self, test_journal},
@@ -992,18 +992,23 @@ mod tests {
             world::WorldLayout,
         };
         let mut app = base_app(STEP);
-        app.add_plugins((CombatPlugin, HostilityPlugin, NpcFlightPlugin))
-            .insert_resource(npcs.clone())
-            .insert_resource(Time::<Fixed>::from_duration(STEP))
-            .insert_resource(WorldLayout::SmokeArena)
-            .init_resource::<NavigationMeshes>()
-            .init_resource::<LiveAreaRecords>()
-            .insert_resource(test_journal())
-            .init_resource::<Dialogue>()
-            .add_systems(
-                Update,
-                (interrupt_on_player_hit, quest::react_to_player_hits).in_set(CombatSystems::React),
-            );
+        app.add_plugins((
+            CombatPlugin,
+            HostilityPlugin,
+            NpcFlightPlugin,
+            PathQueuePlugin,
+        ))
+        .insert_resource(npcs.clone())
+        .insert_resource(Time::<Fixed>::from_duration(STEP))
+        .insert_resource(WorldLayout::SmokeArena)
+        .init_resource::<NavigationMeshes>()
+        .init_resource::<LiveAreaRecords>()
+        .insert_resource(test_journal())
+        .init_resource::<Dialogue>()
+        .add_systems(
+            Update,
+            (interrupt_on_player_hit, quest::react_to_player_hits).in_set(CombatSystems::React),
+        );
         let player = app
             .world_mut()
             .spawn((Player::default(), Transform::from_translation(-Vec3::Z)))

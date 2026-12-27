@@ -8,7 +8,7 @@ use crate::{
         ranged::{Spit, SpitSource, SpitVisuals, spawn_spit},
     },
     loading::EnemyVisuals,
-    navigation::{AgentSize, Navigation},
+    navigation::{AgentSize, PathQueue},
     player::Player,
     terrain::ground_heading,
     world::Area,
@@ -279,7 +279,8 @@ fn plan_spitter_actions(
     crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<crate::world::WorldLayout>>,
     visuals: Res<SpitVisuals>,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut spitters: Query<
@@ -295,6 +296,7 @@ fn plan_spitter_actions(
     mut commands: Commands,
 ) {
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     let target = player.single().ok();
     let shared_target_ground =
         target.map(|(_, transform)| enemy::target_ground(&crowd, &spatial, transform.translation));
@@ -394,7 +396,8 @@ fn plan_spitter_actions(
             position,
             sighting,
             delta,
-            &navigation,
+            &mut queue,
+            layout,
             &crowd,
             &spatial,
             &mut pursuit,
@@ -447,7 +450,8 @@ fn search_spitter(
     position: Vec3,
     sighting: enemy::TargetSighting,
     delta: f32,
-    navigation: &Navigation,
+    queue: &mut PathQueue,
+    layout: Option<crate::world::WorldLayout>,
     crowd: &PursuitCrowd,
     spatial: &SpatialQuery,
     pursuit: &mut SpitterPursuit,
@@ -477,7 +481,8 @@ fn search_spitter(
         search,
         was_searching,
         delta,
-        navigation,
+        queue,
+        layout,
         crowd,
         spatial,
         motion,

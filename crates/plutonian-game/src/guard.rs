@@ -18,7 +18,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
-    navigation::{AgentSize, Navigation},
+    navigation::{AgentSize, PathQueue},
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
         PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player, bind_actor_animation,
@@ -246,7 +246,8 @@ fn plan_guard_actions(
     placements: Res<Placements>,
     hostility: Res<Hostility>,
     spatial: SpatialQuery,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<GuardPost>, Without<Dead>)>,
     mut guards: Query<
         (
@@ -268,6 +269,7 @@ fn plan_guard_actions(
         return;
     };
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     let shared_target_ground = enemy::target_ground(&crowd, &spatial, target.translation);
     for (
         entity,
@@ -330,7 +332,8 @@ fn plan_guard_actions(
                 target.translation,
                 shared_target_ground,
                 delta,
-                &navigation,
+                &mut queue,
+                layout,
                 &crowd,
                 &spatial,
                 &mut movement,

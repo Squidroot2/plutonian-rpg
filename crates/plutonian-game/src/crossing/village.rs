@@ -4,7 +4,9 @@ use crate::{
     content::{NpcId, Npcs},
     dialogue::{Dialogue, Speaker},
     enemy::{self, GroundMovement},
-    navigation::{AgentSize, Navigation, PathFollower},
+    navigation::{
+        AgentSize, FollowOutcome, PathFollower, PathKey, PathPriority, PathQueue, PathSlot,
+    },
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
@@ -159,7 +161,8 @@ pub(super) fn movement_systems() -> ScheduleConfigs<ScheduleSystem> {
 
 fn walk_home(
     time: Res<Time<Fixed>>,
-    navigation: Navigation,
+    mut queue: ResMut<PathQueue>,
+    layout: Option<Res<crate::world::WorldLayout>>,
     spatial: SpatialQuery,
     npcs: Res<Npcs>,
     actors: Query<Entity, Or<(With<Player>, With<FleeState>)>>,
@@ -177,11 +180,12 @@ fn walk_home(
     mut commands: Commands,
 ) {
     let delta = time.delta_secs();
+    let layout = layout.as_deref().copied();
     for (entity, id, pose, mut walk, mut movement, mut flee) in &mut residents {
         movement.destination = None;
         if !flee.can_talk() {
             // A flee can end anywhere, so the walk plans again from there.
-            walk.path.clear();
+            walk.path.clear_in(&mut queue);
             continue;
         }
         if walk.delay_seconds > 0.0 {
@@ -199,9 +203,12 @@ fn walk_home(
             let goal = walk
                 .goal
                 .unwrap_or_else(|| walk.residence.at_height(pose.translation.y));
-            movement.destination = next_corner(&navigation, *id, &mut walk, pose, goal, delta);
+            movement.destination = next_corner(
+                entity, &mut queue, layout, *id, &mut walk, pose, goal, delta,
+            );
             continue;
         }
+        walk.path.clear_in(&mut queue);
         flee.set_residence(pose.translation);
         // Hit behaviors were assembled when the resident settled or was
         // restored; arrival only grants the speaker.
@@ -221,20 +228,30 @@ fn walk_home(
 
 /// Where to step next, or `None` to stand and wait for a route.
 fn next_corner(
-    navigation: &Navigation,
+    entity: Entity,
+    queue: &mut PathQueue,
+    layout: Option<crate::world::WorldLayout>,
     id: NpcId,
     walk: &mut Homebound,
     pose: &Transform,
     goal: Vec3,
     delta: f32,
 ) -> Option<Vec3> {
-    match walk
-        .path
-        .follow(navigation, Area::Surface, pose.translation, goal, delta)
-    {
+    match walk.path.follow(
+        queue,
+        PathKey::new(entity, PathSlot::Homebound),
+        Area::Surface,
+        PathPriority::Observable,
+        pose.translation,
+        goal,
+        delta,
+        layout,
+    ) {
         // The path can end just short of the goal, so close the gap directly.
-        Ok(corner) => Some(corner.unwrap_or(goal)),
-        Err(error) => {
+        FollowOutcome::Corner(corner) => Some(corner),
+        FollowOutcome::Arrived => Some(goal),
+        FollowOutcome::Pending => None,
+        FollowOutcome::Failed(error) => {
             if !walk.warned {
                 warn!(
                     "{id:?} has no route home from {}: {error:?}",

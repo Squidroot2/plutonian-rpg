@@ -286,6 +286,9 @@ impl Plugin for NavigationPlugin {
         ))
         .init_resource::<NavigationMeshes>()
         .add_systems(Update, prepare_navigation);
+        if !app.is_plugin_added::<super::queue::PathQueuePlugin>() {
+            app.add_plugins(super::queue::PathQueuePlugin);
+        }
     }
 }
 
