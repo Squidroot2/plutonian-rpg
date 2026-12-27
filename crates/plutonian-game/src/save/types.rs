@@ -17,6 +17,9 @@ pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 /// The stable authored identity of Clara Abbey's travelers' guest bed,
 /// which is open from arrival and asks for no quest or favor.
 pub const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
+/// The stable authored identity of the travelers' cot in Ilo's camp,
+/// open from the start without any quest.
+pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
 /// without exposing a new save point in the shipped world.
@@ -53,6 +56,14 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         return Some(CheckpointOrigin {
             area: Area::ClaraAbbey,
             arrival: crate::clara_abbey::guest_bed_arrival(),
+        });
+    }
+    if bed == ILO_CAMP_BED {
+        // Derive the arrival from the authored cot so the two move together:
+        // the safe pose sits in the tent aisle just east of the cot.
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
         });
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -241,10 +252,21 @@ pub(crate) struct SavedNpc<I = ItemKind> {
 }
 
 impl<I> SavedNpc<I> {
-    /// An undisturbed keeper belongs at the authored counter even when the
-    /// inn moves. Preserve explicit poses for corpses and flee histories.
-    pub(super) fn use_inn_post(&self, id: NpcId) -> bool {
-        id == NpcId::Innkeeper && !self.actor.dead && self.flee == FleeState::civilian().snapshot()
+    /// Authored post to keep calm living keepers at on load: an undisturbed
+    /// innkeeper stays at the counter even if the inn moves, and Ilo restarts
+    /// his rounds from a valid spot on his route (camp) since route progress is
+    /// not saved. Preserve explicit poses for corpses and mid-flee states.
+    pub(super) fn authored_post(&self, id: NpcId) -> Option<Vec3> {
+        if self.actor.dead {
+            return None;
+        }
+        match id {
+            NpcId::Innkeeper if self.flee == FleeState::civilian().snapshot() => {
+                Some(crate::crossing::INNKEEPER_POST)
+            }
+            NpcId::Ilo if self.flee.is_calm() => Some(crate::crossing::ILO_POST),
+            _ => None,
+        }
     }
 
     pub(crate) fn restore(

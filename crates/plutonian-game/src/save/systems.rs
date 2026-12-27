@@ -249,7 +249,10 @@ fn assemble_bed_snapshot(
     dungeon: &DungeonProgress,
     waystones: &WaystoneRepairs,
     known_powers: &KnownPowers,
-    equipped_consumable: &crate::inventory::EquippedConsumable,
+    (equipped_consumable, lantern): (
+        &crate::inventory::EquippedConsumable,
+        &crate::lantern::LanternState,
+    ),
     known_recipes: &crate::crafting::KnownRecipes,
     discovered_locations: &DiscoveredLocations,
     progression: SavedProgress,
@@ -326,6 +329,7 @@ fn assemble_bed_snapshot(
         waystones: waystones.clone(),
         powers: known_powers.clone(),
         equipped_consumable: equipped_consumable.kind(),
+        lantern: *lantern,
         recipes: known_recipes.clone(),
         // Bed checkpoints describe the morning after sleep.
         meal: Meal::default(),
@@ -376,7 +380,11 @@ pub(crate) fn save_at_bed(
             &Scrip,
             &Inventory,
             &Equipment,
-            (&KnownPowers, &crate::inventory::EquippedConsumable),
+            (
+                &KnownPowers,
+                &crate::inventory::EquippedConsumable,
+                &crate::lantern::LanternState,
+            ),
             &crate::crafting::KnownRecipes,
             &mut Meal,
             &DiscoveredLocations,
@@ -457,7 +465,7 @@ pub(crate) fn save_at_bed(
         scrip,
         inventory,
         equipment,
-        (known_powers, equipped_consumable),
+        (known_powers, equipped_consumable, lantern),
         known_recipes,
         player_meal,
         discovered_locations,
@@ -521,7 +529,7 @@ pub(crate) fn save_at_bed(
         &dungeon,
         &waystones,
         known_powers,
-        equipped_consumable,
+        (equipped_consumable, lantern),
         known_recipes,
         discovered_locations,
         progression,
@@ -1038,9 +1046,10 @@ pub(super) fn restore_actors(
     for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
         &mut stationed_speakers
     {
-        if (matches!(id, NpcId::Auditor | NpcId::Innkeeper) || id.area() == Area::ClaraAbbey)
+        if (matches!(id, NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo)
+            || id.area() == Area::ClaraAbbey)
             && let Some(saved) = save.npcs.get(&id)
-            && !saved.use_inn_post(id)
+            && saved.authored_post(id).is_none()
         {
             saved.restore(
                 &mut transform,

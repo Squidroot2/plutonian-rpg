@@ -151,6 +151,10 @@ impl SavedFleeState {
                 Behavior::Returning | Behavior::Refuses => self.home.is_some(),
             }
     }
+
+    pub(crate) fn is_calm(&self) -> bool {
+        matches!(self.behavior, Behavior::Peaceful | Behavior::Refuses)
+    }
 }
 
 impl FleeState {
@@ -439,6 +443,7 @@ pub(crate) fn move_fleeing_actors(
             &Collider,
             &mut NpcGait,
             Has<Homebound>,
+            Has<crate::npc_route::NpcRoute>,
             &CarryLimits,
             &Inventory,
             &Equipment,
@@ -462,13 +467,14 @@ pub(crate) fn move_fleeing_actors(
         collider,
         mut gait,
         homebound,
+        on_route,
         limits,
         bag,
         equipment,
         statuses,
     ) in &mut actors
     {
-        if homebound && flee.can_talk() {
+        if (homebound || on_route) && flee.can_talk() {
             continue;
         }
         let mut next_gait = NpcGait::Idle;

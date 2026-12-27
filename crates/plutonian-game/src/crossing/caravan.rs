@@ -344,6 +344,7 @@ pub(super) fn spawn_stationed_speakers(
     for (id, post, facing) in [
         (NpcId::Auditor, auditor_post, auditor_facing),
         (NpcId::Innkeeper, super::INNKEEPER_POST, Vec3::NEG_Z),
+        (NpcId::Ilo, super::ILO_POST, super::ILO_FACING),
     ] {
         spawn_stationed_speaker(
             &mut commands,

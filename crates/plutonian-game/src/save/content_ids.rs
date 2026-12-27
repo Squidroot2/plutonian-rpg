@@ -40,6 +40,7 @@ pub(super) struct WireSnapshot {
     world: SavedWorld,
     powers: KnownPowers<String>,
     equipped_consumable: Option<String>,
+    lantern: crate::lantern::LanternState,
     recipes: BTreeSet<String>,
     meal: Meal,
     discovered_locations: BTreeSet<String>,
@@ -357,6 +358,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
         },
         equipped_consumable: snapshot.equipped_consumable.map(string_item),
+        lantern: snapshot.lantern,
         recipes: snapshot
             .recipes
             .0
@@ -531,6 +533,7 @@ pub(super) fn into_snapshot(
             .as_deref()
             .map(parse_item)
             .transpose()?,
+        lantern: wire.lantern,
         recipes: parse_recipes(wire.recipes)?,
         meal: wire.meal,
         discovered_locations: DiscoveredLocations(

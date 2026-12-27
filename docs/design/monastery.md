@@ -84,7 +84,7 @@ and stays dead once killed.
 Even within shared monastic dress,
 every member carries a distinct combination of scale, build, head growth, marking, and restrained cloak tint
 under [plutonian-appearance.md](plutonian-appearance.md),
-verified through the recognition review in both lamplight and darkness.
+so that each stays recognizable in both lamplight and darkness.
 Exact profiles, equipment, and dialogue topics live in `data/npcs/catalog.npc.ron`
 and `data/dialogue/catalog.dialogue.ron`.
 

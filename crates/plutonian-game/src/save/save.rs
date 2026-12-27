@@ -16,14 +16,15 @@ pub use systems::{
 pub use types::TEST_WORM_NEST_BED;
 pub use types::{
     ActiveBed, Bed, BedSaveSet, CLARA_ABBEY_BED, CROSSING_INN_BED, CheckpointBed, EncounterId,
-    STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving, checkpoint_origin,
+    ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving,
+    checkpoint_origin,
 };
 pub(crate) use types::{CheckpointOrigin, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet};
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x34\x00";
+pub(super) const HEADER: &[u8; 6] = b"PLUT\x36\x00";
 pub const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 

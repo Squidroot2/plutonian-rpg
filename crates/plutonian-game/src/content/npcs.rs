@@ -27,6 +27,7 @@ pub enum NpcId {
     Orla,
     Auditor,
     Innkeeper,
+    Ilo,
     Aumer,
     Ysolde,
     Brannoc,
@@ -61,6 +62,7 @@ impl NpcId {
             Self::Orla => "orla",
             Self::Auditor => "auditor",
             Self::Innkeeper => "innkeeper",
+            Self::Ilo => "ilo",
             Self::Aumer => "aumer",
             Self::Ysolde => "ysolde",
             Self::Brannoc => "brannoc",
@@ -82,6 +84,7 @@ impl NpcId {
             Self::Orla => "Orla",
             Self::Auditor => "Auditor",
             Self::Innkeeper => "Innkeeper",
+            Self::Ilo => "Ilo",
             Self::Aumer => "Master Aumer",
             Self::Ysolde => "Elder Ysolde",
             Self::Brannoc => "Elder Brannoc",
@@ -107,8 +110,10 @@ impl NpcId {
     }
 
     pub(crate) fn persists_in_checkpoint(self) -> bool {
-        matches!(self, Self::Nemi | Self::Auditor | Self::Innkeeper)
-            || Self::CARAVAN.contains(&self)
+        matches!(
+            self,
+            Self::Nemi | Self::Auditor | Self::Innkeeper | Self::Ilo
+        ) || Self::CARAVAN.contains(&self)
             || Self::CLARA_ABBEY.contains(&self)
     }
 
@@ -343,6 +348,7 @@ impl Npcs {
             NpcId::Nemi,
             NpcId::Auditor,
             NpcId::Innkeeper,
+            NpcId::Ilo,
         ]
         .into_iter()
         .chain(NpcId::CARAVAN)
@@ -450,9 +456,15 @@ mod tests {
     fn only_the_innkeeper_carries_the_guaranteed_cellar_key() {
         let items = crate::content::test_items();
         let npcs = test_npcs();
-        for id in [NpcId::Sella, NpcId::Orren, NpcId::Nemi, NpcId::Auditor]
-            .into_iter()
-            .chain(NpcId::CARAVAN)
+        for id in [
+            NpcId::Sella,
+            NpcId::Orren,
+            NpcId::Nemi,
+            NpcId::Auditor,
+            NpcId::Ilo,
+        ]
+        .into_iter()
+        .chain(NpcId::CARAVAN)
         {
             assert_eq!(
                 npcs.loadout(id, items).1.count(ItemKind::CellarKey),
@@ -581,6 +593,7 @@ mod tests {
             NpcId::Nemi,
             NpcId::Auditor,
             NpcId::Innkeeper,
+            NpcId::Ilo,
         ]
         .into_iter()
         .chain(NpcId::CARAVAN)

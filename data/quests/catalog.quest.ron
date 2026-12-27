@@ -473,4 +473,31 @@
         ],
         completion: "You ran to the beacon, sprinted to the practice dummy and dodged beside it, then jumped both crossings of the fissure behind the Barracks and reported back to Orren. He marks the drill done and sends you to the ice with steadier feet.",
     ),
+    (
+        id: "waystone_repair",
+        title: "The Waystone Road",
+        completion_xp: 120,
+        summary: "Ilo tends the waystones between the overlook turn and the Crossing Inn, but the lamps are failing for want of gullet membranes since Sawjaws moved into the nearby cave. Light every dark waystone along the road and report back to him.",
+        outpost_only: true,
+        depends_on: ["ilo"],
+        starts_when: [Action(AcceptedWaystoneRepair)],
+        first_objective: "light_waystones",
+        objectives: [
+            (
+                id: "light_waystones",
+                title: "Light the dead waystones on the road",
+                directions: "Follow the road from Ilo's camp toward the Crossing Inn and repair every dark waystone by pulling its spent cell and placing a working battery in the empty housing. Any batteries you carry work, and Ilo's battery recipe lets you build more at the crafting station outside his tent: pull spent cells from dark waystones for scrap, hunt Sawjaws in the dark cave east of the road past his camp for gullet membranes, and gather methane ice from the seam behind his tent.",
+                transitions: [
+                    (when: Occurred(LitRoadWaystones), to: Objective("report_ilo"), credit_early: true),
+                ],
+            ),
+            (
+                id: "report_ilo",
+                title: "Return to Ilo",
+                directions: "Return to Ilo at his lit tent in the first wide basin before the cave and tell him every dead waystone along the road is lit.",
+                transitions: [(when: Action(ReportedWaystoneRepair), to: Complete)],
+            ),
+        ],
+        completion: "Every dead waystone between the overlook turn and the Crossing Inn is burning again, and Ilo has your word for it.",
+    ),
 ]

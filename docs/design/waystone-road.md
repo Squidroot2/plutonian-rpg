@@ -49,6 +49,14 @@ It asks for no quest or favor, because a shelter that must be earned is not a sh
 and it stays open if Ilo dies.
 It lets the player rest and save right before the Sawjaw cave,
 while the inn bed remains the reward at the far end of the road.
+Walking into the camp discovers it as a location on the map and compass,
+so the player can always find the cot again.
+
+![Ilo's lit tent visible from where the road enters the first wide basin](images/ilo-camp-approach.jpg)
+
+Compare the [camp exterior](images/ilo-camp-overview.jpg),
+the [tent interior with the cot and count book](images/ilo-camp-interior.jpg),
+and the [methane ice seam behind the tent](images/ilo-camp-seam.jpg).
 
 Ilo is a consequential NPC under the usual rules.
 If he dies, his quest fails or is never offered and his recipe is lost,
@@ -150,6 +158,11 @@ One control turns it on and off.
 It casts a small, warm pool that shows footing and nearby shapes
 while leaving distance and tall ceilings dark.
 
+![Ilo's lantern off and on in the deep roost, showing the warm pool on the floor](images/ilo-lantern-deep-roost.jpg)
+
+Compare the same pool on the [open road](images/ilo-lantern-open-road.jpg),
+and the [belt mount across armor and holstered weapon types](images/ilo-lantern-belt-fit.jpg).
+
 - **Light is never punished.**
   The lantern does not wake enemies or change how far they see,
   so there is no reason to play in the dark once the player has earned it.
@@ -181,9 +194,11 @@ He adds that when he counts the lights from now on, he will know one of them is 
 
 Terrain, the cave, and the camp belong to the Listening Flats model
 (see the [Blender workflow](../contributing/blender_workflow.md)).
-Quest, dialogue, recipe, item, enemy, and placement values live in their catalogs under `data/`.
+Quest, dialogue, recipe, item, enemy, location, and placement values live in their catalogs under `data/`.
 Dead waystones and their repair live in `crates/plutonian-game/src/crossing/waystones.rs`,
 and `ROAD_WAYSTONES` in `scripts/blender/crossing.py` places both kinds.
+Ilo's repeating rounds use the shared NPC route system in `crates/plutonian-game/src/npc_route.rs`.
 Sawjaw behavior lives in `crates/plutonian-game/src/sawjaw.rs`,
+Ilo's belt lantern lives in `crates/plutonian-game/src/lantern.rs`,
 and lighting moods live in `crates/plutonian-game/src/world/lighting.rs`.
 Lit waystones, Ilo's state, and the restored lantern persist through [bed checkpoints](saves.md).

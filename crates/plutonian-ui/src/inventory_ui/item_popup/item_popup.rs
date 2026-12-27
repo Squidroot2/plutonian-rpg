@@ -14,6 +14,7 @@ use plutonian_game::{
     inventory::{
         EquippedConsumable, Inventory, InventoryNotice, ItemKind, ReadManual, SelectConsumable,
     },
+    lantern::{LanternState, RestoreLantern},
     player::{Player, PlayerRead},
     player_menu::{MenuTab, PlayerMenu},
     powers::KnownPowers,
@@ -49,6 +50,7 @@ enum ItemAction {
     Unequip,
     Eat,
     Read,
+    Restore,
     Load,
     Unload,
     Drop,
@@ -62,6 +64,7 @@ impl ItemAction {
             Self::Unequip => "Unequip",
             Self::Eat => "Eat",
             Self::Read => "Read",
+            Self::Restore => "Restore",
             Self::Load => "Load",
             Self::Unload => "Unload",
             Self::Drop => "Drop",
@@ -93,8 +96,17 @@ struct ActionContext<'w, 's> {
     inventory: PlayerRead<'w, 's, Inventory>,
     equipment: PlayerRead<'w, 's, Equipment>,
     consumable: PlayerRead<'w, 's, EquippedConsumable>,
-    player:
-        Query<'w, 's, (&'static RangedCycle, &'static Meal, &'static KnownPowers), With<Player>>,
+    player: Query<
+        'w,
+        's,
+        (
+            &'static RangedCycle,
+            &'static Meal,
+            &'static KnownPowers,
+            &'static LanternState,
+        ),
+        With<Player>,
+    >,
 }
 
 impl ActionContext<'_, '_> {
@@ -107,15 +119,15 @@ impl ActionContext<'_, '_> {
             InventoryRow::Equipped(_, slot) => self.equipment.is_loaded(slot),
             InventoryRow::Bag(..) => row.bag_entry(&self.inventory)?.loaded(),
         };
-        let (cycle, ate, knows) =
-            self.player
-                .single()
-                .map_or((None, false, false), |(cycle, meal, learned)| {
-                    let knows = self.items[row.item()]
-                        .taught_power()
-                        .is_some_and(|power| learned.knows(power));
-                    (Some(cycle), meal.has_eaten(), knows)
-                });
+        let (cycle, ate, knows, lantern) = self.player.single().map_or(
+            (None, false, false, LanternState::default()),
+            |(cycle, meal, learned, lantern)| {
+                let knows = self.items[row.item()]
+                    .taught_power()
+                    .is_some_and(|power| learned.knows(power));
+                (Some(cycle), meal.has_eaten(), knows, *lantern)
+            },
+        );
         let (busy, pending) = chamber_activity(chamber, cycle);
         Some(RowActions {
             row,
@@ -127,6 +139,7 @@ impl ActionContext<'_, '_> {
             pending,
             ate,
             knows,
+            lantern,
             consumable: self.consumable.kind(),
         })
     }
@@ -162,6 +175,7 @@ struct RowActions<'a> {
     pending: bool,
     ate: bool,
     knows: bool,
+    lantern: LanternState,
     consumable: Option<ItemKind>,
 }
 
@@ -184,6 +198,11 @@ impl RowActions<'_> {
             }
             ItemAction::Read if in_bag && self.items[item].taught_power().is_some() => {
                 Availability::when(!self.knows)
+            }
+            ItemAction::Restore
+                if in_bag && item == ItemKind::IlosLantern && !self.lantern.restored =>
+            {
+                Availability::when(self.inventory.count(ItemKind::Battery) > 0)
             }
             ItemAction::Drop if in_bag => {
                 Availability::when(self.row.available_to_drop(self.inventory) > 0)
@@ -391,6 +410,9 @@ fn activate(
             if let InventoryRow::Bag(_, key) = popup.row {
                 commands.trigger(ReadManual(key));
             }
+        }
+        ItemAction::Restore => {
+            commands.trigger(RestoreLantern);
         }
         ItemAction::Drop => {
             ui.popup = None;
@@ -602,6 +624,7 @@ fn popup_content_changed(
             Ref<Meal>,
             Ref<KnownPowers>,
             Ref<EquippedConsumable>,
+            Ref<LanternState>,
         ),
         With<Player>,
     >,
@@ -611,7 +634,7 @@ fn popup_content_changed(
         Some(popup),
         Some(items),
         Ok(view),
-        Ok((inventory, equipment, cycle, meal, known, consumable)),
+        Ok((inventory, equipment, cycle, meal, known, consumable, lantern)),
     ) = (ui.popup, items, views.single(), player.single())
     else {
         return false;
@@ -628,6 +651,7 @@ fn popup_content_changed(
         || meal.is_changed()
         || known.is_changed()
         || consumable.is_changed()
+        || lantern.is_changed()
         || activity_changed
 }
 

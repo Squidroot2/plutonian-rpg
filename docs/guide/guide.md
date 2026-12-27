@@ -27,7 +27,7 @@ any character can develop in any direction from there.
 After you confirm your profession,
 the loading screen stays up until the world is ready to explore.
 
-Rest at an eligible bed (your tent cot in Nivalis, the Crossing Inn guest bed once earned, or the travelers' guest bed at Clara Abbey) using Interact (E by default) when you are not in combat:
+Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, the Crossing Inn guest bed once earned, or the travelers' guest bed at Clara Abbey) using Interact (E by default) when you are not in combat:
 
 - **Sleep** advances the day and heals every living character and creature without saving.
 - **Sleep and Save** does the same and writes a bed checkpoint.
@@ -66,8 +66,9 @@ or explore the surface worm nest and its subterranean burrow to the west at any 
 
 After reading the archive survey log inside the Old Relay,
 clearing the Hushcap threat in South Basin opens the southwest gate and brings the crossing caravan back to Nivalis.
-Follow the road past the overlook to reach [the Crossing Inn](../images/crossing-inn.png),
-where clearing the infestation unlocks a second Surface checkpoint bed.
+Follow the road past the overlook to reach Ilo's camp — a lit tent with a free travelers' cot inside, a crafting station outside, and a methane ice seam behind it —
+and continue on to [the Crossing Inn](../images/crossing-inn.png),
+where clearing the infestation unlocks another Surface checkpoint bed.
 
 Some of the waystones on the road to the inn have gone dark, and you can repair them.
 Use Interact on a dead waystone to pull its spent cell, which gives you scrap,
@@ -77,6 +78,12 @@ Behind the inn, stacked stone cairns lead south to a pass onto the high ice.
 Follow the cairns and the crystal chimes up the ridge to Clara Abbey,
 where the guest bed is free to any traveler.
 A fainter trail runs east from the abbey forecourt to an outer shelf.
+
+Ilo's lost belt lantern lies dark on the floor of the deep Sawjaw roost east of the road.
+Once you pick it up, open **Inventory**, select it, and choose **Restore** with a battery in your pack to power it permanently;
+it starts dark until you press **T** (rebindable in **Settings → Controls**) to toggle its warm belt light on or off,
+occupying neither a hand nor a gear slot and never alerting enemies.
+You can also mention finding it to Ilo once, whether before or after repairing the waystones.
 
 ![The three bedrooms across the inn's common room](../images/inn-common-room.png)
 

@@ -463,6 +463,22 @@ fn seed_transfer_statuses(
         let slow_id = statuses
             .admit(slow, slow_group, player_slow_key)
             .expect("player slow admitted");
+        for power in ["crystalline_ward", "mending"] {
+            let status = catalog
+                .get(crate::content::ContentId::new(power))
+                .expect("shipped cast status");
+            statuses
+                .admit(
+                    status,
+                    catalog.group(status.group).expect("cast status group"),
+                    crate::statuses::StatusSourceKey {
+                        effect_id: status.id,
+                        grant_id: status.id,
+                        source_actor: player,
+                    },
+                )
+                .expect("cast status admitted");
+        }
         (discount_id, slow_id)
     };
     let nemi_slow_id = world

@@ -104,6 +104,7 @@ pub struct GameAssets {
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub outcrops: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
+    pub lantern_worn: Handle<Gltf>,
     pub footstep_sound: Handle<AudioSource>,
     pub equip_sound: Handle<AudioSource>,
     pub unequip_sound: Handle<AudioSource>,
@@ -185,6 +186,7 @@ impl GameAssets {
                 .ids()
                 .map(|item| (item, pickup_handle.clone()))
                 .collect(),
+            lantern_worn: pickup_handle,
             footstep_sound: Handle::default(),
             equip_sound: Handle::default(),
             unequip_sound: Handle::default(),
@@ -192,7 +194,7 @@ impl GameAssets {
     }
 
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
-        [&self.character, &self.core, &self.dummy]
+        [&self.character, &self.core, &self.dummy, &self.lantern_worn]
             .into_iter()
             .chain(self.powers.values())
             .chain(
@@ -389,6 +391,7 @@ fn load(
                 )
             })
             .collect(),
+        lantern_worn: server.load(crate::lantern::LANTERN_WORN_MODEL),
         footstep_sound: server.load("sounds/footstep05.ogg"),
         equip_sound: server.load("sounds/cloth4.ogg"),
         unequip_sound: server.load("sounds/cloth3.ogg"),
@@ -851,7 +854,13 @@ mod tests {
         let powers = test_powers();
         for id in powers.ids() {
             let targeting = powers.get(id).expect("listed Power").targeting;
-            if !matches!(targeting, PowerTargeting::SelfHeal { .. }) {
+            let inward = matches!(
+                targeting,
+                PowerTargeting::SelfHeal { .. }
+                    | PowerTargeting::SelfStamina { .. }
+                    | PowerTargeting::SelfStatus { .. }
+            );
+            if !inward {
                 assert!(POWER_MODELS.iter().any(|&(power, _)| power == id), "{id}");
             }
         }

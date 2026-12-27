@@ -31,7 +31,7 @@ pub struct WeekdayChip(pub Weekday);
 
 /// The drawing surface of one Area's chart.
 #[derive(Component, Clone, Copy)]
-pub(super) struct MapSheet(Area);
+pub struct MapSheet(pub Area);
 
 /// The titled panel around a [`MapSheet`].
 #[derive(Component, Clone, Copy)]

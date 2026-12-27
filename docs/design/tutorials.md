@@ -78,3 +78,5 @@ The movement drill's credit zones live in
 [`crates/plutonian-game/src/footing_drill.rs`](../../crates/plutonian-game/src/footing_drill.rs),
 and its tip requests live in
 [`crates/plutonian-ui/src/footing_tips.rs`](../../crates/plutonian-ui/src/footing_tips.rs).
+Ilo's belt lantern toggle tip lives in
+[`crates/plutonian-ui/src/lantern_tips.rs`](../../crates/plutonian-ui/src/lantern_tips.rs).
