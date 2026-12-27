@@ -34,6 +34,9 @@ PRELOAD_DISTANCES_M = (0.0, 64.0, 128.0, 256.0)
 RELOAD_WINDOW_S = 60.0
 STALL_MS = (33.3, 100.0)
 RUN_TIMEOUT_S = 1800
+# Some Wayland compositors pace frames to the display even with VSync off,
+# and only for some runs. Mesa's headless swapchain keeps them uncapped.
+UNPACED = ('MESA_VK_WSI_HEADLESS_SWAPCHAIN', '1')
 
 
 def percentile(ordered, fraction):
@@ -238,6 +241,7 @@ def host_description():
         'os': platform.platform(),
         'commit': commit,
         'build': 'cargo build --release --locked --features smoke',
+        UNPACED[0]: os.environ.get(*UNPACED),
     }
 
 
@@ -283,6 +287,7 @@ def run_one(out, copies, scenario, cache, state, rounds):
         'PLUTONIAN_RESIDENCY_NAV_CACHE': str(cache / 'navigation'),
         'MESA_SHADER_CACHE_DIR': str(cache / 'shaders'),
     }
+    environment.setdefault(*UNPACED)
     evicted = evict_page_cache(game_files()) if state == 'cold' else False
     print(f'running {out.name}', flush=True)
     result = run_game(out, environment)
@@ -328,6 +333,10 @@ def run(args):
             name = f'x{copies}-full-warm-{repeat}'
             cache = out / f'cache-{copies}-1'
             run_one(out / name, copies, 'full', cache, 'warm', args.rounds)
+    if args.soak_rounds:
+        copies = args.copies[0]
+        cache = out / f'cache-{copies}-1'
+        run_one(out / f'x{copies}-soak', copies, 'trips', cache, 'warm', args.soak_rounds)
 
 
 def load_runs(out):
@@ -459,7 +468,7 @@ def settled_points(data):
 def memory_table(runs):
     rows = []
     for data in runs:
-        if data['scenario'] != 'full':
+        if data['scenario'] == 'startup':
             continue
         for label, sample in settled_points(data):
             process = sample['process']
@@ -497,6 +506,27 @@ def memory_table(runs):
         'glTF assets',
         'nav areas / polygons',
     )
+    return table(headers, rows)
+
+
+def peak_mib(samples, group, key):
+    values = (sample[group][key] for sample in samples)
+    return mib(max((value for value in values if value is not None), default=None))
+
+
+def peak_table(runs):
+    rows = [
+        (
+            data['folder'].name,
+            'x'.join(str(side) for side in data['meta']['resolution']),
+            peak_mib(data['samples'], 'process', 'peak_rss_kb'),
+            peak_mib(data['samples'], 'process', 'swap_kb'),
+            peak_mib(data['samples'], 'gpu', 'vram_kb'),
+            peak_mib(data['samples'], 'gpu', 'gtt_kb'),
+        )
+        for data in runs
+    ]
+    headers = ('run', 'window', 'peak RSS MiB', 'peak swap MiB', 'peak VRAM MiB', 'peak GTT MiB')
     return table(headers, rows)
 
 
@@ -561,6 +591,7 @@ def report(out):
     meta = runs[0]['meta']
     described = [f'- {key}: {value}' for key, value in (host | meta).items()]
     described.remove(f'- surface_copies: {meta["surface_copies"]}')
+    described.remove(f'- resolution: {meta["resolution"]}')
     return '\n\n'.join(
         (
             '### Host and build',
@@ -571,6 +602,8 @@ def report(out):
             frame_table(runs),
             '### Area transfers',
             transfer_table(runs),
+            '### Peak memory',
+            peak_table(runs),
             '### Settled memory and residency',
             memory_table(runs),
             '### Grid replay (estimates)',
@@ -588,6 +621,9 @@ def main():
     runner.add_argument('--repeats', type=int, default=3, help='cold/warm start pairs')
     runner.add_argument('--full-repeats', type=int, default=2)
     runner.add_argument('--rounds', type=int, default=4, help='round trips per interior')
+    runner.add_argument(
+        '--soak-rounds', type=int, default=16, help='round trips in one long run; 0 to skip'
+    )
     reporter = commands.add_parser('report', help='summarize a results directory')
     reporter.add_argument('out', type=Path)
     args = parser.parse_args()

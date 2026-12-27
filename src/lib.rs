@@ -38,7 +38,7 @@ pub mod shots;
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
-use bevy::window::{PresentMode, WindowMode};
+use bevy::window::{PresentMode, WindowMode, WindowResizeConstraints};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 pub(crate) use plutonian_ui as ui;
 
@@ -142,6 +142,19 @@ pub fn run(options: Options) {
             resolution: (1280, 800).into(),
             mode,
             present_mode,
+            // A fixed size makes tiling window managers float the window,
+            // so every benchmark run draws the same number of pixels.
+            resizable: !residency,
+            resize_constraints: if residency {
+                WindowResizeConstraints {
+                    min_width: 1280.0,
+                    min_height: 800.0,
+                    max_width: 1280.0,
+                    max_height: 800.0,
+                }
+            } else {
+                default()
+            },
             ..default()
         },
         RenderPlugin::default(),
