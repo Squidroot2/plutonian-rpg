@@ -941,14 +941,18 @@ pub(super) fn restore_npc_entity(
     if !reset_ilo_to_camp {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
             flee.restore(&record.flee);
-        } else {
+        } else if let Some(mut flee) = world.resource::<Npcs>().hit_behaviors(id).flee {
             // Fresh caravan villagers gain their flee state only when
-            // the convoy parks; a restored resident needs it now.
-            let mut flee = FleeState::civilian();
+            // the convoy parks; a restored resident needs it now, built
+            // from the same catalog profile as a fresh spawn.
             flee.restore(&record.flee);
             world.entity_mut(entity).insert(flee);
         }
     }
+    // Rebuilt actors carry the catalog's hit behaviors around the saved
+    // state restored above, whichever spawn path rebuilt them.
+    let behaviors = world.resource::<Npcs>().hit_behaviors(id);
+    behaviors.ensure_in_world(&mut world.entity_mut(entity));
     if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
         reward.player_contributed = record.player_contributed;
     }
@@ -1012,10 +1016,10 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
             crate::crossing::village::travel(),
         ));
     } else {
+        // Hit behaviors were ensured by the restore above; settling a
+        // restored resident only grants the speaker.
         let speaker = crate::crossing::village::speaker(world.resource::<Npcs>(), id);
-        world
-            .entity_mut(entity)
-            .insert((speaker, crate::dialogue::InterruptDialogueOnPlayerHit));
+        world.entity_mut(entity).insert(speaker);
     }
 }
 

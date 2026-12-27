@@ -106,12 +106,15 @@ pub fn bed_world_with_placements(
         .get_mut::<Health>(player)
         .expect("player health")
         .set_current(21.0);
-    world.spawn((
+    let mut nemi = world.spawn((
         Nemi,
         Health::new(30.0),
         Transform::default(),
         Collider::sphere(0.5),
     ));
+    crate::content::test_npcs()
+        .hit_behaviors(crate::content::NpcId::Nemi)
+        .insert_into_world(&mut nemi);
     let mut corpse = Entity::PLACEHOLDER;
     use EncounterId::*;
     let enemies = test_enemies();

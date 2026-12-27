@@ -3,6 +3,7 @@
         id: "sella",
         name: "Sella",
         role: guard,
+        protection: Some("nivalis_outpost"),
         attributes: (vitality: 15, strength: 98),
         appearance: (scale: 1.03, build: broad, marking: Some(shoulder_band)),
         equipment: [
@@ -15,6 +16,7 @@
         id: "orren",
         name: "Orren",
         role: guard,
+        protection: Some("nivalis_outpost"),
         attributes: (vitality: 15, strength: 98),
         appearance: (scale: 1.08, build: slim, marking: Some(centre_stripe)),
         equipment: [
@@ -26,6 +28,10 @@
     (
         id: "nemi",
         name: "Nemi",
+        flight: refusing,
+        interrupt_dialogue: true,
+        protection: Some("nivalis_outpost"),
+        hit_quest_action: Some(attacked_nemi),
         attributes: (vitality: 1),
         appearance: (
             scale: 1.12,
@@ -36,6 +42,8 @@
     (
         id: "isera",
         name: "Isera",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 1.09,
             growth: Some(swept_fan),
@@ -45,6 +53,8 @@
     (
         id: "vey",
         name: "Vey",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.97,
             build: slim,
@@ -55,6 +65,8 @@
     (
         id: "tovan",
         name: "Tovan",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.98,
             build: broad,
@@ -65,22 +77,28 @@
     (
         id: "orla",
         name: "Orla",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.88,
             growth: Some(tall_crest),
             tints: [(role: cloak, color: (0.35, 0.24, 0.37))],
         ),
     ),
-    (id: "auditor", name: "Auditor", appearance: (growth: Some(narrow_fan), marking: Some(high_collar))),
+    (id: "auditor", name: "Auditor", flight: civilian, interrupt_dialogue: true, appearance: (growth: Some(narrow_fan), marking: Some(high_collar))),
     (
         id: "innkeeper",
         name: "Innkeeper",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (build: broad, growth: Some(broad_fan), marking: Some(torso_wrap)),
         inventory: [(item: "cellar_key", quantity: 1)],
     ),
     (
         id: "ilo",
         name: "Ilo",
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.92,
             build: slim,
@@ -99,6 +117,8 @@
         id: "aumer",
         name: "Master Aumer",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 1.15,
             build: slim,
@@ -115,6 +135,8 @@
         id: "ysolde",
         name: "Elder Ysolde",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.93,
             build: broad,
@@ -131,6 +153,8 @@
         id: "brannoc",
         name: "Elder Brannoc",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 1.06,
             build: broad,
@@ -147,6 +171,8 @@
         id: "cael",
         name: "Fellow Cael",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 1.00,
             build: slim,
@@ -163,6 +189,8 @@
         id: "maren",
         name: "Fellow Maren",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.94,
             build: broad,
@@ -179,6 +207,8 @@
         id: "hollis",
         name: "Fellow Hollis",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 1.04,
             growth: Some(asymmetric_ridge),
@@ -194,6 +224,8 @@
         id: "pim",
         name: "Novice Pim",
         area: ClaraAbbey,
+        flight: civilian,
+        interrupt_dialogue: true,
         appearance: (
             scale: 0.86,
             build: slim,

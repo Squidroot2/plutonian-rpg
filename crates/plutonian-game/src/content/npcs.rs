@@ -1,11 +1,15 @@
 use super::{
-    AppearanceChoices, AppearancePiece, BodyBuild, Catalog, GrowthStyle, Items, MarkingStyle,
-    PlutonianAppearance, SurfaceRole,
+    AppearanceChoices, AppearancePiece, BodyBuild, Catalog, ContentId, GrowthStyle, Items,
+    MarkingStyle, PlutonianAppearance, SurfaceRole,
 };
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
+    dialogue::InterruptDialogueOnPlayerHit,
     equipment::{Equipment, EquipmentSlot},
+    hostility::DefenseGroup,
     inventory::{Inventory, ItemKind, Pickup},
+    npc_flight::FleeState,
+    quest::{HitQuestAction, QuestActionOnPlayerHit},
     world::Area,
 };
 use bevy::prelude::*;
@@ -56,6 +60,38 @@ pub enum NpcRole {
     /// Holds a guard post, which persists it as an encounter instead,
     /// and needs a melee weapon.
     Guard,
+}
+
+/// The flight an NPC shows on a confirmed player hit, as authored in
+/// the NPC catalog. Home, path and mood stay dynamic state in gameplay;
+/// the profile only picks the spawn-time starting configuration.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlightProfile {
+    /// Omitted in RON: civilians take [`Self::Civilian`] and guards take
+    /// [`Self::None`], so a new person needs no flight field to load.
+    #[default]
+    Unset,
+    /// Stands their ground. The guard profile: guards answer through
+    /// their post instead, and validation rejects flight for them.
+    None,
+    /// Flees, then returns home and talks again.
+    Civilian,
+    /// The keeper's profile: flees from the raised ground offset, then
+    /// refuses dialogue once home.
+    Refusing,
+}
+
+impl FlightProfile {
+    /// The concrete profile an omitted field resolves to for `role`.
+    /// Explicit choices resolve to themselves.
+    fn resolved(self, role: NpcRole) -> Self {
+        match (self, role) {
+            (Self::Unset, NpcRole::Civilian) => Self::Civilian,
+            (Self::Unset, NpcRole::Guard) => Self::None,
+            (profile, _) => profile,
+        }
+    }
 }
 
 /// People Rust mechanics name, so the catalog has to supply each one
@@ -175,6 +211,22 @@ struct NpcDefinition {
     area: Area,
     #[serde(default)]
     role: NpcRole,
+    /// Flight on a confirmed player hit. Omitted, civilians take the
+    /// civilian profile and guards none; explicit choices are validated
+    /// against the role (see [`Npcs::validate`]).
+    #[serde(default)]
+    flight: FlightProfile,
+    /// Whether a confirmed player hit closes this actor's open conversation.
+    #[serde(default)]
+    interrupt_dialogue: bool,
+    /// The defending group a confirmed player hit provokes, resolved to
+    /// its registered [`DefenseGroup`] at spawn. The key is stable content
+    /// identity, never a runtime entity.
+    #[serde(default)]
+    protection: Option<ContentId>,
+    /// The supported quest fact a confirmed player hit records, if any.
+    #[serde(default)]
+    hit_quest_action: Option<HitQuestAction>,
     #[serde(default)]
     attributes: Ranks,
     #[serde(default)]
@@ -183,6 +235,96 @@ struct NpcDefinition {
     inventory: Vec<Pickup>,
     #[serde(default)]
     appearance: Appearance,
+}
+
+/// The components one catalog entry's hit behaviors assemble into.
+///
+/// This is the one assembly path: initial spawns insert it fresh, and
+/// restores ensure the same components around the saved dynamic state
+/// (a restored [`FleeState`] keeps its home and behavior, so
+/// [`Self::ensure_in_world`] inserts the flee state only when the rebuilt
+/// actor has none yet). Absent choices insert nothing.
+pub(crate) struct NpcHitBehaviors {
+    pub(crate) flee: Option<FleeState>,
+    pub(crate) interrupt_dialogue: Option<InterruptDialogueOnPlayerHit>,
+    pub(crate) protection: Option<DefenseGroup>,
+    pub(crate) hit_quest_action: Option<QuestActionOnPlayerHit>,
+}
+
+impl NpcHitBehaviors {
+    /// Insert every assembled component into a freshly spawned actor.
+    pub(crate) fn insert_into(self, entity: &mut EntityCommands) {
+        if let Some(flee) = self.flee {
+            entity.insert(flee);
+        }
+        if let Some(interrupt) = self.interrupt_dialogue {
+            entity.insert(interrupt);
+        }
+        if let Some(protection) = self.protection {
+            entity.insert(protection);
+        }
+        if let Some(quest_action) = self.hit_quest_action {
+            entity.insert(quest_action);
+        }
+    }
+
+    /// Insert every assembled component into a freshly spawned actor
+    /// outside the command queue.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn insert_into_world(self, entity: &mut EntityWorldMut) {
+        if let Some(flee) = self.flee {
+            entity.insert(flee);
+        }
+        if let Some(interrupt) = self.interrupt_dialogue {
+            entity.insert(interrupt);
+        }
+        if let Some(protection) = self.protection {
+            entity.insert(protection);
+        }
+        if let Some(quest_action) = self.hit_quest_action {
+            entity.insert(quest_action);
+        }
+    }
+
+    /// Make a rebuilt actor's components match the catalog without
+    /// overwriting dynamic state: an existing flee state keeps its home
+    /// and behavior, and choices the catalog does not make are removed.
+    pub(crate) fn ensure_in_world(self, entity: &mut EntityWorldMut) {
+        match self.flee {
+            Some(flee) => {
+                if entity.get::<FleeState>().is_none() {
+                    entity.insert(flee);
+                }
+            }
+            None => {
+                entity.remove::<FleeState>();
+            }
+        }
+        match self.interrupt_dialogue {
+            Some(interrupt) => {
+                entity.insert(interrupt);
+            }
+            None => {
+                entity.remove::<InterruptDialogueOnPlayerHit>();
+            }
+        }
+        match self.protection {
+            Some(protection) => {
+                entity.insert(protection);
+            }
+            None => {
+                entity.remove::<DefenseGroup>();
+            }
+        }
+        match self.hit_quest_action {
+            Some(quest_action) => {
+                entity.insert(quest_action);
+            }
+            None => {
+                entity.remove::<QuestActionOnPlayerHit>();
+            }
+        }
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -294,6 +436,24 @@ impl Appearance {
 }
 
 impl NpcDefinition {
+    fn validate_hit_behaviors(&self) -> Result<(), String> {
+        let flight = self.flight.resolved(self.role);
+        if self.role == NpcRole::Guard && flight != FlightProfile::None {
+            return Err("field flight: a guard holds their post instead of fleeing".to_owned());
+        }
+        if self.role == NpcRole::Civilian && flight == FlightProfile::None {
+            return Err(
+                "field flight: a civilian needs a flight profile (civilian or refusing)".to_owned(),
+            );
+        }
+        if let Some(group) = self.protection
+            && DefenseGroup::by_id(group).is_none()
+        {
+            return Err(format!("field protection: unknown defense group {group}"));
+        }
+        Ok(())
+    }
+
     fn build(&self, items: &Items) -> Result<(AttributeRanks, Inventory, Equipment), String> {
         let ranks = self.attributes.build()?;
         let mut bag = Inventory::default();
@@ -367,6 +527,8 @@ impl Npcs {
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
             npc.appearance
                 .build()
+                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+            npc.validate_hit_behaviors()
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
             // The cellar key is guaranteed: exactly one copy starts with
             // the keeper, so handover or corpse loot can never miss it.
@@ -476,6 +638,33 @@ impl Npcs {
     pub fn clear_appearances(&mut self) {
         for entry in &mut self.0 {
             entry.appearance = Appearance::default();
+        }
+    }
+
+    /// Assemble `id`'s authored hit behaviors into gameplay components.
+    /// Placement-specific protection resolves here, from the stable group
+    /// key the catalog names to the registered [`DefenseGroup`].
+    pub(crate) fn hit_behaviors(&self, id: NpcId) -> NpcHitBehaviors {
+        let npc = self.require(id);
+        NpcHitBehaviors {
+            flee: match npc.flight.resolved(npc.role) {
+                FlightProfile::None => None,
+                FlightProfile::Civilian => Some(FleeState::civilian()),
+                FlightProfile::Refusing => Some(FleeState::refusing()),
+                FlightProfile::Unset => {
+                    unreachable!("resolved flight profiles are concrete")
+                }
+            },
+            interrupt_dialogue: npc
+                .interrupt_dialogue
+                .then_some(InterruptDialogueOnPlayerHit),
+            protection: npc.protection.map(|group| {
+                DefenseGroup::by_id(group)
+                    .expect("NPC protection groups must be validated during boot")
+            }),
+            hit_quest_action: npc
+                .hit_quest_action
+                .map(|action| QuestActionOnPlayerHit(action.quest_action())),
         }
     }
 
@@ -718,6 +907,193 @@ mod tests {
             assert_eq!(
                 reversed.loadout(id, items).1.entries().count(),
                 npcs.loadout(id, items).1.entries().count()
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_hit_behavior_combinations_are_rejected() {
+        let items = crate::content::test_items();
+        let cases: Vec<(&str, NpcId, Box<dyn Fn(&mut NpcDefinition)>, &[&str])> = vec![
+            (
+                "a guard with civilian flight",
+                NpcId::Sella,
+                Box::new(|entry| entry.flight = FlightProfile::Civilian),
+                &["sella", "flight"],
+            ),
+            (
+                "a guard with refusing flight",
+                NpcId::Orren,
+                Box::new(|entry| entry.flight = FlightProfile::Refusing),
+                &["orren", "flight"],
+            ),
+            (
+                "a civilian with no flight profile",
+                NpcId::Ilo,
+                Box::new(|entry| entry.flight = FlightProfile::None),
+                &["ilo", "flight"],
+            ),
+            (
+                "an unknown protection group",
+                NpcId::Ilo,
+                Box::new(|entry| {
+                    entry.protection = Some(ContentId::new("bogus_group"));
+                }),
+                &["ilo", "protection", "bogus_group"],
+            ),
+        ];
+        for (label, id, mutate, expected) in cases {
+            let mut npcs = test_npcs();
+            let entry = npcs
+                .0
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .expect("the fixture NPC is catalogued");
+            mutate(entry);
+            let error = npcs
+                .validate(items)
+                .expect_err("an incompatible combination must be rejected");
+            for needle in expected {
+                assert!(
+                    error.contains(needle),
+                    "{label} must name {needle}: {error}"
+                );
+            }
+        }
+
+        // Unknown typed choices and duplicate declarations are broken
+        // references, so they fail to parse at all, like unknown
+        // appearance keys above.
+        for snippet in [
+            r#"[(id: "ilo", name: "Ilo", flight: bogus)]"#,
+            r#"[(id: "ilo", name: "Ilo", hit_quest_action: Some(bogus))]"#,
+            r#"[(id: "ilo", name: "Ilo", protection: Some("nivalis_outpost"), protection: Some("nivalis_outpost"))]"#,
+        ] {
+            let parsed: Result<Npcs, _> = ron::from_str(snippet);
+            assert!(
+                parsed.is_err(),
+                "unknown or duplicate hit behavior declarations must not parse"
+            );
+        }
+    }
+
+    fn catalog_hit_app(npcs: &Npcs, items: &Items) -> (App, Entity, Entity) {
+        use crate::{
+            GameState,
+            combat::{CombatPlugin, CombatSystems},
+            dialogue::{Dialogue, interrupt_on_player_hit},
+            hostility::HostilityPlugin,
+            npc_flight::flee_on_player_hit,
+            player::Player,
+            quest::{self, test_journal},
+        };
+        use bevy::state::app::StatesPlugin;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, HostilityPlugin))
+            .insert_state(GameState::Playing)
+            .insert_resource(test_journal())
+            .init_resource::<Dialogue>()
+            .add_systems(
+                Update,
+                (
+                    interrupt_on_player_hit,
+                    flee_on_player_hit,
+                    quest::react_to_player_hits,
+                )
+                    .in_set(CombatSystems::React),
+            );
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        let mut commands = app.world_mut().commands();
+        let target = crate::crossing::spawn_stationed_speaker(
+            &mut commands,
+            npcs,
+            items,
+            &Handle::default(),
+            NpcId::Ilo,
+            Vec3::ZERO,
+            Vec3::Z,
+            false,
+        );
+        app.update();
+        (app, player, target)
+    }
+
+    #[test]
+    fn catalog_hit_behaviors_fire_only_as_configured() {
+        use crate::{
+            combat::Hit,
+            dialogue::{Dialogue, Speaker, test_catalog},
+            guard::OUTPOST_GROUP,
+            hostility::Hostility,
+            npc_flight::FleeState,
+            quest::{QuestAction, QuestJournal},
+        };
+        let items = crate::content::test_items();
+        // (label, flight, interrupt dialogue, quest credit, protection):
+        // each row is the shipped Ilo combination or a recombination of
+        // it a catalog author could write in RON alone.
+        let cases = [
+            ("shipped", FlightProfile::Civilian, true, false, false),
+            ("recombined", FlightProfile::Refusing, false, true, true),
+            ("flight only", FlightProfile::Civilian, false, false, false),
+        ];
+        for (label, flight, interrupt, quest, protection) in cases {
+            let mut npcs = test_npcs();
+            let entry = npcs
+                .0
+                .iter_mut()
+                .find(|entry| entry.id == NpcId::Ilo)
+                .expect("Ilo is catalogued");
+            entry.flight = flight;
+            entry.interrupt_dialogue = interrupt;
+            entry.hit_quest_action = quest.then_some(HitQuestAction::AttackedNemi);
+            entry.protection = protection.then_some(ContentId::new(OUTPOST_GROUP.id.as_str()));
+            npcs.validate(items)
+                .expect("the fixture combination must validate");
+            let (mut app, player, target) = catalog_hit_app(&npcs, items);
+            let catalog = test_catalog();
+            let profile = catalog
+                .profile(NpcId::Nemi)
+                .expect("the shipped Nemi profile");
+            let talker = Speaker::new(NpcId::Ilo, Area::Surface, 0.35);
+            app.world_mut()
+                .resource_mut::<Dialogue>()
+                .start(target, &talker, profile, None);
+            app.world_mut().write_message(Hit {
+                source: player,
+                target,
+                damage: 1,
+                contact: None,
+            });
+            app.update();
+            assert!(
+                !app.world()
+                    .get::<FleeState>(target)
+                    .expect("Ilo flee state")
+                    .can_talk(),
+                "{label}: the configured flight must fire"
+            );
+            assert_eq!(
+                app.world().resource::<Dialogue>().is_closing(),
+                interrupt,
+                "{label}: dialogue interruption mismatch"
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<QuestJournal>()
+                    .has_occurred(QuestAction::AttackedNemi),
+                quest,
+                "{label}: quest credit mismatch"
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<Hostility>()
+                    .is_hostile(OUTPOST_GROUP),
+                protection,
+                "{label}: protection alarm mismatch"
             );
         }
     }

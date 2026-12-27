@@ -19,7 +19,7 @@ pub use locations::{
 pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
-pub use npcs::{NpcId, NpcRole, Npcs};
+pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
 #[allow(
     unused_imports,
     reason = "consumed by the inn infestation quest in #674 and verified by placement tests"

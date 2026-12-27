@@ -57,6 +57,11 @@ pub struct DefenseGroup {
 }
 
 impl DefenseGroup {
+    /// The registered group named `id`, if a save or catalog may refer to it.
+    pub(crate) fn by_id(id: ContentId) -> Option<Self> {
+        KNOWN_GROUPS.iter().copied().find(|group| group.id == id)
+    }
+
     /// A group stationed in `area`, whose alarm lasts as long as its members'
     /// deaths do under the renewal rules for `class`.
     pub const fn new(id: ContentId, faction: Faction, area: Area, class: EncounterClass) -> Self {
