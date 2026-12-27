@@ -608,6 +608,60 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     assert_eq!(merchant_record.restock_started_day(), None);
 }
 
+fn assert_recovery_wait_preserved(
+    world: &mut World,
+    instance: Entity,
+    guard_id: EncounterId,
+    pos: Vec3,
+) {
+    use crate::combat::HealthRecovery;
+    let guard_wait = std::time::Duration::from_secs(4);
+    let wait_guard = world
+        .spawn((
+            AreaMember(instance),
+            guard_id,
+            EncounterClass::Consequential,
+            Transform::from_translation(pos + Vec3::X),
+            Health::new(140.0),
+            HealthRecovery::character(2.0),
+            CorpseLoot::empty(Area::Surface),
+            ExperienceReward::new(50),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(wait_guard)
+        .expect("guard health")
+        .set_current(60.0);
+    world
+        .get_mut::<HealthRecovery>(wait_guard)
+        .expect("guard recovery")
+        .set_wait(guard_wait);
+    capture_area_records(world, Area::Surface);
+    world.despawn(wait_guard);
+    let rebuilt_guard = world
+        .spawn((
+            AreaMember(instance),
+            guard_id,
+            EncounterClass::Consequential,
+            Transform::default(),
+            Health::new(140.0),
+            HealthRecovery::character(2.0),
+            CorpseLoot::empty(Area::Surface),
+            ExperienceReward::new(50),
+        ))
+        .id();
+    restore_area_records(world, Area::Surface, LiveRestoreMode::Recovery);
+    assert_eq!(
+        world
+            .get::<HealthRecovery>(rebuilt_guard)
+            .expect("guard recovery")
+            .snapshot()
+            .wait,
+        guard_wait
+    );
+    world.despawn(rebuilt_guard);
+}
+
 #[test]
 fn evicted_cell_sleep_heals_sweeps_renews_and_merges_merchant_restock() {
     use crate::{
@@ -684,6 +738,7 @@ fn evicted_cell_sleep_heals_sweeps_renews_and_merges_merchant_restock() {
     assert!(world.get_entity(tovan).is_err());
 
     // Advance evicted recovery by 4s (3s wait + 1s active @ 2 HP/s = +2 HP).
+    assert!(world.resource::<LiveAreaRecords>().has_evicted_recovery());
     world
         .resource_mut::<LiveAreaRecords>()
         .advance_evicted_recovery(std::time::Duration::from_secs(4));
@@ -708,6 +763,14 @@ fn evicted_cell_sleep_heals_sweeps_renews_and_merges_merchant_restock() {
         world.get::<Health>(fresh_guard).expect("hp").current(),
         52.0
     );
+    assert!(!world.resource::<LiveAreaRecords>().has_evicted_recovery());
+
+    // Once healed to full with wait == 0, `has_evicted_recovery` must turn false.
+    let _ = evict_cell(&mut world, Area::Surface, cell, 32.0).expect("re-evict");
+    world
+        .resource_mut::<LiveAreaRecords>()
+        .advance_evicted_recovery(std::time::Duration::from_secs(60));
+    assert!(!world.resource::<LiveAreaRecords>().has_evicted_recovery());
 
     // Non-renewal sleep clears dead disposable corpse loot; renewal drops it and restocks merchant.
     let mut records = world.resource::<LiveAreaRecords>().clone();
@@ -741,4 +804,7 @@ fn evicted_cell_sleep_heals_sweeps_renews_and_merges_merchant_restock() {
         records.absent_merchants(RESTOCK_DAYS)[&ContentId::new("tovan")].restock_started_day,
         None
     );
+
+    // Recovery mode must preserve HealthRecovery::wait across failed transfer rollback.
+    assert_recovery_wait_preserved(&mut world, instance, guard_id, pos);
 }

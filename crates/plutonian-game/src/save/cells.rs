@@ -8,25 +8,79 @@ use super::{
 use crate::{
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::{DeathLifetime, HealthRecovery, LootedCorpseFade},
+    content::{Enemies, Npcs},
     crossing::village::Homebound,
     enemy::{
         CorpseDrop, MeleePhase, MeleePursuit,
         ranged::{RangedAttack, SpitProjectile},
+        spawn_variant,
     },
+    guard::spawn_guard_post,
     gullet_moth::{BoundedFlight, FlightPhase},
     inventory::spawn_pickup_with_id,
+    loading::EnemyVisuals,
     ranged::RangedShot,
     sawjaw::{SawjawFlight, SawjawPhase},
     spitter_roach::{SpitterPhase, SpitterPursuit},
-    world::cell_of,
+    world::{cell_of, own_in_area},
 };
 use bevy::gltf::Gltf;
+
+/// Generous horizontal/vertical actor half-extent added around a projectile's
+/// swept corridor so an eligible target near the line of fire stays resident.
+const TARGET_CORRIDOR_MARGIN_M: f32 = 1.5;
 
 /// Summary of one controlled Cell eviction pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CellEvictionReport {
     pub evicted: usize,
     pub retained: usize,
+}
+
+/// Stable identities of evicted actors whose captured pose lies inside a Cell.
+///
+/// Callers that spawn only the authored placements of a Cell must also check
+/// this set so moved NPCs and standalone merchants whose authored placement
+/// belongs to another Cell are reconstructed where they were evicted.
+/// Encounters (`EncounterId::Added` and `EncounterId::Guard`) are additionally
+/// reconstructed automatically by [`reload_cell_records`] when the required
+/// catalog resources are present.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EvictedCellActors {
+    pub encounters: Vec<EncounterId>,
+    pub npcs: Vec<NpcId>,
+    pub merchants: Vec<ContentId>,
+}
+
+/// Return the evicted encounters, NPCs, and standalone merchants whose
+/// captured pose lies inside `cell` of `area`.
+pub fn evicted_actors_in_cell(
+    world: &World,
+    area: Area,
+    cell: [i64; 2],
+    width_m: f32,
+) -> Result<EvictedCellActors, String> {
+    let _ = cell_of(Vec3::ZERO, width_m)?;
+    let evicted = world.resource::<LiveAreaRecords>().evicted(area);
+    let mut actors = EvictedCellActors::default();
+    for (&id, record) in &evicted.state.encounters {
+        if cell_of(Vec3::from_array(record.actor.position), width_m)? == cell {
+            actors.encounters.push(id);
+        }
+    }
+    let mut npc_merchant_ids = BTreeSet::new();
+    for (&id, record) in &evicted.state.npcs {
+        if cell_of(Vec3::from_array(record.actor.position), width_m)? == cell {
+            actors.npcs.push(id);
+            npc_merchant_ids.insert(ContentId::new(id.key()));
+        }
+    }
+    for (&id, &pos) in &evicted.merchant_positions {
+        if !npc_merchant_ids.contains(&id) && cell_of(Vec3::from_array(pos), width_m)? == cell {
+            actors.merchants.push(id);
+        }
+    }
+    Ok(actors)
 }
 
 /// Whether `entity` carries an active in-flight consequence whose state
@@ -42,8 +96,7 @@ pub fn is_in_flight_consequence(world: &World, entity: Entity) -> bool {
     {
         return true;
     }
-    let dead = world.get::<Dead>(entity).is_some();
-    if dead {
+    if world.get::<Dead>(entity).is_some() {
         return false;
     }
     if world
@@ -77,19 +130,20 @@ pub fn is_in_flight_consequence(world: &World, entity: Entity) -> bool {
 /// gameplay identity so reloading the Cell restores them seamlessly.
 ///
 /// Entities carrying in-flight consequences (projectiles, falling or fading
-/// corpses, active statuses, or active pursuit/return) remain resident and
-/// are counted in `CellEvictionReport::retained`.
+/// corpses, active statuses, active pursuit/return, or living targets along
+/// any active projectile's swept path) remain resident and are counted in
+/// `CellEvictionReport::retained`.
 pub fn evict_cell(
     world: &mut World,
     area: Area,
     cell: [i64; 2],
     width_m: f32,
 ) -> Result<CellEvictionReport, String> {
-    // Validate width once up front.
     let _ = cell_of(Vec3::ZERO, width_m)?;
     let Some(instance) = find_area_instance(world, area) else {
         return Ok(CellEvictionReport::default());
     };
+    let corridors = active_projectile_corridors(world);
     let candidates: Vec<Entity> = {
         let mut query = world.query::<(Entity, &AreaMember, &Transform)>();
         query
@@ -106,7 +160,9 @@ pub fn evict_cell(
         if world.get::<Player>(entity).is_some() {
             continue;
         }
-        if is_in_flight_consequence(world, entity) {
+        if is_in_flight_consequence(world, entity)
+            || is_projectile_target(world, entity, &corridors)
+        {
             report.retained += 1;
             continue;
         }
@@ -128,6 +184,13 @@ pub fn evict_cell(
 /// and live entities in `area`, restoring evicted state seamlessly without
 /// Area re-entry resets, duplicate spawns, loot re-rolls, XP, or discovery.
 ///
+/// Evicted encounters (`EncounterId::Added` and `EncounterId::Guard`) whose
+/// captured pose lies in `cell` but were absent from `fresh_entities` are
+/// reconstructed automatically when the world holds the catalog resources.
+/// Callers should also query [`evicted_actors_in_cell`] to supply fresh
+/// instances for moved NPCs and standalone merchants whose authored
+/// placement belongs to another Cell.
+///
 /// Returns the number of records restored or loose pickups respawned.
 pub fn reload_cell_records(
     world: &mut World,
@@ -141,7 +204,6 @@ pub fn reload_cell_records(
     let mut restored = 0;
     let mut duplicates = Vec::new();
 
-    // 1. Remove collected authored pickups from the fresh batch.
     if let Some(collected) = world.get_resource::<CollectedPickups>() {
         let collected_ids = collected.0.clone();
         for &entity in fresh_entities {
@@ -153,7 +215,6 @@ pub fn reload_cell_records(
         }
     }
 
-    // 2. Reconcile encounters, NPCs, and merchants.
     let (live_encounters, live_npcs) = existing_actor_ids(world, &fresh_set);
     for &entity in fresh_entities {
         if duplicates.contains(&entity) {
@@ -168,6 +229,7 @@ pub fn reload_cell_records(
                 restored += 1;
             } else if has_evicted_encounter_elsewhere(world, area, id, cell, width_m)? {
                 duplicates.push(entity);
+                continue;
             }
         }
         if let Some(&id) = world.get::<NpcId>(entity) {
@@ -182,8 +244,10 @@ pub fn reload_cell_records(
                 continue;
             }
         }
-        if apply_evicted_merchant(world, area, entity) {
+        if apply_evicted_merchant(world, area, entity, cell, width_m)? {
             restored += 1;
+        } else if has_evicted_merchant_elsewhere(world, area, entity, cell, width_m)? {
+            duplicates.push(entity);
         }
     }
 
@@ -191,9 +255,59 @@ pub fn reload_cell_records(
         let _ = world.try_despawn(entity);
     }
 
-    // 3. Respawn evicted loose pickups whose captured pose lies in `cell`.
+    // Reconstruct moved encounters whose captured pose lies in `cell` even
+    // when the Cell loader only spawned authored placements for `cell`.
+    restored += respawn_unmatched_encounters(world, area, cell, width_m, &live_encounters)?;
     restored += respawn_evicted_pickups(world, area, cell, width_m)?;
     Ok(restored)
+}
+
+fn active_projectile_corridors(world: &mut World) -> Vec<(Entity, Vec3, Vec3, f32)> {
+    let mut corridors = Vec::new();
+    let mut ranged = world.query::<(&RangedShot, &Transform)>();
+    for (shot, transform) in ranged.iter(world) {
+        corridors.push(shot.swept_corridor(transform.translation));
+    }
+    let mut spit = world.query::<(&SpitProjectile, &Transform)>();
+    for (shot, transform) in spit.iter(world) {
+        corridors.push(shot.swept_corridor(transform.translation));
+    }
+    corridors
+}
+
+fn is_projectile_target(
+    world: &World,
+    entity: Entity,
+    corridors: &[(Entity, Vec3, Vec3, f32)],
+) -> bool {
+    if corridors.is_empty()
+        || world.get::<Dead>(entity).is_some()
+        || world.get::<Health>(entity).is_none()
+    {
+        return false;
+    }
+    let Some(transform) = world.get::<Transform>(entity) else {
+        return false;
+    };
+    let point = transform.translation;
+    corridors.iter().any(|&(source, start, end, radius)| {
+        if entity == source {
+            return false;
+        }
+        let max_dist = radius + TARGET_CORRIDOR_MARGIN_M;
+        point_segment_distance_sq(point, start, end) <= max_dist * max_dist
+    })
+}
+
+fn point_segment_distance_sq(point: Vec3, start: Vec3, end: Vec3) -> f32 {
+    let segment = end - start;
+    let len_sq = segment.length_squared();
+    if len_sq <= f32::EPSILON {
+        return point.distance_squared(start);
+    }
+    let t = ((point - start).dot(segment) / len_sq).clamp(0.0, 1.0);
+    let closest = start + segment * t;
+    point.distance_squared(closest)
 }
 
 fn find_area_instance(world: &mut World, area: Area) -> Option<Entity> {
@@ -293,7 +407,11 @@ fn capture_evicted_entity(world: &mut World, area: Area, entity: Entity) {
         evicted.state.npcs.insert(id, record);
     }
     if let Some(merchant) = merchant {
-        evicted.state.merchants.insert(merchant.id(), merchant);
+        let id = merchant.id();
+        evicted.state.merchants.insert(id, merchant);
+        evicted
+            .merchant_positions
+            .insert(id, transform.translation.to_array());
     }
     if let Some((id, saved)) = pickup {
         if let Some(id) = id {
@@ -442,33 +560,189 @@ fn has_evicted_npc_elsewhere(
     Ok(cell_of(Vec3::from_array(record.actor.position), width_m)? != cell)
 }
 
-fn apply_evicted_merchant(world: &mut World, area: Area, entity: Entity) -> bool {
+fn merchant_record_id(world: &World, area: Area, entity: Entity) -> Option<ContentId> {
     let by_npc = world
         .get::<NpcId>(entity)
         .map(|npc| ContentId::new(npc.key()));
     let by_component = world.get::<Merchant>(entity).map(Merchant::id);
-    let record_id = {
-        let merchants = &world
-            .resource::<LiveAreaRecords>()
-            .evicted(area)
-            .state
-            .merchants;
-        by_npc
-            .filter(|id| merchants.contains_key(id))
-            .or_else(|| by_component.filter(|id| merchants.contains_key(id)))
+    let merchants = &world
+        .resource::<LiveAreaRecords>()
+        .evicted(area)
+        .state
+        .merchants;
+    by_npc
+        .filter(|id| merchants.contains_key(id))
+        .or_else(|| by_component.filter(|id| merchants.contains_key(id)))
+}
+
+fn apply_evicted_merchant(
+    world: &mut World,
+    area: Area,
+    entity: Entity,
+    cell: [i64; 2],
+    width_m: f32,
+) -> Result<bool, String> {
+    let Some(id) = merchant_record_id(world, area, entity) else {
+        return Ok(false);
     };
-    let Some(id) = record_id else {
-        return false;
+    let pos_matches = match world
+        .resource::<LiveAreaRecords>()
+        .evicted(area)
+        .merchant_positions
+        .get(&id)
+        .copied()
+    {
+        Some(pos) => cell_of(Vec3::from_array(pos), width_m)? == cell,
+        None => true,
     };
-    let merchant = world
-        .resource_mut::<LiveAreaRecords>()
-        .evicted_mut(area)
+    if !pos_matches {
+        return Ok(false);
+    }
+    let mut records = world.resource_mut::<LiveAreaRecords>();
+    let evicted = records.evicted_mut(area);
+    let merchant = evicted
         .state
         .merchants
         .remove(&id)
         .expect("evicted merchant checked above");
+    evicted.merchant_positions.remove(&id);
     world.entity_mut(entity).insert(merchant);
-    true
+    Ok(true)
+}
+
+fn has_evicted_merchant_elsewhere(
+    world: &World,
+    area: Area,
+    entity: Entity,
+    cell: [i64; 2],
+    width_m: f32,
+) -> Result<bool, String> {
+    let Some(id) = merchant_record_id(world, area, entity) else {
+        return Ok(false);
+    };
+    let Some(pos) = world
+        .resource::<LiveAreaRecords>()
+        .evicted(area)
+        .merchant_positions
+        .get(&id)
+        .copied()
+    else {
+        return Ok(false);
+    };
+    Ok(cell_of(Vec3::from_array(pos), width_m)? != cell)
+}
+
+fn respawn_unmatched_encounters(
+    world: &mut World,
+    area: Area,
+    cell: [i64; 2],
+    width_m: f32,
+    live_encounters: &BTreeSet<EncounterId>,
+) -> Result<usize, String> {
+    let mut matching = Vec::new();
+    for (&id, record) in &world
+        .resource::<LiveAreaRecords>()
+        .evicted(area)
+        .state
+        .encounters
+    {
+        if !live_encounters.contains(&id)
+            && cell_of(Vec3::from_array(record.actor.position), width_m)? == cell
+        {
+            matching.push(id);
+        }
+    }
+    let mut count = 0;
+    for id in matching {
+        let Some(entity) = spawn_encounter_from_catalog(world, area, id) else {
+            continue;
+        };
+        world.flush();
+        if apply_evicted_encounter(world, area, entity, id, cell, width_m)? {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+fn spawn_encounter_from_catalog(world: &mut World, area: Area, id: EncounterId) -> Option<Entity> {
+    match id {
+        EncounterId::Added(content_id) => {
+            if !world.contains_resource::<Placements>()
+                || !world.contains_resource::<Enemies>()
+                || !world.contains_resource::<EnemyVisuals>()
+            {
+                return None;
+            }
+            world.resource_scope(|world, placements: Mut<Placements>| {
+                let entry = placements
+                    .encounters()
+                    .find(|entry| entry.id == content_id && entry.area == area)?;
+                world.resource_scope(|world, enemies: Mut<Enemies>| {
+                    let definition = enemies.get(entry.enemy).ok()?;
+                    world.resource_scope(|world, visuals: Mut<EnemyVisuals>| {
+                        let chamber = entry
+                            .chamber
+                            .and_then(|chamber_id| placements.sawjaw_chamber(chamber_id));
+                        let home = Transform::from_translation(entry.position.into())
+                            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+                        let mut commands = world.commands();
+                        let entity = spawn_variant(
+                            &mut commands,
+                            &visuals,
+                            definition,
+                            home,
+                            entry.area,
+                            id,
+                            entry.class(),
+                            chamber,
+                        );
+                        own_in_area(&mut commands, entity, area);
+                        Some(entity)
+                    })
+                })
+            })
+        }
+        EncounterId::Guard(post) => {
+            if area != Area::Surface
+                || !world.contains_resource::<Placements>()
+                || !world.contains_resource::<GameAssets>()
+                || !world.contains_resource::<Assets<Gltf>>()
+                || !world.contains_resource::<Enemies>()
+                || !world.contains_resource::<crate::content::Npcs>()
+                || !world.contains_resource::<Items>()
+            {
+                return None;
+            }
+            world.resource_scope(|world, placements: Mut<Placements>| {
+                let entry = placements
+                    .guard_posts()
+                    .find(|entry| entry.post() == post)?;
+                world.resource_scope(|world, assets: Mut<GameAssets>| {
+                    world.resource_scope(|world, models: Mut<Assets<Gltf>>| {
+                        world.resource_scope(|world, enemies: Mut<Enemies>| {
+                            world.resource_scope(|world, npcs: Mut<Npcs>| {
+                                world.resource_scope(|world, items: Mut<Items>| {
+                                    let mut commands = world.commands();
+                                    let entity = spawn_guard_post(
+                                        &mut commands,
+                                        entry,
+                                        &assets,
+                                        &models,
+                                        &enemies,
+                                        &npcs,
+                                        &items,
+                                    );
+                                    own_in_area(&mut commands, entity, area);
+                                    Some(entity)
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        }
+    }
 }
 
 fn respawn_evicted_pickups(

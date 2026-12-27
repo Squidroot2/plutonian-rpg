@@ -120,6 +120,7 @@ pub(super) struct LiveAreaState {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct EvictedArea {
     pub(super) state: LiveAreaState,
+    pub(super) merchant_positions: BTreeMap<ContentId, [f32; 3]>,
     pub(super) pickups: BTreeMap<LoosePickupId, SavedPickup>,
     pub(super) unkeyed_pickups: Vec<SavedPickup>,
 }
@@ -199,8 +200,8 @@ impl LiveAreaRecords {
         LoosePickupId(self.next_pickup_id)
     }
 
-    /// Whether any evicted living actor inside a resident Area carries
-    /// natural health recovery that must tick with gameplay time.
+    /// Whether any evicted living actor inside a resident Area still has
+    /// missing health or an active recovery delay to tick with gameplay time.
     pub(crate) fn has_evicted_recovery(&self) -> bool {
         Area::VARIANTS.iter().copied().any(|area| {
             if self.is_absent(area) {
@@ -210,11 +211,11 @@ impl LiveAreaRecords {
             state
                 .encounters
                 .values()
-                .any(|record| !record.actor.dead && record.actor.recovery.is_some())
+                .any(|record| actor_needs_recovery_tick(&record.actor))
                 || state
                     .npcs
                     .values()
-                    .any(|record| !record.actor.dead && record.actor.recovery.is_some())
+                    .any(|record| actor_needs_recovery_tick(&record.actor))
         })
     }
 
@@ -548,6 +549,13 @@ fn heal_record(actor: &mut LiveActor) {
     }
 }
 
+fn actor_needs_recovery_tick(actor: &LiveActor) -> bool {
+    !actor.dead
+        && actor
+            .recovery
+            .is_some_and(|recovery| actor.health < actor.maximum || !recovery.wait.is_zero())
+}
+
 fn advance_actor_recovery(actor: &mut LiveActor, delta: std::time::Duration) {
     if actor.dead {
         return;
@@ -836,7 +844,7 @@ pub(super) fn restore_encounter_entity(
         }
     }
     if !actor.dead
-        && mode == ActorRestoreMode::Cell
+        && matches!(mode, ActorRestoreMode::Cell | ActorRestoreMode::Recovery)
         && let Some(saved_recovery) = actor.recovery
         && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
     {
@@ -921,7 +929,7 @@ pub(super) fn restore_npc_entity(
         }
     }
     if !actor.dead
-        && mode == ActorRestoreMode::Cell
+        && matches!(mode, ActorRestoreMode::Cell | ActorRestoreMode::Recovery)
         && let Some(saved_recovery) = actor.recovery
         && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
     {

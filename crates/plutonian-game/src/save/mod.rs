@@ -22,7 +22,10 @@ use capture::{
     capture_corpse_loot, capture_encounters, capture_experience, capture_npcs,
     collected_pickups_after_renewal,
 };
-pub use cells::{CellEvictionReport, evict_cell, is_in_flight_consequence, reload_cell_records};
+pub use cells::{
+    CellEvictionReport, EvictedCellActors, evict_cell, evicted_actors_in_cell,
+    is_in_flight_consequence, reload_cell_records,
+};
 use clock::next_sleep_clock;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};

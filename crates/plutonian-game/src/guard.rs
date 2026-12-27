@@ -127,12 +127,32 @@ fn spawn_guards(
     npcs: Res<Npcs>,
     items: Res<Items>,
 ) {
-    if event.area != crate::world::Area::Surface {
+    if event.area != crate::world::Area::Surface || *layout != WorldLayout::Campaign {
         return;
     }
-    if *layout != WorldLayout::Campaign {
-        return;
+    for entry in placements.guard_posts() {
+        let _ = spawn_guard_post(
+            &mut commands,
+            entry,
+            &assets,
+            &models,
+            &enemies,
+            &npcs,
+            &items,
+        );
     }
+}
+
+/// Spawn one authored guard post instance and return its entity.
+pub(crate) fn spawn_guard_post(
+    commands: &mut Commands,
+    entry: &crate::content::GuardPostPlacement,
+    assets: &GameAssets,
+    models: &Assets<Gltf>,
+    enemies: &Enemies,
+    npcs: &Npcs,
+    items: &Items,
+) -> Entity {
     let scene = models
         .get(&assets.character)
         .expect("the loaded character rig must remain available")
@@ -142,82 +162,81 @@ fn spawn_guards(
         .get(EnemyArchetype::Guard.id())
         .expect("guard definition is validated")
         .guard_role();
-    for entry in placements.guard_posts() {
-        let post = entry.post();
-        let npc = entry.npc();
-        let (ranks, inventory, equipment) = npcs.loadout(npc, &items);
-        let item = equipment
-            .get(EquipmentSlot::MainHand)
-            .expect("a validated guard must have a main-hand weapon");
-        let appearance = npcs.appearance(npc);
-        commands
-            .spawn((
-                (
-                    Enemy,
-                    SessionEntity,
-                    post,
-                    OUTPOST_GROUP,
-                    EncounterId::Guard(post),
-                    entry.class(),
-                    npc,
-                    Name::new(name.to_owned()),
+    let post = entry.post();
+    let npc = entry.npc();
+    let (ranks, inventory, equipment) = npcs.loadout(npc, items);
+    let item = equipment
+        .get(EquipmentSlot::MainHand)
+        .expect("a validated guard must have a main-hand weapon");
+    let appearance = npcs.appearance(npc);
+    commands
+        .spawn((
+            (
+                Enemy,
+                SessionEntity,
+                post,
+                OUTPOST_GROUP,
+                EncounterId::Guard(post),
+                entry.class(),
+                npc,
+                Name::new(name.to_owned()),
+            ),
+            (
+                ranks.actor_components(),
+                inventory,
+                equipment,
+                WeaponAttack::default(),
+                WeaponStance::Drawn,
+                NpcGait::default(),
+            ),
+            (
+                Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
+                RigidBody::Kinematic,
+                CustomPositionIntegration,
+                entry.home(),
+                Visibility::default(),
+            ),
+            (
+                StatusProfile::new(
+                    ActorKind::Enemy,
+                    [ActorCapability::Movement, ActorCapability::MeleeAttack],
                 ),
-                (
-                    ranks.actor_components(),
-                    inventory,
-                    equipment,
-                    WeaponAttack::default(),
-                    WeaponStance::Drawn,
-                    NpcGait::default(),
-                ),
-                (
-                    Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
-                    RigidBody::Kinematic,
-                    CustomPositionIntegration,
-                    entry.home(),
-                    Visibility::default(),
-                ),
-                (
-                    StatusProfile::new(
-                        ActorKind::Enemy,
-                        [ActorCapability::Movement, ActorCapability::MeleeAttack],
-                    ),
-                    ActorStatuses::default(),
-                    GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
-                    enemy::ReturnPath::new(AgentSize::Humanoid, Area::Surface),
-                    GuardAction {
-                        chase_speed,
-                        next_hand: Hand::Main,
-                        ready: None,
-                        chasing: false,
-                    },
-                    HitReaction::new(enemy::HIT_REACTION_SECONDS),
-                    RemoveColliderOnDeath,
-                    ExperienceReward::new(xp),
-                    CorpseLoot {
-                        stacks: vec![Pickup { item, quantity: 1 }],
-                        area: Area::Surface,
-                    },
-                    Speaker::new(npc, Area::Surface, entry.interaction_height_m),
-                ),
-            ))
-            .with_children(|parent| {
-                parent
-                    .spawn((
-                        ActorVisual::Npc,
-                        PendingScene,
-                        WorldAssetRoot(scene.clone()),
-                        Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
-                            .with_scale(Vec3::splat(appearance.scale())),
-                        appearance,
-                    ))
-                    .observe(scene_ready)
-                    .observe(bind_actor_animation)
-                    .observe(bind_equipment_attachments)
-                    .observe(bind_actor_appearance);
-                enemy::spawn_hit_glow(parent);
-            });
-    }
+                ActorStatuses::default(),
+                GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
+                enemy::ReturnPath::new(AgentSize::Humanoid, Area::Surface),
+                GuardAction {
+                    chase_speed,
+                    next_hand: Hand::Main,
+                    ready: None,
+                    chasing: false,
+                },
+                HitReaction::new(enemy::HIT_REACTION_SECONDS),
+                RemoveColliderOnDeath,
+                ExperienceReward::new(xp),
+                CorpseLoot {
+                    stacks: vec![Pickup { item, quantity: 1 }],
+                    area: Area::Surface,
+                },
+                Speaker::new(npc, Area::Surface, entry.interaction_height_m),
+            ),
+        ))
+        .with_children(|parent| {
+            parent
+                .spawn((
+                    ActorVisual::Npc,
+                    PendingScene,
+                    WorldAssetRoot(scene.clone()),
+                    Transform::from_translation(-Vec3::Y * PLAYER_GROUND_OFFSET)
+                        .with_scale(Vec3::splat(appearance.scale())),
+                    appearance,
+                ))
+                .observe(scene_ready)
+                .observe(bind_actor_animation)
+                .observe(bind_equipment_attachments)
+                .observe(bind_actor_appearance);
+            enemy::spawn_hit_glow(parent);
+        })
+        .id()
 }
 
 fn plan_guard_actions(
