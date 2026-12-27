@@ -244,11 +244,15 @@ Use the `tracy-capture` and Tracy GUI versions that match `tracy-client-sys` in 
 ```sh
 cargo build --locked --profile profiling --features smoke,trace-memory --bin plutonian-rpg
 tracy-capture -o target/population-memory.tracy &
-BEVY_ASSET_ROOT=. TRACY_NO_EXIT=1 PLUTONIAN_POPULATION_WORKLOAD=dense-pursuers-100 \
+BEVY_ASSET_ROOT=. PLUTONIAN_POPULATION_WORKLOAD=dense-pursuers-100 \
   PLUTONIAN_POPULATION_OUT=target/population-memory \
   target/profiling/plutonian-rpg --smoke-population --windowed
 ```
 
+Let the game exit by itself:
+it goes on sending the trace for several minutes after the run has written its results
+(about 5 minutes for a 750 MB `dense-pursuers-100` capture).
+Frames are so slow under tracing that each runs many fixed ticks.
 Open the capture in the Tracy GUI and use its **Memory** window.
 
 ### Desktop trace
