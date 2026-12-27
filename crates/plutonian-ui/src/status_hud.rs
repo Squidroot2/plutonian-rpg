@@ -13,7 +13,7 @@ use plutonian_game::player_menu::PlayerMenu;
 use plutonian_game::{
     GameState,
     combat::{CombatSystems, Dead},
-    content::{ContentId, StatusDirection, StatusStrength, StatusUnit, Statuses},
+    content::{ContentId, StatusDirection, StatusQuantity, StatusStrength, StatusUnit, Statuses},
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
@@ -88,12 +88,17 @@ fn format_remaining_s(seconds: f64) -> String {
     format!("{tenths:.1}s")
 }
 
-fn format_strength(strength: StatusStrength) -> String {
+/// Format a status strength in the unit its quantity is felt in.
+pub(super) fn format_strength(strength: StatusStrength, quantity: StatusQuantity) -> String {
     let sign = match strength.direction {
         StatusDirection::Increase => "+",
         StatusDirection::Decrease => "-",
     };
-    let amount = f64::from(strength.amount);
+    let mut amount = f64::from(strength.amount);
+    if quantity == StatusQuantity::Defense {
+        // Hits resolve in whole points of defense.
+        amount = amount.round();
+    }
     let rounded = amount.round();
     let value = if (amount - rounded).abs() <= 1e-6 {
         format!("{rounded:.0}")
@@ -102,6 +107,7 @@ fn format_strength(strength: StatusStrength) -> String {
     };
     let unit = match strength.unit {
         StatusUnit::Percent => "%",
+        StatusUnit::Flat if quantity == StatusQuantity::HealthRegeneration => " health/s",
         StatusUnit::Flat => "",
     };
     format!("{sign}{value}{unit}")
@@ -144,14 +150,14 @@ pub(crate) fn resolve_status_entries(
         let evaluation = statuses.evaluate_quantity(catalog, quantity);
         for group in evaluation.groups {
             for view in group.contributors.into_iter().chain(group.suppressed) {
-                ordered_instances.push(view);
+                ordered_instances.push((quantity, view));
             }
         }
     }
-    ordered_instances.sort_by_key(|view| (view.group_id, view.accepted_order));
+    ordered_instances.sort_by_key(|(_, view)| (view.group_id, view.accepted_order));
 
     let mut entries = Vec::with_capacity(ordered_instances.len() + statuses.cooldowns().len());
-    for view in ordered_instances {
+    for (quantity, view) in ordered_instances {
         let pair = (view.group_id, view.key.effect_id);
         let stack_total = stack_counts.get(&pair).copied().unwrap_or(1);
         let stack_index = stack_seen
@@ -178,7 +184,7 @@ pub(crate) fn resolve_status_entries(
         } else {
             StatusHudState::Active
         };
-        parts.push(format_strength(view.strength));
+        parts.push(format_strength(view.strength, quantity));
         if let Some(remaining_uses) = view.remaining_uses {
             parts.push(format_uses(remaining_uses, view.reserved_uses));
         }
@@ -608,7 +614,10 @@ mod tests {
             rows[0].detail
         );
         assert!(
-            rows[0].detail.contains(&format_strength(discount.strength)),
+            rows[0].detail.contains(&format_strength(
+                discount.strength,
+                StatusQuantity::PowerCost
+            )),
             "{}",
             rows[0].detail
         );

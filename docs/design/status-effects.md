@@ -34,6 +34,20 @@ clamping each group to its bound before applying to the mechanic's derived value
 The owning mechanic enforces its own final bounds (such as non-negative Uumma cost
 or unchanged minimum Focus requirements).
 
+## Defense and healing over time
+
+A defense status adds to worn defense as each hit resolves, after any block,
+so it needs no upkeep on the actor's gear-derived defense.
+Neither effect depends on a particular mechanic, unlike a movement slow or a casting discount;
+each catalog entry still names the actors and capabilities it is meant for.
+
+A heal-over-time status restores health on the same gameplay clock that expires it,
+so whatever freezes the timer also freezes the healing.
+It ignores the post-hit wait that governs natural recovery, and never revives a defeated actor.
+
+A status granted by a Power's cast scales with the caster's Power strength when the cast completes;
+statuses granted by hits keep their catalog strength.
+
 ## Quotes, reservations, and cooldowns
 
 Durations and cooldowns advance only in active gameplay time,

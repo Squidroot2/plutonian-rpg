@@ -48,10 +48,11 @@ impl Powers {
         Ok(())
     }
 
-    /// Every on-hit status a Power names must exist and be granted by that Power's hits.
+    /// Every status a Power grants must exist and be granted by that Power's cast or hits,
+    /// and every status those events grant must belong to a Power, or nothing would ever grant it.
     pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for (&id, entry) in &self.0 {
-            let Some(status) = entry.targeting.on_hit_status() else {
+            let Some((status, trigger)) = entry.targeting.granted_status() else {
                 continue;
             };
             let Some(definition) = statuses.get(status) else {
@@ -60,9 +61,9 @@ impl Powers {
                     Self::PATH
                 ));
             };
-            if definition.trigger != StatusTriggerEvent::ConfirmedPowerHit {
+            if definition.trigger != trigger {
                 return Err(format!(
-                    "{} entry {id}: status {status} must use the ConfirmedPowerHit trigger",
+                    "{} entry {id}: status {status} must use the {trigger:?} trigger",
                     Self::PATH
                 ));
             }
@@ -72,6 +73,26 @@ impl Powers {
                 return Err(format!(
                     "{} entry {id}: status {status} is conditioned on another Power",
                     Self::PATH
+                ));
+            }
+        }
+        for definition in &statuses.statuses {
+            let from_power = matches!(
+                definition.trigger,
+                StatusTriggerEvent::ConfirmedCast | StatusTriggerEvent::ConfirmedPowerHit
+            );
+            let granted = self.0.values().any(|power| {
+                power
+                    .targeting
+                    .granted_status()
+                    .is_some_and(|(status, _)| status == definition.id)
+            });
+            if from_power && !granted {
+                return Err(format!(
+                    "{} entry {}: no Power grants this {:?} status",
+                    Statuses::PATH,
+                    definition.id,
+                    definition.trigger
                 ));
             }
         }
@@ -96,6 +117,13 @@ pub enum PowerTargeting {
     SelfHeal {
         strength: u16,
     },
+    SelfStamina {
+        strength: u16,
+    },
+    /// Grants the caster a status whose strength scales with Power strength.
+    SelfStatus {
+        status: ContentId,
+    },
     Projectile {
         damage: u16,
         speed_mps: f32,
@@ -118,11 +146,20 @@ impl PowerTargeting {
     /// The status this Power grants to whoever it hits, if any.
     pub(crate) fn on_hit_status(self) -> Option<ContentId> {
         match self {
-            Self::SelfHeal { .. } => None,
+            Self::SelfHeal { .. } | Self::SelfStamina { .. } | Self::SelfStatus { .. } => None,
             Self::Projectile { on_hit_status, .. } | Self::OutwardPulse { on_hit_status, .. } => {
                 on_hit_status
             }
         }
+    }
+
+    /// The status this Power grants, if any, and the event that must grant it.
+    fn granted_status(self) -> Option<(ContentId, StatusTriggerEvent)> {
+        if let Self::SelfStatus { status } = self {
+            return Some((status, StatusTriggerEvent::ConfirmedCast));
+        }
+        self.on_hit_status()
+            .map(|status| (status, StatusTriggerEvent::ConfirmedPowerHit))
     }
 }
 
@@ -143,6 +180,13 @@ impl PowerDefinition {
                     return Err("Self-heal strength must be positive".into());
                 }
             }
+            PowerTargeting::SelfStamina { strength } => {
+                if strength == 0 {
+                    return Err("Self-stamina strength must be positive".into());
+                }
+            }
+            // The status catalog loads later; see `Powers::validate_statuses`.
+            PowerTargeting::SelfStatus { .. } => {}
             PowerTargeting::Projectile {
                 damage,
                 speed_mps,
@@ -198,8 +242,34 @@ mod tests {
         .expect("test Power parses")
     }
 
+    /// The shipped status catalog cut down to `id`, or to nothing if it is unknown.
+    fn only_status(id: &str) -> Statuses {
+        let mut statuses = test_statuses().clone();
+        statuses
+            .statuses
+            .retain(|status| status.id == ContentId::new(id));
+        statuses
+    }
+
     #[test]
-    fn rejects_pulses_that_cannot_strike_and_statuses_a_power_hit_cannot_grant() {
+    fn rejects_a_power_status_that_no_power_grants() {
+        let powers = catalog("SelfHeal(strength: 1)");
+        for (status, valid) in [
+            ("crystalline_ward", false),
+            ("rime_bolt_slow", false),
+            // Weapon hits need no Power.
+            ("timed_movement_slow", true),
+        ] {
+            assert_eq!(
+                powers.validate_statuses(&only_status(status)).is_ok(),
+                valid,
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_pulses_that_cannot_strike_and_statuses_the_power_cannot_grant() {
         for targeting in [
             "OutwardPulse(damage: 0, radius_m: 3.0)",
             "OutwardPulse(damage: 5, radius_m: 0.0)",
@@ -207,21 +277,29 @@ mod tests {
         ] {
             assert!(catalog(targeting).validate().is_err(), "{targeting}");
         }
-        for (status, valid) in [
-            ("rime_bolt_slow", true),
-            ("missing_status", false),
+        for (status, from_hit, from_cast) in [
+            ("rime_bolt_slow", true, false),
+            ("crystalline_ward", false, true),
+            ("missing_status", false, false),
             // Weapon hits grant this one.
-            ("timed_movement_slow", false),
+            ("timed_movement_slow", false, false),
         ] {
-            let status = format!("on_hit_status: Some(\"{status}\")");
-            for targeting in [
-                format!("OutwardPulse(damage: 5, radius_m: 3.0, {status})"),
-                format!("Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, {status})"),
+            let on_hit = format!("on_hit_status: Some(\"{status}\")");
+            for (targeting, valid) in [
+                (
+                    format!("OutwardPulse(damage: 5, radius_m: 3.0, {on_hit})"),
+                    from_hit,
+                ),
+                (
+                    format!("Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, {on_hit})"),
+                    from_hit,
+                ),
+                (format!("SelfStatus(status: \"{status}\")"), from_cast),
             ] {
                 let powers = catalog(&targeting);
                 powers.validate().expect("the Power itself is valid");
                 assert_eq!(
-                    powers.validate_statuses(test_statuses()).is_ok(),
+                    powers.validate_statuses(&only_status(status)).is_ok(),
                     valid,
                     "{targeting}"
                 );
@@ -230,24 +308,27 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_on_hit_status_conditioned_on_another_power() {
-        const STATUS: ContentId = ContentId::new("rime_bolt_slow");
-        let powers = catalog(
-            "Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, on_hit_status: Some(\"rime_bolt_slow\"))",
-        );
-        for (required, valid) in [("test", true), ("rime_bolt", false)] {
-            let mut statuses = test_statuses().clone();
-            statuses
-                .statuses
-                .iter_mut()
-                .find(|status| status.id == STATUS)
-                .expect("shipped status")
-                .conditions = vec![StatusEventCondition::Power(ContentId::new(required))];
-            assert_eq!(
-                powers.validate_statuses(&statuses).is_ok(),
-                valid,
-                "{required}"
-            );
+    fn rejects_a_granted_status_conditioned_on_another_power() {
+        for (status, targeting) in [
+            (
+                "rime_bolt_slow",
+                "Projectile(damage: 5, speed_mps: 9.0, travel_m: 9.0, on_hit_status: Some(\"rime_bolt_slow\"))",
+            ),
+            (
+                "crystalline_ward",
+                "SelfStatus(status: \"crystalline_ward\")",
+            ),
+        ] {
+            for (required, valid) in [("test", true), ("heal", false)] {
+                let mut statuses = only_status(status);
+                statuses.statuses[0].conditions =
+                    vec![StatusEventCondition::Power(ContentId::new(required))];
+                assert_eq!(
+                    catalog(targeting).validate_statuses(&statuses).is_ok(),
+                    valid,
+                    "{status} conditioned on {required}"
+                );
+            }
         }
     }
 }
