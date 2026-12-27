@@ -7,11 +7,13 @@
 
 use super::{DialogueContextMut, DialogueContextRef};
 use crate::{
-    content::{ContentId, Items, Recipes, Skills},
+    content::{BackgroundId, ContentId, Items, Powers, Recipes, Skills},
     inventory::{Inventory, ItemKind},
+    order::OrderRank,
     quest::{QuestAction, QuestCatalog, QuestStatus},
     trading::{ShopId, item_prices},
 };
+use bevy::prelude::DetectChangesMut;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -39,6 +41,12 @@ pub(super) enum Condition {
         item: ItemKind,
         count: u32,
     },
+    /// The player has learned this Power, however they came by it.
+    KnowsPower(ContentId),
+    /// The player's confirmed standing in The Order is this rank or higher.
+    OrderRankAtLeast(OrderRank),
+    /// The profession chosen at creation, for flavor lines.
+    Background(BackgroundId),
     /// The speaker is a merchant whose shop is unlocked.
     CanTrade,
     GuardsHostile,
@@ -73,6 +81,8 @@ pub(super) enum Effect {
         count: u32,
     },
     UnlockShop(ShopId),
+    /// Set the player's confirmed standing in The Order.
+    SetOrderRank(OrderRank),
 }
 
 /// One way a chosen topic can resolve.
@@ -94,6 +104,7 @@ pub(crate) struct DialogueReferences<'a> {
     pub(crate) items: &'a Items,
     pub(crate) recipes: &'a Recipes,
     pub(crate) skills: &'a Skills,
+    pub(crate) powers: &'a Powers,
     pub(crate) quests: &'a QuestCatalog,
 }
 
@@ -134,6 +145,9 @@ impl Condition {
             Self::CanCarry { item, count } => {
                 context.inventory.can_add(*item, *count, context.items)
             }
+            Self::KnowsPower(power) => context.known_powers.knows(*power),
+            Self::OrderRankAtLeast(rank) => context.order_rank >= *rank,
+            Self::Background(background) => context.background == Some(*background),
             Self::CanTrade => context.can_trade,
             Self::GuardsHostile => context.guards_hostile,
             Self::Not(condition) => !condition.holds(context),
@@ -164,6 +178,9 @@ impl Condition {
             }
             Self::HasItem { item, count } | Self::CanCarry { item, count } => {
                 validate_count(*item, *count)
+            }
+            Self::OrderRankAtLeast(OrderRank::None) => {
+                Err("asks for at least no Order rank, which always holds".into())
             }
             _ => Ok(()),
         }
@@ -199,7 +216,17 @@ impl Condition {
                     condition.validate_references(references)?;
                 }
             }
-            Self::Occurred(_) | Self::BeaconPowered | Self::CanTrade | Self::GuardsHostile => {}
+            Self::KnowsPower(power) => {
+                if references.powers.get(*power).is_err() {
+                    return Err(format!("names unknown power {power}"));
+                }
+            }
+            Self::Occurred(_)
+            | Self::BeaconPowered
+            | Self::OrderRankAtLeast(_)
+            | Self::Background(_)
+            | Self::CanTrade
+            | Self::GuardsHostile => {}
         }
         Ok(())
     }
@@ -233,6 +260,9 @@ impl Effect {
                 context.scrip.0 = context.scrip.0.saturating_add(payout);
             }
             Self::UnlockShop(shop) => context.shop_unlocks.unlock(shop),
+            Self::SetOrderRank(rank) => {
+                context.order_rank.set_if_neq(rank);
+            }
         }
     }
 
@@ -243,7 +273,10 @@ impl Effect {
             | Self::EnsureItem { item, count }
             | Self::GiveItem { item, count }
             | Self::SellItem { item, count } => Some((item, count)),
-            Self::Record(_) | Self::LearnRecipe(_) | Self::UnlockShop(_) => None,
+            Self::Record(_)
+            | Self::LearnRecipe(_)
+            | Self::UnlockShop(_)
+            | Self::SetOrderRank(_) => None,
         }
     }
 

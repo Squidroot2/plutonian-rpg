@@ -26,8 +26,9 @@ Gameplay rules sit directly beside the dialogue text so adding or revising a con
 requires only catalog edits rather than per-topic Rust handlers.
 
 Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-game/src/dialogue/rules.rs`:
-conditions inspect quest state, recorded actions, inventory, trade access, and outpost hostility;
-effects record quest actions, teach recipes, transfer or sell items, and unlock shops.
+conditions inspect quest state, recorded actions, inventory, known Powers, Order rank, background,
+trade access, and outpost hostility;
+effects record quest actions, teach recipes, transfer or sell items, unlock shops, and set Order rank.
 A topic evaluates its conditions before applying any effects,
 picking the first matching outcome from an ordered list so every valid choice produces a reply.
 New conditions or effects are added only when a rule is reusable across conversations.

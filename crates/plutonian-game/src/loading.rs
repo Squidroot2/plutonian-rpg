@@ -443,7 +443,13 @@ fn check(
         ResMut<Assets<Mesh>>,
     ),
     (catalogs, dialogue_catalogs): (Res<Assets<QuestCatalog>>, Res<Assets<DialogueCatalog>>),
-    (items, recipes, skills, npcs): (Res<Items>, Res<Recipes>, Res<Skills>, Res<Npcs>),
+    (items, recipes, skills, powers, npcs): (
+        Res<Items>,
+        Res<Recipes>,
+        Res<Skills>,
+        Res<crate::content::Powers>,
+        Res<Npcs>,
+    ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     clips: Res<Assets<AnimationClip>>,
@@ -532,6 +538,7 @@ fn check(
         items: &items,
         recipes: &recipes,
         skills: &skills,
+        powers: &powers,
         quests: catalog,
     }) {
         status.error = Some(format!("Invalid dialogue catalogue: {error}"));

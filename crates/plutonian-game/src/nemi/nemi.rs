@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, CarryLimits},
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
-    content::{Items, NpcId, Statuses},
+    content::{BackgroundId, Items, NpcId, Statuses},
     crossing::village::Homebound,
     dialogue::{Availability, Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     equipment::Equipment,
@@ -10,8 +10,10 @@ use crate::{
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
     inventory::Inventory,
     navigation::{AgentSize, Navigation, PathFollower},
+    order::OrderRank,
     player::{NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player},
     player_menu::PlayerMenu,
+    powers::KnownPowers,
     quest::{QuestAction, QuestJournal},
     skills::SkillRanks,
     statuses::ActorStatuses,
@@ -309,6 +311,9 @@ fn initiate_opening_greeting(
             &Inventory,
             &AttributeRanks,
             &SkillRanks,
+            &KnownPowers,
+            &OrderRank,
+            Option<&BackgroundId>,
         ),
         (Without<Dead>, Without<Nemi>),
     >,
@@ -328,7 +333,17 @@ fn initiate_opening_greeting(
         return;
     }
     let (
-        Ok((player, controller, player_transform, inventory, ranks, skills)),
+        Ok((
+            player,
+            controller,
+            player_transform,
+            inventory,
+            ranks,
+            skills,
+            known_powers,
+            &order_rank,
+            background,
+        )),
         Ok((nemi, mut greeting, flee, speaker, merchant, mut nemi_transform)),
     ) = (players.single(), keepers.single_mut())
     else {
@@ -389,6 +404,9 @@ fn initiate_opening_greeting(
         inventory,
         items: &items,
         skills,
+        known_powers,
+        order_rank,
+        background: background.copied(),
         can_trade,
         guards_hostile: journal.guard_hostile()
             || security.as_deref().is_some_and(|alarm| alarm.hostile),

@@ -17,7 +17,7 @@ pub(crate) use plutonian_game::{
     worm_nest,
 };
 #[cfg(test)]
-pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, roach, sawjaw};
+pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) use plutonian_game::{charger_roach, controls, player_menu, spitter_roach, terrain};
 #[cfg(any(test, feature = "headless"))]

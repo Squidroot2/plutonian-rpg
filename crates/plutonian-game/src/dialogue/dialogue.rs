@@ -4,12 +4,15 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
+    content::BackgroundId,
     content::{Items, NpcId},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
+    order::OrderRank,
     player::Player,
+    powers::KnownPowers,
     quest::QuestJournal,
     skills::{HasSkill, SkillRanks},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
@@ -270,6 +273,9 @@ pub struct DialogueContextRef<'a> {
     pub inventory: &'a Inventory,
     pub items: &'a Items,
     pub skills: &'a SkillRanks,
+    pub known_powers: &'a KnownPowers,
+    pub order_rank: OrderRank,
+    pub background: Option<BackgroundId>,
     pub can_trade: bool,
     /// Whether the shared guard alarm stands, sampled directly from
     /// `OutpostSecurity` alongside the journal mirror so a topic can
@@ -285,6 +291,9 @@ pub struct DialogueContextMut<'a> {
     pub known_recipes: Mut<'a, KnownRecipes>,
     pub items: &'a Items,
     pub skills: &'a SkillRanks,
+    pub known_powers: &'a KnownPowers,
+    pub order_rank: Mut<'a, OrderRank>,
+    pub background: Option<BackgroundId>,
     pub charm: PriceMultiplier,
     pub shop_unlocks: Mut<'a, ShopUnlocks>,
     pub can_trade: bool,
@@ -299,6 +308,9 @@ impl DialogueContextMut<'_> {
             inventory: &self.inventory,
             items: self.items,
             skills: self.skills,
+            known_powers: self.known_powers,
+            order_rank: *self.order_rank,
+            background: self.background,
             can_trade: self.can_trade,
             guards_hostile: self.guards_hostile,
         }
@@ -627,6 +639,9 @@ pub fn handle_input(
             &mut Inventory,
             &mut Scrip,
             &mut KnownRecipes,
+            &KnownPowers,
+            &mut OrderRank,
+            Option<&BackgroundId>,
         ),
         Without<Dead>,
     >,
@@ -671,6 +686,9 @@ pub fn handle_input(
         inventory,
         scrip,
         known_recipes,
+        known_powers,
+        order_rank,
+        background,
     )) = players.single_mut()
     else {
         dialogue.request_close();
@@ -720,6 +738,9 @@ pub fn handle_input(
         known_recipes,
         items: &items,
         skills: skill_ranks,
+        known_powers,
+        order_rank,
+        background: background.copied(),
         charm,
         shop_unlocks: shop_unlocks.into(),
         can_trade,
@@ -871,7 +892,11 @@ pub fn choose_shipped_topic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{content::Skills, quest::QuestCatalog};
+    use crate::{
+        content::{ContentId, Skills},
+        inventory::ItemKind,
+        quest::QuestCatalog,
+    };
 
     fn shipped_references() -> DialogueReferences<'static> {
         static QUESTS: std::sync::OnceLock<QuestCatalog> = std::sync::OnceLock::new();
@@ -879,6 +904,7 @@ mod tests {
             items: crate::content::test_items(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            powers: crate::content::test_powers(),
             quests: QUESTS.get_or_init(|| {
                 ron::from_str(include_str!("../../../../data/quests/catalog.quest.ron"))
                     .expect("the shipped quest catalog must parse")
@@ -1023,6 +1049,11 @@ mod tests {
                 ),
                 "no trade value",
             ),
+            (
+                topic(r#"KnowsPower("no_such_power")"#, plain),
+                "no_such_power",
+            ),
+            (topic("OrderRankAtLeast(none)", plain), "always holds"),
         ];
         for (authored, expected) in cases {
             let error = validate_with_topic(&authored).expect_err(&authored);
@@ -1031,6 +1062,121 @@ mod tests {
                 "{authored}\nexpected {expected:?}, got: {error}"
             );
         }
+    }
+
+    /// The vocabulary Order lessons are authored with, resolved live:
+    /// early credit for a known Power, rank and background gates,
+    /// promotion, and a manual handover that a full backpack refuses.
+    #[test]
+    fn lesson_rules_read_and_promote_order_standing() {
+        let outcomes: Vec<rules::Outcome> = ron::from_str(
+            r#"[
+                (id: "known", when: [KnowsPower("heal")], text: "Known."),
+                (id: "ranked", when: [OrderRankAtLeast(novice)], text: "Ranked."),
+                (
+                    id: "given",
+                    when: [CanCarry(item: "heal_manual", count: 1)],
+                    effects: [
+                        EnsureItem(item: "heal_manual", count: 1),
+                        SetOrderRank(novice),
+                    ],
+                    text: "Given.",
+                ),
+                (id: "full", text: "Full."),
+            ]"#,
+        )
+        .expect("lesson outcomes parse");
+        rules::validate_outcomes(&outcomes, &[]).expect("lesson outcomes are safe");
+        rules::validate_outcome_references(&outcomes, shipped_references())
+            .expect("lesson outcomes name catalogued content");
+        let mystic: Vec<rules::Condition> =
+            ron::from_str("[Background(mystic)]").expect("background condition parses");
+
+        let items = crate::content::test_items();
+        let manual = ItemKind::HealManual;
+        let heal = ContentId::new("heal");
+        let mut world = World::new();
+        world.init_resource::<QuestJournal>();
+        world.init_resource::<ShopUnlocks>();
+        let player = world
+            .spawn((
+                Inventory::<ItemKind>::default(),
+                Scrip::default(),
+                KnownRecipes::default(),
+                OrderRank::None,
+            ))
+            .id();
+        let skills = SkillRanks::default();
+        let run = |world: &mut World, known: &KnownPowers, background| {
+            world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
+                world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+                    let (inventory, scrip, known_recipes, order_rank) = world
+                        .query::<(
+                            &mut Inventory,
+                            &mut Scrip,
+                            &mut KnownRecipes,
+                            &mut OrderRank,
+                        )>()
+                        .get_mut(world, player)
+                        .expect("the player carries the dialogue state");
+                    let mut context = DialogueContextMut {
+                        journal,
+                        inventory,
+                        scrip,
+                        known_recipes,
+                        items,
+                        skills: &skills,
+                        known_powers: known,
+                        order_rank,
+                        background,
+                        charm: PriceMultiplier::default(),
+                        shop_unlocks,
+                        can_trade: false,
+                        guards_hostile: false,
+                    };
+                    let is_mystic = rules::all_hold(&mystic, &context.as_read_only());
+                    let outcome = rules::resolve(&outcomes, &mut context).id.clone();
+                    (outcome, is_mystic)
+                })
+            })
+        };
+        let unlearned = KnownPowers::default();
+        let learned = KnownPowers {
+            known: [heal].into(),
+            active: None,
+        };
+
+        world
+            .get_mut::<Inventory>(player)
+            .expect("backpack")
+            .next_key = u32::MAX;
+        let refused = run(&mut world, &unlearned, Some(BackgroundId::Mystic));
+        assert_eq!(refused, ("full".into(), true));
+        assert_eq!(
+            world.get::<Inventory>(player).expect("bag").count(manual),
+            0
+        );
+        assert_eq!(world.get::<OrderRank>(player), Some(&OrderRank::None));
+
+        *world.get_mut::<Inventory>(player).expect("backpack") = Inventory::default();
+        let known = run(&mut world, &learned, Some(BackgroundId::Guard));
+        assert_eq!(known, ("known".into(), false));
+        assert_eq!(
+            world.get::<Inventory>(player).expect("bag").count(manual),
+            0
+        );
+
+        assert_eq!(run(&mut world, &unlearned, None), ("given".into(), false));
+        assert_eq!(
+            world.get::<Inventory>(player).expect("bag").count(manual),
+            1
+        );
+        assert_eq!(world.get::<OrderRank>(player), Some(&OrderRank::Novice));
+        assert_eq!(run(&mut world, &unlearned, None).0, "ranked");
+
+        // A higher rank still satisfies a lower gate.
+        world.entity_mut(player).insert(OrderRank::Master);
+        assert_eq!(run(&mut world, &unlearned, None).0, "ranked");
     }
 
     #[test]
@@ -1149,6 +1295,8 @@ mod tests {
             crate::crafting::KnownRecipes::default(),
             crate::trading::Scrip(0),
             SkillRanks::default(),
+            <KnownPowers>::default(),
+            OrderRank::None,
         ));
         let topic: Topic = ron::from_str(
             r#"(
@@ -1179,8 +1327,11 @@ mod tests {
                     &mut crate::crafting::KnownRecipes,
                     &mut crate::trading::Scrip,
                     &SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
                 )>| {
-                    let (inventory, known_recipes, scrip, skills) = &mut *player;
+                    let (inventory, known_recipes, scrip, skills, known_powers, order_rank) =
+                        &mut *player;
                     let mut context = DialogueContextMut {
                         journal: journal.reborrow(),
                         inventory: inventory.reborrow(),
@@ -1189,6 +1340,9 @@ mod tests {
                         scrip: scrip.reborrow(),
                         shop_unlocks: shop_unlocks.reborrow(),
                         skills,
+                        known_powers,
+                        order_rank: order_rank.reborrow(),
+                        background: None,
                         can_trade: false,
                         guards_hostile: false,
                         charm: PriceMultiplier::default(),
@@ -1243,11 +1397,15 @@ mod tests {
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
         let skills = SkillRanks::default();
+        let known_powers = KnownPowers::default();
         let context = DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
             items: crate::content::test_items(),
             skills: &skills,
+            known_powers: &known_powers,
+            order_rank: OrderRank::None,
+            background: None,
             can_trade: false,
             guards_hostile: false,
         };
@@ -1335,6 +1493,9 @@ mod tests {
                 inventory: &inventory,
                 items: crate::content::test_items(),
                 skills: ranks,
+                known_powers: &KnownPowers::default(),
+                order_rank: OrderRank::None,
+                background: None,
                 can_trade: false,
                 guards_hostile: false,
             };

@@ -1173,6 +1173,8 @@ mod tests {
         crafting::KnownRecipes,
         dialogue::{DialogueContextMut, choose_shipped_topic},
         inventory::Inventory,
+        order::OrderRank,
+        powers::KnownPowers,
         quest::{
             CONTAIN_THE_HUSHCAPS, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus, TOVANS_MYCELIUM,
             test_relay_journal,
@@ -1235,9 +1237,15 @@ mod tests {
         world.spawn(Player::default());
         world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
-                let mut query =
-                    world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>();
-                let (inventory, scrip, known_recipes, skills) = query
+                let mut query = world.query::<(
+                    &mut Inventory,
+                    &mut Scrip,
+                    &mut KnownRecipes,
+                    &SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
+                )>();
+                let (inventory, scrip, known_recipes, skills, known_powers, order_rank) = query
                     .single_mut(world)
                     .expect("the player must have inventory and scrip");
                 let mut context = DialogueContextMut {
@@ -1247,6 +1255,9 @@ mod tests {
                     known_recipes,
                     items,
                     skills,
+                    known_powers,
+                    order_rank,
+                    background: None,
                     charm,
                     shop_unlocks,
                     can_trade: false,
@@ -1292,11 +1303,15 @@ mod tests {
         world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
-                    let mut query =
-                        world
-                            .query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>(
-                            );
-                    let (inventory, scrip, known_recipes, skills) = query
+                    let mut query = world.query::<(
+                        &mut Inventory,
+                        &mut Scrip,
+                        &mut KnownRecipes,
+                        &SkillRanks,
+                        &KnownPowers,
+                        &mut OrderRank,
+                    )>();
+                    let (inventory, scrip, known_recipes, skills, known_powers, order_rank) = query
                         .single_mut(world)
                         .expect("the player carries the handover state");
                     let mut context = DialogueContextMut {
@@ -1306,6 +1321,9 @@ mod tests {
                         known_recipes,
                         items: &items,
                         skills,
+                        known_powers,
+                        order_rank,
+                        background: None,
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,

@@ -16,6 +16,7 @@ use plutonian_game::{
     controls::{Control, Keybinds, binding_labels},
     experience::{Experience, ExperienceUpdates},
     level::Level,
+    order::OrderRank,
     player::{CharacterProgress, Player},
     player_menu::{MenuTab, PlayerMenu},
     save::SessionReset,
@@ -72,12 +73,18 @@ enum CharacterText {
     AttributeBalance,
     SkillBalance,
     Background,
+    /// Laid out only once the player has joined The Order.
+    OrderStanding,
     AttributeName(AttributeId),
     AttributeRank(AttributeId),
 }
 
 #[derive(Component)]
 struct AttributeDetails(AttributeId);
+
+/// The Order standing row, hidden for non-members.
+#[derive(Component)]
+struct OrderStandingRow;
 
 /// Which half of the Character tab is showing.
 /// The tab always opens on [`CharacterSubtab::Attributes`].
@@ -397,6 +404,16 @@ fn spawn_attributes_pane(body: &mut ChildSpawnerCommands) {
         ));
         pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
         pane.spawn((
+            CharacterText::OrderStanding,
+            OrderStandingRow,
+            Text::default(),
+            text_style(18.0),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+        ));
+        pane.spawn((
             Node {
                 flex_direction: FlexDirection::Column,
                 width: percent(100),
@@ -602,13 +619,15 @@ fn refresh_character(
             Ref<Experience>,
             &plutonian_game::player::PlayerName,
             Option<&plutonian_game::content::BackgroundId>,
+            Ref<OrderRank>,
         ),
         (With<Player>, Without<Dead>),
     >,
     backgrounds: Option<Res<plutonian_game::content::Backgrounds>>,
     mut texts: Query<(&CharacterText, &mut Text)>,
+    mut order_row: Query<&mut Node, With<OrderStandingRow>>,
 ) {
-    let Ok((ranks, progress, skills, xp, name, background)) = players.single() else {
+    let Ok((ranks, progress, skills, xp, name, background, order_rank)) = players.single() else {
         return;
     };
     if !menu.is_on(MenuTab::Character)
@@ -616,11 +635,15 @@ fn refresh_character(
             || ranks.is_changed()
             || progress.is_changed()
             || skills.is_changed()
-            || xp.is_changed())
+            || xp.is_changed()
+            || order_rank.is_changed())
     {
         return;
     }
     let skill_unspent = progress.skill_unspent;
+    for mut node in &mut order_row {
+        set_display(&mut node, order_rank.title().is_some());
+    }
     for (label, mut text) in &mut texts {
         let value = match *label {
             CharacterText::Name => name.0.clone(),
@@ -653,6 +676,9 @@ fn refresh_character(
                     .unwrap_or("—");
                 format!("Profession: {profession}")
             }
+            CharacterText::OrderStanding => order_rank.title().map_or_else(String::new, |title| {
+                format!("The Order of The Creator: {title}")
+            }),
             CharacterText::AttributeName(id) => id.name().to_string(),
             CharacterText::AttributeRank(id) => ranks.rank(id).to_string(),
         };
@@ -759,6 +785,53 @@ mod tests {
             assert!(
                 shown.iter().any(|text| text == expected),
                 "the Character tab must show {expected}, got {shown:?}"
+            );
+        }
+    }
+
+    /// The Order row is laid out for members only, and follows a promotion
+    /// made while the tab is open.
+    #[test]
+    fn character_tab_shows_order_standing_only_once_joined() {
+        use bevy::ecs::system::RunSystemOnce;
+        use plutonian_game::{player::PlayerName, player_menu::PlayerMenu};
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            AttributesPlugin,
+            CharacterUiPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Keybinds>()
+        .init_resource::<PlayerMenu>();
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((Player::default(), PlayerName("Smoke".into())))
+            .id();
+        world
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(|page| spawn_character(page, &Keybinds::default()));
+            })
+            .expect("spawn the Character tab");
+
+        for rank in [OrderRank::None, OrderRank::Novice] {
+            app.world_mut().entity_mut(player).insert(rank);
+            app.update();
+            let mut rows = app.world_mut().query::<(&CharacterText, &Text, &Node)>();
+            let (_, text, node) = rows
+                .iter(app.world())
+                .find(|(label, ..)| matches!(label, CharacterText::OrderStanding))
+                .expect("the Order row exists");
+            assert_eq!(node.display != Display::None, rank.title().is_some());
+            assert_eq!(
+                rank.title().is_some_and(|title| text.0.contains(title)),
+                rank.title().is_some()
             );
         }
     }
