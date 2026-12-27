@@ -83,9 +83,9 @@ The 128 m and 256 m widths and the 3 x 3 block are starting experiments, not dec
 
 ## Budget for one outdoor Area
 
-The [size goal](../design/area-residency.md#size-of-one-area) starts at about four times today's Surface terrain.
-That is the "3 copies" workload, the largest size measured here.
-Treat its totals as a ceiling to stay under, not a target to fill:
+The [size goal](../design/area-residency.md#size-of-one-area) starts at the "3 copies" workload, the largest size measured here.
+That is about four times the Surface terrain as it stood at the commit listed above.
+The ceiling is the fixed totals below, so it does not move as the Surface changes:
 
 | Measure | Starting ceiling |
 | --- | --- |
@@ -94,9 +94,10 @@ Treat its totals as a ceiling to stay under, not a target to fill:
 | Entities after a new game | about 28,400 |
 | Navigation polygons | about 35,500 |
 
-At that size, frame times stayed close to the current Surface and returning to it took about 500 ms.
+At that size, frame times stayed close to those of the unexpanded Surface, and returning to it took about 500 ms.
 Generating navigation without a cache took over 14 s and raised peak memory to 5.4 GiB,
 so navigation is the first limit to expect until meshes ship with the game (#1242).
+Stay under these totals rather than aiming to fill them.
 
 These values are provisional.
 The copies reused existing models and textures and added no actors,
