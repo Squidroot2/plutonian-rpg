@@ -181,6 +181,12 @@
                     reply: Text("A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home."),
                 ),
                 (
+                    id: "waystone_keeper",
+                    label: "Who keeps the road beyond the gate?",
+                    when: [Occurred(DefeatedFiveCavernHushcaps), Not(Occurred(MetIlo))],
+                    reply: Text("Ilo tends the waystones between the overlook turn and the Crossing Inn, same as I keep the beacon here. He camps in the first wide basin past the turn, before the cave. He has not checked in for a while, and I worry the road is giving him trouble — if you walk south toward the inn, look for the amber glow of his tent."),
+                ),
+                (
                     id: "about_nemi",
                     label: "Tell me about yourself",
                     reply: Text("I keep the crossing light. In the long dark, I listen for families knocking at the beacon door to tell me they've made it home. Some nights there's still a light out there after everyone's accounted for."),
@@ -491,19 +497,116 @@
             name: "Ilo",
             topics: [
                 (
+                    id: "waystones_already_lit",
+                    label: "I repaired the dead waystones along the road.",
+                    when: [CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair), Occurred(LitRoadWaystones)],
+                    reply: Outcomes([
+                        (
+                            id: "waystones_already_lit_thanks",
+                            effects: [
+                                Record(MetIlo),
+                                LearnRecipe("battery"),
+                                Record(AcceptedWaystoneRepair),
+                                Record(ReportedWaystoneRepair),
+                            ],
+                            text: "You lit every last one of them? I have been watching my count slip down as the gullet membranes wore out — I used to gather shed ones off the floor of the cave east of the road, until the Sawjaws moved in, and I ran out so fast I dropped my lantern in there. I never expected a traveler to put the whole line right without being asked. Take my battery notes all the same, in case you ever need a fresh cell, and thank you — the road has its lights back.\n\nRECIPE LEARNED / BATTERY\nQUEST COMPLETE / THE WAYSTONE ROAD",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "ask_waystones",
+                    label: "Why are some of the road waystones dark?",
+                    when: [
+                        CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair),
+                        Not(Occurred(AskedAboutWaystones)),
+                        Not(Occurred(LitRoadWaystones)),
+                    ],
+                    reply: Outcomes([
+                        // Hearing the briefing starts nothing, so the player can decline by leaving.
+                        (
+                            id: "waystones_briefed",
+                            effects: [Record(MetIlo), Record(AskedAboutWaystones)],
+                            text: "Waystone cells need a gullet membrane to hold a charge, and membranes wear out. For years I gathered shed ones from the floor of the cave east of the road past my camp. Then a colony of Sawjaws moved in. I walked in once, took the hanging flock for rock until it moved, dropped my lantern, and ran.\n\nI have had no membranes since, and the lamps have been going out one by one. The Sawjaws are too much for me — I am old enough to say that plainly. If you are heading down the road and willing to take on the work, I have one good battery left and I can show you how to build the rest.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_waystones",
+                    label: "I'll repair the dead waystones.",
+                    when: [
+                        Occurred(AskedAboutWaystones),
+                        CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair),
+                        Not(Occurred(LitRoadWaystones)),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "waystones_accepted",
+                            when: [CanCarry(item: "battery", count: 1)],
+                            effects: [
+                                GiveItem(item: "battery", count: 1),
+                                LearnRecipe("battery"),
+                                Record(MetIlo),
+                                Record(AcceptedWaystoneRepair),
+                            ],
+                            text: "Thank you — I hate asking a guest for help, but the road needs its lights. Here is the last working battery I have on hand, and the way I build them. Pull the spent cell from each dark waystone for the scrap casing, take gullet membranes from the Sawjaws in the cave east of the road, and gather methane ice from the seam behind my tent. The bench outside is yours to use, or any working batteries you already have will fit just as well. Tell me when every dark waystone along the road is lit.\n\nRECIPE LEARNED / BATTERY\nQUEST STARTED / THE WAYSTONE ROAD",
+                        ),
+                        (
+                            id: "waystones_bag_full",
+                            effects: [Record(MetIlo)],
+                            text: "I want to put this spare battery in your hand before I send you down the road, and your pack has no room for it. Make space for one cell and ask me again.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_waystones",
+                    label: "The dead waystones are lit.",
+                    when: [QuestActive("waystone_repair")],
+                    reply: Outcomes([
+                        (
+                            id: "waystones_reported",
+                            when: [Expects(ReportedWaystoneRepair)],
+                            effects: [Record(MetIlo), Record(ReportedWaystoneRepair)],
+                            text: "Every last one of them burning again... I have watched that count drop for months, and now the road is whole. You did what I could not, and you did it cleanly. Thank you — the cot is always yours whenever the road brings you back.\n\nQUEST COMPLETE / THE WAYSTONE ROAD",
+                        ),
+                        (
+                            id: "waystones_still_dark",
+                            effects: [Record(MetIlo)],
+                            text: "Not all of them yet — there are still dark housings between here and the Crossing Inn. Pull the spent cell from each dark waystone, fit a working battery in its place, and come back when the whole road is lit.",
+                        ),
+                    ]),
+                ),
+                (
                     id: "who_he_is",
                     label: "Who are you?",
-                    reply: Text("Ilo. I keep the waystones between the overlook turn and the Crossing Inn, same as Nemi keeps the beacon at Nivalis. Somebody has to walk the line, scrape the frost off the glass, and keep count of what stays lit."),
+                    reply: Outcomes([
+                        (
+                            id: "ilo_introduced",
+                            effects: [Record(MetIlo)],
+                            text: "Ilo. I keep the waystones between the overlook turn and the Crossing Inn, same as Nemi keeps the beacon at Nivalis. Somebody has to walk the line, scrape the frost off the glass, and keep count of what stays lit.",
+                        ),
+                    ]),
                 ),
                 (
                     id: "the_road",
                     label: "How does this road work?",
-                    reply: Text("Stay on the packed track between the waystones. Past this basin the road skirts a cave cut into the east wall, then winds south over open ice until the inn's lights come into view. The track itself stays quiet; trouble keeps to the side ground."),
+                    reply: Outcomes([
+                        (
+                            id: "ilo_road_explained",
+                            effects: [Record(MetIlo)],
+                            text: "Stay on the packed track between the waystones. Past this basin the road skirts a cave cut into the east wall, then winds south over open ice until the inn's lights come into view. The track itself stays quiet; trouble keeps to the side ground.",
+                        ),
+                    ]),
                 ),
                 (
                     id: "the_cot",
                     label: "Is the cot inside free to use?",
-                    reply: Text("Always. The first survey lamps promised shelter and someone waiting, and I keep the cot made up for whoever the road brings in. Nobody has used it in a long time, so you are welcome to it — no favour owed, and no need to ask."),
+                    reply: Outcomes([
+                        (
+                            id: "ilo_cot_explained",
+                            effects: [Record(MetIlo)],
+                            text: "Always. The first survey lamps promised shelter and someone waiting, and I keep the cot made up for whoever the road brings in. Nobody has used it in a long time, so you are welcome to it — no favour owed, and no need to ask.",
+                        ),
+                    ]),
                 ),
             ],
         ),

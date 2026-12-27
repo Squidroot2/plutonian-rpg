@@ -40,6 +40,7 @@ pub const INN_DEBRIEF: &str = "inn_debrief";
 pub const GREET_THE_CARAVAN: &str = "greet_the_caravan";
 pub const INN_INFESTATION: &str = "inn_infestation";
 pub const FIND_YOUR_FOOTING: &str = "find_your_footing";
+pub const WAYSTONE_REPAIR: &str = "waystone_repair";
 /// In-world reason recorded when guard hostility ends Orren's drill.
 pub(crate) const FIND_YOUR_FOOTING_HOSTILE_REASON: &str =
     "The guards turned hostile, and Orren called off the drill.";
@@ -127,6 +128,10 @@ pub enum QuestAction {
     SprintJumpedWideFissure,
     ReportedFindYourFooting,
     LitRoadWaystones,
+    MetIlo,
+    AskedAboutWaystones,
+    AcceptedWaystoneRepair,
+    ReportedWaystoneRepair,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -436,6 +441,7 @@ impl QuestCatalog {
             GREET_THE_CARAVAN,
             INN_INFESTATION,
             FIND_YOUR_FOOTING,
+            WAYSTONE_REPAIR,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -1644,12 +1650,16 @@ mod tests {
             SprintJumpedWideFissure,
             ReportedFindYourFooting,
             LitRoadWaystones,
+            MetIlo,
+            AskedAboutWaystones,
+            AcceptedWaystoneRepair,
+            ReportedWaystoneRepair,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            54, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            58, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
             23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 50, 51, 52, 53,
+            45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
