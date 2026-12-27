@@ -116,6 +116,39 @@ jobs:
 
       - name: Install Rust 1.100.0
         run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Test
+        run: cargo test --locked
+
+  clippy:
+    name: Clippy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg \
+            build-essential pkg-config libx11-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
+
+      - name: Install Rust 1.100.0
+        run: |
           rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
           rustup default 1.100.0
 
@@ -123,6 +156,69 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --check
+
+      # Desktop smoke scenarios run on the nightly/release candidate workflow; see smoke.yml and release.yml.
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features
+
+      - name: Clippy (default features)
+        run: cargo clippy --locked --workspace --all-targets
+
+  validation:
+    name: Asset and save validation
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg \
+            build-essential pkg-config libx11-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
+
+      - name: Install Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check assets
+        run: cargo run --locked -p plutonian-assets
+
+      - name: Validate gameplay catalogs
+        run: cargo run --locked -p plutonian-validate
+
+      - name: Round-trip golden save fixtures
+        run: |
+          cargo build --locked --bin plutonian-save
+          python3 scripts/saves/golden_saves.py --check --binary target/debug/plutonian-save
+
+      - name: Validate save fixtures against schema
+        run: |
+          python3 -m pip install --disable-pip-version-check jsonschema==4.26.0
+          python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save
+
+  scripts:
+    name: Script checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
 
       - name: Lint and format Python scripts
         run: |
@@ -152,24 +248,10 @@ jobs:
             exit 1
           }
 
-      - name: Check assets
-        run: cargo run --locked -p plutonian-assets
-
-      - name: Validate gameplay catalogs
-        run: cargo run --locked -p plutonian-validate
-
-      - name: Build
-        run: cargo build --locked
-
-      - name: Round-trip golden save fixtures
-        run: |
-          cargo build --locked --bin plutonian-save
-          python3 scripts/saves/golden_saves.py --check --binary target/debug/plutonian-save
-
-      - name: Validate save fixtures against schema
-        run: |
-          python3 -m pip install --disable-pip-version-check jsonschema==4.26.0
-          python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save
+      # Install jsonschema first so Pyright can
+      # resolve the jsonschema import in check_save_schema.py.
+      - name: Install jsonschema for Pyright
+        run: python3 -m pip install --disable-pip-version-check jsonschema==4.26.0
 
       - name: Set up Node.js for Pyright
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -177,19 +259,7 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
-      # Runs after the jsonschema install above so Pyright can
-      # resolve the jsonschema import in check_save_schema.py.
       - name: Type-check Python scripts
         run: |
           npm install -g pyright@1.1.414
           pyright
-
-      - name: Test
-        run: cargo test --locked
-
-      # Desktop smoke scenarios run on the nightly/release candidate workflow; see smoke.yml and release.yml.
-      - name: Clippy
-        run: cargo clippy --locked --workspace --all-targets --all-features
-
-      - name: Clippy (default features)
-        run: cargo clippy --locked --workspace --all-targets
