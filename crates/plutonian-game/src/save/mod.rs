@@ -56,7 +56,8 @@ use crate::{
         LastDiscovery, LevelGained,
     },
     food::Meal,
-    guard::{GuardPost, OutpostSecurity},
+    guard::{GuardPost, OUTPOST_GROUP},
+    hostility::Hostility,
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
     },

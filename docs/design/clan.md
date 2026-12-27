@@ -119,6 +119,7 @@ and reward **thematic supplies rather than free endgame gear**:
   and `crates/plutonian-game/src/powers.rs`.
 - Shared pursuit, readability, and renewal rules live in [enemies.md](enemies.md),
   [respawning.md](respawning.md), and [loot-tables.md](loot-tables.md).
+- Camp-scoped hostility uses the defending groups in `crates/plutonian-game/src/hostility.rs`.
 - Humanoid appearance and guard combat reference implementations live in
   [plutonian-appearance.md](plutonian-appearance.md) and `crates/plutonian-game/src/guard.rs`.
 - Authoring catalogs live in `data/powers/catalog.power.ron`, `data/enemies/catalog.enemy.ron`,

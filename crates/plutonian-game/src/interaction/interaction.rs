@@ -16,7 +16,8 @@ use crate::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
     },
     dungeon::{DungeonTarget, UseDungeonTarget},
-    guard::OutpostSecurity,
+    guard::OUTPOST_GROUP,
+    hostility::Hostility,
     inventory::{Inventory, ItemKind, Pickup},
     order::OrderRank,
     player::{
@@ -736,10 +737,10 @@ fn interact(
         MessageWriter<BedRequest>,
     ),
     spatial: SpatialQuery,
-    (mut next, log, security): (
+    (mut next, log, hostility): (
         ResMut<NextState<GameState>>,
         Option<Res<PlayerMenu>>,
-        Option<Res<OutpostSecurity>>,
+        Option<Res<Hostility>>,
     ),
 ) {
     if dialogue.is_open()
@@ -802,7 +803,9 @@ fn interact(
                         background: lessons.2.copied(),
                         can_trade,
                         guards_hostile: quest.guard_hostile()
-                            || security.as_deref().is_some_and(|alarm| alarm.hostile),
+                            || hostility
+                                .as_deref()
+                                .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP)),
                     };
                     let first =
                         profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));

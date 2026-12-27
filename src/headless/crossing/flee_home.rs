@@ -12,8 +12,8 @@ use crate::{
     content::NpcId,
     crossing::{GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, DialogueCatalog},
-    guard::OutpostSecurity,
     headless_harness::{place_player, save_at_checkpoint_bed, step_until, tap_key},
+    hostility::Hostility,
     interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
     nemi,
@@ -116,7 +116,7 @@ fn chase_to(app: &mut App, actor: Entity, spot: Vec2, ground_offset: f32) {
     });
     step_until(app, 10, |world| !flee_state(world, actor).can_talk());
     // Attacking a villager turns the guards on the player, which is not under test here.
-    app.world_mut().resource_mut::<OutpostSecurity>().hostile = false;
+    *app.world_mut().resource_mut::<Hostility>() = Hostility::default();
     let world = app.world_mut();
     let surface = instance_of(world, Area::Surface);
     let floor = ground(world, surface, Vec3::new(spot.x, 1.0, spot.y));

@@ -74,7 +74,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
     let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
-    snapshot.world.guards_hostile = true;
+    snapshot.world.hostile_groups.raise(OUTPOST_GROUP);
     snapshot
         .npcs
         .get_mut(&NpcId::Nemi)
@@ -99,7 +99,6 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     );
     assert!(records.is_absent(Area::Surface));
     assert!(!records.is_absent(Area::WormNest));
-    assert!(records.guards_hostile());
     let surface = records.state(Area::Surface);
     assert!(surface.npcs[&NpcId::Nemi].actor.dead);
     let merchant = surface.merchants[&merchant_id].clone();
