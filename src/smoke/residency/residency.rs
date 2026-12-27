@@ -7,6 +7,8 @@
 //! - `PLUTONIAN_RESIDENCY_COPIES`: extra Surface terrain copies (default 0).
 //! - `PLUTONIAN_RESIDENCY_NAV_CACHE`: navigation disk cache directory (default none).
 //! - `PLUTONIAN_RESIDENCY_SAVE`: JSON save fixture for checkpoint loads.
+//! - `PLUTONIAN_RESIDENCY_SETTLE_MS`: pause before each settled sample (default 3000).
+//!   Shorten it only to keep a traced run small.
 
 use super::{
     fixture::{self, SurfaceCopies},
@@ -41,8 +43,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SETTLE: Duration = Duration::from_secs(3);
-const FINAL_SETTLE: Duration = Duration::from_secs(10);
+const DEFAULT_SETTLE_MS: u64 = 3000;
+/// The last pause is this many ordinary ones.
+const FINAL_SETTLES: u32 = 3;
 /// Long enough for an expanded Surface to generate its navigation meshes.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 /// How far above the planned floor the tour looks for the real one, and how far down.
@@ -94,13 +97,13 @@ enum Step {
     Exit,
 }
 
-fn plan(scenario: Scenario, rounds: u16, checkpoint: bool) -> Vec<Step> {
-    let mut steps = vec![Step::NewGame, Step::Settle("new_game", SETTLE)];
+fn plan(scenario: Scenario, rounds: u16, checkpoint: bool, settle: Duration) -> Vec<Step> {
+    let mut steps = vec![Step::NewGame, Step::Settle("new_game", settle)];
     if checkpoint {
-        steps.extend([Step::LoadCheckpoint, Step::Settle("checkpoint", SETTLE)]);
+        steps.extend([Step::LoadCheckpoint, Step::Settle("checkpoint", settle)]);
     }
     if scenario == Scenario::Full {
-        steps.extend([Step::Tour, Step::Settle("after_tour", SETTLE)]);
+        steps.extend([Step::Tour, Step::Settle("after_tour", settle)]);
     }
     if scenario != Scenario::Startup {
         for round in 1..=rounds {
@@ -112,13 +115,13 @@ fn plan(scenario: Scenario, rounds: u16, checkpoint: bool) -> Vec<Step> {
                             destination,
                             target,
                         },
-                        Step::Settle("after_travel", SETTLE),
+                        Step::Settle("after_travel", settle),
                     ]);
                 }
             }
         }
     }
-    steps.extend([Step::Settle("final", FINAL_SETTLE), Step::Exit]);
+    steps.extend([Step::Settle("final", settle * FINAL_SETTLES), Step::Exit]);
     steps
 }
 
@@ -167,7 +170,12 @@ impl Residency {
         let now = Instant::now();
         Self {
             out,
-            steps: plan(scenario, rounds, fixture.is_some()),
+            steps: plan(
+                scenario,
+                rounds,
+                fixture.is_some(),
+                Duration::from_millis(number("PLUTONIAN_RESIDENCY_SETTLE_MS", DEFAULT_SETTLE_MS)),
+            ),
             fixture,
             index: 0,
             step_started: now,

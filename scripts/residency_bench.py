@@ -120,11 +120,15 @@ def replay(positions, content, policy, width):
     current = None
     loads = reloads = 0
     leads = []
+    weights = []
     counts = []
     shares = []
     cache = {}
     start = positions[0][0] if positions else 0.0
-    for seconds, x, z in positions:
+    # Positions are recorded once a frame, so weigh each by the time it lasted.
+    ends = [position[0] for position in positions[1:]]
+    ends += [position[0] for position in positions[-1:]]
+    for (seconds, x, z), end in zip(positions, ends):
         cells = policy(x, z)
         if cells != previous:
             old = previous or frozenset()
@@ -144,9 +148,14 @@ def replay(positions, content, policy, width):
         current = here
         if cells not in cache:
             cache[cells] = content.resident(cells)
+        weights.append(end - seconds)
         counts.append(len(cells))
         shares.append(cache[cells])
-    mean = statistics.fmean if shares else (lambda _: 0.0)
+    total = sum(weights)
+
+    def mean(values):
+        return math.sumprod(values, weights) / total if total else 0.0
+
     triangles = [share[0] for share in shares]
     colliders = [share[1] for share in shares]
     return {

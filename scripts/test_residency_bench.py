@@ -39,6 +39,18 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(tight['triangle_share_max'], 1.0)
         self.assertLess(replay(0.0, True)['triangle_share_mean'], tight['triangle_share_mean'])
 
+    def test_means_weigh_time_not_frames(self):
+        content = bench.Content(
+            [{'kind': 'mesh', 'box': (0.0, 0.0, 1.0, 1.0), 'triangles': 4}], 128.0, False
+        )
+        # Many fast frames beside the item, then one long stay far from it.
+        positions = [(index * 0.001, 5.0, 5.0) for index in range(100)]
+        positions += [(0.1, 500.0, 5.0), (1.0, 500.0, 5.0)]
+        result = bench.replay(
+            positions, content, lambda x, z: bench.within_distance(x, z, 128.0, 0.0), 128.0
+        )
+        self.assertAlmostEqual(result['triangle_share_mean'], 0.1)
+
 
 if __name__ == '__main__':
     unittest.main()
