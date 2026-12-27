@@ -1366,7 +1366,9 @@ pub(crate) fn move_ground_enemies(
             let Some(direction) = toward.try_normalize() else {
                 continue;
             };
-            let far = position + direction * MAX_GROUND_STEP;
+            // Never stride past the destination: an unsupported destination
+            // must freeze the actor, not oscillate around it.
+            let far = position + direction * toward.length().min(MAX_GROUND_STEP);
             if !motion.has_ground_support(&spatial, &support, position, far) {
                 continue;
             }

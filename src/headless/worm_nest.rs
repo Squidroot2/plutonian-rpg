@@ -3453,6 +3453,60 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         .ceil()
         .checked_as::<usize>()
         .expect("return budget fits in usize");
+
+    // Pin the preconditions this regression exercises: if the lip is ever
+    // re-authored so the rim snaps to the Large mesh and the first micro-step
+    // toward home is supported, fail here instead of passing without ever
+    // entering the recovery branches in `move_ground_enemies` (#1231).
+    let rim_ground = rim.with_y(rim.y - crate::worm::GROUND_OFFSET);
+    let home_ground = home.with_y(home.y - crate::worm::GROUND_OFFSET);
+    let route = app
+        .world_mut()
+        .run_system_once(move |navigation: crate::navigation::Navigation| {
+            navigation.find_path(
+                Area::Surface,
+                crate::navigation::AgentSize::Large,
+                rim_ground,
+                home_ground,
+            )
+        })
+        .expect("rim route probe must run");
+    assert_eq!(
+        route,
+        Err(crate::navigation::PathError::OffMesh),
+        "rim must start off-mesh for Large"
+    );
+    let toward_home = (home - rim).with_y(0.0).normalize_or_zero();
+    let proposed = rim + toward_home * (worm_speed * step_s);
+    let micro_step_rejected = app
+        .world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >| {
+                let filter = static_filter_query(&actors);
+                let y = crate::terrain::walkable_height(
+                    &spatial,
+                    &filter,
+                    proposed + Vec3::Y * crate::terrain::MAX_GROUND_STEP,
+                    3.0,
+                    crate::worm::GROUND_OFFSET,
+                );
+                y.is_none_or(|y| (y - proposed.y).abs() > crate::terrain::MAX_GROUND_STEP)
+            },
+        )
+        .expect("micro-step probe must run");
+    assert!(
+        micro_step_rejected,
+        "first micro-step toward home must be unsupported at the rim"
+    );
+
     step_until(&mut app, budget, |world| {
         world
             .get::<MeleePursuit>(worm)
