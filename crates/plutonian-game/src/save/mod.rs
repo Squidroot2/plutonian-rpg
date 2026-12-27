@@ -1,4 +1,5 @@
 mod capture;
+mod cells;
 mod clock;
 mod content_ids;
 mod live;
@@ -21,6 +22,7 @@ use capture::{
     capture_corpse_loot, capture_encounters, capture_experience, capture_npcs,
     collected_pickups_after_renewal,
 };
+pub use cells::{CellEvictionReport, evict_cell, is_in_flight_consequence, reload_cell_records};
 use clock::next_sleep_clock;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
@@ -61,7 +63,7 @@ use crate::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
     },
     inventory::{
-        Inventory, InventoryNotice, ItemKind, Pickup, PickupArea, pickup_scene,
+        Inventory, InventoryNotice, ItemKind, LoosePickupId, Pickup, PickupArea, pickup_scene,
         spawn_pickup_with_scene,
     },
     loading::GameAssets,
