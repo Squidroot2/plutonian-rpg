@@ -20,6 +20,7 @@ use crate::{
     navigation::{PathQueue, PathSlot, cancel_slot_on_remove},
     player::Player,
     save::EncounterId,
+    simulation_level::ActorRelevance,
     statuses::{ActorStatuses, StatusProfile},
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
     world::{Area, SessionEntity},
@@ -176,6 +177,7 @@ impl Default for MeleeProfile {
 }
 
 #[derive(Component)]
+#[require(ActorRelevance)]
 pub struct MeleePursuit {
     pub phase: MeleePhase,
     home: Transform,
@@ -213,6 +215,18 @@ impl MeleePursuit {
             }
             _ => 0.0,
         }
+    }
+
+    pub(crate) const fn sight_range(&self) -> f32 {
+        self.sight_range
+    }
+
+    pub(crate) fn is_displaced(&self, position: Vec3) -> bool {
+        position.xz().distance(self.home.translation.xz()) >= HOME_ARRIVAL_RADIUS
+    }
+
+    pub(crate) fn in_chamber(&self, point: Vec2) -> bool {
+        self.chamber.is_some_and(|bounds| bounds.contains(point))
     }
 }
 
@@ -1060,7 +1074,7 @@ fn search_or_return_melee(
     }
 }
 
-fn plan_actions(
+pub(crate) fn plan_actions(
     crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
@@ -1074,6 +1088,7 @@ fn plan_actions(
             &mut Transform,
             &mut GroundMovement,
             Option<&mut ReturnPath>,
+            Option<&mut ActorRelevance>,
         ),
         (Without<Player>, Without<Dead>),
     >,
@@ -1086,10 +1101,25 @@ fn plan_actions(
     let layout = layout.as_deref().copied();
     let target = player_transform.translation;
     let shared_target_ground = target_ground(&crowd, &spatial, target);
-    for (entity, mut pursuit, mut transform, mut motion, mut path) in &mut enemies {
+    for (entity, mut pursuit, mut transform, mut motion, mut path, mut relevance) in &mut enemies {
         motion.destination = None;
         motion.face_target = None;
         let position = transform.translation;
+        let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
+        if pursuit.phase == MeleePhase::Waiting
+            && near_home
+            && relevance.as_deref().is_some_and(|state| !state.is_active())
+        {
+            if pursuit.chamber.is_some() {
+                motion.face_target =
+                    Some(pursuit.home.translation + pursuit.home.rotation * Vec3::Z);
+            }
+            continue;
+        }
+        count(Counter::EnemyDecisions);
+        if let Some(state) = relevance.as_deref_mut() {
+            state.mark_decision_ran();
+        }
         let to_target = target - position;
         let sight = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
         let bite = pursuit.bite;
@@ -1139,7 +1169,6 @@ fn plan_actions(
             target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
         };
         let sees_player = enemy_within_leash && target_within_leash && has_sight;
-        let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;

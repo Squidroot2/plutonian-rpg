@@ -12,6 +12,7 @@ use crate::{
     },
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
+    simulation_level::ActorRelevance,
     terrain::{ground_heading, walkable_height},
     workload::{Counter, count},
     world::Area,
@@ -58,6 +59,7 @@ impl RouteStop {
 ///
 /// Route progress is transient and never saved.
 #[derive(Component, Debug)]
+#[require(ActorRelevance)]
 pub struct NpcRoute {
     area: Area,
     stops: Vec<RouteStop>,
@@ -66,6 +68,8 @@ pub struct NpcRoute {
     /// The destination on the floor, probed once per stop leg.
     goal: Option<Vec3>,
     path: PathFollower,
+    /// Last optional blocker detour chosen for the matching path corner.
+    held_detour: Option<(Vec3, Vec3)>,
     /// Whether the current leg has already logged that no route exists.
     warned: bool,
 }
@@ -86,6 +90,7 @@ impl NpcRoute {
             pause_remaining: None,
             goal: None,
             path: PathFollower::new(AgentSize::Humanoid),
+            held_detour: None,
             warned: false,
         }
     }
@@ -110,6 +115,7 @@ impl NpcRoute {
         self.pause_remaining = Some(self.stops[self.index].pause_seconds.max(0.0));
         self.goal = None;
         self.path.clear();
+        self.held_detour = None;
         self.warned = false;
     }
 
@@ -118,6 +124,7 @@ impl NpcRoute {
         self.pause_remaining = None;
         self.goal = None;
         self.path.clear();
+        self.held_detour = None;
         self.warned = false;
     }
 }
@@ -179,6 +186,7 @@ pub(crate) fn walk_routes(
         (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
     >,
     mut actor_blockers: Local<Vec<Blocker>>,
+    mut walker_entities: Local<Vec<Entity>>,
     mut walkers: Query<
         (
             Entity,
@@ -188,6 +196,7 @@ pub(crate) fn walk_routes(
             &mut NpcRoute,
             &mut GroundMovement,
             Option<&FleeState>,
+            Option<&mut ActorRelevance>,
         ),
         Without<Dead>,
     >,
@@ -197,25 +206,51 @@ pub(crate) fn walk_routes(
     }
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
-    actor_blockers.clear();
-    actor_blockers.extend(
-        blockers
-            .iter()
-            .map(|(entity, transform, collider)| Blocker::from_actor(entity, transform, collider)),
-    );
-    let terrain_filter = SpatialQueryFilter::from_excluded_entities(
-        actor_blockers
-            .iter()
-            .map(|blocker| blocker.entity)
-            .chain(walkers.iter().map(|(entity, ..)| entity)),
-    );
+    let mut blockers_loaded = false;
+    let needs_terrain = walkers
+        .iter()
+        .any(|(_, _, _, _, route, _, flee, relevance)| {
+            flee.is_none_or(FleeState::can_talk)
+                && route
+                    .pause_remaining
+                    .is_none_or(|remaining| remaining <= delta)
+                && (route.goal.is_none()
+                    || !route.path.is_following()
+                    || relevance.is_none_or(|state| state.is_active() || state.decision_due()))
+        });
+    let load_blockers = |loaded: &mut bool,
+                         cache: &mut Vec<Blocker>,
+                         blockers: &Query<
+        (Entity, &Transform, &Collider),
+        (Or<(With<Player>, With<FleeState>)>, Without<Dead>),
+    >| {
+        if !*loaded {
+            cache.clear();
+            cache.extend(blockers.iter().map(|(entity, transform, collider)| {
+                Blocker::from_actor(entity, transform, collider)
+            }));
+            *loaded = true;
+        }
+    };
+    let terrain_filter = needs_terrain.then(|| {
+        load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
+        walker_entities.clear();
+        walker_entities.extend(walkers.iter().map(|(entity, ..)| entity));
+        SpatialQueryFilter::from_excluded_entities(
+            actor_blockers
+                .iter()
+                .map(|blocker| blocker.entity)
+                .chain(walker_entities.iter().copied()),
+        )
+    });
 
-    for (entity, id, pose, collider, mut route, mut movement, flee) in &mut walkers {
+    for (entity, id, pose, collider, mut route, mut movement, flee, mut relevance) in &mut walkers {
         let mut destination = None;
         let mut face_target = None;
         if !flee.is_none_or(FleeState::can_talk) {
             // Fleeing can end anywhere, so plan afresh once calm.
             route.path.clear_in(&mut queue);
+            route.held_detour = None;
             set_route_targets(&mut movement, destination, face_target);
             continue;
         }
@@ -234,8 +269,10 @@ pub(crate) fn walk_routes(
         let self_body = Blocker::from_actor(entity, pose, collider);
         let distance_to_stop = pose.translation.xz().distance(stop.position);
         let reached_stop = distance_to_stop <= ARRIVAL_RADIUS_M
-            || (distance_to_stop <= OCCUPIED_STOP_ARRIVAL_M
-                && stop_occupied(&self_body, stop.position, &actor_blockers));
+            || (distance_to_stop <= OCCUPIED_STOP_ARRIVAL_M && {
+                load_blockers(&mut blockers_loaded, &mut actor_blockers, &blockers);
+                stop_occupied(&self_body, stop.position, &actor_blockers)
+            });
         if reached_stop {
             route.begin_pause();
             route.path.sync_cancellation(&mut queue);
@@ -245,32 +282,53 @@ pub(crate) fn walk_routes(
         }
 
         if route.goal.is_none() {
+            let filter = terrain_filter
+                .as_ref()
+                .expect("terrain filter loaded when a walker has no goal");
             let probe = Vec3::new(
                 stop.position.x,
                 pose.translation.y + ACTOR_PROBE_LIFT_M,
                 stop.position.y,
             );
-            route.goal =
-                walkable_height(&spatial, &terrain_filter, probe, ACTOR_PROBE_RANGE_M, 0.0)
-                    .map(|y| probe.with_y(y));
+            route.goal = walkable_height(&spatial, filter, probe, ACTOR_PROBE_RANGE_M, 0.0)
+                .map(|y| probe.with_y(y));
         }
         let goal = route
             .goal
             .unwrap_or_else(|| Vec3::new(stop.position.x, pose.translation.y, stop.position.y));
+        let needs_initial_path = !route.path.is_following();
         if let Some(corner) = next_corner(
             entity, &mut queue, layout, id, &mut route, pose, goal, delta,
         ) {
-            destination = Some(
-                passing_waypoint(
+            let check_blockers = needs_initial_path
+                || relevance
+                    .as_deref()
+                    .is_none_or(|state| state.is_active() || state.decision_due());
+            if check_blockers {
+                count(Counter::RouteDecisions);
+                let filter = terrain_filter
+                    .as_ref()
+                    .expect("terrain filter loaded when a walker checks blockers");
+                let detour = passing_waypoint(
                     &self_body,
                     corner,
                     &movement,
                     &actor_blockers,
                     &spatial,
-                    &terrain_filter,
-                )
-                .unwrap_or(corner),
-            );
+                    filter,
+                );
+                route.held_detour = detour.map(|waypoint| (corner, waypoint));
+                if let Some(state) = relevance.as_deref_mut() {
+                    state.mark_decision_ran();
+                }
+                destination = Some(detour.unwrap_or(corner));
+            } else {
+                let held = route
+                    .held_detour
+                    .filter(|&(saved_corner, _)| saved_corner == corner)
+                    .map(|(_, waypoint)| waypoint);
+                destination = Some(held.unwrap_or(corner));
+            }
         }
         set_route_targets(&mut movement, destination, face_target);
     }

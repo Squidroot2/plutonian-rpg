@@ -56,6 +56,7 @@ pub mod roach;
 pub mod runtime;
 pub mod save;
 pub mod sawjaw;
+pub mod simulation_level;
 pub mod skills;
 pub mod spatial;
 pub mod spitter_roach;

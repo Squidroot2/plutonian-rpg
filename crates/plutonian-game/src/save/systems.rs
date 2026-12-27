@@ -1047,8 +1047,12 @@ pub(super) fn restore_actors(
     mut shop_unlocks: ResMut<ShopUnlocks>,
     mut commands: Commands,
     mut statuses: Query<&mut ActorStatuses>,
+    mut relevances: Query<&mut crate::simulation_level::ActorRelevance>,
     mut event_log: Option<ResMut<StatusEventLog>>,
 ) {
+    for mut relevance in &mut relevances {
+        *relevance = crate::simulation_level::ActorRelevance::active();
+    }
     // Restoration starts clean even when actors are reused: checkpoints
     // omit temporary statuses, so every resident actor's instances,
     // reservations, and cooldowns clear and learned triggers are ready,

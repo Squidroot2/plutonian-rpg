@@ -20,6 +20,7 @@ use crate::{
     },
     npc_route::NpcRoute,
     player::{NpcGait, Pace, Player},
+    simulation_level::ActorRelevance,
     statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
     world::Area,
@@ -45,6 +46,7 @@ const TURN_SPEED: f32 = 12.0;
 /// a restore. `ground_offset` and `refuses_on_return` are spawn-time
 /// configuration, so a restored actor keeps the values it was built with.
 #[derive(Component)]
+#[require(ActorRelevance)]
 pub struct FleeState {
     home: Option<Vec3>,
     behavior: Behavior,

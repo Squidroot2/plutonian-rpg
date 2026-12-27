@@ -147,3 +147,42 @@ fn lane_walkers_are_budgeted() {
     assert_eq!(total(&outcome, Counter::RoutesOffMesh), 0);
     assert_eq!(total(&outcome, Counter::RoutesUnconnected), 0);
 }
+
+#[test]
+fn distant_population_demotes_actors_and_reduces_optional_decisions() {
+    alone(
+        "distant_population_demotes_actors_and_reduces_optional_decisions",
+        distant_population_saves_work,
+    );
+}
+
+fn distant_population_saves_work() {
+    let workload = workload::find("distant-125").expect("shipped distant workload");
+    let walkers = match workload.scenario {
+        Scenario::Crowd(crowd) => u64::from(crowd.walkers),
+        _ => panic!("distant-125 must be a crowd scenario"),
+    };
+    let measure_ticks: u32 = 192;
+    let outcome = counted(workload, 128, measure_ticks);
+    assert_eq!(outcome.failures, Vec::<String>::new());
+    assert!(
+        total(&outcome, Counter::LevelDormant) > 0,
+        "distant idle civilians and waiting enemies must demote to Dormant"
+    );
+    assert!(
+        total(&outcome, Counter::LevelDistant) > 0,
+        "distant walkers must stay at Distant"
+    );
+    assert_eq!(
+        total(&outcome, Counter::EnemyDecisions),
+        0,
+        "dormant waiting enemies must not run per-tick sight checks"
+    );
+    // Distant cadence cuts route blocker checks well below full rate (one per walker per tick).
+    let full_rate = walkers * u64::from(measure_ticks);
+    let route_decisions = total(&outcome, Counter::RouteDecisions);
+    assert!(
+        route_decisions < full_rate / 4,
+        "expected far fewer than {full_rate} full-rate route decisions, got {route_decisions}"
+    );
+}

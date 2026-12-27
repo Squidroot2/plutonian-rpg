@@ -179,7 +179,6 @@ impl PathFollower {
     }
 
     /// Whether a path is held or a search is queued.
-    #[cfg(test)]
     pub(crate) fn is_following(&self) -> bool {
         self.plan.is_some() || self.pending.is_some()
     }

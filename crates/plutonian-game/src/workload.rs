@@ -43,6 +43,24 @@ pub enum Counter {
     RoutesInvalidated,
     /// Pending path requests replaced in place by a newer goal for the same follower.
     RoutesCoalesced,
+    /// Resident actors classified at [`SimulationLevel::Active`](crate::simulation_level::SimulationLevel::Active) this tick.
+    LevelActive,
+    /// Resident actors classified at [`SimulationLevel::Nearby`](crate::simulation_level::SimulationLevel::Nearby) this tick.
+    LevelNearby,
+    /// Resident actors classified at [`SimulationLevel::Distant`](crate::simulation_level::SimulationLevel::Distant) this tick.
+    LevelDistant,
+    /// Resident actors classified at [`SimulationLevel::Dormant`](crate::simulation_level::SimulationLevel::Dormant) this tick.
+    LevelDormant,
+    /// Optional civilian route blocker checks executed.
+    RouteDecisions,
+    /// Melee enemy planning evaluations executed.
+    EnemyDecisions,
+    /// Actor simulation level promotions.
+    LevelPromotions,
+    /// Actor simulation level demotions.
+    LevelDemotions,
+    /// Immediate wakes triggered by hits, projectiles, dialogue, statuses, or commitments.
+    UrgentWakes,
 }
 
 /// Counts of every [`Counter`], in [`Counter::VARIANTS`] order.
