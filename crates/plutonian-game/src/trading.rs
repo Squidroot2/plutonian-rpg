@@ -678,6 +678,22 @@ mod tests {
         );
         assert_eq!(bag.count(ItemKind::CellarKey), 1);
 
+        // Selling Ilo's lantern is refused the same way, and retains it.
+        assert!(bag.add(ItemKind::IlosLantern, 1, items));
+        assert_eq!(
+            merchant.sell(
+                ItemKind::IlosLantern,
+                1,
+                items,
+                charm,
+                0,
+                &mut bag,
+                &mut scrip
+            ),
+            Err(TradeError::NotTradable)
+        );
+        assert_eq!(bag.count(ItemKind::IlosLantern), 1);
+
         // Merchant refuses purchase his purse cannot cover without mutating bag or scrip.
         let mut poor_merchant = Merchant::new(
             ContentId::new("poor"),

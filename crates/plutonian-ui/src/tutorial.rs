@@ -67,7 +67,10 @@ impl Plugin for TutorialPlugin {
         app.add_systems(Startup, super::tutorial_popup::setup)
             .add_systems(
                 Update,
-                super::footing_tips::sync_footing_tips
+                (
+                    super::footing_tips::sync_footing_tips,
+                    super::lantern_tips::sync_lantern_tip,
+                )
                     .before(TutorialSystems)
                     .after(InteractionSystems)
                     .after(CombatSystems::Resolve)

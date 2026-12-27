@@ -576,6 +576,21 @@
                     ]),
                 ),
                 (
+                    id: "mention_lantern",
+                    label: "I found your lantern in the cave.",
+                    when: [
+                        HasItem(item: "ilos_lantern", count: 1),
+                        Not(Occurred(MentionedIlosLantern)),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "ilo_lantern_kept",
+                            effects: [Record(MetIlo), Record(MentionedIlosLantern)],
+                            text: "My lantern — you went all the way to the back of the roost for it? Keep it. I ran out of there and left it behind; you went in after it, and I only ever ran out. When I count the lights along this road from now on, I will know one of them is you.",
+                        ),
+                    ]),
+                ),
+                (
                     id: "who_he_is",
                     label: "Who are you?",
                     reply: Outcomes([

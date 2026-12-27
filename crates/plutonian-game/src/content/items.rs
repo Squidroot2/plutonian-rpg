@@ -23,6 +23,7 @@ impl ItemKind {
     pub const MethanePouch: Self = Self(ContentId::new("methane_pouch"));
     pub const BeaconCore: Self = Self(ContentId::new("beacon_core"));
     pub const CellarKey: Self = Self(ContentId::new("cellar_key"));
+    pub const IlosLantern: Self = Self(ContentId::new("ilos_lantern"));
     pub const FieldArmor: Self = Self(ContentId::new("field_armor"));
     pub const ReinforcedArmor: Self = Self(ContentId::new("reinforced_armor"));
     pub const FieldHelmet: Self = Self(ContentId::new("field_helmet"));
@@ -50,12 +51,13 @@ impl ItemKind {
     pub const FrostCrystal: Self = Self(ContentId::new("frost_crystal"));
     pub const BasaltCord: Self = Self(ContentId::new("basalt_cord"));
 
-    const REQUIRED: [Self; 28] = [
+    const REQUIRED: [Self; 29] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
         Self::BeaconCore,
         Self::CellarKey,
+        Self::IlosLantern,
         Self::FieldArmor,
         Self::ReinforcedArmor,
         Self::FieldHelmet,
@@ -94,9 +96,9 @@ impl ItemKind {
     }
 
     /// Singular quest items exist at most once in any one inventory and
-    /// can neither be dropped nor left as loose or ordinary loot stacks.
+    /// can neither be dropped, sold, stored, nor left as ordinary loot stacks.
     pub const fn is_unique_quest_item(self) -> bool {
-        matches!(self, Self::BeaconCore | Self::CellarKey)
+        matches!(self, Self::BeaconCore | Self::CellarKey | Self::IlosLantern)
     }
 }
 
@@ -538,6 +540,9 @@ impl ItemDefinition {
         }
         if self.id == ItemKind::CellarKey && !matches!(self.kind, ItemType::QuestItem) {
             return Err("The cellar key is a quest item");
+        }
+        if self.id == ItemKind::IlosLantern && !matches!(self.kind, ItemType::QuestItem) {
+            return Err("Ilo's lantern is a quest item");
         }
         if let Some(effects) = self.food_effects()
             && !effects.is_valid()
