@@ -18,7 +18,7 @@ use crate::{
     headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
     interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
-    nemi::FleeState,
+    npc_flight::FleeState,
     player::{PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
     save::{CLARA_ABBEY_BED, RespawnClock, SaveSlot, checkpoint_origin},
     ui::compass::CompassPin,

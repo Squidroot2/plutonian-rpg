@@ -987,7 +987,7 @@ impl Plugin for StatusesPlugin {
                     .chain()
                     .in_set(StatusSystems::Advance)
                     .before(crate::enemy::move_ground_enemies)
-                    .before(crate::nemi::move_fleeing_actors)
+                    .before(crate::npc_flight::move_fleeing_actors)
                     .run_if(in_state(GameState::Playing))
                     .run_if(|dialogue: Res<Dialogue>| !dialogue.is_open()),
             )
