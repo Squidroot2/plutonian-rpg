@@ -264,7 +264,7 @@ fn bat_cave_opens_from_the_wagon_track_to_a_roofed_flight_chamber() {
     let mut app = crate::headless::playing_game();
     app.world_mut()
         .run_system_once(check_bat_cave)
-        .expect("the Surface collision is ready for cave probes");
+        .expect("the Nivalis Basin collision is ready for cave probes");
 
     let track = (-53.0, 205.0);
     place_player(
@@ -489,7 +489,7 @@ const BAT_CAVE_WEST_SAWJAW: &str = "bat_cave_west_sawjaw";
 const BAT_CAVE_CENTER_SAWJAW: &str = "bat_cave_center_sawjaw";
 const BAT_CAVE_EAST_SAWJAW: &str = "bat_cave_east_sawjaw";
 
-/// The shipped Surface Sawjaw placements as `(id, ceiling foot anchor)`:
+/// The shipped Nivalis Basin Sawjaw placements as `(id, ceiling foot anchor)`:
 /// placement coordinates are anchors, and spawn and renewal convert each
 /// anchor to the model root.
 fn colony_anchors(world: &World) -> Vec<(ContentId, Vec3)> {
@@ -497,7 +497,7 @@ fn colony_anchors(world: &World) -> Vec<(ContentId, Vec3)> {
         .resource::<Placements>()
         .encounters()
         .filter(|entry| {
-            entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
+            entry.area == crate::world::Area::NivalisBasin && entry.enemy.as_str() == "sawjaw"
         })
         .map(|entry| (entry.id, Vec3::from_array(entry.position)))
         .collect()
@@ -536,7 +536,7 @@ fn assert_colony_roosting(world: &mut World, dead: &[&str]) {
         if dead.contains(&id.as_str()) {
             assert!(
                 world.get::<Dead>(bat).is_some(),
-                "{id} must stay defeated until Surface renewal"
+                "{id} must stay defeated until Nivalis Basin renewal"
             );
             assert_eq!(health.current(), 0.0, "{id} must stay at zero health");
             continue;
@@ -636,7 +636,7 @@ fn check_colony_holds(
     let anchors: Vec<_> = placements
         .encounters()
         .filter(|entry| {
-            entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
+            entry.area == crate::world::Area::NivalisBasin && entry.enemy.as_str() == "sawjaw"
         })
         .map(|entry| {
             let chamber_id = entry
@@ -883,18 +883,18 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     step_until(&mut app, 600, |world| world.actor_data::<Player>().grounded);
     assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
 
-    // Leave and re-enter the Surface twice over: the defeated bat stays
+    // Leave and re-enter the Nivalis Basin twice over: the defeated bat stays
     // dead and no survivor is duplicated by the area rebuilds.
     power_relay(app.world_mut());
     for _ in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
         wait_for_transfer(&mut app, Area::OldRelay);
         use_dungeon(&mut app, DungeonTarget::Exit);
-        wait_for_transfer(&mut app, Area::Surface);
+        wait_for_transfer(&mut app, Area::NivalisBasin);
         assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
     }
 
-    // Sleep at the tent bed through the normal Surface renewal: the
+    // Sleep at the tent bed through the normal Nivalis Basin renewal: the
     // defeated placement stays absent until the due sleep replaces it,
     // and the survivors are not replaced before that sleep.
     place_player(&mut app, WorldLayout::Campaign.start());
@@ -916,12 +916,12 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
         assert_eq!(
             crate::headless_harness::encounter(app.world_mut(), center_id),
             survivor_center,
-            "a survivor must not be replaced before Surface renewal is due"
+            "a survivor must not be replaced before Nivalis Basin renewal is due"
         );
         assert_eq!(
             crate::headless_harness::encounter(app.world_mut(), east_id),
             survivor_east,
-            "a survivor must not be replaced before Surface renewal is due"
+            "a survivor must not be replaced before Nivalis Basin renewal is due"
         );
     }
     assert_colony_roosting(app.world_mut(), &[]);

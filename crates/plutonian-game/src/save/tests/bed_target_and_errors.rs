@@ -49,7 +49,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
             item: ItemKind::Battery,
             quantity: 1,
         },
-        PickupArea(Area::Surface),
+        PickupArea(Area::NivalisBasin),
         Transform::from_translation(dropped_at),
     ));
     interact_with(&mut world, bed);
@@ -75,7 +75,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     );
     assert_eq!(save.chests.get(ChestId::Lamp).count(ItemKind::Battery), 1);
     assert_eq!(save.pickups[0].position, dropped_at.to_array());
-    assert_eq!(save.pickups[0].area, Area::Surface);
+    assert_eq!(save.pickups[0].area, Area::NivalisBasin);
     assert_eq!(save.pickups[0].stack.quantity, 1);
     assert!(
         save.encounters

@@ -190,7 +190,7 @@ fn open(
         );
         let delta = target - origin;
         let distance = delta.length();
-        (player.area == Area::Surface
+        (player.area == Area::NivalisBasin
             && distance < INTERACT_RANGE
             && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
         .then_some(name.as_str())

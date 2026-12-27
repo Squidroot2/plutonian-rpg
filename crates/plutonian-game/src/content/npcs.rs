@@ -99,51 +99,61 @@ const HOOKS: [(NpcId, NpcRole, Area, &str); 17] = [
     (
         NpcId::Sella,
         NpcRole::Guard,
-        Area::Surface,
+        Area::NivalisBasin,
         "the combat simulator",
     ),
     (
         NpcId::Orren,
         NpcRole::Guard,
-        Area::Surface,
+        Area::NivalisBasin,
         "the footing drill",
     ),
     (
         NpcId::Nemi,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the beacon keeper",
     ),
     (
         NpcId::Isera,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the caravan",
     ),
-    (NpcId::Vey, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Vey,
+        NpcRole::Civilian,
+        Area::NivalisBasin,
+        "the caravan",
+    ),
     (
         NpcId::Tovan,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the caravan shop",
     ),
-    (NpcId::Orla, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Orla,
+        NpcRole::Civilian,
+        Area::NivalisBasin,
+        "the caravan",
+    ),
     (
         NpcId::Auditor,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the overlook meeting",
     ),
     (
         NpcId::Innkeeper,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the Crossing inn",
     ),
     (
         NpcId::Ilo,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the waystone road",
     ),
     (
@@ -1079,7 +1089,7 @@ mod tests {
                 .get::<FleeState>(target)
                 .expect("Ilo flight")
                 .snapshot();
-            crate::save::capture_area_records(world, Area::Surface);
+            crate::save::capture_area_records(world, Area::NivalisBasin);
             assert!(world.despawn(target));
             let rebuilt = spawn_catalog_hit_target(world, &npcs, items);
             // Exercise a rebuild that relies on restore to supply every hit component.
@@ -1091,7 +1101,7 @@ mod tests {
             )>();
             crate::save::restore_area_records(
                 world,
-                Area::Surface,
+                Area::NivalisBasin,
                 crate::save::LiveRestoreMode::Reentry,
             );
             assert_eq!(
@@ -1133,7 +1143,7 @@ mod tests {
         let profile = catalog
             .profile(NpcId::Nemi)
             .expect("the shipped Nemi profile");
-        let talker = Speaker::new(NpcId::Ilo, Area::Surface, 0.35);
+        let talker = Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .start(target, &talker, profile, None);

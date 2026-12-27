@@ -1,5 +1,5 @@
 //! Authored layout contract and residency wiring for Clara Abbey's high ice
-//! (`clara_abbey.glb`) and the Surface side of its pass (`clara_pass.glb`).
+//! (`clara_abbey.glb`) and the Nivalis Basin side of its pass (`clara_pass.glb`).
 //!
 //! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`]
 //! and match `scripts/blender/clara_abbey.py`. The arrival pass faces south
@@ -25,12 +25,12 @@ pub const CLARA_PASS_MODEL: &str = "models/clara_pass.glb";
 /// Simplified static collision companion paired with [`CLARA_PASS_MODEL`].
 pub(crate) const CLARA_PASS_COLLISION_MODEL: &str = "models/clara_pass_collision.glb";
 
-/// Foot of the cleft in the Surface pass, south of the Crossing Inn.
+/// Foot of the cleft in the Nivalis Basin pass, south of the Crossing Inn.
 pub const PASS_MOUTH: Vec3 = Vec3::new(-110.0, -1.46, 529.2);
-/// Safe Surface landing north of [`PASS_MOUTH`], facing back over the Flats.
+/// Safe Nivalis Basin landing north of [`PASS_MOUTH`], facing back over the Flats.
 pub const PASS_RETURN: Vec3 = Vec3::new(-110.0, -1.46, 524.6);
 
-/// World-space origin of the Area. It lies south of the Surface pass, where the
+/// World-space origin of the Area. It lies south of the Nivalis Basin pass, where the
 /// high ice would stand if the terrain ran on.
 pub const ORIGIN: Vec3 = Vec3::new(-110.0, 0.0, 545.0);
 
@@ -80,7 +80,7 @@ pub(crate) fn interior_landing_probe() -> Vec3 {
     ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * LANDING_PROBE_HEIGHT_M
 }
 
-/// Probe origin above the Surface landing outside the pass.
+/// Probe origin above the Nivalis Basin landing outside the pass.
 pub(crate) fn surface_return_probe() -> Vec3 {
     PASS_RETURN + Vec3::Y * LANDING_PROBE_HEIGHT_M
 }
@@ -106,7 +106,7 @@ fn spawn_surface_pass(
     models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::Surface {
+    if event.area != Area::NivalisBasin {
         return;
     }
     let Some(scenes) = &assets.clara_pass else {

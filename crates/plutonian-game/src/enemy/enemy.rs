@@ -2038,7 +2038,7 @@ pub(crate) mod tests {
                 HitGlow,
                 visuals.get(&roach::MODEL),
                 Transform::IDENTITY,
-                Area::Surface,
+                Area::NivalisBasin,
                 EncounterClass::Disposable,
                 body,
                 (),
@@ -2085,7 +2085,7 @@ pub(crate) mod tests {
             HitGlow,
             visuals.get(&roach::MODEL),
             Transform::IDENTITY,
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
             EnemyBody {
                 name: "Empty creature".into(),

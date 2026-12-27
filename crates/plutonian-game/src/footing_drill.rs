@@ -20,7 +20,7 @@
 //! publishes after each step; the ECS system below feeds it those facts
 //! in `FixedUpdate` after `player::movement` and records the returned
 //! action in `QuestJournal`. Unfinished attempts are dropped on a miss,
-//! on leaving the campaign Surface, on guard hostility, on death, on a
+//! on leaving the campaign Nivalis Basin, on guard hostility, on death, on a
 //! transfer, and on a load; completed objectives are journal facts and
 //! are never touched here, so walking out and retrying loses nothing.
 
@@ -73,7 +73,7 @@ struct FootingSample {
     pace: Pace,
     dodge_active: bool,
     velocity: Vec3,
-    /// The player is on the campaign Surface, alive, and the guards are
+    /// The player is on the campaign Nivalis Basin, alive, and the guards are
     /// friendly. The shared alarm is read directly as well as through
     /// the journal mirror, so an attempt drops on the alarm itself
     /// rather than only once the mirror has settled.
@@ -304,7 +304,7 @@ fn credit_footing_drill(
         dodge_active: dodge.active(),
         velocity: player.velocity,
         context_active: *layout == WorldLayout::Campaign
-            && player.area == Area::Surface
+            && player.area == Area::NivalisBasin
             && !dead
             && !journal.guard_hostile()
             && !hostility

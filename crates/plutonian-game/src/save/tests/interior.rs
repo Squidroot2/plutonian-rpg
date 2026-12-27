@@ -11,7 +11,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
     let clock = world.resource::<RespawnClock>();
     assert_eq!(clock.day, RESTOCK_DAYS);
-    assert_eq!(clock.surface_last_kill, None);
+    assert_eq!(clock.nivalis_basin_last_kill, None);
     assert_eq!(clock.relay_last_kill, Some(RESTOCK_DAYS - 2));
     assert!(
         world
@@ -36,7 +36,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(checkpoint.world.day, RESTOCK_DAYS);
     assert!(
         checkpoint.world.hostile_groups.is_hostile(OUTPOST_GROUP),
-        "hostility while the Surface is absent"
+        "hostility while Nivalis Basin is absent"
     );
     assert!(checkpoint.world.tovan_shop_unlocked);
     assert_eq!(checkpoint.scrip.0, 42);
@@ -95,7 +95,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         !checkpoint
             .encounters
             .contains_key(&fixture.staging.surface_disposable),
-        "due disposable Surface records are omitted"
+        "due disposable Nivalis Basin records are omitted"
     );
     assert!(
         checkpoint.encounters[&fixture.staging.relay_victim]
@@ -121,7 +121,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             item: ItemKind::Scrap,
             quantity: 2,
         },
-        area: Area::Surface,
+        area: Area::NivalisBasin,
         position: [7.0, 8.0, 9.0],
     };
     let nest_drop = SavedPickup {
@@ -198,7 +198,7 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
     assert_untouched(world, &dir, "combat");
     world.insert_resource(crate::combat::CombatState::Clear);
 
-    // A Surface checkpoint bed while the player is in the Worm Nest.
+    // A Nivalis Basin checkpoint bed while the player is in the Worm Nest.
     interact_with(world, tent_bed);
     assert_untouched(world, &dir, "tent save");
     sleep_attempt(world, tent_bed);
@@ -209,11 +209,11 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
     interact_with(world, Entity::PLACEHOLDER);
     sleep_attempt(world, Entity::PLACEHOLDER);
     assert_untouched(world, &dir, "unknown and placeholder");
-    // The interior bed while the player is back on the Surface.
+    // The interior bed while the player is back in Nivalis Basin.
     world
         .get_mut::<Player>(player)
         .expect("fixture player")
-        .area = Area::Surface;
+        .area = Area::NivalisBasin;
     interact_with(world, interior_bed);
     sleep_attempt(world, interior_bed);
     assert_untouched(world, &dir, "interior bed from surface");

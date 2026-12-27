@@ -1,10 +1,10 @@
-//! The Surface tour: a polyline followed at sprint speed, ignoring collision.
+//! The Nivalis Basin tour: a polyline followed at sprint speed, ignoring collision.
 
 use bevy::prelude::*;
 
 /// Points visited in order, as `(x, z, floor height)`.
 ///
-/// It covers every outdoor Surface location, then doubles back repeatedly
+/// It covers every outdoor Nivalis Basin location, then doubles back repeatedly
 /// across the `x = 0`, `z = 256` and `z = 128` grid lines.
 const SURFACE_TOUR: [(f32, f32, f32); 29] = [
     (4.0, 8.0, 0.0),

@@ -35,7 +35,7 @@ const GATE_LIFT: f32 = 3.9;
 /// itself. The clue names no reward and records no quest progress, and
 /// the hatch's own inspect/enter route stays available afterwards.
 pub const HATCH_INSPECT: SkillInspect = SkillInspect {
-    area: Area::Surface,
+    area: Area::NivalisBasin,
     height: HATCH_INTERACTION_OFFSET,
     label: "Inspect hatch markings",
     requires: HasSkill {
@@ -69,7 +69,7 @@ impl DungeonTarget {
             Self::Hatch
             | Self::WormNestEntrance
             | Self::InnCellarEntrance
-            | Self::ClaraPassEntrance => Area::Surface,
+            | Self::ClaraPassEntrance => Area::NivalisBasin,
             Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
             Self::WormNestExit => Area::WormNest,
             Self::InnCellarExit => Area::InnCellar,
@@ -178,7 +178,7 @@ fn spawn_relay(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area == Area::Surface && assets.outpost.is_some() {
+    if event.area == Area::NivalisBasin && assets.outpost.is_some() {
         spawn_relay_fixtures(
             &mut commands,
             &mut meshes,
@@ -243,7 +243,7 @@ fn spawn_relay_fixtures(
         ),
     ] {
         let area = if target == DungeonTarget::Hatch {
-            Area::Surface
+            Area::NivalisBasin
         } else {
             Area::OldRelay
         };
@@ -280,7 +280,7 @@ fn spawn_relay_fixtures(
         });
     }
 
-    if requested == Area::Surface {
+    if requested == Area::NivalisBasin {
         return;
     }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
@@ -421,7 +421,7 @@ fn use_target(
             NoticeId::OldRelayHatchObstructed,
         ),
         DungeonTarget::Exit => (
-            Area::Surface,
+            Area::NivalisBasin,
             HATCH + SURFACE_LANDING_OFFSET,
             std::f32::consts::PI,
             NoticeId::OldRelayHatchObstructed,
@@ -433,7 +433,7 @@ fn use_target(
             crate::dialogue::NoticeId::WormNestBurrowObstructed,
         ),
         DungeonTarget::WormNestExit => (
-            Area::Surface,
+            Area::NivalisBasin,
             crate::worm_nest::surface_return_probe(),
             -std::f32::consts::FRAC_PI_2,
             crate::dialogue::NoticeId::WormNestBurrowObstructed,
@@ -455,7 +455,7 @@ fn use_target(
             crate::dialogue::NoticeId::InnCellarHatchObstructed,
         ),
         DungeonTarget::InnCellarExit => (
-            Area::Surface,
+            Area::NivalisBasin,
             crate::inn_cellar::surface_return_probe(),
             0.0,
             crate::dialogue::NoticeId::InnCellarHatchObstructed,
@@ -467,7 +467,7 @@ fn use_target(
             NoticeId::ClaraPassObstructed,
         ),
         DungeonTarget::ClaraPassExit => (
-            Area::Surface,
+            Area::NivalisBasin,
             crate::clara_abbey::surface_return_probe(),
             0.0,
             NoticeId::ClaraPassObstructed,

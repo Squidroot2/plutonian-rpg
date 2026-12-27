@@ -345,7 +345,7 @@ fn underground_preset(id: LightingProfileId) -> LocationLighting {
     }
 }
 
-/// Marks Surface Crossing Inn fixtures so lighting tracks authored fixture placement
+/// Marks Nivalis Basin Crossing Inn fixtures so lighting tracks authored fixture placement
 /// even if buildings shift in Blender.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InnFixtureProximity {
@@ -353,7 +353,7 @@ pub(crate) enum InnFixtureProximity {
     Interior,
 }
 
-/// Marks the Surface Crossing Inn doorway fixture (`Inn door lamp`) so interior
+/// Marks the Nivalis Basin Crossing Inn doorway fixture (`Inn door lamp`) so interior
 /// lighting mixes by signed distance to the placed doorway opening.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InnDoorway;
@@ -400,7 +400,7 @@ pub fn inn_doorway_mix(position: Vec3, doorway: Vec3, inward_xz: Vec2) -> f32 {
     ((signed_distance + INN_DOORWAY_OUTSIDE_M) / span).clamp(0.0, 1.0)
 }
 
-/// Pure lighting selector using the active Area, Surface region, shelter exposure,
+/// Pure lighting selector using the active Area, Nivalis Basin region, shelter exposure,
 /// and Crossing Inn location/fixture proximity.
 pub(crate) fn resolve_lighting_profile(
     area: Area,
@@ -420,7 +420,7 @@ pub(crate) fn resolve_lighting_profile(
         Area::InnCellar => LightingProfileId::InnCellar,
         Area::ClaraAbbey if sky_exposed => LightingProfileId::HighIce,
         Area::ClaraAbbey => LightingProfileId::AbbeyInterior,
-        Area::Surface => {
+        Area::NivalisBasin => {
             if region_id == Some(HUSHCAP_REGION_ID) {
                 return LightingProfileId::HushcapCaverns;
             }
@@ -625,7 +625,7 @@ fn sync_lighting(
             .find(|location| location.id == INN_LOCATION_ID)
             .map(|location| (Vec3::from_array(location.position), location.radius_m))
     });
-    let near_inn_fixture = (campaign && player.area == Area::Surface)
+    let near_inn_fixture = (campaign && player.area == Area::NivalisBasin)
         .then(|| nearest_inn_fixture(pose.translation, &world.inn_fixtures))
         .flatten();
 
@@ -830,7 +830,7 @@ mod tests {
         let cases = [
             (
                 "smoke arena overrides area",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::ZERO,
                 true,
                 WorldLayout::SmokeArena,
@@ -896,7 +896,7 @@ mod tests {
             ),
             (
                 "hushcap caverns wins even with mouth skylight",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(14.0, -2.0, 90.0),
                 true,
                 WorldLayout::Campaign,
@@ -907,7 +907,7 @@ mod tests {
             ),
             (
                 "nivalis outdoors",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(3.8, 0.0, -4.5),
                 true,
                 WorldLayout::Campaign,
@@ -918,7 +918,7 @@ mod tests {
             ),
             (
                 "nivalis shelter",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(9.5, 0.0, -4.0),
                 false,
                 WorldLayout::Campaign,
@@ -938,7 +938,7 @@ mod tests {
         let cases = [
             (
                 "inn threshold via location radius",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(-109.0, -1.46, 492.5),
                 true,
                 WorldLayout::Campaign,
@@ -949,7 +949,7 @@ mod tests {
             ),
             (
                 "inn threshold via exterior fixture",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(-109.0, -1.46, 480.0),
                 true,
                 WorldLayout::Campaign,
@@ -960,7 +960,7 @@ mod tests {
             ),
             (
                 "inn storeroom covered by wing extension",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(-92.5, -1.46, 512.0),
                 false,
                 WorldLayout::Campaign,
@@ -971,7 +971,7 @@ mod tests {
             ),
             (
                 "inn interior via fixture anchor",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(-116.0, -1.46, 512.0),
                 false,
                 WorldLayout::Campaign,
@@ -982,7 +982,7 @@ mod tests {
             ),
             (
                 "open trail default",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(0.0, 0.0, -50.0),
                 true,
                 WorldLayout::Campaign,
@@ -993,7 +993,7 @@ mod tests {
             ),
             (
                 "Sawjaw cave",
-                Area::Surface,
+                Area::NivalisBasin,
                 Vec3::new(-18.0, -1.46, 200.0),
                 false,
                 WorldLayout::Campaign,
@@ -1066,15 +1066,15 @@ mod tests {
         // Snap rules cover initialization, area transitions, teleports, and non-Playing states.
         assert!(should_snap(
             false,
-            Some(Area::Surface),
-            Area::Surface,
+            Some(Area::NivalisBasin),
+            Area::NivalisBasin,
             Some(Vec3::ZERO),
             Vec3::ZERO,
             GameState::Playing
         ));
         assert!(should_snap(
             true,
-            Some(Area::Surface),
+            Some(Area::NivalisBasin),
             Area::WormNest,
             Some(Vec3::ZERO),
             Vec3::ZERO,
@@ -1082,24 +1082,24 @@ mod tests {
         ));
         assert!(should_snap(
             true,
-            Some(Area::Surface),
-            Area::Surface,
+            Some(Area::NivalisBasin),
+            Area::NivalisBasin,
             Some(Vec3::ZERO),
             Vec3::new(LIGHTING_SNAP_DISTANCE_M + 0.1, 0.0, 0.0),
             GameState::Playing
         ));
         assert!(should_snap(
             true,
-            Some(Area::Surface),
-            Area::Surface,
+            Some(Area::NivalisBasin),
+            Area::NivalisBasin,
             Some(Vec3::ZERO),
             Vec3::ZERO,
             GameState::Transferring
         ));
         assert!(!should_snap(
             true,
-            Some(Area::Surface),
-            Area::Surface,
+            Some(Area::NivalisBasin),
+            Area::NivalisBasin,
             Some(Vec3::ZERO),
             Vec3::new(0.2, 0.0, 0.0),
             GameState::Playing

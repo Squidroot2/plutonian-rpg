@@ -37,12 +37,6 @@ pub struct MapSheet(pub Area);
 #[derive(Component, Clone, Copy)]
 pub(super) struct SheetPanel(Area);
 
-/// Areas broad enough to chart. Every other Area is listed by name in the sidebar.
-const CHARTED: [(Area, &str, SheetWidth); 2] = [
-    (Area::Surface, "SURFACE SHEET", SheetWidth::Fill),
-    (Area::ClaraAbbey, "CLARA ABBEY", SheetWidth::Fixed(270.0)),
-];
-
 #[derive(Clone, Copy)]
 enum SheetWidth {
     Fill,
@@ -50,7 +44,7 @@ enum SheetWidth {
 }
 
 fn is_charted(area: Area) -> bool {
-    CHARTED.iter().any(|&(charted, ..)| charted == area)
+    area.under_open_sky()
 }
 
 #[derive(Component)]
@@ -80,8 +74,17 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
                 ..default()
             })
             .with_children(|row| {
-                for (area, title, width) in CHARTED {
-                    spawn_sheet(row, area, title, width);
+                for area in Area::VARIANTS
+                    .iter()
+                    .copied()
+                    .filter(|&area| is_charted(area))
+                {
+                    let width = if area == Area::default() {
+                        SheetWidth::Fill
+                    } else {
+                        SheetWidth::Fixed(270.0)
+                    };
+                    spawn_sheet(row, area, area.hud_label(), width);
                 }
             });
         panel.spawn((
@@ -297,7 +300,7 @@ pub(super) fn refresh(
         // An outlying Area gets its panel with its first discovery, so the map
         // never gives away a place the player has not found.
         for (panel, mut node) in &mut panels {
-            let found = panel.0 == Area::Surface
+            let found = panel.0 == Area::default()
                 || known_locations(&locations, &discovered).any(|known| known.area == panel.0);
             let display = if found { Display::Flex } else { Display::None };
             if node.display != display {
@@ -525,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_point_due_compass_north_projects_above_the_reference_point() {
-        let sheet = Projection::new(&catalog(), Area::Surface, Vec2::new(640.0, 400.0));
+        let sheet = Projection::new(&catalog(), Area::NivalisBasin, Vec2::new(640.0, 400.0));
         let reference = Vec3::new(9.0, 2.0, 14.0);
         let north_yaw = 0.0;
         let north = reference + orbit_forward(north_yaw) * 20.0;
@@ -559,12 +562,13 @@ mod tests {
             .expect("an outlying location")
             .clone();
         let size = Vec2::new(500.0, 400.0);
-        let before = Projection::new(&locations, Area::Surface, size).project(surface.position);
+        let before =
+            Projection::new(&locations, Area::NivalisBasin, size).project(surface.position);
         locations
             .locations
             .retain(|location| location.id != relay.id);
         assert_eq!(
-            Projection::new(&locations, Area::Surface, size).project(surface.position),
+            Projection::new(&locations, Area::NivalisBasin, size).project(surface.position),
             before
         );
         locations.locations.push(relay.clone());
@@ -577,7 +581,7 @@ mod tests {
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
         let player = world.spawn(Player::default()).id();
-        let [sheet, high_ice] = [Area::Surface, Area::ClaraAbbey].map(|area| {
+        let [sheet, high_ice] = [Area::NivalisBasin, Area::ClaraAbbey].map(|area| {
             let computed = ComputedNode {
                 size,
                 inverse_scale_factor: 1.0,
@@ -593,7 +597,7 @@ mod tests {
         spawn_calendar_fixture(world);
         app.update();
         let world = app.world_mut();
-        assert_sheet(world, Area::Surface, sheet, &[]);
+        assert_sheet(world, Area::NivalisBasin, sheet, &[]);
         assert_eq!(panel_display(world, panel), Display::None);
         assert_eq!(text_in(world, interior), ["No discoveries"]);
         // Layout gives everything inside a hidden panel no size.
@@ -611,7 +615,7 @@ mod tests {
         resize(app.world_mut(), high_ice, size);
         app.update();
         let world = app.world_mut();
-        assert_sheet(world, Area::Surface, sheet, &[&surface.name]);
+        assert_sheet(world, Area::NivalisBasin, sheet, &[&surface.name]);
         assert_sheet(world, Area::ClaraAbbey, high_ice, &[&abbey.name]);
         assert_eq!(panel_display(world, panel), Display::Flex);
         assert_eq!(text_in(world, interior), [relay.name.as_str()]);

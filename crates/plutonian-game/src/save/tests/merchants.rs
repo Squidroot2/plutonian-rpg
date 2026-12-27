@@ -206,3 +206,47 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
         .expect("restore shop unlock flag");
     assert!(world.resource::<ShopUnlocks>().tovan);
 }
+
+#[test]
+fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let mut checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save")
+        .clone();
+    let npcs = crate::content::test_npcs();
+    let npc = NpcId::Aumer;
+    let area = npcs.area(npc);
+    assert_eq!(area, Area::ClaraAbbey);
+    let id = ContentId::new(npc.key());
+    let merchant = Merchant::new(id, BTreeMap::from([(ItemKind::Scrap, 3)]), 77);
+    let saved = merchant.saved_after_sleep(0);
+    checkpoint.merchants.insert(id, saved.clone());
+    world.spawn(merchant);
+
+    capture_area_records(&mut world, Area::default());
+    capture_area_records(&mut world, area);
+    let captured = world.resource::<LiveAreaRecords>();
+    let loaded = LiveAreaRecords::for_new_session(
+        Some(&checkpoint),
+        &npcs,
+        test_placements(),
+        &[],
+        Area::default(),
+    );
+    for records in [captured, &loaded] {
+        assert!(!records.state(Area::default()).merchants.contains_key(&id));
+        assert_eq!(
+            records
+                .state(area)
+                .merchants
+                .get(&id)
+                .expect("merchant at NPC home")
+                .saved_after_sleep(0),
+            saved,
+        );
+    }
+}

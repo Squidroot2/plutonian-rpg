@@ -193,7 +193,7 @@ fn place(drive: &mut Drive, visit: Visit) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         probe,
         target,
         0.2,

@@ -116,7 +116,7 @@ fn chase_to(app: &mut App, actor: Entity, spot: Vec2) {
     // Attacking a villager turns the guards on the player, which is not under test here.
     *app.world_mut().resource_mut::<Hostility>() = Hostility::default();
     let world = app.world_mut();
-    let surface = instance_of(world, Area::Surface);
+    let surface = instance_of(world, Area::NivalisBasin);
     let floor = ground(world, surface, Vec3::new(spot.x, 1.0, spot.y));
     world
         .get_mut::<Transform>(actor)

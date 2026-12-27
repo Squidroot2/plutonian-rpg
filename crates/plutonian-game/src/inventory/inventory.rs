@@ -79,7 +79,7 @@ pub struct Pickup<I = ItemKind> {
 /// The Area that owns a loose pickup entity.
 ///
 /// Assigned when the pickup is created — arena loot seeds on the
-/// Surface, a player drop takes the player's current Area, and a restored
+/// Nivalis Basin, a player drop takes the player's current Area, and a restored
 /// pickup takes its saved Area — so ownership never depends on inferring
 /// an Area from its position. Authored pickups carry the same marker
 /// alongside their [`PlacedPickup`] placement.
@@ -235,7 +235,7 @@ fn spawn_initial_pickup(
     item: ItemKind,
     position: Vec3,
 ) {
-    // Arena loot lies on the Surface; a checkpoint load replaces this
+    // Arena loot lies in Nivalis Basin; a checkpoint load replaces this
     // seeding with the saved stacks instead of recreating them.
     let entity = spawn_pickup(
         items,
@@ -243,7 +243,7 @@ fn spawn_initial_pickup(
         assets,
         gltfs,
         Pickup { item, quantity: 1 },
-        Area::Surface,
+        Area::NivalisBasin,
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
@@ -294,7 +294,7 @@ fn spawn_loot(
         );
         return;
     }
-    if event.area != Area::Surface {
+    if event.area != Area::NivalisBasin {
         return;
     }
     if *layout == WorldLayout::SmokeArena {
@@ -1067,7 +1067,7 @@ mod tests {
         let saved = std::sync::Arc::new(vec![
             Saved {
                 stack,
-                area: Area::Surface,
+                area: Area::NivalisBasin,
                 position: [1.0, 2.0, 3.0],
             },
             Saved {
@@ -1111,7 +1111,7 @@ mod tests {
             vec![(stack, Area::WormNest, Vec3::new(1.0, 2.0, 3.0))],
             "only the requested Area's identical stack spawns, with its ownership"
         );
-        assert_eq!(saved[0].area, Area::Surface);
+        assert_eq!(saved[0].area, Area::NivalisBasin);
     }
 
     #[test]
@@ -1172,8 +1172,8 @@ mod tests {
                     (chest: Gear, stacks: []),
                 ],
                 pickups: [
-                    (id: "renew_frost", area: Surface, position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-                    (id: "renew_cord", area: Surface, position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
+                    (id: "renew_frost", area: NivalisBasin, position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
+                    (id: "renew_cord", area: NivalisBasin, position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
                 ],
                 encounters: [],
             )"#,

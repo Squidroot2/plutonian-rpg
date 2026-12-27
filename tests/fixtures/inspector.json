@@ -620,7 +620,7 @@
   "order_rank": "novice",
   "pickups": [
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.937972366809845,
@@ -632,7 +632,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.9154701828956604,
@@ -644,7 +644,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.8779676556587219,
@@ -656,7 +656,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.8554659485816956,
@@ -668,7 +668,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.817963182926178,
@@ -680,7 +680,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.7954612374305725,
@@ -692,7 +692,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.13099989295005798,
@@ -704,7 +704,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.12041076272726059,
@@ -716,7 +716,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.08290823549032211,
@@ -728,7 +728,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.060406289994716644,
@@ -740,7 +740,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         -0.022903526201844215,
@@ -752,7 +752,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         -0.0004018191248178482,
@@ -764,7 +764,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         0.682149350643158,
@@ -776,7 +776,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         0.7046512961387634,
@@ -788,7 +788,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         0.742154061794281,
@@ -800,7 +800,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         0.7646557688713074,
@@ -812,7 +812,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -2.0,
         0.802158534526825,
@@ -824,7 +824,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         2.0,
         0.8246602416038513,
@@ -836,7 +836,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         6.0,
         -1.0429798364639282,
@@ -848,7 +848,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         1.5,
         0.17965355515480042,
@@ -860,7 +860,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         -3.0,
         0.7571553587913513,
@@ -872,7 +872,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         3.0,
         0.8321606516838074,
@@ -884,7 +884,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         3.25,
         -1.0654817819595337,
@@ -896,7 +896,7 @@
       }
     },
     {
-      "area": "Surface",
+      "area": "NivalisBasin",
       "position": [
         5.25,
         -1.0654817819595337,
@@ -958,7 +958,7 @@
     },
     "inn_cellar_last_kill": null,
     "relay_last_kill": null,
-    "surface_last_kill": null,
+    "nivalis_basin_last_kill": null,
     "tovan_shop_unlocked": true,
     "worm_nest_last_kill": null
   }

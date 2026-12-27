@@ -43,11 +43,11 @@ fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
     let orla = world
         .spawn((
             NpcId::Orla,
-            Speaker::new(NpcId::Orla, Area::Surface, 0.0),
+            Speaker::new(NpcId::Orla, Area::NivalisBasin, 0.0),
             Transform::from_translation(origin + Vec3::X * 0.3),
         ))
         .id();
-    crate::world::own_in_area(&mut world.commands(), orla, Area::Surface);
+    crate::world::own_in_area(&mut world.commands(), orla, Area::NivalisBasin);
     world.flush();
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert!(app.world().resource::<Dialogue>().is_open());
@@ -175,11 +175,11 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
         let entity = world
             .spawn((
                 npc,
-                Speaker::new(npc, Area::Surface, 0.0),
+                Speaker::new(npc, Area::NivalisBasin, 0.0),
                 Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
             ))
             .id();
-        crate::world::own_in_area(&mut world.commands(), entity, Area::Surface);
+        crate::world::own_in_area(&mut world.commands(), entity, Area::NivalisBasin);
         world.flush();
         entity
     };
@@ -295,7 +295,7 @@ fn second_light(world: &mut World) -> (Vec3, Visibility) {
         .find_map(|(name, pose, visibility, _)| {
             (name.as_str() == "Second light").then_some((pose.translation, *visibility))
         })
-        .expect("the Surface owns a single second light")
+        .expect("Nivalis Basin owns a single second light")
 }
 
 #[test]
@@ -842,13 +842,13 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             probe: crate::world::WorldLayout::Campaign.initial_spawn(),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: Some(crate::dungeon::DungeonTarget::WormNestExit),
         });
-    crate::headless_harness::wait_for_playable_area(&mut app, Area::Surface);
+    crate::headless_harness::wait_for_playable_area(&mut app, Area::NivalisBasin);
 
     let (restored, resumed) = auditor_in(&mut app);
     assert_ne!(restored, auditor);
@@ -959,12 +959,13 @@ fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {
     }
     let world = app.world_mut();
     let position = world.actor_data::<Transform>().translation;
-    let station = world
-        .spawn((
-            RecipeStation::CraftingStation,
-            Transform::from_translation(position + Vec3::Y * INTERACT_HEIGHT - Vec3::X),
-        ))
-        .id();
+    let area = world.actor_data::<Player>().area;
+    let station = crate::test_app::spawn_crafting_station(
+        world,
+        RecipeStation::CraftingStation,
+        area,
+        position + Vec3::Y * INTERACT_HEIGHT - Vec3::X,
+    );
     world.resource_mut::<ActiveCraftingStation>().0 = Some(station);
     world
         .resource_mut::<NextState<GameState>>()

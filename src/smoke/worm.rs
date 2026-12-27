@@ -110,7 +110,7 @@ pub(super) fn fight(
                 .get(EnemyArchetype::Worm.id())
                 .expect("the shipped worm definition must exist"),
             Transform::from_translation(home),
-            Area::Surface,
+            Area::NivalisBasin,
             crate::enemy::EncounterClass::Disposable,
         );
         *phase = Encounter::Pursuit(home);

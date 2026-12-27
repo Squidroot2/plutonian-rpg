@@ -14,17 +14,17 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
     let disposable = encounter_entity(&mut world, ContentId::new("relay_junction_worm"));
     let consequential = encounter_entity(&mut world, ContentId::new("near_trail_worm"));
     let actors = [player, nemi, guard, resident, disposable, consequential];
-    world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
+    world.resource_mut::<RespawnClock>().nivalis_basin_last_kill = Some(0);
     for expected in 1..=5 {
         interact_with(&mut world, bed);
         let clock = world.resource::<RespawnClock>();
         assert_eq!(clock.day, expected);
-        assert_eq!(clock.surface_last_kill, Some(0));
+        assert_eq!(clock.nivalis_basin_last_kill, Some(0));
     }
     interact_with(&mut world, bed);
     let clock = world.resource::<RespawnClock>();
     assert_eq!(clock.day, 6);
-    assert_eq!(clock.surface_last_kill, None);
+    assert_eq!(clock.nivalis_basin_last_kill, None);
     let saved_day = world
         .resource::<RunSave>()
         .checkpoint()
@@ -38,7 +38,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
             .checkpoint()
             .expect("sleep saved")
             .world
-            .surface_last_kill,
+            .nivalis_basin_last_kill,
         None
     );
 
@@ -47,8 +47,8 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;
-        clock.surface_last_kill = Some(0);
-        clock.relay_last_kill = Some(4);
+        clock.clara_abbey_last_kill = Some(0);
+        clock.nivalis_basin_last_kill = Some(4);
     }
     for actor in actors {
         world
@@ -70,13 +70,13 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
 
     let clock = world.resource::<RespawnClock>();
     assert_eq!(clock.day, 6);
-    assert_eq!(clock.surface_last_kill, None);
-    assert_eq!(clock.relay_last_kill, Some(4));
+    assert_eq!(clock.last_kill(Area::ClaraAbbey), None);
+    assert_eq!(clock.last_kill(Area::NivalisBasin), Some(4));
     let emitted: Vec<_> = renewals
         .read(world.resource::<Messages<RenewArea>>())
         .map(|renewal| renewal.0)
         .collect();
-    assert_eq!(emitted, [Area::Surface]);
+    assert_eq!(emitted, [Area::ClaraAbbey]);
     for actor in actors {
         let health = world.get::<Health>(actor).expect("restored living actor");
         assert_eq!(health.current(), health.maximum());
@@ -324,7 +324,7 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
     assert_checkpoint_restoration_starts_clean(&dir, morning);
 }
 
-/// Surface renews on the night the clock reaches `RESPAWN_DAYS`; only then
+/// Nivalis Basin renews on the night the clock reaches `RESPAWN_DAYS`; only then
 /// does a disposable group there forget the player.
 #[test]
 fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
@@ -339,7 +339,7 @@ fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
     let (mut world, bed, _, _) = bed_world(dir.path());
     world.resource_mut::<Hostility>().raise(STORY_CAMP);
     world.resource_mut::<Hostility>().raise(PATROL_CAMP);
-    world.resource_mut::<RespawnClock>().surface_last_kill = Some(0);
+    world.resource_mut::<RespawnClock>().nivalis_basin_last_kill = Some(0);
     let reload = |world: &World| {
         let checkpoint = world
             .resource::<RunSave>()
@@ -369,7 +369,7 @@ fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
     // with nothing due, must not bring the forgotten alarm back.
     world.resource_mut::<Hostility>().raise(PATROL_CAMP);
     let mut clock = world.resource_mut::<RespawnClock>();
-    clock.surface_last_kill = Some(clock.day + 1 - RESPAWN_DAYS);
+    clock.nivalis_basin_last_kill = Some(clock.day + 1 - RESPAWN_DAYS);
     world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)

@@ -401,7 +401,7 @@ mod tests {
                 outcome = self.follower.follow(
                     &mut self.queue,
                     self.key,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     PathPriority::Routine,
                     position,
                     goal,
@@ -504,7 +504,7 @@ mod tests {
                 follower.follow(
                     &mut queue,
                     key,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     PathPriority::Routine,
                     position,
                     goal,
@@ -517,7 +517,7 @@ mod tests {
             let steered = follower.follow(
                 &mut queue,
                 key,
-                Area::Surface,
+                Area::NivalisBasin,
                 PathPriority::Routine,
                 position,
                 goal,
@@ -539,7 +539,7 @@ mod tests {
             let outcome = follower.follow(
                 &mut queue,
                 key,
-                Area::Surface,
+                Area::NivalisBasin,
                 PathPriority::Routine,
                 Vec3::ZERO,
                 Vec3::X,
@@ -590,7 +590,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::Surface,
+                Area::NivalisBasin,
                 PathPriority::Routine,
                 start,
                 goal,
@@ -607,7 +607,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::Surface,
+                Area::NivalisBasin,
                 PathPriority::Routine,
                 start,
                 goal,
@@ -626,7 +626,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::Surface,
+                Area::NivalisBasin,
                 PathPriority::Routine,
                 drifted,
                 goal,

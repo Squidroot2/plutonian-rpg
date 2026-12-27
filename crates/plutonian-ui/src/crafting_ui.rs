@@ -439,7 +439,8 @@ mod tests {
         content::{ItemKind, RecipeStation},
         crafting::{ActiveCraftingStation, test_perk_crafting_catalogs},
         player::PlayerWorldExt as _,
-        test_app::{base_app, finish_app, spawn_player},
+        test_app::{base_app, finish_app, spawn_crafting_station, spawn_player},
+        world::Area,
     };
     use std::{collections::BTreeMap, time::Duration};
 
@@ -455,13 +456,12 @@ mod tests {
             .init_resource::<AccumulatedMouseScroll>()
             .add_plugins(CraftingUiPlugin);
         spawn_player(&mut app);
-        let station = app
-            .world_mut()
-            .spawn((
-                RecipeStation::CraftingStation,
-                Transform::from_xyz(0.0, 0.75, -2.0),
-            ))
-            .id();
+        let station = spawn_crafting_station(
+            app.world_mut(),
+            RecipeStation::CraftingStation,
+            Area::default(),
+            Vec3::new(0.0, 0.75, -2.0),
+        );
         app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);
         let artisan = ContentId::new("artisan");
         let ranks = SkillRanks::default().with_rank(artisan, rank);

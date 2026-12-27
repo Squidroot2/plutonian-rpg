@@ -160,7 +160,7 @@ const REGION_GRID_SIDE: u16 = 16;
 
 const fn area_index(area: Area) -> usize {
     match area {
-        Area::Surface => 0,
+        Area::NivalisBasin => 0,
         Area::OldRelay => 1,
         Area::WormNest => 2,
         Area::InnCellar => 3,
@@ -441,7 +441,7 @@ mod tests {
                 id: ContentId::new("nivalis"),
                 name: "Nivalis".to_owned(),
                 kind: LocationKind::Settlement,
-                area: Area::Surface,
+                area: Area::NivalisBasin,
                 position: [0.0, 0.0, 0.0],
                 radius_m: 10.0,
                 xp: 0,
@@ -451,7 +451,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("cavern"),
                     label: "CAVERN".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: Some(5.0),
                     bounds: RegionBounds::Box {
@@ -462,7 +462,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("flats"),
                     label: "FLATS".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Polygon(vec![
@@ -475,7 +475,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("settlement"),
                     label: "SETTLEMENT".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -487,31 +487,31 @@ mod tests {
         };
 
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 0.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
             "SETTLEMENT"
         );
-        // Outside every Region falls back to Area::Surface's display name.
+        // Outside every Region falls back to Area::NivalisBasin's display name.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, -25.0)),
-            "SURFACE"
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, -25.0)),
+            "NIVALIS BASIN"
         );
         // Overlapping Regions pick the first matching catalog entry, and reverse crossings restore it.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(-11.0, 0.0, 12.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(-11.0, 0.0, 12.0)),
             "FLATS"
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 12.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 12.0)),
             "SETTLEMENT"
         );
         // Vertical ceiling separates an underground Region from terrain above.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(10.0, 0.0, 30.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(10.0, 0.0, 30.0)),
             "CAVERN"
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(10.0, 10.0, 30.0)),
-            "SURFACE"
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(10.0, 10.0, 30.0)),
+            "NIVALIS BASIN"
         );
         // Area without Regions uses its own fallback display name regardless of coordinates.
         assert_eq!(
@@ -524,7 +524,7 @@ mod tests {
             RegionDefinition {
                 id: ContentId::new("inner"),
                 label: "INNER".to_owned(),
-                area: Area::Surface,
+                area: Area::NivalisBasin,
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
@@ -534,11 +534,11 @@ mod tests {
             },
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 0.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
             "INNER"
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(5.0, 0.0, 0.0)),
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(5.0, 0.0, 0.0)),
             "SETTLEMENT"
         );
     }
@@ -584,8 +584,8 @@ mod tests {
             }
         }
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(10_000.0, 0.0, 10_000.0)),
-            Area::Surface.hud_label()
+            catalog.hud_label(Area::NivalisBasin, Vec3::new(10_000.0, 0.0, 10_000.0)),
+            Area::NivalisBasin.hud_label()
         );
         assert_eq!(
             catalog.hud_label(Area::OldRelay, Vec3::ZERO),
@@ -601,7 +601,7 @@ mod tests {
         .expect("shipped location catalog parses");
         let mut cache = RegionCache::default();
 
-        for area in [Area::Surface, Area::OldRelay, Area::WormNest] {
+        for area in [Area::NivalisBasin, Area::OldRelay, Area::WormNest] {
             for y in [-5.0_f32, 0.0, 8.0, 8.5, 15.0] {
                 for x_step in -15..=4 {
                     let x = f32::from(i16::try_from(x_step).expect("small step")) * 10.0;
@@ -632,8 +632,8 @@ mod tests {
             Vec3::new(f32::NAN, 0.0, 0.0),
         ] {
             assert_eq!(
-                cache.hud_label(&catalog, Area::Surface, pos),
-                catalog.hud_label(Area::Surface, pos),
+                cache.hud_label(&catalog, Area::NivalisBasin, pos),
+                catalog.hud_label(Area::NivalisBasin, pos),
                 "boundary mismatch at {pos}"
             );
         }
@@ -648,7 +648,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("distant"),
                     label: "DISTANT".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -659,7 +659,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("center"),
                     label: "CENTER".to_owned(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -672,18 +672,18 @@ mod tests {
         let index = RegionIndex::build(&catalog.regions);
         let position = Vec3::ZERO;
 
-        assert_eq!(index.candidates(Area::Surface, position), &[1]);
+        assert_eq!(index.candidates(Area::NivalisBasin, position), &[1]);
         assert!(
             index
-                .candidates(Area::Surface, Vec3::new(-10.0, 0.0, -10.0))
+                .candidates(Area::NivalisBasin, Vec3::new(-10.0, 0.0, -10.0))
                 .is_empty()
         );
         assert!(index.candidates(Area::OldRelay, Vec3::ZERO).is_empty());
 
         let mut cache = RegionCache::default();
         assert_eq!(
-            cache.hud_label(&catalog, Area::Surface, position),
-            catalog.hud_label(Area::Surface, position)
+            cache.hud_label(&catalog, Area::NivalisBasin, position),
+            catalog.hud_label(Area::NivalisBasin, position)
         );
         // Shift the cached index onto the distant region so a stale lookup can't pass.
         catalog.regions.insert(
@@ -691,7 +691,7 @@ mod tests {
             RegionDefinition {
                 id: ContentId::new("override_center"),
                 label: "OVERRIDE".to_owned(),
-                area: Area::Surface,
+                area: Area::NivalisBasin,
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
@@ -702,8 +702,8 @@ mod tests {
         );
         cache.invalidate();
         assert_eq!(
-            cache.hud_label(&catalog, Area::Surface, position),
-            catalog.hud_label(Area::Surface, position)
+            cache.hud_label(&catalog, Area::NivalisBasin, position),
+            catalog.hud_label(Area::NivalisBasin, position)
         );
     }
 }

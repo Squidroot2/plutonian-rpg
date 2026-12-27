@@ -559,7 +559,7 @@ mod tests {
         let surface = locations
             .locations
             .iter()
-            .find(|location| location.area == Area::Surface)
+            .find(|location| location.area == Area::NivalisBasin)
             .expect("a surface location")
             .clone();
         let interior = locations

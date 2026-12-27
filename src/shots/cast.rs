@@ -198,7 +198,7 @@ pub(super) fn drive_input(
                 dodge,
                 transform,
                 &mut orbit,
-                Area::Surface,
+                Area::NivalisBasin,
                 subject.spot,
                 subject.look_target,
                 subject.camera_pitch,

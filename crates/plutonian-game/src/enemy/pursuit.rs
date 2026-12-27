@@ -288,7 +288,7 @@ mod tests {
                 .get(EnemyArchetype::Roach.id())
                 .expect("roach"),
             Transform::from_xyz(0.0, roach::GROUND_OFFSET, -1.2),
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         );
         centiworm::spawn(
@@ -298,7 +298,7 @@ mod tests {
                 .get(EnemyArchetype::Centiworm.id())
                 .expect("centiworm"),
             Transform::from_xyz(0.0, centiworm::GROUND_OFFSET, -3.0),
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         )
     }

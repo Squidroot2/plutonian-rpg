@@ -174,7 +174,7 @@ pub(crate) mod tests {
     use bevy::state::app::StatesPlugin;
 
     const fn camp(id: &str, class: EncounterClass) -> DefenseGroup {
-        DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::Surface, class)
+        DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::NivalisBasin, class)
     }
 
     /// Fixture camps, standing in until Clan content registers its own.
@@ -224,7 +224,7 @@ pub(crate) mod tests {
             ..OUTPOST_GROUP
         };
         let renewing = DefenseGroup {
-            lifetime: AlarmLifetime::UntilRenewal(Area::Surface),
+            lifetime: AlarmLifetime::UntilRenewal(Area::NivalisBasin),
             ..OUTPOST_GROUP
         };
         for (group, valid) in [(OUTPOST_GROUP, true), (renamed, false), (renewing, false)] {
@@ -237,15 +237,22 @@ pub(crate) mod tests {
     #[test]
     fn renewal_ends_disposable_alarms_in_due_areas_only() {
         let consequential = camp("story_camp", EncounterClass::Consequential);
-        let disposable = camp("patrol", EncounterClass::Disposable);
+        let basin_patrol = camp("patrol", EncounterClass::Disposable);
+        let area = Area::ClaraAbbey;
+        let disposable = DefenseGroup::new(
+            ContentId::new("high_ice_patrol"),
+            Faction::Clan,
+            area,
+            EncounterClass::Disposable,
+        );
         let mut hostility = Hostility::default();
         hostility.raise(consequential);
         hostility.raise(disposable);
+        hostility.raise(basin_patrol);
 
-        hostility.renew(|area| area != Area::Surface);
-        assert!(hostility.is_hostile(disposable), "its Area is not due");
-
-        hostility.renew(|area| area == Area::Surface);
+        let due = [area];
+        hostility.renew(|candidate| due.contains(&candidate));
+        assert!(hostility.is_hostile(basin_patrol), "its Area is not due");
         assert!(!hostility.is_hostile(disposable));
         assert!(hostility.is_hostile(consequential));
     }

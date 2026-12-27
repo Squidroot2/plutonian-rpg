@@ -554,7 +554,7 @@ mod tests {
         finish_app(&mut app, 3);
         app.world_mut()
             .entity_mut(instance)
-            .insert(AreaInstance::awaiting_navigation(Area::Surface));
+            .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -597,7 +597,7 @@ mod tests {
         let walker = spawn_walker(
             &mut app,
             Vec3::ZERO,
-            NpcRoute::starting_at(Area::Surface, stops, 1),
+            NpcRoute::starting_at(Area::NivalisBasin, stops, 1),
         );
 
         // Walks to stop 1 and pauses there.

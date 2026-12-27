@@ -263,7 +263,7 @@ mod tests {
                 Dead,
                 Name::new("Empty corpse"),
                 Transform::from_xyz(0.0, 0.0, -2.0),
-                CorpseLoot::empty(Area::Surface),
+                CorpseLoot::empty(Area::NivalisBasin),
             ))
             .id();
         app.update();
@@ -290,7 +290,7 @@ mod tests {
                             quantity: 1,
                         },
                     ],
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                 },
             ))
             .id();

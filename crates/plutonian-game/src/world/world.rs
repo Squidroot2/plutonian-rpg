@@ -70,7 +70,7 @@ impl WorldLayout {
             (Self::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
                 .expect("validated checkpoint bed resolves to an origin"),
             _ => CheckpointOrigin {
-                area: Area::Surface,
+                area: Area::default(),
                 arrival: self.initial_spawn(),
             },
         }
@@ -126,7 +126,7 @@ impl WorldLayout {
 )]
 pub enum Area {
     #[default]
-    Surface,
+    NivalisBasin,
     OldRelay,
     WormNest,
     InnCellar,
@@ -138,14 +138,19 @@ impl Area {
     pub(crate) const COUNT: usize = Self::VARIANTS.len();
 
     /// Whether this Area has the polar sky over it, outside its own roofs.
-    pub(crate) const fn under_open_sky(self) -> bool {
-        matches!(self, Self::Surface | Self::ClaraAbbey)
+    pub const fn under_open_sky(self) -> bool {
+        matches!(self, Self::NivalisBasin | Self::ClaraAbbey)
+    }
+
+    /// Whether falling out of bounds returns directly to the session start.
+    pub(crate) fn recovers_at_start(self) -> bool {
+        self == Self::default()
     }
 
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub const fn hud_label(self) -> &'static str {
         match self {
-            Self::Surface => "SURFACE",
+            Self::NivalisBasin => "NIVALIS BASIN",
             Self::OldRelay => "THE OLD RELAY",
             Self::WormNest => "THE WORM NEST",
             Self::InnCellar => "THE INN CELLAR",
@@ -392,7 +397,7 @@ fn spawn_surface(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if event.area != Area::Surface {
+    if event.area != Area::NivalisBasin {
         return;
     }
     if let Some(outpost) = &assets.outpost {
@@ -507,12 +512,12 @@ fn spawn_player(
         .expect("the validated character glTF must remain loaded when spawning the world")
         .scenes[0]
         .clone();
-    // An interior arrival seeds the fall-recovery pose the way a transfer
+    // An arrival away from the starting Area seeds the fall-recovery pose the way a transfer
     // landing does; grounding adjusts the height once the Area is ready.
     let mut player_state = Player::default();
     player_state.area = area;
-    if area != Area::Surface {
-        player_state.interior_ground = Some(Transform::from_translation(arrival));
+    if !area.recovers_at_start() {
+        player_state.fall_recovery_ground = Some(Transform::from_translation(arrival));
     }
     // An empty-handed player starts holstered and draws fists with the
     // Holster binding; an armed loadout keeps the drawn spawn stance.

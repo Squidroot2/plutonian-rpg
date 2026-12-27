@@ -308,7 +308,7 @@ pub(crate) fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
 
 /// The Area whose navigation mesh leads a fleeing actor home.
 fn area_of(npcs: &Npcs, id: Option<&NpcId>) -> Area {
-    id.map_or(Area::Surface, |&id| npcs.area(id))
+    id.map_or_else(Area::default, |&id| npcs.area(id))
 }
 
 pub(crate) fn move_fleeing_actors(
@@ -510,7 +510,7 @@ mod tests {
             .world_mut()
             .spawn((
                 flee,
-                Speaker::new(NpcId::Ilo, Area::Surface, 0.35),
+                Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35),
                 Transform::from_translation(home),
                 Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, 1.0),
                 RigidBody::Kinematic,

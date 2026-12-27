@@ -205,8 +205,8 @@ pub struct NewAppearance(pub PlayerAppearance);
 )]
 pub struct Player {
     pub area: Area,
-    /// Safe departure pose for rolling back an interior fall.
-    pub(crate) interior_ground: Option<Transform>,
+    /// Safe departure pose for rolling back a failed transfer after a fall.
+    pub(crate) fall_recovery_ground: Option<Transform>,
     pub velocity: Vec3,
     pub grounded: bool,
     pub pace: Pace,
@@ -257,8 +257,8 @@ impl PlayerWorldExt for World {
 
 impl Player {
     pub fn respawn(&mut self, dodge: &mut Dodge, transform: &mut Transform, start: Vec3) {
-        self.area = Area::Surface;
-        self.interior_ground = None;
+        self.area = Area::default();
+        self.fall_recovery_ground = None;
         transform.translation = start;
         self.velocity = Vec3::ZERO;
         self.jumping = false;

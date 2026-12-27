@@ -107,7 +107,7 @@ const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
 
 /// Credit each defeated roster encounter to the infestation quest,
 /// whichever Area the player is standing in. The journal keeps the
-/// credited set, so defeats in the Surface storeroom and the cellar
+/// credited set, so defeats in the Nivalis Basin storeroom and the cellar
 /// accumulate across trips between Areas.
 pub(super) fn record_inn_defeats(
     mut defeats: MessageReader<ActorDefeated>,
@@ -313,7 +313,7 @@ pub(super) fn place_auditor(
     }
 }
 
-/// Spawn stationary Surface speakers as settled villagers so they share
+/// Spawn stationary Nivalis Basin speakers as settled villagers so they share
 /// the normal grounding, dialogue, and flee behavior.
 pub(super) fn spawn_stationed_speakers(
     event: On<SpawnAreaContent>,
@@ -326,7 +326,7 @@ pub(super) fn spawn_stationed_speakers(
     clock: Res<RespawnClock>,
     mut commands: Commands,
 ) {
-    if event.area != Area::Surface || *layout != WorldLayout::Campaign {
+    if event.area != Area::NivalisBasin || *layout != WorldLayout::Campaign {
         return;
     }
     let character = models
@@ -404,7 +404,7 @@ pub fn spawn_stationed_speaker(
         // key unless already issued) into lootable stacks.
         speaker.insert(CorpseLoot {
             stacks: Vec::new(),
-            area: Area::Surface,
+            area: Area::NivalisBasin,
         });
     }
     if id == NpcId::Auditor {
@@ -553,7 +553,7 @@ pub(crate) enum Arrival {
     Parked,
 }
 
-/// Route progress captured while the Surface is absent, so a convoy that
+/// Route progress captured while Nivalis Basin is absent, so a convoy that
 /// was waiting or moving resumes where it paused instead of restarting.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SavedCaravan {
@@ -822,7 +822,7 @@ pub(super) fn stage_caravan(
             }
         })
         .id();
-    crate::world::own_in_area(&mut commands, entity, Area::Surface);
+    crate::world::own_in_area(&mut commands, entity, Area::NivalisBasin);
 }
 
 fn spawn_rig(
@@ -960,7 +960,7 @@ pub(super) fn move_caravan(
         return;
     }
     if caravan.arrival == Arrival::Waiting {
-        if player.area != Area::Surface
+        if player.area != Area::NivalisBasin
             || player_at.translation.xz().distance(GATE_CENTER.xz()) > ARRIVAL_DISTANCE_M
         {
             return;
@@ -1123,9 +1123,9 @@ pub(super) fn animate(
     mut villagers: Query<(&ChildOf, &mut NpcGait), With<NpcId>>,
 ) {
     let player_state = players.single().ok();
-    let on_surface = player_state.is_none_or(|(player, _)| player.area == Area::Surface);
+    let on_surface = player_state.is_none_or(|(player, _)| player.area == Area::NivalisBasin);
     let active_pet = player_state
-        .filter(|(player, _)| player.area == Area::Surface)
+        .filter(|(player, _)| player.area == Area::NivalisBasin)
         .and_then(|(_, petting)| petting.and_then(crate::player::Petting::active_target_elapsed));
     for (part, mut transform) in &mut parts {
         let Ok(wagon) = wagons.get(part.wagon) else {
@@ -1368,7 +1368,7 @@ mod tests {
                 inventory,
                 CorpseLoot {
                     stacks: Vec::new(),
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                 },
             ))
             .id();

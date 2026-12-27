@@ -581,7 +581,7 @@ mod tests {
         finish_app(&mut app, 3);
         app.world_mut()
             .entity_mut(instance)
-            .insert(AreaInstance::awaiting_navigation(Area::Surface));
+            .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -621,7 +621,7 @@ mod tests {
     fn spawn_walker(app: &mut App, start: Vec3, stops: Vec<RouteStop>, index: usize) -> Entity {
         app.world_mut()
             .spawn((
-                NpcRoute::starting_at(Area::Surface, stops, index),
+                NpcRoute::starting_at(Area::NivalisBasin, stops, index),
                 GroundMovement::new(WALKER_SPEED, 0.0),
                 NpcGait::Idle,
                 RigidBody::Kinematic,
@@ -640,7 +640,7 @@ mod tests {
                 .get(EnemyArchetype::Roach.id())
                 .expect("shipped roach"),
             Transform::from_translation(home),
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
         )
     }

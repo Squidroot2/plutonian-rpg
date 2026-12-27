@@ -136,7 +136,7 @@ pub fn bed_world_with_placements(
     let guards = placements.guard_posts().map(|entry| {
         (
             Guard(entry.post()),
-            Area::Surface,
+            Area::NivalisBasin,
             entry.class(),
             entry.home(),
             140,
