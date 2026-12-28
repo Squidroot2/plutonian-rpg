@@ -162,6 +162,7 @@ fn play(
 
 const RATE: u32 = 24_000;
 const LEVEL_UP_SAMPLES: usize = 24_000;
+const PICKUP_SAMPLES: usize = 5_280;
 // A rising D-major arpeggio with overlapping, bell-like tails.
 const LEVEL_UP_NOTES: [(f32, f32); 4] = [
     (0.0, 587.33),
@@ -169,6 +170,47 @@ const LEVEL_UP_NOTES: [(f32, f32); 4] = [
     (0.20, 880.0),
     (0.32, 1174.66),
 ];
+
+/// Pure foley pickup: a warm cloth/leather grab, a muffled thump as the item
+/// settles into the pack, and a soft follow-through brush.
+fn pickup_sample(seconds: f32, tail: f32, brush_noise: f32) -> f32 {
+    const GRAB_ATTACK_SECONDS: f32 = 0.012;
+    const GRAB_DECAY_SECONDS: f32 = 0.040;
+    const GRAB_GAIN: f32 = 1.44;
+    const THUMP_START_SECONDS: f32 = 0.032;
+    const THUMP_HZ: f32 = 135.0;
+    const THUMP_DROP_HZ_PER_SECOND: f32 = 22.0;
+    const THUMP_ATTACK_SECONDS: f32 = 0.005;
+    const THUMP_DECAY_PER_SECOND: f32 = 38.0;
+    const THUMP_GAIN: f32 = 0.52;
+    const SETTLE_START_SECONDS: f32 = 0.055;
+    const SETTLE_ATTACK_SECONDS: f32 = 0.008;
+    const SETTLE_DECAY_SECONDS: f32 = 0.030;
+    const SETTLE_GAIN: f32 = 0.75;
+
+    let grab_env = (seconds / GRAB_ATTACK_SECONDS).min(1.0) * (-seconds / GRAB_DECAY_SECONDS).exp();
+    let grab = brush_noise * grab_env * GRAB_GAIN;
+    let thump = if seconds >= THUMP_START_SECONDS {
+        let age = seconds - THUMP_START_SECONDS;
+        let phase = TAU * (THUMP_HZ * age - THUMP_DROP_HZ_PER_SECOND * age * age);
+        phase.sin()
+            * (age / THUMP_ATTACK_SECONDS).min(1.0)
+            * (-THUMP_DECAY_PER_SECOND * age).exp()
+            * THUMP_GAIN
+    } else {
+        0.0
+    };
+    let settle = if seconds >= SETTLE_START_SECONDS {
+        let age = seconds - SETTLE_START_SECONDS;
+        brush_noise
+            * (age / SETTLE_ATTACK_SECONDS).min(1.0)
+            * (-age / SETTLE_DECAY_SECONDS).exp()
+            * SETTLE_GAIN
+    } else {
+        0.0
+    };
+    (grab + thump + settle) * tail
+}
 
 fn level_up_sample(seconds: f32, tail: f32) -> f32 {
     const ATTACK_SECONDS: f32 = 0.012;
@@ -193,6 +235,8 @@ struct Samples {
     index: usize,
     noise: u32,
     filtered: f32,
+    brush_slow: f32,
+    brush_fast: f32,
 }
 
 impl Decodable for Effect {
@@ -203,7 +247,7 @@ impl Decodable for Effect {
             Self::Thrust => 3_600,
             Self::Hit => 2_880,
             Self::Death => 9_600,
-            Self::Pickup => 3_840,
+            Self::Pickup => PICKUP_SAMPLES,
             Self::Shot => 7_200,
             Self::Reload => 9_600,
             Self::LevelUp => LEVEL_UP_SAMPLES,
@@ -215,6 +259,8 @@ impl Decodable for Effect {
             index: 0,
             noise: 7241,
             filtered: 0.0,
+            brush_slow: 0.0,
+            brush_fast: 0.0,
         }
     }
 }
@@ -248,15 +294,14 @@ impl Iterator for Samples {
             / 8_388_608.0
             - 1.0;
         self.filtered += 0.16 * (noise - self.filtered);
+        self.brush_slow += 0.04 * (noise - self.brush_slow);
+        self.brush_fast += 0.20 * (noise - self.brush_fast);
         let sweep = |start: f32, drop: f32| (TAU * seconds * (start - drop * progress * 0.5)).sin();
         let tail = 1.0 - progress;
         let sample = match self.effect {
             Effect::Thrust => (noise - self.filtered) * (4.0 * progress * tail) * tail,
             Effect::Hit => (0.7 * sweep(150.0, 95.0) + 0.3 * noise) * tail.powi(4),
-            Effect::Pickup => {
-                let phase = TAU * seconds * (620.0 + 220.0 * progress);
-                (0.55 * phase.sin() + 0.15 * (phase * 2.0).sin()) * tail.powi(3)
-            }
+            Effect::Pickup => pickup_sample(seconds, tail, self.brush_fast - self.brush_slow),
             Effect::Death => (0.55 * sweep(125.0, 95.0) + 0.45 * self.filtered) * tail.powi(2),
             // A methane report: a sharp crack over a low boom.
             Effect::Shot => {
