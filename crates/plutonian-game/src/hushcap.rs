@@ -5,7 +5,7 @@ use crate::{
         ranged::{ChargeLight, RangedAttack, SpitSource},
     },
     loading::EnemyVisuals,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -32,7 +32,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let stalk = (

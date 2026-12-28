@@ -498,9 +498,9 @@ fn hitting_any_outpost_actor_raises_the_alarm_after_every_way_of_spawning_them()
     super::load_session(&mut app);
     super::power_relay(app.world_mut());
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, crate::world::Area::OldRelay);
+    super::wait_for_transfer(&mut app, crate::world::AreaId::OldRelay);
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Exit);
-    super::wait_for_transfer(&mut app, crate::world::Area::NivalisBasin);
+    super::wait_for_transfer(&mut app, crate::world::AreaId::NivalisBasin);
     assert_each_outpost_actor_raises_the_alarm(&mut app);
 
     super::load_session(&mut app);
@@ -550,7 +550,7 @@ fn shipped_worms_are_grounded_and_leave_the_surface_route_clear() {
         .expect("shipped worm sites must be ready to probe");
     super::power_relay(app.world_mut());
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, crate::world::Area::OldRelay);
+    super::wait_for_transfer(&mut app, crate::world::AreaId::OldRelay);
     app.world_mut()
         .run_system_once_with(check_worm_sites, ["relay_junction_worm"])
         .expect("the Relay worm site must be ready to probe");

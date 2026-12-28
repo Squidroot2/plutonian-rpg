@@ -235,7 +235,7 @@ mod tests {
         loading::EnemyVisuals,
         player::PLAYER_GROUND_OFFSET,
         roach,
-        world::Area,
+        world::AreaId,
         worm_nest::ORIGIN,
     };
 
@@ -359,7 +359,7 @@ mod tests {
                 .get(EnemyArchetype::Roach.id())
                 .expect("roach"),
             Transform::from_xyz(0.0, roach::GROUND_OFFSET, -1.2),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             EncounterClass::Disposable,
         );
         centiworm::spawn(
@@ -369,7 +369,7 @@ mod tests {
                 .get(EnemyArchetype::Centiworm.id())
                 .expect("centiworm"),
             Transform::from_xyz(0.0, centiworm::GROUND_OFFSET, -3.0),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             EncounterClass::Disposable,
         )
     }
@@ -386,7 +386,7 @@ mod tests {
                     .get(EnemyArchetype::GulletMoth.id())
                     .expect("moth"),
                 Transform::from_translation(floor + Vec3::new(0.0, gullet_moth::HOVER_OFFSET, z)),
-                Area::WormNest,
+                AreaId::WormNest,
                 EncounterClass::Disposable,
             )
         };
@@ -405,7 +405,7 @@ mod tests {
                 .get(EnemyArchetype::GulletMoth.id())
                 .expect("moth"),
             Transform::from_translation(floor + Vec3::new(-3.0, gullet_moth::HOVER_OFFSET, -3.0)),
-            Area::WormNest,
+            AreaId::WormNest,
             EncounterClass::Disposable,
         );
         assert_trailing_hit(&mut app, player, moth);

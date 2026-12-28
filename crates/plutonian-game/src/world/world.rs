@@ -11,7 +11,7 @@ use crate::{
     experience::Experience,
     interaction::Target,
     inventory::ItemKind,
-    loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
+    loading::{GameAssets, PendingScene, scene_ready},
     nemi::{self, Nemi},
     player::{
         ActorVisual, CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
@@ -29,7 +29,6 @@ use bevy::{
     prelude::*,
 };
 use std::time::Instant;
-use strum::VariantArray;
 
 /// Selects the world content and spawn configuration for the session.
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,24 +39,6 @@ pub enum WorldLayout {
 }
 
 impl WorldLayout {
-    pub(crate) fn recovery_x(self) -> std::ops::RangeInclusive<f32> {
-        const ARENA_HALF_WIDTH: f32 = 55.0;
-        match self {
-            Self::Campaign => crate::crossing::WEST_RECOVERY_X..=crate::crossing::EAST_RECOVERY_X,
-            Self::SmokeArena => -ARENA_HALF_WIDTH..=ARENA_HALF_WIDTH,
-        }
-    }
-
-    pub(crate) fn recovery_max_z(self) -> f32 {
-        const EDGE_MARGIN_M: f32 = 7.0;
-        match self {
-            Self::Campaign => {
-                crate::cave::FAR_WALL_Z.max(crate::crossing::FLATS_FAR_WALL_Z) + EDGE_MARGIN_M
-            }
-            Self::SmokeArena => 35.0,
-        }
-    }
-
     pub fn start(self) -> Vec3 {
         match self {
             Self::Campaign => Vec3::new(4.0, 0.5, 8.0),
@@ -70,7 +51,7 @@ impl WorldLayout {
             (Self::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
                 .expect("validated checkpoint bed resolves to an origin"),
             _ => CheckpointOrigin {
-                area: Area::default(),
+                area: AreaId::default(),
                 arrival: self.initial_spawn(),
             },
         }
@@ -109,55 +90,9 @@ impl WorldLayout {
 }
 
 /// Identifies the part of the loaded world an actor or object occupies.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    Hash,
-    VariantArray,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Deserialize,
-    serde::Serialize,
-    schemars::JsonSchema,
-)]
-pub enum Area {
-    #[default]
-    NivalisBasin,
-    OldRelay,
-    WormNest,
-    InnCellar,
-    ClaraAbbey,
-}
-
-impl Area {
-    /// Number of Areas, for per-Area tables indexed by `Area::VARIANTS` position.
-    pub(crate) const COUNT: usize = Self::VARIANTS.len();
-
-    /// Whether this Area has the polar sky over it, outside its own roofs.
-    pub const fn under_open_sky(self) -> bool {
-        matches!(self, Self::NivalisBasin | Self::ClaraAbbey)
-    }
-
-    /// Whether falling out of bounds returns directly to the session start.
-    pub(crate) fn recovers_at_start(self) -> bool {
-        self == Self::default()
-    }
-
-    /// Fallback HUD label when no named Region in this Area matches the player's position.
-    pub const fn hud_label(self) -> &'static str {
-        match self {
-            Self::NivalisBasin => "NIVALIS BASIN",
-            Self::OldRelay => "THE OLD RELAY",
-            Self::WormNest => "THE WORM NEST",
-            Self::InnCellar => "THE INN CELLAR",
-            Self::ClaraAbbey => "CLARA ABBEY",
-        }
-    }
-}
+/// The Area catalog decides which Areas exist; this re-export keeps the
+/// world module's vocabulary (`crate::world::AreaId`).
+pub use crate::content::AreaId;
 
 pub struct WorldPlugin;
 /// A world-session root that is despawned when starting or restoring a run.
@@ -397,11 +332,11 @@ fn spawn_surface(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if event.area != Area::NivalisBasin {
+    if event.area != AreaId::NivalisBasin {
         return;
     }
-    if let Some(outpost) = &assets.outpost {
-        spawn_outpost(&mut commands, &gltfs, outpost);
+    if assets.area_scenes(AreaId::NivalisBasin).is_some() {
+        spawn_outpost(&mut commands);
         crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
         crate::worm_nest::spawn_surface_entrance(&mut commands);
     } else {
@@ -422,18 +357,7 @@ fn spawn_surface(
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
 }
 
-fn spawn_outpost(
-    commands: &mut Commands,
-    gltfs: &Assets<Gltf>,
-    outpost: &(Handle<Gltf>, Handle<Gltf>),
-) {
-    spawn_static_scenes(
-        commands,
-        gltfs,
-        outpost,
-        ("Outpost visuals", "Outpost collision"),
-        Vec3::ZERO,
-    );
+fn spawn_outpost(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
         CheckpointBed(STARTING_TENT_BED),
@@ -487,7 +411,7 @@ fn spawn_player(
     commands: &mut Commands,
     gltfs: &Assets<Gltf>,
     assets: &GameAssets,
-    area: Area,
+    area: AreaId,
     arrival: Vec3,
     progress: &SavedProgress,
     skills: &Skills,
@@ -516,9 +440,7 @@ fn spawn_player(
     // landing does; grounding adjusts the height once the Area is ready.
     let mut player_state = Player::default();
     player_state.area = area;
-    if !area.recovers_at_start() {
-        player_state.fall_recovery_ground = Some(Transform::from_translation(arrival));
-    }
+    player_state.area_entry_pose = Some(Transform::from_translation(arrival));
     // An empty-handed player starts holstered and draws fists with the
     // Holster binding; an armed loadout keeps the drawn spawn stance.
     // Stance stays transient and is never saved.

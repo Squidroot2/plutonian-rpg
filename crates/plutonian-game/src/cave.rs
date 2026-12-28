@@ -2,14 +2,13 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems},
     hushcap,
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     quest::QuestJournal,
     save::EncounterId,
     world::{SessionEntity, SpawnAreaContent},
 };
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
-pub(crate) const FAR_WALL_Z: f32 = 161.0;
 const CAVE_LIGHT_LUMENS: f32 = 65_000.0;
 /// Point-light position slightly beneath the cap so its glow washes the stalk, floor, and ridge.
 const GUIDE_MUSHROOM_LIGHT_POS: Vec3 = Vec3::new(-11.68, 0.90, 72.58);
@@ -50,25 +49,16 @@ fn record_cavern_defeats(
     }
 }
 
-fn spawn_basin(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::Area::NivalisBasin {
+fn spawn_basin(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+    if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
-    let Some(scenes) = &assets.south_basin else {
+    if assets
+        .area_scenes(crate::world::AreaId::NivalisBasin)
+        .is_none()
+    {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("South Basin visuals", "South Basin collision"),
-        Vec3::ZERO,
-    );
+    }
     spawn_lights(&mut commands);
 }
 

@@ -23,7 +23,7 @@ use crate::{
         REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING, test_relay_journal,
     },
     save::{ActiveBed, RespawnClock},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -43,11 +43,11 @@ fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
     let orla = world
         .spawn((
             NpcId::Orla,
-            Speaker::new(NpcId::Orla, Area::NivalisBasin, 0.0),
+            Speaker::new(NpcId::Orla, AreaId::NivalisBasin, 0.0),
             Transform::from_translation(origin + Vec3::X * 0.3),
         ))
         .id();
-    crate::world::own_in_area(&mut world.commands(), orla, Area::NivalisBasin);
+    crate::world::own_in_area(&mut world.commands(), orla, AreaId::NivalisBasin);
     world.flush();
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert!(app.world().resource::<Dialogue>().is_open());
@@ -175,11 +175,11 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
         let entity = world
             .spawn((
                 npc,
-                Speaker::new(npc, Area::NivalisBasin, 0.0),
+                Speaker::new(npc, AreaId::NivalisBasin, 0.0),
                 Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
             ))
             .id();
-        crate::world::own_in_area(&mut world.commands(), entity, Area::NivalisBasin);
+        crate::world::own_in_area(&mut world.commands(), entity, AreaId::NivalisBasin);
         world.flush();
         entity
     };
@@ -832,23 +832,23 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::WormNest,
+            area: AreaId::WormNest,
             probe: crate::worm_nest::interior_landing_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: Some(crate::dungeon::DungeonTarget::WormNestEntrance),
         });
-    crate::headless_harness::wait_for_playable_area(&mut app, Area::WormNest);
+    crate::headless_harness::wait_for_playable_area(&mut app, AreaId::WormNest);
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             probe: crate::world::WorldLayout::Campaign.initial_spawn(),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: Some(crate::dungeon::DungeonTarget::WormNestExit),
         });
-    crate::headless_harness::wait_for_playable_area(&mut app, Area::NivalisBasin);
+    crate::headless_harness::wait_for_playable_area(&mut app, AreaId::NivalisBasin);
 
     let (restored, resumed) = auditor_in(&mut app);
     assert_ne!(restored, auditor);

@@ -8,7 +8,7 @@ use crate::{
     quest::WORM_NEST,
     smoke::inventory::click,
     ui::quest_ui::{QuestRow, QuestSelection},
-    world::Area,
+    world::AreaId,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,
         INTERIOR_LANDING_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
@@ -20,10 +20,10 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
+const SHOTS: [(&str, AreaId, Vec3, Vec3, f32, f32); 5] = [
     (
         "worm-nest-surface-entrance.png",
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
         Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
         0.28,
@@ -31,7 +31,7 @@ const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-vestibule.png",
-        Area::WormNest,
+        AreaId::WormNest,
         Vec3::new(
             ORIGIN.x + INTERIOR_LANDING_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -43,7 +43,7 @@ const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-gallery.png",
-        Area::WormNest,
+        AreaId::WormNest,
         Vec3::new(
             ORIGIN.x + GALLERY_CENTER_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -55,7 +55,7 @@ const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-vaulted.png",
-        Area::WormNest,
+        AreaId::WormNest,
         Vec3::new(
             ORIGIN.x + VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
             ORIGIN.y + 3.0,
@@ -67,7 +67,7 @@ const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-brood-reveal.png",
-        Area::WormNest,
+        AreaId::WormNest,
         Vec3::new(
             ORIGIN.x + REVEAL_POINT_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -164,7 +164,7 @@ pub(super) fn drive(mut drive: WormNestShotDrive) {
             advance_after_room(&mut drive, &filter, index);
         }
         ShotStep::WormNest(Step::WaitDescend)
-            if drive.player.1.area == Area::WormNest && drive.player.1.grounded =>
+            if drive.player.1.area == AreaId::WormNest && drive.player.1.grounded =>
         {
             place_shot(&mut drive, &filter, 1);
             *drive.step = ShotStep::WormNest(Step::Settle {
@@ -231,7 +231,7 @@ fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFi
                     dodge,
                     transform,
                     &mut drive.orbit,
-                    Area::WormNest,
+                    AreaId::WormNest,
                     ESCAPE_SPOT,
                     ESCAPE_TARGET,
                     0.12,

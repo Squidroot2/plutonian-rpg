@@ -2,7 +2,7 @@ use crate::{
     content::{ContentId, EnemyDefinition},
     enemy::{self, ChamberBounds, EnemyClip, EnemyModel, MeleeProfile},
     loading::EnemyVisuals,
-    world::Area,
+    world::AreaId,
     worm_nest::ORIGIN,
 };
 use avian3d::prelude::Collider;
@@ -59,7 +59,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let entity = enemy::spawn_ground_melee_with_profile(
@@ -208,7 +208,7 @@ mod tests {
                 &visuals,
                 definition,
                 Transform::default(),
-                Area::WormNest,
+                AreaId::WormNest,
                 enemy::EncounterClass::Consequential,
             );
             world.flush();

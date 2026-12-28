@@ -14,7 +14,7 @@ use crate::{
     quest::{AutoTrackNewQuests, FactCatalog, QuestCatalog, QuestJournal, SavedJournal},
     save::{self, RunSave, SaveSlot},
     world::{
-        Area, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
+        AreaId, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
     },
 };
 use avian3d::prelude::{
@@ -22,6 +22,7 @@ use avian3d::prelude::{
 };
 use bevy::{
     asset::{LoadState, RecursiveDependencyLoadState},
+    ecs::system::RunSystemOnce,
     gltf::{Gltf, GltfMesh},
     prelude::*,
     world_serialization::WorldInstanceReady,
@@ -109,15 +110,11 @@ pub struct GameAssets {
     facts: Handle<FactCatalog>,
     dialogue: Handle<DialogueCatalog>,
     pub character: Handle<Gltf>,
-    pub outpost: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub relay: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub south_basin: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub worm_nest_interior: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub inn_cellar: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub clara_abbey: Option<(Handle<Gltf>, Handle<Gltf>)>,
-    pub clara_pass: Option<(Handle<Gltf>, Handle<Gltf>)>,
+    /// Catalog scene pairs loaded per Area, in catalog order.
+    pub(crate) area_scenes: BTreeMap<AreaId, Vec<(Handle<Gltf>, Handle<Gltf>)>>,
+    /// Catalog backdrop scene loaded per Area.
+    pub(crate) area_backdrops: BTreeMap<AreaId, Handle<Gltf>>,
     pub(crate) crossing: Option<CrossingAssets>,
-    pub(crate) abbey_sky: Option<Handle<Gltf>>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
     powers: BTreeMap<ContentId, Handle<Gltf>>,
@@ -131,89 +128,65 @@ pub struct GameAssets {
     pub unequip_sound: Handle<AudioSource>,
 }
 impl GameAssets {
+    /// The catalog scene pairs loaded for `area`, when requested.
+    pub fn area_scenes(&self, area: AreaId) -> Option<&[(Handle<Gltf>, Handle<Gltf>)]> {
+        self.area_scenes.get(&area).map(Vec::as_slice)
+    }
+
+    /// The catalog backdrop scene loaded for `area`, when requested.
+    pub fn backdrop(&self, area: AreaId) -> Option<&Handle<Gltf>> {
+        self.area_backdrops.get(&area)
+    }
+
+    /// Test-only: replace the loaded scene pairs for an Area.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_test_scenes(&mut self, area: AreaId, pairs: Vec<(Handle<Gltf>, Handle<Gltf>)>) {
+        self.area_scenes.insert(area, pairs);
+    }
+
+    /// Test-only: install scene pairs for an Area without loading assets.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_test_scenes(&mut self, area: AreaId, pair: (Handle<Gltf>, Handle<Gltf>)) {
+        self.area_scenes.entry(area).or_default().push(pair);
+    }
+
     /// Pin the active and incoming Areas. The last departure stays warm for
     /// a reversal until a different destination needs its slot.
-    pub(crate) fn retain_areas(&mut self, keep: &[Area]) {
-        if !keep.contains(&Area::NivalisBasin) {
-            self.outpost = None;
-            self.south_basin = None;
-            self.clara_pass = None;
+    pub(crate) fn retain_areas(&mut self, keep: &[AreaId]) {
+        self.area_scenes.retain(|area, _| keep.contains(area));
+        self.area_backdrops.retain(|area, _| keep.contains(area));
+        if !keep.contains(&AreaId::NivalisBasin) {
             self.crossing = None;
-        }
-        if !keep.contains(&Area::OldRelay) {
-            self.relay = None;
-        }
-        if !keep.contains(&Area::WormNest) {
-            self.worm_nest_interior = None;
-        }
-        if !keep.contains(&Area::InnCellar) {
-            self.inn_cellar = None;
-        }
-        if !keep.contains(&Area::ClaraAbbey) {
-            self.clara_abbey = None;
-            self.abbey_sky = None;
         }
     }
 
-    /// Request local scenes without invalidating any live or rollback handles.
-    pub fn request_area(&mut self, area: Area, server: &AssetServer) {
-        match area {
-            Area::NivalisBasin => {
-                self.outpost.get_or_insert_with(|| {
-                    (
-                        server.load(OUTPOST_MODEL),
-                        server.load(OUTPOST_COLLISION_MODEL),
-                    )
-                });
-                self.south_basin.get_or_insert_with(|| {
-                    (
-                        server.load(SOUTH_BASIN_MODEL),
-                        server.load("models/south_basin_collision.glb"),
-                    )
-                });
-                self.clara_pass.get_or_insert_with(|| {
-                    (
-                        server.load(crate::clara_abbey::CLARA_PASS_MODEL),
-                        server.load(crate::clara_abbey::CLARA_PASS_COLLISION_MODEL),
-                    )
-                });
-                self.crossing
-                    .get_or_insert_with(|| CrossingAssets::load(server));
-            }
-            Area::OldRelay => {
-                self.relay.get_or_insert_with(|| {
-                    (
-                        server.load(RELAY_MODEL),
-                        server.load("models/old_relay_collision.glb"),
-                    )
-                });
-            }
-            Area::WormNest => {
-                self.worm_nest_interior.get_or_insert_with(|| {
-                    (
-                        server.load(WORM_NEST_INTERIOR_MODEL),
-                        server.load("models/worm_nest_interior_collision.glb"),
-                    )
-                });
-            }
-            Area::InnCellar => {
-                self.inn_cellar.get_or_insert_with(|| {
-                    (
-                        server.load(crate::inn_cellar::INN_CELLAR_MODEL),
-                        server.load(crate::inn_cellar::INN_CELLAR_COLLISION_MODEL),
-                    )
-                });
-            }
-            Area::ClaraAbbey => {
-                self.clara_abbey.get_or_insert_with(|| {
-                    (
-                        server.load(crate::clara_abbey::CLARA_ABBEY_MODEL),
-                        server.load(crate::clara_abbey::CLARA_ABBEY_COLLISION_MODEL),
-                    )
-                });
-                self.abbey_sky
-                    .get_or_insert_with(|| server.load(OUTPOST_MODEL));
-            }
+    /// Request the catalog scenes for `area` without invalidating any live
+    /// or rollback handles. The Crossing fixture set loads with its home
+    /// Area, which Rust mechanics single out.
+    pub fn request_area(
+        &mut self,
+        areas: &crate::content::Areas,
+        area: AreaId,
+        server: &AssetServer,
+    ) {
+        let Some(definition) = areas.get(area) else {
+            return;
+        };
+        self.area_scenes.entry(area).or_insert_with(|| {
+            definition
+                .scenes
+                .iter()
+                .map(|scene| (server.load(&scene.visual), server.load(&scene.collision)))
+                .collect()
+        });
+        if let Some(backdrop) = &definition.backdrop {
+            self.area_backdrops
+                .entry(area)
+                .or_insert_with(|| server.load(backdrop));
+        }
+        if area == AreaId::NivalisBasin {
+            self.crossing
+                .get_or_insert_with(|| CrossingAssets::load(server));
         }
     }
 
@@ -221,36 +194,35 @@ impl GameAssets {
     /// the appearance pieces any of its characters may wear.
     pub(crate) fn area_assets_ready(
         &self,
-        area: Area,
+        areas: &crate::content::Areas,
+        area: AreaId,
         pieces: &AppearanceModels,
         server: &AssetServer,
         models: &Assets<Gltf>,
     ) -> Result<bool, String> {
-        let terrain: &[&Option<(Handle<Gltf>, Handle<Gltf>)>] = match area {
-            Area::NivalisBasin => &[&self.outpost, &self.south_basin, &self.clara_pass],
-            Area::OldRelay => &[&self.relay],
-            Area::WormNest => &[&self.worm_nest_interior],
-            Area::InnCellar => &[&self.inn_cellar],
-            // The high ice hangs the outpost's sky.
-            Area::ClaraAbbey => &[&self.clara_abbey],
+        let Some(definition) = areas.get(area) else {
+            return Err(format!("Missing terrain for {area}"));
         };
+        let terrain = self.area_scenes(area);
         let crossing = self
             .crossing
             .as_ref()
-            .filter(|_| area == Area::NivalisBasin);
-        if (area == Area::NivalisBasin && crossing.is_none())
-            || (area == Area::ClaraAbbey && self.abbey_sky.is_none())
-            || terrain.iter().any(|pair| pair.is_none())
+            .filter(|_| area == AreaId::NivalisBasin);
+        let backdrop_missing =
+            definition.backdrop.is_some() && !self.area_backdrops.contains_key(&area);
+        if (area == AreaId::NivalisBasin && crossing.is_none())
+            || backdrop_missing
+            || terrain.is_none_or(|pairs| pairs.len() != definition.scenes.len())
         {
-            return Err(format!("Missing terrain for {area:?}"));
+            return Err(format!("Missing terrain for {area}"));
         }
+        let terrain = terrain.expect("length checked above");
         let mut ready = true;
         for handle in terrain
             .iter()
-            .flat_map(|pair| pair.iter())
             .flat_map(|(visual, collision)| [visual, collision])
             .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
-            .chain(self.abbey_sky.iter().filter(|_| area == Area::ClaraAbbey))
+            .chain(self.area_backdrops.get(&area))
             .chain(self.shared_models())
             .chain(pieces.handles())
         {
@@ -272,7 +244,9 @@ impl GameAssets {
     /// The aligned (visual, collision) scenes that make up the Nivalis Basin terrain,
     /// for drivers that measure or scale it.
     pub fn surface_terrain(&self) -> impl Iterator<Item = &(Handle<Gltf>, Handle<Gltf>)> {
-        [&self.outpost, &self.south_basin, &self.clara_pass]
+        self.area_scenes
+            .get(&AreaId::NivalisBasin)
+            .map(|pairs| pairs.iter())
             .into_iter()
             .flatten()
             .chain(self.crossing.iter().map(|crossing| &crossing.terrain))
@@ -291,15 +265,9 @@ impl GameAssets {
             facts: Handle::default(),
             dialogue: Handle::default(),
             character: pickup_handle.clone(),
-            outpost: None,
-            relay: None,
-            south_basin: None,
-            worm_nest_interior: None,
-            inn_cellar: None,
-            clara_abbey: None,
-            clara_pass: None,
+            area_scenes: BTreeMap::new(),
+            area_backdrops: BTreeMap::new(),
             crossing: None,
-            abbey_sky: None,
             core: Handle::default(),
             dummy: Handle::default(),
             powers: BTreeMap::new(),
@@ -336,16 +304,11 @@ impl GameAssets {
 
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
         self.shared_models()
-            .chain(self.abbey_sky.iter())
+            .chain(self.area_backdrops.values())
             .chain(
-                self.outpost
-                    .iter()
-                    .chain(self.relay.iter())
-                    .chain(self.south_basin.iter())
-                    .chain(self.worm_nest_interior.iter())
-                    .chain(self.inn_cellar.iter())
-                    .chain(self.clara_abbey.iter())
-                    .chain(self.clara_pass.iter())
+                self.area_scenes
+                    .values()
+                    .flat_map(|pairs| pairs.iter())
                     .flat_map(|(visuals, collision)| [visuals, collision]),
             )
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
@@ -387,9 +350,10 @@ pub fn spawn_static_scenes(
     commands: &mut Commands,
     models: &Assets<Gltf>,
     handles: &(Handle<Gltf>, Handle<Gltf>),
-    names: (&'static str, &'static str),
+    names: (impl Into<String>, impl Into<String>),
     origin: Vec3,
 ) {
+    let names = (names.0.into(), names.1.into());
     let scene = |handle| {
         WorldAssetRoot(
             models
@@ -429,6 +393,58 @@ pub fn spawn_static_scenes(
         );
 }
 
+/// Spawn every catalog scene pair for `area` at its catalog origin, naming
+/// each pair from its visual model stem. Called by Area construction after
+/// `SpawnAreaContent` observers spawn their fixtures.
+pub fn spawn_area_terrain_world(world: &mut World, area: AreaId) {
+    let (pairs, origin, names) = {
+        let (Some(areas), Some(assets)) = (
+            world.get_resource::<crate::content::Areas>(),
+            world.get_resource::<GameAssets>(),
+        ) else {
+            return;
+        };
+        let Some(definition) = areas.get(area) else {
+            return;
+        };
+        let Some(pairs) = assets.area_scenes(area) else {
+            return;
+        };
+        if pairs.len() != definition.scenes.len() {
+            return;
+        }
+        let origin = Vec3::from_array(definition.origin);
+        let pairs: Vec<(Handle<Gltf>, Handle<Gltf>)> = pairs.to_vec();
+        let names: Vec<(String, String)> = definition
+            .scenes
+            .iter()
+            .map(|scene| {
+                let stem = scene
+                    .visual
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&scene.visual)
+                    .trim_end_matches(".glb");
+                (format!("{stem} visuals"), format!("{stem} collision"))
+            })
+            .collect();
+        (pairs, origin, names)
+    };
+    world
+        .run_system_once(move |mut commands: Commands, models: Res<Assets<Gltf>>| {
+            for (pair, names) in pairs.iter().zip(names.iter()) {
+                spawn_static_scenes(
+                    &mut commands,
+                    &models,
+                    pair,
+                    (names.0.clone(), names.1.clone()),
+                    origin,
+                );
+            }
+        })
+        .expect("terrain spawn needs Commands and loaded Gltf assets");
+}
+
 #[derive(Resource, Default)]
 pub struct LoadStatus {
     pub error: Option<String>,
@@ -438,6 +454,7 @@ pub struct LoadStatus {
 fn load(
     run: Res<RunSave>,
     items: Res<Items>,
+    areas: Res<crate::content::Areas>,
     mut commands: Commands,
     server: Res<AssetServer>,
     layout: Res<WorldLayout>,
@@ -451,15 +468,9 @@ fn load(
         facts: server.load(format!("data://{}", FactCatalog::PATH)),
         dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         character: server.load(CHARACTER_MODEL),
-        outpost: None,
-        relay: None,
-        south_basin: None,
-        worm_nest_interior: None,
-        inn_cellar: None,
-        clara_abbey: None,
-        clara_pass: None,
+        area_scenes: BTreeMap::new(),
+        area_backdrops: BTreeMap::new(),
         crossing: None,
-        abbey_sky: None,
         core: server.load(items[ItemKind::BeaconCore].pickup_model.clone()),
         dummy: server.load("models/practice_dummy.glb"),
         powers: POWER_MODELS
@@ -505,7 +516,7 @@ fn load(
     // Must stay coupled to `WorldLayout::session_origin`: any layout whose spawn
     // origin needs Area assets has to request them here or terrain observers return early.
     if *layout == WorldLayout::Campaign {
-        assets.request_area(layout.session_origin(&run).area, &server);
+        assets.request_area(&areas, layout.session_origin(&run).area, &server);
     }
     commands.insert_resource(assets);
 }

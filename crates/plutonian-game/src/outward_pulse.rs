@@ -11,7 +11,7 @@ use crate::{
     content::ContentId,
     player::PLAYER_GROUND_OFFSET,
     powers::PowerVisuals,
-    world::{Area, AreaTerrain, SessionEntity},
+    world::{AreaId, AreaTerrain, SessionEntity},
 };
 
 /// Seconds a burst takes to sweep out to its full reach and sink away.
@@ -34,7 +34,7 @@ const COVER_MARGIN_M: f32 = 0.05;
 pub struct PulseReleased {
     pub(crate) caster: Entity,
     pub(crate) power: ContentId,
-    pub(crate) area: Area,
+    pub(crate) area: AreaId,
     /// The caster's body centre.
     pub(crate) origin: Vec3,
     /// Damage after the caster's Power strength, before the target's defense.

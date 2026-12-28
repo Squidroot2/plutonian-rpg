@@ -44,7 +44,7 @@ fn spawn_dummy(
     models: Res<Assets<Gltf>>,
     layout: Res<WorldLayout>,
 ) {
-    if event.area != crate::world::Area::NivalisBasin {
+    if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
     let scene = models

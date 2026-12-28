@@ -13,7 +13,7 @@ use crate::{
     enemy::EncounterClass,
     guard::OUTPOST_GROUP,
     player::Player,
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -42,7 +42,7 @@ pub enum AlarmLifetime {
     /// For the rest of the run.
     Permanent,
     /// Until this Area renews its disposable population.
-    UntilRenewal(Area),
+    UntilRenewal(AreaId),
 }
 
 /// The actors that answer one alarm together.
@@ -64,7 +64,7 @@ impl DefenseGroup {
 
     /// A group stationed in `area`, whose alarm lasts as long as its members'
     /// deaths do under the renewal rules for `class`.
-    pub const fn new(id: ContentId, faction: Faction, area: Area, class: EncounterClass) -> Self {
+    pub const fn new(id: ContentId, faction: Faction, area: AreaId, class: EncounterClass) -> Self {
         let lifetime = if class.is_disposable() {
             AlarmLifetime::UntilRenewal(area)
         } else {
@@ -125,7 +125,7 @@ impl Hostility {
     }
 
     /// Forget the alarms of groups replaced by the renewal of a `due` Area.
-    pub(crate) fn renew(&mut self, due: impl Fn(Area) -> bool) {
+    pub(crate) fn renew(&mut self, due: impl Fn(AreaId) -> bool) {
         self.0.retain(|_, lifetime| match *lifetime {
             AlarmLifetime::Permanent => true,
             AlarmLifetime::UntilRenewal(area) => !due(area),
@@ -174,7 +174,12 @@ pub(crate) mod tests {
     use bevy::state::app::StatesPlugin;
 
     const fn camp(id: &str, class: EncounterClass) -> DefenseGroup {
-        DefenseGroup::new(ContentId::new(id), Faction::Clan, Area::NivalisBasin, class)
+        DefenseGroup::new(
+            ContentId::new(id),
+            Faction::Clan,
+            AreaId::NivalisBasin,
+            class,
+        )
     }
 
     /// Fixture camps, standing in until Clan content registers its own.
@@ -224,7 +229,7 @@ pub(crate) mod tests {
             ..OUTPOST_GROUP
         };
         let renewing = DefenseGroup {
-            lifetime: AlarmLifetime::UntilRenewal(Area::NivalisBasin),
+            lifetime: AlarmLifetime::UntilRenewal(AreaId::NivalisBasin),
             ..OUTPOST_GROUP
         };
         for (group, valid) in [(OUTPOST_GROUP, true), (renamed, false), (renewing, false)] {
@@ -238,7 +243,7 @@ pub(crate) mod tests {
     fn renewal_ends_disposable_alarms_in_due_areas_only() {
         let consequential = camp("story_camp", EncounterClass::Consequential);
         let basin_patrol = camp("patrol", EncounterClass::Disposable);
-        let area = Area::ClaraAbbey;
+        let area = AreaId::ClaraAbbey;
         let disposable = DefenseGroup::new(
             ContentId::new("high_ice_patrol"),
             Faction::Clan,
@@ -252,7 +257,7 @@ pub(crate) mod tests {
 
         let due = [area];
         hostility.renew(|candidate| due.contains(&candidate));
-        assert!(hostility.is_hostile(basin_patrol), "its Area is not due");
+        assert!(hostility.is_hostile(basin_patrol), "its AreaId is not due");
         assert!(!hostility.is_hostile(disposable));
         assert!(hostility.is_hostile(consequential));
     }

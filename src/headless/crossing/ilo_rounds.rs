@@ -21,7 +21,7 @@ use crate::{
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
     save::{ILO_CAMP_BED, checkpoint_origin},
     terrain::walkable_height,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
@@ -324,9 +324,9 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
     // Leave Nivalis Basin while Ilo is away from camp and return.
     power_relay(app.world_mut());
     use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     use_dungeon(&mut app, crate::dungeon::DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let ilo = find_ilo(app.world_mut());
     assert_standing_on_walkable_ground(&mut app, ilo, "after Nivalis Basin re-entry");
     step_until(&mut app, WALK_BUDGET, |world| {

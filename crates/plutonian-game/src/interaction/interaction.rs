@@ -33,7 +33,7 @@ use crate::{
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, AreaInstance, AreaMember},
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
 use bevy::camera::NormalizedRenderTarget;
@@ -69,7 +69,7 @@ pub enum InteractionTarget {
 /// A readable world object (ledger, plaque, or book) that opens a catalog notice.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadableNotice {
-    pub area: Area,
+    pub area: AreaId,
     pub label: &'static str,
     pub notice: NoticeId,
 }
@@ -84,7 +84,7 @@ pub struct ReadableNotice {
 /// hides the inspection again.
 #[derive(Component, Clone, Copy)]
 pub struct SkillInspect {
-    pub area: Area,
+    pub area: AreaId,
     pub height: f32,
     pub label: &'static str,
     pub requires: HasSkill,
@@ -100,18 +100,18 @@ impl SkillInspect {
             .map_err(|error| format!("skill inspect {}: {error}", self.label))
     }
 
-    fn offered(self, area: Area, skills: &SkillRanks) -> bool {
+    fn offered(self, area: AreaId, skills: &SkillRanks) -> bool {
         self.area == area && self.requires.matches(skills)
     }
 }
 #[derive(Component)]
 pub struct CorpseLoot {
     pub stacks: Vec<Pickup>,
-    pub area: Area,
+    pub area: AreaId,
 }
 
 impl CorpseLoot {
-    pub fn empty(area: Area) -> Self {
+    pub fn empty(area: AreaId) -> Self {
         Self {
             stacks: Vec::new(),
             area,
@@ -123,7 +123,7 @@ impl CorpseLoot {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn new(item: ItemKind, area: Area) -> Self {
+    pub fn new(item: ItemKind, area: AreaId) -> Self {
         Self {
             stacks: vec![Pickup { item, quantity: 1 }],
             area,
@@ -339,7 +339,7 @@ impl CandidateItem<'_, '_> {
 
     fn interaction(
         &self,
-        area: Area,
+        area: AreaId,
         caravan_parked: bool,
         player_pos: Vec3,
         quest: &QuestJournal,
@@ -367,7 +367,7 @@ impl CandidateItem<'_, '_> {
             return Some((InteractionTarget::Talk, speaker.point(self.transform)));
         }
         if self.pettable {
-            if area != Area::NivalisBasin || !caravan_parked {
+            if area != AreaId::NivalisBasin || !caravan_parked {
                 return None;
             }
             let world = self.global_transform?;
@@ -442,7 +442,7 @@ impl CandidateItem<'_, '_> {
         Some((interaction, self.transform.translation + Vec3::Y * height))
     }
 
-    fn belongs_to(&self, area: Area, instances: &Query<&AreaInstance>) -> bool {
+    fn belongs_to(&self, area: AreaId, instances: &Query<&AreaInstance>) -> bool {
         self.owner.map_or_else(
             // Isolated systems can run without a world instance.
             || instances.is_empty(),
@@ -711,7 +711,7 @@ fn try_start_petting(
         || drink.is_some_and(DrinkCycle::is_drinking)
         || aiming
         || ranged.is_some_and(|ranged| ranged.active());
-    if !player.grounded || player.area != Area::NivalisBasin || !can_move || busy {
+    if !player.grounded || player.area != AreaId::NivalisBasin || !can_move || busy {
         return;
     }
     let Some((stance, facing, corner)) = resolve_pet_stance(

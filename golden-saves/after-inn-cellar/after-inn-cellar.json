@@ -923,7 +923,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 59,
+  "format_version": 60,
   "inventory": {
     "entries": [
       {
@@ -1181,11 +1181,9 @@
     "auditor_meeting_day": 0,
     "day": 2,
     "hostile_groups": {},
-    "inn_cellar_last_kill": null,
-    "relay_last_kill": null,
-    "nivalis_basin_last_kill": 0,
-    "unlocked_shops": [],
-    "worm_nest_last_kill": null,
-    "clara_abbey_last_kill": null
+    "last_kill_days": {
+      "nivalis_basin": 0
+    },
+    "unlocked_shops": []
   }
 }

@@ -27,7 +27,7 @@ use crate::{
     save::{RunSave, SaveSlot},
     smoke::{SmokeInputPlugin, directional_shadows_env_override},
     terrain::walkable_height,
-    world::{Area, DirectionalShadowPreference, SmokeRun, transfer::Transfer},
+    world::{AreaId, DirectionalShadowPreference, SmokeRun, transfer::Transfer},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -55,20 +55,20 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-const INTERIORS: [(Area, DungeonTarget, DungeonTarget); 4] = [
-    (Area::OldRelay, DungeonTarget::Hatch, DungeonTarget::Exit),
+const INTERIORS: [(AreaId, DungeonTarget, DungeonTarget); 4] = [
+    (AreaId::OldRelay, DungeonTarget::Hatch, DungeonTarget::Exit),
     (
-        Area::WormNest,
+        AreaId::WormNest,
         DungeonTarget::WormNestEntrance,
         DungeonTarget::WormNestExit,
     ),
     (
-        Area::InnCellar,
+        AreaId::InnCellar,
         DungeonTarget::InnCellarEntrance,
         DungeonTarget::InnCellarExit,
     ),
     (
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         DungeonTarget::ClaraPassEntrance,
         DungeonTarget::ClaraPassExit,
     ),
@@ -91,7 +91,7 @@ enum Step {
     Tour,
     Travel {
         round: u16,
-        destination: Area,
+        destination: AreaId,
         target: DungeonTarget,
     },
     Exit,
@@ -108,7 +108,7 @@ fn plan(scenario: Scenario, rounds: u16, checkpoint: bool, settle: Duration) -> 
     if scenario != Scenario::Startup {
         for round in 1..=rounds {
             for (area, enter, leave) in INTERIORS {
-                for (destination, target) in [(area, enter), (Area::NivalisBasin, leave)] {
+                for (destination, target) in [(area, enter), (AreaId::NivalisBasin, leave)] {
                     steps.extend([
                         Step::Travel {
                             round,
@@ -452,7 +452,7 @@ fn drive(
                     .targets
                     .iter()
                     .find_map(|(entity, portal)| (*portal == target).then_some(entity))
-                    .expect("every planned portal exists in the current Area");
+                    .expect("every planned portal exists in the current AreaId");
                 commands.trigger(UseDungeonTarget(entity));
                 state.requested = true;
                 state.step_started = Instant::now();

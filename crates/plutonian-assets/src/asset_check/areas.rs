@@ -1,5 +1,10 @@
-use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
-use bevy::math::Vec3;
+use super::{
+    Failures, Model, Node,
+    expectations::*,
+    geometry::{primitive_bounds, world_bounds},
+};
+use bevy::math::{Vec2, Vec3};
+use plutonian_game::runtime::content::{AreaId, Areas};
 use plutonian_game::runtime::{
     crossing::{
         DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
@@ -13,7 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 type Models = BTreeMap<String, Model>;
 type NamedNodes<'a> = BTreeMap<&'a str, &'a Node>;
 
-pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Failures) {
+pub(super) fn check(
+    paths: &BTreeSet<String>,
+    models: &Models,
+    areas: Option<&Areas>,
+    failures: &mut Failures,
+) {
     for path in paths {
         let Some(stem) = path.strip_suffix("_collision.glb") else {
             continue;
@@ -42,6 +52,109 @@ pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Fa
     check_outpost(models, failures);
     check_repairable_waystones(models, failures);
     check_crossing_models(models, failures);
+    if let Some(areas) = areas {
+        check_landings(areas, models, failures);
+    }
+}
+
+/// Every catalog transition landing must have ground beneath it within
+/// probe range in the destination Area's collision scenes, and room for
+/// the player to stand there. Bounds are per-mesh AABBs offset by the
+/// Area's scene origin, matching centers rather than exact shapes.
+fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
+    const PROBE_RANGE_M: f32 = 6.0;
+    const STAND_HEIGHT_M: f32 = 1.8;
+    for transition in &areas.transitions {
+        for end in &transition.ends {
+            let Some(destination) = transition.ends.iter().find(|other| other.area != end.area)
+            else {
+                continue;
+            };
+            let Some(definition) = areas.get(destination.area) else {
+                continue;
+            };
+            let origin = Vec3::from_array(definition.origin);
+            let landing = Vec3::from_array(end.landing);
+            // The Crossing terrain loads with Nivalis Basin's fixture set
+            // rather than the catalog scenes, but its collision still
+            // grounds the basin's landings (the inn storeroom).
+            let mut collision_paths: Vec<&str> = definition
+                .scenes
+                .iter()
+                .map(|scene| scene.collision.as_str())
+                .collect();
+            if destination.area == AreaId::NivalisBasin {
+                collision_paths.push("models/listening_flats_collision.glb");
+            }
+            let mut boxes: Vec<(Vec3, Vec3)> = Vec::new();
+            for collision in collision_paths {
+                let Some(model) = models.get(collision) else {
+                    continue;
+                };
+                let Ok(primitives) = primitive_bounds(model) else {
+                    continue;
+                };
+                for (world, bounds) in primitives {
+                    let mut min = Vec3::splat(f32::INFINITY);
+                    let mut max = Vec3::splat(f32::NEG_INFINITY);
+                    for x in [bounds.min[0], bounds.max[0]] {
+                        for y in [bounds.min[1], bounds.max[1]] {
+                            for z in [bounds.min[2], bounds.max[2]] {
+                                let point = world.transform_point3(Vec3::new(x, y, z)) + origin;
+                                min = min.min(point);
+                                max = max.max(point);
+                            }
+                        }
+                    }
+                    boxes.push((min, max));
+                }
+            }
+            let contains_xz = |min: Vec3, max: Vec3| {
+                landing.x >= min.x && landing.x <= max.x && landing.z >= min.z && landing.z <= max.z
+            };
+            // Ground exists when some collider under the probe intersects
+            // the probe's downward range. Merged terrain meshes span
+            // large height ranges, so this is a bounds intersection test,
+            // not a raycast.
+            let grounded = boxes.iter().any(|(min, max)| {
+                contains_xz(*min, *max) && min.y <= landing.y && max.y >= landing.y - PROBE_RANGE_M
+            });
+            if !grounded {
+                failures.add(
+                    transition.id,
+                    format!(
+                        "landing in Area {} from {} portal {:?} has no ground beneath {landing}",
+                        destination.area, end.area, end.portal
+                    ),
+                );
+                continue;
+            }
+            let ground_top = boxes
+                .iter()
+                .filter(|(min, max)| contains_xz(*min, *max) && max.y <= landing.y + f32::EPSILON)
+                .map(|(_, max)| max.y)
+                .reduce(f32::max)
+                .unwrap_or(landing.y);
+            let standing = Vec2::new(landing.x, landing.z);
+            let blocked = boxes.iter().any(|(min, max)| {
+                standing.x > min.x + 0.3
+                    && standing.x < max.x - 0.3
+                    && standing.y > min.z + 0.3
+                    && standing.y < max.z - 0.3
+                    && min.y > ground_top + 0.1
+                    && min.y < ground_top + STAND_HEIGHT_M
+            });
+            if blocked {
+                failures.add(
+                    transition.id,
+                    format!(
+                        "landing in Area {} from {} portal {:?} at {landing} has no room to stand",
+                        destination.area, end.area, end.portal
+                    ),
+                );
+            }
+        }
+    }
 }
 
 fn check_pair(

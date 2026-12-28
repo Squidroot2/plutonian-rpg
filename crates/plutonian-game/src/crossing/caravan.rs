@@ -20,7 +20,7 @@ use crate::{
     statuses::{ActorStatuses, StatusProfile},
     terrain::{ground_heading, walkable_height},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
@@ -316,7 +316,7 @@ pub(super) fn spawn_stationed_speakers(
     clock: Res<RespawnClock>,
     mut commands: Commands,
 ) {
-    if event.area != Area::NivalisBasin || *layout != WorldLayout::Campaign {
+    if event.area != AreaId::NivalisBasin || *layout != WorldLayout::Campaign {
         return;
     }
     let character = models
@@ -445,7 +445,7 @@ pub fn spawn_stationed_speaker(
         // key unless already issued) into lootable stacks.
         speaker.insert(CorpseLoot {
             stacks: Vec::new(),
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
         });
     }
     if id == NpcId::Auditor {
@@ -863,7 +863,7 @@ pub(super) fn stage_caravan(
             }
         })
         .id();
-    crate::world::own_in_area(&mut commands, entity, Area::NivalisBasin);
+    crate::world::own_in_area(&mut commands, entity, AreaId::NivalisBasin);
 }
 
 fn spawn_rig(
@@ -1001,7 +1001,7 @@ pub(super) fn move_caravan(
         return;
     }
     if caravan.arrival == Arrival::Waiting {
-        if player.area != Area::NivalisBasin
+        if player.area != AreaId::NivalisBasin
             || player_at.translation.xz().distance(GATE_CENTER.xz()) > ARRIVAL_DISTANCE_M
         {
             return;
@@ -1163,9 +1163,9 @@ pub(super) fn animate(
     mut villagers: Query<(&ChildOf, &mut NpcGait), With<NpcId>>,
 ) {
     let player_state = players.single().ok();
-    let on_surface = player_state.is_none_or(|(player, _)| player.area == Area::NivalisBasin);
+    let on_surface = player_state.is_none_or(|(player, _)| player.area == AreaId::NivalisBasin);
     let active_pet = player_state
-        .filter(|(player, _)| player.area == Area::NivalisBasin)
+        .filter(|(player, _)| player.area == AreaId::NivalisBasin)
         .and_then(|(_, petting)| petting.and_then(crate::player::Petting::active_target_elapsed));
     for (part, mut transform) in &mut parts {
         let Ok(wagon) = wagons.get(part.wagon) else {
@@ -1416,7 +1416,7 @@ mod tests {
                 inventory,
                 CorpseLoot {
                     stacks: Vec::new(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                 },
             ))
             .id();

@@ -16,7 +16,7 @@ use crate::{
     spatial::{SpatialBounds, SpatialGrid},
     terrain::{ground_heading, walkable_height},
     workload::{Counter, count},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -63,7 +63,7 @@ impl RouteStop {
 #[derive(Component, Debug)]
 #[require(ActorRelevance)]
 pub struct NpcRoute {
-    area: Area,
+    area: AreaId,
     stops: Vec<RouteStop>,
     index: usize,
     pause_remaining: Option<f32>,
@@ -78,12 +78,12 @@ pub struct NpcRoute {
 
 impl NpcRoute {
     /// Start walking a repeating route from stop `0`.
-    pub fn new(area: Area, stops: Vec<RouteStop>) -> Self {
+    pub fn new(area: AreaId, stops: Vec<RouteStop>) -> Self {
         Self::starting_at(area, stops, 0)
     }
 
     /// Start walking a repeating route targeting `stops[index % stops.len()]`.
-    pub fn starting_at(area: Area, stops: Vec<RouteStop>, index: usize) -> Self {
+    pub fn starting_at(area: AreaId, stops: Vec<RouteStop>, index: usize) -> Self {
         assert!(!stops.is_empty(), "an NPC route needs at least one stop");
         Self {
             area,
@@ -635,7 +635,7 @@ mod tests {
         finish_app(&mut app, 3);
         app.world_mut()
             .entity_mut(instance)
-            .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
+            .insert(AreaInstance::awaiting_navigation(AreaId::NivalisBasin));
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -678,7 +678,7 @@ mod tests {
         let walker = spawn_walker(
             &mut app,
             Vec3::ZERO,
-            NpcRoute::starting_at(Area::NivalisBasin, stops, 1),
+            NpcRoute::starting_at(AreaId::NivalisBasin, stops, 1),
         );
 
         // Walks to stop 1 and pauses there.
@@ -716,7 +716,7 @@ mod tests {
         let walker = spawn_walker(
             &mut app,
             Vec3::new(-2.0, 0.0, 0.0),
-            NpcRoute::starting_at(Area::NivalisBasin, stops, 1),
+            NpcRoute::starting_at(AreaId::NivalisBasin, stops, 1),
         );
         // A stationary player standing on the walker's leg, at (1, 0).
         app.world_mut().spawn((

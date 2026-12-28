@@ -31,7 +31,7 @@ use crate::{
     storage::{ChestId, ChestStorage},
     test_app::finish_app,
     trading::{ActiveMerchant, BuyFromMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -299,7 +299,7 @@ fn assert_orren_reply(world: &World, reached: Reached) {
 fn spawn_orren(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
-            Speaker::new(NpcId::Orren, Area::NivalisBasin, 0.35),
+            Speaker::new(NpcId::Orren, AreaId::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ))
         .id()
@@ -634,7 +634,7 @@ fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
     assert_eq!(
         app.world().resource::<Nearby>().0,
         Some((tent_bed, InteractionTarget::Bed)),
-        "only the bed resolving to the player's Area is offered"
+        "only the bed resolving to the player's AreaId is offered"
     );
 }
 
@@ -692,7 +692,7 @@ fn menu_action_alone_starts_dialogue_but_does_not_collect_pickups_or_loot_corpse
     app.world_mut().spawn((
         Name::new("Ice worm"),
         Transform::from_xyz(0.0, 0.0, -2.0),
-        CorpseLoot::new(ItemKind::WormMeat, Area::NivalisBasin),
+        CorpseLoot::new(ItemKind::WormMeat, AreaId::NivalisBasin),
         Dead,
     ));
     press_key(&mut app, KeyCode::Enter);
@@ -1017,7 +1017,7 @@ fn corpse_selection_checks_sight_and_reach_and_looting_rejects_the_wrong_area() 
         .spawn((
             Name::new("Ice worm"),
             Transform::from_xyz(0.0, 0.0, -2.0),
-            CorpseLoot::new(ItemKind::WormMeat, Area::NivalisBasin),
+            CorpseLoot::new(ItemKind::WormMeat, AreaId::NivalisBasin),
         ))
         .id();
 
@@ -1028,14 +1028,14 @@ fn corpse_selection_checks_sight_and_reach_and_looting_rejects_the_wrong_area() 
     app.world_mut()
         .get_mut::<CorpseLoot>(corpse)
         .expect("loot")
-        .area = Area::OldRelay;
+        .area = AreaId::OldRelay;
     press_interact(&mut app);
     assert!(app.world().resource::<LootTarget>().0.is_none());
 
     app.world_mut()
         .get_mut::<CorpseLoot>(corpse)
         .expect("loot")
-        .area = Area::NivalisBasin;
+        .area = AreaId::NivalisBasin;
     app.world_mut()
         .get_mut::<Transform>(corpse)
         .expect("position")
@@ -1091,7 +1091,7 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     }
     world.spawn((
         NpcId::Tovan,
-        Speaker::new(NpcId::Tovan, Area::NivalisBasin, 1.0),
+        Speaker::new(NpcId::Tovan, AreaId::NivalisBasin, 1.0),
         crate::crossing::tovan_merchant(),
         Dead,
         Transform::from_xyz(0.0, 0.0, -1.0),
@@ -1205,7 +1205,7 @@ fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
     app.world_mut()
         .spawn((
             npc,
-            Speaker::new(npc, Area::NivalisBasin, 1.0),
+            Speaker::new(npc, AreaId::NivalisBasin, 1.0),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
         .id()
@@ -1454,7 +1454,7 @@ fn setup_tovan_tutorial(world: &mut World) -> Entity {
     world
         .spawn((
             NpcId::Tovan,
-            Speaker::new(NpcId::Tovan, Area::NivalisBasin, 1.0),
+            Speaker::new(NpcId::Tovan, AreaId::NivalisBasin, 1.0),
             crate::crossing::tovan_merchant(),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
@@ -1494,7 +1494,7 @@ fn use_workshop_station(app: &mut App, tovan: Entity, recipe: &Recipe, runs: u32
     let station = crate::test_app::spawn_crafting_station(
         world,
         recipe.station,
-        Area::default(),
+        AreaId::default(),
         Vec3::new(station_x, INTERACT_HEIGHT, -1.0),
     );
     let member = *world
@@ -1693,7 +1693,7 @@ fn authored_pickup_records_its_id_only_after_collection_in_the_right_area() {
     };
     let mut marker = PlacedPickup {
         id: placement.id,
-        area: Area::OldRelay,
+        area: AreaId::OldRelay,
     };
     let entity = app
         .world_mut()
@@ -1704,7 +1704,7 @@ fn authored_pickup_records_its_id_only_after_collection_in_the_right_area() {
     assert!(app.world().resource::<CollectedPickups>().0.is_empty());
     assert!(app.world().get_entity(entity).is_ok());
 
-    marker.area = Area::NivalisBasin;
+    marker.area = AreaId::NivalisBasin;
     app.world_mut().entity_mut(entity).insert(marker);
     let next_key = {
         let mut bag = app.world_mut().actor_data_mut::<Inventory>();
@@ -2170,7 +2170,7 @@ fn measure_interaction_candidate_work() {
     let mut x = 50.0_f32;
     for _ in 0..300 {
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 1.0),
             Transform::from_xyz(x, 0.0, -50.0),
         ));
         world.spawn((
@@ -2234,7 +2234,7 @@ fn distant_candidates_skip_eligibility_checks() {
     let mut x = 50.0_f32;
     for _ in 0..120 {
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 1.0),
             Transform::from_xyz(x, 0.0, -50.0),
         ));
         world.spawn((
@@ -2248,7 +2248,7 @@ fn distant_candidates_skip_eligibility_checks() {
     }
     let speaker = world
         .spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 1.0),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ))
         .id();

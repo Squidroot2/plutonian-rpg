@@ -423,7 +423,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 59,
+  "format_version": 60,
   "inventory": {
     "entries": [
       {
@@ -475,7 +475,9 @@
     "next_key": 6
   },
   "journal": {
-    "facts": ["met_ilo"],
+    "facts": [
+      "met_ilo"
+    ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -620,7 +622,7 @@
   "order_rank": "novice",
   "pickups": [
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.937972366809845,
@@ -632,7 +634,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.9154701828956604,
@@ -644,7 +646,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.8779676556587219,
@@ -656,7 +658,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.8554659485816956,
@@ -668,7 +670,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.817963182926178,
@@ -680,7 +682,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.7954612374305725,
@@ -692,7 +694,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.13099989295005798,
@@ -704,7 +706,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.12041076272726059,
@@ -716,7 +718,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.08290823549032211,
@@ -728,7 +730,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.060406289994716644,
@@ -740,7 +742,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         -0.022903526201844215,
@@ -752,7 +754,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         -0.0004018191248178482,
@@ -764,7 +766,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         0.682149350643158,
@@ -776,7 +778,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         0.7046512961387634,
@@ -788,7 +790,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         0.742154061794281,
@@ -800,7 +802,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         0.7646557688713074,
@@ -812,7 +814,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -2.0,
         0.802158534526825,
@@ -824,7 +826,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         2.0,
         0.8246602416038513,
@@ -836,7 +838,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         6.0,
         -1.0429798364639282,
@@ -848,7 +850,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         1.5,
         0.17965355515480042,
@@ -860,7 +862,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         -3.0,
         0.7571553587913513,
@@ -872,7 +874,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         3.0,
         0.8321606516838074,
@@ -884,7 +886,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         3.25,
         -1.0654817819595337,
@@ -896,7 +898,7 @@
       }
     },
     {
-      "area": "NivalisBasin",
+      "area": "nivalis_basin",
       "position": [
         5.25,
         -1.0654817819595337,
@@ -951,17 +953,13 @@
   },
   "world": {
     "auditor_meeting_day": null,
-    "clara_abbey_last_kill": null,
+    "last_kill_days": {},
     "day": 0,
     "hostile_groups": {
       "nivalis_outpost": "Permanent"
     },
-    "inn_cellar_last_kill": null,
-    "relay_last_kill": null,
-    "nivalis_basin_last_kill": null,
     "unlocked_shops": [
       "tovan"
-    ],
-    "worm_nest_last_kill": null
+    ]
   }
 }

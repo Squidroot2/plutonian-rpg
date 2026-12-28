@@ -31,7 +31,7 @@ use plutonian_game::{
     player_menu::PlayerMenu,
     quest::QuestJournal,
     save::{SaveNotice, SaveSlot},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 
 pub struct GameUiPlugin;
@@ -969,6 +969,7 @@ fn style_confirm_buttons(
 fn refresh_hud(
     state: Res<State<GameState>>,
     layout: Res<WorldLayout>,
+    areas: Option<Res<plutonian_game::content::Areas>>,
     locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform)>,
     mut hud: Query<&mut Text, With<RegionText>>,
@@ -981,20 +982,29 @@ fn refresh_hud(
         region_cache.invalidate();
     }
     let player = player.single().ok();
-    let area = player.map_or_else(Area::default, |(player, _)| player.area);
+    let area = player.map_or_else(AreaId::default, |(player, _)| player.area);
+    let fallback = |area: AreaId| match areas.as_deref() {
+        Some(areas) => areas.hud_label(area).to_owned(),
+        None => area.key().to_uppercase(),
+    };
     let label = match (state.get(), *layout) {
-        (GameState::Boot | GameState::Title | GameState::Loading | GameState::GameOver, _) => "",
-        (_, WorldLayout::SmokeArena) if area == Area::default() => "SMOKE ARENA",
-        (_, WorldLayout::SmokeArena) => area.hud_label(),
-        (_, WorldLayout::Campaign) => match (player, locations.as_deref()) {
-            (Some((_, pose)), Some(locations)) => {
-                region_cache.hud_label(locations, area, pose.translation)
-            }
-            _ => area.hud_label(),
+        (GameState::Boot | GameState::Title | GameState::Loading | GameState::GameOver, _) => {
+            String::new()
+        }
+        (_, WorldLayout::SmokeArena) if area == AreaId::default() => "SMOKE ARENA".to_owned(),
+        (_, WorldLayout::SmokeArena) => fallback(area),
+        (_, WorldLayout::Campaign) => match (player, locations.as_deref(), areas.as_deref()) {
+            (Some((_, pose)), Some(locations), Some(areas)) => region_cache
+                .hud_label(areas, locations, area, pose.translation)
+                .to_owned(),
+            (Some((_, pose)), Some(locations), None) => locations
+                .region_at(area, pose.translation)
+                .map_or_else(|| fallback(area), |region| region.label.clone()),
+            _ => fallback(area),
         },
     };
     if text.as_str() != label {
-        **text = label.to_owned();
+        **text = label;
     }
 }
 
@@ -2174,6 +2184,7 @@ mod tests {
         app.add_plugins(bevy::state::app::StatesPlugin);
         app.init_state::<GameState>();
         app.insert_resource(WorldLayout::Campaign);
+        app.insert_resource(plutonian_game::content::test_areas());
         let locations = Locations {
             locations: Vec::new(),
             landmarks: Vec::new(),
@@ -2181,7 +2192,7 @@ mod tests {
                 plutonian_game::content::RegionDefinition {
                     id: plutonian_game::content::ContentId::new("vault"),
                     label: "VAULT".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: Some(4.0),
                     bounds: plutonian_game::content::RegionBounds::Box {
@@ -2192,7 +2203,7 @@ mod tests {
                 plutonian_game::content::RegionDefinition {
                     id: plutonian_game::content::ContentId::new("town"),
                     label: "TOWN".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: plutonian_game::content::RegionBounds::Box {
@@ -2227,19 +2238,19 @@ mod tests {
 
         for (area, position, expected) in [
             (
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 Vec3::new(0.0, 0.0, -20.0),
                 "NIVALIS BASIN",
             ),
-            (Area::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (AreaId::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
             (
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 Vec3::new(15.0, 8.0, 25.0),
                 "NIVALIS BASIN",
             ),
-            (Area::NivalisBasin, Vec3::ZERO, "TOWN"),
-            (Area::OldRelay, Vec3::ZERO, "THE OLD RELAY"),
-            (Area::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (AreaId::NivalisBasin, Vec3::ZERO, "TOWN"),
+            (AreaId::OldRelay, Vec3::ZERO, "THE OLD RELAY"),
+            (AreaId::NivalisBasin, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
         ] {
             let mut entity = app.world_mut().entity_mut(player);
             entity.get_mut::<Player>().expect("player").area = area;
@@ -2256,7 +2267,7 @@ mod tests {
             .entity_mut(player)
             .get_mut::<Player>()
             .expect("player")
-            .area = Area::NivalisBasin;
+            .area = AreaId::NivalisBasin;
         app.update();
         assert_eq!(hud_text(&app), "SMOKE ARENA");
 

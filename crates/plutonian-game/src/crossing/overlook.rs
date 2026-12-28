@@ -14,7 +14,7 @@ use crate::{
     player_menu::PlayerMenu,
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal, QuestStatus},
     terrain::{ground_heading, walkable_height},
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -77,7 +77,7 @@ fn spawn_light(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::NivalisBasin || *layout != WorldLayout::Campaign {
+    if event.area != AreaId::NivalisBasin || *layout != WorldLayout::Campaign {
         return;
     }
     commands.spawn((
@@ -203,7 +203,7 @@ fn encounter(
     else {
         return;
     };
-    if controller.area != Area::NivalisBasin {
+    if controller.area != AreaId::NivalisBasin {
         return;
     }
     let position = pose.translation;

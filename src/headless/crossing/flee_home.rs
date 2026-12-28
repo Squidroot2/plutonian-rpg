@@ -19,7 +19,7 @@ use crate::{
     npc_flight::FleeState,
     player::Player,
     save::{LiveRestoreMode, RunSave, capture_area_records},
-    world::{Area, AreaInstance, WorldLayout, build_area, remove_area},
+    world::{AreaId, AreaInstance, WorldLayout, build_area, remove_area},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -116,7 +116,7 @@ fn chase_to(app: &mut App, actor: Entity, spot: Vec2) {
     // Attacking a villager turns the guards on the player, which is not under test here.
     *app.world_mut().resource_mut::<Hostility>() = Hostility::default();
     let world = app.world_mut();
-    let surface = instance_of(world, Area::NivalisBasin);
+    let surface = instance_of(world, AreaId::NivalisBasin);
     let floor = ground(world, surface, Vec3::new(spot.x, 1.0, spot.y));
     world
         .get_mut::<Transform>(actor)
@@ -185,7 +185,7 @@ fn every_spawned_plutonian_shares_the_humanoid_mesh_radius() {
     let npcs = test_npcs();
     let everyone = npcs
         .ids()
-        .filter(|&id| npcs.area(id) != Area::ClaraAbbey)
+        .filter(|&id| npcs.area(id) != AreaId::ClaraAbbey)
         .map(Some)
         .chain([None])
         .collect();
@@ -226,10 +226,10 @@ fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     // Area exit and re-entry during flight restores the feet pose and
     // the captured home exactly, with no vertical drift.
     let world = app.world_mut();
-    let basin = instance_of(world, Area::NivalisBasin);
-    capture_area_records(world, Area::NivalisBasin);
+    let basin = instance_of(world, AreaId::NivalisBasin);
+    capture_area_records(world, AreaId::NivalisBasin);
     remove_area(world, basin);
-    let rebuilt = build_area(world, Area::NivalisBasin, LiveRestoreMode::Reentry)
+    let rebuilt = build_area(world, AreaId::NivalisBasin, LiveRestoreMode::Reentry)
         .expect("Nivalis Basin can rebuild");
     step_until(&mut app, SETTLE_BUDGET, |world| {
         world
@@ -239,17 +239,17 @@ fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     let keeper = npc(app.world_mut(), NpcId::Nemi);
     assert!(
         !flee_state(app.world(), keeper).can_talk(),
-        "Area re-entry must preserve flight in progress"
+        "AreaId re-entry must preserve flight in progress"
     );
     let restored = position(app.world(), keeper);
     assert!(
         restored.distance(fled_to) < MAX_STRIDE_M,
-        "Area re-entry restored at {restored}, fled to {fled_to}"
+        "AreaId re-entry restored at {restored}, fled to {fled_to}"
     );
     assert_eq!(
         flee_state(app.world(), keeper).snapshot().home(),
         saved_flight.home(),
-        "Area re-entry must not displace the captured home"
+        "AreaId re-entry must not displace the captured home"
     );
 
     // Checkpoint restore under its existing rules preserves the same

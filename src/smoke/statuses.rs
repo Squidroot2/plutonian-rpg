@@ -39,7 +39,7 @@ use crate::{
         status_hud::{StatusHudRead, StatusHudState},
     },
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{Area, SmokeRun},
+    world::{AreaId, SmokeRun},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -396,7 +396,7 @@ fn drive_setup(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    if !ctx.player.1.grounded || ctx.player.1.area != Area::NivalisBasin {
+    if !ctx.player.1.grounded || ctx.player.1.area != AreaId::NivalisBasin {
         return;
     }
     let (base_cost, discounted_cost) = cost_pair(powers, catalog);
@@ -888,13 +888,13 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
             ctx.keys.press(KeyCode::KeyE);
             *ctx.phase = StatusesCheck::WaitRelayArea;
         }
-        StatusesCheck::WaitRelayArea if ctx.player.1.area == Area::OldRelay => {
+        StatusesCheck::WaitRelayArea if ctx.player.1.area == AreaId::OldRelay => {
             *ctx.phase = StatusesCheck::AssertClearedAfterTransfer { base_cost };
         }
         StatusesCheck::AssertClearedAfterTransfer { base_cost } => {
             assert!(
                 ctx.player.7.is_empty(),
-                "successful Area transfer must discard stale statuses"
+                "successful AreaId transfer must discard stale statuses"
             );
             assert!(ctx.status_hud.displayed().is_empty());
             let hud = ctx.power_hud.displayed().expect("Power HUD visible");
@@ -904,7 +904,7 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
         }
         StatusesCheck::WaitTransferCapture { capture: shot } if ctx.captures.get(shot).is_err() => {
             println!(
-                "STATUSES SMOKE PASS: grant, refresh, discount affordability, reservation, dodge release, retry payment, cooldown, Nemi slow/recovery, and clearing on sleep, reload, and Area transfer verified in {:.2}s",
+                "STATUSES SMOKE PASS: grant, refresh, discount affordability, reservation, dodge release, retry payment, cooldown, Nemi slow/recovery, and clearing on sleep, reload, and AreaId transfer verified in {:.2}s",
                 ctx.run.0.elapsed().as_secs_f32()
             );
             ctx.exit.write(AppExit::Success);

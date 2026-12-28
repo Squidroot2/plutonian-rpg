@@ -13,7 +13,7 @@ use crate::{
     GameState,
     combat::Dead,
     workload::{Counter, count},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use bevy::{platform::collections::HashMap, prelude::*};
 
@@ -95,7 +95,7 @@ pub(crate) struct PathTicket(u64);
 /// Parameters for one queued path query.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PathRequest {
-    pub(crate) area: Area,
+    pub(crate) area: AreaId,
     pub(crate) size: AgentSize,
     pub(crate) start: Vec3,
     pub(crate) goal: Vec3,
@@ -161,7 +161,7 @@ struct QueuedEntry {
 
 struct CompletedEntry {
     ticket: PathTicket,
-    area: Area,
+    area: AreaId,
     layout: Option<WorldLayout>,
     result: PathResult,
 }
@@ -281,7 +281,7 @@ impl PathQueue {
         &mut self,
         key: PathKey,
         ticket: PathTicket,
-        area: Area,
+        area: AreaId,
         layout: Option<WorldLayout>,
     ) -> PollResult {
         if let Some(entry) = self.completed.remove(&key) {
@@ -595,7 +595,7 @@ mod tests {
 
     fn req(priority: PathPriority, goal_x: f32) -> PathRequest {
         PathRequest {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             size: AgentSize::Humanoid,
             start: Vec3::ZERO,
             goal: Vec3::new(goal_x, 0.0, 0.0),
@@ -639,7 +639,7 @@ mod tests {
         assert_eq!(stats.invalidated, 0);
         for (key, ticket) in tickets {
             assert!(matches!(
-                queue.poll(key, ticket, Area::NivalisBasin, None),
+                queue.poll(key, ticket, AreaId::NivalisBasin, None),
                 PollResult::Completed(_)
             ));
         }
@@ -666,7 +666,7 @@ mod tests {
             }
             queue.dispatch_with(|_| Ok(vec![Vec3::X]));
             if matches!(
-                queue.poll(waiting_key, waiting_ticket, Area::NivalisBasin, None),
+                queue.poll(waiting_key, waiting_ticket, AreaId::NivalisBasin, None),
                 PollResult::Completed(_)
             ) {
                 served_waiting = true;
@@ -713,15 +713,15 @@ mod tests {
             ]
         );
         assert!(matches!(
-            queue.poll(combat, t_combat, Area::NivalisBasin, None),
+            queue.poll(combat, t_combat, AreaId::NivalisBasin, None),
             PollResult::Completed(_)
         ));
         assert!(matches!(
-            queue.poll(observable, t_obs, Area::NivalisBasin, None),
+            queue.poll(observable, t_obs, AreaId::NivalisBasin, None),
             PollResult::Completed(_)
         ));
         assert!(matches!(
-            queue.poll(routine, t_routine, Area::NivalisBasin, None),
+            queue.poll(routine, t_routine, AreaId::NivalisBasin, None),
             PollResult::Completed(_)
         ));
     }
@@ -740,7 +740,7 @@ mod tests {
 
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.poll(key, first, Area::NivalisBasin, None),
+            queue.poll(key, first, AreaId::NivalisBasin, None),
             PollResult::Missing,
             "old ticket must not read newer result"
         );
@@ -749,33 +749,33 @@ mod tests {
         let third = queue.submit(key, req(PathPriority::Combat, 9.0));
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.poll(key, third, Area::OldRelay, None),
+            queue.poll(key, third, AreaId::OldRelay, None),
             PollResult::Missing,
-            "result from another Area must be discarded"
+            "result from another AreaId must be discarded"
         );
 
         let fourth = queue.submit(key, req(PathPriority::Combat, 12.0));
         queue.cancel_entity(entity);
         assert_eq!(queue.pending_len(), 0);
         assert_eq!(
-            queue.poll(key, fourth, Area::NivalisBasin, None),
+            queue.poll(key, fourth, AreaId::NivalisBasin, None),
             PollResult::Missing,
             "cancelled ticket reports Missing so callers never wait forever"
         );
         queue.dispatch_with(|request| Ok(vec![request.goal]));
         assert_eq!(
-            queue.poll(key, fourth, Area::NivalisBasin, None),
+            queue.poll(key, fourth, AreaId::NivalisBasin, None),
             PollResult::Missing
         );
 
         let fifth = queue.submit(key, req(PathPriority::Combat, 15.0));
         assert_eq!(
-            queue.poll(key, fifth, Area::NivalisBasin, None),
+            queue.poll(key, fifth, AreaId::NivalisBasin, None),
             PollResult::Pending
         );
         queue.clear();
         assert_eq!(
-            queue.poll(key, fifth, Area::NivalisBasin, None),
+            queue.poll(key, fifth, AreaId::NivalisBasin, None),
             PollResult::Missing,
             "cleared queue reports Missing so callers resubmit after failed transfer"
         );

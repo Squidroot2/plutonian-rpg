@@ -44,7 +44,7 @@ pub(crate) fn stage_corpses(world: &mut World) -> (Entity, Entity) {
                     quantity: 1,
                 },
             ],
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
         },
     ));
     let worm = find_encounter(world, EncounterId::Added(ContentId::new("near_trail_worm")));
@@ -60,7 +60,7 @@ pub(crate) fn stage_corpses(world: &mut World) -> (Entity, Entity) {
                 item: ItemKind::WormMeat,
                 quantity: 3,
             }],
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
         },
     ));
     (guard, worm)
@@ -1101,10 +1101,10 @@ pub(crate) fn worm_nest_renewal_placements() -> Placements {
             ],
             pickups: [],
             encounters: [
-                (id: "near_trail_worm", enemy: "relay_roach", area: NivalisBasin, position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
-                (id: "relay_roach", enemy: "relay_roach", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),
-                (id: "nest_disposable", enemy: "relay_roach", area: WormNest, position: (-98.0, -12.0, -86.0), yaw_degrees: 0.0),
-                (id: "nest_consequential", enemy: "relay_roach", area: WormNest, position: (-114.0, -12.0, -126.5), yaw_degrees: 0.0, consequential: true),
+                (id: "near_trail_worm", enemy: "relay_roach", area: "nivalis_basin", position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
+                (id: "relay_roach", enemy: "relay_roach", area: "old_relay", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),
+                (id: "nest_disposable", enemy: "relay_roach", area: "worm_nest", position: (-98.0, -12.0, -86.0), yaw_degrees: 0.0),
+                (id: "nest_consequential", enemy: "relay_roach", area: "worm_nest", position: (-114.0, -12.0, -126.5), yaw_degrees: 0.0, consequential: true),
             ],
             guard_posts: [
                 (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
@@ -1120,13 +1120,14 @@ pub(crate) fn init_session_reset_resources(world: &mut World) {
     world.init_resource::<Messages<PowerHit>>();
     world.init_resource::<Messages<ConfirmedHit>>();
     world.init_resource::<Messages<ActorDefeated>>();
+    world.insert_resource(crate::content::test_areas());
     world.insert_resource(crate::content::test_enemies().clone());
     world.insert_resource(crate::loading::EnemyVisuals::test_stub(
         &crate::roach::MODEL,
     ));
 }
 
-pub(crate) fn kill_encounter(world: &mut World, id: EncounterId, area: Area, loot: Vec<Pickup>) {
+pub(crate) fn kill_encounter(world: &mut World, id: EncounterId, area: AreaId, loot: Vec<Pickup>) {
     let entity = find_encounter(world, id);
     world
         .get_mut::<Health>(entity)
@@ -1189,7 +1190,7 @@ pub(crate) fn reload_with_placements(
             entry.class(),
             entry.home(),
             Health::new(140.0),
-            CorpseLoot::new(ItemKind::Scrap, Area::NivalisBasin),
+            CorpseLoot::new(ItemKind::Scrap, AreaId::NivalisBasin),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ));
@@ -1199,7 +1200,7 @@ pub(crate) fn reload_with_placements(
         .expect("restore actors after reset_session");
     // This fixture constructs all its actors in one pass; initialize the
     // interior actors as the in-game builder would on first entry.
-    for area in [Area::OldRelay, Area::WormNest] {
+    for area in [AreaId::OldRelay, AreaId::WormNest] {
         restore_area_records(&mut fresh, area, LiveRestoreMode::Reentry);
     }
     fresh
@@ -1362,7 +1363,7 @@ pub(crate) fn fresh_encounter(
     class: EncounterClass,
     transform: Transform,
     health: f64,
-    area: Area,
+    area: AreaId,
 ) -> Entity {
     world
         .spawn((
@@ -1386,7 +1387,7 @@ pub(crate) fn authored_transform(placements: &Placements, id: ContentId) -> Tran
         .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()))
 }
 
-pub(crate) fn despawn_area(world: &mut World, area: Area) {
+pub(crate) fn despawn_area(world: &mut World, area: AreaId) {
     let entities: Vec<Entity> = world
         .query::<(Entity, &CorpseLoot)>()
         .iter(world)
@@ -1477,7 +1478,7 @@ pub(crate) fn stage_live_encounters(
             EncounterClass::Disposable,
             Transform::from_translation(worm_pose),
             Health::new(51.0),
-            CorpseLoot::empty(Area::WormNest),
+            CorpseLoot::empty(AreaId::WormNest),
             contributed_reward(10),
             Collider::sphere(0.5),
         ))
@@ -1500,7 +1501,7 @@ pub(crate) fn stage_live_encounters(
             Health::new(40.0),
             CorpseLoot {
                 stacks: moth_loot.clone(),
-                area: Area::WormNest,
+                area: AreaId::WormNest,
             },
             contributed_reward(10),
             Collider::sphere(0.5),
@@ -1534,7 +1535,7 @@ pub(crate) fn stage_live_encounters(
             Health::new(40.0),
             CorpseLoot {
                 stacks: settled_loot.clone(),
-                area: Area::WormNest,
+                area: AreaId::WormNest,
             },
             ExperienceReward::new(10),
             Collider::sphere(0.5),
@@ -1587,7 +1588,7 @@ pub(crate) fn stage_live_people(
             Transform::from_translation(guard_pose),
             Health::new(140.0),
             HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::NivalisBasin),
+            CorpseLoot::empty(AreaId::NivalisBasin),
             contributed_reward(50),
             Collider::sphere(0.5),
         ))
@@ -1801,7 +1802,7 @@ pub(crate) fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> Fres
         EncounterClass::Disposable,
         worm_pose,
         51.0,
-        Area::WormNest,
+        AreaId::WormNest,
     );
     let moth = world
         .spawn((
@@ -1811,7 +1812,7 @@ pub(crate) fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> Fres
             moth_flight(fixture.moth_home),
             fixture.moth_home,
             Health::new(40.0),
-            CorpseLoot::empty(Area::WormNest),
+            CorpseLoot::empty(AreaId::WormNest),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ))
@@ -1824,7 +1825,7 @@ pub(crate) fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> Fres
             moth_flight(fixture.moth_home),
             fixture.moth_home,
             Health::new(40.0),
-            CorpseLoot::empty(Area::WormNest),
+            CorpseLoot::empty(AreaId::WormNest),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ))
@@ -1838,7 +1839,7 @@ pub(crate) fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> Fres
         EncounterClass::Consequential,
         guard_pose,
         140.0,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
     );
     world
         .entity_mut(guard)
@@ -2179,7 +2180,7 @@ pub(crate) fn assert_live_people_rebuilt(
     );
 }
 
-pub(crate) fn stage_dead(world: &mut World, entity: Entity, area: Area, stacks: Vec<Pickup>) {
+pub(crate) fn stage_dead(world: &mut World, entity: Entity, area: AreaId, stacks: Vec<Pickup>) {
     world
         .get_mut::<Health>(entity)
         .expect("staged health")
@@ -2208,17 +2209,17 @@ pub(crate) struct SurfaceStaging {
 /// disposable with loot; and a loose Nivalis Basin pickup.
 pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
     let placements = world.resource::<Placements>().clone();
-    let disposable_in = |area: Area| {
+    let disposable_in = |area: AreaId| {
         placements
             .encounters()
             .find(|entry| entry.area == area && entry.class().is_disposable())
             .map(|entry| EncounterId::Added(entry.id))
             .expect("staged disposable encounter exists")
     };
-    let relay_victim = disposable_in(Area::OldRelay);
-    let surface_disposable = disposable_in(Area::NivalisBasin);
+    let relay_victim = disposable_in(AreaId::OldRelay);
+    let surface_disposable = disposable_in(AreaId::NivalisBasin);
     let renewing_pickup = placements
-        .renewing_pickups(Area::NivalisBasin)
+        .renewing_pickups(AreaId::NivalisBasin)
         .next()
         .expect("a renewing Nivalis Basin pickup")
         .id;
@@ -2294,7 +2295,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
                 item: ItemKind::Scrap,
                 quantity: 2,
             },
-            PickupArea(Area::NivalisBasin),
+            PickupArea(AreaId::NivalisBasin),
             Transform::from_xyz(7.0, 8.0, 9.0),
         ))
         .id();
@@ -2311,7 +2312,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
     stage_dead(
         world,
         worm,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 3,
@@ -2321,7 +2322,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
     stage_dead(
         world,
         relay,
-        Area::OldRelay,
+        AreaId::OldRelay,
         vec![Pickup {
             item: ItemKind::Scrap,
             quantity: 1,
@@ -2357,10 +2358,10 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     let (mut world, tent_bed, player, _) =
         bed_world_with_placements(path, crate::content::test_consequential_placements());
     let staging = stage_surface_state(&mut world);
-    capture_area_records(&mut world, Area::NivalisBasin);
-    capture_area_records(&mut world, Area::OldRelay);
-    despawn_area(&mut world, Area::NivalisBasin);
-    despawn_area(&mut world, Area::OldRelay);
+    capture_area_records(&mut world, AreaId::NivalisBasin);
+    capture_area_records(&mut world, AreaId::OldRelay);
+    despawn_area(&mut world, AreaId::NivalisBasin);
+    despawn_area(&mut world, AreaId::OldRelay);
     for entity in [
         staging.nemi,
         staging.innkeeper,
@@ -2372,7 +2373,7 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     world
         .get_mut::<Player>(player)
         .expect("fixture player")
-        .area = Area::WormNest;
+        .area = AreaId::WormNest;
     world
         .get_mut::<Health>(player)
         .expect("player health")
@@ -2393,7 +2394,7 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     stage_dead(
         &mut world,
         broodmother,
-        Area::WormNest,
+        AreaId::WormNest,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 2,
@@ -2404,7 +2405,7 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
             item: ItemKind::Scrap,
             quantity: 1,
         },
-        PickupArea(Area::WormNest),
+        PickupArea(AreaId::WormNest),
         Transform::from_xyz(-101.0, -11.0, -75.0),
     ));
     let interior_bed = world.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
@@ -2415,9 +2416,13 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = RESTOCK_DAYS - 1;
-        clock.nivalis_basin_last_kill = Some(0);
-        clock.relay_last_kill = Some(RESTOCK_DAYS - 2);
-        clock.worm_nest_last_kill = Some(RESTOCK_DAYS - 1);
+        clock.last_kill_days.insert(AreaId::NivalisBasin, 0);
+        clock
+            .last_kill_days
+            .insert(AreaId::OldRelay, RESTOCK_DAYS - 2);
+        clock
+            .last_kill_days
+            .insert(AreaId::WormNest, RESTOCK_DAYS - 1);
     }
     InteriorBedFixture {
         world,

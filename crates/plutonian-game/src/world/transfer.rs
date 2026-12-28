@@ -1,6 +1,5 @@
 use super::{
-    Area, AreaInstance, AreaMember, AreaTerrain, WorldLayout, build_area, find_instance,
-    remove_area,
+    AreaId, AreaInstance, AreaMember, AreaTerrain, build_area, find_instance, remove_area,
 };
 use crate::{
     GameState,
@@ -69,7 +68,7 @@ impl Plugin for TransferPlugin {
 
 #[derive(Clone, Copy)]
 pub struct Arrival {
-    pub area: Area,
+    pub area: AreaId,
     pub probe: Vec3,
     pub yaw: Option<f32>,
     pub notice: NoticeId,
@@ -78,7 +77,7 @@ pub struct Arrival {
 
 #[derive(Clone, Copy)]
 struct Departure {
-    area: Area,
+    area: AreaId,
     pose: Transform,
 }
 
@@ -243,22 +242,6 @@ impl Transfer {
             }),
         }
     }
-
-    /// Recover a fall in the starting Area: outside the Clara pass for
-    /// the high ice, whose way back is a long road, and at the start otherwise.
-    pub(crate) fn request_fall(&mut self, layout: WorldLayout, area: Area) {
-        self.request(Arrival {
-            area: Area::default(),
-            probe: if area == Area::ClaraAbbey {
-                crate::clara_abbey::surface_return_probe()
-            } else {
-                layout.start()
-            },
-            yaw: None,
-            notice: NoticeId::AreaFallRecoveryUnavailable,
-            portal: None,
-        });
-    }
 }
 
 fn drive(world: &mut World) {
@@ -296,8 +279,8 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         area: player.area,
         pose: if arrival.portal.is_none() {
             player
-                .fall_recovery_ground
-                .expect("entry away from the starting Area seeds a grounded recovery pose")
+                .area_entry_pose
+                .expect("entry away from the starting AreaId seeds a grounded recovery pose")
         } else {
             *pose
         },
@@ -307,9 +290,10 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         return None;
     }
     let server = world.resource::<AssetServer>().clone();
+    let areas = world.resource::<crate::content::Areas>().clone();
     let mut assets = world.resource_mut::<GameAssets>();
     assets.retain_areas(&[departure.area, arrival.area]);
-    assets.request_area(arrival.area, &server);
+    assets.request_area(&areas, arrival.area, &server);
     clear_transients(world, entity);
     let rollback_statuses = RollbackStatuses::capture(world, source);
     world
@@ -422,7 +406,7 @@ impl Transaction {
         self.build(world, self.arrival.area, false);
     }
 
-    fn build(&mut self, world: &mut World, area: Area, recovery: bool) {
+    fn build(&mut self, world: &mut World, area: AreaId, recovery: bool) {
         let mode = if recovery {
             LiveRestoreMode::Recovery
         } else {
@@ -501,7 +485,7 @@ impl Transaction {
         if self.arrival.portal.is_none() {
             player.respawn(&mut dodge, &mut pose, self.departure.pose.translation);
             player.area = self.departure.area;
-            player.fall_recovery_ground = Some(self.departure.pose);
+            player.area_entry_pose = Some(self.departure.pose);
             player.grounded = true;
         }
         *pose = self.departure.pose;
@@ -530,8 +514,9 @@ impl Transaction {
     }
 }
 
-pub fn assets_ready(world: &World, area: Area) -> Result<bool, String> {
+pub fn assets_ready(world: &World, area: AreaId) -> Result<bool, String> {
     world.resource::<GameAssets>().area_assets_ready(
+        world.resource::<crate::content::Areas>(),
         area,
         world.resource::<AppearanceModels>(),
         world.resource::<AssetServer>(),
@@ -584,9 +569,7 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
     player.respawn(&mut dodge, &mut pose, position);
     player.area = arrival.area;
     player.grounded = true;
-    if !arrival.area.recovers_at_start() {
-        player.fall_recovery_ground = Some(*pose);
-    }
+    player.area_entry_pose = Some(*pose);
     discard_outgoing_statuses(world);
     if let Some(yaw) = arrival.yaw {
         let mut orbit = world.resource_mut::<Orbit>();

@@ -20,7 +20,7 @@ use crate::{
         TitleBackdrop, TitleInput,
         profession::{ProfessionIllustration, ProfessionPicker},
     },
-    world::{Area, SmokeRun, WorldLayout},
+    world::{AreaId, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -695,6 +695,7 @@ struct WorldDrive<'w, 's> {
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,
     locations: Res<'w, Locations>,
+    areas: Res<'w, plutonian_game::content::Areas>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
     cameras: Query<'w, 's, &'static mut Projection, With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
@@ -744,7 +745,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 COURTYARD_SPOT,
                 COURTYARD_LOOK_TARGET,
                 0.14,
@@ -776,7 +777,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 NEMI_APPROACH_SPOT,
                 nemi,
                 0.18,
@@ -795,16 +796,18 @@ fn drive_world(mut drive: WorldDrive) {
                     &mut dodge,
                     &mut transform,
                     &mut drive.orbit,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     CAVERN_CHAMBER_SPOT,
                     CAVERN_LOOK_TARGET,
                     0.22,
                     5.0,
                 );
                 assert_eq!(
-                    drive
-                        .locations
-                        .hud_label(Area::NivalisBasin, transform.translation),
+                    drive.locations.hud_label(
+                        &drive.areas,
+                        AreaId::NivalisBasin,
+                        transform.translation
+                    ),
                     "HUSHCAP CAVERNS"
                 );
                 *drive.step = ShotStep::SettleCavern(SETTLE_FRAMES);
@@ -1010,7 +1013,7 @@ fn drive_landscapes(drive: &mut WorldDrive) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         probe,
         target,
         pitch,
@@ -1106,7 +1109,7 @@ pub(super) fn place_player(
     dodge: &mut Dodge,
     transform: &mut Transform,
     orbit: &mut Orbit,
-    area: Area,
+    area: AreaId,
     probe: Vec3,
     look_target: Vec3,
     pitch: f32,
@@ -1179,7 +1182,7 @@ mod tests {
                 let filter = SpatialQueryFilter::default();
                 let (pitch, distance) = (orbit.pitch, orbit.distance);
 
-                for area in [Area::WormNest, Area::OldRelay, Area::NivalisBasin] {
+                for area in [AreaId::WormNest, AreaId::OldRelay, AreaId::NivalisBasin] {
                     place_player(
                         &spatial,
                         &filter,

@@ -5,7 +5,7 @@
 
 use crate::{
     loading::{GameAssets, spawn_static_scenes},
-    world::{Area, SpawnAreaContent},
+    world::{AreaId, SpawnAreaContent},
 };
 use bevy::{gltf::Gltf, prelude::*};
 
@@ -23,7 +23,7 @@ pub(super) fn spawn_copies(
     models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::NivalisBasin {
+    if event.area != AreaId::NivalisBasin {
         return;
     }
     for copy in 1..=copies.0 {

@@ -18,7 +18,7 @@ use crate::{
     ui::loot_ui::LootAction,
     ui::{HealthBar, HealthBarFill},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::Area,
+    world::AreaId,
     worm::{self, GROUND_OFFSET, MOUTH_MATERIAL, Worm},
 };
 use avian3d::prelude::Collider;
@@ -110,7 +110,7 @@ pub(super) fn fight(
                 .get(EnemyArchetype::Worm.id())
                 .expect("the shipped worm definition must exist"),
             Transform::from_translation(home),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             crate::enemy::EncounterClass::Disposable,
         );
         *phase = Encounter::Pursuit(home);

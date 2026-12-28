@@ -31,7 +31,7 @@ pub const TEST_WORM_NEST_BED: ContentId = ContentId::new("test_worm_nest_bed");
 /// identity rather than any position captured at save time.
 #[derive(Clone, Copy)]
 pub struct CheckpointOrigin {
-    pub area: Area,
+    pub area: AreaId,
     pub arrival: Vec3,
 }
 
@@ -40,7 +40,7 @@ pub struct CheckpointOrigin {
 pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
     if bed == STARTING_TENT_BED {
         return Some(CheckpointOrigin {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
         });
     }
@@ -48,13 +48,13 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         // Derive the arrival from the authored inn bed so the two move
         // together: the safe pose is just east of the bed.
         return Some(CheckpointOrigin {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
         });
     }
     if bed == CLARA_ABBEY_BED {
         return Some(CheckpointOrigin {
-            area: Area::ClaraAbbey,
+            area: AreaId::ClaraAbbey,
             arrival: crate::clara_abbey::guest_bed_arrival(),
         });
     }
@@ -62,14 +62,14 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         // Derive the arrival from the authored cot so the two move together:
         // the safe pose sits in the tent aisle just east of the cot.
         return Some(CheckpointOrigin {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
         });
     }
     #[cfg(any(test, feature = "test-support"))]
     if bed == TEST_WORM_NEST_BED {
         return Some(CheckpointOrigin {
-            area: Area::WormNest,
+            area: AreaId::WormNest,
             arrival: crate::worm_nest::interior_landing_probe(),
         });
     }
@@ -170,7 +170,7 @@ impl EncounterId {
 #[schemars(deny_unknown_fields)]
 pub struct SavedPickup<K = ItemKind> {
     pub stack: Pickup<K>,
-    pub area: Area,
+    pub area: AreaId,
     pub(crate) position: [f32; 3],
 }
 
@@ -294,11 +294,8 @@ pub(super) struct SavedWorld<S: Ord = ShopId> {
     pub(super) hostile_groups: Hostility,
     pub(super) unlocked_shops: BTreeSet<S>,
     pub(super) day: u32,
-    pub(super) nivalis_basin_last_kill: Option<u32>,
-    pub(super) relay_last_kill: Option<u32>,
-    pub(super) worm_nest_last_kill: Option<u32>,
-    pub(super) inn_cellar_last_kill: Option<u32>,
-    pub(super) clara_abbey_last_kill: Option<u32>,
+    /// Last counted kill day by Area; absent Areas have none.
+    pub(super) last_kill_days: BTreeMap<crate::content::AreaId, u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 

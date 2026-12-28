@@ -23,7 +23,7 @@ use crate::{
             SleepAllocationScreen, SleepChoice,
         },
     },
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -350,7 +350,7 @@ fn approach_tent_bed(drive: &mut Drive) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         TENT_BED_APPROACH,
         TENT_BED_POS,
         0.2,

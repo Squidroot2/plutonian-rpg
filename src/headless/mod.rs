@@ -41,7 +41,7 @@ use crate::{
     player::{CharacterProgress, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, QuestStatus},
     save::{EncounterId, RunSave, SaveAtBed},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;

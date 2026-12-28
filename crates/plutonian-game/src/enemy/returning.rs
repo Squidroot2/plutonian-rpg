@@ -44,7 +44,7 @@ use crate::{
     },
     player::PLAYER_GROUND_OFFSET,
     terrain::walkable_height,
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -57,12 +57,12 @@ const TARGET_GROUND_PROBE_M: f32 = 3.0;
 /// An actor without one heads straight to its goal and does not search around cover.
 #[derive(Component)]
 pub struct ReturnPath {
-    area: Area,
+    area: AreaId,
     pub follower: PathFollower,
 }
 
 impl ReturnPath {
-    pub(crate) fn new(size: AgentSize, area: Area) -> Self {
+    pub(crate) fn new(size: AgentSize, area: AreaId) -> Self {
         Self {
             area,
             follower: PathFollower::new(size),
@@ -582,7 +582,7 @@ pub(crate) mod tests {
         finish_app(&mut app, 3);
         app.world_mut()
             .entity_mut(instance)
-            .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
+            .insert(AreaInstance::awaiting_navigation(AreaId::NivalisBasin));
         step_until(&mut app, 100_000, |world| {
             world
                 .get::<AreaInstance>(instance)
@@ -640,7 +640,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::Roach.id())
                 .expect("shipped roach"),
             home,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             EncounterClass::Disposable,
         )
     }
@@ -653,7 +653,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::ChargerRoach.id())
                 .expect("shipped Charger"),
             home,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             EncounterClass::Disposable,
         )
     }
@@ -666,7 +666,7 @@ pub(crate) mod tests {
                 .get(EnemyArchetype::SpitterRoach.id())
                 .expect("shipped Spitter"),
             home,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             EncounterClass::Disposable,
         )
     }

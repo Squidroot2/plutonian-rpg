@@ -31,7 +31,7 @@ use crate::{
     player::{Dodge, PLAYER_GROUND_OFFSET, Pace, Player},
     quest::{QuestAction, QuestJournal},
     world::{
-        Area, WorldLayout,
+        AreaId, WorldLayout,
         training_ground::{
             BEACON_PRACTICE_ZONE, DUMMY_PRACTICE_ZONE, FissureCrossing, NARROW_CROSSING,
             TRAINING_GROUND_ZONE, WIDE_CROSSING, is_below_shelf_rim,
@@ -304,7 +304,7 @@ fn credit_footing_drill(
         dodge_active: dodge.active(),
         velocity: player.velocity,
         context_active: *layout == WorldLayout::Campaign
-            && player.area == Area::NivalisBasin
+            && player.area == AreaId::NivalisBasin
             && !dead
             && !journal.guard_hostile()
             && !hostility

@@ -8,7 +8,7 @@ use crate::{
     experience::test_support::earned,
     gullet_moth::{BoundedFlight, FlightPhase, GulletMoth},
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
-    player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
+    player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace},
     save::{RenewArea, RespawnClock},
     ui::{RegionText, loot_ui::LootAction},
     weapon::{WeaponAttack, WeaponStance},
@@ -41,7 +41,7 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
         *world.resource::<State<GameState>>().get() == GameState::Playing
     });
     let world = app.world_mut();
-    assert_resident(world, Area::NivalisBasin);
+    assert_resident(world, AreaId::NivalisBasin);
     assert!(
         world
             .query::<&DungeonTarget>()
@@ -96,7 +96,7 @@ fn assert_sky_light(
     let preset = lighting_preset(expected_profile);
     assert_eq!(
         sky.is_some(),
-        world.actor_data::<Player>().area == Area::NivalisBasin
+        world.actor_data::<Player>().area == AreaId::NivalisBasin
     );
     assert_eq!(sky.is_some_and(|light| light.intensity > 0.0), outdoors);
     if let Some(sky) = sky {
@@ -191,14 +191,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     assert_transfer_snaps_before_reveal(
         &mut app,
         DungeonTarget::WormNestEntrance,
-        Area::WormNest,
+        AreaId::WormNest,
         LightingProfileId::WormNest,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
         DungeonTarget::WormNestExit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         LightingProfileId::SurfaceTrail,
         true,
     );
@@ -207,9 +207,8 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     let nest = app
         .world()
         .resource::<crate::loading::GameAssets>()
-        .worm_nest_interior
-        .as_ref()
-        .expect("the last departure stays warm")
+        .area_scenes(AreaId::WormNest)
+        .expect("the last departure stays warm")[0]
         .0
         .id();
     // Power the Old Relay hatch, check Relay round trip and both failed-transfer paths.
@@ -224,14 +223,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     assert_transfer_snaps_before_reveal(
         &mut app,
         DungeonTarget::Hatch,
-        Area::OldRelay,
+        AreaId::OldRelay,
         LightingProfileId::OldRelay,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
         DungeonTarget::Exit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         LightingProfileId::NivalisCourtyard,
         true,
     );
@@ -598,7 +597,7 @@ fn walk_steps(start: Vec3, end: Vec3) -> usize {
 fn assert_transfer_snaps_before_reveal(
     app: &mut App,
     target: DungeonTarget,
-    destination: Area,
+    destination: AreaId,
     profile: crate::world::lighting::LightingProfileId,
     outdoors: bool,
 ) {
@@ -657,7 +656,7 @@ fn count_area_lights(world: &mut World) -> (usize, usize) {
     (points, rects)
 }
 
-fn wait_for_area_build_started(app: &mut App, area: Area) -> Entity {
+fn wait_for_area_build_started(app: &mut App, area: AreaId) -> Entity {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     let mut destination = None;
     step_until(app, 100_000, |world| {
@@ -688,16 +687,16 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
     let hatch = dungeon_entity(app.world_mut(), DungeonTarget::Hatch);
 
     // Failed preparation before teardown.
-    super::area_instances::break_destination(app.world_mut(), Area::OldRelay);
+    super::area_instances::break_destination(app.world_mut(), AreaId::OldRelay);
     app.world_mut().trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
     assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
     assert_eq!(count_area_lights(app.world_mut()), surface_counts);
     tap_key(app, KeyCode::KeyE, "e");
 
     // Failed landing after teardown + Nivalis Basin rebuild.
     app.world_mut().trigger(UseDungeonTarget(hatch));
-    let destination = wait_for_area_build_started(app, Area::OldRelay);
+    let destination = wait_for_area_build_started(app, AreaId::OldRelay);
     let blocker = app
         .world_mut()
         .spawn((
@@ -707,7 +706,7 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
             Transform::from_translation(crate::dungeon::ORIGIN + Vec3::new(0.0, 1.5, -2.65)),
         ))
         .id();
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
     assert!(app.world().get_entity(blocker).is_err());
     assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
     assert_eq!(count_area_lights(app.world_mut()), surface_counts);
@@ -715,75 +714,39 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
 }
 
 #[test]
-fn failed_fall_transfer_resumes_on_ground_in_the_rebuilt_interior() {
+fn fall_outside_map_resumes_on_ground_at_the_area_entry_without_a_transfer() {
     let mut app = playing_game();
     descend_into_worm_nest_from_cove(&mut app);
-    let ahead = app.world().actor_data::<Transform>().translation + Vec3::NEG_Z;
-    super::outpost::place_player(&mut app, ahead);
     let world = app.world_mut();
     let source = world
         .query_filtered::<Entity, With<AreaInstance>>()
         .single(world)
         .expect("the interior is resident");
     let player = world.player_entity();
-    let safe_pose = world.actor_data::<Transform>().translation;
     let health = world.actor_data::<Health>().current();
     let day = world.resource::<RespawnClock>().day();
 
-    super::area_instances::break_destination(world, Area::NivalisBasin);
-    world.actor_data_mut::<Transform>().translation.y = -20.0;
-    wait_for_transfer(&mut app, Area::WormNest);
-    assert!(app.world().get::<AreaInstance>(source).is_some());
-    assert_fall_failure_notice(app.world());
-    tap_key(&mut app, KeyCode::KeyE, "e");
-
-    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    let destination = wait_for_area_build_started(&mut app, Area::NivalisBasin);
-    let blocker = app
-        .world_mut()
-        .spawn((
-            crate::world::AreaMember(destination),
-            RigidBody::Static,
-            Collider::cuboid(1.0, 3.0, 1.0),
-            Transform::from_translation(WorldLayout::Campaign.start()),
-        ))
-        .id();
-    wait_for_transfer(&mut app, Area::WormNest);
+    // Falling far below the interior terrain returns the player to where
+    // they entered the Worm Nest: same instance, no transfer, live
+    // progress (health, day) kept.
+    world.actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(&mut app, 200, |world| {
+        world.actor_data::<Player>().area == AreaId::WormNest
+            && !world.resource::<crate::world::transfer::Transfer>().busy()
+            && world.actor_data::<Player>().grounded
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
+                < 0.15
+    });
     let world = app.world();
-    assert!(world.get_entity(source).is_err());
-    assert!(world.get_entity(blocker).is_err());
+    assert!(world.get::<AreaInstance>(source).is_some());
     assert_eq!(world.player_entity(), player);
     assert_eq!(world.actor_data::<Health>().current(), health);
     assert_eq!(world.resource::<RespawnClock>().day(), day);
-    assert!(
-        world
-            .actor_data::<Transform>()
-            .translation
-            .distance(safe_pose)
-            < GROUND_TOLERANCE_M
-    );
-    assert_fall_failure_notice(world);
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    for _ in 0..30 {
-        app.update();
-    }
-    assert_resident(app.world_mut(), Area::WormNest);
-    assert!(
-        !app.world()
-            .resource::<crate::world::transfer::Transfer>()
-            .busy()
-    );
-}
-
-fn assert_fall_failure_notice(world: &World) {
-    assert_eq!(
-        world.resource::<Dialogue>().text(),
-        Some(
-            world
-                .resource::<DialogueCatalog>()
-                .notice_text(crate::dialogue::NoticeId::AreaFallRecoveryUnavailable)
-        ),
-    );
+    assert_eq!(world.actor_data::<Player>().area, AreaId::WormNest);
 }
 
 #[test]
@@ -835,7 +798,7 @@ fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
         scene,
         "Interior test drop".into(),
         loose_stack,
-        Area::WormNest,
+        AreaId::WormNest,
         loose_position,
     );
     world.flush();
@@ -903,7 +866,7 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         .iter()
         .find(|location| location.id == worm_nest_id)
         .map(|location| {
-            assert_eq!(location.area, Area::NivalisBasin);
+            assert_eq!(location.area, AreaId::NivalisBasin);
             location.xp
         })
         .expect("shipped worm_nest location");
@@ -938,7 +901,10 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
 
     // LOS obstruction between return ledge and entrance must block interaction.
     super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
@@ -958,7 +924,10 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     app.world_mut().despawn(wall);
     for _ in 0..3 {
         app.update();
@@ -972,7 +941,10 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     app.world_mut()
         .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     assert!(
         !app.world()
             .resource::<QuestJournal>()
@@ -995,10 +967,10 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
     app.update();
-    wait_for_transfer(app, Area::WormNest);
+    wait_for_transfer(app, AreaId::WormNest);
 
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::WormNest);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::WormNest);
     assert!(!world.actor_data::<Dodge>().active());
     assert!(world.actor_data::<Player>().velocity.xz().length() < 0.01);
     assert_eq!(world.actor_data::<Player>().pace, Pace::Walk);
@@ -1037,13 +1009,13 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     // Out of range at interior landing (distance 4.5 m from return shaft).
     assert_eq!(app.world().resource::<Nearby>().0, None);
     tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
 
     // Wrong-area entrance trigger must fail while inside Area::WormNest.
     app.world_mut()
         .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
 
     let approach = ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8);
     super::outpost::place_player(app, approach);
@@ -1066,7 +1038,7 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     }
     assert_eq!(app.world().resource::<Nearby>().0, None);
     tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
     app.world_mut().despawn(wall);
     for _ in 0..3 {
         app.update();
@@ -1094,9 +1066,9 @@ fn assert_interior_rejections_and_return(app: &mut App) {
         .get_cursor_current();
     tap_key(app, KeyCode::KeyE, "e");
 
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     assert!(!world.actor_data::<WeaponAttack>().active());
     assert!(
         (world.resource::<Orbit>().yaw - (-std::f32::consts::FRAC_PI_2)).abs() < 0.001,
@@ -1136,8 +1108,8 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::WormNest);
-    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    wait_for_transfer(app, AreaId::WormNest);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
     assert!(
         app.world()
             .actor_data::<Transform>()
@@ -1153,8 +1125,11 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::NivalisBasin);
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
 
     // Block the destination capsule after the source is gone, forcing a rebuild of the source.
     let before = app.world().actor_data::<Transform>().translation;
@@ -1165,7 +1140,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         destination = world
             .query::<(Entity, &AreaInstance)>()
             .iter(world)
-            .find_map(|(entity, instance)| (instance.area == Area::WormNest).then_some(entity));
+            .find_map(|(entity, instance)| (instance.area == AreaId::WormNest).then_some(entity));
         destination.is_some()
     });
     let blocker = app
@@ -1177,7 +1152,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             Transform::from_translation(ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y),
         ))
         .id();
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
     assert_sky_light(
         app.world_mut(),
         true,
@@ -1185,7 +1160,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     );
     assert!(app.world().get_entity(blocker).is_err());
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     let after = world.actor_data::<Transform>().translation;
     assert!(
         after.distance(before) < 0.02,
@@ -1208,26 +1183,8 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             .busy()
     );
 
-    // Ordinary interior route coordinates remain within Outpost fall recovery bounds.
-    for local in [
-        INTERIOR_LANDING_LOCAL,
-        GALLERY_CENTER_LOCAL,
-        VAULTED_CAVERN_CENTER_LOCAL,
-        APPROACH_CORNER_LOCAL,
-        REVEAL_POINT_LOCAL,
-        BROODMOTHER_ANCHOR_LOCAL,
-    ] {
-        assert!(
-            in_recovery_bounds(
-                WorldLayout::Campaign,
-                Area::WormNest,
-                ORIGIN + local + Vec3::Y
-            ),
-            "interior point {local} must sit inside Outpost recovery bounds"
-        );
-    }
-
-    // Fall recovery returns to Outpost.start() without rolling back quest or encounter progress.
+    // Falling outside the map returns the player to where they entered
+    // the Worm Nest, without a transfer and without rolling back progress.
     app.world_mut()
         .resource_mut::<QuestJournal>()
         .record(QuestAction::TalkedToNemi);
@@ -1237,16 +1194,50 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     );
     app.world_mut().entity_mut(worm).insert(Dead);
     descend_into_worm_nest_from_cove(app);
-    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    wait_for_transfer(app, Area::NivalisBasin);
+    // Ordinary interior route coordinates sit inside the resident
+    // terrain bounds, so fall recovery never triggers on solid ground.
+    let bounds = {
+        let world = app.world_mut();
+        world
+            .query::<&AreaInstance>()
+            .iter(world)
+            .find(|instance| instance.area == AreaId::WormNest)
+            .and_then(|instance| instance.terrain_bounds())
+            .expect("resident Worm Nest registers terrain bounds")
+    };
+    for local in [
+        INTERIOR_LANDING_LOCAL,
+        GALLERY_CENTER_LOCAL,
+        VAULTED_CAVERN_CENTER_LOCAL,
+        APPROACH_CORNER_LOCAL,
+        REVEAL_POINT_LOCAL,
+        BROODMOTHER_ANCHOR_LOCAL,
+    ] {
+        assert!(
+            !crate::world::fallen_outside(bounds, ORIGIN + local + Vec3::Y),
+            "interior point {local} must sit inside the Worm Nest terrain bounds"
+        );
+    }
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(app, 200, |world| {
+        let player = world.actor_data::<Player>();
+        player.area == AreaId::WormNest
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
+                < 0.15
+    });
     let world = app.world_mut();
+    assert_eq!(world.actor_data::<Player>().area, AreaId::WormNest);
     assert!(
         world
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance(WorldLayout::Campaign.start().xz())
-            < 0.1
+            .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
+            < 0.15
     );
     assert!(
         world
@@ -1259,8 +1250,16 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             .resource::<QuestJournal>()
             .has_occurred(QuestAction::TalkedToNemi)
     );
+    // Live progress kept: the surface worm killed before descending is
+    // still dead when the player returns without a reload.
+    super::outpost::place_player(
+        app,
+        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    wait_for_transfer(app, AreaId::NivalisBasin);
+    let world = app.world_mut();
     let rebuilt = super::encounter(world, EncounterId::Added(ContentId::new("near_trail_worm")));
-    assert_ne!(worm, rebuilt);
     assert!(world.get::<Dead>(rebuilt).is_some());
 }
 
@@ -1415,7 +1414,7 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
         .get::<Transform>(west)
         .expect("west centiworm home")
         .translation;
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(app, ORIGIN + Vec3::new(-0.5, PLAYER_GROUND_OFFSET, -16.0));
     app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
 
@@ -1589,7 +1588,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
         assert!((expected.min..=expected.max).contains(&stack.quantity));
     }
     assert_eq!(
-        world.resource::<RespawnClock>().last_kill(Area::WormNest),
+        world.resource::<RespawnClock>().last_kill(AreaId::WormNest),
         Some(0)
     );
 
@@ -1839,7 +1838,7 @@ fn assert_broodmother_chamber_combat(
         .expect("baseline throat")
         .emissive;
 
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(
         app,
         ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
@@ -2072,7 +2071,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     assert!(world.get::<Collider>(broodmother).is_none());
     assert_eq!(earned_xp(world), xp_before + expected_xp);
     assert_eq!(
-        world.resource::<RespawnClock>().last_kill(Area::WormNest),
+        world.resource::<RespawnClock>().last_kill(AreaId::WormNest),
         None
     );
 
@@ -2149,7 +2148,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     assert_eq!(
         app.world()
             .resource::<RespawnClock>()
-            .last_kill(Area::WormNest),
+            .last_kill(AreaId::WormNest),
         Some(0)
     );
     assert!(earned_xp(app.world()) > xp_before + expected_xp);
@@ -2159,7 +2158,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
     let xp_at_checkpoint = earned_xp(app.world());
     load_session(app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     descend_into_worm_nest_from_cove(app);
 
     let reloaded_queen = super::encounter(app.world_mut(), broodmother_id);
@@ -2371,7 +2370,7 @@ fn place_player_in_cavern_facing(app: &mut App, target: Entity, distance: f32) -
     let clamped_xz = (moth_pos.xz() - ORIGIN.xz() + Vec2::new(0.0, distance))
         .clamp(Vec2::new(-6.0, -40.0), Vec2::new(6.0, -28.0));
     let spawn = ORIGIN + Vec3::new(clamped_xz.x, PLAYER_GROUND_OFFSET, clamped_xz.y);
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(app, spawn);
     aim_toward_entity(app, target);
     app.update();
@@ -2731,7 +2730,7 @@ fn assert_moth_death_drop_fade_loot(
         .get::<Transform>(west)
         .expect("settled moth corpse pose")
         .translation;
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(
         app,
         corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
@@ -2815,7 +2814,7 @@ fn assert_moth_renewal_and_checkpoint_reload(
     // Loading the bed checkpoint restores the Gullet Moth at its authored hover height and home.
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
     load_session(app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     descend_into_worm_nest_from_cove(app);
     let reloaded = super::encounter(app.world_mut(), west_id);
     let world = app.world();
@@ -2889,6 +2888,7 @@ fn assert_surface_burrow_and_ledge(
     parents: Query<&ChildOf>,
     player_capsule: Single<&Collider, With<Player>>,
     locations: Res<Locations>,
+    areas: Res<crate::content::Areas>,
 ) {
     let filter = static_filter_query(&actors);
     let ledge = Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z);
@@ -2897,7 +2897,7 @@ fn assert_surface_burrow_and_ledge(
         .expect("surface return ledge must sit on solid walkable ground");
     let ledge_feet_y = ledge.y - ledge_ground.distance;
     assert_eq!(
-        locations.hud_label(Area::NivalisBasin, SURFACE_RETURN_LEDGE),
+        locations.hud_label(&areas, AreaId::NivalisBasin, SURFACE_RETURN_LEDGE),
         "WORM NEST",
         "surface return ledge must belong to the WORM NEST region"
     );
@@ -2954,7 +2954,6 @@ fn assert_interior_route_and_clearances(
     player_capsule: Single<&Collider, With<Player>>,
 ) {
     let filter = static_filter_query(&actors);
-    let layout = WorldLayout::Campaign;
     let anchors = [
         ("exit", INTERIOR_EXIT_LOCAL),
         ("landing", INTERIOR_LANDING_LOCAL),
@@ -2971,10 +2970,6 @@ fn assert_interior_route_and_clearances(
     ];
     for (label, local) in anchors {
         let world_pos = ORIGIN + local;
-        assert!(
-            in_recovery_bounds(layout, Area::WormNest, world_pos),
-            "{label} at {world_pos} must remain within Outpost fall recovery bounds"
-        );
         let probe = world_pos + Vec3::Y * 2.0;
         let hit = spatial
             .cast_ray(probe, Dir3::NEG_Y, 4.0, true, &filter)
@@ -3278,7 +3273,7 @@ fn descend_into_worm_nest_from_cove(app: &mut App) {
         expected
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::WormNest);
+    wait_for_transfer(app, AreaId::WormNest);
 }
 
 fn climb_out_of_worm_nest(app: &mut App) {
@@ -3291,7 +3286,7 @@ fn climb_out_of_worm_nest(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
 fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
@@ -3306,7 +3301,7 @@ fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
 }
 
 fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     super::outpost::place_player(app, WorldLayout::Campaign.start());
     // Teleporting away from the worm nest burrow leaves alerted surface worms
     // searching for up to SEARCH_SECONDS; wait for combat to clear before sleeping.
@@ -3431,7 +3426,7 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         world
             .query::<&AreaInstance>()
             .iter(world)
-            .any(|inst| inst.area == Area::NivalisBasin && AreaInstance::ready(inst))
+            .any(|inst| inst.area == AreaId::NivalisBasin && AreaInstance::ready(inst))
     });
     let worm_speed = app
         .world()
@@ -3481,7 +3476,7 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         .world_mut()
         .run_system_once(move |navigation: crate::navigation::Navigation| {
             navigation.find_path(
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 crate::navigation::AgentSize::Large,
                 rim_ground,
                 home_ground,
@@ -3676,7 +3671,7 @@ fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);
     assert_worm_nest_stage(app.world(), 2, &[0, 1]);
     assert_eq!(earned_xp(app.world()), pre_fight_xp);
@@ -3759,7 +3754,7 @@ fn assert_undesignated_broodmother_hit_grants_no_credit() {
             &visuals,
             &definition,
             Transform::from_translation(ORIGIN + Vec3::new(-40.0, 0.0, -58.5)),
-            Area::WormNest,
+            AreaId::WormNest,
             other_id,
             crate::enemy::EncounterClass::Disposable,
         );

@@ -36,12 +36,12 @@ const PLACED_CONTENT: &str = r#"
         (chest: Supply, stacks: []),
         (chest: Gear, stacks: [(item: "relay_pike", quantity: 1)]),
     ],
-    pickups: [(id: "relay_pike_cache", area: NivalisBasin, position: (5.5, 2.0, 3.0),
+    pickups: [(id: "relay_pike_cache", area: "nivalis_basin", position: (5.5, 2.0, 3.0),
         stack: (item: "relay_pike", quantity: 1))],
     encounters: [
-        (id: "basin_roach_site", enemy: "basin_roach", area: NivalisBasin,
+        (id: "basin_roach_site", enemy: "basin_roach", area: "nivalis_basin",
             position: (7.0, 2.0, 110.0)),
-        (id: "basin_roach_queen", enemy: "basin_roach", area: NivalisBasin,
+        (id: "basin_roach_queen", enemy: "basin_roach", area: "nivalis_basin",
             position: (9.0, 2.0, 110.0), consequential: true),
     ],
     guard_posts: [
@@ -412,7 +412,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                     (chest: Gear, stacks: [])],
                 pickups: [],
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
-                    area: NivalisBasin, position: (0.0, 0.0, 0.0))],
+                    area: "nivalis_basin", position: (0.0, 0.0, 0.0))],
                 guard_posts: [{posts}],
             )"#
         )
@@ -432,6 +432,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
     let assert_rejected = |catalog: &str, npcs: &Npcs, entry: &str, reason: &str| {
         let placements: Placements = ron::from_str(catalog).expect("invalid entries still parse");
         let boot_error = validate_catalogs(
+            &test_areas(),
             items,
             test_shops(),
             enemies,
@@ -583,6 +584,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         .links
         .retain(|link| link.from != stranded && link.to != stranded);
     let boot_error = validate_catalogs(
+        &test_areas(),
         test_items(),
         test_shops(),
         test_enemies(),
@@ -847,7 +849,7 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
         .encounters()
         .find(|entry| entry.id == roster.storeroom())
         .expect("storeroom roach exists");
-    assert_eq!(storeroom.area, crate::world::Area::NivalisBasin);
+    assert_eq!(storeroom.area, crate::world::AreaId::NivalisBasin);
     assert!(storeroom.consequential);
     assert_eq!(storeroom.group, Some(EncounterGroup::InnInfestation));
     assert_eq!(
@@ -865,7 +867,7 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
             .encounters()
             .find(|entry| entry.id == id)
             .expect("cellar encounter exists");
-        assert_eq!(entry.area, crate::world::Area::InnCellar);
+        assert_eq!(entry.area, crate::world::AreaId::InnCellar);
         assert!(entry.consequential);
         assert_eq!(entry.group, Some(EncounterGroup::InnInfestation));
         let archetype = enemies.get(entry.enemy).expect("cellar enemy").archetype();
@@ -913,6 +915,7 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
 fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
     let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
     let boot_error = validate_catalogs(
+        &test_areas(),
         test_items(),
         test_shops(),
         test_enemies(),
@@ -974,7 +977,7 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
 
     let duplicate_surface = raw.replacen(
         "(id: \"inn_storeroom_roach\",",
-        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: NivalisBasin, position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
+        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: \"nivalis_basin\", position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
         1,
     );
     assert_ne!(duplicate_surface, raw);
@@ -1003,19 +1006,19 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
     );
 
     let wrong_area = raw.replacen(
-        "(id: \"relay_roach\", enemy: \"relay_roach\", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),",
-        "(id: \"relay_roach\", enemy: \"relay_roach\", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0, consequential: true, group: Some(InnInfestation)),",
+        "(id: \"relay_roach\", enemy: \"relay_roach\", area: \"old_relay\", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),",
+        "(id: \"relay_roach\", enemy: \"relay_roach\", area: \"old_relay\", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0, consequential: true, group: Some(InnInfestation)),",
         1,
     );
     assert_ne!(wrong_area, raw);
-    assert_inn_placement_rejected(&wrong_area, &["relay_roach", "OldRelay"]);
+    assert_inn_placement_rejected(&wrong_area, &["relay_roach", "old_relay"]);
 
     let surface_only: String = raw
         .lines()
-        .filter(|line| !line.contains("area: InnCellar"))
+        .filter(|line| !line.contains("area: \"inn_cellar\""))
         .collect::<Vec<_>>()
         .join("\n");
-    assert_inn_placement_rejected(&surface_only, &["Area::InnCellar"]);
+    assert_inn_placement_rejected(&surface_only, &["inn-cellar"]);
 
     let cellar_only: String = raw
         .lines()
@@ -1138,6 +1141,7 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
         let mut placements = test_placements().clone();
         mutate(&mut placements);
         let error = validate_catalogs(
+            &test_areas(),
             test_items(),
             test_shops(),
             test_enemies(),
@@ -1417,7 +1421,7 @@ fn broken_merchant_and_placement_references_are_rejected() {
             "unknown-encounter-enemy",
             vec![(
                 "world/catalog.placement.ron",
-                r#"(id: "extra_bad", enemy: "no_such_enemy", area: NivalisBasin, position: (12.0, 0.0, 12.0)),"#,
+                r#"(id: "extra_bad", enemy: "no_such_enemy", area: "nivalis_basin", position: (12.0, 0.0, 12.0)),"#,
                 "add_encounter",
             )],
             &["extra_bad", "no_such_enemy"],
@@ -1426,7 +1430,7 @@ fn broken_merchant_and_placement_references_are_rejected() {
             "npc-placement-unknown-npc",
             vec![(
                 "world/catalog.placement.ron",
-                r#"(id: "qm_post", npc: "ghost", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                r#"(id: "qm_post", npc: "ghost", area: "nivalis_basin", position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
                 "add_npc_placement",
             )],
             &["qm_post", "unknown NPC ghost"],
@@ -1435,7 +1439,7 @@ fn broken_merchant_and_placement_references_are_rejected() {
             "npc-placement-guard-role",
             vec![(
                 "world/catalog.placement.ron",
-                r#"(id: "sella_dup", npc: "sella", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                r#"(id: "sella_dup", npc: "sella", area: "nivalis_basin", position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
                 "add_npc_placement",
             )],
             &["sella_dup", "civilian", "sella"],
@@ -1445,7 +1449,7 @@ fn broken_merchant_and_placement_references_are_rejected() {
             vec![
                 (
                     "npcs/catalog.npc.ron",
-                    r#"(id: "quartermaster", name: "Quartermaster", area: OldRelay),"#,
+                    r#"(id: "quartermaster", name: "Quartermaster", area: "old_relay"),"#,
                     "append_npc",
                 ),
                 (
@@ -1455,17 +1459,17 @@ fn broken_merchant_and_placement_references_are_rejected() {
                 ),
                 (
                     "world/catalog.placement.ron",
-                    r#"(id: "qm_post", npc: "quartermaster", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                    r#"(id: "qm_post", npc: "quartermaster", area: "nivalis_basin", position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
                     "add_npc_placement",
                 ),
             ],
-            &["qm_post", "field area", "OldRelay"],
+            &["qm_post", "field area", "old_relay"],
         ),
         (
             "npc-placement-dedicated-mechanic",
             vec![(
                 "world/catalog.placement.ron",
-                r#"(id: "nemi_dup", npc: "nemi", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                r#"(id: "nemi_dup", npc: "nemi", area: "nivalis_basin", position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
                 "add_npc_placement",
             )],
             &["nemi_dup", "dedicated mechanic", "nemi"],

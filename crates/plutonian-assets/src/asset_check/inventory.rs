@@ -1,7 +1,7 @@
 use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::world_bounds};
 use bevy::math::Vec3;
 use plutonian_game::runtime::{
-    content::{Catalog, Items},
+    content::{Areas, Catalog, Items, read_ron},
     enemy::ENEMY_MODELS,
 };
 use std::{
@@ -70,6 +70,22 @@ pub(super) fn model_paths(
         paths.extend(gear.model_paths().map(str::to_owned));
     }
     paths.extend(ENEMY_MODELS.iter().map(|model| model.path.to_owned()));
+    // Area terrain scenes and backdrops are catalog references, like item models.
+    let areas_path = Path::new("data").join(Areas::PATH.trim_start_matches("data://"));
+    match read_ron::<Areas>(root.join(&areas_path)) {
+        Ok(areas) => {
+            for definition in &areas.areas {
+                for scene in &definition.scenes {
+                    paths.insert(scene.visual.clone());
+                    paths.insert(scene.collision.clone());
+                }
+                if let Some(backdrop) = &definition.backdrop {
+                    paths.insert(backdrop.clone());
+                }
+            }
+        }
+        Err(error) => failures.add(areas_path.display(), error),
+    }
     let assets = root.join("assets");
     for file in files_with_extension(&assets, "glb", failures) {
         let relative = file

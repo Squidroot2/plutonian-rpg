@@ -21,7 +21,7 @@ use crate::{
     player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET},
     quest::{INN_DEBRIEF, INN_INFESTATION, QuestAction, QuestId, QuestJournal},
     save::{CROSSING_INN_BED, EncounterId, RunSave, SaveSlot, checkpoint_origin},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use bevy::prelude::*;
 
@@ -83,7 +83,7 @@ fn restore_the_beacon(app: &mut App) -> Result<(), String> {
 fn read_the_relay_log(app: &mut App) -> Result<(), String> {
     place_player(app, HATCH + Vec3::new(0.0, 0.1, 1.35));
     interact(app);
-    wait_for_playable_area(app, Area::OldRelay);
+    wait_for_playable_area(app, AreaId::OldRelay);
 
     use_relay_fixture(app, DungeonTarget::Switch, Vec3::new(-1.2, 0.9, 0.0))?;
     step_until(app, 100, |world| {
@@ -93,7 +93,7 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
     require_occurred(app, QuestAction::ReadSurveyLog)?;
 
     use_relay_fixture(app, DungeonTarget::Exit, Vec3::new(0.0, 0.9, -1.2))?;
-    wait_for_playable_area(app, Area::NivalisBasin);
+    wait_for_playable_area(app, AreaId::NivalisBasin);
     require_occurred(app, QuestAction::ReturnedThroughRelayHatch)
 }
 
@@ -185,7 +185,7 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
         INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     interact(app);
-    wait_for_playable_area(app, Area::InnCellar);
+    wait_for_playable_area(app, AreaId::InnCellar);
     for &id in roster.cellar() {
         defeat_placed(app, id);
     }
@@ -194,7 +194,7 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
         inn_cellar::ORIGIN + inn_cellar::HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     interact(app);
-    wait_for_playable_area(app, Area::NivalisBasin);
+    wait_for_playable_area(app, AreaId::NivalisBasin);
     step_until(app, 50, |world| {
         world
             .resource::<QuestJournal>()

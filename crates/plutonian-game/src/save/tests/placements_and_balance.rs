@@ -47,7 +47,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     let dropped = world
         .spawn((
             pickup.stack,
-            PickupArea(Area::NivalisBasin),
+            PickupArea(AreaId::NivalisBasin),
             Transform::from_xyz(5.0, 1.0, 4.0),
         ))
         .id();
@@ -65,7 +65,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         Transform::default(),
         Health::new(0.0),
         Dead,
-        CorpseLoot::empty(Area::NivalisBasin),
+        CorpseLoot::empty(AreaId::NivalisBasin),
         ExperienceReward::new(82),
     ));
     interact_with(&mut world, bed);

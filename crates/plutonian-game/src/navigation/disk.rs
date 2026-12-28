@@ -1,7 +1,7 @@
 //! Persistent on-disk cache and input fingerprinting for generated navigation meshes.
 
 use super::size::AgentSize;
-use crate::world::{Area, WorldLayout};
+use crate::world::{AreaId, WorldLayout};
 use avian3d::{
     math::ToF32Precision,
     parry::shape::{Compound, TypedShape},
@@ -42,7 +42,7 @@ pub fn player_cache_dir() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_CACHE_HOME", ".cache").map(|dir| dir.join(CACHE_SUBDIR))
 }
 
-pub(super) fn file_path(dir: &Path, layout: WorldLayout, area: Area, size: AgentSize) -> PathBuf {
+pub(super) fn file_path(dir: &Path, layout: WorldLayout, area: AreaId, size: AgentSize) -> PathBuf {
     dir.join(format!(
         "{}-{}-{}.nav",
         layout_slug(layout),
@@ -58,14 +58,8 @@ fn layout_slug(layout: WorldLayout) -> &'static str {
     }
 }
 
-fn area_slug(area: Area) -> &'static str {
-    match area {
-        Area::NivalisBasin => "surface",
-        Area::OldRelay => "old-relay",
-        Area::WormNest => "worm-nest",
-        Area::InnCellar => "inn-cellar",
-        Area::ClaraAbbey => "clara-abbey",
-    }
+fn area_slug(area: AreaId) -> String {
+    area.key().replace('_', "-")
 }
 
 /// Order-independent digest over an Area's static terrain colliders and their poses.
@@ -89,7 +83,7 @@ pub(super) fn terrain_fingerprint<'a>(
 
 pub(super) fn mesh_fingerprint(
     layout: WorldLayout,
-    area: Area,
+    area: AreaId,
     size: AgentSize,
     cell_size_m: f32,
     settings: &NavmeshSettings,
@@ -108,7 +102,7 @@ pub(super) fn mesh_fingerprint(
 
 fn mesh_fingerprint_with_versions(
     layout: WorldLayout,
-    area: Area,
+    area: AreaId,
     size: AgentSize,
     cell_size_m: f32,
     settings: &NavmeshSettings,
@@ -329,7 +323,7 @@ fn hash_quat(hasher: &mut Hasher, value: Quat) {
 pub(super) fn load(
     dir: &Path,
     layout: WorldLayout,
-    area: Area,
+    area: AreaId,
     size: AgentSize,
     expected: Fingerprint,
     settings: &NavmeshSettings,
@@ -516,7 +510,7 @@ fn is_structurally_sound(polygon: &PolygonNavmesh, detail: &DetailNavmesh) -> bo
 pub(super) fn save(
     dir: &Path,
     layout: WorldLayout,
-    area: Area,
+    area: AreaId,
     size: AgentSize,
     fingerprint: Fingerprint,
     navmesh: &Navmesh,
@@ -611,7 +605,7 @@ mod tests {
     fn write_raw_cache(
         dir: &Path,
         layout: WorldLayout,
-        area: Area,
+        area: AreaId,
         size: AgentSize,
         version: u32,
         fingerprint: Fingerprint,
@@ -811,7 +805,7 @@ mod tests {
         };
         let base_mesh = fp_for(
             WorldLayout::Campaign,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             AgentSize::Humanoid,
             0.25,
             &base_settings,
@@ -822,7 +816,7 @@ mod tests {
             mutate(&mut settings);
             fp_for(
                 WorldLayout::Campaign,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 AgentSize::Humanoid,
                 0.25,
                 &settings,
@@ -834,7 +828,7 @@ mod tests {
                 "layout",
                 fp_for(
                     WorldLayout::SmokeArena,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     AgentSize::Humanoid,
                     0.25,
                     &base_settings,
@@ -845,7 +839,7 @@ mod tests {
                 "area",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::OldRelay,
+                    AreaId::OldRelay,
                     AgentSize::Humanoid,
                     0.25,
                     &base_settings,
@@ -856,7 +850,7 @@ mod tests {
                 "size",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     AgentSize::Large,
                     0.25,
                     &base_settings,
@@ -867,7 +861,7 @@ mod tests {
                 "cell_size_m",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     AgentSize::Humanoid,
                     0.125,
                     &base_settings,
@@ -890,7 +884,7 @@ mod tests {
                 "generator versions",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     AgentSize::Humanoid,
                     0.25,
                     &base_settings,
@@ -907,7 +901,7 @@ mod tests {
     fn saved_mesh_round_trips_and_corrupt_files_return_none() {
         let dir = TempDir::new("plutonian-nav-disk-test");
         let layout = WorldLayout::SmokeArena;
-        let area = Area::NivalisBasin;
+        let area = AreaId::NivalisBasin;
         let size = AgentSize::Humanoid;
         let original = sample_navmesh();
         let terrain = terrain_fingerprint([]);

@@ -26,7 +26,7 @@ use crate::{
     save::EncounterId,
     statuses::{ActorStatuses, StatusProfile},
     weapon::{self, Hand, WeaponAttack, WeaponStance},
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -59,7 +59,7 @@ impl GuardPost {
 pub const OUTPOST_GROUP: DefenseGroup = DefenseGroup::new(
     ContentId::new("nivalis_outpost"),
     Faction::Nivalis,
-    Area::NivalisBasin,
+    AreaId::NivalisBasin,
     EncounterClass::Consequential,
 );
 
@@ -127,7 +127,7 @@ fn spawn_guards(
     npcs: Res<Npcs>,
     items: Res<Items>,
 ) {
-    if event.area != crate::world::Area::NivalisBasin || *layout != WorldLayout::Campaign {
+    if event.area != crate::world::AreaId::NivalisBasin || *layout != WorldLayout::Campaign {
         return;
     }
     for entry in placements.guard_posts() {
@@ -201,7 +201,7 @@ fn spawn_guard_post(
             ),
             ActorStatuses::default(),
             GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
-            enemy::ReturnPath::new(AgentSize::Humanoid, Area::NivalisBasin),
+            enemy::ReturnPath::new(AgentSize::Humanoid, AreaId::NivalisBasin),
             GuardAction {
                 chase_speed,
                 next_hand: Hand::Main,
@@ -213,9 +213,9 @@ fn spawn_guard_post(
             ExperienceReward::new(xp),
             CorpseLoot {
                 stacks: vec![Pickup { item, quantity: 1 }],
-                area: Area::NivalisBasin,
+                area: AreaId::NivalisBasin,
             },
-            Speaker::new(npc, Area::NivalisBasin, entry.interaction_height_m),
+            Speaker::new(npc, AreaId::NivalisBasin, entry.interaction_height_m),
         ),
     ));
     npcs.hit_behaviors(npc).insert_into(&mut guard);
@@ -543,7 +543,7 @@ mod tests {
                         item: weapon,
                         quantity: 1,
                     }],
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                 },
             ))
             .id();
@@ -631,7 +631,7 @@ mod tests {
                 equipment,
                 WeaponAttack::default(),
                 GroundMovement::new(5.5, PLAYER_GROUND_OFFSET),
-                ReturnPath::new(AgentSize::Humanoid, Area::NivalisBasin),
+                ReturnPath::new(AgentSize::Humanoid, AreaId::NivalisBasin),
                 Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
                 RigidBody::Kinematic,
                 CustomPositionIntegration,

@@ -6,14 +6,14 @@ use crate::{
     dungeon::DungeonTarget,
     experience::DiscoveredLocations,
     interaction::unobstructed,
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{self, QuestAction, QuestJournal},
     save::EncounterId,
     world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::SpatialQuery;
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 /// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
 /// Separated horizontally and vertically from the surface shelf, Old Relay, Listening Flats,
@@ -169,25 +169,13 @@ fn record_broodmother_defeat(
     }
 }
 
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::Area::WormNest {
+fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+    if event.area != crate::world::AreaId::WormNest {
         return;
     }
-    let Some(scenes) = &assets.worm_nest_interior else {
+    if assets.area_scenes(crate::world::AreaId::WormNest).is_none() {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("Worm Nest interior visuals", "Worm Nest interior collision"),
-        ORIGIN,
-    );
+    }
     commands.spawn((
         SessionEntity,
         DungeonTarget::WormNestExit,

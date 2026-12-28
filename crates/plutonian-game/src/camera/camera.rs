@@ -431,7 +431,7 @@ fn look(
     let turn = motion.delta * LOOK_RADIANS_PER_MOTION * sensitivity.0;
     orbit.yaw -= turn.x;
     let in_valley = player.single().is_ok_and(|(player, pose)| {
-        player.area == crate::world::Area::NivalisBasin
+        player.area == crate::world::AreaId::NivalisBasin
             && crate::crossing::in_valley(pose.translation)
     });
     orbit.pitch = adjusted_pitch(orbit.pitch, turn.y, in_valley);

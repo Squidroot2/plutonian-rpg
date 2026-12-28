@@ -10,7 +10,7 @@ use crate::{
     terrain::walkable_height,
     ui::{RegionText, transfer_overlay::TransferOverlay},
     world::{
-        Area, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
+        AreaId, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
         directional_shadow_flags,
     },
     worm_nest::SURFACE_RETURN_LEDGE,
@@ -85,12 +85,12 @@ impl BenchPhase {
         }
     }
 
-    const fn portal(self) -> Option<(DungeonTarget, Area)> {
+    const fn portal(self) -> Option<(DungeonTarget, AreaId)> {
         match self {
             Self::FirstEntry | Self::WarmEntry => {
-                Some((DungeonTarget::WormNestEntrance, Area::WormNest))
+                Some((DungeonTarget::WormNestEntrance, AreaId::WormNest))
             }
-            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, Area::NivalisBasin)),
+            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, AreaId::NivalisBasin)),
             _ => None,
         }
     }
@@ -234,7 +234,7 @@ fn drive_transfer(
     player: &Player,
     position: Vec3,
     target: DungeonTarget,
-    destination: Area,
+    destination: AreaId,
     targets: &Query<(Entity, &DungeonTarget)>,
     overlay: &Query<&BackgroundColor, With<TransferOverlay>>,
     hud: &Query<&Text, With<RegionText>>,
@@ -247,7 +247,7 @@ fn drive_transfer(
         let entity = targets
             .iter()
             .find_map(|(entity, portal)| (*portal == target).then_some(entity))
-            .expect("the benchmark starts each transfer in its source Area");
+            .expect("the benchmark starts each transfer in its source AreaId");
         commands.trigger(UseDungeonTarget(entity));
         state.transfer_started = Some(now);
         return;
@@ -268,7 +268,7 @@ fn drive_transfer(
         state.saw_fade,
         "destination build must be covered by the fade"
     );
-    let label = if destination == Area::NivalisBasin {
+    let label = if destination == AreaId::NivalisBasin {
         "WORM NEST"
     } else {
         "THE WORM NEST"

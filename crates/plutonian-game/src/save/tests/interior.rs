@@ -11,8 +11,8 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
     let clock = world.resource::<RespawnClock>();
     assert_eq!(clock.day, RESTOCK_DAYS);
-    assert_eq!(clock.nivalis_basin_last_kill, None);
-    assert_eq!(clock.relay_last_kill, Some(RESTOCK_DAYS - 2));
+    assert_eq!(clock.last_kill(AreaId::NivalisBasin), None);
+    assert_eq!(clock.last_kill(AreaId::OldRelay), Some(RESTOCK_DAYS - 2));
     assert!(
         world
             .get::<Health>(fixture.resident_worm)
@@ -126,7 +126,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             item: ItemKind::Scrap,
             quantity: 2,
         },
-        area: Area::NivalisBasin,
+        area: AreaId::NivalisBasin,
         position: [7.0, 8.0, 9.0],
     };
     let nest_drop = SavedPickup {
@@ -134,7 +134,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             item: ItemKind::Scrap,
             quantity: 1,
         },
-        area: Area::WormNest,
+        area: AreaId::WormNest,
         position: [-101.0, -11.0, -75.0],
     };
     assert_eq!(checkpoint.pickups.len(), 2, "no duplicated loose stacks");
@@ -218,7 +218,7 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
     world
         .get_mut::<Player>(player)
         .expect("fixture player")
-        .area = Area::NivalisBasin;
+        .area = AreaId::NivalisBasin;
     interact_with(world, interior_bed);
     sleep_attempt(world, interior_bed);
     assert_untouched(world, &dir, "interior bed from surface");

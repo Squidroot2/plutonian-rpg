@@ -1,5 +1,5 @@
 use super::{
-    appearance_swatches, backgrounds,
+    appearance_swatches, areas, backgrounds,
     composition::{ModularCatalog, compose_from_root},
     enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, shops,
     skills, statuses,
@@ -7,6 +7,7 @@ use super::{
 
 pub(crate) use super::ids::catalog_id;
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
+pub use areas::{AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
@@ -65,6 +66,7 @@ use crate::{
 };
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
+    ecs::system::SystemParam,
     prelude::*,
 };
 use serde::{Deserialize, Deserializer, de::Error as _};
@@ -82,7 +84,7 @@ const BOOT_TIMEOUT_SECONDS: u64 = 90;
 
 /// A short authored ID. Its inline representation keeps inventory and encounter keys copyable.
 /// Checkpoint schemas encode these IDs as strings.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, bitcode::Encode, bitcode::Decode)]
 pub struct ContentId([u8; MAX_ID_BYTES]);
 
 impl ContentId {
@@ -175,6 +177,7 @@ impl<T: Catalog> AssetLoader for CatalogLoader<T> {
 
 #[derive(Resource)]
 struct CatalogHandles {
+    areas: Handle<Areas>,
     items: Handle<Items>,
     shops: Handle<Shops>,
     enemies: Handle<Enemies>,
@@ -193,6 +196,7 @@ pub struct ContentPlugin;
 
 impl Plugin for ContentPlugin {
     fn build(&self, app: &mut App) {
+        register::<Areas>(app);
         register::<Items>(app);
         register::<Shops>(app);
         register::<Enemies>(app);
@@ -266,6 +270,7 @@ pub struct LoadedCatalogs {
         )
     )]
     pub(crate) locations: Option<Locations>,
+    pub areas: Areas,
     pub backgrounds: Backgrounds,
     pub(crate) skills: Option<Skills>,
     #[cfg_attr(
@@ -400,6 +405,10 @@ pub fn load_catalogs_with_report(
 ) -> Result<LoadedCatalogs, CatalogDiagnostic> {
     let _ = &on_diagnostic;
     // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
+    let areas: Areas = load_asset_catalog(root, Areas::validate, &mut on_validated)?;
+    crate::dungeon::validate_transition_portals(&areas).map_err(|error| {
+        CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Areas>())
+    })?;
     let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
     let shops: Shops = load_asset_catalog(
         root,
@@ -421,7 +430,13 @@ pub fn load_catalogs_with_report(
     )?;
     npcs.validate(&items)
         .and_then(|()| npcs.validate_references(&shops))
+        .and_then(|()| npcs.validate_area_references(&areas))
         .map_err(|error| CatalogDiagnostic::error(error).with_path(npc_path))?;
+    placements
+        .validate_area_references(&areas)
+        .map_err(|error| {
+            CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Placements>())
+        })?;
     on_validated(npc_path);
     let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
     let recipes: Recipes = load_asset_catalog(
@@ -436,6 +451,13 @@ pub fn load_catalogs_with_report(
         .locations
         .then(|| load_asset_catalog(root, Locations::validate, &mut on_validated))
         .transpose()?;
+    if let Some(locations) = &locations {
+        locations
+            .validate_area_references(&areas)
+            .map_err(|error| {
+                CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Locations>())
+            })?;
+    }
     let backgrounds: Backgrounds = load_asset_catalog(
         root,
         |catalog: &Backgrounds| catalog.validate(&items, &powers, &recipes),
@@ -505,6 +527,7 @@ pub fn load_catalogs_with_report(
     }
 
     Ok(LoadedCatalogs {
+        areas,
         items,
         shops,
         enemies,
@@ -559,6 +582,7 @@ pub fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io:
 }
 
 pub fn validate_catalogs(
+    areas: &Areas,
     items: &Items,
     shops: &Shops,
     enemies: &Enemies,
@@ -572,6 +596,10 @@ pub fn validate_catalogs(
 ) -> Result<(), CatalogDiagnostic> {
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     let error = CatalogDiagnostic::error;
+    areas.validate().map_err(error)?;
+    crate::dungeon::validate_transition_portals(areas).map_err(error)?;
+    placements.validate_area_references(areas).map_err(error)?;
+    npcs.validate_area_references(areas).map_err(error)?;
     items.validate().map_err(error)?;
     shops.validate(items).map_err(error)?;
     enemies.validate(items).map_err(error)?;
@@ -593,6 +621,7 @@ pub fn validate_catalogs(
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
     commands.insert_resource(CatalogHandles {
+        areas: server.load(Areas::PATH),
         items: server.load(Items::PATH),
         shops: server.load(Shops::PATH),
         enemies: server.load(Enemies::PATH),
@@ -608,25 +637,46 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
     });
 }
 
+#[derive(SystemParam)]
+struct CatalogAssets<'w> {
+    areas: Res<'w, Assets<Areas>>,
+    items: Res<'w, Assets<Items>>,
+    shops: Res<'w, Assets<Shops>>,
+    enemies: Res<'w, Assets<Enemies>>,
+    placements: Res<'w, Assets<Placements>>,
+    npcs: Res<'w, Assets<Npcs>>,
+    powers: Res<'w, Assets<Powers>>,
+    recipes: Res<'w, Assets<Recipes>>,
+    locations: Res<'w, Assets<Locations>>,
+    backgrounds: Res<'w, Assets<Backgrounds>>,
+    skills: Res<'w, Assets<Skills>>,
+    statuses: Res<'w, Assets<Statuses>>,
+}
+
 fn prepare_catalogs(
     mut commands: Commands,
     server: Res<AssetServer>,
     handles: Res<CatalogHandles>,
-    items: Res<Assets<Items>>,
-    shops: Res<Assets<Shops>>,
-    enemies: Res<Assets<Enemies>>,
-    placements: Res<Assets<Placements>>,
-    npcs: Res<Assets<Npcs>>,
-    powers: Res<Assets<Powers>>,
-    recipes: Res<Assets<Recipes>>,
-    locations: Res<Assets<Locations>>,
-    backgrounds: Res<Assets<Backgrounds>>,
-    skills: Res<Assets<Skills>>,
-    statuses: Res<Assets<Statuses>>,
+    catalogs: CatalogAssets,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
 ) {
+    let CatalogAssets {
+        areas: areas_assets,
+        items: items_assets,
+        shops: shops_assets,
+        enemies: enemies_assets,
+        placements: placements_assets,
+        npcs: npcs_assets,
+        powers: powers_assets,
+        recipes: recipes_assets,
+        locations: locations_assets,
+        backgrounds: backgrounds_assets,
+        skills: skills_assets,
+        statuses: statuses_assets,
+    } = catalogs;
     for (id, path) in [
+        (handles.areas.id().untyped(), Areas::PATH),
         (handles.items.id().untyped(), Items::PATH),
         (handles.shops.id().untyped(), Shops::PATH),
         (handles.enemies.id().untyped(), Enemies::PATH),
@@ -651,6 +701,7 @@ fn prepare_catalogs(
         return;
     }
     let (
+        Some(areas),
         Some(items),
         Some(shops),
         Some(enemies),
@@ -663,22 +714,24 @@ fn prepare_catalogs(
         Some(skills),
         Some(statuses),
     ) = (
-        items.get(&handles.items),
-        shops.get(&handles.shops),
-        enemies.get(&handles.enemies),
-        placements.get(&handles.placements),
-        npcs.get(&handles.npcs),
-        powers.get(&handles.powers),
-        recipes.get(&handles.recipes),
-        locations.get(&handles.locations),
-        backgrounds.get(&handles.backgrounds),
-        skills.get(&handles.skills),
-        statuses.get(&handles.statuses),
+        areas_assets.get(&handles.areas),
+        items_assets.get(&handles.items),
+        shops_assets.get(&handles.shops),
+        enemies_assets.get(&handles.enemies),
+        placements_assets.get(&handles.placements),
+        npcs_assets.get(&handles.npcs),
+        powers_assets.get(&handles.powers),
+        recipes_assets.get(&handles.recipes),
+        locations_assets.get(&handles.locations),
+        backgrounds_assets.get(&handles.backgrounds),
+        skills_assets.get(&handles.skills),
+        statuses_assets.get(&handles.statuses),
     )
     else {
         return;
     };
     if let Err(error) = validate_catalogs(
+        areas,
         items,
         shops,
         enemies,
@@ -691,11 +744,16 @@ fn prepare_catalogs(
         statuses,
     )
     .and_then(|()| locations.validate().map_err(CatalogDiagnostic::error))
-    {
+    .and_then(|()| {
+        locations
+            .validate_area_references(areas)
+            .map_err(CatalogDiagnostic::error)
+    }) {
         status.error = Some(error.to_string());
         next.set(GameState::Failed);
         return;
     }
+    commands.insert_resource(areas.clone());
     commands.insert_resource(items.clone());
     commands.insert_resource(shops.clone());
     commands.insert_resource(enemies.clone());
@@ -715,6 +773,8 @@ pub fn positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub use areas::test_areas;
 #[cfg(any(test, feature = "test-support"))]
 pub use backgrounds::test_backgrounds;
 #[cfg(any(test, feature = "test-support"))]

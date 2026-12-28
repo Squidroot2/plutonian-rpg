@@ -7,7 +7,7 @@ use crate::{
     },
     terrain::{MAX_GROUND_STEP, MIN_WALKABLE_NORMAL_Y},
     test_app::{STEP, base_app, finish_app, step_until},
-    world::{Area, AreaInstance, AreaMember, AreaTerrain, WorldLayout},
+    world::{AreaId, AreaInstance, AreaMember, AreaTerrain, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -90,7 +90,7 @@ fn mesh_app_with_cache(
     finish_app(&mut app, 3);
     app.world_mut()
         .entity_mut(instance)
-        .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
+        .insert(AreaInstance::awaiting_navigation(AreaId::NivalisBasin));
     step_until(&mut app, 100_000, |world| {
         let built = world
             .get::<AreaInstance>(instance)
@@ -113,7 +113,7 @@ fn path_for(
 ) -> Result<Vec<Vec3>, PathError> {
     app.world_mut()
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(Area::NivalisBasin, size, start, goal)
+            navigation.find_path(AreaId::NivalisBasin, size, start, goal)
         })
         .expect("the query system runs")
 }
@@ -149,7 +149,7 @@ fn walls_and_doorways_shape_the_route() {
         follower.follow(
             &mut queue,
             key,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             PathPriority::Routine,
             start,
             goal,
@@ -167,7 +167,7 @@ fn walls_and_doorways_shape_the_route() {
         let outcome = follower.follow(
             &mut queue,
             key,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             PathPriority::Routine,
             start,
             goal,
@@ -291,7 +291,7 @@ fn disk_cache_invalidates_on_terrain_or_setting_change_and_tolerates_write_failu
         let cache_file = super::disk::file_path(
             dir.path(),
             WorldLayout::SmokeArena,
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             size,
         );
         assert!(

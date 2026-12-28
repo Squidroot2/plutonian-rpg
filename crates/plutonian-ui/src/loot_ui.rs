@@ -235,7 +235,7 @@ mod tests {
     use plutonian_game::interaction::{CorpseLoot, InteractionTarget, Nearby};
     use plutonian_game::inventory::Pickup;
     use plutonian_game::player::PlayerWorldExt as _;
-    use plutonian_game::world::Area;
+    use plutonian_game::world::AreaId;
 
     #[test]
     fn loot_panel_transfers_stacks_and_fades_only_after_the_last_stack() {
@@ -263,7 +263,7 @@ mod tests {
                 Dead,
                 Name::new("Empty corpse"),
                 Transform::from_xyz(0.0, 0.0, -2.0),
-                CorpseLoot::empty(Area::NivalisBasin),
+                CorpseLoot::empty(AreaId::NivalisBasin),
             ))
             .id();
         app.update();
@@ -290,7 +290,7 @@ mod tests {
                             quantity: 1,
                         },
                     ],
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                 },
             ))
             .id();

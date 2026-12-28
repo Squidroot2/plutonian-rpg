@@ -11,7 +11,7 @@ use crate::{
     player::{Dodge, Player},
     powers::{CastCycle, KnownPowers, SelectPower},
     ranged::RangedShot,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::Screenshot};
@@ -198,7 +198,7 @@ pub(super) fn drive_input(
                 dodge,
                 transform,
                 &mut orbit,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 subject.spot,
                 subject.look_target,
                 subject.camera_pitch,

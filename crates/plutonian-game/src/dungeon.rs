@@ -1,20 +1,20 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{ContentId, Skills},
+    content::{Areas, ContentId, Skills},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     player::Player,
     quest::{QuestAction, QuestJournal},
     skills::HasSkill,
     world::{
-        Area, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
+        AreaId, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
         transfer::{Arrival, Transfer},
     },
 };
 use avian3d::prelude::*;
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub const ORIGIN: Vec3 = Vec3::new(0.0, -10.0, -8.0);
@@ -26,7 +26,6 @@ const GATE_OPEN_SECONDS: f32 = 0.6;
 const HATCH_GROUND_PROBE_HEIGHT: f32 = 3.0;
 const HATCH_GROUND_PROBE_RANGE: f32 = 6.0;
 pub const RELAY_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 2.6, -2.65);
-const SURFACE_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 3.0, 2.1);
 pub const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
@@ -35,7 +34,7 @@ const GATE_LIFT: f32 = 3.9;
 /// itself. The clue names no reward and records no quest progress, and
 /// the hatch's own inspect/enter route stays available afterwards.
 pub const HATCH_INSPECT: SkillInspect = SkillInspect {
-    area: Area::NivalisBasin,
+    area: AreaId::NivalisBasin,
     height: HATCH_INTERACTION_OFFSET,
     label: "Inspect hatch markings",
     requires: HasSkill {
@@ -48,6 +47,46 @@ pub const HATCH_INSPECT: SkillInspect = SkillInspect {
 /// Check every code-authored skill inspection against the Orbit catalog.
 pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
     HATCH_INSPECT.validate(catalog)
+}
+
+/// Check every catalog transition against the portal fixtures Rust
+/// spawns, naming the transition and portal on any mismatch.
+pub(crate) fn validate_transition_portals(areas: &Areas) -> Result<(), String> {
+    for transition in &areas.transitions {
+        for end in &transition.ends {
+            let Some(target) = DungeonTarget::from_key(&end.portal) else {
+                return Err(format!(
+                    "Transition {}: unknown portal {:?} in AreaId {}",
+                    transition.id, end.portal, end.area
+                ));
+            };
+            if !DungeonTarget::PORTALS.contains(&target) {
+                return Err(format!(
+                    "Transition {}: portal {:?} in AreaId {} is not a border mouth",
+                    transition.id, end.portal, end.area
+                ));
+            }
+            if target.area() != end.area {
+                return Err(format!(
+                    "Transition {}: portal {:?} stands in AreaId {} not {}",
+                    transition.id,
+                    end.portal,
+                    target.area(),
+                    end.area
+                ));
+            }
+        }
+    }
+    for target in DungeonTarget::PORTALS {
+        if areas.transition_from(target.area(), target.key()).is_none() {
+            return Err(format!(
+                "Portal {:?} in Area {} has no transition in the Area catalog",
+                target.key(),
+                target.area()
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,16 +103,61 @@ pub enum DungeonTarget {
     ClaraPassExit,
 }
 impl DungeonTarget {
-    pub(crate) fn area(self) -> Area {
+    /// The portal key the Area catalog's transitions name this mouth by.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Hatch => "hatch",
+            Self::Exit => "exit",
+            Self::Switch => "switch",
+            Self::SurveyLog => "survey_log",
+            Self::WormNestEntrance => "worm_nest_entrance",
+            Self::WormNestExit => "worm_nest_exit",
+            Self::InnCellarEntrance => "inn_cellar_entrance",
+            Self::InnCellarExit => "inn_cellar_exit",
+            Self::ClaraPassEntrance => "clara_pass_entrance",
+            Self::ClaraPassExit => "clara_pass_exit",
+        }
+    }
+
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "hatch" => Self::Hatch,
+            "exit" => Self::Exit,
+            "switch" => Self::Switch,
+            "survey_log" => Self::SurveyLog,
+            "worm_nest_entrance" => Self::WormNestEntrance,
+            "worm_nest_exit" => Self::WormNestExit,
+            "inn_cellar_entrance" => Self::InnCellarEntrance,
+            "inn_cellar_exit" => Self::InnCellarExit,
+            "clara_pass_entrance" => Self::ClaraPassEntrance,
+            "clara_pass_exit" => Self::ClaraPassExit,
+            _ => return None,
+        })
+    }
+
+    /// The mouths that cross between Areas, as opposed to fixtures used
+    /// in place (`Switch`, `SurveyLog`).
+    const PORTALS: [Self; 8] = [
+        Self::Hatch,
+        Self::Exit,
+        Self::WormNestEntrance,
+        Self::WormNestExit,
+        Self::InnCellarEntrance,
+        Self::InnCellarExit,
+        Self::ClaraPassEntrance,
+        Self::ClaraPassExit,
+    ];
+
+    pub(crate) fn area(self) -> AreaId {
         match self {
             Self::Hatch
             | Self::WormNestEntrance
             | Self::InnCellarEntrance
-            | Self::ClaraPassEntrance => Area::NivalisBasin,
-            Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
-            Self::WormNestExit => Area::WormNest,
-            Self::InnCellarExit => Area::InnCellar,
-            Self::ClaraPassExit => Area::ClaraAbbey,
+            | Self::ClaraPassEntrance => AreaId::NivalisBasin,
+            Self::Exit | Self::Switch | Self::SurveyLog => AreaId::OldRelay,
+            Self::WormNestExit => AreaId::WormNest,
+            Self::InnCellarExit => AreaId::InnCellar,
+            Self::ClaraPassExit => AreaId::ClaraAbbey,
         }
     }
 }
@@ -173,12 +257,11 @@ fn spawn_relay(
     event: On<SpawnAreaContent>,
     progress: Res<DungeonProgress>,
     assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area == Area::NivalisBasin && assets.outpost.is_some() {
+    if event.area == AreaId::NivalisBasin && assets.area_scenes(AreaId::NivalisBasin).is_some() {
         spawn_relay_fixtures(
             &mut commands,
             &mut meshes,
@@ -187,19 +270,12 @@ fn spawn_relay(
             event.area,
         );
     }
-    if event.area != Area::OldRelay {
+    if event.area != AreaId::OldRelay {
         return;
     }
-    let Some(relay) = &assets.relay else {
+    if assets.area_scenes(AreaId::OldRelay).is_none() {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        relay,
-        ("Old Relay visuals", "Old Relay collision"),
-        ORIGIN,
-    );
+    }
     spawn_relay_fixtures(
         &mut commands,
         &mut meshes,
@@ -215,7 +291,7 @@ fn spawn_relay_fixtures(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     gate: GateState,
-    requested: Area,
+    requested: AreaId,
 ) {
     let alloy = materials.add(StandardMaterial {
         base_color: Color::srgb(0.14, 0.23, 0.28),
@@ -243,9 +319,9 @@ fn spawn_relay_fixtures(
         ),
     ] {
         let area = if target == DungeonTarget::Hatch {
-            Area::NivalisBasin
+            AreaId::NivalisBasin
         } else {
-            Area::OldRelay
+            AreaId::OldRelay
         };
         if area != requested {
             continue;
@@ -280,7 +356,7 @@ fn spawn_relay_fixtures(
         });
     }
 
-    if requested == Area::NivalisBasin {
+    if requested == AreaId::NivalisBasin {
         return;
     }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
@@ -391,7 +467,8 @@ fn use_target(
     catalog: Res<DialogueCatalog>,
     player: Query<(&Player, &crate::inventory::Inventory), Without<Dead>>,
     targets: Query<(&DungeonTarget, &AreaMember)>,
-    areas: Query<&AreaInstance>,
+    instances: Query<&AreaInstance>,
+    area_catalog: Res<Areas>,
     mut transfer: ResMut<Transfer>,
 ) {
     if *state.get() != GameState::Playing || transfer.busy() {
@@ -402,42 +479,25 @@ fn use_target(
         return;
     };
     if player.area != target.area()
-        || !areas
+        || !instances
             .get(owner.0)
             .is_ok_and(|area| area.area == player.area && area.ready())
     {
         return;
     }
-    let (area, probe, yaw, notice) = match target {
+    // Prerequisites and obstructed-landing notices are unique behavior
+    // and stay in Rust; the destination, landing probe and arrival
+    // heading come from the Area catalog's transition record.
+    let notice = match target {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
             dialogue.show_notice(&catalog, NoticeId::OldRelaySealedHatch);
             return;
         }
-        DungeonTarget::Hatch => (
-            Area::OldRelay,
-            ORIGIN + RELAY_LANDING_OFFSET,
-            0.0,
-            NoticeId::OldRelayHatchObstructed,
-        ),
-        DungeonTarget::Exit => (
-            Area::NivalisBasin,
-            HATCH + SURFACE_LANDING_OFFSET,
-            std::f32::consts::PI,
-            NoticeId::OldRelayHatchObstructed,
-        ),
-        DungeonTarget::WormNestEntrance => (
-            Area::WormNest,
-            crate::worm_nest::interior_landing_probe(),
-            0.0,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-        ),
-        DungeonTarget::WormNestExit => (
-            Area::NivalisBasin,
-            crate::worm_nest::surface_return_probe(),
-            -std::f32::consts::FRAC_PI_2,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-        ),
+        DungeonTarget::Hatch | DungeonTarget::Exit => NoticeId::OldRelayHatchObstructed,
+        DungeonTarget::WormNestEntrance | DungeonTarget::WormNestExit => {
+            crate::dialogue::NoticeId::WormNestBurrowObstructed
+        }
         // The hatch gate is key possession alone: either issuance path
         // (keeper handover or corpse loot) leaves the single key in the
         // bag, and no quest state is consulted, so the hatch opens even
@@ -448,30 +508,12 @@ fn use_target(
             dialogue.show_notice(&catalog, crate::dialogue::NoticeId::InnCellarLockedHatch);
             return;
         }
-        DungeonTarget::InnCellarEntrance => (
-            Area::InnCellar,
-            crate::inn_cellar::interior_landing_probe(),
-            0.0,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-        ),
-        DungeonTarget::InnCellarExit => (
-            Area::NivalisBasin,
-            crate::inn_cellar::surface_return_probe(),
-            0.0,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-        ),
-        DungeonTarget::ClaraPassEntrance => (
-            Area::ClaraAbbey,
-            crate::clara_abbey::interior_landing_probe(),
-            std::f32::consts::PI,
-            NoticeId::ClaraPassObstructed,
-        ),
-        DungeonTarget::ClaraPassExit => (
-            Area::NivalisBasin,
-            crate::clara_abbey::surface_return_probe(),
-            0.0,
-            NoticeId::ClaraPassObstructed,
-        ),
+        DungeonTarget::InnCellarEntrance | DungeonTarget::InnCellarExit => {
+            crate::dialogue::NoticeId::InnCellarHatchObstructed
+        }
+        DungeonTarget::ClaraPassEntrance | DungeonTarget::ClaraPassExit => {
+            NoticeId::ClaraPassObstructed
+        }
         DungeonTarget::Switch => {
             if progress.gate_open() {
                 dialogue.show_notice(&catalog, NoticeId::OldRelayArchiveGateOpen);
@@ -488,10 +530,13 @@ fn use_target(
             return;
         }
     };
+    let Some((end, area)) = area_catalog.transition_from(player.area, target.key()) else {
+        return;
+    };
     transfer.request(Arrival {
         area,
-        probe,
-        yaw: Some(yaw),
+        probe: Vec3::from_array(end.landing),
+        yaw: Some(end.yaw),
         notice,
         portal: Some(target),
     });

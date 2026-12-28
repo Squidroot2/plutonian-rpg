@@ -251,7 +251,7 @@ fn sync_rack_display(
 }
 
 fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut commands: Commands) {
-    if event.area != crate::world::Area::NivalisBasin {
+    if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
     if *layout != WorldLayout::Campaign {

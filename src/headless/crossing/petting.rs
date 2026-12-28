@@ -13,7 +13,7 @@ use crate::{
         PlayerWorldExt,
     },
     weapon::WeaponStance,
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -373,10 +373,10 @@ pub(super) fn exercise_parked_velliks(app: &mut App) {
 
     // Leaving and returning to Nivalis Basin restores a usable idle pair.
     use_dungeon(app, DungeonTarget::Hatch);
-    wait_for_transfer(app, Area::OldRelay);
+    wait_for_transfer(app, AreaId::OldRelay);
     use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, Area::NivalisBasin);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     let [left, right] = tame_velliks(app.world_mut());
     assert!(!app.world().actor_data::<Petting>().is_active());
     pet_once_and_verify_sequence(app, left, right, PET_VELLIK.stance_offset_m, false);

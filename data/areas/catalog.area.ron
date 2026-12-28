@@ -1,0 +1,94 @@
+(
+    areas: [
+        (
+            id: "nivalis_basin",
+            hud_label: "NIVALIS BASIN",
+            kind: Outdoor,
+            origin: (0.0, 0.0, 0.0),
+            scenes: [
+                (visual: "models/outpost.glb", collision: "models/outpost_collision.glb"),
+                (visual: "models/south_basin.glb", collision: "models/south_basin_collision.glb"),
+                (visual: "models/clara_pass.glb", collision: "models/clara_pass_collision.glb"),
+            ],
+            lighting: surface_trail,
+            sheltered_lighting: Some(surface_cavern),
+            map_sheet: true,
+        ),
+        (
+            id: "old_relay",
+            hud_label: "THE OLD RELAY",
+            kind: Interior,
+            entrance_area: Some("nivalis_basin"),
+            origin: (0.0, -10.0, -8.0),
+            scenes: [
+                (visual: "models/old_relay.glb", collision: "models/old_relay_collision.glb"),
+            ],
+            lighting: old_relay,
+        ),
+        (
+            id: "worm_nest",
+            hud_label: "THE WORM NEST",
+            kind: Interior,
+            entrance_area: Some("nivalis_basin"),
+            origin: (-98.0, -12.0, -68.0),
+            scenes: [
+                (visual: "models/worm_nest_interior.glb", collision: "models/worm_nest_interior_collision.glb"),
+            ],
+            lighting: worm_nest,
+        ),
+        (
+            id: "inn_cellar",
+            hud_label: "THE INN CELLAR",
+            kind: Interior,
+            entrance_area: Some("nivalis_basin"),
+            origin: (-92.5, -10.0, 510.0),
+            scenes: [
+                (visual: "models/inn_cellar.glb", collision: "models/inn_cellar_collision.glb"),
+            ],
+            lighting: inn_cellar,
+        ),
+        (
+            id: "clara_abbey",
+            hud_label: "CLARA ABBEY",
+            kind: Outdoor,
+            origin: (-110.0, 0.0, 545.0),
+            scenes: [
+                (visual: "models/clara_abbey.glb", collision: "models/clara_abbey_collision.glb"),
+            ],
+            backdrop: Some("models/outpost.glb"),
+            lighting: high_ice,
+            sheltered_lighting: Some(abbey_interior),
+            map_sheet: true,
+        ),
+    ],
+    transitions: [
+        (
+            id: "old_relay_hatch",
+            ends: [
+                (area: "nivalis_basin", portal: "hatch", landing: (0.0, -7.4, -10.65), yaw: 0.0),
+                (area: "old_relay", portal: "exit", landing: (-3.0, 3.0, 3.1), yaw: 3.1415927),
+            ],
+        ),
+        (
+            id: "worm_nest_burrow",
+            ends: [
+                (area: "nivalis_basin", portal: "worm_nest_entrance", landing: (-98.0, -9.4, -71.5), yaw: 0.0),
+                (area: "worm_nest", portal: "worm_nest_exit", landing: (-57.2, 3.0, -65.5), yaw: -1.5707963),
+            ],
+        ),
+        (
+            id: "inn_cellar_hatch",
+            ends: [
+                (area: "nivalis_basin", portal: "inn_cellar_entrance", landing: (-92.5, -7.6, 511.0), yaw: 0.0),
+                (area: "inn_cellar", portal: "inn_cellar_exit", landing: (-92.5, 1.14, 509.8), yaw: 0.0),
+            ],
+        ),
+        (
+            id: "clara_pass",
+            ends: [
+                (area: "nivalis_basin", portal: "clara_pass_entrance", landing: (-110.0, 3.0, 545.0), yaw: 3.1415927),
+                (area: "clara_abbey", portal: "clara_pass_exit", landing: (-110.0, 1.54, 524.6), yaw: 0.0),
+            ],
+        ),
+    ],
+)

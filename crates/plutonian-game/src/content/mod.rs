@@ -6,6 +6,7 @@
 //! This module also defines the compact IDs shared by catalog references and
 //! save data.
 mod appearance_swatches;
+mod areas;
 mod backgrounds;
 pub(crate) mod composition;
 mod content;

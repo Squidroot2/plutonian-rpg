@@ -2,7 +2,9 @@ use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::{Mat4, Vec3};
 use plutonian_game::runtime::{
-    content::{GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole},
+    content::{
+        Catalog, GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole,
+    },
     enemy::{ENEMY_MODELS, EnemyModel},
     loading::CHARACTER_MODEL,
 };
@@ -125,7 +127,19 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
     }
-    areas::check(&paths, &models, &mut failures);
+    let areas_path = Path::new("data")
+        .join(plutonian_game::runtime::content::Areas::PATH.trim_start_matches("data://"));
+    let areas = match plutonian_game::runtime::content::read_ron::<
+        plutonian_game::runtime::content::Areas,
+    >(root.join(&areas_path))
+    {
+        Ok(areas) => Some(areas),
+        Err(error) => {
+            failures.add(areas_path.display(), error);
+            None
+        }
+    };
+    areas::check(&paths, &models, areas.as_ref(), &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {

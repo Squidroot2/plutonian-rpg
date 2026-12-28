@@ -28,7 +28,7 @@ use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName, input::ButtonStat
 
 const LANDING_TOLERANCE_M: f32 = 0.15;
 
-fn assert_landed(app: &App, area: Area, expected: Vec3, yaw: f32) {
+fn assert_landed(app: &App, area: AreaId, expected: Vec3, yaw: f32) {
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, area);
     assert_eq!(world.resource::<Orbit>().yaw, yaw);
@@ -52,7 +52,7 @@ fn take_pass(app: &mut App, stand: Vec3, expected: DungeonTarget) {
 fn enter_high_ice(app: &mut App) {
     let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
     take_pass(app, doorstep, DungeonTarget::ClaraPassEntrance);
-    wait_for_transfer(app, Area::ClaraAbbey);
+    wait_for_transfer(app, AreaId::ClaraAbbey);
 }
 
 fn leave_high_ice(app: &mut App) {
@@ -69,7 +69,7 @@ fn assert_notice(app: &App, notice: NoticeId) {
 }
 
 /// Block `landing` in `area` as soon as its next build starts.
-fn block_next_landing(app: &mut App, area: Area, landing: Vec3) -> Entity {
+fn block_next_landing(app: &mut App, area: AreaId, landing: Vec3) -> Entity {
     let mut building = None;
     step_until(app, 200, |world| {
         building = world
@@ -95,18 +95,18 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
     let arrival = ORIGIN + PASS_LANDING_LOCAL;
     for _ in 0..2 {
         enter_high_ice(&mut app);
-        assert_landed(&app, Area::ClaraAbbey, arrival, PI);
+        assert_landed(&app, AreaId::ClaraAbbey, arrival, PI);
         leave_high_ice(&mut app);
-        wait_for_transfer(&mut app, Area::NivalisBasin);
-        assert_landed(&app, Area::NivalisBasin, PASS_RETURN, 0.0);
+        wait_for_transfer(&mut app, AreaId::NivalisBasin);
+        assert_landed(&app, AreaId::NivalisBasin, PASS_RETURN, 0.0);
     }
 
     // Outward: the destination is torn down and Nivalis Basin comes back.
     let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
     take_pass(&mut app, doorstep, DungeonTarget::ClaraPassEntrance);
     let departure = app.world().actor_data::<Transform>().translation;
-    let blocker = block_next_landing(&mut app, Area::ClaraAbbey, arrival);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    let blocker = block_next_landing(&mut app, AreaId::ClaraAbbey, arrival);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert!(app.world().get_entity(blocker).is_err());
     let returned = app.world().actor_data::<Transform>().translation;
     assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
@@ -117,29 +117,42 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
     enter_high_ice(&mut app);
     leave_high_ice(&mut app);
     let departure = app.world().actor_data::<Transform>().translation;
-    block_next_landing(&mut app, Area::NivalisBasin, PASS_RETURN);
-    wait_for_transfer(&mut app, Area::ClaraAbbey);
+    block_next_landing(&mut app, AreaId::NivalisBasin, PASS_RETURN);
+    wait_for_transfer(&mut app, AreaId::ClaraAbbey);
     let returned = app.world().actor_data::<Transform>().translation;
     assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
     assert_notice(&app, NoticeId::ClaraPassObstructed);
     tap_key(&mut app, KeyCode::KeyE, "e");
 
-    // A fall ends outside the pass, not across the map at Nivalis.
-    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    wait_for_transfer(&mut app, Area::NivalisBasin);
-    let landing = app.world().actor_data::<Transform>().translation;
-    assert!(landing.xz().distance(PASS_RETURN.xz()) < LANDING_TOLERANCE_M);
+    // A fall outside the map returns to where the player entered Clara
+    // Abbey, not across the map at Nivalis.
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(&mut app, 200, |world| {
+        world.actor_data::<Player>().area == AreaId::ClaraAbbey
+            && world.actor_data::<Player>().grounded
+            && !world.resource::<crate::world::transfer::Transfer>().busy()
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance((ORIGIN + PASS_LANDING_LOCAL).xz())
+                < LANDING_TOLERANCE_M
+    });
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, AreaId::ClaraAbbey);
+    let landing = world.actor_data::<Transform>().translation;
+    assert!(landing.xz().distance((ORIGIN + PASS_LANDING_LOCAL).xz()) < LANDING_TOLERANCE_M);
 }
 
 /// Sprint a navigation route the way a player would, so a snag on any
 /// threshold, slope, or prop along it fails the walk.
 fn sprint_route(app: &mut App, goal: Vec3) {
     let world = app.world_mut();
-    let instance = instance_of(world, Area::ClaraAbbey);
+    let instance = instance_of(world, AreaId::ClaraAbbey);
     let from = world.actor_data::<Transform>().translation;
     let start = ground(world, instance, from);
     let goal = ground(world, instance, goal);
-    let walk = route(world, Area::ClaraAbbey, AgentSize::Humanoid, start, goal);
+    let walk = route(world, AreaId::ClaraAbbey, AgentSize::Humanoid, start, goal);
     for state in [ButtonState::Pressed, ButtonState::Released] {
         queue_key(app, KeyCode::KeyW, "w", state);
         queue_key(app, KeyCode::ShiftLeft, "", state);
@@ -187,7 +200,7 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
 
     // Every room lies on one mesh with the pass and the camp, there and back.
     let world = app.world_mut();
-    let instance = instance_of(world, Area::ClaraAbbey);
+    let instance = instance_of(world, AreaId::ClaraAbbey);
     let spot = |world: &mut World, x: f32, y: f32, z: f32| {
         ground(world, instance, ORIGIN + Vec3::new(x, y + 2.0, z))
     };
@@ -206,7 +219,7 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
         let floor = ORIGIN.y + y;
         assert!((goal.y - floor).abs() < 1.0, "{name} floor is at {goal}");
         for (from, to) in [(landing, goal), (goal, landing)] {
-            route(world, Area::ClaraAbbey, AgentSize::Humanoid, from, to);
+            route(world, AreaId::ClaraAbbey, AgentSize::Humanoid, from, to);
         }
     }
 
@@ -244,12 +257,12 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     assert!(
         locations
             .iter()
-            .filter(|place| place.area == Area::NivalisBasin)
+            .filter(|place| place.area == AreaId::NivalisBasin)
             .all(|place| !pinned.contains(&place.id)),
         "Nivalis Basin places stay off this compass"
     );
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let pinned = pins(app.world_mut());
     assert!(!pinned.contains(&abbey.id) && !pinned.contains(&camp.id));
 }
@@ -267,7 +280,7 @@ fn reload(app: &mut App) {
 fn assert_beside_guest_bed(app: &App) {
     let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::ClaraAbbey);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::ClaraAbbey);
     let position = world.actor_data::<Transform>().translation;
     assert!(position.xz().distance(origin.arrival.xz()) < 0.1);
 }
@@ -312,9 +325,9 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
     ));
 
     reload(&mut app);
-    assert_resident(app.world_mut(), Area::ClaraAbbey);
+    assert_resident(app.world_mut(), AreaId::ClaraAbbey);
     let assets = app.world().resource::<crate::loading::GameAssets>();
-    assert!(assets.clara_abbey.is_some());
+    assert!(assets.area_scenes(AreaId::ClaraAbbey).is_some());
     assert_eq!(
         assets.surface_terrain().count(),
         0,
@@ -333,8 +346,39 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
 
     // The way out still works from a run that never built the Nivalis Basin.
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     std::fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn fall_after_loading_at_the_guest_bed_returns_to_the_bed() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    sleep_through_menu(
+        &mut app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload(&mut app);
+    assert_beside_guest_bed(&app);
+
+    // The bed is this Area's entry point for a loaded run, so a fall
+    // outside the map returns there without a transfer.
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(&mut app, 200, |world| {
+        world.actor_data::<Player>().area == AreaId::ClaraAbbey
+            && world.actor_data::<Player>().grounded
+            && !world.resource::<crate::world::transfer::Transfer>().busy()
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance(origin.arrival.xz())
+                < 0.15
+    });
+    assert_beside_guest_bed(&app);
 }
 
 fn strike_down(app: &mut App, target: Entity) {
@@ -370,7 +414,7 @@ fn is_dead(app: &mut App, id: NpcId) -> bool {
 fn order_members() -> Vec<NpcId> {
     let npcs = crate::content::test_npcs();
     npcs.ids()
-        .filter(|&id| npcs.area(id) == crate::world::Area::ClaraAbbey)
+        .filter(|&id| npcs.area(id) == crate::world::AreaId::ClaraAbbey)
         .collect()
 }
 
@@ -419,7 +463,7 @@ fn every_member_of_the_order_keeps_a_clear_walkable_post_and_speaks() {
     let mut app = playing_game();
     enter_high_ice(&mut app);
     let world = app.world_mut();
-    let instance = instance_of(world, Area::ClaraAbbey);
+    let instance = instance_of(world, AreaId::ClaraAbbey);
     let landing = ground(world, instance, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
     let mut robe_colors = Vec::new();
     for id in order_members() {
@@ -443,7 +487,13 @@ fn every_member_of_the_order_keeps_a_clear_walkable_post_and_speaks() {
             "{id:?} stands at {} over floor {feet}",
             pose.translation
         );
-        route(world, Area::ClaraAbbey, AgentSize::Humanoid, landing, feet);
+        route(
+            world,
+            AreaId::ClaraAbbey,
+            AgentSize::Humanoid,
+            landing,
+            feet,
+        );
         let blocked = obstructions(world, person, pose.translation);
         assert!(blocked.is_empty(), "{id:?} is inside {blocked:?}");
 
@@ -518,11 +568,11 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
         strike_down(&mut app, person);
     }
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     enter_high_ice(&mut app);
     assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis]);
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
 
     // A checkpoint outside the abbey carries the absent household.
     sleep_through_menu(

@@ -6,7 +6,7 @@ pub(super) fn dungeon_entity(world: &mut World, expected: DungeonTarget) -> Enti
         .query::<(Entity, &DungeonTarget)>()
         .iter(world)
         .find_map(|(entity, target)| (*target == expected).then_some(entity))
-        .expect("target must exist in the resident Area")
+        .expect("target must exist in the resident AreaId")
 }
 
 pub(super) fn use_dungeon(app: &mut App, target: DungeonTarget) {
@@ -26,16 +26,16 @@ pub(super) fn power_relay(world: &mut World) {
     }
 }
 
-pub(super) fn wait_for_transfer(app: &mut App, area: Area) {
+pub(super) fn wait_for_transfer(app: &mut App, area: AreaId) {
     crate::headless_harness::wait_for_playable_area(app, area);
     assert_resident(app.world_mut(), area);
 }
 
-pub(super) fn assert_resident(world: &mut World, area: Area) {
+pub(super) fn assert_resident(world: &mut World, area: AreaId) {
     let (instance, active) = world
         .query::<(Entity, &AreaInstance)>()
         .single(world)
-        .expect("play has exactly one built Area");
+        .expect("play has exactly one built AreaId");
     assert_eq!(active.area, area);
     assert!(active.ready());
     assert!(

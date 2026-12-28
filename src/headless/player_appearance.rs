@@ -19,7 +19,7 @@ use crate::{
     },
     save::{RunSave, SaveSlot},
     weapon::{WeaponAttack, WeaponStance},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::{gltf::GltfMaterialName, mesh::morph::MorphWeights, prelude::*};
@@ -208,10 +208,10 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
 
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_wears(&app, &look, "another area");
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert_wears(&app, &look, "return");
 
     save_at_checkpoint_bed(&mut app);

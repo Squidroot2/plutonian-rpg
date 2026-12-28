@@ -10,7 +10,7 @@ use crate::{
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
-    world::{Area, SessionEntity},
+    world::{AreaId, SessionEntity},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -240,7 +240,7 @@ fn next_corner(
     match walk.path.follow(
         queue,
         PathKey::new(entity, PathSlot::Homebound),
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         PathPriority::Observable,
         pose.translation,
         goal,

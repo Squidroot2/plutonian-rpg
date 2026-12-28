@@ -1,4 +1,4 @@
-use super::{Area, SessionEntity, WorldLayout};
+use super::{AreaId, SessionEntity, WorldLayout};
 use crate::loading::PendingScene;
 use crate::navigation::NavigationReadiness;
 use crate::save::LiveRestoreMode;
@@ -29,9 +29,24 @@ pub struct AreaMember(pub Entity);
 #[relationship_target(relationship = AreaMember, linked_spawn)]
 pub struct AreaMembers(EntityHashSet);
 
+/// How far beyond its terrain colliders a position may stray before it
+/// counts as having fallen out of the Area, in metres.
+pub(crate) const FALL_MARGIN_M: f32 = 7.0;
+
+/// Whether `position` has fallen outside the terrain bounds `(min, max)`
+/// expanded by [`FALL_MARGIN_M`] horizontally and below. There is no
+/// upper limit: jumping or standing on a roof stays inside.
+pub fn fallen_outside(bounds: (Vec3, Vec3), position: Vec3) -> bool {
+    position.x < bounds.0.x - FALL_MARGIN_M
+        || position.x > bounds.1.x + FALL_MARGIN_M
+        || position.z < bounds.0.z - FALL_MARGIN_M
+        || position.z > bounds.1.z + FALL_MARGIN_M
+        || position.y < bounds.0.y - FALL_MARGIN_M
+}
+
 #[derive(Component)]
 pub struct AreaInstance {
-    pub area: Area,
+    pub area: AreaId,
     startup: bool,
     restore_live: Option<LiveRestoreMode>,
     restored_at: Option<Duration>,
@@ -39,6 +54,8 @@ pub struct AreaInstance {
     pub(crate) colliders_ready: bool,
     pub(crate) grounded: bool,
     pub(crate) navigation: NavigationReadiness,
+    /// Bounds of this build's terrain colliders, once registered.
+    pub(crate) bounds: Option<(Vec3, Vec3)>,
 }
 
 impl AreaInstance {
@@ -54,7 +71,7 @@ impl AreaInstance {
 
     /// A build that waits only on its meshes, for tests that stage bare geometry.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn awaiting_navigation(area: Area) -> Self {
+    pub(crate) fn awaiting_navigation(area: AreaId) -> Self {
         Self {
             area,
             startup: false,
@@ -64,7 +81,13 @@ impl AreaInstance {
             colliders_ready: true,
             grounded: true,
             navigation: NavigationReadiness::default(),
+            bounds: None,
         }
+    }
+
+    /// Bounds of this build's terrain colliders, once registered.
+    pub fn terrain_bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.bounds
     }
 
     /// Why this build can never become ready.
@@ -80,7 +103,7 @@ impl AreaInstance {
 /// entities spawned by its observers become members of that instance.
 #[derive(Event)]
 pub struct SpawnAreaContent {
-    pub area: Area,
+    pub area: AreaId,
     pub seed_pickups: bool,
 }
 
@@ -131,17 +154,17 @@ impl Plugin for AreaInstancesPlugin {
     }
 }
 
-pub(super) fn build_startup_area(world: &mut World, area: Area) {
+pub(super) fn build_startup_area(world: &mut World, area: AreaId) {
     build(world, area, None);
 }
 
 /// Begin construction once the Area and its shared dependencies are ready.
-pub fn build_area(world: &mut World, area: Area, mode: LiveRestoreMode) -> Option<Entity> {
+pub fn build_area(world: &mut World, area: AreaId, mode: LiveRestoreMode) -> Option<Entity> {
     build(world, area, Some(mode))
 }
 
-fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option<Entity> {
-    if *world.resource::<WorldLayout>() == WorldLayout::SmokeArena && area != Area::default() {
+fn build(world: &mut World, area: AreaId, mode: Option<LiveRestoreMode>) -> Option<Entity> {
+    if *world.resource::<WorldLayout>() == WorldLayout::SmokeArena && area != AreaId::default() {
         return None;
     }
     if let Some(instance) = find_instance(world, area) {
@@ -171,6 +194,7 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
                 colliders_ready: false,
                 grounded: false,
                 navigation: NavigationReadiness::default(),
+                bounds: None,
             },
         ))
         .id();
@@ -179,12 +203,13 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
         area,
         seed_pickups: restore_live.is_none(),
     });
+    crate::loading::spawn_area_terrain_world(world, area);
     world.flush();
     world.remove_resource::<BuildingArea>();
     Some(instance)
 }
 
-pub(super) fn find_instance(world: &mut World, area: Area) -> Option<Entity> {
+pub(super) fn find_instance(world: &mut World, area: AreaId) -> Option<Entity> {
     world
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
@@ -205,7 +230,7 @@ pub fn remove_area(world: &mut World, instance: Entity) {
 }
 
 /// Attach gameplay entities created after the initial build to their Area.
-pub fn own_in_area(commands: &mut Commands, entity: Entity, area: Area) {
+pub fn own_in_area(commands: &mut Commands, entity: Entity, area: AreaId) {
     commands.queue(move |world: &mut World| {
         if let Some(instance) = find_instance(world, area) {
             mark_tree(world, entity, AreaMember(instance));
@@ -286,6 +311,7 @@ fn prepare_instances(
         let mut scenes_ready = true;
         let mut colliders_ready = true;
         let mut colliders = 0;
+        let mut bounds: Option<(Vec3, Vec3)> = None;
         for (collider_entity, owner, pending_scene, pending_terrain, collider, aabb) in &members {
             if owner.0 != entity {
                 continue;
@@ -302,10 +328,27 @@ fn prepare_instances(
                     });
                     registered
                 });
+                // Terrain hierarchy children carry the colliders (the
+                // AreaTerrain root does not), so bounds span every
+                // member collider; fixtures and actors spawn inside the
+                // terrain extent.
+                if let Some(aabb) = aabb {
+                    let (min, max) = (
+                        aabb.center() - aabb.half_size(),
+                        aabb.center() + aabb.half_size(),
+                    );
+                    bounds = Some(match bounds {
+                        None => (min, max),
+                        Some((lo, hi)) => (lo.min(min), hi.max(max)),
+                    });
+                }
             }
         }
         instance.scenes_ready = scenes_ready;
         instance.colliders_ready = colliders_ready && colliders > 0;
+        if instance.colliders_ready {
+            instance.bounds = bounds;
+        }
         if instance.scenes_ready && instance.colliders_ready && !instance.grounded {
             commands.queue(move |world: &mut World| finish_build(world, entity));
         }
@@ -320,7 +363,7 @@ fn finish_build(world: &mut World, entity: Entity) {
     world.insert_resource(GroundingArea {
         member: AreaMember(entity),
         player: startup,
-        rebuild_basin: restore.is_some() && area == Area::NivalisBasin,
+        rebuild_basin: restore.is_some() && area == AreaId::NivalisBasin,
     });
     world.run_schedule(GroundArea);
     world.remove_resource::<GroundingArea>();
@@ -331,7 +374,7 @@ fn finish_build(world: &mut World, entity: Entity) {
     let fixed_elapsed = world.resource::<Time<Fixed>>().elapsed();
     let mut instance = world
         .get_mut::<AreaInstance>(entity)
-        .expect("grounding keeps the Area instance alive");
+        .expect("grounding keeps the area instance alive");
     instance.grounded = true;
     // Reconstruction can enqueue additional pickup scenes and caravan colliders.
     if restore.is_some() {

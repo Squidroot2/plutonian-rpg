@@ -65,7 +65,7 @@ fn sync_overlay(
         TransferProgress::Failed => (
             1.0,
             format!(
-                "Area unavailable. {}: Retry · Esc: Restore checkpoint",
+                "AreaId unavailable. {}: Retry · Esc: Restore checkpoint",
                 binding_labels(&bindings, Control::MenuAction)
             ),
         ),

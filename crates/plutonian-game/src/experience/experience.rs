@@ -674,7 +674,7 @@ mod tests {
         let relay = locations
             .locations
             .iter()
-            .find(|location| location.area == crate::world::Area::OldRelay)
+            .find(|location| location.area == crate::world::AreaId::OldRelay)
             .expect("the Relay is in the catalog");
         let id = relay.id;
         let point = Vec3::from_array(relay.position);
@@ -708,7 +708,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player still exists")
-            .area = crate::world::Area::OldRelay;
+            .area = crate::world::AreaId::OldRelay;
         app.update();
         let world = app.world();
         assert!(

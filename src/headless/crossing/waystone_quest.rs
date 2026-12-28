@@ -19,7 +19,7 @@ use crate::{
     quest::{QuestAction, QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
     ui::loot_ui::LootAction,
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use bevy::prelude::*;
 
@@ -255,7 +255,7 @@ fn gather_seam_methane_ice(app: &mut App) {
         let world = app.world_mut();
         let renewing: Vec<ContentId> = world
             .resource::<Placements>()
-            .renewing_pickups(Area::NivalisBasin)
+            .renewing_pickups(AreaId::NivalisBasin)
             .map(|entry| entry.id)
             .collect();
         world

@@ -12,27 +12,28 @@ use crate::{
 };
 use bevy::gltf::Gltf;
 
-pub(super) fn prepare_area(app: &mut App, area: Area) {
+pub(super) fn prepare_area(app: &mut App, area: AreaId) {
     let server = app.world().resource::<AssetServer>().clone();
+    let areas = app.world().resource::<crate::content::Areas>().clone();
     app.world_mut()
         .resource_mut::<GameAssets>()
-        .request_area(area, &server);
+        .request_area(&areas, area, &server);
     step_until(app, 10_000, |world| {
-        crate::world::transfer::assets_ready(world, area).expect("valid Area assets")
+        crate::world::transfer::assets_ready(world, area).expect("valid AreaId assets")
     });
 }
 
-pub(super) fn break_destination(world: &mut World, area: Area) {
+pub(super) fn break_destination(world: &mut World, area: AreaId) {
     // Built dynamically so `crates/plutonian-assets/src/references.rs` does not
     // scan this test fixture as a shipped `models/*.glb` reference.
     let missing = world
         .resource::<AssetServer>()
         .load::<Gltf>(std::path::Path::new("missing_destination").with_extension("glb"));
     let mut assets = world.resource_mut::<GameAssets>();
-    let pair = Some((missing.clone(), missing));
     match area {
-        Area::OldRelay => assets.relay = pair,
-        Area::NivalisBasin => assets.outpost = pair,
+        AreaId::OldRelay | AreaId::NivalisBasin => {
+            assets.set_test_scenes(area, vec![(missing.clone(), missing)]);
+        }
         _ => panic!("unsupported failure fixture"),
     }
 }
@@ -55,12 +56,12 @@ fn campaign() -> App {
     app
 }
 
-fn instance(world: &mut World, area: Area) -> Entity {
+fn instance(world: &mut World, area: AreaId) -> Entity {
     world
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
         .find_map(|(entity, instance)| (instance.area == area).then_some(entity))
-        .expect("the requested Area is built")
+        .expect("the requested AreaId is built")
 }
 
 fn wait_for_area(app: &mut App, instance: Entity) {
@@ -74,28 +75,28 @@ fn wait_for_area(app: &mut App, instance: Entity) {
 #[test]
 fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     let mut app = campaign();
-    prepare_area(&mut app, Area::OldRelay);
+    prepare_area(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
     let player = world
         .query_filtered::<Entity, With<Player>>()
         .single(world)
         .expect("player");
-    let surface = instance(world, Area::NivalisBasin);
+    let surface = instance(world, AreaId::NivalisBasin);
     // Leave an unrelated scene permanently pending to exercise the local wait.
     let pending = world
         .spawn((PendingScene, SessionEntity, AreaMember(surface)))
         .id();
-    let canceled = build_area(world, Area::OldRelay, LiveRestoreMode::Reentry)
+    let canceled = build_area(world, AreaId::OldRelay, LiveRestoreMode::Reentry)
         .expect("Relay can build with warm assets");
     remove_area(world, canceled);
-    let relay = build_area(world, Area::OldRelay, LiveRestoreMode::Reentry)
+    let relay = build_area(world, AreaId::OldRelay, LiveRestoreMode::Reentry)
         .expect("Relay can build after cancellation");
     assert_ne!(relay, canceled);
     wait_for_area(&mut app, relay);
 
     let world = app.world_mut();
     assert_eq!(
-        build_area(world, Area::OldRelay, LiveRestoreMode::Reentry),
+        build_area(world, AreaId::OldRelay, LiveRestoreMode::Reentry),
         Some(relay)
     );
     let (child, light, collider, actor) = relay_members(world, relay);
@@ -103,9 +104,9 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     let loose = spawn_loose_stack(world);
     assert_eq!(world.get::<AreaMember>(loose), Some(&AreaMember(relay)));
     let transient = world
-        .spawn((Name::new("Temporary Area effect"), SessionEntity))
+        .spawn((Name::new("Temporary AreaId effect"), SessionEntity))
         .id();
-    own_in_area(&mut world.commands(), transient, Area::OldRelay);
+    own_in_area(&mut world.commands(), transient, AreaId::OldRelay);
     world.flush();
     // A member that leaves before teardown must leave the reverse
     // collection too, so teardown neither resurrects nor errors on it.
@@ -115,7 +116,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         .expect("the instance tracks its members");
     assert!(members.iter().any(|member| member == loose));
     assert!(!members.iter().any(|member| member == transient));
-    capture_area_records(world, Area::OldRelay);
+    capture_area_records(world, AreaId::OldRelay);
     remove_area(world, relay);
     for removed in [relay, child, light, collider, actor, loose, transient] {
         assert!(world.get_entity(removed).is_err());
@@ -125,7 +126,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     assert!(world.get::<AreaInstance>(surface).is_some());
 
     let rebuilt =
-        build_area(world, Area::OldRelay, LiveRestoreMode::Reentry).expect("Relay can rebuild");
+        build_area(world, AreaId::OldRelay, LiveRestoreMode::Reentry).expect("Relay can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
     let mut pickups = world.query::<(&Pickup, &PickupArea, &AreaMember)>();
@@ -133,7 +134,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         pickups
             .iter(world)
             .filter(|(stack, area, owner)| {
-                stack.item == ItemKind::Battery && area.0 == Area::OldRelay && owner.0 == rebuilt
+                stack.item == ItemKind::Battery && area.0 == AreaId::OldRelay && owner.0 == rebuilt
             })
             .count(),
         1
@@ -193,7 +194,7 @@ fn spawn_loose_stack(world: &mut World) -> Entity {
         scene,
         "Test loose stack".to_owned(),
         stack,
-        Area::OldRelay,
+        AreaId::OldRelay,
         crate::dungeon::ORIGIN,
     );
     world.flush();
@@ -211,11 +212,11 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     app.update();
     assert_racked_spear(app.world_mut(), None);
     let world = app.world_mut();
-    let surface = instance(world, Area::NivalisBasin);
+    let surface = instance(world, AreaId::NivalisBasin);
     let placement = world
         .resource::<Placements>()
         .pickups()
-        .find(|placement| placement.area == Area::NivalisBasin)
+        .find(|placement| placement.area == AreaId::NivalisBasin)
         .expect("Nivalis Basin placement")
         .id;
     world.resource_mut::<CollectedPickups>().0.insert(placement);
@@ -224,9 +225,9 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     journal.record(QuestAction::RecoveredCore);
     journal.record(QuestAction::ReturnedCore);
     assert!(journal.beacon_powered());
-    capture_area_records(world, Area::NivalisBasin);
+    capture_area_records(world, AreaId::NivalisBasin);
     remove_area(world, surface);
-    let rebuilt = build_area(world, Area::NivalisBasin, LiveRestoreMode::Reentry)
+    let rebuilt = build_area(world, AreaId::NivalisBasin, LiveRestoreMode::Reentry)
         .expect("Nivalis Basin can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
@@ -263,11 +264,11 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     let mut app = playing_campaign();
     let world = app.world_mut();
     spawn_loose_stack(world);
-    capture_area_records(world, Area::OldRelay);
+    capture_area_records(world, AreaId::OldRelay);
     let pickup = world
         .query::<(Entity, &PickupArea)>()
         .iter(world)
-        .find_map(|(entity, area)| (area.0 == Area::OldRelay).then_some(entity))
+        .find_map(|(entity, area)| (area.0 == AreaId::OldRelay).then_some(entity))
         .expect("one Relay loose stack");
     world.despawn(pickup);
     let bed = tent_bed(world);
@@ -284,10 +285,10 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
         checkpoint
             .pickups
             .iter()
-            .any(|pickup| pickup.area == Area::OldRelay)
+            .any(|pickup| pickup.area == AreaId::OldRelay)
     );
     load_session(&mut app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     for action in [
         QuestAction::TalkedToNemi,
         QuestAction::RecoveredCore,
@@ -298,9 +299,9 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
             .record(action);
     }
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
-    let relay = instance(world, Area::OldRelay);
+    let relay = instance(world, AreaId::OldRelay);
     let mut pickups = world.query::<(&Pickup, &AreaMember)>();
     let (stack, _) = pickups
         .iter(world)
@@ -314,14 +315,19 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     let mut app = playing_campaign();
     let world = app.world_mut();
     power_relay(world);
-    let source = instance(world, Area::NivalisBasin);
+    let source = instance(world, AreaId::NivalisBasin);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
-    assert!(world.resource::<GameAssets>().relay.is_none());
-    break_destination(world, Area::OldRelay);
+    assert!(
+        world
+            .resource::<GameAssets>()
+            .area_scenes(AreaId::OldRelay)
+            .is_none()
+    );
+    break_destination(world, AreaId::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let world = app.world_mut();
-    assert_eq!(instance(world, Area::NivalisBasin), source);
+    assert_eq!(instance(world, AreaId::NivalisBasin), source);
     assert!(
         !world
             .resource::<QuestJournal>()
@@ -335,13 +341,18 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
                 .notice_text(crate::dialogue::NoticeId::OldRelayHatchObstructed)
         ),
     );
-    assert!(world.resource::<GameAssets>().relay.is_none());
+    assert!(
+        world
+            .resource::<GameAssets>()
+            .area_scenes(AreaId::OldRelay)
+            .is_none()
+    );
     tap_key(&mut app, KeyCode::KeyE, "e");
     let shot = outgoing_shot(app.world_mut());
     let (caster, caster_shot) = outgoing_caster_shot(&mut app);
     app.world_mut().trigger(UseDungeonTarget(hatch));
     app.world_mut().trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     assert!(app.world().get_entity(source).is_err());
     assert!(app.world().get_entity(shot).is_err());
     assert!(app.world().get_entity(caster).is_err());
@@ -387,7 +398,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     step_until(&mut app, 10, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
-    assert_resident(app.world_mut(), Area::OldRelay);
+    assert_resident(app.world_mut(), AreaId::OldRelay);
     assert!(
         app.world()
             .get::<crate::statuses::ActorStatuses>(player)
@@ -679,7 +690,29 @@ fn assert_meal_pools_checkpoint(world: &World, player: Entity, seeded: &SeededTr
             .checkpoint()
             .map(|snapshot| std::ptr::from_ref(snapshot).addr()),
         seeded.checkpoint_addr,
-        "Area transfer must not modify the saved checkpoint"
+        "AreaId transfer must not modify the saved checkpoint"
+    );
+}
+
+#[test]
+fn fall_outside_map_on_a_new_run_returns_to_the_start() {
+    let mut app = playing_campaign();
+    let start = crate::world::WorldLayout::Campaign.initial_spawn();
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(&mut app, 200, |world| {
+        world.actor_data::<Player>().area == AreaId::NivalisBasin
+            && world.actor_data::<Player>().grounded
+            && !world.resource::<crate::world::transfer::Transfer>().busy()
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance(start.xz())
+                < 0.15
+    });
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
     );
 }
 
@@ -688,17 +721,17 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     let mut app = playing_campaign();
     let world = app.world_mut();
     power_relay(world);
-    let source = instance(world, Area::NivalisBasin);
+    let source = instance(world, AreaId::NivalisBasin);
     let player = world.player_entity();
     let old_nemi = nemi_entity(world);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
     let seeded = seed_transfer_statuses(world, player, old_nemi);
 
     // Phase 1: failed preparation before teardown.
-    break_destination(world, Area::OldRelay);
+    break_destination(world, AreaId::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(&mut app, Area::NivalisBasin);
-    assert_eq!(instance(app.world_mut(), Area::NivalisBasin), source);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert_eq!(instance(app.world_mut(), AreaId::NivalisBasin), source);
     assert_restored_statuses(app.world(), player, old_nemi, &seeded, "failed preparation");
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
@@ -722,14 +755,14 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::OldRelay,
+            area: AreaId::OldRelay,
             probe: Vec3::new(999.0, 999.0, 999.0),
             yaw: None,
             notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
             portal: Some(DungeonTarget::Hatch),
         });
-    wait_for_transfer(&mut app, Area::NivalisBasin);
-    let rebuilt_surface = instance(app.world_mut(), Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    let rebuilt_surface = instance(app.world_mut(), AreaId::NivalisBasin);
     let rebuilt_nemi = nemi_entity(app.world_mut());
     assert_ne!(rebuilt_surface, source);
     assert_ne!(rebuilt_nemi, old_nemi);
@@ -738,7 +771,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
 
     // Phase 3: successful transfer and return discard all temporary status state.
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     assert!(
         app.world()
             .get::<crate::statuses::ActorStatuses>(player)
@@ -755,7 +788,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let final_nemi = nemi_entity(app.world_mut());
     assert!(
         app.world()
@@ -833,13 +866,13 @@ fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
             crate::powers::caster_components(
                 crate::attributes::AttributeRanks::default(),
                 known,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
             ),
             SessionEntity,
             Transform::from_xyz(0.0, 30.0, 0.0),
         ))
         .id();
-    own_in_area(&mut world.commands(), caster, Area::NivalisBasin);
+    own_in_area(&mut world.commands(), caster, AreaId::NivalisBasin);
     world.flush();
     let mut shots = world.query_filtered::<Entity, With<crate::ranged::RangedShot>>();
     let earlier: Vec<Entity> = shots.iter(world).collect();

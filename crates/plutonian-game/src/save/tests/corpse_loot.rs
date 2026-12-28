@@ -316,7 +316,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     let day = world.resource::<RespawnClock>().day;
     *world.resource_mut::<RespawnClock>() = RespawnClock {
         day: day + RESPAWN_DAYS - 1,
-        nivalis_basin_last_kill: Some(day),
+        last_kill_days: BTreeMap::from([(AreaId::NivalisBasin, day)]),
         ..default()
     };
     interact_with(&mut world, bed);
@@ -325,7 +325,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
             .resource::<Messages<RenewArea>>()
             .get_cursor()
             .read(world.resource::<Messages<RenewArea>>())
-            .any(|renewal| renewal.0 == Area::NivalisBasin)
+            .any(|renewal| renewal.0 == AreaId::NivalisBasin)
     );
     let resave = world
         .resource::<RunSave>()

@@ -18,7 +18,7 @@ use crate::{
     quest::test_journal,
     storage::WeaponRackStorage,
     trading::ShopUnlocks,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::Collider;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -136,7 +136,7 @@ pub fn bed_world_with_placements(
     let guards = placements.guard_posts().map(|entry| {
         (
             Guard(entry.post()),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             entry.class(),
             entry.home(),
             140,

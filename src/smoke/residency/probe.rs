@@ -3,7 +3,7 @@
 
 use crate::{
     navigation::NavigationMeshes,
-    world::{Area, AreaInstance, AreaMember},
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::{Collider, ColliderAabb};
 use bevy::{
@@ -131,11 +131,9 @@ pub(super) struct SurfaceContent<'w, 's> {
 impl SurfaceContent<'_, '_> {
     pub(super) fn csv(&self) -> String {
         let mut csv = String::from("kind,min_x,min_z,max_x,max_z,triangles\n");
-        let Some(surface) = self
-            .instances
-            .iter()
-            .find_map(|(entity, instance)| (instance.area == Area::NivalisBasin).then_some(entity))
-        else {
+        let Some(surface) = self.instances.iter().find_map(|(entity, instance)| {
+            (instance.area == AreaId::NivalisBasin).then_some(entity)
+        }) else {
             return csv;
         };
         let mut row = |kind: &str, min: Vec2, max: Vec2, triangles: usize| {

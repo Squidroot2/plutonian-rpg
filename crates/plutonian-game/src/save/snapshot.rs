@@ -177,24 +177,9 @@ impl Snapshot {
             && self.world.hostile_groups.is_valid()
             && self
                 .world
-                .nivalis_basin_last_kill
-                .is_none_or(|day| day <= self.world.day)
-            && self
-                .world
-                .relay_last_kill
-                .is_none_or(|day| day <= self.world.day)
-            && self
-                .world
-                .worm_nest_last_kill
-                .is_none_or(|day| day <= self.world.day)
-            && self
-                .world
-                .inn_cellar_last_kill
-                .is_none_or(|day| day <= self.world.day)
-            && self
-                .world
-                .clara_abbey_last_kill
-                .is_none_or(|day| day <= self.world.day)
+                .last_kill_days
+                .values()
+                .all(|&day| day <= self.world.day)
             && self
                 .world
                 .auditor_meeting_day
