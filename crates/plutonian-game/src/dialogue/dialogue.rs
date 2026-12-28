@@ -1017,6 +1017,37 @@ mod tests {
     }
 
     #[test]
+    fn shared_predicates_validate_shape_and_references_in_dialogue() {
+        let empty = ron::from_str("Predicate(Not(Any([])))").expect("predicate parses");
+        let error = rules::validate_conditions(&[empty]).expect_err("content rejects empty Any");
+        assert!(error.contains("empty Any or All"), "{error}");
+
+        for (condition, expected) in [
+            (r#"Predicate(Not(QuestCompleted("last_light")))"#, None),
+            (
+                r#"Predicate(All([Not(QuestActive("missing_quest"))]))"#,
+                Some(
+                    "field Predicate.All[0].Not.QuestActive has an invalid quest reference: missing_quest",
+                ),
+            ),
+            (
+                r#"Predicate(HasFact("missing_fact"))"#,
+                Some("field Predicate.HasFact: Unknown fact missing_fact"),
+            ),
+        ] {
+            let authored =
+                format!(r#"(id: "t", label: "Ask", when: [{condition}], reply: Text("Done."))"#);
+            let result = validate_with_topic(&authored);
+            if let Some(expected) = expected {
+                let error = result.expect_err("unknown reference");
+                assert!(error.contains(expected), "{error}");
+            } else {
+                result.expect("known reference");
+            }
+        }
+    }
+
+    #[test]
     fn malformed_rules_fail_validation_and_name_the_topic() {
         let topic = |when: &str, outcomes: &str| {
             format!(r#"(id: "t", label: "Ask", when: [{when}], reply: Outcomes([{outcomes}]))"#)
@@ -1461,6 +1492,141 @@ mod tests {
             .expect("player inventory")
             .count(ItemKind::Battery);
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn stale_topic_cannot_apply_effects_after_inventory_or_skill_changes() {
+        use crate::inventory::ItemKind;
+        use crate::quest::QuestAction;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let profile: Profile = ron::from_str(
+            r#"(
+                id: "nemi",
+                name: "Nemi",
+                topics: [(
+                    id: "offer",
+                    label: "Offer a battery",
+                    requires_skill: Some((id: "surveyor", minimum_rank: 1)),
+                    when: [
+                        HasItem(item: "battery", count: 1),
+                        Predicate(Not(QuestCompleted("last_light"))),
+                    ],
+                    reply: Outcomes([(
+                        id: "accepted",
+                        effects: [
+                            TakeItem(item: "battery", count: 1),
+                            Record(TalkedToNemi),
+                        ],
+                        text: "Accepted.",
+                    )]),
+                )],
+            )"#,
+        )
+        .expect("profile parses");
+        profile.validate_content().expect("item guard is valid");
+        let gate = profile.topics[0].requires_skill.expect("skill gate");
+        for lose_item in [true, false] {
+            let mut world = World::new();
+            let items = crate::content::test_items().clone();
+            let mut inventory = Inventory::default();
+            assert!(inventory.add(ItemKind::Battery, 1, &items));
+            let journal = crate::quest::test_journal();
+            let revision = journal.revision();
+            world.insert_resource(journal);
+            world.insert_resource(items);
+            world.init_resource::<Dialogue>();
+            world.init_resource::<crate::trading::ShopUnlocks>();
+            let player = world
+                .spawn((
+                    inventory,
+                    KnownRecipes::default(),
+                    Scrip(0),
+                    SkillRanks::default(),
+                    <KnownPowers>::default(),
+                    OrderRank::None,
+                ))
+                .id();
+            let profile = profile.clone();
+            world
+                .run_system_once(
+                    move |mut dialogue: ResMut<Dialogue>,
+                          mut journal: ResMut<QuestJournal>,
+                          items: Res<Items>,
+                          mut shop_unlocks: ResMut<crate::trading::ShopUnlocks>,
+                          mut player: Single<(
+                        &mut Inventory,
+                        &mut KnownRecipes,
+                        &mut Scrip,
+                        &mut SkillRanks,
+                        &KnownPowers,
+                        &mut OrderRank,
+                    )>| {
+                        let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
+                        assert!(!journal.has_occurred(QuestAction::TalkedToNemi));
+                        skills.set_rank(gate.id, gate.minimum_rank);
+                        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
+                        let offered = profile.first_eligible_topic(
+                            &DialogueContextRef {
+                                journal: &journal,
+                                inventory,
+                                items: &items,
+                                skills,
+                                known_powers: powers,
+                                order_rank: **rank,
+                                background: None,
+                                can_trade: false,
+                                guards_hostile: false,
+                            },
+                            1,
+                        );
+                        assert!(offered.is_some());
+                        dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, offered);
+                        assert_eq!(journal.revision(), revision);
+
+                        if lose_item {
+                            assert!(inventory.remove(ItemKind::Battery, 1));
+                        } else {
+                            skills.set_rank(gate.id, 0);
+                        }
+                        let mut context = DialogueContextMut {
+                            journal: journal.reborrow(),
+                            inventory: inventory.reborrow(),
+                            items: &items,
+                            known_recipes: recipes.reborrow(),
+                            scrip: scrip.reborrow(),
+                            shop_unlocks: shop_unlocks.reborrow(),
+                            skills,
+                            known_powers: powers,
+                            order_rank: rank.reborrow(),
+                            background: None,
+                            can_trade: false,
+                            guards_hostile: false,
+                            charm: PriceMultiplier::default(),
+                        };
+                        for choice in [Choice::Topic("offer".into()), Choice::Goodbye] {
+                            handle_topics(
+                                dialogue.reborrow(),
+                                (Entity::PLACEHOLDER, NpcId::Nemi),
+                                &profile,
+                                &mut context,
+                                1,
+                                &ButtonInput::default(),
+                                &Keybinds::default(),
+                                Some(choice),
+                                false,
+                                &mut ActiveMerchant::default(),
+                                &mut NextState::default(),
+                            );
+                            assert_eq!(context.journal.revision(), revision);
+                        }
+                        assert!(dialogue.closing);
+                    },
+                )
+                .expect("dialogue system runs");
+            let inventory = world.get::<Inventory>(player).expect("player inventory");
+            assert_eq!(inventory.count(ItemKind::Battery), u32::from(!lose_item));
+        }
     }
 
     #[test]

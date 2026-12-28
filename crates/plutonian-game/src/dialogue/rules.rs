@@ -10,7 +10,7 @@ use crate::{
     content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, Skills},
     inventory::{Inventory, ItemKind},
     order::OrderRank,
-    quest::{FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestStatus},
+    quest::{FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestPredicate},
     trading::{ShopId, item_prices},
 };
 use bevy::prelude::DetectChangesMut;
@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 pub(super) enum Condition {
     QuestActive(QuestId),
     QuestComplete(QuestId),
+    Predicate(QuestPredicate),
     /// The quest has not started, and recording `action` would start it now.
     CanStart {
         quest: QuestId,
@@ -141,13 +142,14 @@ impl Condition {
     fn holds(&self, context: &DialogueContextRef<'_>) -> bool {
         let journal = context.journal;
         match self {
-            Self::QuestActive(quest) => journal.status(*quest) == Some(QuestStatus::Active),
-            Self::QuestComplete(quest) => journal.is_complete(*quest),
+            Self::Predicate(predicate) => predicate.holds(journal),
+            Self::QuestActive(quest) => QuestPredicate::QuestActive(*quest).holds(journal),
+            Self::QuestComplete(quest) => QuestPredicate::QuestCompleted(*quest).holds(journal),
             Self::CanStart { quest, action } => journal.can_start(*quest, *action),
             Self::Expects(action) => journal.expects(*action),
-            Self::Occurred(action) => journal.has_occurred(*action),
-            Self::Remembered(event) => journal.remembers(*event),
-            Self::HasFact(fact) => journal.has_fact(*fact),
+            Self::Occurred(action) => QuestPredicate::Occurred(*action).holds(journal),
+            Self::Remembered(event) => QuestPredicate::Remembered(*event).holds(journal),
+            Self::HasFact(fact) => QuestPredicate::HasFact(*fact).holds(journal),
             Self::BeaconPowered => journal.beacon_powered(),
             Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
             Self::CanCarry { item, count } => {
@@ -177,6 +179,7 @@ impl Condition {
 
     fn validate_shape(&self) -> Result<(), String> {
         match self {
+            Self::Predicate(predicate) => predicate.validate_shape(),
             Self::Not(condition) => condition.validate_shape(),
             Self::Any(conditions) | Self::All(conditions) => {
                 if conditions.is_empty() {
@@ -197,15 +200,15 @@ impl Condition {
     fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
         let quests = references.quests;
         match self {
+            Self::Predicate(predicate) => validate_predicate(predicate, references)
+                .map_err(|error| format!("field Predicate.{error}"))?,
             Self::QuestActive(quest) => {
-                if !quests.contains(*quest) {
-                    return Err(format!("field QuestActive names unknown quest {quest}"));
-                }
+                validate_predicate(&QuestPredicate::QuestActive(*quest), references)
+                    .map_err(|_| format!("field QuestActive names unknown quest {quest}"))?;
             }
             Self::QuestComplete(quest) => {
-                if !quests.contains(*quest) {
-                    return Err(format!("field QuestComplete names unknown quest {quest}"));
-                }
+                validate_predicate(&QuestPredicate::QuestCompleted(*quest), references)
+                    .map_err(|_| format!("field QuestComplete names unknown quest {quest}"))?;
             }
             Self::CanStart { quest, action } => {
                 if !quests.contains(*quest) {
@@ -234,13 +237,14 @@ impl Condition {
                     return Err(format!("names unknown power {power}"));
                 }
             }
-            Self::Remembered(event) => event
-                .validate(references.npcs)
-                .map_err(|error| format!("field Remembered: {error}"))?,
-            Self::HasFact(fact) => references
-                .facts
-                .require(*fact)
-                .map_err(|error| format!("field HasFact: {error}"))?,
+            Self::Remembered(event) => {
+                validate_predicate(&QuestPredicate::Remembered(*event), references)
+                    .map_err(|error| format!("field {error}"))?;
+            }
+            Self::HasFact(fact) => {
+                validate_predicate(&QuestPredicate::HasFact(*fact), references)
+                    .map_err(|error| format!("field {error}"))?;
+            }
             Self::Occurred(_)
             | Self::BeaconPowered
             | Self::OrderRankAtLeast(_)
@@ -250,6 +254,13 @@ impl Condition {
         }
         Ok(())
     }
+}
+
+fn validate_predicate(
+    predicate: &QuestPredicate,
+    references: DialogueReferences<'_>,
+) -> Result<(), String> {
+    predicate.validate(references.quests, references.npcs, references.facts)
 }
 
 impl Effect {
