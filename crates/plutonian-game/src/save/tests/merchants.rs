@@ -7,7 +7,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     let dir = TestDirectory::new();
     let (mut world, bed, player, _) = bed_world(dir.path());
     let items = test_items();
-    let merchant_id = ContentId::new("tovan");
+    let merchant_id = ShopId::new("tovan");
     let initial_stock = BTreeMap::from([
         (ItemKind::MethanePouch, 4),
         (ItemKind::Scrap, 6),
@@ -74,6 +74,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     reloaded
         .apply_catalogs(
             items,
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -150,7 +151,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
 fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
-    let merchant_id = ContentId::new("tovan");
+    let merchant_id = ShopId::new("tovan");
     world.spawn(Merchant::new(
         merchant_id,
         BTreeMap::from([(ItemKind::Scrap, 3)]),
@@ -177,6 +178,7 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
     let error = snapshot
         .apply_catalogs(
             test_items(),
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -191,24 +193,341 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
 fn tovan_shop_unlock_survives_bed_save_and_restore() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
-    assert!(!world.resource::<ShopUnlocks>().tovan);
+    let tovan = ShopId::new("tovan");
+    assert!(!world.resource::<ShopUnlocks>().is_unlocked(tovan));
 
-    world.resource_mut::<ShopUnlocks>().tovan = true;
+    world.resource_mut::<ShopUnlocks>().unlock(tovan);
     interact_with(&mut world, bed);
 
     let saved = read_save(&dir.path()).expect("read shop unlock checkpoint");
-    assert!(saved.world.tovan_shop_unlocked);
+    assert!(saved.world.unlocked_shops.contains(&tovan));
 
-    world.resource_mut::<ShopUnlocks>().tovan = false;
+    world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
     world.insert_resource(RunSave(Some(Arc::new(saved))));
     world
         .run_system_once(restore_actors)
         .expect("restore shop unlock flag");
-    assert!(world.resource::<ShopUnlocks>().tovan);
+    assert!(world.resource::<ShopUnlocks>().is_unlocked(tovan));
+}
+
+fn replace_once(file: &str, target: &str, replacement: &str) -> String {
+    let (head, tail) = file
+        .split_once(target)
+        .unwrap_or_else(|| panic!("fixture must contain {target:?}"));
+    format!("{head}{replacement}{tail}")
+}
+
+fn quartermaster_data_root() -> (
+    crate::content::test_support::TempDataRoot,
+    crate::content::LoadedCatalogs,
+    crate::dialogue::DialogueCatalog,
+) {
+    use crate::content::{CatalogSelection, load_catalogs, test_support::TempDataRoot};
+
+    let temp = TempDataRoot::copy_shipped("data-only-merchant-encounter");
+    let append_ron = |relative: &str, entry: &str| {
+        let path = temp.path().join(relative);
+        let file = std::fs::read_to_string(&path).expect("read fixture catalog");
+        let list = file.trim_end().strip_suffix(']').expect("list closes");
+        std::fs::write(path, format!("{list}{entry}]")).expect("write fixture catalog");
+    };
+    append_ron(
+        "shops/catalog.shop.ron",
+        r#"(id: "quartermaster_shop", purse: 200, stock: [(item: "scrap", quantity: 5), (item: "methane_ice", quantity: 3)]),"#,
+    );
+    append_ron(
+        "npcs/catalog.npc.ron",
+        r#"(id: "quartermaster", name: "Quartermaster", area: NivalisBasin, shop: Some("quartermaster_shop"), flight: civilian, interrupt_dialogue: true),"#,
+    );
+    let dialogue_path = temp.path().join("dialogue/campaign.dialogue.ron");
+    let dialogue_file = std::fs::read_to_string(&dialogue_path).expect("read dialogue fixture");
+    let profile = r#"(id: "quartermaster", name: "Quartermaster", topics: [
+        (id: "open_shop", label: "Open shop", reply: Outcomes([
+            (id: "opened", effects: [UnlockShop("quartermaster_shop")], text: "Take a look."),
+        ])),
+        (id: "trade", label: "Trade", reply: Trade),
+    ]),"#;
+    std::fs::write(
+        dialogue_path,
+        replace_once(
+            &dialogue_file,
+            "profiles: [",
+            &format!("profiles: [{profile}"),
+        ),
+    )
+    .expect("write dialogue");
+    let placements_path = temp.path().join("world/catalog.placement.ron");
+    let placements_file = std::fs::read_to_string(&placements_path).expect("read placements");
+    let placements_file = replace_once(
+        &placements_file,
+        "encounters: [",
+        r#"encounters: [
+        (id: "quartermaster_roach", enemy: "relay_roach", area: NivalisBasin, position: (14.0, 0.0, 14.0), consequential: true),"#,
+    );
+    let body = placements_file
+        .trim_end()
+        .strip_suffix(')')
+        .expect("placements close");
+    std::fs::write(
+        placements_path,
+        format!(
+            "{body}    npc_placements: [(id: \"quartermaster_post\", npc: \"quartermaster\", area: NivalisBasin, position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)],\n)"
+        ),
+    )
+    .expect("write placements");
+    let mut catalogs =
+        load_catalogs(temp.path(), CatalogSelection::ALL).expect("data-only fixture validates");
+    let dialogue = catalogs.dialogue.take().expect("dialogue loaded");
+    (temp, catalogs, dialogue)
+}
+
+fn spawn_fixture_actors(world: &mut World, npc: NpcId, encounter: EncounterId) -> (Entity, Entity) {
+    use crate::world::SpawnAreaContent;
+
+    // Triggering another Area must not spawn this Nivalis Basin NPC placement.
+    world.trigger(SpawnAreaContent {
+        area: Area::OldRelay,
+        seed_pickups: false,
+    });
+    world.flush();
+    assert!(
+        world.query::<&NpcId>().iter(world).all(|&id| id != npc),
+        "npc placement must not spawn in another Area"
+    );
+
+    world.trigger(SpawnAreaContent {
+        area: Area::NivalisBasin,
+        seed_pickups: false,
+    });
+    world.flush();
+    let npc_entity = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .find_map(|(entity, &id)| (id == npc).then_some(entity))
+        .expect("placed NPC spawned by spawn_npc_placements");
+    let enemy_entity = world
+        .query::<(Entity, &EncounterId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == encounter).then_some(entity))
+        .expect("placed consequential roach spawned");
+    (npc_entity, enemy_entity)
+}
+
+fn run_dialogue_topic(
+    world: &mut World,
+    dialogue: &crate::dialogue::DialogueCatalog,
+    speaker: NpcId,
+    topic: &str,
+) -> Option<String> {
+    use crate::{
+        attributes::PriceMultiplier,
+        dialogue::{DialogueContextMut, choose_topic},
+        order::OrderRank,
+        powers::KnownPowers,
+        skills::SkillRanks,
+    };
+
+    world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
+        world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+            world.resource_scope(|world: &mut World, items: Mut<Items>| {
+                let mut query = world.query::<(
+                    &mut Inventory,
+                    &mut Scrip,
+                    &mut crate::crafting::KnownRecipes,
+                    &SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
+                )>();
+                let (inventory, scrip, known_recipes, skills, known_powers, order_rank) =
+                    query.single_mut(world).expect("player dialogue state");
+                let mut context = DialogueContextMut {
+                    journal,
+                    inventory,
+                    scrip,
+                    known_recipes,
+                    items: &items,
+                    skills,
+                    known_powers,
+                    order_rank,
+                    background: None,
+                    charm: PriceMultiplier::default(),
+                    shop_unlocks,
+                    can_trade: false,
+                    guards_hostile: false,
+                };
+                choose_topic(dialogue, speaker, topic, &mut context)
+            })
+        })
+    })
+}
+
+#[test]
+fn data_only_merchant_and_consequential_encounter_lifecycle() {
+    use crate::{
+        attributes::PriceMultiplier,
+        loading::EnemyVisuals,
+        trading::{ShopUnlocks, buy_price},
+        world::WorldLayout,
+    };
+
+    let (_temp, catalogs, dialogue) = quartermaster_data_root();
+    let qm_npc = NpcId::parse("quartermaster").expect("valid NPC ID");
+    let qm_shop = ShopId::new("quartermaster_shop");
+    let tovan_shop = ShopId::new("tovan");
+    let roach_id = EncounterId::Added(ContentId::new("quartermaster_roach"));
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    world.insert_resource(catalogs.items.clone());
+    world.insert_resource(catalogs.shops.clone());
+    world.insert_resource(catalogs.npcs.clone());
+    world.insert_resource(catalogs.enemies.clone());
+    world.insert_resource(catalogs.placements.clone());
+    let mut gltfs = Assets::<bevy::gltf::Gltf>::default();
+    let character_handle = gltfs.add(crate::loading::test_gltf());
+    world.insert_resource(gltfs);
+    world.insert_resource(crate::loading::GameAssets::test_stub(
+        &catalogs.items,
+        character_handle,
+    ));
+    world.insert_resource(WorldLayout::Campaign);
+    world.insert_resource(EnemyVisuals::test_all_stubs());
+    world.add_observer(crate::content::spawn_encounters_for_test);
+    world.add_observer(crate::crossing::spawn_npc_placements);
+
+    let (qm, roach) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
+    let speaker = world
+        .get::<crate::dialogue::Speaker>(qm)
+        .expect("speaker attached");
+    assert_eq!(speaker.area, Area::NivalisBasin);
+    assert!((speaker.point(&Transform::IDENTITY).y - 0.75).abs() < 1e-5);
+    assert_eq!(
+        world.get::<Merchant>(qm).expect("merchant attached").id(),
+        qm_shop
+    );
+    assert_eq!(
+        run_dialogue_topic(&mut world, &dialogue, qm_npc, "open_shop").as_deref(),
+        Some("opened")
+    );
+    assert!(world.resource::<ShopUnlocks>().is_unlocked(qm_shop));
+    assert!(!world.resource::<ShopUnlocks>().is_unlocked(tovan_shop));
+
+    let charm = *world
+        .get::<PriceMultiplier>(player)
+        .expect("player charm multiplier");
+    let scrap_cost = buy_price(
+        catalogs.items[ItemKind::Scrap]
+            .base_value()
+            .expect("scrap tradable"),
+        charm,
+    );
+    world.entity_mut(player).insert(Scrip(500));
+    {
+        let mut bag = Inventory::default();
+        let mut scrip = *world.get::<Scrip>(player).expect("player scrip");
+        world
+            .get_mut::<Merchant>(qm)
+            .expect("quartermaster merchant")
+            .buy(
+                ItemKind::Scrap,
+                2,
+                &catalogs.items,
+                charm,
+                0,
+                &mut bag,
+                &mut scrip,
+            )
+            .expect("buy scrap");
+        world.entity_mut(player).insert((bag, scrip));
+    }
+    world
+        .get_mut::<Health>(roach)
+        .expect("roach health")
+        .set_current(0.0);
+    world.entity_mut(roach).insert(Dead);
+    world
+        .get_mut::<CorpseLoot>(roach)
+        .expect("roach loot")
+        .stacks
+        .clear();
+
+    capture_area_records(&mut world, Area::NivalisBasin);
+    assert!(world.despawn(qm) && world.despawn(roach));
+    let (qm_return, roach_return) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Reentry);
+    let returned = world.get::<Merchant>(qm_return).expect("returned merchant");
+    assert_eq!(returned.stock_of(ItemKind::Scrap), 3);
+    assert_eq!(returned.purse(), 200 + scrap_cost * 2);
+    assert!(world.get::<Dead>(roach_return).is_some());
+
+    interact_with(&mut world, bed);
+    let saved = read_save(&dir.path()).expect("read checkpoint");
+    assert!(saved.world.unlocked_shops.contains(&qm_shop));
+    assert!(!saved.world.unlocked_shops.contains(&tovan_shop));
+    assert!(saved.encounters[&roach_id].actor.dead);
+
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut run = RunSave::default();
+    assert!(!slot.load_into(
+        0,
+        &mut run,
+        test_items(),
+        crate::content::test_shops(),
+        &crate::content::test_npcs(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
+    ));
+    assert!(
+        slot.error()
+            .expect("missing shop rejected")
+            .contains("quartermaster_shop")
+    );
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        &catalogs.items,
+        &catalogs.shops,
+        &catalogs.npcs,
+        &catalogs.placements,
+        &catalogs.powers,
+        &catalogs.recipes,
+        crate::content::test_skills(),
+    ));
+
+    world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
+    assert!(world.despawn(qm_return) && world.despawn(roach_return));
+    let (qm_reload, roach_reload) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
+    world.insert_resource(run);
+    world
+        .run_system_once(restore_actors)
+        .expect("restore reloaded checkpoint");
+    assert!(world.resource::<ShopUnlocks>().is_unlocked(qm_shop));
+    assert!(!world.resource::<ShopUnlocks>().is_unlocked(tovan_shop));
+    let reloaded = world.get::<Merchant>(qm_reload).expect("reloaded merchant");
+    assert_eq!(reloaded.stock_of(ItemKind::Scrap), 3);
+    assert_eq!(reloaded.purse(), 200 + scrap_cost * 2);
+    assert!(world.get::<Dead>(roach_reload).is_some());
+
+    world.resource_mut::<RespawnClock>().day = RESTOCK_DAYS - 1;
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("restock sleep");
+    let restocked = world
+        .get::<Merchant>(qm_reload)
+        .expect("restocked merchant");
+    assert_eq!(restocked.stock_of(ItemKind::Scrap), 5);
+    assert_eq!(restocked.stock_of(ItemKind::MethaneIce), 3);
+    assert_eq!(restocked.purse(), 200);
+    assert_eq!(restocked.restock_started_day(), None);
 }
 
 #[test]
 fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
+    use crate::content::{CatalogSelection, load_catalogs, test_support::TempDataRoot};
+
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
@@ -217,14 +536,41 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
         .checkpoint()
         .expect("bed save")
         .clone();
-    let npcs = crate::content::test_npcs();
+    let temp = TempDataRoot::copy_shipped("merchant-stock-home");
+    let shops_path = temp.path().join("shops/catalog.shop.ron");
+    let shops_file = std::fs::read_to_string(&shops_path).expect("read shops fixture");
+    let shops_list = shops_file
+        .trim_end()
+        .strip_suffix(']')
+        .expect("list closes");
+    std::fs::write(
+        shops_path,
+        format!(
+            r#"{shops_list}(id: "aumer_shop", purse: 77, stock: [(item: "scrap", quantity: 3)]),]"#
+        ),
+    )
+    .expect("write shops fixture");
+    let npcs_path = temp.path().join("npcs/catalog.npc.ron");
+    let npcs_file = std::fs::read_to_string(&npcs_path).expect("read npcs fixture");
+    let normalized = npcs_file.replace("\r\n", "\n");
+    let patched_npcs = replace_once(
+        &normalized,
+        "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: ClaraAbbey,",
+        "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: ClaraAbbey,\n        shop: Some(\"aumer_shop\"),",
+    );
+    std::fs::write(npcs_path, patched_npcs).expect("write npcs fixture");
+    let catalogs =
+        load_catalogs(temp.path(), CatalogSelection::ALL).expect("merchant home fixture validates");
+    let npcs = catalogs.npcs;
     let npc = NpcId::Aumer;
     let area = npcs.area(npc);
     assert_eq!(area, Area::ClaraAbbey);
-    let id = ContentId::new(npc.key());
+    let id = ShopId::new("aumer_shop");
+    assert_eq!(npcs.shop_owner(id), Some(npc));
     let merchant = Merchant::new(id, BTreeMap::from([(ItemKind::Scrap, 3)]), 77);
     let saved = merchant.saved_after_sleep(0);
     checkpoint.merchants.insert(id, saved.clone());
+    world.insert_resource(npcs.clone());
     world.spawn(merchant);
 
     capture_area_records(&mut world, Area::default());

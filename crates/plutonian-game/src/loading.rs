@@ -61,20 +61,37 @@ impl EnemyVisuals {
     }
     #[cfg(test)]
     pub(crate) fn test_stub(model: &EnemyModel) -> Self {
+        Self::test_stubs([model])
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_all_stubs() -> Self {
+        Self::test_stubs(crate::enemy::ENEMY_MODELS.iter())
+    }
+
+    #[cfg(test)]
+    fn test_stubs<'a>(models: impl IntoIterator<Item = &'a EnemyModel>) -> Self {
         let graph = AnimationGraph::new();
-        Self(BTreeMap::from([(
-            model.path,
-            EnemyVisual {
-                scene: Handle::default(),
-                animations: EnemyAnimations {
-                    graph: Handle::default(),
-                    nodes: [graph.root; 3],
-                    locomotion: None,
-                    extra: Vec::new(),
-                },
-                offset: model.visual_offset,
-            },
-        )]))
+        Self(
+            models
+                .into_iter()
+                .map(|model| {
+                    (
+                        model.path,
+                        EnemyVisual {
+                            scene: Handle::default(),
+                            animations: EnemyAnimations {
+                                graph: Handle::default(),
+                                nodes: [graph.root; 3],
+                                locomotion: None,
+                                extra: Vec::new(),
+                            },
+                            offset: model.visual_offset,
+                        },
+                    )
+                })
+                .collect(),
+        )
     }
 }
 
@@ -273,7 +290,7 @@ impl GameAssets {
             quests: Handle::default(),
             facts: Handle::default(),
             dialogue: Handle::default(),
-            character: Handle::default(),
+            character: pickup_handle.clone(),
             outpost: None,
             relay: None,
             south_basin: None,
@@ -547,8 +564,9 @@ fn check(
         Res<Assets<DialogueCatalog>>,
         Res<Assets<FactCatalog>>,
     ),
-    (items, recipes, skills, powers, npcs): (
+    (items, shops, recipes, skills, powers, npcs): (
         Res<Items>,
+        Res<crate::content::Shops>,
         Res<Recipes>,
         Res<Skills>,
         Res<crate::content::Powers>,
@@ -646,6 +664,7 @@ fn check(
     }
     if let Err(error) = dialogue_catalog.validate_references(DialogueReferences {
         npcs: &npcs,
+        shops: &shops,
         items: &items,
         recipes: &recipes,
         skills: &skills,

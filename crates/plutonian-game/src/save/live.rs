@@ -103,7 +103,7 @@ pub(super) struct LiveAreaState {
     pub(super) npcs: BTreeMap<NpcId, LiveNpc>,
     /// Full merchant clones, so a later restock keeps each trader's own
     /// baseline stock and purse.
-    pub(super) merchants: BTreeMap<ContentId, Merchant>,
+    pub(super) merchants: BTreeMap<ShopId, Merchant>,
     pub(super) caravan: Option<SavedCaravan>,
     /// Elapsed lift of the Crossing gate, so an opening interrupted by
     /// leaving Nivalis Basin resumes instead of snapping fully open.
@@ -407,7 +407,7 @@ impl LiveAreaRecords {
         npcs
     }
 
-    pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ContentId, SavedMerchant> {
+    pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ShopId, SavedMerchant> {
         let mut merchants = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
             if !self.is_absent(area) {
@@ -476,13 +476,9 @@ fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState)
     }
 }
 
-fn merchant_home(npcs: &Npcs, id: ContentId) -> Area {
-    let npc = NpcId::new(id.as_str());
-    if npcs.contains(npc) {
-        npcs.area(npc)
-    } else {
-        Area::default()
-    }
+fn merchant_home(npcs: &Npcs, id: ShopId) -> Area {
+    npcs.shop_owner(id)
+        .map_or_else(Area::default, |owner| npcs.area(owner))
 }
 
 /// Snapshot one resident Area into the live records and mark it absent.
@@ -842,21 +838,22 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
 
 fn restore_merchants(world: &mut World, state: &LiveAreaState) {
     // A trader rebuilt with its caravan gains the Merchant component
-    // only when the convoy parks, so match records by NPC as well as by
-    // any merchant component the fresh spawn already carries.
-    let found: Vec<(Entity, ContentId)> = {
-        let mut query = world.query::<(Entity, &NpcId, Option<&Merchant>)>();
+    // only when the convoy parks, so match records by the NPC's authored
+    // shop ID as well as by any Merchant component already attached.
+    let found: Vec<(Entity, ShopId)> = {
+        let mut query = world.query::<(Entity, Option<&NpcId>, Option<&Merchant>)>();
+        let npcs = world.resource::<Npcs>();
         query
             .iter(world)
             .filter_map(|(entity, npc, merchant)| {
-                let by_npc = ContentId::new(npc.key());
-                let record_id = if state.merchants.contains_key(&by_npc) {
-                    Some(by_npc)
-                } else {
-                    merchant
-                        .map(Merchant::id)
-                        .filter(|id| state.merchants.contains_key(id))
-                };
+                let record_id = npc
+                    .and_then(|&id| npcs.shop(id))
+                    .filter(|shop| state.merchants.contains_key(shop))
+                    .or_else(|| {
+                        merchant
+                            .map(Merchant::id)
+                            .filter(|id| state.merchants.contains_key(id))
+                    });
                 record_id.map(|id| (entity, id))
             })
             .collect()

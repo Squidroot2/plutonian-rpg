@@ -1300,6 +1300,7 @@ pub(crate) fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, S
                 0,
                 &mut run,
                 test_items(),
+                crate::content::test_shops(),
                 &crate::content::test_npcs(),
                 test_placements(),
                 test_powers(),
@@ -2196,7 +2197,7 @@ pub(crate) struct SurfaceStaging {
     pub(crate) relay_victim: EncounterId,
     pub(crate) surface_disposable: EncounterId,
     pub(crate) renewing_pickup: ContentId,
-    pub(crate) merchant_id: ContentId,
+    pub(crate) merchant_id: ShopId,
     pub(crate) experience: Experience,
     pub(crate) level: crate::level::Level,
 }
@@ -2222,7 +2223,9 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
         .expect("a renewing Nivalis Basin pickup")
         .id;
     world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
-    world.resource_mut::<ShopUnlocks>().tovan = true;
+    world
+        .resource_mut::<ShopUnlocks>()
+        .unlock(ShopId::new("tovan"));
     world.actor_data_mut::<Scrip>().0 = 42;
     let mut experience = *world.actor_data::<Experience>();
     let mut progress = *world.actor_data::<CharacterProgress>();
@@ -2269,7 +2272,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
         .expect("innkeeper health")
         .set_current(0.0);
     world.entity_mut(innkeeper).insert(Dead);
-    let merchant_id = ContentId::new("tovan");
+    let merchant_id = ShopId::new("tovan");
     let merchant = world
         .spawn(Merchant::new(
             merchant_id,

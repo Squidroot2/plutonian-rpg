@@ -6,7 +6,7 @@
 //! (`+Z`), so the whole Area continues the way the player was already walking.
 
 use crate::{
-    content::{Items, NpcId, Npcs},
+    content::{Items, NpcId, Npcs, Shops},
     crossing::spawn_stationed_speaker,
     dungeon::DungeonTarget,
     loading::{GameAssets, spawn_static_scenes},
@@ -169,8 +169,7 @@ fn spawn_the_order(
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    npcs: Res<Npcs>,
-    items: Res<Items>,
+    (npcs, items, shops): (Res<Npcs>, Res<Items>, Res<Shops>),
     mut commands: Commands,
 ) {
     if event.area != Area::ClaraAbbey || *layout != WorldLayout::Campaign {
@@ -186,6 +185,7 @@ fn spawn_the_order(
             &mut commands,
             &npcs,
             &items,
+            &shops,
             &character,
             id,
             ORIGIN + post,

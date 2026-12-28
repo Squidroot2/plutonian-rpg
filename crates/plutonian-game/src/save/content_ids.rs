@@ -38,7 +38,7 @@ pub(super) struct WireSnapshot {
     progression: SavedProgress<String>,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
-    world: SavedWorld,
+    world: SavedWorld<String>,
     powers: KnownPowers<String>,
     equipped_consumable: Option<String>,
     lantern: crate::lantern::LanternState,
@@ -347,7 +347,22 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .map(string_encounter)
                 .collect(),
         },
-        world: snapshot.world.clone(),
+        world: SavedWorld {
+            hostile_groups: snapshot.world.hostile_groups.clone(),
+            unlocked_shops: snapshot
+                .world
+                .unlocked_shops
+                .iter()
+                .map(|id| id.key().to_owned())
+                .collect(),
+            day: snapshot.world.day,
+            nivalis_basin_last_kill: snapshot.world.nivalis_basin_last_kill,
+            relay_last_kill: snapshot.world.relay_last_kill,
+            worm_nest_last_kill: snapshot.world.worm_nest_last_kill,
+            inn_cellar_last_kill: snapshot.world.inn_cellar_last_kill,
+            clara_abbey_last_kill: snapshot.world.clara_abbey_last_kill,
+            auditor_meeting_day: snapshot.world.auditor_meeting_day,
+        },
         scrip: snapshot.scrip,
         powers: KnownPowers {
             known: snapshot
@@ -378,7 +393,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             .iter()
             .map(|(id, merchant)| {
                 (
-                    id.as_str().to_owned(),
+                    id.key().to_owned(),
                     SavedMerchant {
                         stock: merchant
                             .stock
@@ -524,7 +539,7 @@ pub(super) fn into_snapshot(
                 .map(|id| parse_encounter(&id))
                 .collect::<io::Result<_>>()?,
         },
-        world: wire.world,
+        world: parse_world(wire.world)?,
         scrip: wire.scrip,
         powers: parse_powers(wire.powers)?,
         equipped_consumable: wire
@@ -541,30 +556,53 @@ pub(super) fn into_snapshot(
                 .map(|id| ContentId::parse(&id).map_err(invalid_save))
                 .collect::<io::Result<_>>()?,
         ),
-        merchants: wire
-            .merchants
-            .into_iter()
-            .map(|(id, merchant)| {
-                let id = ContentId::parse(&id).map_err(invalid_save)?;
-                let stock = merchant
-                    .stock
-                    .into_iter()
-                    .map(|(item, quantity)| Ok((parse_item(&item)?, quantity)))
-                    .collect::<io::Result<_>>()?;
-                Ok((
-                    id,
-                    SavedMerchant {
-                        stock,
-                        purse: merchant.purse,
-                        restock_started_day: merchant.restock_started_day,
-                    },
-                ))
-            })
-            .collect::<io::Result<_>>()?,
+        merchants: parse_merchants(wire.merchants)?,
         collected_pickups: collected
             .into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))
             .collect::<io::Result<_>>()?,
         npcs: BTreeMap::new(),
     })
+}
+
+fn parse_world(world: SavedWorld<String>) -> io::Result<SavedWorld> {
+    Ok(SavedWorld {
+        hostile_groups: world.hostile_groups,
+        unlocked_shops: world
+            .unlocked_shops
+            .into_iter()
+            .map(|id| ShopId::parse(&id).map_err(invalid_save))
+            .collect::<io::Result<_>>()?,
+        day: world.day,
+        nivalis_basin_last_kill: world.nivalis_basin_last_kill,
+        relay_last_kill: world.relay_last_kill,
+        worm_nest_last_kill: world.worm_nest_last_kill,
+        inn_cellar_last_kill: world.inn_cellar_last_kill,
+        clara_abbey_last_kill: world.clara_abbey_last_kill,
+        auditor_meeting_day: world.auditor_meeting_day,
+    })
+}
+
+fn parse_merchants(
+    merchants: BTreeMap<String, SavedMerchant<String>>,
+) -> io::Result<BTreeMap<ShopId, SavedMerchant>> {
+    merchants
+        .into_iter()
+        .map(|(id, merchant)| {
+            let id = ShopId::parse(&id).map_err(invalid_save)?;
+            let stock = merchant
+                .stock
+                .into_iter()
+                .map(|(item, quantity)| Ok((parse_item(&item)?, quantity)))
+                .collect::<io::Result<_>>()?;
+            Ok((
+                id,
+                SavedMerchant {
+                    stock,
+                    purse: merchant.purse,
+                    restock_started_day: merchant.restock_started_day,
+                },
+            ))
+        })
+        .collect()
 }

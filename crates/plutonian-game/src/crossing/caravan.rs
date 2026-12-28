@@ -1,12 +1,12 @@
 //! The two wagon parties share a route and carry their own pose and animation state.
-use std::collections::BTreeMap;
-
 use super::{CrossingGate, GATE_CENTER, village};
+#[cfg(test)]
+use crate::trading::Merchant;
 use crate::{
     appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
-    content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
-    dialogue::Dialogue,
+    content::{ActorCapability, ActorKind, Items, LocationId, NpcId, Npcs, Placements, Shops},
+    dialogue::{Dialogue, Speaker},
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
@@ -19,7 +19,6 @@ use crate::{
     save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
     statuses::{ActorStatuses, StatusProfile},
     terrain::{ground_heading, walkable_height},
-    trading::Merchant,
     weapon::{WeaponAttack, WeaponStance},
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -77,21 +76,13 @@ pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// at conversational distance (feet origin, grounded by probe).
 pub const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
 pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
-const TOVAN_PURSE: u64 = 300;
 /// Shared caravan-villager body size for colliders and settled poses.
 pub const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLIDER_RADIUS_M);
 
-/// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
+/// Build Tovan's baseline workshop stock and purse from the shop catalog.
+#[cfg(test)]
 pub(crate) fn tovan_merchant() -> Merchant {
-    Merchant::new(
-        ContentId::new(NpcId::Tovan.key()),
-        BTreeMap::from([
-            (ItemKind::MethanePouch, 4),
-            (ItemKind::Scrap, 8),
-            (ItemKind::MethaneIce, 6),
-        ]),
-        TOVAN_PURSE,
-    )
+    crate::content::test_shops().merchant(crate::content::ShopId::new("tovan"))
 }
 
 const ARRIVAL_DISTANCE_M: f32 = 20.0;
@@ -320,8 +311,7 @@ pub(super) fn spawn_stationed_speakers(
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    npcs: Res<Npcs>,
-    items: Res<Items>,
+    (npcs, items, shops): (Res<Npcs>, Res<Items>, Res<Shops>),
     journal: Res<QuestJournal>,
     clock: Res<RespawnClock>,
     mut commands: Commands,
@@ -350,6 +340,7 @@ pub(super) fn spawn_stationed_speakers(
             &mut commands,
             &npcs,
             &items,
+            &shops,
             &character,
             id,
             post,
@@ -359,11 +350,58 @@ pub(super) fn spawn_stationed_speakers(
     }
 }
 
+/// Spawn civilian (and optionally merchant) NPCs authored in
+/// `Placements::npc_placements` for the requested Area, reusing the same
+/// speaker assembly path as stationed speakers.
+pub(crate) fn spawn_npc_placements(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    assets: Res<GameAssets>,
+    models: Res<Assets<Gltf>>,
+    (placements, npcs, items, shops): (Res<Placements>, Res<Npcs>, Res<Items>, Res<Shops>),
+    mut commands: Commands,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    let mut matching = placements
+        .npc_placements()
+        .filter(|entry| entry.area == event.area)
+        .peekable();
+    if matching.peek().is_none() {
+        return;
+    }
+    let character = models
+        .get(&assets.character)
+        .expect("the validated character rig must remain loaded")
+        .scenes[0]
+        .clone();
+    for entry in matching {
+        let entity = spawn_stationed_speaker(
+            &mut commands,
+            &npcs,
+            &items,
+            &shops,
+            &character,
+            entry.npc,
+            entry.position.into(),
+            Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
+            false,
+        );
+        commands.entity(entity).insert(Speaker::new(
+            entry.npc,
+            entry.area,
+            entry.interaction_height_m,
+        ));
+    }
+}
+
 /// Spawn one civilian standing at `post`, with the villagers' body and behavior.
 pub fn spawn_stationed_speaker(
     commands: &mut Commands,
     npcs: &Npcs,
     items: &Items,
+    shops: &Shops,
     character: &Handle<WorldAsset>,
     id: NpcId,
     post: Vec3,
@@ -396,6 +434,9 @@ pub fn spawn_stationed_speaker(
         Visibility::default(),
     ));
     npcs.hit_behaviors(id).insert_into(&mut speaker);
+    if let Some(merchant) = npcs.merchant(id, shops) {
+        speaker.insert(merchant);
+    }
     if post != OFFSTAGE {
         speaker.insert(village::speaker(npcs, id));
     }
@@ -1012,7 +1053,7 @@ pub(super) fn settle_villagers(
     )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
-    (run, npcs): (Res<RunSave>, Res<Npcs>),
+    (run, npcs, shops): (Res<RunSave>, Res<Npcs>, Res<Shops>),
     mut commands: Commands,
 ) {
     if !caravan.single().is_ok_and(Caravan::is_parked) {
@@ -1052,8 +1093,7 @@ pub(super) fn settle_villagers(
         } else {
             entity.insert((village::Homebound::new(id), village::travel()));
         }
-        if id == NpcId::Tovan {
-            let mut merchant = tovan_merchant();
+        if let Some(mut merchant) = npcs.merchant(id, &shops) {
             if let Some(saved) = checkpoint.and_then(|save| save.merchant(merchant.id())) {
                 merchant.apply_saved(saved);
             }
@@ -1179,7 +1219,7 @@ mod tests {
     use super::*;
     use crate::{
         attributes::PriceMultiplier,
-        content::test_items,
+        content::{ContentId, test_items},
         crafting::KnownRecipes,
         dialogue::{DialogueContextMut, choose_shipped_topic},
         inventory::Inventory,
@@ -1284,7 +1324,11 @@ mod tests {
                     Some("samples_needed")
                 );
                 assert!(!context.journal.is_complete(TOVANS_MYCELIUM));
-                assert!(!context.shop_unlocks.tovan);
+                assert!(
+                    !context
+                        .shop_unlocks
+                        .is_unlocked(crate::content::ShopId::new("tovan"))
+                );
                 assert_eq!(context.scrip.get(), 0);
 
                 assert!(context.inventory.add(ItemKind::Mycelium, 1, items));
@@ -1294,7 +1338,11 @@ mod tests {
                 );
                 assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
                 assert_eq!(context.scrip.get(), expected_payout);
-                assert!(context.shop_unlocks.tovan);
+                assert!(
+                    context
+                        .shop_unlocks
+                        .is_unlocked(crate::content::ShopId::new("tovan"))
+                );
                 assert!(context.journal.is_complete(TOVANS_MYCELIUM));
                 assert_eq!(context.journal.take_completion_xp(), 60);
 

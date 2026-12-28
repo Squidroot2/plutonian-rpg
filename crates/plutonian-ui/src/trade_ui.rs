@@ -1069,7 +1069,7 @@ mod tests {
     use bevy::input::mouse::AccumulatedMouseScroll;
     use plutonian_game::{
         attributes::PriceMultiplier,
-        content::{ContentId, test_items},
+        content::test_items,
         interaction::pointer_click,
         player::PlayerWorldExt as _,
         save::RespawnClock,
@@ -1106,7 +1106,11 @@ mod tests {
         let merchant = app
             .world_mut()
             .spawn((
-                Merchant::new(ContentId::new("tovan"), merchant_stock, merchant_purse),
+                Merchant::new(
+                    plutonian_game::content::ShopId::new("tovan"),
+                    merchant_stock,
+                    merchant_purse,
+                ),
                 Name::new("Tovan"),
                 Transform::from_xyz(0.0, 0.905, -2.0),
             ))

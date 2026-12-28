@@ -75,6 +75,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     snapshot
         .apply_catalogs(
             test_items(),
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -95,6 +96,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     let error = stranger
         .apply_catalogs(
             test_items(),
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),

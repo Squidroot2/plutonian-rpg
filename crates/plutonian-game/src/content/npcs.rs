@@ -1,6 +1,6 @@
 use super::{
     AppearanceChoices, AppearancePiece, BodyBuild, Catalog, ContentId, GrowthStyle, Items,
-    MarkingStyle, PlutonianAppearance, SurfaceRole,
+    MarkingStyle, PlutonianAppearance, ShopId, Shops, SurfaceRole,
 };
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
@@ -10,6 +10,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     npc_flight::FleeState,
     quest::{HitQuestAction, QuestActionOnPlayerHit},
+    trading::Merchant,
     world::Area,
 };
 use bevy::prelude::*;
@@ -220,6 +221,9 @@ struct NpcDefinition {
     area: Area,
     #[serde(default)]
     role: NpcRole,
+    /// Optional shop identity from the shop catalog attached to this NPC.
+    #[serde(default)]
+    shop: Option<ShopId>,
     /// Flight on a confirmed player hit. Omitted, civilians take the
     /// civilian profile and guards none; explicit choices are validated
     /// against the role (see [`Npcs::validate`]).
@@ -589,6 +593,43 @@ impl Npcs {
         Ok(())
     }
 
+    pub(crate) fn validate_references(&self, shops: &Shops) -> Result<(), String> {
+        let mut owners = BTreeMap::new();
+        for npc in &self.0 {
+            let Some(shop) = npc.shop else {
+                continue;
+            };
+            if !shops.contains(shop) {
+                return Err(format!(
+                    "{} entry {}: field shop names unknown shop {shop}",
+                    Self::PATH,
+                    npc.id.key()
+                ));
+            }
+            if npc.role != NpcRole::Civilian || npc.id == NpcId::Nemi {
+                let reason = if npc.role != NpcRole::Civilian {
+                    "guards"
+                } else {
+                    "Nemi"
+                };
+                return Err(format!(
+                    "{} entry {}: field shop is not supported for {reason} because their spawn path does not attach a Merchant",
+                    Self::PATH,
+                    npc.id.key()
+                ));
+            }
+            if let Some(first) = owners.insert(shop, npc.id) {
+                return Err(format!(
+                    "{} entry {}: field shop {shop} is already owned by {}",
+                    Self::PATH,
+                    npc.id.key(),
+                    first.key()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn definition(&self, id: NpcId) -> Option<&NpcDefinition> {
         self.0.iter().find(|entry| entry.id == id)
     }
@@ -617,6 +658,22 @@ impl Npcs {
 
     pub fn role(&self, id: NpcId) -> NpcRole {
         self.require(id).role
+    }
+
+    pub fn shop(&self, id: NpcId) -> Option<ShopId> {
+        self.definition(id).and_then(|npc| npc.shop)
+    }
+
+    pub fn shop_owner(&self, shop: ShopId) -> Option<NpcId> {
+        self.0
+            .iter()
+            .find(|npc| npc.shop == Some(shop))
+            .map(|npc| npc.id)
+    }
+
+    /// Build the authored [`Merchant`] component for `id`, if this NPC runs a shop.
+    pub fn merchant(&self, id: NpcId, shops: &Shops) -> Option<Merchant> {
+        self.shop(id).map(|shop| shops.merchant(shop))
     }
 
     /// Whether checkpoints keep an NPC record for `id`. Guards persist as
@@ -1060,6 +1117,7 @@ mod tests {
             &mut commands,
             npcs,
             items,
+            crate::content::test_shops(),
             &Handle::default(),
             NpcId::Ilo,
             Vec3::ZERO,

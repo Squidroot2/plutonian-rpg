@@ -433,6 +433,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
         let placements: Placements = ron::from_str(catalog).expect("invalid entries still parse");
         let boot_error = validate_catalogs(
             items,
+            test_shops(),
             enemies,
             &placements,
             npcs,
@@ -583,6 +584,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         .retain(|link| link.from != stranded && link.to != stranded);
     let boot_error = validate_catalogs(
         test_items(),
+        test_shops(),
         test_enemies(),
         test_placements(),
         &test_npcs(),
@@ -912,6 +914,7 @@ fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
     let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
     let boot_error = validate_catalogs(
         test_items(),
+        test_shops(),
         test_enemies(),
         &placements,
         &test_npcs(),
@@ -1136,6 +1139,7 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
         mutate(&mut placements);
         let error = validate_catalogs(
             test_items(),
+            test_shops(),
             test_enemies(),
             &placements,
             &test_npcs(),
@@ -1278,4 +1282,194 @@ fn broken_identity_references_name_the_record_and_field() {
     for part in ["Quartermaster", "field id", "quartermaster"] {
         assert!(error.contains(part), "{error}");
     }
+}
+
+fn assert_catalog_edits_rejected(cases: &[(&str, Vec<(&str, &str, &str)>, &[&str])]) {
+    fn append_npc_placement(file: &str, entry: &str) -> String {
+        let body = file.trim_end().strip_suffix(')').expect("placements close");
+        format!("{body}    npc_placements: [{entry}],\n)")
+    }
+    fn replace_once(file: &str, target: &str, replacement: &str) -> String {
+        let (head, tail) = file
+            .split_once(target)
+            .unwrap_or_else(|| panic!("fixture must contain {target:?}"));
+        format!("{head}{replacement}{tail}")
+    }
+    for (name, edits, expected) in cases {
+        let temp = TempDataRoot::copy_shipped(name);
+        for (path, payload, kind) in edits {
+            edit_catalog(&temp, path, |file| match *kind {
+                "append_npc" | "append_list" => append_entry(file, payload),
+                "add_profile" => with_profile(file, payload),
+                "replace_tovan_unlock" => replace_once(file, r#"UnlockShop("tovan")"#, payload),
+                "replace_field" => {
+                    let (target, replacement) = payload
+                        .split_once('|')
+                        .expect("replace_field payload uses target|replacement");
+                    replace_once(file, target, replacement)
+                }
+                "add_encounter" => replace_once(
+                    file,
+                    "encounters: [",
+                    &format!("encounters: [\n        {payload}"),
+                ),
+                "add_npc_placement" => append_npc_placement(file, payload),
+                other => unreachable!("unknown edit kind {other}"),
+            });
+        }
+        let error =
+            validate_data_root(temp.path()).expect_err(&format!("{name} must fail validation"));
+        for part in *expected {
+            assert!(
+                error.contains(part),
+                "{name}: expected {part:?} in {error:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn broken_merchant_and_placement_references_are_rejected() {
+    let cases = [
+        (
+            "broken-npc-loadout",
+            vec![(
+                "npcs/catalog.npc.ron",
+                r#"(id: "quartermaster", name: "Quartermaster", equipment: [(slot: Body, item: "no_such_armor")]),"#,
+                "append_npc",
+            )],
+            &["quartermaster", "no_such_armor"][..],
+        ),
+        (
+            "unknown-npc-shop",
+            vec![
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"(id: "quartermaster", name: "Quartermaster", shop: Some("missing_shop")),"#,
+                    "append_npc",
+                ),
+                (
+                    "dialogue/campaign.dialogue.ron",
+                    QUARTERMASTER_PROFILE,
+                    "add_profile",
+                ),
+            ],
+            &["quartermaster", "field shop", "missing_shop"],
+        ),
+        (
+            "shop-on-guard",
+            vec![
+                (
+                    "shops/catalog.shop.ron",
+                    r#"(id: "guard_shop", purse: 50, stock: []),"#,
+                    "append_list",
+                ),
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"id: "sella",|id: "sella", shop: Some("guard_shop"),"#,
+                    "replace_field",
+                ),
+            ],
+            &["sella", "field shop", "guards"],
+        ),
+        (
+            "shop-on-nemi",
+            vec![
+                (
+                    "shops/catalog.shop.ron",
+                    r#"(id: "nemi_shop", purse: 50, stock: []),"#,
+                    "append_list",
+                ),
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"id: "nemi",|id: "nemi", shop: Some("nemi_shop"),"#,
+                    "replace_field",
+                ),
+            ],
+            &["nemi", "field shop", "Nemi"],
+        ),
+        (
+            "duplicate-shop-owner",
+            vec![
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"(id: "quartermaster", name: "Quartermaster", shop: Some("tovan")),"#,
+                    "append_npc",
+                ),
+                (
+                    "dialogue/campaign.dialogue.ron",
+                    QUARTERMASTER_PROFILE,
+                    "add_profile",
+                ),
+            ],
+            &["quartermaster", "tovan", "already owned"],
+        ),
+        (
+            "unknown-unlock-shop",
+            vec![(
+                "dialogue/campaign.dialogue.ron",
+                r#"UnlockShop("missing_shop")"#,
+                "replace_tovan_unlock",
+            )],
+            &["UnlockShop", "unknown shop missing_shop"],
+        ),
+        (
+            "unknown-encounter-enemy",
+            vec![(
+                "world/catalog.placement.ron",
+                r#"(id: "extra_bad", enemy: "no_such_enemy", area: NivalisBasin, position: (12.0, 0.0, 12.0)),"#,
+                "add_encounter",
+            )],
+            &["extra_bad", "no_such_enemy"],
+        ),
+        (
+            "npc-placement-unknown-npc",
+            vec![(
+                "world/catalog.placement.ron",
+                r#"(id: "qm_post", npc: "ghost", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                "add_npc_placement",
+            )],
+            &["qm_post", "unknown NPC ghost"],
+        ),
+        (
+            "npc-placement-guard-role",
+            vec![(
+                "world/catalog.placement.ron",
+                r#"(id: "sella_dup", npc: "sella", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                "add_npc_placement",
+            )],
+            &["sella_dup", "civilian", "sella"],
+        ),
+        (
+            "npc-placement-wrong-area",
+            vec![
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"(id: "quartermaster", name: "Quartermaster", area: OldRelay),"#,
+                    "append_npc",
+                ),
+                (
+                    "dialogue/campaign.dialogue.ron",
+                    QUARTERMASTER_PROFILE,
+                    "add_profile",
+                ),
+                (
+                    "world/catalog.placement.ron",
+                    r#"(id: "qm_post", npc: "quartermaster", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                    "add_npc_placement",
+                ),
+            ],
+            &["qm_post", "field area", "OldRelay"],
+        ),
+        (
+            "npc-placement-dedicated-mechanic",
+            vec![(
+                "world/catalog.placement.ron",
+                r#"(id: "nemi_dup", npc: "nemi", area: NivalisBasin, position: (2.0, 0.0, 2.0), facing_xz: (0.0, 1.0))"#,
+                "add_npc_placement",
+            )],
+            &["nemi_dup", "dedicated mechanic", "nemi"],
+        ),
+    ];
+    assert_catalog_edits_rejected(&cases);
 }

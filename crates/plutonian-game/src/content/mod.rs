@@ -18,6 +18,7 @@ mod placements;
 mod plutonian_appearance;
 mod powers;
 mod recipes;
+mod shops;
 mod skills;
 mod statuses;
 #[cfg(any(test, feature = "test-support"))]
@@ -25,3 +26,5 @@ pub mod test_support;
 #[cfg(test)]
 pub(crate) mod tests;
 pub use content::*;
+#[cfg(test)]
+pub(crate) use placements::spawn_encounters as spawn_encounters_for_test;

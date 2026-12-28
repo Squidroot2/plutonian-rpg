@@ -14,6 +14,7 @@ fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
     };
     let catalogs = [
         "items/catalog.item.ron",
+        "shops/catalog.shop.ron",
         "enemies/catalog.enemy.ron",
         "world/catalog.placement.ron",
         "npcs/catalog.npc.ron",
@@ -44,7 +45,7 @@ fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
     let output = run();
     assert!(!output.status.success());
     let partial = String::from_utf8(output.stdout).expect("UTF-8 partial report");
-    assert!(partial.lines().eq(reported.lines().take(2)));
+    assert!(partial.lines().eq(reported.lines().take(3)));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("world/catalog.placement.ron: "));
     fs::remove_dir_all(root).expect("remove validator fixture");
 }
@@ -181,6 +182,7 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
         stdout.lines().collect::<Vec<_>>(),
         [
             "Validated items/catalog.item.ron",
+            "Validated shops/catalog.shop.ron",
             "Validated enemies/catalog.enemy.ron"
         ]
     );
@@ -263,6 +265,7 @@ fn copy_data(root: &Path) {
     // Copy the catalogs the validator needs for a fully valid root.
     for directory in [
         "items",
+        "shops",
         "enemies",
         "npcs",
         "world",

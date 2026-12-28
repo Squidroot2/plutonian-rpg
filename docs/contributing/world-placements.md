@@ -13,6 +13,9 @@ For example, a new entry in `pickups` can look like this:
 Check ground clearance in the game.
 Keep the ID when adjusting the position.
 Guard posts use their Nivalis Basin home and share the encounter ID namespace.
+Data-only civilian (and merchant) NPCs live in `npc_placements`,
+referencing an existing civilian NPC in `data/npcs/catalog.npc.ron` with matching Area,
+position, facing direction, and optional `interaction_height_m`.
 No placement needs a Region label.
 
 ## Verification
