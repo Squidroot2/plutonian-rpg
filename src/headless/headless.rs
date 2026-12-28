@@ -245,15 +245,13 @@ fn craft_one_pouch_at_a_station(app: &mut App, recipe: &crate::content::Recipe) 
         .actor_data::<Inventory>()
         .count(recipe.output.item);
     let player_position = app.world().actor_data::<Transform>().translation;
-    let station = app
-        .world_mut()
-        .spawn((
-            recipe.station,
-            Transform::from_translation(
-                player_position + Vec3::new(0.0, crate::interaction::INTERACT_HEIGHT, -1.5),
-            ),
-        ))
-        .id();
+    let area = app.world().actor_data::<Player>().area;
+    let station = crate::test_app::spawn_crafting_station(
+        app.world_mut(),
+        recipe.station,
+        area,
+        player_position + Vec3::new(0.0, crate::interaction::INTERACT_HEIGHT, -1.5),
+    );
     app.world_mut()
         .resource_mut::<crate::crafting::ActiveCraftingStation>()
         .0 = Some(station);
@@ -781,7 +779,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         .expect("roach health")
         .set_current(1.0);
     super::use_dungeon(&mut app, DungeonTarget::Exit);
-    super::wait_for_transfer(&mut app, Area::Surface);
+    super::wait_for_transfer(&mut app, Area::NivalisBasin);
     outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
     let worm = encounter(world, worm_id);
@@ -865,7 +863,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         contact: None,
     });
     app.update();
-    super::assert_resident(app.world_mut(), Area::Surface);
+    super::assert_resident(app.world_mut(), Area::NivalisBasin);
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
     super::wait_for_transfer(&mut app, Area::OldRelay);
     let restored = encounter(app.world_mut(), relay_id);
@@ -1132,7 +1130,7 @@ fn fresh_campaign_seeds_no_loose_ground_loot() {
 /// positions this verifies instead of hand-picking heights.
 ///
 /// Roof placement is not forbidden in general:
-/// authoring a Surface pickup above a roof grounds it on that roof,
+/// authoring a Nivalis Basin pickup above a roof grounds it on that roof,
 /// and it passes here when the roof is the first surface below it
 /// and is walkable for an actor (see `terrain::walkable_height`).
 /// A steep roof whose normal is too sloped for actors fails that check.
@@ -1228,7 +1226,7 @@ pub(super) fn assert_pickup_grounded(
 /// where that terrain has a known elevation or a named locator:
 /// the cavern chamber floor, the Old Relay floor, the South Basin shelf,
 /// or the worm nest hollow.
-/// The remaining Surface ground is the outpost,
+/// The remaining Nivalis Basin ground is the outpost,
 /// where floors sit at several elevations (ice, decks, and mattresses),
 /// so the resting and walkable checks in the caller are its area check.
 fn assert_pickup_on_area_ground(
@@ -1274,9 +1272,9 @@ fn assert_pickup_on_area_ground(
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
         ),
-        Area::Surface => {
+        Area::NivalisBasin => {
             // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
-            if locations.hud_label(Area::Surface, position) == "HUSHCAP CAVERNS" {
+            if locations.hud_label(Area::NivalisBasin, position) == "HUSHCAP CAVERNS" {
                 assert!(
                     (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
                         ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
@@ -1301,7 +1299,7 @@ fn area_ground_accepts_each_known_floor() {
     let locations = shipped_locations();
     assert_pickup_on_area_ground(
         id,
-        Area::Surface,
+        Area::NivalisBasin,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + clearance, 110.0),
         &locations,
     );
@@ -1317,9 +1315,24 @@ fn area_ground_accepts_each_known_floor() {
         crate::worm_nest::ORIGIN + Vec3::new(0.0, clearance, -18.0),
         &locations,
     );
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(0.0, -1.9, 60.0), &locations);
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(-54.0, 0.02, -66.0), &locations);
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(10.5, -0.29, -4.8), &locations);
+    assert_pickup_on_area_ground(
+        id,
+        Area::NivalisBasin,
+        Vec3::new(0.0, -1.9, 60.0),
+        &locations,
+    );
+    assert_pickup_on_area_ground(
+        id,
+        Area::NivalisBasin,
+        Vec3::new(-54.0, 0.02, -66.0),
+        &locations,
+    );
+    assert_pickup_on_area_ground(
+        id,
+        Area::NivalisBasin,
+        Vec3::new(10.5, -0.29, -4.8),
+        &locations,
+    );
 }
 
 #[test]
@@ -1328,7 +1341,7 @@ fn area_ground_rejects_a_cavern_roof() {
     let locations = shipped_locations();
     assert_pickup_on_area_ground(
         crate::content::ContentId::new("area_ground_probe"),
-        Area::Surface,
+        Area::NivalisBasin,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + 3.0, 110.0),
         &locations,
     );
@@ -1382,7 +1395,7 @@ fn bed_save_death_and_reload_restore_the_world() {
         *world.resource::<NextState<GameState>>(),
         NextState::Unchanged
     ));
-    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
     assert!(world.get::<Dead>(world.player_entity()).is_none());
     let bed = tent_bed(world);
     world.write_message(SaveAtBed::new(bed));
@@ -1475,7 +1488,7 @@ fn bed_save_death_and_reload_restore_the_world() {
             .any(|name| matches!(name.as_str(), "Level-up overlay" | "Level-up burst")),
         "the restored player should have no level-up effects"
     );
-    super::assert_resident(app.world_mut(), Area::Surface);
+    super::assert_resident(app.world_mut(), Area::NivalisBasin);
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
     super::wait_for_transfer(&mut app, Area::OldRelay);
     assert_reloaded_relay(app.world_mut());
@@ -1524,7 +1537,7 @@ fn prepare_saved_state(app: &mut App) {
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
     super::use_dungeon(app, DungeonTarget::Exit);
-    super::wait_for_transfer(app, Area::Surface);
+    super::wait_for_transfer(app, Area::NivalisBasin);
     outpost::place_player(app, WorldLayout::Campaign.start());
     let world = app.world_mut();
     world.set_player_data((

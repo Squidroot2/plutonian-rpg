@@ -240,7 +240,7 @@ fn next_corner(
     match walk.path.follow(
         queue,
         PathKey::new(entity, PathSlot::Homebound),
-        Area::Surface,
+        Area::NivalisBasin,
         PathPriority::Observable,
         pose.translation,
         goal,

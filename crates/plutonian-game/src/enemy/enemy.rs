@@ -1,6 +1,7 @@
 use super::{
-    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, TargetPassing, follow_return_paths,
-    pursue_destination, ranged, snapshot_crowd, step_search, target_ground,
+    BiteApproach, PursuitCrowd, ReturnPath, SearchStep, TargetPassing, clear_crowd,
+    clear_crowd_on_reset, follow_return_paths, pursue_destination, ranged, snapshot_crowd,
+    step_search, target_ground,
 };
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
@@ -510,7 +511,9 @@ impl Plugin for EnemyPlugin {
                 crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
+            .add_observer(clear_crowd_on_reset)
             .add_observer(cancel_slot_on_remove::<ReturnPath>(PathSlot::Return))
+            .add_systems(OnEnter(GameState::Transferring), clear_crowd)
             .add_systems(
                 FixedUpdate,
                 snapshot_crowd
@@ -1353,11 +1356,28 @@ pub(crate) fn move_ground_enemies(
             _ => (1.0, 0.0),
         };
         let speed = effective_ground_speed(motion.speed, factor, flat_delta);
-        let velocity = toward.clamp_length_max(speed * delta) / delta;
-        let proposed = position + velocity * delta;
-        if motion.step_height(&spatial, &support, proposed).is_none() {
-            continue;
-        }
+        let advance = toward.clamp_length_max(speed * delta);
+        let proposed = position + advance;
+        // An actor can settle on a sub-step sliver of face too steep for the
+        // center probe, where every micro-step fails while support resumes
+        // within one ground step — the stride `has_ground_support` samples.
+        // Cross that sliver in one slide instead of freezing with a
+        // destination set (#1231).
+        let advance = if motion.step_height(&spatial, &support, proposed).is_some() {
+            advance
+        } else {
+            let Some(direction) = toward.try_normalize() else {
+                continue;
+            };
+            // Never stride past the destination: an unsupported destination
+            // must freeze the actor, not oscillate around it.
+            let far = position + direction * toward.length().min(MAX_GROUND_STEP);
+            if !motion.has_ground_support(&spatial, &support, position, far) {
+                continue;
+            }
+            far - position
+        };
+        let velocity = advance / delta;
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
         let slid = slide_enemy(
             &mover,
@@ -1368,11 +1388,15 @@ pub(crate) fn move_ground_enemies(
             delta,
             &filter,
         );
+        // Depenetration can lift the origin above its floor (a trailing body
+        // part straddling a crest); extend the grounding probe by that lift
+        // so its reach stays anchored to the pre-move height (#1231).
+        let lift_m = (slid.y - position.y).max(0.0);
         if let Some(y) = walkable_height(
             &spatial,
             &support,
             slid + Vec3::Y * MAX_GROUND_STEP,
-            motion.probe_range(),
+            motion.probe_range() + lift_m,
             motion.ground_offset,
         ) {
             transform.translation = slid.with_y(y);
@@ -2038,7 +2062,7 @@ pub(crate) mod tests {
                 HitGlow,
                 visuals.get(&roach::MODEL),
                 Transform::IDENTITY,
-                Area::Surface,
+                Area::NivalisBasin,
                 EncounterClass::Disposable,
                 body,
                 (),
@@ -2085,7 +2109,7 @@ pub(crate) mod tests {
             HitGlow,
             visuals.get(&roach::MODEL),
             Transform::IDENTITY,
-            Area::Surface,
+            Area::NivalisBasin,
             EncounterClass::Disposable,
             EnemyBody {
                 name: "Empty creature".into(),

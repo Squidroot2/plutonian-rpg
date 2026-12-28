@@ -2,8 +2,8 @@
 //!
 //! Any actor carrying [`FleeState`] flees a nearby player, waits until it
 //! feels safe, then walks its captured home back before resuming normal
-//! interaction. Character-specific configuration (such as the keeper's
-//! ground offset and refusal on return) is supplied at spawn.
+//! interaction. Character-specific configuration (such as refusal on
+//! return) is supplied at spawn; every actor's origin is at its feet.
 
 use crate::{
     GameState,
@@ -43,14 +43,13 @@ const TURN_SPEED: f32 = 12.0;
 ///
 /// The saved form ([`SavedFleeState`]) keeps only the captured home and
 /// the current behavior; the return path is transient and replans after
-/// a restore. `ground_offset` and `refuses_on_return` are spawn-time
-/// configuration, so a restored actor keeps the values it was built with.
+/// a restore. `refuses_on_return` is spawn-time configuration, so a
+/// restored actor keeps the value it was built with.
 #[derive(Component)]
 #[require(ActorRelevance)]
 pub struct FleeState {
     home: Option<Vec3>,
     behavior: Behavior,
-    ground_offset: f32,
     refuses_on_return: bool,
     /// The way home while returning. Transient, so never saved.
     path: PathFollower,
@@ -60,14 +59,13 @@ impl FleeState {
     /// An ordinary civilian: grounded on the floor and talkable again
     /// once it reaches home.
     pub(crate) fn civilian() -> Self {
-        Self::new(0.0, false)
+        Self::new(false)
     }
 
-    pub(crate) fn new(ground_offset_m: f32, refuses_on_return: bool) -> Self {
+    pub(crate) fn new(refuses_on_return: bool) -> Self {
         Self {
             home: None,
             behavior: Behavior::Peaceful,
-            ground_offset: ground_offset_m,
             refuses_on_return,
             path: PathFollower::new(AgentSize::Humanoid),
         }
@@ -127,6 +125,12 @@ impl SavedFleeState {
 
     pub(crate) fn is_calm(&self) -> bool {
         matches!(self.behavior, Behavior::Peaceful | Behavior::Refuses)
+    }
+
+    /// The captured home in the actor's feet coordinates, if flight
+    /// has captured one.
+    pub fn home(&self) -> Option<Vec3> {
+        self.home.map(Vec3::from_array)
     }
 }
 
@@ -221,7 +225,7 @@ impl FleeState {
                     PathPriority::Observable,
                     position,
                     home,
-                    self.ground_offset,
+                    0.0,
                     delta,
                     layout,
                 )?;
@@ -304,7 +308,7 @@ pub(crate) fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
 
 /// The Area whose navigation mesh leads a fleeing actor home.
 fn area_of(npcs: &Npcs, id: Option<&NpcId>) -> Area {
-    id.map_or(Area::Surface, |&id| npcs.area(id))
+    id.map_or_else(Area::default, |&id| npcs.area(id))
 }
 
 pub(crate) fn move_fleeing_actors(
@@ -408,8 +412,8 @@ pub(crate) fn move_fleeing_actors(
                 &spatial,
                 &support,
                 output.position + Vec3::Y * MAX_GROUND_STEP,
-                flee.ground_offset + GROUND_PROBE_MARGIN_M,
-                flee.ground_offset,
+                GROUND_PROBE_MARGIN_M,
+                0.0,
             ) else {
                 continue;
             };
@@ -506,7 +510,7 @@ mod tests {
             .world_mut()
             .spawn((
                 flee,
-                Speaker::new(NpcId::Ilo, Area::Surface, 0.35),
+                Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35),
                 Transform::from_translation(home),
                 Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, 1.0),
                 RigidBody::Kinematic,

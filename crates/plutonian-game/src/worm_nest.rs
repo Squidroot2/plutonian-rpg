@@ -30,7 +30,7 @@ const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `outpost_collision.glb`.
 #[cfg(any(test, feature = "test-support"))]
 pub const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
-/// Surface ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).
+/// Nivalis Basin ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).
 pub const SURFACE_ENTRANCE: Vec3 = Vec3::new(-59.5, 0.0, -65.5);
 /// Stable surface approach and return-ledge position directly east of the descent burrow.
 pub const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-57.2, 0.0, -65.5);

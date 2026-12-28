@@ -211,7 +211,7 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
     wait_for_transfer(&mut app, Area::OldRelay);
     assert_wears(&app, &look, "another area");
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     assert_wears(&app, &look, "return");
 
     save_at_checkpoint_bed(&mut app);

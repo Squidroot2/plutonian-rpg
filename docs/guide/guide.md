@@ -62,13 +62,13 @@ follow the blue waystones to retrieve the power core,
 and return it to relight the beacon.
 Rest at your tent before descending the Old Relay hatch to the northwest.
 You can also take Orren's optional **Find Your Footing** movement drill behind the Barracks,
-or explore the surface worm nest and its subterranean burrow to the west at any time.
+or explore the worm nest in Nivalis Basin and its subterranean burrow to the west at any time.
 
 After reading the archive survey log inside the Old Relay,
 clearing the Hushcap threat in South Basin opens the southwest gate and brings the crossing caravan back to Nivalis.
 Follow the road past the overlook to reach Ilo's camp — a lit tent with a free travelers' cot inside, a crafting station outside, and a methane ice seam behind it —
 and continue on to [the Crossing Inn](../images/crossing-inn.png),
-where clearing the infestation unlocks another Surface checkpoint bed.
+where clearing the infestation unlocks another Nivalis Basin checkpoint bed.
 
 Some of the waystones on the road to the inn have gone dark, and you can repair them.
 Use Interact on a dead waystone to pull its spent cell, which gives you scrap,

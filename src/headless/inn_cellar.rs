@@ -350,7 +350,7 @@ fn climb_out_of_inn_cellar(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::InnCellarExit))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::Surface);
+    wait_for_transfer(app, Area::NivalisBasin);
 }
 
 fn assert_cellar_landing(app: &App) {
@@ -372,7 +372,7 @@ fn assert_cellar_landing(app: &App) {
 
 fn assert_surface_return_landing(app: &App) {
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
     assert_eq!(world.resource::<crate::camera::Orbit>().yaw, 0.0);
     assert_eq!(
         world.resource::<crate::camera::Orbit>().pitch,
@@ -397,8 +397,8 @@ fn assert_locked_hatch_notice(app: &App) {
     );
     assert_eq!(
         world.actor_data::<Player>().area,
-        Area::Surface,
-        "a locked attempt must stay on the Surface"
+        Area::NivalisBasin,
+        "a locked attempt must stay in Nivalis Basin"
     );
     assert!(
         !world.resource::<crate::world::transfer::Transfer>().busy(),
@@ -445,7 +445,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     app.world_mut()
         .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
     assert!(
         !app.world()
             .resource::<crate::world::transfer::Transfer>()
@@ -463,7 +463,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
             .actor_data::<crate::experience::DiscoveredLocations>()
             .0
             .contains(&crate::content::ContentId::new("inn")),
-        "entering the cellar must not discover the Surface inn location"
+        "entering the cellar must not discover the Nivalis Basin inn location"
     );
     {
         let world = app.world_mut();
@@ -486,7 +486,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
 
     app.world_mut().trigger(UseDungeonTarget(stale_exit));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
     assert!(
         !app.world()
             .resource::<crate::world::transfer::Transfer>()
@@ -639,7 +639,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         app.world().get_entity(kept_entity).is_err(),
         "the cellar pickup must leave with its Area"
     );
-    assert_resident(app.world_mut(), Area::Surface);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
 
     // A bed save while the cellar is absent records its loose pickup and clock.
     super::outpost::place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
@@ -682,7 +682,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(&mut app);
-    assert_resident(app.world_mut(), Area::Surface);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -867,9 +867,9 @@ fn defeat_surface_substitute_and_storeroom(
     assert!(
         app.world()
             .resource::<RespawnClock>()
-            .last_kill(Area::Surface)
+            .last_kill(Area::NivalisBasin)
             .is_some(),
-        "killing a disposable Surface roach must stamp Surface renewal"
+        "killing a disposable Nivalis Basin roach must stamp Nivalis Basin renewal"
     );
 
     let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
@@ -966,12 +966,12 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
     let renewed_sub = encounter(app.world_mut(), EncounterId::Added(substitute_id));
     assert!(
         app.world().get::<Dead>(renewed_sub).is_none(),
-        "disposable Surface roach must renew after RESPAWN_DAYS"
+        "disposable Nivalis Basin roach must renew after RESPAWN_DAYS"
     );
     let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
     assert!(
         app.world().get::<Dead>(storeroom).is_some(),
-        "storeroom roach must stay dead after Surface renewal"
+        "storeroom roach must stay dead after Nivalis Basin renewal"
     );
     assert_eq!(earned_xp(app.world()), checkpoint_xp);
 
@@ -1002,7 +1002,7 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(app);
-    assert_resident(app.world_mut(), Area::Surface);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
     assert_eq!(earned_xp(app.world()), checkpoint_xp);
     let storeroom_after = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
     assert!(app.world().get::<Dead>(storeroom_after).is_some());
@@ -1038,7 +1038,7 @@ fn verify_full_clear_renewal_and_disk_reload(
     let cleared_xp = earned_xp(app.world());
 
     climb_out_of_inn_cellar(app);
-    // Checkpoint 1 recorded `substitute_id` dead; renew Surface first so it can
+    // Checkpoint 1 recorded `substitute_id` dead; renew Nivalis Basin first so it can
     // be defeated again to arm a fresh renewal cycle after the full clear.
     let sleeps = usize::try_from(RESPAWN_DAYS).expect("RESPAWN_DAYS fits in usize");
     for _ in 0..sleeps {

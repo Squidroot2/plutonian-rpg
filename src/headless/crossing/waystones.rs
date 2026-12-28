@@ -108,7 +108,7 @@ fn dead_waystones_are_repaired_in_two_steps_and_stay_lit() {
     let first = REPAIRABLE_WAYSTONES[0];
     app.world_mut()
         .run_system_once(check_inn_track)
-        .expect("the Surface collision is ready for road probes");
+        .expect("the Nivalis Basin collision is ready for road probes");
     for id in REPAIRABLE_WAYSTONES {
         assert!(!matches_working(app.world_mut(), id), "{id} starts dead");
         assert!(cell_visible(app.world_mut(), id));

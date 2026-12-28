@@ -352,7 +352,7 @@ fn assemble_bed_snapshot(
             },
             unlocked_shops: shop_unlocks.unlocked().collect(),
             day: next_clock.day,
-            surface_last_kill: next_clock.surface_last_kill,
+            nivalis_basin_last_kill: next_clock.nivalis_basin_last_kill,
             relay_last_kill: next_clock.relay_last_kill,
             worm_nest_last_kill: next_clock.worm_nest_last_kill,
             inn_cellar_last_kill: next_clock.inn_cellar_last_kill,
@@ -954,7 +954,7 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(DungeonProgress::default());
         world.insert_resource(WaystoneRepairs::default());
     }
-    let startup = checkpoint.as_deref().map_or(Area::Surface, |save| {
+    let startup = checkpoint.as_deref().map_or_else(Area::default, |save| {
         checkpoint_origin(save.checkpoint_bed)
             .expect("validated checkpoint bed resolves to an origin")
             .area

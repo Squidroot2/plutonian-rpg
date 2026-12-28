@@ -1,7 +1,7 @@
 # World residency baseline
 
 Measured on 2026-12-26 with the workloads in [profiling.md](profiling.md#world-loading-memory-and-residency).
-"Current" is the shipped Surface and "3 copies" adds three copies of its terrain.
+"Current" is the shipped Nivalis Basin and "3 copies" adds three copies of its terrain.
 Tables come from `scripts/residency_bench.py report`;
 everything is observed except the grid replay, which is an **estimate**.
 
@@ -28,22 +28,22 @@ The measured commit differs from the one that added this page only in trace and 
 | Cost | Current | 3 copies | Scales? |
 | --- | --- | --- | --- |
 | Cold launch to playable | 4.1–4.3 s | 14.9–15.3 s | Strongly |
-| Surface navigation generation | 3.5 s | 14.1–14.6 s | With area |
+| Nivalis Basin navigation generation | 3.5 s | 14.1–14.6 s | With area |
 | Peak RSS on a cold start | 2.0 GiB | 5.4 GiB | Strongly (navigation generation) |
 | Warm launch to playable | 0.52–0.62 s | 0.66–0.70 s | Slightly |
 | Checkpoint load | 89–98 ms | 213–225 ms | Yes |
 | Entities / colliders after a new game | 11,996 / 835 | 28,421 / 3,193 | Yes |
-| Navigation polygons, Surface | 8,906 | 35,549 | With area |
-| Surface tour frame p50 / p99 | 2.5 / 3.1 ms | 2.7 / 3.6 ms | Slightly |
+| Navigation polygons, Nivalis Basin | 8,906 | 35,549 | With area |
+| Nivalis Basin tour frame p50 / p99 | 2.5 / 3.1 ms | 2.7 / 3.6 ms | Slightly |
 | Worst stall during a transfer | 39–40 ms | 93–94 ms | Yes |
 | Worst stall on checkpoint load | 56 ms | 126–129 ms | Yes |
-| Return to the Surface | about 400 ms | about 500 ms | Yes |
+| Return to Nivalis Basin | about 400 ms | about 500 ms | Yes |
 | Settled RSS after a new game | 777–819 MiB | 850–857 MiB | Slightly |
 | VRAM | 537 MiB | 537 MiB | No (copies share assets) |
 | Live mesh / glTF assets | 5,795 / 123 | 5,795 / 123 | No (copies share assets) |
 
 Navigation generation is the largest distant cost, and the disk cache hides it after the first launch.
-An uncached 3-copy Surface used half of the game's 30 s transfer build budget.
+An uncached 3-copy Nivalis Basin used half of the game's 30 s transfer build budget.
 Every model in the campaign is requested at load, whatever Area the player is in,
 so asset memory follows campaign content and no residency policy changes it today.
 The copies cannot show how much new art would cost.
@@ -61,10 +61,10 @@ The counts above cannot attribute it; allocator or GPU staging pools are candida
 Swap stayed at zero.
 Repeat this run when checking residency changes.
 
-### Would a neighbourhood keep most of the Surface resident?
+### Would a neighbourhood keep most of Nivalis Basin resident?
 
 Yes.
-A 3 x 3 block of 256 m cells holds on average 84% of the current Surface's triangles and at most 99%,
+A 3 x 3 block of 256 m cells holds on average 84% of the current Nivalis Basin's triangles and at most 99%,
 so it would save little.
 With 128 m cells it holds 58% on average and 96% at most,
 so it still keeps nearly everything at its peak.
@@ -84,8 +84,8 @@ The 128 m and 256 m widths and the 3 x 3 block are starting experiments, not dec
 ## Budget for one outdoor Area
 
 The [size goal](../design/area-residency.md#size-of-one-area) starts at the "3 copies" workload, the largest size measured here.
-That is about four times the Surface terrain as it stood at the commit listed above.
-The ceiling is the fixed totals below, so it does not move as the Surface changes:
+That is about four times Nivalis Basin terrain as it stood at the commit listed above.
+The ceiling is the fixed totals below, so it does not move as Nivalis Basin changes:
 
 | Measure | Starting ceiling |
 | --- | --- |
@@ -94,7 +94,7 @@ The ceiling is the fixed totals below, so it does not move as the Surface change
 | Entities after a new game | about 28,400 |
 | Navigation polygons | about 35,500 |
 
-At that size, frame times stayed close to those of the unexpanded Surface, and returning to it took about 500 ms.
+At that size, frame times stayed close to those of the unexpanded Nivalis Basin, and returning to it took about 500 ms.
 Generating navigation without a cache took over 14 s and raised peak memory to 5.4 GiB,
 so navigation is the first limit to expect until meshes ship with the game (#1242).
 Stay under these totals rather than aiming to fill them.
@@ -149,27 +149,27 @@ The first run of each workload generates interior navigation meshes, which is it
 | run | destination | first visit ms | revisit median ms | revisit max ms |
 | --- | --- | --- | --- | --- |
 | x0-full-warm-1 | OldRelay | 378 | 356 | 364 |
-| x0-full-warm-1 | Surface | 402 | 402 | 407 |
+| x0-full-warm-1 | Nivalis Basin | 402 | 402 | 407 |
 | x0-full-warm-1 | WormNest | 443 | 357 | 358 |
 | x0-full-warm-1 | InnCellar | 391 | 357 | 358 |
 | x0-full-warm-1 | ClaraAbbey | 816 | 352 | 356 |
 | x0-full-warm-2 | OldRelay | 361 | 355 | 355 |
-| x0-full-warm-2 | Surface | 400 | 402 | 405 |
+| x0-full-warm-2 | Nivalis Basin | 400 | 402 | 405 |
 | x0-full-warm-2 | WormNest | 358 | 356 | 371 |
 | x0-full-warm-2 | InnCellar | 359 | 359 | 361 |
 | x0-full-warm-2 | ClaraAbbey | 355 | 354 | 356 |
 | x0-soak | OldRelay | 362 | 354 | 356 |
-| x0-soak | Surface | 406 | 404 | 413 |
+| x0-soak | Nivalis Basin | 406 | 404 | 413 |
 | x0-soak | WormNest | 367 | 357 | 368 |
 | x0-soak | InnCellar | 371 | 357 | 368 |
 | x0-soak | ClaraAbbey | 358 | 354 | 363 |
 | x3-full-warm-1 | OldRelay | 385 | 371 | 371 |
-| x3-full-warm-1 | Surface | 498 | 500 | 506 |
+| x3-full-warm-1 | Nivalis Basin | 498 | 500 | 506 |
 | x3-full-warm-1 | WormNest | 454 | 381 | 385 |
 | x3-full-warm-1 | InnCellar | 406 | 384 | 389 |
 | x3-full-warm-1 | ClaraAbbey | 840 | 366 | 377 |
 | x3-full-warm-2 | OldRelay | 366 | 369 | 381 |
-| x3-full-warm-2 | Surface | 503 | 500 | 508 |
+| x3-full-warm-2 | Nivalis Basin | 503 | 500 | 508 |
 | x3-full-warm-2 | WormNest | 378 | 380 | 384 |
 | x3-full-warm-2 | InnCellar | 382 | 385 | 385 |
 | x3-full-warm-2 | ClaraAbbey | 377 | 365 | 379 |
@@ -204,16 +204,16 @@ Selected points; `report` prints every round of every run.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | x0-full-warm-1 | new_game | 809 | 809 | 0 | 536 | 108 | 11996 | 5003 | 835 | 5795 | 63 | 123 | 1 / 8906 |
 | x0-full-warm-1 | after_tour | 952 | 952 | 0 | 537 | 191 | 13038 | 5421 | 829 | 5799 | 65 | 123 | 1 / 8906 |
-| x0-full-warm-1 | round 1 on Surface | 1106 | 1163 | 0 | 538 | 197 | 13062 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-full-warm-1 | round 1 in Nivalis Basin | 1106 | 1163 | 0 | 538 | 197 | 13062 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
 | x0-full-warm-1 | final | 1114 | 1163 | 0 | 538 | 200 | 13062 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
-| x0-soak | round 1 on Surface | 885 | 885 | 0 | 538 | 175 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
-| x0-soak | round 4 on Surface | 904 | 907 | 0 | 538 | 197 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
-| x0-soak | round 8 on Surface | 979 | 979 | 0 | 538 | 200 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
-| x0-soak | round 12 on Surface | 982 | 988 | 0 | 538 | 200 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
-| x0-soak | round 16 on Surface | 1034 | 1034 | 0 | 538 | 283 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-soak | round 1 in Nivalis Basin | 885 | 885 | 0 | 538 | 175 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-soak | round 4 in Nivalis Basin | 904 | 907 | 0 | 538 | 197 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-soak | round 8 in Nivalis Basin | 979 | 979 | 0 | 538 | 200 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-soak | round 12 in Nivalis Basin | 982 | 988 | 0 | 538 | 200 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
+| x0-soak | round 16 in Nivalis Basin | 1034 | 1034 | 0 | 538 | 283 | 13059 | 5421 | 829 | 5799 | 65 | 123 | 5 / 11931 |
 | x3-full-warm-1 | new_game | 857 | 857 | 0 | 536 | 114 | 28421 | 13802 | 3193 | 5795 | 63 | 123 | 1 / 35549 |
 | x3-full-warm-1 | after_tour | 1063 | 1063 | 0 | 537 | 195 | 29463 | 14220 | 3187 | 5799 | 65 | 123 | 1 / 35549 |
-| x3-full-warm-1 | round 1 on Surface | 1176 | 1275 | 0 | 538 | 195 | 29487 | 14220 | 3187 | 5799 | 65 | 123 | 5 / 38574 |
+| x3-full-warm-1 | round 1 in Nivalis Basin | 1176 | 1275 | 0 | 538 | 195 | 29487 | 14220 | 3187 | 5799 | 65 | 123 | 5 / 38574 |
 | x3-full-warm-1 | final | 1184 | 1275 | 0 | 538 | 200 | 29487 | 14220 | 3187 | 5799 | 65 | 123 | 5 / 38574 |
 
 ## Grid replay (estimates)

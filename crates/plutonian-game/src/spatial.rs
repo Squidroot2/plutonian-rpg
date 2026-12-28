@@ -727,7 +727,7 @@ mod tests {
     fn lifecycle_test_app() -> App {
         let mut app = base_app(Duration::from_millis(20));
         add_session_reset_resources(&mut app);
-        app.insert_resource(ActiveArea(Area::Surface))
+        app.insert_resource(ActiveArea(Area::NivalisBasin))
             .init_resource::<FixedActorIndex>()
             .init_resource::<PostUpdateInteractionIndex>()
             .add_systems(
@@ -763,7 +763,7 @@ mod tests {
         let local = SpatialBounds::around(Vec3::ZERO, Vec3::splat(6.0));
         let surface = app
             .world_mut()
-            .spawn(AreaInstance::awaiting_navigation(Area::Surface))
+            .spawn(AreaInstance::awaiting_navigation(Area::NivalisBasin))
             .id();
 
         // Spawn: living actors (one stays alive across transfer), colliderless
@@ -859,7 +859,7 @@ mod tests {
         );
 
         // Transfer clears old snapshots immediately and excludes still-living
-        // Surface entities after arrival in WormNest.
+        // Nivalis Basin entities after arrival in WormNest.
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Transferring);

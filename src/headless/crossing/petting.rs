@@ -356,7 +356,7 @@ fn interrupt_before_contact(app: &mut App, target: Entity) {
 }
 
 /// Exercise both parked Velliks through interruption, approach, stroke,
-/// recovery, repeatability, and a Surface round trip.
+/// recovery, repeatability, and a Nivalis Basin round trip.
 pub(super) fn exercise_parked_velliks(app: &mut App) {
     let [left, right] = tame_velliks(app.world_mut());
     interrupt_before_contact(app, left);
@@ -371,12 +371,12 @@ pub(super) fn exercise_parked_velliks(app: &mut App) {
     // Second pet on the other Vellik, starting holstered.
     pet_once_and_verify_sequence(app, right, left, PET_VELLIK.stance_offset_m, false);
 
-    // Leaving and returning to the Surface restores a usable idle pair.
+    // Leaving and returning to Nivalis Basin restores a usable idle pair.
     use_dungeon(app, DungeonTarget::Hatch);
     wait_for_transfer(app, Area::OldRelay);
     use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, Area::Surface);
-    assert_resident(app.world_mut(), Area::Surface);
+    wait_for_transfer(app, Area::NivalisBasin);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
     let [left, right] = tame_velliks(app.world_mut());
     assert!(!app.world().actor_data::<Petting>().is_active());
     pet_once_and_verify_sequence(app, left, right, PET_VELLIK.stance_offset_m, false);

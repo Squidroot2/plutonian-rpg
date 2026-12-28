@@ -97,16 +97,16 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
         enter_high_ice(&mut app);
         assert_landed(&app, Area::ClaraAbbey, arrival, PI);
         leave_high_ice(&mut app);
-        wait_for_transfer(&mut app, Area::Surface);
-        assert_landed(&app, Area::Surface, PASS_RETURN, 0.0);
+        wait_for_transfer(&mut app, Area::NivalisBasin);
+        assert_landed(&app, Area::NivalisBasin, PASS_RETURN, 0.0);
     }
 
-    // Outward: the destination is torn down and the Surface comes back.
+    // Outward: the destination is torn down and Nivalis Basin comes back.
     let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
     take_pass(&mut app, doorstep, DungeonTarget::ClaraPassEntrance);
     let departure = app.world().actor_data::<Transform>().translation;
     let blocker = block_next_landing(&mut app, Area::ClaraAbbey, arrival);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     assert!(app.world().get_entity(blocker).is_err());
     let returned = app.world().actor_data::<Transform>().translation;
     assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
@@ -117,7 +117,7 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
     enter_high_ice(&mut app);
     leave_high_ice(&mut app);
     let departure = app.world().actor_data::<Transform>().translation;
-    block_next_landing(&mut app, Area::Surface, PASS_RETURN);
+    block_next_landing(&mut app, Area::NivalisBasin, PASS_RETURN);
     wait_for_transfer(&mut app, Area::ClaraAbbey);
     let returned = app.world().actor_data::<Transform>().translation;
     assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
@@ -126,7 +126,7 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
 
     // A fall ends outside the pass, not across the map at Nivalis.
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let landing = app.world().actor_data::<Transform>().translation;
     assert!(landing.xz().distance(PASS_RETURN.xz()) < LANDING_TOLERANCE_M);
 }
@@ -244,12 +244,12 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     assert!(
         locations
             .iter()
-            .filter(|place| place.area == Area::Surface)
+            .filter(|place| place.area == Area::NivalisBasin)
             .all(|place| !pinned.contains(&place.id)),
-        "Surface places stay off this compass"
+        "Nivalis Basin places stay off this compass"
     );
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let pinned = pins(app.world_mut());
     assert!(!pinned.contains(&abbey.id) && !pinned.contains(&camp.id));
 }
@@ -318,7 +318,7 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
     assert_eq!(
         assets.surface_terrain().count(),
         0,
-        "reload releases the previous Surface"
+        "reload releases the previous Nivalis Basin"
     );
     assert_beside_guest_bed(&app);
 
@@ -331,9 +331,9 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
     assert_beside_guest_bed(&app);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
 
-    // The way out still works from a run that never built the Surface.
+    // The way out still works from a run that never built the Nivalis Basin.
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     std::fs::remove_dir_all(directory).expect("remove test saves");
 }
 
@@ -518,11 +518,11 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
         strike_down(&mut app, person);
     }
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     enter_high_ice(&mut app);
     assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis]);
     leave_high_ice(&mut app);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
 
     // A checkpoint outside the abbey carries the absent household.
     sleep_through_menu(

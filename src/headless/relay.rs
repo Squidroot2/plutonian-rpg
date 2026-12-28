@@ -41,7 +41,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         Some((_, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
     ));
     tap_key(&mut app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
     assert_notice(app.world(), NoticeId::OldRelaySealedHatch);
     assert!(
         app.world()
@@ -436,8 +436,8 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 
 fn leave_and_revisit_relay(app: &mut App) {
     super::use_dungeon(app, DungeonTarget::Exit);
-    super::wait_for_transfer(app, Area::Surface);
-    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    super::wait_for_transfer(app, Area::NivalisBasin);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
     assert!(
         (app.world()
             .actor_data::<Transform>()
@@ -487,7 +487,7 @@ fn leave_and_revisit_relay(app: &mut App) {
         assert!(app.world().actor_data::<Inventory>().count(item) > 0);
     }
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    super::wait_for_transfer(app, Area::Surface);
+    super::wait_for_transfer(app, Area::NivalisBasin);
     assert!(
         app.world()
             .actor_data::<Transform>()

@@ -76,7 +76,7 @@ def within_distance(x, z, width, distance):
 
 
 class Content:
-    """Surface items indexed by the cells that would have to hold them.
+    """Nivalis Basin items indexed by the cells that would have to hold them.
 
     `by_centre` assigns each item to the one cell containing its centre,
     as authored ownership would; otherwise every cell it overlaps needs it,
@@ -434,12 +434,17 @@ def frame_table(runs):
     return table(headers, rows)
 
 
+def destination_label(destination):
+    # Older captures used the original Area name.
+    return 'Nivalis Basin' if destination in ('NivalisBasin', 'Surface') else destination
+
+
 def transfer_table(runs):
     rows = []
     for data in runs:
         times = defaultdict(list)
         for event in events(data, 'transfer'):
-            times[event['destination']].append(event['load_ms'])
+            times[destination_label(event['destination'])].append(event['load_ms'])
         for destination, values in times.items():
             revisits = values[1:]
             rows.append(
@@ -469,8 +474,9 @@ def settled_points(data):
         travelled += 1
         transfer = transfers[travelled - 1]
         rounds = {event['round'] for event in transfers[travelled:]}
-        if transfer['destination'] == 'Surface' and transfer['round'] not in rounds:
-            points.append((f'round {transfer["round"]} on Surface', sample))
+        is_basin = destination_label(transfer['destination']) == 'Nivalis Basin'
+        if is_basin and transfer['round'] not in rounds:
+            points.append((f'round {transfer["round"]} in Nivalis Basin', sample))
     return points
 
 

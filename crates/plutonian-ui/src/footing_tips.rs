@@ -60,7 +60,7 @@ const ALL_TIP_IDS: [TipId; 6] = [
 
 /// One exercise's movement tip: its journal objective, the practice or
 /// takeoff zone that re-arms the tip on entry after a timeout, and the
-/// controls the popup names in use order. Initial display is Surface-wide
+/// controls the popup names in use order. Initial display is Nivalis Basin-wide
 /// so the player sees the control hint before reaching the credit zone
 /// rather than after.
 #[derive(Clone, Copy)]
@@ -175,7 +175,7 @@ fn retire_all_tips(tips: &mut TutorialTips) {
 
 /// Request, withdraw, and retire the current exercise's tip from live
 /// journal state, area, and stamina. Tips show anywhere on the campaign
-/// Surface (grounded or airborne) so the player sees each instruction
+/// Nivalis Basin (grounded or airborne) so the player sees each instruction
 /// before entering the credit zone. Entering `tip.rearm_zone` after a
 /// tip times out re-arms it once per entry so travelling slowly or
 /// retrying after a miss never loses the hint for good. Requests happen
@@ -240,7 +240,7 @@ pub(super) fn sync_footing_tips(
         return;
     };
     let in_context =
-        layout.as_deref() == Some(&WorldLayout::Campaign) && player.area == Area::Surface;
+        layout.as_deref() == Some(&WorldLayout::Campaign) && player.area == Area::NivalisBasin;
     if !in_context {
         *zone_entry = None;
         if tips.can_withdraw(tip.id) {
@@ -548,7 +548,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player")
-            .area = Area::Surface;
+            .area = Area::NivalisBasin;
         app.update();
         assert_eq!(visible_tip(&app), None, "inside the re-arm cooldown");
         // Wait out the re-arm cooldown on condition, with the budget

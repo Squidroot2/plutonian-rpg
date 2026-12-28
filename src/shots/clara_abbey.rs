@@ -151,7 +151,7 @@ pub(super) struct ClaraAbbeyShotDrive<'w, 's> {
 pub(super) fn drive(mut drive: ClaraAbbeyShotDrive) {
     if *drive.step == ShotStep::WaitPlaying {
         drive.keys.release(KeyCode::Enter);
-        place(&mut drive, Area::Surface, Vec3::ZERO, &SURFACE_SHOT);
+        place(&mut drive, Area::NivalisBasin, Vec3::ZERO, &SURFACE_SHOT);
         *drive.step = ShotStep::ClaraAbbey(Step::SettlePass(SETTLE_FRAMES));
         return;
     }
@@ -169,7 +169,7 @@ pub(super) fn drive(mut drive: ClaraAbbeyShotDrive) {
                 .find_map(|(entity, target)| {
                     (*target == DungeonTarget::ClaraPassEntrance).then_some(entity)
                 })
-                .expect("the Surface has the pass behind the inn");
+                .expect("Nivalis Basin has the pass behind the inn");
             drive.commands.trigger(UseDungeonTarget(pass));
             Step::WaitTransfer
         }

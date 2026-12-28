@@ -731,7 +731,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 58,
+  "format_version": 59,
   "inventory": {
     "entries": [
       {
@@ -909,7 +909,7 @@
         "dead": false,
         "position": [
           3.0,
-          -0.046971678733825684,
+          -0.9469716548919678,
           -2.200000047683716
         ],
         "rotation": [
@@ -973,7 +973,7 @@
     "inn_cellar_last_kill": null,
     "clara_abbey_last_kill": null,
     "relay_last_kill": null,
-    "surface_last_kill": null,
+    "nivalis_basin_last_kill": null,
     "unlocked_shops": [],
     "worm_nest_last_kill": null
   }

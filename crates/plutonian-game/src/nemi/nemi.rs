@@ -10,7 +10,7 @@ use crate::{
     inventory::Inventory,
     npc_flight::FleeState,
     order::OrderRank,
-    player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
+    player::Player,
     player_menu::PlayerMenu,
     powers::KnownPowers,
     quest::{QuestAction, QuestJournal},
@@ -22,10 +22,11 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-const INTERACTION_HEIGHT: f32 = 0.35;
+/// Speaker point above Nemi's feet, preserving the world-space point the
+/// old centred origin reached with a 0.35 m height above its 0.9 m offset.
+const INTERACTION_HEIGHT: f32 = 1.25;
 const HIT_REACTION_SECONDS: f32 = 0.16;
 const EXPERIENCE_REWARD: u16 = 35;
-pub const GROUND_OFFSET: f32 = 0.9;
 /// Nemi stands taller than other Plutonians.
 const COLLIDER_HEIGHT_M: f32 = 2.06;
 /// Starting shelter bounds (Bevy coordinates, matching `starting_tent` in `assets.py`).
@@ -37,16 +38,13 @@ const TENT_HALF_WIDTH_Z: f32 = 3.6;
 const GREET_EXIT_X: f32 = 5.6;
 
 pub(crate) fn collider() -> Collider {
-    Collider::capsule(
-        PLUTONIAN_COLLIDER_RADIUS_M,
-        COLLIDER_HEIGHT_M - 2.0 * PLUTONIAN_COLLIDER_RADIUS_M,
-    )
+    crate::crossing::villager_collider(COLLIDER_HEIGHT_M)
 }
 
 pub struct NemiPlugin;
 
 pub fn speaker() -> Speaker {
-    Speaker::new(NpcId::Nemi, Area::Surface, INTERACTION_HEIGHT)
+    Speaker::new(NpcId::Nemi, Area::NivalisBasin, INTERACTION_HEIGHT)
 }
 
 /// Nemi's story identity. Hit behaviors (refusing flight, dialogue
@@ -138,7 +136,7 @@ fn initiate_opening_greeting(
     else {
         return;
     };
-    if greeting.done || controller.area != Area::Surface {
+    if greeting.done || controller.area != Area::NivalisBasin {
         return;
     }
     let player_pos = player_transform.translation;
@@ -221,7 +219,7 @@ mod tests {
         equipment::Equipment,
         navigation::NavigationMeshes,
         npc_flight::flee_on_player_hit,
-        player::NpcGait,
+        player::{NpcGait, PLAYER_GROUND_OFFSET},
         quest::{self, LAST_LIGHT, QuestActionOnPlayerHit, QuestStatus, test_journal},
         statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_static_floor},
@@ -271,7 +269,7 @@ mod tests {
             Collider::sphere(0.4),
         ));
         crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
+            .hit_behaviors(NpcId::Nemi)
             .insert_into_world(&mut keeper_entity);
         let keeper = keeper_entity.id();
         start_conversation(&mut app, keeper);
@@ -518,7 +516,7 @@ mod tests {
                     [ActorCapability::Movement, ActorCapability::MeleeAttack],
                 ),
                 ActorStatuses::default(),
-                Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
+                Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, 0.0),
                 equipment,
                 swings,
             ))
@@ -528,13 +526,13 @@ mod tests {
             Health::new(1_000.0),
             StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
             ActorStatuses::default(),
-            Transform::from_xyz(0.0, GROUND_OFFSET, 1.5),
+            Transform::from_xyz(0.0, 0.0, 1.5),
             collider(),
             RigidBody::Kinematic,
             CustomPositionIntegration,
         ));
         crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi, GROUND_OFFSET)
+            .hit_behaviors(NpcId::Nemi)
             .insert_into_world(&mut keeper);
         keeper.insert((
             NpcGait::default(),

@@ -193,7 +193,7 @@ understanding the strange lights and why they keep their distance
 before the hidden betrayal inside the Gelida Survey comes to light.
 What the strange lights truly are,
 the strange sounds on the ice,
-and the broader significance of the Relay remain unresolved on the surface,
+and the broader significance of the Relay remain unresolved in Nivalis Basin,
 carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 

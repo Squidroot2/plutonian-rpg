@@ -177,7 +177,7 @@ impl Snapshot {
             && self.world.hostile_groups.is_valid()
             && self
                 .world
-                .surface_last_kill
+                .nivalis_basin_last_kill
                 .is_none_or(|day| day <= self.world.day)
             && self
                 .world

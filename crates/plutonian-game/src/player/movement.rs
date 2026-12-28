@@ -881,10 +881,10 @@ pub(crate) fn movement(
             && stands_on_ground(&spatial, entity, transform.translation, dodge.active());
         let pre_launch_grounded = player.grounded;
         if player.grounded
-            && player.area != crate::world::Area::Surface
+            && !player.area.recovers_at_start()
             && in_recovery_bounds(*layout, player.area, transform.translation)
         {
-            player.interior_ground = Some(*transform);
+            player.fall_recovery_ground = Some(*transform);
         }
         if player.grounded || !can_move || !agile {
             dodge.hop = None;
@@ -975,7 +975,7 @@ pub(crate) fn movement(
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
         if !in_recovery_bounds(*layout, player.area, transform.translation) {
-            if player.area == crate::world::Area::Surface {
+            if player.area.recovers_at_start() {
                 player.respawn(&mut dodge, &mut transform, layout.start());
             } else if let Some(transfer) = &mut transfer {
                 transfer.request_fall(*layout, player.area);

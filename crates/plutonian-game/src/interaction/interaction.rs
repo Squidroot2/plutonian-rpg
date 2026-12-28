@@ -325,7 +325,7 @@ impl CandidateItem<'_, '_> {
             return Some((InteractionTarget::Talk, speaker.point(self.transform)));
         }
         if self.pettable {
-            if area != Area::Surface || !caravan_parked {
+            if area != Area::NivalisBasin || !caravan_parked {
                 return None;
             }
             let world = self.global_transform?;
@@ -663,7 +663,7 @@ fn try_start_petting(
         || drink.is_some_and(DrinkCycle::is_drinking)
         || aiming
         || ranged.is_some_and(|ranged| ranged.active());
-    if !player.grounded || player.area != Area::Surface || !can_move || busy {
+    if !player.grounded || player.area != Area::NivalisBasin || !can_move || busy {
         return;
     }
     let Some((stance, facing, corner)) = resolve_pet_stance(

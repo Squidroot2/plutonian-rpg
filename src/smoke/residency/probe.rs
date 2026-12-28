@@ -1,5 +1,5 @@
 //! What the benchmark observes: process and GPU memory, live assets,
-//! scene entities and the placement of Surface content.
+//! scene entities and the placement of Nivalis Basin content.
 
 use crate::{
     navigation::NavigationMeshes,
@@ -102,7 +102,7 @@ impl WorldProbe<'_, '_> {
     }
 }
 
-/// The footprint and triangle count of every mesh and collider in the Surface.
+/// The footprint and triangle count of every mesh and collider in the Nivalis Basin.
 #[derive(SystemParam)]
 pub(super) struct SurfaceContent<'w, 's> {
     instances: Query<'w, 's, (Entity, &'static AreaInstance)>,
@@ -134,7 +134,7 @@ impl SurfaceContent<'_, '_> {
         let Some(surface) = self
             .instances
             .iter()
-            .find_map(|(entity, instance)| (instance.area == Area::Surface).then_some(entity))
+            .find_map(|(entity, instance)| (instance.area == Area::NivalisBasin).then_some(entity))
         else {
             return csv;
         };

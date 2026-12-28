@@ -64,7 +64,7 @@ pub const ILO_SOUTH_WAYSTONE_STOP: Vec2 = Vec2::new(-79.4, 180.4);
 /// and the first-basin waystone south of camp, staying well clear of the cave.
 pub fn ilo_rounds() -> NpcRoute {
     NpcRoute::starting_at(
-        Area::Surface,
+        Area::NivalisBasin,
         vec![
             RouteStop::new(ILO_POST.xz(), ILO_FACING, ILO_ROUNDS_PAUSE_SECONDS),
             RouteStop::new(
@@ -207,7 +207,7 @@ impl Plugin for CrossingPlugin {
             .add_systems(
                 crate::world::GroundArea,
                 caravan::stage_caravan
-                    .run_if(|scope: Res<crate::world::GroundingArea>| scope.rebuild_surface),
+                    .run_if(|scope: Res<crate::world::GroundingArea>| scope.rebuild_basin),
             )
             .add_systems(
                 FixedUpdate,
@@ -254,7 +254,7 @@ fn spawn_crossing(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != crate::world::Area::Surface {
+    if event.area != crate::world::Area::NivalisBasin {
         return;
     }
     let Some(crossing) = &assets.crossing else {
@@ -405,7 +405,7 @@ fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
         SessionEntity,
         Name::new("Ilo's count book"),
         ReadableNotice {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             label: "Read the count book",
             notice: NoticeId::IloCountBook,
         },

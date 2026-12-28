@@ -102,9 +102,9 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         &[],
         Area::WormNest,
     );
-    assert!(records.is_absent(Area::Surface));
+    assert!(records.is_absent(Area::NivalisBasin));
     assert!(!records.is_absent(Area::WormNest));
-    let surface = records.state(Area::Surface);
+    let surface = records.state(Area::NivalisBasin);
     assert!(surface.npcs[&NpcId::Nemi].actor.dead);
     let merchant = surface.merchants[&merchant_id].clone();
     assert_eq!(merchant.purse(), 77);

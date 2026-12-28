@@ -12,7 +12,7 @@ use crate::{
     inventory::Inventory,
     player::Player,
     skills::{SkillModifiers, SkillRanks},
-    world::Area,
+    world::{Area, AreaInstance, AreaMember},
 };
 
 #[allow(
@@ -44,19 +44,30 @@ pub struct ActiveCraftingStation(pub Option<Entity>);
 #[derive(SystemParam)]
 pub struct StationAccess<'w, 's> {
     active: Res<'w, ActiveCraftingStation>,
-    stations: Query<'w, 's, (&'static RecipeStation, &'static Transform)>,
+    stations: Query<
+        'w,
+        's,
+        (
+            &'static RecipeStation,
+            &'static Transform,
+            &'static AreaMember,
+        ),
+    >,
+    instances: Query<'w, 's, &'static AreaInstance>,
     spatial: SpatialQuery<'w, 's>,
 }
 
 impl StationAccess<'_, '_> {
     pub fn reachable(&self, player: Entity, area: Area, position: Vec3) -> Option<RecipeStation> {
         let station = self.active.0?;
-        let (&kind, transform) = self.stations.get(station).ok()?;
+        let (&kind, transform, member) = self.stations.get(station).ok()?;
+        if self.instances.get(member.0).ok()?.area != area {
+            return None;
+        }
         let origin = position + Vec3::Y * INTERACT_HEIGHT;
         let delta = transform.translation - origin;
         let distance = delta.length();
-        (area == Area::Surface
-            && distance < INTERACT_RANGE
+        (distance < INTERACT_RANGE
             && unobstructed(&self.spatial, origin, delta, distance, player, station))
         .then_some(kind)
     }
@@ -288,12 +299,18 @@ mod tests {
     use crate::{
         content::{Skills, test_items, test_recipes},
         player::PlayerWorldExt as _,
-        test_app::{base_app, finish_app, spawn_player},
+        test_app::{base_app, finish_app, spawn_crafting_station, spawn_player},
     };
     use std::time::Duration;
 
     #[derive(Resource, Default)]
     struct Crafts(Vec<(ItemKind, u32)>);
+
+    fn activate_station(world: &mut World, kind: RecipeStation, area: Area) -> Entity {
+        let station = spawn_crafting_station(world, kind, area, Vec3::new(0.0, 0.75, -2.0));
+        world.resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        station
+    }
 
     #[test]
     fn only_successful_crafts_consume_and_emit() {
@@ -309,11 +326,7 @@ mod tests {
                 crafts.0.push((event.item, event.quantity));
             });
         let player = spawn_player(&mut app);
-        let station = app
-            .world_mut()
-            .spawn((recipe.station, Transform::from_xyz(0.0, 0.75, -2.0)))
-            .id();
-        app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        let station = activate_station(app.world_mut(), recipe.station, Area::default());
         finish_app(&mut app, 2);
         for ingredient in &recipe.ingredients {
             assert!(
@@ -490,13 +503,10 @@ mod tests {
             .add_plugins(CraftingPlugin);
         spawn_player(&mut app);
         let world = app.world_mut();
-        let pot = world
-            .spawn((
-                RecipeStation::CookingPot,
-                Transform::from_xyz(0.0, 0.75, -2.0),
-            ))
-            .id();
-        world.resource_mut::<ActiveCraftingStation>().0 = Some(pot);
+        // A station authored in another outdoor Area works there too.
+        let area = Area::ClaraAbbey;
+        world.actor_data_mut::<Player>().area = area;
+        activate_station(world, RecipeStation::CookingPot, area);
         finish_app(&mut app, 2);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
@@ -606,14 +616,11 @@ mod tests {
                 crafts.0.push((event.item, event.quantity));
             });
         spawn_player(&mut app);
-        let station = app
-            .world_mut()
-            .spawn((
-                RecipeStation::CraftingStation,
-                Transform::from_xyz(0.0, 0.75, -2.0),
-            ))
-            .id();
-        app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        activate_station(
+            app.world_mut(),
+            RecipeStation::CraftingStation,
+            Area::default(),
+        );
         finish_app(&mut app, 2);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()

@@ -763,7 +763,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 58,
+  "format_version": 59,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -835,7 +835,7 @@
         "dead": false,
         "position": [
           3.0,
-          -0.06497299671173096,
+          -0.964972972869873,
           -1.0
         ],
         "rotation": [
@@ -899,7 +899,7 @@
     "hostile_groups": {},
     "inn_cellar_last_kill": null,
     "relay_last_kill": null,
-    "surface_last_kill": null,
+    "nivalis_basin_last_kill": null,
     "unlocked_shops": [],
     "worm_nest_last_kill": null
   }

@@ -49,7 +49,7 @@ pub(super) fn spawn_field(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::Surface || matches!(config.workload.scenario, Scenario::Normal) {
+    if event.area != Area::NivalisBasin || matches!(config.workload.scenario, Scenario::Normal) {
         return;
     }
     let half_m = config
@@ -138,7 +138,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                     Quat::from_rotation_y(placement.yaw) * Vec3::Z,
                     false,
                 );
-                own_in_area(commands, entity, Area::Surface);
+                own_in_area(commands, entity, Area::NivalisBasin);
                 entity
             }
             Kind::Pursuer | Kind::Waiting => spawn_variant(
@@ -146,7 +146,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                 &catalogs.visuals,
                 roach,
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(placement.yaw)),
-                Area::Surface,
+                Area::NivalisBasin,
                 EncounterId::Added(ContentId::new("population")),
                 EncounterClass::Disposable,
                 None,
@@ -175,6 +175,6 @@ pub(super) fn release_walkers(actors: &Query<(Entity, &PopulationActor)>, comman
             .collect();
         commands
             .entity(entity)
-            .insert(NpcRoute::starting_at(Area::Surface, stops, 1));
+            .insert(NpcRoute::starting_at(Area::NivalisBasin, stops, 1));
     }
 }

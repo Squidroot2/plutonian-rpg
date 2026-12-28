@@ -1,12 +1,12 @@
-# Surface Clan Hideouts
+# Nivalis Basin Clan Hideouts
 
 Beyond the story hunting camp at [Clara Abbey](monastery.md)
 and the consequential occupation of the [Methane Mine](methane-mine.md),
-**the Clan** maintains three smaller hideouts tucked into expanded edges of the Surface.
+**the Clan** maintains three smaller hideouts tucked into expanded edges of Nivalis Basin.
 Unlike the story encounters, every Clan fighter inside these three dungeons is **disposable**
 under [Enemy Respawning](respawning.md),
 giving players repeatable Uumma-wielding humanoid combat,
-bounded kill XP, and Clan supply loot across the Surface.
+bounded kill XP, and Clan supply loot across Nivalis Basin.
 
 An optional side quest offered by the surviving foreman after liberating the Methane Mine
 acts as a practical guide pointing players toward all three hideouts,
@@ -15,15 +15,15 @@ without creating an infinite radiant-quest loop.
 
 ## World expansion and Area boundaries
 
-Each hideout opens from a discrete exterior entrance along an unused outer edge of the Surface
+Each hideout opens from a discrete exterior entrance along an unused outer edge of Nivalis Basin
 and transitions into its own interior **Area** under [active Area residency](area-residency.md):
 
-- **Expanded Surface perimeter:**
+- **Expanded Nivalis Basin perimeter:**
   opening exterior spurs off the northeast shelf escarpment past Nivalis
-  and off both flanks of the Listening Flats widens the playable Surface
+  and off both flanks of the Listening Flats widens the playable Nivalis Basin
   and gives returning travelers a reason to roam beyond the marked roads.
 - **Independent interior Areas:**
-  giving each hideout its own interior Area bounds Surface rendering and navigation,
+  giving each hideout its own interior Area bounds Nivalis Basin rendering and navigation,
   gives each site its own lighting mood and panel on the [map tab](locations.md),
   and grants each dungeon its own quiet-days renewal clock (`RESPAWN_DAYS`)
   so clearing one hideout never resets or delays renewal in the others.
@@ -34,7 +34,7 @@ and transitions into its own interior **Area** under [active Area residency](are
 
 ## Always occupied, disposable, and tiered
 
-All three hideouts exist on the Surface and are occupied by the Clan from the start of a run,
+All three hideouts exist in Nivalis Basin and are occupied by the Clan from the start of a run,
 matching the open-world design of the [Worm Nest](worm-nest.md):
 
 - **Natural level gating:**
@@ -56,13 +56,13 @@ matching the open-world design of the [Worm Nest](worm-nest.md):
   Repeat clears yield standard kill XP (bounded by level falloff)
   and thematic Clan supply loot under [clan.md](clan.md) and [loot-tables.md](loot-tables.md).
 
-## The three Surface hideouts
+## The three Nivalis Basin hideouts
 
-Each hideout carries a distinct physical identity, Surface region, tactical layout, and Clan strength tier:
+Each hideout carries a distinct physical identity, Nivalis Basin region, tactical layout, and Clan strength tier:
 
 ### 1. The Ice Vault *(northeast shelf — lower Clan band)*
 
-- **Location on the Surface:**
+- **Location in Nivalis Basin:**
   reached via a new spur breaking out of the northeast shelf escarpment past Nivalis,
   balancing the [Worm Nest](worm-nest.md) on the western shelf.
 - **Identity:**
@@ -75,7 +75,7 @@ Each hideout carries a distinct physical identity, Surface region, tactical layo
 
 ### 2. The Sunken Relay *(east Listening Flats — mid Clan band)*
 
-- **Location on the Surface:**
+- **Location in Nivalis Basin:**
   tucked off the eastern flank of the mid-Listening Flats road south of the Sawjaw cave
   ([waystone-road.md](waystone-road.md)).
 - **Identity:**
@@ -88,7 +88,7 @@ Each hideout carries a distinct physical identity, Surface region, tactical layo
 
 ### 3. The Crystal Fissure *(west Listening Flats — upper Clan band)*
 
-- **Location on the Surface:**
+- **Location in Nivalis Basin:**
   set off the western rim of the lower Listening Flats shelf toward the southern ice basins.
 - **Identity:**
   a deep, dark crystalline ice cavern where the Clan has erected failed light-snare rigs
@@ -105,7 +105,7 @@ Clearing the [Methane Mine](methane-mine.md) unlocks a single combined optional 
 offered by the surviving miners' foreman:
 
 - **Purpose as a discovery guide:**
-  the foreman shares what the crew overheard or spotted of the Clan's other Surface hideouts,
+  the foreman shares what the crew overheard or spotted of the Clan's other Nivalis Basin hideouts,
   providing plain landmark and compass directions to all three sites in the journal
   without quest markers (see [quests.md](quests.md)).
 - **Any order, early credit, and auto-completion:**
@@ -121,7 +121,7 @@ offered by the surviving miners' foreman:
   they reward standard disposable kill XP (with level falloff) and Clan supply loot.
 - **Consequential miners:**
   if every miner died in the Methane Mine, the helper quest is simply never offered,
-  while all three Surface hideouts remain open to discover, clear, and revisit through exploration.
+  while all three Nivalis Basin hideouts remain open to discover, clear, and revisit through exploration.
   Because completion requires no hand-in, the foreman's death after offering the quest never blocks completion.
 
 ## Persistence

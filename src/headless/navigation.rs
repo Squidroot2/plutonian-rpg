@@ -81,7 +81,7 @@ fn doorway_z(walk: &[Vec3], threshold_x: f32) -> f32 {
 fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
     let mut app = playing_game();
     let world = app.world_mut();
-    let surface = instance_of(world, Area::Surface);
+    let surface = instance_of(world, Area::NivalisBasin);
     // The probes start just above each spot, so roofs and ledges overhead are not picked.
     let village = |x: f32, z: f32| Vec3::new(x, 0.6, z);
     let courtyard = ground(world, surface, COURTYARD_AUDITOR_POST.with_y(0.6));
@@ -91,7 +91,13 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("roadside", Vec3::new(-107.5, 40.0, 89.0)),
     ] {
         let start = ground(world, surface, from);
-        let walk = route(world, Area::Surface, AgentSize::Humanoid, start, courtyard);
+        let walk = route(
+            world,
+            Area::NivalisBasin,
+            AgentSize::Humanoid,
+            start,
+            courtyard,
+        );
         assert!(walk.len() > 2, "{name}: the terrain has to be walked round");
     }
     for (name, home, threshold) in [
@@ -99,13 +105,25 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
         ("workshop", village(-11.55, 8.0), Vec2::new(-9.4, 8.0)),
     ] {
         let home = ground(world, surface, home);
-        let walk = route(world, Area::Surface, AgentSize::Humanoid, courtyard, home);
+        let walk = route(
+            world,
+            Area::NivalisBasin,
+            AgentSize::Humanoid,
+            courtyard,
+            home,
+        );
         let z = doorway_z(&walk, threshold.x);
         assert!(
             (z - threshold.y).abs() < 1.0,
             "{name}: entered at z = {z}, {walk:?}"
         );
-        route(world, Area::Surface, AgentSize::Humanoid, home, courtyard);
+        route(
+            world,
+            Area::NivalisBasin,
+            AgentSize::Humanoid,
+            home,
+            courtyard,
+        );
     }
 }
 
@@ -149,12 +167,12 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
 fn every_surface_ground_enemy_has_its_post_on_its_mesh() {
     let mut app = playing_game();
     let world = app.world_mut();
-    let surface = instance_of(world, Area::Surface);
+    let surface = instance_of(world, Area::NivalisBasin);
     let posts = ground_posts(world, surface);
-    assert!(!posts.is_empty(), "the Surface has ground encounters");
+    assert!(!posts.is_empty(), "Nivalis Basin has ground encounters");
     for (post, size) in posts {
         let goal = ground(world, surface, post);
-        route(world, Area::Surface, size, goal, goal);
+        route(world, Area::NivalisBasin, size, goal, goal);
     }
 }
 
@@ -191,12 +209,12 @@ fn leaving_and_re_entering_an_area_reuses_its_mesh() {
     let mut app = playing_game();
     power_relay(app.world_mut());
     let generations = |app: &App| app.world().resource::<NavigationMeshes>().builds();
-    assert_eq!(generations(&app), 1, "a new run generates the Surface");
+    assert_eq!(generations(&app), 1, "a new run generates Nivalis Basin");
     for visit in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
         wait_for_transfer(&mut app, Area::OldRelay);
         use_dungeon(&mut app, DungeonTarget::Exit);
-        wait_for_transfer(&mut app, Area::Surface);
+        wait_for_transfer(&mut app, Area::NivalisBasin);
         assert_eq!(generations(&app), 2, "visit {visit}: one mesh per Area");
     }
     crate::headless_harness::load_session(&mut app);
@@ -211,7 +229,7 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
     app.set_navmesh_backend(|_: In<NavmeshSettings>| TriMesh::default());
 
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
 
     let generations = app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations, 2, "the relay's mesh was requested");
@@ -227,7 +245,7 @@ fn hostile_guard_paths_around_building_to_reach_player() {
     };
 
     let mut app = playing_game();
-    let surface = instance_of(app.world_mut(), Area::Surface);
+    let surface = instance_of(app.world_mut(), Area::NivalisBasin);
     // Inside the family home (within the 12 m outpost defense radius) so the
     // building walls block any straight-line approach from the courtyard guards.
     let target = ground(app.world_mut(), surface, Vec3::new(-8.15, 0.6, -1.0))
@@ -298,9 +316,9 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     const CLASSES: usize = AgentSize::VARIANTS.len();
     let cache_dir = crate::paths::TempDir::new("plutonian-headless-nav-cache");
 
-    // Launch 1: generate Surface and OldRelay meshes and save them to disk.
+    // Launch 1: generate Nivalis Basin and OldRelay meshes and save them to disk.
     let mut first = game_with_nav_cache(cache_dir.path(), true);
-    let surface = instance_of(first.world_mut(), Area::Surface);
+    let surface = instance_of(first.world_mut(), Area::NivalisBasin);
     let surface_start = ground(first.world_mut(), surface, Vec3::new(-117.0, 40.0, 76.0));
     let surface_goal = ground(
         first.world_mut(),
@@ -309,7 +327,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     );
     let surface_route = route(
         first.world_mut(),
-        Area::Surface,
+        Area::NivalisBasin,
         AgentSize::Humanoid,
         surface_start,
         surface_goal,
@@ -353,7 +371,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     assert_eq!(
         route(
             second.world_mut(),
-            Area::Surface,
+            Area::NivalisBasin,
             AgentSize::Humanoid,
             surface_start,
             surface_goal
@@ -374,7 +392,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         relay_route
     );
     use_dungeon(&mut second, DungeonTarget::Exit);
-    wait_for_transfer(&mut second, Area::Surface);
+    wait_for_transfer(&mut second, Area::NivalisBasin);
     crate::headless_harness::load_session(&mut second);
 
     assert_eq!(
@@ -485,7 +503,7 @@ fn a_generation_error_or_empty_mesh_fails_loading() {
         assert_eq!(
             app.world().resource::<NavigationMeshes>().archipelago(
                 WorldLayout::Campaign,
-                Area::Surface,
+                Area::NivalisBasin,
                 AgentSize::Humanoid
             ),
             None,
@@ -509,7 +527,7 @@ fn spawn_courtyard_walker(app: &mut App, surface: Entity) -> (Entity, Vec3) {
         .world_mut()
         .spawn((
             crate::npc_route::NpcRoute::new(
-                Area::Surface,
+                Area::NivalisBasin,
                 vec![crate::npc_route::RouteStop::new(goal.xz(), Vec3::Z, 1.0)],
             ),
             crate::crossing::village::travel(),
@@ -543,7 +561,7 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
     // Tighten the shared budget so civilian route/return and guard pursuit compete.
     app.world_mut().resource_mut::<PathQueue>().set_budget(1);
     app.world_mut().resource_mut::<PathQueue>().reset_stats();
-    let surface = instance_of(app.world_mut(), Area::Surface);
+    let surface = instance_of(app.world_mut(), Area::NivalisBasin);
     let target = ground(app.world_mut(), surface, Vec3::new(-8.15, 0.6, -1.0))
         + Vec3::Y * PLAYER_GROUND_OFFSET;
     super::outpost::place_player(&mut app, target);
@@ -553,7 +571,7 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
 
     let player = app.world().player_entity();
     // Pick a peaceful civilian to flee/return (Observable) and a nearby ground walker
-    // on the Surface (Routine) so all three priority tiers compete under budget 1.
+    // in Nivalis Basin (Routine) so all three priority tiers compete under budget 1.
     let mut fleeing_candidates: Vec<(Entity, Vec3)> = app
         .world_mut()
         .query_filtered::<(Entity, &Transform, &FleeState), (Without<GuardPost>, Without<NpcRoute>)>()
@@ -663,7 +681,7 @@ fn transfer_invalidates_pending_path_requests() {
     // `FleeState` entity may be a stationary speaker with no `GroundMovement`, which
     // `walk_routes` never processes, so its route would never be submitted.
     app.world_mut().resource_mut::<PathQueue>().set_budget(0);
-    let surface = instance_of(app.world_mut(), Area::Surface);
+    let surface = instance_of(app.world_mut(), Area::NivalisBasin);
     let (_walker, _start) = spawn_courtyard_walker(&mut app, surface);
     step_until(&mut app, 20, |world| {
         world.resource::<PathQueue>().pending_len() > 0
@@ -704,7 +722,7 @@ fn failed_transfer_allows_pending_followers_to_resubmit_and_walk() {
     app.set_navmesh_backend(|_: In<NavmeshSettings>| TriMesh::default());
     app.world_mut().resource_mut::<PathQueue>().set_budget(0);
 
-    let surface = instance_of(app.world_mut(), Area::Surface);
+    let surface = instance_of(app.world_mut(), Area::NivalisBasin);
     let (walker, start) = spawn_courtyard_walker(&mut app, surface);
     step_until(&mut app, 20, |world| {
         world.resource::<PathQueue>().pending_len() > 0
@@ -713,7 +731,7 @@ fn failed_transfer_allows_pending_followers_to_resubmit_and_walk() {
 
     // A failed transfer returns to the intact source Area after clearing PathQueue.
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     // Dismiss the transfer-failure notice so route walking resumes.
     app.world_mut().resource_mut::<Dialogue>().clear();
     assert!(

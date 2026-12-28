@@ -398,7 +398,7 @@ fn show(drive: &mut RosterShotDrive, roster: &Roster, index: usize) {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         spot,
         target,
         PITCH_RADIANS,

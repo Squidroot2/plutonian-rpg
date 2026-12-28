@@ -71,21 +71,22 @@ and the roach family [rolls onto its back](images/roach-death.jpg) with curled l
 
 Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each area's role:
 
-- **Surface and trail:** ice worms shelter toward the escarpments so the marked waystone road stays safe,
+- **Nivalis Basin and trail:** ice worms shelter toward the escarpments so the marked waystone road stays safe,
   while a dense pack behind a western ridge guards a high-risk scout cache.
 - **Old Relay:** mixes a worm, a roach, and an optional archive Hushcap beside a conduit.
 - **Hushcap Caverns:** pairs rooted Hushcaps with worms and roaches across three chambers
   with rock formations for ranged cover.
 - **Listening Flats cave:** houses a disposable colony of ceiling-roosting Sawjaws
   spread over three increasingly dark chambers (see [The Waystone Road](waystone-road.md)).
-  Each chamber's group wakes only when someone enters it, and the colony renews together on Surface renewal.
+  Each chamber’s group wakes only when someone enters it.
+  The whole colony renews when Nivalis Basin renews.
 - **Crossing Inn storeroom and cellar:** stages a permanent, consequential roach infestation
   with no boss — opening with a single storeroom roach,
   then escalating through ordinary roaches, a solo Bellows Charger in an open lane,
   Fan Spitters behind staggered cooling fins, and a combined final vault with mid-room cover.
   Because the infestation is consequential, defeated members never respawn on renewal.
-- **Surface Clan hideouts:** three wildlife-free interior dungeons off expanded edges of the Surface
-  (the Ice Vault, the Sunken Relay, and the Crystal Fissure; see [Surface Clan Hideouts](clan-hideouts.md)),
+- **Nivalis Basin Clan hideouts:** three wildlife-free interior dungeons off expanded edges of Nivalis Basin
+  (the Ice Vault, the Sunken Relay, and the Crystal Fissure; see [Nivalis Basin Clan Hideouts](clan-hideouts.md)),
   always occupied by tiered disposable Clan squads that engage on sight and renew on independent Area clocks.
 - **Tholin Burrow:** a compact subterranean burrow near the Trapper's camp ([snare-site.md](snare-site.md))
   housing disposable Centiworms around warm thawed tholin vents and frost crystal seams,

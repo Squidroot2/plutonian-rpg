@@ -190,3 +190,30 @@ pub fn spawn_player(app: &mut App) -> Entity {
         ))
         .id()
 }
+
+/// Spawn a workshop fixture with the same Area ownership as an authored station.
+#[cfg(any(test, feature = "test-support"))]
+pub fn spawn_crafting_station(
+    world: &mut World,
+    kind: crate::content::RecipeStation,
+    area: crate::world::Area,
+    position: Vec3,
+) -> Entity {
+    use crate::world::{AreaInstance, AreaMember};
+    let owner = world
+        .query::<(Entity, &AreaInstance)>()
+        .iter(world)
+        .find_map(|(entity, instance)| (instance.area == area).then_some(entity))
+        .unwrap_or_else(|| {
+            let mut instance = AreaInstance::awaiting_navigation(area);
+            instance.navigation = crate::navigation::NavigationReadiness::Ready;
+            world.spawn(instance).id()
+        });
+    world
+        .spawn((
+            kind,
+            Transform::from_translation(position),
+            AreaMember(owner),
+        ))
+        .id()
+}

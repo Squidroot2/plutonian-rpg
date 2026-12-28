@@ -13,8 +13,8 @@ and The Order's optional Focus lessons and new [Powers](powers.md) are described
 ## Geography, route, and Area boundary
 
 The monastery region is a **separate Area** under [active Area residency](area-residency.md),
-entered through a discrete pass beyond the Crossing Inn rather than extending the Surface terrain indefinitely.
-Keeping the region its own Area bounds Surface navigation and rendering cost,
+entered through a discrete pass beyond the Crossing Inn rather than extending Nivalis Basin terrain indefinitely.
+Keeping the region its own Area bounds Nivalis Basin navigation and rendering cost,
 avoids merge contention with work on `art/listening_flats.blend` (see [The Waystone Road](waystone-road.md)),
 and gives the high ice its own lighting mood and dedicated panel on the [map tab](locations.md).
 

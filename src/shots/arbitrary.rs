@@ -514,7 +514,7 @@ fn place_view(drive: &mut ArbitraryShotDrive, filter: &SpatialQueryFilter, index
         dodge,
         transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         view.spot(),
         view.target(),
         view.pitch_degrees.to_radians(),

@@ -375,7 +375,7 @@ fn open(
         let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
         let delta = position.translation - origin;
         let distance = delta.length();
-        (player.area == Area::Surface
+        (player.area == Area::NivalisBasin
             && distance < INTERACT_RANGE
             && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
         .then_some(())

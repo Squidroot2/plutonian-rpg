@@ -27,7 +27,7 @@ const BATTERY_RECIPE_ID: ContentId = ContentId::new("battery");
 
 fn cot_approach() -> Vec3 {
     checkpoint_origin(ILO_CAMP_BED)
-        .expect("Ilo's camp cot resolves to a Surface origin")
+        .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }
 
@@ -62,7 +62,7 @@ fn find_ilo(world: &mut World) -> Entity {
         .query::<(Entity, &NpcId)>()
         .iter(world)
         .find_map(|(entity, &id)| (id == NpcId::Ilo).then_some(entity))
-        .expect("Ilo spawns at his camp on the Surface")
+        .expect("Ilo spawns at his camp in Nivalis Basin")
 }
 
 fn close_dialogue(app: &mut App) {
@@ -255,7 +255,7 @@ fn gather_seam_methane_ice(app: &mut App) {
         let world = app.world_mut();
         let renewing: Vec<ContentId> = world
             .resource::<Placements>()
-            .renewing_pickups(Area::Surface)
+            .renewing_pickups(Area::NivalisBasin)
             .map(|entry| entry.id)
             .collect();
         world

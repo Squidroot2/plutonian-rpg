@@ -16,11 +16,10 @@ use crate::{
     hostility::Hostility,
     interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
-    nemi,
     npc_flight::FleeState,
     player::Player,
-    save::RunSave,
-    world::{Area, WorldLayout},
+    save::{LiveRestoreMode, RunSave, capture_area_records},
+    world::{Area, AreaInstance, WorldLayout, build_area, remove_area},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -100,7 +99,7 @@ fn stand_player_clear(app: &mut App) {
 }
 
 /// Strike `actor` into flight and set it down where its flight ended.
-fn chase_to(app: &mut App, actor: Entity, spot: Vec2, ground_offset: f32) {
+fn chase_to(app: &mut App, actor: Entity, spot: Vec2) {
     stand_player_clear(app);
     let source = app
         .world_mut()
@@ -117,12 +116,12 @@ fn chase_to(app: &mut App, actor: Entity, spot: Vec2, ground_offset: f32) {
     // Attacking a villager turns the guards on the player, which is not under test here.
     *app.world_mut().resource_mut::<Hostility>() = Hostility::default();
     let world = app.world_mut();
-    let surface = instance_of(world, Area::Surface);
+    let surface = instance_of(world, Area::NivalisBasin);
     let floor = ground(world, surface, Vec3::new(spot.x, 1.0, spot.y));
     world
         .get_mut::<Transform>(actor)
         .expect("the NPC has a pose")
-        .translation = floor + Vec3::Y * ground_offset;
+        .translation = floor;
 }
 
 /// Walk until `actor` is at peace again, and report how near it passed `via`.
@@ -205,7 +204,7 @@ fn residents_chased_round_their_houses_return_through_the_doorway() {
             ("rear", house.rear),
         ] {
             let name = format!("{:?} from the {side}", house.id);
-            chase_to(&mut app, actor, spot, 0.0);
+            chase_to(&mut app, actor, spot);
             let nearest = finish_return(&mut app, actor, home, house.doorway, &name);
             assert!(
                 nearest < DOORWAY_REACH_M,
@@ -219,12 +218,83 @@ fn residents_chased_round_their_houses_return_through_the_doorway() {
 fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     let mut app = playing_game();
     let keeper = npc(app.world_mut(), NpcId::Nemi);
-    let post = position(app.world(), keeper).xz();
-    chase_to(&mut app, keeper, FAMILY_HOUSE.rear, nemi::GROUND_OFFSET);
-    finish_return(&mut app, keeper, post, post, "Nemi");
+    let post = position(app.world(), keeper);
+    chase_to(&mut app, keeper, FAMILY_HOUSE.rear);
+    let fled_to = position(app.world(), keeper);
+    let saved_flight = flee_state(app.world(), keeper).snapshot();
+
+    // Area exit and re-entry during flight restores the feet pose and
+    // the captured home exactly, with no vertical drift.
+    let world = app.world_mut();
+    let basin = instance_of(world, Area::NivalisBasin);
+    capture_area_records(world, Area::NivalisBasin);
+    remove_area(world, basin);
+    let rebuilt = build_area(world, Area::NivalisBasin, LiveRestoreMode::Reentry)
+        .expect("Nivalis Basin can rebuild");
+    step_until(&mut app, SETTLE_BUDGET, |world| {
+        world
+            .get::<AreaInstance>(rebuilt)
+            .is_some_and(AreaInstance::ready)
+    });
+    let keeper = npc(app.world_mut(), NpcId::Nemi);
+    assert!(
+        !flee_state(app.world(), keeper).can_talk(),
+        "Area re-entry must preserve flight in progress"
+    );
+    let restored = position(app.world(), keeper);
+    assert!(
+        restored.distance(fled_to) < MAX_STRIDE_M,
+        "Area re-entry restored at {restored}, fled to {fled_to}"
+    );
+    assert_eq!(
+        flee_state(app.world(), keeper).snapshot().home(),
+        saved_flight.home(),
+        "Area re-entry must not displace the captured home"
+    );
+
+    // Checkpoint restore under its existing rules preserves the same
+    // pose and home.
+    save_at_checkpoint_bed(&mut app);
+    assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    let saved = position(app.world(), keeper);
+    app.world_mut()
+        .resource_mut::<NextState<crate::GameState>>()
+        .set(crate::GameState::Loading);
+    app.update();
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
+            && world
+                .query::<(&NpcId, &FleeState)>()
+                .iter(world)
+                .any(|(id, _)| *id == NpcId::Nemi)
+    });
+    let keeper = npc(app.world_mut(), NpcId::Nemi);
+    assert!(
+        !flee_state(app.world(), keeper).can_talk(),
+        "checkpoint restore must preserve flight in progress"
+    );
+    let restored = position(app.world(), keeper);
+    assert!(
+        restored.distance(saved) < MAX_STRIDE_M,
+        "checkpoint restored at {restored}, saved at {saved}"
+    );
+    assert_eq!(
+        flee_state(app.world(), keeper).snapshot().home(),
+        saved_flight.home(),
+        "checkpoint restore must not displace the captured home"
+    );
+
+    finish_return(&mut app, keeper, post.xz(), post.xz(), "Nemi");
     assert!(flee_state(app.world(), keeper).refuses());
+    assert!(
+        (position(app.world(), keeper).y - post.y).abs() < MAX_STRIDE_M,
+        "the return must not drift vertically from the post {post}"
+    );
     let nemi_pos = position(app.world(), keeper);
-    place_player(&mut app, nemi_pos + Vec3::new(0.0, 0.2, 1.5));
+    place_player(
+        &mut app,
+        nemi_pos + Vec3::new(0.0, crate::player::PLAYER_GROUND_OFFSET + 0.2, 1.5),
+    );
     step_until(&mut app, 60, |world| {
         world.resource::<Nearby>().0 == Some((keeper, InteractionTarget::Talk))
     });
@@ -247,7 +317,7 @@ fn an_interrupted_return_and_a_restored_one_both_finish() {
     let actor = npc(app.world_mut(), house.id);
     let home = position(app.world(), actor).xz();
 
-    chase_to(&mut app, actor, house.rear, 0.0);
+    chase_to(&mut app, actor, house.rear);
     let start = position(app.world(), actor);
     walk_until_away_from(&mut app, actor, start, 1.0);
     let caught = position(app.world(), actor);
@@ -259,7 +329,7 @@ fn an_interrupted_return_and_a_restored_one_both_finish() {
     place_player(&mut app, player);
     finish_return(&mut app, actor, home, house.doorway, "interrupted");
 
-    chase_to(&mut app, actor, house.rear, 0.0);
+    chase_to(&mut app, actor, house.rear);
     let start = position(app.world(), actor);
     walk_until_away_from(&mut app, actor, start, 1.0);
     save_at_checkpoint_bed(&mut app);

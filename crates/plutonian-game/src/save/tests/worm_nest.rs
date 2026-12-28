@@ -27,7 +27,7 @@ fn worm_nest_kill_tracking_ignores_consequential_and_stays_isolated() {
     );
     let clock = world.resource::<RespawnClock>();
     assert_eq!(clock.last_kill(Area::WormNest), Some(3));
-    assert_eq!(clock.last_kill(Area::Surface), None);
+    assert_eq!(clock.last_kill(Area::NivalisBasin), None);
     assert_eq!(clock.last_kill(Area::OldRelay), None);
 }
 
@@ -54,7 +54,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         }],
     );
     world.resource_mut::<RespawnClock>().day = 3;
-    kill_encounter(&mut world, surface_worm, Area::Surface, vec![]);
+    kill_encounter(&mut world, surface_worm, Area::NivalisBasin, vec![]);
     world.resource_mut::<RespawnClock>().day = 4;
     kill_encounter(&mut world, relay_roach, Area::OldRelay, vec![]);
 
@@ -66,7 +66,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         .clone();
     assert_eq!(checkpoint.world.day, 5);
     assert_eq!(checkpoint.world.worm_nest_last_kill, Some(0));
-    assert_eq!(checkpoint.world.surface_last_kill, Some(3));
+    assert_eq!(checkpoint.world.nivalis_basin_last_kill, Some(3));
     assert_eq!(checkpoint.world.relay_last_kill, Some(4));
 
     let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
@@ -86,7 +86,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     let live_clock = world.resource::<RespawnClock>();
     assert_eq!(live_clock.day(), RESPAWN_DAYS);
     assert_eq!(live_clock.last_kill(Area::WormNest), None);
-    assert_eq!(live_clock.last_kill(Area::Surface), Some(3));
+    assert_eq!(live_clock.last_kill(Area::NivalisBasin), Some(3));
     assert_eq!(live_clock.last_kill(Area::OldRelay), Some(4));
     let renewed_nest = find_encounter(&mut world, nest_disposable);
     let consequential_entity = find_encounter(&mut world, nest_consequential);
@@ -113,7 +113,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     // Bed save at the threshold commits the renewed Worm Nest to the checkpoint and survives title load.
     *rolled_back.resource_mut::<RespawnClock>() = RespawnClock {
         day: RESPAWN_DAYS - 1,
-        surface_last_kill: Some(3),
+        nivalis_basin_last_kill: Some(3),
         relay_last_kill: Some(4),
         worm_nest_last_kill: Some(0),
         inn_cellar_last_kill: None,
@@ -153,7 +153,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         .clone();
     assert_eq!(loaded_snapshot.world.day, RESPAWN_DAYS);
     assert_eq!(loaded_snapshot.world.worm_nest_last_kill, None);
-    assert_eq!(loaded_snapshot.world.surface_last_kill, Some(3));
+    assert_eq!(loaded_snapshot.world.nivalis_basin_last_kill, Some(3));
     assert_eq!(loaded_snapshot.world.relay_last_kill, Some(4));
     assert!(!loaded_snapshot.encounters.contains_key(&nest_disposable));
     assert!(loaded_snapshot.encounters[&nest_consequential].actor.dead);

@@ -65,13 +65,19 @@ fn consequential_placement_deaths_do_not_start_the_renewal_clock() {
     world
         .run_system_once(record_disposable_deaths)
         .expect("death clock system");
-    assert_eq!(world.resource::<RespawnClock>().surface_last_kill, None);
+    assert_eq!(
+        world.resource::<RespawnClock>().nivalis_basin_last_kill,
+        None
+    );
 
     world.write_message(ActorDefeated(population));
     world
         .run_system_once(record_disposable_deaths)
         .expect("death clock system");
-    assert_eq!(world.resource::<RespawnClock>().surface_last_kill, Some(3));
+    assert_eq!(
+        world.resource::<RespawnClock>().nivalis_basin_last_kill,
+        Some(3)
+    );
 }
 
 #[test]
@@ -107,7 +113,7 @@ fn due_area_sleep_heals_consequential_placement_and_preserves_pose_and_credit() 
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;
-        clock.surface_last_kill = Some(0);
+        clock.nivalis_basin_last_kill = Some(0);
     }
 
     interact_with(&mut world, bed);
@@ -209,13 +215,13 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
         Dead,
         CorpseLoot {
             stacks: loot.clone(),
-            area: Area::Surface,
+            area: Area::NivalisBasin,
         },
     ));
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;
-        clock.surface_last_kill = Some(0);
+        clock.nivalis_basin_last_kill = Some(0);
     }
 
     interact_with(&mut world, bed);

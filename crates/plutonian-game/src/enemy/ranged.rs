@@ -591,7 +591,7 @@ mod tests {
         let mut world = World::new();
         let spit = spit();
         let attack = RangedAttack {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             spit,
             phase: Phase::Windup {
                 remaining: spit.windup_seconds * 0.5,

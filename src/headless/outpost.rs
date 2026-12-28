@@ -500,7 +500,7 @@ fn hitting_any_outpost_actor_raises_the_alarm_after_every_way_of_spawning_them()
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
     super::wait_for_transfer(&mut app, crate::world::Area::OldRelay);
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Exit);
-    super::wait_for_transfer(&mut app, crate::world::Area::Surface);
+    super::wait_for_transfer(&mut app, crate::world::Area::NivalisBasin);
     assert_each_outpost_actor_raises_the_alarm(&mut app);
 
     super::load_session(&mut app);
@@ -1972,8 +1972,8 @@ fn nemi_greeting_respects_interact_range_and_picks_eligible_topic() {
     // Stepping outside between INTERACT_RANGE and the old 4.5 m radius must not
     // flash-open or consume the greeting.
     let far_exit = Vec3::new(5.5, 0.08, -4.2);
-    let far_distance =
-        far_exit.distance(WorldLayout::Campaign.keeper() + Vec3::Y * crate::nemi::GROUND_OFFSET);
+    // Nemi's feet origin is the keeper post; the probe sits beyond range.
+    let far_distance = far_exit.distance(WorldLayout::Campaign.keeper());
     assert!(
         (INTERACT_RANGE..4.5).contains(&far_distance),
         "probe must sit between INTERACT_RANGE and 4.5 m, got {far_distance}"
@@ -2006,7 +2006,10 @@ fn nemi_greeting_respects_interact_range_and_picks_eligible_topic() {
         .single(world)
         .expect("Nemi");
     let nemi_pos = world.get::<Transform>(nemi).expect("Nemi pose").translation;
-    place_player(&mut app, nemi_pos + Vec3::new(2.0, 0.0, -0.5));
+    place_player(
+        &mut app,
+        nemi_pos + Vec3::new(2.0, crate::player::PLAYER_GROUND_OFFSET, -0.5),
+    );
     for _ in 0..5 {
         app.update();
     }

@@ -48,7 +48,7 @@ pub enum WaystoneState {
     Lit,
 }
 
-/// Repair progress for the whole road, kept while the Surface is absent.
+/// Repair progress for the whole road, kept while Nivalis Basin is absent.
 /// A waystone with no entry has not been touched.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct WaystoneRepairs(pub(crate) BTreeMap<ContentId, WaystoneState>);
@@ -142,7 +142,7 @@ fn repairable(name: &Name, prefix: &str) -> Option<ContentId> {
 }
 
 /// Bind repair targets to the imported nodes so they follow placement edits
-/// and despawn with the Surface.
+/// and despawn with Nivalis Basin.
 fn bind(
     mut commands: Commands,
     surfaces: Query<

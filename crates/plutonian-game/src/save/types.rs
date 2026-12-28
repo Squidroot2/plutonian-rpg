@@ -40,7 +40,7 @@ pub struct CheckpointOrigin {
 pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
     if bed == STARTING_TENT_BED {
         return Some(CheckpointOrigin {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
         });
     }
@@ -48,7 +48,7 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         // Derive the arrival from the authored inn bed so the two move
         // together: the safe pose is just east of the bed.
         return Some(CheckpointOrigin {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
         });
     }
@@ -62,7 +62,7 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         // Derive the arrival from the authored cot so the two move together:
         // the safe pose sits in the tent aisle just east of the cot.
         return Some(CheckpointOrigin {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
         });
     }
@@ -294,7 +294,7 @@ pub(super) struct SavedWorld<S: Ord = ShopId> {
     pub(super) hostile_groups: Hostility,
     pub(super) unlocked_shops: BTreeSet<S>,
     pub(super) day: u32,
-    pub(super) surface_last_kill: Option<u32>,
+    pub(super) nivalis_basin_last_kill: Option<u32>,
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
     pub(super) inn_cellar_last_kill: Option<u32>,

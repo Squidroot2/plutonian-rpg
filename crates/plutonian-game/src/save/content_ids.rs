@@ -356,7 +356,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .map(|id| id.key().to_owned())
                 .collect(),
             day: snapshot.world.day,
-            surface_last_kill: snapshot.world.surface_last_kill,
+            nivalis_basin_last_kill: snapshot.world.nivalis_basin_last_kill,
             relay_last_kill: snapshot.world.relay_last_kill,
             worm_nest_last_kill: snapshot.world.worm_nest_last_kill,
             inn_cellar_last_kill: snapshot.world.inn_cellar_last_kill,
@@ -574,7 +574,7 @@ fn parse_world(world: SavedWorld<String>) -> io::Result<SavedWorld> {
             .map(|id| ShopId::parse(&id).map_err(invalid_save))
             .collect::<io::Result<_>>()?,
         day: world.day,
-        surface_last_kill: world.surface_last_kill,
+        nivalis_basin_last_kill: world.nivalis_basin_last_kill,
         relay_last_kill: world.relay_last_kill,
         worm_nest_last_kill: world.worm_nest_last_kill,
         inn_cellar_last_kill: world.inn_cellar_last_kill,

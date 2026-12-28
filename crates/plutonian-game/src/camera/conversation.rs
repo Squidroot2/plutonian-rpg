@@ -270,7 +270,7 @@ mod tests {
         ));
         let speaker = world
             .spawn((
-                Speaker::new(NpcId::Nemi, Area::Surface, 0.35),
+                Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
                 Transform::from_xyz(0.0, 1.0, -2.0),
                 RigidBody::Static,
                 Collider::capsule(0.4, 1.0),
@@ -282,7 +282,7 @@ mod tests {
     fn talk(app: &mut App, entity: Entity) {
         let catalog = test_catalog();
         let profile = catalog.profile(NpcId::Nemi).expect("shipped Nemi profile");
-        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.35);
+        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .start(entity, &speaker, profile, None);
@@ -356,7 +356,7 @@ mod tests {
             .expect("shipped Auditor profile");
         app.world_mut().resource_mut::<Dialogue>().start(
             speaker,
-            &Speaker::new(NpcId::Auditor, Area::Surface, 0.35),
+            &Speaker::new(NpcId::Auditor, Area::NivalisBasin, 0.35),
             profile,
             None,
         );

@@ -90,7 +90,7 @@ fn mesh_app_with_cache(
     finish_app(&mut app, 3);
     app.world_mut()
         .entity_mut(instance)
-        .insert(AreaInstance::awaiting_navigation(Area::Surface));
+        .insert(AreaInstance::awaiting_navigation(Area::NivalisBasin));
     step_until(&mut app, 100_000, |world| {
         let built = world
             .get::<AreaInstance>(instance)
@@ -113,7 +113,7 @@ fn path_for(
 ) -> Result<Vec<Vec3>, PathError> {
     app.world_mut()
         .run_system_once(move |navigation: Navigation| {
-            navigation.find_path(Area::Surface, size, start, goal)
+            navigation.find_path(Area::NivalisBasin, size, start, goal)
         })
         .expect("the query system runs")
 }
@@ -149,7 +149,7 @@ fn walls_and_doorways_shape_the_route() {
         follower.follow(
             &mut queue,
             key,
-            Area::Surface,
+            Area::NivalisBasin,
             PathPriority::Routine,
             start,
             goal,
@@ -167,7 +167,7 @@ fn walls_and_doorways_shape_the_route() {
         let outcome = follower.follow(
             &mut queue,
             key,
-            Area::Surface,
+            Area::NivalisBasin,
             PathPriority::Routine,
             start,
             goal,
@@ -288,8 +288,12 @@ fn disk_cache_invalidates_on_terrain_or_setting_change_and_tolerates_write_failu
     assert_eq!(cold_cache.generations(), CLASSES);
     assert_eq!(cold_cache.disk_loads(), 0);
     for &size in AgentSize::VARIANTS {
-        let cache_file =
-            super::disk::file_path(dir.path(), WorldLayout::SmokeArena, Area::Surface, size);
+        let cache_file = super::disk::file_path(
+            dir.path(),
+            WorldLayout::SmokeArena,
+            Area::NivalisBasin,
+            size,
+        );
         assert!(
             cache_file.is_file(),
             "cold run must persist the .nav file for {size:?}"

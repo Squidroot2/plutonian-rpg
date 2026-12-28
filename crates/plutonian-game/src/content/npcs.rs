@@ -78,8 +78,7 @@ pub enum FlightProfile {
     None,
     /// Flees, then returns home and talks again.
     Civilian,
-    /// The keeper's profile: flees from the raised ground offset, then
-    /// refuses dialogue once home.
+    /// Flees like a civilian, then refuses dialogue once home.
     Refusing,
 }
 
@@ -101,51 +100,61 @@ const HOOKS: [(NpcId, NpcRole, Area, &str); 17] = [
     (
         NpcId::Sella,
         NpcRole::Guard,
-        Area::Surface,
+        Area::NivalisBasin,
         "the combat simulator",
     ),
     (
         NpcId::Orren,
         NpcRole::Guard,
-        Area::Surface,
+        Area::NivalisBasin,
         "the footing drill",
     ),
     (
         NpcId::Nemi,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the beacon keeper",
     ),
     (
         NpcId::Isera,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the caravan",
     ),
-    (NpcId::Vey, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Vey,
+        NpcRole::Civilian,
+        Area::NivalisBasin,
+        "the caravan",
+    ),
     (
         NpcId::Tovan,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the caravan shop",
     ),
-    (NpcId::Orla, NpcRole::Civilian, Area::Surface, "the caravan"),
+    (
+        NpcId::Orla,
+        NpcRole::Civilian,
+        Area::NivalisBasin,
+        "the caravan",
+    ),
     (
         NpcId::Auditor,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the overlook meeting",
     ),
     (
         NpcId::Innkeeper,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the Crossing inn",
     ),
     (
         NpcId::Ilo,
         NpcRole::Civilian,
-        Area::Surface,
+        Area::NivalisBasin,
         "the waystone road",
     ),
     (
@@ -689,14 +698,13 @@ impl Npcs {
     /// Assemble `id`'s authored hit behaviors into gameplay components.
     /// Placement-specific protection resolves here, from the stable group
     /// key the catalog names to the registered [`DefenseGroup`].
-    /// The ground offset follows the actor's spawn origin for either profile.
-    pub(crate) fn hit_behaviors(&self, id: NpcId, ground_offset_m: f32) -> NpcHitBehaviors {
+    pub(crate) fn hit_behaviors(&self, id: NpcId) -> NpcHitBehaviors {
         let npc = self.require(id);
         NpcHitBehaviors {
             flee: match npc.flight.resolved(npc.role) {
                 FlightProfile::None => None,
-                FlightProfile::Civilian => Some(FleeState::new(ground_offset_m, false)),
-                FlightProfile::Refusing => Some(FleeState::new(ground_offset_m, true)),
+                FlightProfile::Civilian => Some(FleeState::new(false)),
+                FlightProfile::Refusing => Some(FleeState::new(true)),
                 FlightProfile::Unset => {
                     unreachable!("resolved flight profiles are concrete")
                 }
@@ -1127,7 +1135,7 @@ mod tests {
                 .get::<FleeState>(target)
                 .expect("Ilo flight")
                 .snapshot();
-            crate::save::capture_area_records(world, Area::Surface);
+            crate::save::capture_area_records(world, Area::NivalisBasin);
             assert!(world.despawn(target));
             let rebuilt = spawn_catalog_hit_target(world, &npcs, items);
             // Exercise a rebuild that relies on restore to supply every hit component.
@@ -1139,7 +1147,7 @@ mod tests {
             )>();
             crate::save::restore_area_records(
                 world,
-                Area::Surface,
+                Area::NivalisBasin,
                 crate::save::LiveRestoreMode::Reentry,
             );
             assert_eq!(
@@ -1181,7 +1189,7 @@ mod tests {
         let profile = catalog
             .profile(NpcId::Nemi)
             .expect("the shipped Nemi profile");
-        let talker = Speaker::new(NpcId::Ilo, Area::Surface, 0.35);
+        let talker = Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .start(target, &talker, profile, None);

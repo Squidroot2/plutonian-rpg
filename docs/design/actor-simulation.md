@@ -135,7 +135,7 @@ Distance grants neither immunity nor extra player XP.
 
 ### An Area round trip
 
-Leave the Surface for an interior while a walker is en route and another actor has a pending path.
+Leave Nivalis Basin for an interior while a walker is en route and another actor has a pending path.
 Settle accepted consequences and capture the normal departure state.
 Discard scheduling decisions and invalidate outgoing requests.
 An absent Area has no simulation level and accrues no deferred ticks.
