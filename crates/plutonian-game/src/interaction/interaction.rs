@@ -133,7 +133,7 @@ impl CorpseLoot {
 
 pub const INTERACT_RANGE: f32 = 3.0;
 pub const INTERACT_HEIGHT: f32 = 0.45;
-const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
+pub(crate) const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
 pub const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
 /// Build a primary pointer click on `entity` for unit tests, headless tests,

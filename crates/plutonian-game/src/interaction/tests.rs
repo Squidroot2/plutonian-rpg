@@ -2275,10 +2275,16 @@ fn targeting_keeps_offset_and_transformed_child_points() {
         }
     };
 
-    // The pickup point sits 0.18 m above its translation: at this
-    // placement the point is in reach while the translation is not, so
-    // the pre-check must use the offset point. Moving out of reach and
-    // back, then collecting, exercises approach, removal and execution.
+    // The pickup point sits PICKUP_INTERACTION_OFFSET above its
+    // translation: place the point inside INTERACT_RANGE at prompt
+    // height while the translation itself is outside it, deriving both
+    // distances from the constants so retuning them keeps the case.
+    // Moving out of reach and back, then collecting, exercises
+    // approach, removal and execution.
+    let pickup_offset = PICKUP_INTERACTION_OFFSET;
+    let point_distance =
+        (INTERACT_RANGE * INTERACT_RANGE - pickup_offset * pickup_offset / 2.0).sqrt();
+    let pickup_position = Vec3::new(0.0, INTERACT_HEIGHT - pickup_offset, -point_distance);
     let pickup = app
         .world_mut()
         .spawn((
@@ -2286,7 +2292,7 @@ fn targeting_keeps_offset_and_transformed_child_points() {
                 item: ItemKind::Scrap,
                 quantity: 1,
             },
-            Transform::from_xyz(0.0, 0.27, -2.999),
+            Transform::from_translation(pickup_position),
         ))
         .id();
     settle(&mut app);
@@ -2298,14 +2304,13 @@ fn targeting_keeps_offset_and_transformed_child_points() {
         .get_mut::<Transform>(pickup)
         .expect("pickup position")
         .translation
-        .z = -3.2;
+        .z = -(INTERACT_RANGE + pickup_offset);
     settle(&mut app);
     assert_eq!(app.world().resource::<Nearby>().0, None);
     app.world_mut()
         .get_mut::<Transform>(pickup)
         .expect("pickup position")
-        .translation
-        .z = -2.999;
+        .translation = pickup_position;
     settle(&mut app);
     assert!(
         matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Pickup(_))) if e == pickup),
@@ -2379,7 +2384,7 @@ fn targeting_keeps_offset_and_transformed_child_points() {
                 quantity: 1,
             },
             ChildOf(parent),
-            Transform::from_xyz(0.0, 0.27, -2.0),
+            Transform::from_translation(pickup_position),
         ))
         .id();
     settle(&mut app);
