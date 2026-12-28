@@ -3256,6 +3256,23 @@ fn creature_stands_at(world: &mut World, point: Vec3) -> bool {
 fn descend_into_worm_nest_from_cove(app: &mut App) {
     place_player_on_return_ledge(app);
     let expected = Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance));
+    if app.world().resource::<Nearby>().0.map(|(_, target)| target) != expected {
+        // A returning surface worm can stand off-mesh between the return
+        // ledge and the burrow center, occluding the prompt ray and with
+        // its homeward path through the ledge (#1231, #1276); step aside
+        // as a player would.
+        let ledge = SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
+        let prompt_gap = ledge.lerp(SURFACE_ENTRANCE.with_y(ledge.y), 0.5);
+        if creature_stands_at(app.world_mut(), prompt_gap) {
+            super::outpost::place_player(app, ledge + Vec3::Z * 1.2);
+        }
+    }
+    // The prompt registers on the next ticks and a worm crossing the ray
+    // clears it as it walks home; wait for the prompt instead of sampling
+    // the frame the player was placed on (#1276).
+    step_until(app, 300, |world| {
+        world.resource::<Nearby>().0.map(|(_, target)| target) == expected
+    });
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         expected
