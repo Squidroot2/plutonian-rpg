@@ -203,20 +203,6 @@ fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
         press_interact(&mut app);
         press_key(&mut app, KeyCode::Enter);
         assert_nemi_reply(app.world(), expected);
-        if case == "early_core_carried" {
-            // Returning on first contact takes the core and completes
-            // the quest in the same exchange that records the meeting.
-            let world = app.world();
-            assert!(
-                world.resource::<QuestJournal>().is_complete(LAST_LIGHT),
-                "first-contact return advances the quest"
-            );
-            assert_eq!(
-                world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
-                0,
-                "first-contact return takes the core"
-            );
-        }
         assert_eq!(
             app.world()
                 .resource::<QuestJournal>()

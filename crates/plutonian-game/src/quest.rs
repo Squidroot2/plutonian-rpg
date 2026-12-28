@@ -49,7 +49,6 @@ pub const SECOND_LIGHT: QuestId = QuestId::new("second_light");
 pub const REST_BEFORE_THE_RELAY: QuestId = QuestId::new("rest_before_the_relay");
 pub const REST_BEFORE_THE_RELAY_OBJECTIVE: &str = "sleep_at_cot";
 pub const AUDITOR_MEETING: QuestId = QuestId::new("auditor_meeting");
-#[cfg(any(test, feature = "test-support"))]
 pub const INN_DEBRIEF: QuestId = QuestId::new("inn_debrief");
 #[cfg(any(test, feature = "test-support"))]
 pub const GREET_THE_CARAVAN: QuestId = QuestId::new("greet_the_caravan");
@@ -2898,6 +2897,7 @@ mod tests {
         for action in FOOTING_STEPS {
             active.record(action);
         }
+        active.record_fact(FactId::new("reported_find_your_footing"));
         assert_eq!(active.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
         assert_eq!(active.take_completion_xp(), 0);
 
@@ -2944,6 +2944,7 @@ mod tests {
             for action in FOOTING_STEPS {
                 journal.record(action);
             }
+            journal.record_fact(FactId::new("reported_find_your_footing"));
             assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
             assert_eq!(journal.take_completion_xp(), 0);
 
