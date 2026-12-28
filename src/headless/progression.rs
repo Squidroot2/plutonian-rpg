@@ -82,6 +82,16 @@ fn record_and_drain_quests(app: &mut App, actions: &[QuestAction]) {
     });
 }
 
+fn record_and_drain_fact(app: &mut App, fact: &str) {
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::FactId::new(fact))
+        .expect("shipped fact");
+    step_until(app, 100, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+}
+
 fn wait_for_playing(app: &mut App) {
     step_until(app, 250, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing
@@ -830,10 +840,12 @@ pub(super) fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_
     let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
     record_and_drain_quests(
         &mut app,
+        &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
+    );
+    record_and_drain_fact(&mut app, "returned_beacon_core");
+    record_and_drain_quests(
+        &mut app,
         &[
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
             QuestAction::EnteredRelay,
             QuestAction::OpenedArchiveGate,
             QuestAction::ReadSurveyLog,
@@ -1167,12 +1179,9 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
     let prior_day = app.world().resource::<RespawnClock>().day();
     record_and_drain_quests(
         &mut app,
-        &[
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
-        ],
+        &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
     );
+    record_and_drain_fact(&mut app, "returned_beacon_core");
     step_until(&mut app, 400, |world| {
         world
             .query_filtered::<Entity, With<LevelBanner>>()
@@ -1451,10 +1460,12 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
         // Checkpoint 1: cross another level, edit the draft, then discard via Spend Later.
         record_and_drain_quests(
             &mut app,
+            &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
+        );
+        record_and_drain_fact(&mut app, "returned_beacon_core");
+        record_and_drain_quests(
+            &mut app,
             &[
-                QuestAction::TalkedToNemi,
-                QuestAction::RecoveredCore,
-                QuestAction::ReturnedCore,
                 QuestAction::EnteredRelay,
                 QuestAction::OpenedArchiveGate,
                 QuestAction::ReadSurveyLog,
@@ -1494,11 +1505,11 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
             &[
                 QuestAction::DefeatedBroodmother,
                 QuestAction::ReturnedThroughRelayHatch,
-                QuestAction::ReportedArchiveHushcap,
-                QuestAction::DefeatedFiveCavernHushcaps,
-                QuestAction::ReportedCavernHushcaps,
             ],
         );
+        record_and_drain_fact(&mut app, "reported_archive_hushcap");
+        record_and_drain_quests(&mut app, &[QuestAction::DefeatedFiveCavernHushcaps]);
+        record_and_drain_fact(&mut app, "reported_cavern_hushcaps");
         let late_progress = *app.world().actor_data::<CharacterProgress>();
         assert!(
             late_progress.level > mid_progress.level

@@ -211,7 +211,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReportedIseraWalk)
+            .has_fact(crate::quest::FactId::new("reported_isera_walk"))
     );
     assert!(
         !app.world()
@@ -233,7 +233,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
         let world = app.world();
         let journal = world.resource::<QuestJournal>();
         assert!(journal.has_occurred(QuestAction::DiscoveredOverlook));
-        assert!(journal.expects(QuestAction::ReportedIseraWalk));
+        assert!(journal.expects_fact(crate::quest::FactId::new("reported_isera_walk")));
         assert_eq!(*world.actor_data::<Experience>(), xp);
         assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
         assert!(!world.resource::<Dialogue>().is_open());
@@ -639,7 +639,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::DebriefedAuditor),
+            .expects_fact(crate::quest::FactId::new("debriefed_auditor")),
         "the inn has not been found yet"
     );
 
@@ -658,7 +658,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::DebriefedAuditor),
+            .expects_fact(crate::quest::FactId::new("debriefed_auditor")),
         "the debrief waits for the day boundary"
     );
 
@@ -708,7 +708,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     step_until(&mut app, 50, |world| {
         world
             .resource::<QuestJournal>()
-            .expects(QuestAction::DebriefedAuditor)
+            .expects_fact(crate::quest::FactId::new("debriefed_auditor"))
     });
 
     let reward = app

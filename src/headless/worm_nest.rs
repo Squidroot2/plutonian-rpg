@@ -1001,7 +1001,7 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
     assert!(journal.has_occurred(QuestAction::DiscoveredWormNest));
     assert!(journal.has_occurred(QuestAction::EnteredWormNest));
     assert!(!journal.has_occurred(QuestAction::EnteredRelay));
-    assert!(!journal.has_occurred(QuestAction::ReportedArchiveHushcap));
+    assert!(!journal.has_fact(crate::quest::FactId::new("reported_archive_hushcap")));
     assert!(!journal.has_occurred(QuestAction::InspectedSealedHatch));
 
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);
@@ -1103,7 +1103,7 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     assert!(
         !world
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReportedArchiveHushcap)
+            .has_fact(crate::quest::FactId::new("reported_archive_hushcap"))
     );
 
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);

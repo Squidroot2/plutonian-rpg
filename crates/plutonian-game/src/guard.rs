@@ -463,6 +463,7 @@ mod tests {
         combat::{CombatPlugin, Dead, Health, Hit},
         dialogue::Dialogue,
         hostility::HostilityPlugin,
+        quest::FactId,
     };
     use bevy::state::app::StatesPlugin;
 
@@ -754,7 +755,7 @@ mod tests {
         };
 
         let mut journal = test_journal();
-        journal.record(QuestAction::AcceptedFindYourFooting);
+        journal.record_fact(FactId::new("accepted_find_your_footing"));
         journal.record(QuestAction::RanToBeacon);
         journal.take_completion_xp();
         let friendly = journal.snapshot();
@@ -817,7 +818,7 @@ mod tests {
         assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
         assert_eq!(journal.take_completion_xp(), 0);
         journal.record(QuestAction::SprintedToDummy);
-        journal.record(QuestAction::ReportedFindYourFooting);
+        journal.record_fact(FactId::new("reported_find_your_footing"));
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
         assert_eq!(journal.take_completion_xp(), 0);
 

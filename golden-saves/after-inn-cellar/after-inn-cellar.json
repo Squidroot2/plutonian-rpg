@@ -923,7 +923,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 61,
+  "format_version": 62,
   "inventory": {
     "entries": [
       {
@@ -940,25 +940,25 @@
   },
   "journal": {
     "facts": [
-      "accepted_greet_caravan"
+      "accepted_greet_caravan",
+      "debriefed_auditor",
+      "reported_archive_hushcap",
+      "reported_cavern_hushcaps",
+      "returned_beacon_core"
     ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
-      "ReturnedCore",
       "EnteredRelay",
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "ReportedArchiveHushcap",
       "DefeatedFiveCavernHushcaps",
       "DiscoveredOverlook",
       "RestedAtBed",
       "SpokeToAuditor",
       "DiscoveredInn",
-      "DebriefedAuditor",
       "AuditorAtInn",
-      "ReportedCavernHushcaps",
       "ReceivedCellarKey",
       "AskedAboutInfestation",
       "AcceptedInnInfestation",

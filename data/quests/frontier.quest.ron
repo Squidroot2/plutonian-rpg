@@ -37,7 +37,7 @@
         summary: "Isera crossed behind a second light that kept pace on the right. He asks you to walk the southwest road from the gate — past the bell cairn, by the tall cyan waystone at the far bend, and up the north-climbing grade — and stand the overlook above the route.",
         outpost_only: true,
         depends_on: ["isera"],
-        starts_when: [Action(AcceptedIseraWalk)],
+        starts_when: [HasFact("accepted_isera_walk")],
         first_objective: "walk_crossing",
         objectives: [
             (
@@ -50,7 +50,7 @@
                 id: "report_isera",
                 title: "Report back to Isera",
                 directions: "Return to Isera in Nivalis and tell him what kept pace on the southwest road.",
-                transitions: [(when: Action(ReportedIseraWalk), to: Complete)],
+                transitions: [(when: HasFact("reported_isera_walk"), to: Complete)],
             ),
         ],
         completion: "You walked the southwest road from the gate, past the bell cairn and the tall cyan waystone, up the north-climbing grade, and stood the overlook, and told Isera what kept pace out there. A second light had paced his crossing too.",
@@ -100,7 +100,7 @@
                 id: "debrief_auditor",
                 title: "Debrief the auditor",
                 directions: "Find the auditor in the room facing the inn entrance. Tell him what kept pace with you out on the ice and hear how it stands against the caravan's account.",
-                transitions: [(when: Action(DebriefedAuditor), to: Complete)],
+                transitions: [(when: HasFact("debriefed_auditor"), to: Complete)],
             ),
         ],
         completion: "You debriefed the auditor at the inn. He entered your account beside the caravan's, and what kept pace with you out on the southwest road now stands in the Gelida Survey's record too.",
@@ -143,7 +143,7 @@
         summary: "Orren keeps a watch drill behind the Barracks for anyone about to cross the ice: run to the beacon, sprint to the practice dummy, dodge beside it, jump the fissure crossings, and report back to him.",
         outpost_only: true,
         depends_on: ["orren"],
-        starts_when: [Action(AcceptedFindYourFooting)],
+        starts_when: [HasFact("accepted_find_your_footing")],
         first_objective: "run_to_beacon",
         objectives: [
             (
@@ -186,7 +186,7 @@
                 id: "report_to_orren",
                 title: "Report to Orren",
                 directions: "Return to Orren at the Barracks and tell him the drill is done.",
-                transitions: [(when: Action(ReportedFindYourFooting), to: Complete)],
+                transitions: [(when: HasFact("reported_find_your_footing"), to: Complete)],
             ),
         ],
         completion: "You ran to the beacon, sprinted to the practice dummy and dodged beside it, then jumped both crossings of the fissure behind the Barracks and reported back to Orren. He marks the drill done and sends you to the ice with steadier feet.",

@@ -398,7 +398,7 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::ReportedWaystoneRepair)
+            .expects_fact(crate::quest::FactId::new("reported_waystone_repair"))
     );
     assert_eq!(
         app.world()
@@ -412,7 +412,7 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::ReportedWaystoneRepair)
+            .expects_fact(crate::quest::FactId::new("reported_waystone_repair"))
     );
     assert!(
         app.world()
@@ -474,7 +474,7 @@ fn waystone_quest_partial_early_found_batteries_and_all_early_completion() {
         assert!(
             app.world()
                 .resource::<QuestJournal>()
-                .expects(QuestAction::ReportedWaystoneRepair)
+                .expects_fact(crate::quest::FactId::new("reported_waystone_repair"))
         );
         let xp_before = player_xp(&app);
         choose_topic(&mut app, ilo_approach(), "report_waystones");
@@ -643,7 +643,10 @@ fn waystone_quest_full_backpack_and_ilo_death_before_during_and_after() {
         match phase {
             Phase::Before => {
                 assert_eq!(journal.status(WAYSTONE_REPAIR), None);
-                assert!(!journal.can_start(WAYSTONE_REPAIR, QuestAction::AcceptedWaystoneRepair));
+                assert!(!journal.can_start_on_fact(
+                    WAYSTONE_REPAIR,
+                    crate::quest::FactId::new("accepted_waystone_repair")
+                ));
                 // Dead waystones still accept batteries after Ilo dies.
                 light_waystone(&mut app, REPAIRABLE_WAYSTONES[0]);
             }

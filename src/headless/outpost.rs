@@ -1042,7 +1042,7 @@ fn footing_assert_ready_to_report(app: &mut App) {
     // ticks change nothing. Untracked with tips disabled the whole way.
     {
         let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert!(journal.expects_fact(crate::quest::FactId::new("reported_find_your_footing")));
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
         assert!(!journal.is_complete(FIND_YOUR_FOOTING));
         assert_eq!(journal.pending_completion_xp(), 0);
@@ -1054,7 +1054,7 @@ fn footing_assert_ready_to_report(app: &mut App) {
     }
     {
         let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert!(journal.expects_fact(crate::quest::FactId::new("reported_find_your_footing")));
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
         assert_eq!(journal.pending_completion_xp(), 0);
     }
@@ -1075,7 +1075,7 @@ fn footing_report_to_orren(app: &mut App) {
     footing_open_orren(app, "report_footing_drill");
     {
         let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert!(journal.expects_fact(crate::quest::FactId::new("reported_find_your_footing")));
         assert!(!journal.is_complete(FIND_YOUR_FOOTING));
     }
     tap_key(app, KeyCode::Enter, "");
@@ -1141,8 +1141,13 @@ fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
     let mut app = playing_game();
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal
+            .record_declared_fact(
+                &crate::quest::test_facts(),
+                crate::quest::FactId::new("accepted_find_your_footing"),
+            )
+            .expect("shipped fact");
         for action in [
-            QuestAction::AcceptedFindYourFooting,
             QuestAction::RanToBeacon,
             QuestAction::SprintedToDummy,
             QuestAction::DodgedBesideDummy,

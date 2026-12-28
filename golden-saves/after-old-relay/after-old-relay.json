@@ -416,7 +416,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 61,
+  "format_version": 62,
   "inventory": {
     "entries": [
       {
@@ -450,17 +450,18 @@
     "next_key": 4
   },
   "journal": {
-    "facts": [],
+    "facts": [
+      "reported_archive_hushcap",
+      "returned_beacon_core"
+    ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
-      "ReturnedCore",
       "InspectedSealedHatch",
       "EnteredRelay",
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "ReportedArchiveHushcap",
       "RestedAtBed"
     ],
     "progress": {

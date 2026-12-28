@@ -88,7 +88,7 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
     let path = dir.path();
     let (mut world, bed, _, _) = bed_world(path.clone());
     let mut journal = test_journal();
-    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record_fact(FactId::new("accepted_find_your_footing"));
     journal.record(QuestAction::RanToBeacon);
     let _ = journal.take_completion_xp();
     // The alarm reaction has already failed the drill in the live
@@ -126,8 +126,10 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
         "the saved failure stays failed on every later load"
     );
     assert!(!restored.is_tracked(FIND_YOUR_FOOTING));
-    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
-    restored.record(QuestAction::ReportedFindYourFooting);
+    assert!(
+        !restored.can_start_on_fact(FIND_YOUR_FOOTING, FactId::new("accepted_find_your_footing"))
+    );
+    restored.record_fact(FactId::new("reported_find_your_footing"));
     assert_eq!(restored.take_completion_xp(), 0);
 }
 
@@ -137,7 +139,7 @@ fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps()
     let path = dir.path();
     let (mut world, bed, _, _) = bed_world(path.clone());
     let mut journal = test_journal();
-    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record_fact(FactId::new("accepted_find_your_footing"));
     journal.record(QuestAction::RanToBeacon);
     journal.record(QuestAction::SprintedToDummy);
     let _ = journal.take_completion_xp();
@@ -178,13 +180,13 @@ fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps()
         restored.record(action);
         assert_eq!(restored.take_completion_xp(), 0);
     }
-    restored.record(QuestAction::ReportedFindYourFooting);
+    restored.record_fact(FactId::new("reported_find_your_footing"));
     assert!(restored.is_complete(FIND_YOUR_FOOTING));
     let reward = restored
         .completion_reward(FIND_YOUR_FOOTING)
         .expect("footing reward");
     assert_eq!(restored.take_completion_xp(), reward);
-    restored.record(QuestAction::ReportedFindYourFooting);
+    restored.record_fact(FactId::new("reported_find_your_footing"));
     assert_eq!(restored.take_completion_xp(), 0);
 }
 
@@ -231,8 +233,10 @@ fn dead_orren_guard_checkpoint_hides_the_footing_drill_on_restore() {
     restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
     restored.sync_guard_hostility(saved.guards_hostile());
     assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
-    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
-    restored.record(QuestAction::AcceptedFindYourFooting);
+    assert!(
+        !restored.can_start_on_fact(FIND_YOUR_FOOTING, FactId::new("accepted_find_your_footing"))
+    );
+    restored.record_fact(FactId::new("accepted_find_your_footing"));
     assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
     assert_eq!(
         restored.status(LAST_LIGHT),
@@ -249,7 +253,7 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     let (mut world, bed, _, _) = bed_world(path.clone());
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
-    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal.record_fact(FactId::new("reported_archive_hushcap"));
     for id in [
         crate::content::ContentId::new("cave_first_west_hushcap"),
         crate::content::ContentId::new("cave_first_east_hushcap"),
@@ -280,9 +284,9 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     assert_eq!(restored.cavern_defeat_count(), 5);
     // The fifth defeat restores onto the return objective with XP unpaid.
     assert!(!restored.is_complete(CONTAIN_THE_HUSHCAPS));
-    assert!(restored.expects(QuestAction::ReportedCavernHushcaps));
+    assert!(restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
     assert_eq!(restored.take_completion_xp(), 0);
-    restored.record(QuestAction::ReportedCavernHushcaps);
+    restored.record_fact(FactId::new("reported_cavern_hushcaps"));
     restored.record_fact(FactId::new("accepted_greet_caravan"));
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
     let contain_reward = restored

@@ -1586,7 +1586,7 @@ pub(crate) mod tests {
             MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
             PLUTONIAN_COLLIDER_RADIUS_M,
         },
-        quest::{QuestAction, QuestJournal, test_journal},
+        quest::{FactId, QuestAction, QuestJournal, test_journal},
         roach::{self, Roach},
         statuses::StatusesPlugin,
         test_app::{base_app, finish_app, spawn_static_floor},
@@ -1962,7 +1962,7 @@ pub(crate) mod tests {
         assert!(
             world
                 .resource::<QuestJournal>()
-                .expects(QuestAction::ReturnedCore)
+                .expects_fact(FactId::new("returned_beacon_core"))
         );
         assert_eq!(
             world.actor_data::<Inventory>().count(ItemKind::BeaconCore),

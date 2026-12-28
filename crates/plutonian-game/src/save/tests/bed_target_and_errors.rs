@@ -23,13 +23,10 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     );
 
     let journal = &mut *world.resource_mut::<QuestJournal>();
-    for action in [
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
-    ] {
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
         journal.record(action);
     }
+    journal.record_fact(FactId::new("returned_beacon_core"));
     let mut inventory = Inventory::default();
     assert!(inventory.add(ItemKind::Scrap, 3, test_items()));
     assert!(inventory.add(ItemKind::FieldArmor, 1, test_items()));
