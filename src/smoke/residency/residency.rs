@@ -5,6 +5,7 @@
 //! - `PLUTONIAN_RESIDENCY_SCENARIO`: `full` (default), `startup` or `trips`.
 //! - `PLUTONIAN_RESIDENCY_ROUNDS`: round trips through every interior (default 4).
 //! - `PLUTONIAN_RESIDENCY_COPIES`: extra Nivalis Basin terrain copies (default 0).
+//! - `PLUTONIAN_RESIDENCY_SHIPPED_NAV`: shipped prebuilt navigation directory (default none).
 //! - `PLUTONIAN_RESIDENCY_NAV_CACHE`: navigation disk cache directory (default none).
 //! - `PLUTONIAN_RESIDENCY_SAVE`: JSON save fixture for checkpoint loads.
 //! - `PLUTONIAN_RESIDENCY_SETTLE_MS`: pause before each settled sample (default 3000).
@@ -252,8 +253,10 @@ pub(crate) struct ResidencyPlugin;
 impl Plugin for ResidencyPlugin {
     fn build(&self, app: &mut App) {
         let copies = number("PLUTONIAN_RESIDENCY_COPIES", 0);
-        if let Some(cache) = env::var_os("PLUTONIAN_RESIDENCY_NAV_CACHE") {
-            app.insert_resource(NavigationMeshes::with_disk_cache(Some(cache.into())));
+        let shipped = env::var_os("PLUTONIAN_RESIDENCY_SHIPPED_NAV").map(PathBuf::from);
+        let cache = env::var_os("PLUTONIAN_RESIDENCY_NAV_CACHE").map(PathBuf::from);
+        if shipped.is_some() || cache.is_some() {
+            app.insert_resource(NavigationMeshes::with_stores(shipped, cache));
         }
         app.add_plugins(SmokeInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))

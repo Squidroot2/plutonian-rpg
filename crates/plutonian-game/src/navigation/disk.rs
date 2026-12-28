@@ -31,9 +31,30 @@ const DOMAIN_SEPARATOR: &[u8] = b"plutonian-rpg:navmesh-cache:v1";
 const CHUNK_ENTRIES: usize = 256;
 const CHUNK_BYTES: usize = CHUNK_ENTRIES * 12;
 
+/// Which on-disk store is being read for a navigation mesh lookup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StoreKind {
+    Shipped,
+    PlayerCache,
+}
+
+impl StoreKind {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Shipped => "shipped navigation mesh",
+            Self::PlayerCache => "navigation cache",
+        }
+    }
+}
+
 /// Content-addressed key covering every input that shapes one saved mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Fingerprint([u8; HASH_LEN]);
+
+/// Directory where packaged builds ship prebuilt navigation meshes beside `assets/`.
+pub fn shipped_dir() -> PathBuf {
+    crate::paths::assets_dir().join(CACHE_SUBDIR)
+}
 
 /// Directory where a player desktop run stores cached navigation meshes.
 ///
@@ -42,13 +63,48 @@ pub fn player_cache_dir() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_CACHE_HOME", ".cache").map(|dir| dir.join(CACHE_SUBDIR))
 }
 
-pub(super) fn file_path(dir: &Path, layout: WorldLayout, area: AreaId, size: AgentSize) -> PathBuf {
-    dir.join(format!(
+/// Canonical `.nav` filename for one layout, Area, and agent size class.
+pub fn file_name(layout: WorldLayout, area: AreaId, size: AgentSize) -> String {
+    format!(
         "{}-{}-{}.nav",
         layout_slug(layout),
         area_slug(area),
         size.cache_slug()
-    ))
+    )
+}
+
+pub fn file_path(dir: &Path, layout: WorldLayout, area: AreaId, size: AgentSize) -> PathBuf {
+    dir.join(file_name(layout, area, size))
+}
+
+/// Read the input fingerprint stored in a `.nav` header, returning `None` if the
+/// file is too short, has bad magic, or uses a different format version.
+pub fn header_fingerprint(path: &Path) -> io::Result<Option<[u8; HASH_LEN]>> {
+    let mut file = File::open(path)?;
+    let mut header = [0_u8; HEADER_LEN];
+    match file.read_exact(&mut header) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    if &header[..MAGIC.len()] != MAGIC {
+        return Ok(None);
+    }
+    let version_start = MAGIC.len();
+    let version_end = version_start + size_of::<u32>();
+    let version = u32::from_le_bytes(
+        header[version_start..version_end]
+            .try_into()
+            .expect("fixed 4-byte format version slice"),
+    );
+    if version != FORMAT_VERSION {
+        return Ok(None);
+    }
+    let fp_end = version_end + HASH_LEN;
+    let fingerprint = header[version_end..fp_end]
+        .try_into()
+        .expect("fixed 32-byte fingerprint slice");
+    Ok(Some(fingerprint))
 }
 
 fn layout_slug(layout: WorldLayout) -> &'static str {
@@ -319,9 +375,10 @@ fn hash_quat(hasher: &mut Hasher, value: Quat) {
     }
 }
 
-/// Read and verify a cached navigation mesh, returning `None` on any miss or corruption.
+/// Read and verify a stored navigation mesh, returning `None` on any miss or corruption.
 pub(super) fn load(
     dir: &Path,
+    store: StoreKind,
     layout: WorldLayout,
     area: AreaId,
     size: AgentSize,
@@ -329,63 +386,52 @@ pub(super) fn load(
     settings: &NavmeshSettings,
 ) -> Option<Navmesh> {
     let path = file_path(dir, layout, area, size);
+    let label = store.label();
     let file = match File::open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            debug!("Navigation cache miss for {}", path.display());
+            debug!("{label} missing for {}", path.display());
             return None;
         }
         Err(error) => {
-            warn!(
-                "Could not read navigation cache {}: {error}",
-                path.display()
-            );
+            warn!("Could not read {label} {}: {error}", path.display());
             return None;
         }
     };
     let max_bytes = u64::try_from(MAX_CACHE_BYTES).expect("cache byte limit fits in u64");
     let mut data = Vec::new();
     if let Err(error) = file.take(max_bytes + 1).read_to_end(&mut data) {
-        warn!(
-            "Could not read navigation cache {}: {error}",
-            path.display()
-        );
+        warn!("Could not read {label} {}: {error}", path.display());
         return None;
     }
     if data.len() > MAX_CACHE_BYTES || data.len() < HEADER_LEN {
         warn!(
-            "Ignoring navigation cache {} with invalid size {}",
+            "Ignoring {label} {} with invalid size {}",
             path.display(),
             data.len()
         );
         return None;
     }
-    let payload = verify_header(&path, &data, expected)?;
+    let payload = verify_header(&path, store, &data, expected)?;
     let config = bincode::config::standard().with_limit::<MAX_CACHE_BYTES>();
     let (polygon, detail): (PolygonNavmesh, DetailNavmesh) =
         match bincode::serde::decode_from_slice(payload, config) {
             Ok((decoded, bytes_read)) if bytes_read == payload.len() => decoded,
             Ok((_, bytes_read)) => {
                 warn!(
-                    "Ignoring navigation cache {}: trailing bytes ({bytes_read} != {})",
+                    "Ignoring {label} {}: trailing bytes ({bytes_read} != {})",
                     path.display(),
                     payload.len()
                 );
                 return None;
             }
             Err(error) => {
-                warn!(
-                    "Ignoring corrupt navigation cache {}: {error}",
-                    path.display()
-                );
+                warn!("Ignoring corrupt {label} {}: {error}", path.display());
                 return None;
             }
         };
     if !is_structurally_sound(&polygon, &detail) {
-        warn!(
-            "Ignoring structurally invalid navigation cache {}",
-            path.display()
-        );
+        warn!("Ignoring structurally invalid {label} {}", path.display());
         return None;
     }
     Some(Navmesh {
@@ -398,13 +444,16 @@ pub(super) fn load(
     })
 }
 
-fn verify_header<'a>(path: &Path, data: &'a [u8], expected: Fingerprint) -> Option<&'a [u8]> {
+fn verify_header<'a>(
+    path: &Path,
+    store: StoreKind,
+    data: &'a [u8],
+    expected: Fingerprint,
+) -> Option<&'a [u8]> {
+    let label = store.label();
     let (header, payload) = data.split_at(HEADER_LEN);
     if &header[..MAGIC.len()] != MAGIC {
-        warn!(
-            "Ignoring navigation cache {} with bad magic",
-            path.display()
-        );
+        warn!("Ignoring {label} {} with bad magic", path.display());
         return None;
     }
     let version_start = MAGIC.len();
@@ -415,24 +464,44 @@ fn verify_header<'a>(path: &Path, data: &'a [u8], expected: Fingerprint) -> Opti
             .expect("fixed 4-byte format version slice"),
     );
     if version != FORMAT_VERSION {
-        debug!(
-            "Ignoring stale navigation cache {} with format version {version}",
-            path.display()
-        );
+        match store {
+            StoreKind::Shipped => {
+                warn!(
+                    "Ignoring stale {label} {} with format version {version}",
+                    path.display()
+                );
+            }
+            StoreKind::PlayerCache => {
+                debug!(
+                    "Ignoring stale {label} {} with format version {version}",
+                    path.display()
+                );
+            }
+        }
         return None;
     }
     let fp_end = version_end + HASH_LEN;
     if header[version_end..fp_end] != expected.0 {
-        debug!(
-            "Ignoring stale navigation cache {} after input change",
-            path.display()
-        );
+        match store {
+            StoreKind::Shipped => {
+                warn!(
+                    "Ignoring stale {label} {} after input change",
+                    path.display()
+                );
+            }
+            StoreKind::PlayerCache => {
+                debug!(
+                    "Ignoring stale {label} {} after input change",
+                    path.display()
+                );
+            }
+        }
         return None;
     }
     let checksum = blake3::hash(payload);
     if header[fp_end..HEADER_LEN] != checksum.as_bytes()[..] {
         warn!(
-            "Ignoring corrupt navigation cache {} with checksum mismatch",
+            "Ignoring corrupt {label} {} with checksum mismatch",
             path.display()
         );
         return None;
@@ -909,8 +978,20 @@ mod tests {
         let path = file_path(dir.path(), layout, area, size);
 
         save(dir.path(), layout, area, size, fp, &original).expect("save valid navmesh");
-        let loaded = load(dir.path(), layout, area, size, fp, &original.settings)
-            .expect("load valid navmesh");
+        assert_eq!(
+            header_fingerprint(&path).expect("read header fingerprint"),
+            Some(fp.0)
+        );
+        let loaded = load(
+            dir.path(),
+            StoreKind::PlayerCache,
+            layout,
+            area,
+            size,
+            fp,
+            &original.settings,
+        )
+        .expect("load valid navmesh");
         assert_eq!(loaded.polygon, original.polygon);
         assert_eq!(loaded.detail, original.detail);
 
@@ -927,22 +1008,43 @@ mod tests {
         let mut trailing = valid_bytes.clone();
         trailing.push(0xaa);
 
-        for (name, bytes) in [
-            ("empty file", Vec::new()),
-            ("truncated header", valid_bytes[..HEADER_LEN - 1].to_vec()),
-            ("corrupted magic", bad_magic),
-            ("wrong format version", bad_version),
-            ("mismatched fingerprint", bad_fp),
-            ("payload bit flip", flipped_payload),
+        for (name, bytes, header_valid) in [
+            ("empty file", Vec::new(), false),
+            (
+                "truncated header",
+                valid_bytes[..HEADER_LEN - 1].to_vec(),
+                false,
+            ),
+            ("corrupted magic", bad_magic, false),
+            ("wrong format version", bad_version, false),
+            ("mismatched fingerprint", bad_fp, true),
+            ("payload bit flip", flipped_payload, true),
             (
                 "truncated payload",
                 valid_bytes[..valid_bytes.len() - 1].to_vec(),
+                true,
             ),
-            ("trailing byte", trailing),
+            ("trailing byte", trailing, true),
         ] {
             fs::write(&path, bytes).expect("write corrupt cache");
+            assert_eq!(
+                header_fingerprint(&path)
+                    .expect("header fingerprint reads")
+                    .is_some(),
+                header_valid,
+                "header_fingerprint: {name}"
+            );
             assert!(
-                load(dir.path(), layout, area, size, fp, &original.settings).is_none(),
+                load(
+                    dir.path(),
+                    StoreKind::PlayerCache,
+                    layout,
+                    area,
+                    size,
+                    fp,
+                    &original.settings,
+                )
+                .is_none(),
                 "{name}"
             );
         }
@@ -962,13 +1064,33 @@ mod tests {
             .expect("encode invalid mesh");
             write_raw_cache(dir.path(), layout, area, size, FORMAT_VERSION, fp, &payload);
             assert!(
-                load(dir.path(), layout, area, size, fp, &original.settings).is_none(),
+                load(
+                    dir.path(),
+                    StoreKind::PlayerCache,
+                    layout,
+                    area,
+                    size,
+                    fp,
+                    &original.settings,
+                )
+                .is_none(),
                 "{name}"
             );
         }
 
         fs::remove_file(&path).expect("remove cache file");
         fs::create_dir(&path).expect("replace cache file with directory");
-        assert!(load(dir.path(), layout, area, size, fp, &original.settings).is_none());
+        assert!(
+            load(
+                dir.path(),
+                StoreKind::PlayerCache,
+                layout,
+                area,
+                size,
+                fp,
+                &original.settings,
+            )
+            .is_none()
+        );
     }
 }

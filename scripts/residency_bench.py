@@ -284,7 +284,7 @@ def run_game(out, environment):
     return {'exit': game.returncode, 'launch_to_playable_s': playable}
 
 
-def run_one(out, copies, scenario, cache, state, rounds):
+def run_one(out, copies, scenario, cache, state, rounds, shipped_nav=None):
     """One process. `cache` holds what a warm start may reuse."""
     environment = os.environ | {
         'BEVY_ASSET_ROOT': str(ROOT),
@@ -296,14 +296,20 @@ def run_one(out, copies, scenario, cache, state, rounds):
         'PLUTONIAN_RESIDENCY_NAV_CACHE': str(cache / 'navigation'),
         'MESA_SHADER_CACHE_DIR': str(cache / 'shaders'),
     }
+    paths = list(game_files())
+    if shipped_nav is not None:
+        resolved = shipped_nav.resolve()
+        environment['PLUTONIAN_RESIDENCY_SHIPPED_NAV'] = str(resolved)
+        paths.extend(path for path in resolved.rglob('*') if path.is_file())
     environment.setdefault(*UNPACED)
-    evicted = evict_page_cache(game_files()) if state == 'cold' else False
+    evicted = evict_page_cache(paths) if state == 'cold' else False
     print(f'running {out.name}', flush=True)
     result = run_game(out, environment)
     result |= {
         'copies': copies,
         'scenario': scenario,
         'cache': state,
+        'shipped_nav': shipped_nav is not None,
         'page_cache_evicted': evicted,
         'navigation_cache_bytes': sum(
             path.stat().st_size for path in (cache / 'navigation').rglob('*') if path.is_file()
@@ -337,15 +343,23 @@ def run(args):
             cache = out / f'cache-{copies}-{repeat}'
             for state in ('cold', 'warm'):
                 name = f'x{copies}-startup-{state}-{repeat}'
-                run_one(out / name, copies, 'startup', cache, state, args.rounds)
+                run_one(out / name, copies, 'startup', cache, state, args.rounds, args.shipped_nav)
         for repeat in range(1, args.full_repeats + 1):
             name = f'x{copies}-full-warm-{repeat}'
             cache = out / f'cache-{copies}-1'
-            run_one(out / name, copies, 'full', cache, 'warm', args.rounds)
+            run_one(out / name, copies, 'full', cache, 'warm', args.rounds, args.shipped_nav)
     if args.soak_rounds:
         copies = args.copies[0]
         cache = out / f'cache-{copies}-1'
-        run_one(out / f'x{copies}-soak', copies, 'trips', cache, 'warm', args.soak_rounds)
+        run_one(
+            out / f'x{copies}-soak',
+            copies,
+            'trips',
+            cache,
+            'warm',
+            args.soak_rounds,
+            args.shipped_nav,
+        )
 
 
 def load_runs(out):
@@ -638,6 +652,9 @@ def main():
     runner.add_argument('--rounds', type=int, default=4, help='round trips per interior')
     runner.add_argument(
         '--soak-rounds', type=int, default=16, help='round trips in one long run; 0 to skip'
+    )
+    runner.add_argument(
+        '--shipped-nav', type=Path, help='directory of prebuilt shipped .nav files to use'
     )
     reporter = commands.add_parser('report', help='summarize a results directory')
     reporter.add_argument('out', type=Path)

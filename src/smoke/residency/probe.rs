@@ -97,6 +97,9 @@ impl WorldProbe<'_, '_> {
                 "meshes": navigation.meshes,
                 "vertices": navigation.vertices,
                 "polygons": navigation.polygons,
+                "shipped_loads": self.navigation.shipped_loads(),
+                "disk_loads": self.navigation.disk_loads(),
+                "generations": self.navigation.generations(),
             },
         })
     }

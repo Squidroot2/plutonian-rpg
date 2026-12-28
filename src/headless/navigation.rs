@@ -299,9 +299,10 @@ fn game_with_nav_cache(dir: &std::path::Path, assert_default_disabled: bool) -> 
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
     });
     if assert_default_disabled {
+        let meshes = app.world().resource::<NavigationMeshes>();
         assert!(
-            !app.world().resource::<NavigationMeshes>().has_disk_cache(),
-            "tests must not read or write the player's navigation mesh cache"
+            !meshes.has_disk_cache() && !meshes.has_shipped_meshes(),
+            "tests must not read or write player or shipped navigation meshes"
         );
     }
     app.world_mut()
@@ -769,5 +770,95 @@ fn failed_transfer_allows_pending_followers_to_resubmit_and_walk() {
     assert!(
         moved,
         "walker did not move after failed transfer: start={start}, pos={pos:?}, pending={pending}, stats={stats:?}"
+    );
+}
+
+#[test]
+fn prebuilt_meshes_verify_every_area_and_reject_missing_stale_or_corrupt_files() {
+    use crate::world::WorldLayout;
+
+    let shipped_dir = crate::paths::TempDir::new("plutonian-prebuilt-nav");
+    let built = crate::navmesh::build(shipped_dir.path(), false).expect("build prebuilt navmeshes");
+    assert!(!built.files.is_empty());
+    assert_eq!(built.generated, built.files.len());
+    assert_eq!(built.reused, 0);
+    assert_eq!(built.pruned, 0);
+    for entry in &built.files {
+        assert_eq!(entry.fingerprint_hex.len(), 64, "{}", entry.file_name);
+        assert!(entry.bytes > 0, "{}", entry.file_name);
+    }
+
+    // Rebuilding reuses fresh meshes and prunes obsolete .nav files.
+    let obsolete = shipped_dir.path().join("campaign-obsolete-humanoid.nav");
+    std::fs::write(&obsolete, b"stale").expect("write obsolete nav file");
+    let rebuilt = crate::navmesh::build(shipped_dir.path(), false).expect("rebuild navmeshes");
+    assert_eq!(rebuilt.generated, 0);
+    assert_eq!(rebuilt.reused, built.files.len());
+    assert_eq!(rebuilt.pruned, 1);
+    assert!(!obsolete.exists());
+
+    let verified = crate::navmesh::verify(shipped_dir.path()).expect("verify prebuilt navmeshes");
+    assert_eq!(verified.files.len(), built.files.len());
+    assert!(verified.areas > 0);
+
+    let target_name = crate::navigation::file_name(
+        WorldLayout::Campaign,
+        AreaId::NivalisBasin,
+        AgentSize::Humanoid,
+    );
+    let target_path = shipped_dir.path().join(&target_name);
+    let valid_bytes = std::fs::read(&target_path).expect("read valid prebuilt mesh");
+
+    let mut corrupt_payload = valid_bytes.clone();
+    let last = corrupt_payload.len() - 1;
+    corrupt_payload[last] ^= 1;
+    let mut stale_fingerprint = valid_bytes.clone();
+    stale_fingerprint[12] ^= 1;
+
+    for (name, content) in [
+        ("corrupt payload", corrupt_payload),
+        ("stale fingerprint", stale_fingerprint),
+    ] {
+        std::fs::write(&target_path, content).expect("write broken prebuilt mesh");
+        assert!(
+            crate::navmesh::verify(shipped_dir.path()).is_err(),
+            "verify must reject {name}"
+        );
+    }
+
+    std::fs::remove_file(&target_path).expect("remove shipped mesh");
+    let missing_err =
+        crate::navmesh::verify(shipped_dir.path()).expect_err("missing mesh rejected");
+    assert!(missing_err.contains(&target_name), "{missing_err}");
+    std::fs::write(&target_path, &valid_bytes).expect("restore shipped mesh");
+
+    let extra_name = "campaign-extra-humanoid.nav";
+    let extra_path = shipped_dir.path().join(extra_name);
+    std::fs::write(&extra_path, b"extra").expect("write extra nav file");
+    let extra_err = crate::navmesh::verify(shipped_dir.path()).expect_err("extra file rejected");
+    assert!(extra_err.contains(extra_name), "{extra_err}");
+    std::fs::remove_file(&extra_path).expect("remove extra nav file");
+
+    // Corrupting one shipped file falls back to generation into the player cache.
+    let cache_dir = crate::paths::TempDir::new("plutonian-prebuilt-fallback-cache");
+    let stub = b"trunc";
+    std::fs::write(&target_path, stub).expect("corrupt shipped humanoid mesh");
+    let mut app = crate::headless_harness::game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    app.insert_resource(NavigationMeshes::with_stores(
+        Some(shipped_dir.path().to_path_buf()),
+        Some(cache_dir.path().to_path_buf()),
+    ));
+    crate::headless_harness::load_session(&mut app);
+    let meshes = app.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), AgentSize::VARIANTS.len() - 1);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), 1);
+    assert!(cache_dir.path().join(&target_name).is_file());
+    assert_eq!(
+        std::fs::read(&target_path).expect("shipped mesh unchanged"),
+        stub
     );
 }
