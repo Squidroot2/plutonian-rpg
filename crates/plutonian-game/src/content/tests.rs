@@ -566,6 +566,7 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
         .expect("sim catalog loading ignores missing locations, dialogue, skills, and statuses");
     assert!(sim_catalogs.locations.is_none());
+    assert!(sim_catalogs.world_rules.is_none());
     assert!(sim_catalogs.dialogue.is_none());
     assert!(sim_catalogs.skills.is_none());
     assert!(sim_catalogs.statuses.is_none());
@@ -1209,6 +1210,7 @@ fn root_with_quartermaster(name: &str, quest: &str) -> TempDataRoot {
 fn new_npc_and_quest_keys_need_no_rust_registration() {
     let temp = root_with_quartermaster("new-identity", &errand("quartermaster", "SessionStart"));
     let catalogs = load_catalogs(temp.path(), CatalogSelection::ALL).expect("authored keys load");
+    assert!(catalogs.world_rules.is_some(), "ALL selects world rules");
     let npc = NpcId::parse("quartermaster").expect("a valid key");
     let quest = crate::quest::QuestId::parse("count_stores").expect("a valid key");
     assert!(catalogs.npcs.persists_in_checkpoint(npc));

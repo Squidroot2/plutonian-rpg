@@ -2,7 +2,8 @@ use crate::{
     GameState,
     appearance::AppearanceModels,
     content::{
-        AppearancePiece, ContentId, Items, Npcs, Recipes, Skills, composition::ModularCatalog,
+        AppearancePiece, ContentId, Items, Npcs, Recipes, Skills, WorldRules,
+        composition::ModularCatalog,
     },
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
@@ -108,6 +109,7 @@ pub struct GameAssets {
     quests: Handle<QuestCatalog>,
     facts: Handle<FactCatalog>,
     dialogue: Handle<DialogueCatalog>,
+    world_rules: Handle<WorldRules>,
     pub character: Handle<Gltf>,
     pub outpost: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub relay: Option<(Handle<Gltf>, Handle<Gltf>)>,
@@ -290,6 +292,7 @@ impl GameAssets {
             quests: Handle::default(),
             facts: Handle::default(),
             dialogue: Handle::default(),
+            world_rules: Handle::default(),
             character: pickup_handle.clone(),
             outpost: None,
             relay: None,
@@ -450,6 +453,7 @@ fn load(
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
         facts: server.load(format!("data://{}", FactCatalog::PATH)),
         dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
+        world_rules: server.load(format!("data://{}", WorldRules::PATH)),
         character: server.load(CHARACTER_MODEL),
         outpost: None,
         relay: None,
@@ -559,10 +563,11 @@ fn check(
         Res<Assets<GltfMesh>>,
         ResMut<Assets<Mesh>>,
     ),
-    (catalogs, dialogue_catalogs, fact_catalogs): (
+    (catalogs, dialogue_catalogs, fact_catalogs, world_rule_catalogs): (
         Res<Assets<QuestCatalog>>,
         Res<Assets<DialogueCatalog>>,
         Res<Assets<FactCatalog>>,
+        Res<Assets<WorldRules>>,
     ),
     (items, shops, recipes, skills, powers, npcs): (
         Res<Items>,
@@ -597,6 +602,7 @@ fn check(
         (assets.quests.id().untyped(), "quest"),
         (assets.dialogue.id().untyped(), "dialogue"),
         (assets.facts.id().untyped(), "fact"),
+        (assets.world_rules.id().untyped(), "world rule"),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load the {name} catalog: {error}"));
@@ -657,22 +663,27 @@ fn check(
     let Some(facts) = fact_catalogs.get(&assets.facts) else {
         return;
     };
+    let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
+        return;
+    };
     if let Err(error) = catalog.validate_references(&npcs, facts) {
         status.error = Some(format!("Invalid quest catalog: {error}"));
         next.set(GameState::Failed);
         return;
     }
-    if let Err(error) = dialogue_catalog.validate_references(DialogueReferences {
-        npcs: &npcs,
-        shops: &shops,
-        items: &items,
-        recipes: &recipes,
-        skills: &skills,
-        powers: &powers,
-        quests: catalog,
+    if let Err(error) = validate_references(
+        catalog,
+        dialogue_catalog,
+        world_rules,
+        &npcs,
+        &shops,
+        &items,
+        &recipes,
+        &skills,
+        &powers,
         facts,
-    }) {
-        status.error = Some(format!("Invalid dialogue catalogue: {error}"));
+    ) {
+        status.error = Some(error);
         next.set(GameState::Failed);
         return;
     }
@@ -723,8 +734,40 @@ fn check(
     commands.insert_resource(PowerVisuals(power_scenes.collect()));
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
+    commands.insert_resource(world_rules.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
+}
+
+/// Cross-catalog references the loaded dialogue and world rule catalogs
+/// borrow, checked in load order so the first broken catalog names itself.
+fn validate_references(
+    quests: &QuestCatalog,
+    dialogue_catalog: &DialogueCatalog,
+    world_rules: &WorldRules,
+    npcs: &Npcs,
+    shops: &crate::content::Shops,
+    items: &Items,
+    recipes: &Recipes,
+    skills: &Skills,
+    powers: &crate::content::Powers,
+    facts: &FactCatalog,
+) -> Result<(), String> {
+    dialogue_catalog
+        .validate_references(DialogueReferences {
+            npcs,
+            shops,
+            items,
+            recipes,
+            skills,
+            powers,
+            quests,
+            facts,
+        })
+        .map_err(|error| format!("Invalid dialogue catalogue: {error}"))?;
+    world_rules
+        .validate_references(quests, npcs, facts)
+        .map_err(|error| format!("Invalid world rule catalog: {error}"))
 }
 
 /// Why an appearance model cannot be mounted, once that is known.

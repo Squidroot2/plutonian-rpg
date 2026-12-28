@@ -6,6 +6,7 @@ use super::{
 };
 
 pub(crate) use super::ids::catalog_id;
+pub use crate::world_rules::{NpcRouteKind, WorldBehavior, WorldRuleId, WorldRules};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
@@ -224,6 +225,7 @@ pub struct CatalogSelection {
     pub(crate) quests: bool,
     pub(crate) skills: bool,
     pub(crate) statuses: bool,
+    pub(crate) world_rules: bool,
 }
 
 impl CatalogSelection {
@@ -233,6 +235,7 @@ impl CatalogSelection {
         quests: true,
         skills: true,
         statuses: true,
+        world_rules: true,
     };
 
     pub(crate) const SAVE: Self = Self {
@@ -241,6 +244,7 @@ impl CatalogSelection {
         quests: false,
         skills: true,
         statuses: false,
+        world_rules: false,
     };
 
     pub const SIM: Self = Self {
@@ -249,6 +253,7 @@ impl CatalogSelection {
         quests: true,
         skills: false,
         statuses: false,
+        world_rules: false,
     };
 }
 
@@ -280,6 +285,14 @@ pub struct LoadedCatalogs {
     )]
     pub(crate) dialogue: Option<DialogueCatalog>,
     pub quests: Option<QuestCatalog>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+        )
+    )]
+    pub(crate) world_rules: Option<WorldRules>,
 }
 
 /// The catalogs a checkpoint restore validates against, borrowed rather
@@ -491,6 +504,7 @@ pub const VALIDATED_CATALOG_PATHS: &[&str] = &[
     <DialogueCatalog as ModularCatalog>::PATH,
     <QuestCatalog as ModularCatalog>::PATH,
     <FactCatalog as ModularCatalog>::PATH,
+    <WorldRules as ModularCatalog>::PATH,
 ];
 
 fn load_asset_catalog<T: Catalog>(
@@ -636,6 +650,15 @@ pub fn load_catalogs_with_report(
             })
             .map_err(CatalogDiagnostic::error)?;
     }
+    let world_rules = selection
+        .world_rules
+        .then(|| load_modular_catalog::<WorldRules>(root, &mut on_validated))
+        .transpose()?;
+    if let (Some(world_rules), Some(quests), Some(facts)) = (&world_rules, &quests, &facts) {
+        world_rules
+            .validate_references(quests, &npcs, facts)
+            .map_err(CatalogDiagnostic::error)?;
+    }
 
     Ok(LoadedCatalogs {
         items,
@@ -651,6 +674,7 @@ pub fn load_catalogs_with_report(
         statuses,
         dialogue,
         quests,
+        world_rules,
     })
 }
 

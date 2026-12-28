@@ -14,7 +14,7 @@ pub(crate) use plutonian_game::{
     dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
     interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
     npc_route, paths, player, powers, practice_dummy, quest, ranged, save, simulation_level,
-    skills, statuses, storage, trading, weapon, world, worm, worm_nest,
+    skills, statuses, storage, trading, weapon, world, world_rules, worm, worm_nest,
 };
 #[cfg(test)]
 pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
@@ -278,6 +278,7 @@ fn add_game_plugins(
             worm::WormPlugin,
             interaction::InteractionPlugin,
         ))
+        .add_plugins(world_rules::WorldRulesPlugin)
         .add_plugins(footing_drill::FootingDrillPlugin)
         .add_plugins(powers::PowersPlugin)
         .add_plugins(consumables::ConsumablesPlugin)
