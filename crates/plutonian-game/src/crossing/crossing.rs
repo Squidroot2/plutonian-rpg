@@ -27,6 +27,7 @@ use crate::{
     quest::{QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
     world::{Area, SessionEntity, SpawnAreaContent},
+    world_rules::WorldRules,
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -213,6 +214,7 @@ impl Plugin for CrossingPlugin {
                     caravan::move_caravan,
                     caravan::settle_villagers,
                     caravan::place_auditor,
+                    sync_auditor_door,
                 )
                     .chain()
                     .in_set(CaravanArrivalSystems)
@@ -315,6 +317,35 @@ pub(crate) fn auditor_door_closed() -> Vec3 {
 /// The shifted position the auditor-room door takes while it stands open.
 pub(crate) fn auditor_door_open() -> Vec3 {
     DOOR_CENTER + Vec3::X * DOOR_SIZE.x
+}
+
+/// Crossing's own world-rule reconciler for the auditor-room door.
+///
+/// Runs in the caravan arrival chain after `place_auditor`, the system
+/// that records `AuditorAtInn`, so the door reaches its desired position
+/// on the same fixed tick the fact lands. With no door assignment in the
+/// catalog the desired state is the neutral closed position spawns use.
+pub(crate) fn sync_auditor_door(
+    journal: Res<QuestJournal>,
+    rules: Option<Res<WorldRules>>,
+    added_doors: Query<(), Added<AuditorDoor>>,
+    mut doors: Query<&mut Transform, With<AuditorDoor>>,
+) {
+    let Some(rules) = rules else {
+        return;
+    };
+    if !journal.is_changed() && !rules.is_changed() && added_doors.is_empty() {
+        return;
+    }
+    let desired = match rules.auditor_door_rule() {
+        Some(rule) if rule.holds(&journal) => auditor_door_open(),
+        _ => auditor_door_closed(),
+    };
+    for mut door in &mut doors {
+        if door.translation != desired {
+            door.translation = desired;
+        }
+    }
 }
 
 fn spawn_inn_fixtures(

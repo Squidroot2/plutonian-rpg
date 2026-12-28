@@ -22,7 +22,7 @@ use crate::{
         NpcId, Npcs, catalog_id,
         composition::{ModularCatalog, SourcePath, register_modular},
     },
-    crossing::{AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, village},
+    crossing::{ilo_rounds, village},
     enemy::GroundMovement,
     npc_route::NpcRoute,
     quest::{FactCatalog, QuestCatalog, QuestJournal, QuestPredicate},
@@ -43,7 +43,7 @@ impl Plugin for WorldRulesPlugin {
     fn build(&self, app: &mut App) {
         register_modular::<WorldRules>(app).add_systems(
             FixedUpdate,
-            sync_world_rules
+            sync_route_rules
                 .before(crate::npc_route::walk_routes)
                 .run_if(in_state(GameState::Playing)),
         );
@@ -77,13 +77,18 @@ impl NpcRouteKind {
 
 /// One existing world behavior a rule can assign. Adding a behavior means
 /// adding a variant here, naming its ownership slot, and applying its
-/// desired state in [`sync_world_rules`]; authors then select it in RON.
+/// desired state in the owning feature's reconciler (route rules in
+/// [`sync_route_rules`], fixture rules in their feature's systems);
+/// authors then select it in RON.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum WorldBehavior {
     /// While the rule holds and the NPC lives, the NPC walks the named route.
     NpcRoute { npc: NpcId, route: NpcRouteKind },
     /// While the rule holds, the Crossing Inn auditor-room door stands open.
+    // When a second door shares this behavior, generalize to DoorOpen { door: DoorId }
+    // with one ownership slot per door. Keep open and closed poses on the fixture
+    // so adding another door needs no new behavior variant or match arm.
     AuditorDoorOpen,
 }
 
@@ -134,6 +139,14 @@ pub struct WorldRuleDefinition {
     applies: WorldBehavior,
     #[serde(skip)]
     source: SourcePath,
+}
+
+impl WorldRuleDefinition {
+    /// Whether this rule's condition currently holds. Feature reconcilers
+    /// read their own rule through this; the catalog stays read-only.
+    pub(crate) fn holds(&self, journal: &QuestJournal) -> bool {
+        self.when.holds(journal)
+    }
 }
 
 /// Validated rules linking quest conditions to existing world behaviors,
@@ -204,6 +217,14 @@ impl WorldRules {
         Ok(())
     }
 
+    /// The rule assigning the Crossing Inn auditor-room door, if the
+    /// catalog makes one. Crossing's door reconciler owns applying it.
+    pub(crate) fn auditor_door_rule(&self) -> Option<&WorldRuleDefinition> {
+        self.0
+            .iter()
+            .find(|rule| rule.applies == WorldBehavior::AuditorDoorOpen)
+    }
+
     /// Check every ID a rule borrows from the quest, NPC, and fact catalogs.
     pub(crate) fn validate_references(
         &self,
@@ -231,23 +252,46 @@ impl WorldRules {
     }
 }
 
-/// Marks a route a world rule started, with the rule that owns it.
-/// Reconciliation removes only routes carrying this marker, so a route
-/// another mechanic started is never treated as the rule's to stop.
+/// Marks a route a world rule started, with the rule that currently owns
+/// its slot. Reconciliation removes only routes carrying this marker, so
+/// a route another mechanic started is never treated as a rule's to stop,
+/// and a renamed rule takes over by refreshing the marker in place.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RuleRoute(pub WorldRuleId);
 
-/// Reconcile every rule's desired state against the live world.
+/// Stop a route a world rule started and clear its walking orders, so a
+/// corpse or a rolled-back actor never keeps moving.
+fn remove_owned_route(entity: Entity, commands: &mut Commands) {
+    commands
+        .entity(entity)
+        .remove::<(NpcRoute, RuleRoute)>()
+        .queue(|mut entity: EntityWorldMut| {
+            if let Some(mut movement) = entity.get_mut::<GroundMovement>() {
+                movement.destination = None;
+                movement.face_target = None;
+                movement.moving = false;
+            }
+        });
+}
+
+/// Reconcile route assignments against the live world.
 ///
-/// Runs when the journal or the rule catalog changes, when an NPC or the
-/// auditor door is (re)built, or when an NPC dies; otherwise it returns
-/// without touching components. It never records journal facts, so
-/// evaluating a rule cannot replay rewards, journal changes, or spawns.
-pub(crate) fn sync_world_rules(
+/// Validated assignments are indexed by NPC, so each pass walks resident
+/// NPCs once. Runs when the journal or the rule catalog changes, when an
+/// NPC is (re)built, or when an NPC dies; otherwise it returns without
+/// touching components. It never records journal facts, so evaluating a
+/// rule cannot replay rewards, journal changes, or spawns.
+///
+/// Ownership follows the slot, not the rule that happened to start the
+/// route: a marked route whose slot the current catalog no longer assigns,
+/// whose predicate stops holding, or whose NPC dies is removed; a marked
+/// route the current rule still wants keeps its progress and is re-marked
+/// with the current rule's ID, which is how a renamed rule takes over. A
+/// route with no marker belongs to another mechanic and is left alone.
+pub(crate) fn sync_route_rules(
     journal: Res<QuestJournal>,
     rules: Option<Res<WorldRules>>,
     added_speakers: Query<(), Added<NpcId>>,
-    added_doors: Query<(), Added<AuditorDoor>>,
     new_deaths: Query<(), (With<NpcId>, Added<Dead>)>,
     speakers: Query<(
         Entity,
@@ -257,7 +301,6 @@ pub(crate) fn sync_world_rules(
         Has<Dead>,
         Option<&RuleRoute>,
     )>,
-    mut doors: Query<&mut Transform, With<AuditorDoor>>,
     mut commands: Commands,
 ) {
     let Some(rules) = rules else {
@@ -266,53 +309,42 @@ pub(crate) fn sync_world_rules(
     if !journal.is_changed()
         && !rules.is_changed()
         && added_speakers.is_empty()
-        && added_doors.is_empty()
         && new_deaths.is_empty()
     {
         return;
     }
+    let mut assignments: BTreeMap<NpcId, &WorldRuleDefinition> = BTreeMap::new();
     for rule in &rules.0 {
-        match rule.applies {
-            WorldBehavior::NpcRoute { npc, route } => {
-                let holds = rule.when.holds(&journal);
-                for (entity, &id, has_route, has_movement, dead, owned) in &speakers {
-                    if id != npc {
-                        continue;
-                    }
-                    let owned = owned.is_some_and(|marker| marker.0 == rule.id);
-                    if owned && (dead || !holds) {
-                        commands
-                            .entity(entity)
-                            .remove::<(NpcRoute, RuleRoute)>()
-                            .queue(|mut entity: EntityWorldMut| {
-                                if let Some(mut movement) = entity.get_mut::<GroundMovement>() {
-                                    movement.destination = None;
-                                    movement.face_target = None;
-                                    movement.moving = false;
-                                }
-                            });
-                    } else if holds && !dead && !has_route {
-                        if !has_movement {
-                            commands.entity(entity).insert(village::travel());
-                        }
-                        commands
-                            .entity(entity)
-                            .insert((route.build(), RuleRoute(rule.id)));
-                    }
-                }
+        if let WorldBehavior::NpcRoute { npc, .. } = rule.applies {
+            assignments.entry(npc).or_insert(rule);
+        }
+    }
+    for (entity, &id, has_route, has_movement, dead, marker) in &speakers {
+        let Some(rule) = assignments.get(&id).copied() else {
+            if marker.is_some() {
+                remove_owned_route(entity, &mut commands);
             }
-            WorldBehavior::AuditorDoorOpen => {
-                let desired = if rule.when.holds(&journal) {
-                    auditor_door_open()
-                } else {
-                    auditor_door_closed()
-                };
-                for mut door in &mut doors {
-                    if door.translation != desired {
-                        door.translation = desired;
-                    }
-                }
+            continue;
+        };
+        if dead || !rule.holds(&journal) {
+            if marker.is_some() {
+                remove_owned_route(entity, &mut commands);
             }
+        } else if !has_route {
+            let WorldBehavior::NpcRoute { route, .. } = rule.applies else {
+                unreachable!("route assignments only index NpcRoute rules");
+            };
+            if !has_movement {
+                commands.entity(entity).insert(village::travel());
+            }
+            commands
+                .entity(entity)
+                .insert((route.build(), RuleRoute(rule.id)));
+        } else if marker.is_some_and(|marker| marker.0 != rule.id) {
+            // The route already matches the desired state; only the
+            // owning rule changed (e.g. a catalog rename or replacement).
+            // Replacing just the marker preserves route progress.
+            commands.entity(entity).insert(RuleRoute(rule.id));
         }
     }
 }
@@ -323,7 +355,9 @@ mod tests {
     use crate::{
         combat::Dead,
         content::{composition, test_npcs},
-        crossing::{auditor_door_closed, auditor_door_open, ilo_rounds},
+        crossing::{
+            AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, sync_auditor_door,
+        },
         npc_route::NpcRoute,
         quest::{QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
@@ -470,23 +504,29 @@ mod tests {
             .record(action);
     }
 
-    /// One canonical reconciliation pass: a catalog written in data alone
-    /// drives Ilo's existing route and the auditor door fixture through
-    /// quest progress, repeated evaluation, rollback, death, and rebuild.
-    #[test]
-    fn rules_reconcile_routes_and_fixtures_without_replaying_state() {
-        let rules = parse(
+    /// A data-only catalog with the shipped slots, parameterised over
+    /// Ilo's rule so tests can reinsert equivalent catalogs, rename the
+    /// owning rule, or swap its predicate without touching Rust.
+    fn fixture_catalog(ilo_id: &str, ilo_when: &str) -> WorldRules {
+        let rules = parse(&format!(
             r#"[
-                (id: "fixture_ilo_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: IloRounds)),
+                (id: "{ilo_id}", when: {ilo_when}, applies: NpcRoute(npc: "ilo", route: IloRounds)),
                 (id: "fixture_door", when: QuestActive("waystone_repair"), applies: AuditorDoorOpen),
-            ]"#,
-        );
+            ]"#
+        ));
         rules.validate().expect("the fixture catalog validates");
+        rules
+    }
 
+    fn marker_id(app: &App, entity: Entity) -> Option<WorldRuleId> {
+        app.world().get::<RuleRoute>(entity).map(|marker| marker.0)
+    }
+
+    fn reconcile_app(ilo_id: &str, ilo_when: &str) -> (App, Entity, Entity) {
         let mut app = base_app(STEP);
-        app.insert_resource(rules);
+        app.insert_resource(fixture_catalog(ilo_id, ilo_when));
         app.insert_resource(test_journal());
-        app.add_systems(Update, sync_world_rules);
+        app.add_systems(Update, (sync_route_rules, sync_auditor_door));
         let ilo = app
             .world_mut()
             .spawn((NpcId::Ilo, Transform::default()))
@@ -499,26 +539,43 @@ mod tests {
             ))
             .id();
         finish_app(&mut app, 1);
+        (app, ilo, door)
+    }
 
-        let door_is_open = |app: &App| {
-            app.world()
-                .get::<Transform>(door)
-                .expect("door transform")
-                .translation
-                == auditor_door_open()
-        };
-        let route_stop = |app: &App, entity: Entity| {
-            app.world()
-                .get::<NpcRoute>(entity)
-                .map(NpcRoute::current_stop)
-        };
+    fn route_stop(app: &App, entity: Entity) -> Option<usize> {
+        app.world()
+            .get::<NpcRoute>(entity)
+            .map(NpcRoute::current_stop)
+    }
+
+    fn door_is_open(app: &App, door: Entity) -> bool {
+        app.world()
+            .get::<Transform>(door)
+            .expect("door transform")
+            .translation
+            == auditor_door_open()
+    }
+
+    fn replace_catalog(app: &mut App, ilo_id: &str, ilo_when: &str) {
+        app.world_mut()
+            .insert_resource(fixture_catalog(ilo_id, ilo_when));
+    }
+
+    const COMPLETED_WAYSTONE: &str = r#"QuestCompleted("waystone_repair")"#;
+
+    /// A catalog written in data alone starts Ilo's existing route only
+    /// when its predicate holds, and forced re-evaluation (including a
+    /// rename of the owning rule) preserves route progress untouched.
+    #[test]
+    fn rules_start_routes_only_on_their_predicate_and_preserve_progress() {
+        let (mut app, ilo, door) = reconcile_app("fixture_ilo_rounds", COMPLETED_WAYSTONE);
 
         // Accepting opens the door (quest active) but starts no rounds.
         record(&mut app, QuestAction::AcceptedWaystoneRepair);
         app.update();
         app.update();
         assert!(
-            door_is_open(&app),
+            door_is_open(&app, door),
             "the active-quest fixture rule opens the door"
         );
         assert_eq!(route_stop(&app, ilo), None);
@@ -550,26 +607,111 @@ mod tests {
             Some(1),
             "the rounds start at their first leg"
         );
-        assert!(
-            app.world()
-                .get::<RuleRoute>(ilo)
-                .is_some_and(|marker| marker.0 == WorldRuleId::new("fixture_ilo_rounds")),
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("fixture_ilo_rounds")),
             "the started route is marked as the rule's"
         );
         assert!(app.world().get::<GroundMovement>(ilo).is_some());
-        assert!(!door_is_open(&app));
+        assert!(!door_is_open(&app, door));
 
-        // A route already in progress is the rule's and is left alone:
-        // repeated evaluation must not restart it at the first leg.
+        // Force a real re-evaluation pass with the route at stop 2 by
+        // reinserting an equivalent catalog: replacing the route component
+        // alone triggers no guard, but the catalog change does. Progress
+        // and the journal must survive untouched; a reconciler that
+        // restarts eligible routes resets to the first leg and fails here.
         let progressed =
             NpcRoute::starting_at(Area::NivalisBasin, ilo_rounds().stops().to_vec(), 2);
         app.world_mut().entity_mut(ilo).insert(progressed);
+        let settled = journal_revision(&app);
+        replace_catalog(&mut app, "fixture_ilo_rounds", COMPLETED_WAYSTONE);
         app.update();
         app.update();
         assert_eq!(
             route_stop(&app, ilo),
             Some(2),
-            "progress survives evaluation"
+            "progress survives forced re-evaluation"
+        );
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("fixture_ilo_rounds"))
+        );
+        assert_eq!(
+            journal_revision(&app),
+            settled,
+            "re-evaluation records nothing"
+        );
+
+        // Renaming the owning rule (same slot, predicate still true) takes
+        // over the marked route in place: progress preserved, marker
+        // refreshed to the new rule.
+        replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
+        app.update();
+        assert_eq!(route_stop(&app, ilo), Some(2), "rename preserves progress");
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("renamed_ilo_rounds"))
+        );
+    }
+
+    /// Ownership follows the slot across catalog replacement: a false
+    /// replacement removes the previous catalog's route, unmarked routes
+    /// are left alone, and rollback, death, and rebuild each reconcile
+    /// to the current assignment without recording journal facts.
+    #[test]
+    fn replacement_rollback_death_and_rebuild_reconcile_by_slot() {
+        let (mut app, ilo, door) = reconcile_app("renamed_ilo_rounds", COMPLETED_WAYSTONE);
+        for action in [
+            QuestAction::AcceptedWaystoneRepair,
+            QuestAction::LitRoadWaystones,
+            QuestAction::ReportedWaystoneRepair,
+        ] {
+            record(&mut app, action);
+        }
+        app.update();
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("renamed_ilo_rounds"))
+        );
+
+        // A same-slot rule whose predicate is false removes the route the
+        // previous catalog started instead of orphaning it behind a
+        // stale marker.
+        replace_catalog(
+            &mut app,
+            "retired_ilo_rounds",
+            r#"QuestCompleted("last_light")"#,
+        );
+        app.update();
+        assert_eq!(
+            route_stop(&app, ilo),
+            None,
+            "false replacement removes the owned route"
+        );
+        assert_eq!(marker_id(&app, ilo), None);
+
+        // A route with no marker belongs to another mechanic: a true
+        // assignment leaves it alone and does not adopt it.
+        app.world_mut().entity_mut(ilo).insert(ilo_rounds());
+        replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
+        app.update();
+        app.update();
+        assert_eq!(
+            route_stop(&app, ilo),
+            Some(1),
+            "the unmarked route is left alone"
+        );
+        assert_eq!(marker_id(&app, ilo), None);
+
+        // With the unmarked route gone, the true assignment starts an
+        // owned route again. Removing the component triggers no guard,
+        // so reinsert the catalog to force the observing pass.
+        app.world_mut().entity_mut(ilo).remove::<NpcRoute>();
+        replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
+        app.update();
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("renamed_ilo_rounds"))
         );
 
         // Rolling back to an earlier journal stops the owned route and
@@ -588,7 +730,7 @@ mod tests {
             None,
             "rollback removes the owned route"
         );
-        assert!(app.world().get::<RuleRoute>(ilo).is_none());
+        assert_eq!(marker_id(&app, ilo), None);
         let movement = app
             .world()
             .get::<GroundMovement>(ilo)
@@ -596,7 +738,7 @@ mod tests {
         assert_eq!(movement.destination, None);
         assert!(!movement.moving);
         assert!(
-            door_is_open(&app),
+            door_is_open(&app, door),
             "rollback restores the door's desired state"
         );
 
@@ -612,7 +754,7 @@ mod tests {
             None,
             "a corpse never walks a rule's route"
         );
-        assert!(app.world().get::<RuleRoute>(ilo).is_none());
+        assert_eq!(marker_id(&app, ilo), None);
 
         // A rebuilt owner reconciles from the current journal alone:
         // fresh entities with no route and a closed door gain exactly the
@@ -634,6 +776,10 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(route_stop(&app, rebuilt_ilo), Some(1));
+        assert_eq!(
+            marker_id(&app, rebuilt_ilo),
+            Some(WorldRuleId::new("renamed_ilo_rounds"))
+        );
         assert!(
             app.world()
                 .get::<Transform>(rebuilt_door)

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     combat::{Dead, Hit},
-    content::NpcId,
+    content::{NpcId, WorldRules},
     crossing::{
         ILO_NORTH_WAYSTONE_STOP, ILO_POST, ILO_ROUNDS_PAUSE_SECONDS, ILO_SOUTH_WAYSTONE_STOP,
     },
@@ -214,8 +214,11 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         "the report pays its completion XP once"
     );
     let pause_start = app.world().resource::<Time<Fixed>>().elapsed_secs();
-    // Repeated evaluation while paused must not restart the route or
-    // record journal facts: the pause simply runs down.
+    // Force a re-evaluation pass while paused by reinserting an equivalent
+    // catalog: advancing time alone never changes a reconciler input, so
+    // without this the checks below could pass on a paused route the
+    // reconciler never revisited. The pass must neither restart the route
+    // nor record journal facts; the pause simply runs down.
     let revision = app.world().resource::<QuestJournal>().revision();
     let pause_before = app
         .world()
@@ -223,6 +226,24 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         .expect("Ilo has his route")
         .pause_remaining()
         .expect("paused at the north waystone");
+    let rules = app.world().resource::<WorldRules>().clone();
+    app.world_mut().insert_resource(rules);
+    app.update();
+    assert_eq!(
+        app.world().resource::<QuestJournal>().revision(),
+        revision,
+        "forced re-evaluation records nothing"
+    );
+    let route = app.world().get::<NpcRoute>(ilo).expect("Ilo has his route");
+    assert_eq!(
+        route.current_stop(),
+        1,
+        "re-evaluation keeps the paused stop"
+    );
+    assert!(
+        route.pause_remaining().expect("still paused") < pause_before,
+        "re-evaluation does not restart the pause"
+    );
     hold_seconds(&mut app, 1.0);
     assert_eq!(app.world().resource::<QuestJournal>().revision(), revision);
     let route = app.world().get::<NpcRoute>(ilo).expect("Ilo has his route");

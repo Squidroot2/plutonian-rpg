@@ -318,18 +318,28 @@ Validation rejects a second rule for the same slot,
 naming both rules,
 even when their conditions might not overlap.
 Merge such conditions with `Any` or `All` in the owning rule instead.
-Route behavior carries an ownership marker on the actor,
-so reconciliation stops only routes it started
+Route behavior carries an ownership marker on the actor naming the rule that currently owns its slot,
+so reconciliation stops only routes a rule started
 and never restarts a route another mechanic owns.
+Replacing the catalog takes over marked routes by slot:
+a renamed rule refreshes the marker in place and keeps route progress,
+while a rule whose predicate stops holding removes its route.
+Reconciliation stays with each behavior's feature,
+with its own queries and scheduling:
+route rules reconcile in the world-rules system,
+and the door reconciles in Crossing's arrival chain,
+after the placement that records its predicate's fact,
+so the door moves on the same tick that fact lands.
 
 To extend the pattern:
 
 - **Fixtures.**
   Add a behavior variant naming the fixture's slot
-  and apply its desired state (position, visibility, light) in the reconciler,
+  and apply its desired state (position, visibility, light) in the owning feature's reconciler,
+  with that feature's own queries and scheduling,
   starting from the neutral state at spawn.
   The auditor door is the example:
-  its spawn is closed and the rule moves it.
+  its spawn is closed and Crossing's door reconciler moves it.
 - **Shop stock.**
   Keep the `Merchant` as the stock owner.
   A rule would reconcile which stock lines are offered,
