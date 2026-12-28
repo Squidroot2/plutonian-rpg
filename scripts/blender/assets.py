@@ -1564,10 +1564,14 @@ def rebuild_worm_nest():
     worm_nest.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
         target.objects = [
-            name for name in source.objects if name.startswith(worm_nest.SOLID_PREFIX)
+            name
+            for name in source.objects
+            if name.startswith(worm_nest.SOLID_PREFIX) and name != worm_nest.OUTER_SHELF
         ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
+    # Collision keeps a plain slab, without the finished ice's tint cells and textures.
+    worm_nest.outer_shelf(bpy.data.materials['Blue graphite ice'])
     bpy.context.view_layer.update()
     save_export('outpost_collision')
 

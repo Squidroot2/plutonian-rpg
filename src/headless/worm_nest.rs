@@ -920,7 +920,7 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         .spawn((
             RigidBody::Static,
             Collider::cuboid(0.3, 3.0, 4.0),
-            Transform::from_xyz(-58.35, 0.8, -65.5),
+            Transform::from_xyz(-124.35, 1.04, -81.5),
         ))
         .id();
     for _ in 0..3 {
@@ -2920,7 +2920,7 @@ fn assert_surface_burrow_and_ledge(
     );
 
     // Approach from the cove center to the return ledge must be unobstructed.
-    let approach_start = Vec3::new(-52.0, ledge_feet_y + PLAYER_GROUND_OFFSET, -65.5);
+    let approach_start = Vec3::new(-118.0, ledge_feet_y + PLAYER_GROUND_OFFSET, -81.5);
     let approach_end = Vec3::new(
         SURFACE_RETURN_LEDGE.x,
         ledge_feet_y + PLAYER_GROUND_OFFSET,
@@ -3336,6 +3336,95 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     }
 }
 
+/// The way in is a search: worms stay hidden from the hollow and the canyon's first legs,
+/// come into view on its last leg, and the whole route is walkable.
+#[test]
+fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
+    const TRAIL: Vec3 = Vec3::new(0.0, 0.0, -60.0);
+    // Across the hollow, past the spur and down the canyon to its second bend.
+    const SEARCHING: [Vec3; 9] = [
+        Vec3::new(-20.0, 0.0, -55.0),
+        Vec3::new(-37.0, 0.0, -67.0),
+        Vec3::new(-47.0, 0.0, -62.0),
+        Vec3::new(-49.0, 0.0, -72.0),
+        Vec3::new(-59.0, 0.0, -63.0),
+        Vec3::new(-60.0, 0.0, -72.0),
+        Vec3::new(-65.0, 0.0, -75.5),
+        Vec3::new(-71.0, 0.0, -79.0),
+        Vec3::new(-73.0, 0.0, -86.0),
+    ];
+    const LAST_LEG: Vec3 = Vec3::new(-84.0, 0.0, -93.0);
+
+    let mut app = playing_game();
+    step_until(&mut app, 100_000, |world| {
+        world
+            .query::<&AreaInstance>()
+            .iter(world)
+            .any(|inst| inst.area == AreaId::NivalisBasin && AreaInstance::ready(inst))
+    });
+    let worms: Vec<_> = (1..=10)
+        .map(|index| {
+            let id = ContentId::new(&format!("worm_nest_{index}"));
+            let worm = super::encounter(app.world_mut(), EncounterId::Added(id));
+            let pose = app.world().get::<Transform>(worm).expect("nest worm pose");
+            (id, pose.translation)
+        })
+        .collect();
+
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >,
+                  navigation: crate::navigation::Navigation| {
+                let filter = static_filter_query(&actors);
+                let ground = |spot: Vec3| {
+                    let hit = spatial
+                        .cast_ray(spot.with_y(3.0), Dir3::NEG_Y, 8.0, true, &filter)
+                        .expect("the route has solid ground");
+                    spot.with_y(3.0 - hit.distance)
+                };
+                let views = SEARCHING.map(ground);
+                for &(id, worm) in &worms {
+                    assert_hidden_from(&spatial, &filter, &views, worm, id);
+                }
+                let eye = ground(LAST_LEG) + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                assert!(
+                    worms
+                        .iter()
+                        .any(|&(_, worm)| crate::enemy::clear_path(&spatial, &filter, eye, worm)),
+                    "the last leg must reveal the nest"
+                );
+
+                let stops: Vec<_> = [TRAIL]
+                    .into_iter()
+                    .chain(SEARCHING)
+                    .chain([LAST_LEG, SURFACE_RETURN_LEDGE])
+                    .map(ground)
+                    .collect();
+                for leg in stops.windows(2) {
+                    navigation
+                        .find_path(
+                            AreaId::NivalisBasin,
+                            crate::navigation::AgentSize::Humanoid,
+                            leg[0],
+                            leg[1],
+                        )
+                        .unwrap_or_else(|error| {
+                            panic!("no route from {} to {}: {error:?}", leg[0], leg[1])
+                        });
+                }
+            },
+        )
+        .expect("the concealment probe must run");
+}
+
 #[test]
 fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_default_leash() {
     let mut app = playing_game();
@@ -3375,9 +3464,9 @@ fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_defaul
         .expect("worm_nest_2 transform")
         .translation;
 
-    // Stand in the open mouth of the surface worm nest cove, south of the flanking escarpment,
+    // Stand in the open mouth of the surface worm nest cove, where the canyon opens out,
     // where the default sight range reaches fewer worms than the extended pack profile.
-    let mouth_spot = Vec3::new(-33.0, PLAYER_GROUND_OFFSET, -67.5);
+    let mouth_spot = Vec3::new(-99.0, PLAYER_GROUND_OFFSET, -83.5);
     super::outpost::place_player(&mut app, mouth_spot);
     let pursuing_count = |world: &World| {
         nest_worms
@@ -3468,7 +3557,7 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         .translation;
     // The rim spot where a returning Large worm settled off-mesh between the
     // return ledge and the burrow center, occluding the prompt ray (#1231).
-    let rim = Vec3::new(-58.20, 0.87, -65.65);
+    let rim = Vec3::new(-124.25, 1.18, -81.75);
     app.world_mut()
         .get_mut::<Transform>(worm)
         .expect("worm pose")

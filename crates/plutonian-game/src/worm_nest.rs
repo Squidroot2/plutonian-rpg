@@ -29,10 +29,10 @@ const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `outpost_collision.glb`.
 #[cfg(any(test, feature = "test-support"))]
 pub const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
-/// Nivalis Basin ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).
-pub const SURFACE_ENTRANCE: Vec3 = Vec3::new(-59.5, 0.0, -65.5);
+/// Nivalis Basin ice-burrow center in the hidden western Worm Nest cove (Bevy world X/Z).
+pub const SURFACE_ENTRANCE: Vec3 = Vec3::new(-125.5, 0.0, -81.5);
 /// Stable surface approach and return-ledge position directly east of the descent burrow.
-pub const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-57.2, 0.0, -65.5);
+pub const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-123.2, 0.0, -81.5);
 
 /// Interior player landing position in the entry vestibule (local to `ORIGIN`).
 pub const INTERIOR_LANDING_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -3.5);
@@ -76,7 +76,7 @@ pub fn surface_return_probe() -> Vec3 {
     SURFACE_RETURN_LEDGE + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT
 }
 
-/// Spawn the surface descent target at the northwest cove burrow.
+/// Spawn the surface descent target at the hidden cove burrow.
 pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
