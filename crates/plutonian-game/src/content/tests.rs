@@ -50,6 +50,10 @@ const PLACED_CONTENT: &str = r#"
         (id: "guard_east", npc: "orren", position: (-4.0, 0.0, -11.0),
             facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
     ],
+    npc_placements: [
+        (id: "inn_counter", npc: "innkeeper", area: NivalisBasin, position: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+        (id: "road_camp", npc: "ilo", area: NivalisBasin, position: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+    ],
 )
 "#;
 
@@ -69,6 +73,26 @@ pub(crate) fn variant_placements(items: &Items, enemies: &Enemies) -> Placements
         .validate(items, enemies, &test_npcs())
         .expect("variant placements validate");
     placements
+}
+
+#[test]
+fn placements_without_a_person_a_mechanic_needs_are_rejected() {
+    let items = variant_items();
+    let enemies = variant_enemies(&items);
+    for npc in ["innkeeper", "ilo"] {
+        let needle = format!("npc: {npc:?}");
+        assert!(PLACED_CONTENT.contains(&needle), "fixture places {npc}");
+        let file: Vec<&str> = PLACED_CONTENT
+            .lines()
+            .filter(|line| !line.contains(&needle))
+            .collect();
+        let placements: Placements =
+            ron::from_str(&file.join("\n")).expect("trimmed placements parse");
+        let error = placements
+            .validate(&items, &enemies, &test_npcs())
+            .expect_err("a needed placement is missing");
+        assert!(error.contains(npc), "{error}");
+    }
 }
 
 #[test]
@@ -414,6 +438,10 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
                     area: NivalisBasin, position: (0.0, 0.0, 0.0))],
                 guard_posts: [{posts}],
+                npc_placements: [
+                    (id: "inn_counter", npc: "innkeeper", area: NivalisBasin, position: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+                    (id: "road_camp", npc: "ilo", area: NivalisBasin, position: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+                ],
             )"#
         )
     };
@@ -1287,10 +1315,6 @@ fn broken_identity_references_name_the_record_and_field() {
 }
 
 fn assert_catalog_edits_rejected(cases: &[(&str, Vec<(&str, &str, &str)>, &[&str])]) {
-    fn append_npc_placement(file: &str, entry: &str) -> String {
-        let body = file.trim_end().strip_suffix(')').expect("placements close");
-        format!("{body}    npc_placements: [{entry}],\n)")
-    }
     fn replace_once(file: &str, target: &str, replacement: &str) -> String {
         let (head, tail) = file
             .split_once(target)
@@ -1315,7 +1339,11 @@ fn assert_catalog_edits_rejected(cases: &[(&str, Vec<(&str, &str, &str)>, &[&str
                     "encounters: [",
                     &format!("encounters: [\n        {payload}"),
                 ),
-                "add_npc_placement" => append_npc_placement(file, payload),
+                "add_npc_placement" => replace_once(
+                    file,
+                    "npc_placements: [",
+                    &format!("npc_placements: [\n        {payload},"),
+                ),
                 other => unreachable!("unknown edit kind {other}"),
             });
         }

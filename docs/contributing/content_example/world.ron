@@ -1,9 +1,0 @@
-// Replaces the rule of the same ID in data/world/catalog.world.ron.
-// One rule owns the auditor door, so the new condition merges into it.
-[
-    (
-        id: "auditor_door_open_at_inn",
-        when: Any([Occurred(AuditorAtInn), QuestCompleted("brisa_stores")]),
-        applies: AuditorDoorOpen,
-    ),
-]

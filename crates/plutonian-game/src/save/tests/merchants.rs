@@ -381,14 +381,13 @@ fn quartermaster_data_root() -> (
         r#"encounters: [
         (id: "quartermaster_roach", enemy: "relay_roach", area: NivalisBasin, position: (14.0, 0.0, 14.0), consequential: true),"#,
     );
-    let body = placements_file
-        .trim_end()
-        .strip_suffix(')')
-        .expect("placements close");
     std::fs::write(
         placements_path,
-        format!(
-            "{body}    npc_placements: [(id: \"quartermaster_post\", npc: \"quartermaster\", area: NivalisBasin, position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)],\n)"
+        replace_once(
+            &placements_file,
+            "npc_placements: [",
+            r#"npc_placements: [
+        (id: "quartermaster_post", npc: "quartermaster", area: NivalisBasin, position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75),"#,
         ),
     )
     .expect("write placements");

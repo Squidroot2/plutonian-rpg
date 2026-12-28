@@ -8,8 +8,7 @@
 use super::{NEMI_APPROACH_SPOT, OutputDir, ShotStep, capture_to, fail, place_player};
 use crate::{
     camera::{ConversationFraming, Orbit},
-    content::NpcId,
-    crossing::INNKEEPER_POST,
+    content::{NpcId, Placements},
     dialogue::{Choice, Dialogue, Page, Screen},
     experience::ExperienceNotice,
     interaction::{InteractionTarget, Nearby},
@@ -117,6 +116,7 @@ pub(super) struct Drive<'w, 's> {
     orbit: ResMut<'w, Orbit>,
     ui_scale: ResMut<'w, UiScale>,
     dialogue: Res<'w, Dialogue>,
+    placements: Res<'w, Placements>,
     nearby: Res<'w, Nearby>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
@@ -257,7 +257,13 @@ fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
     let (probe, target, yaw_offset) = match npc {
         // Off the line to Nemi, so the player does not stand between them and the camera.
         NpcId::Nemi => (NEMI_APPROACH_SPOT, WorldLayout::Campaign.keeper(), 0.30),
-        NpcId::Innkeeper => (INNKEEPER_APPROACH_SPOT, INNKEEPER_POST, 0.0),
+        NpcId::Innkeeper => {
+            let post = drive
+                .placements
+                .npc_post(npc)
+                .ok_or("placements have no innkeeper post")?;
+            (INNKEEPER_APPROACH_SPOT, post, 0.0)
+        }
         other => return Err(format!("no approach spot for {other:?}")),
     };
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);

@@ -1043,8 +1043,12 @@ fn check_hatch_and_interaction(
     );
 }
 
-fn check_roach_fight_space_and_isolation(spatial: &SpatialQuery, filter: &SpatialQueryFilter) {
-    use crate::{crossing::INNKEEPER_POST, enemy::MeleeProfile, roach};
+fn check_roach_fight_space_and_isolation(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    keeper_post: Vec3,
+) {
+    use crate::{enemy::MeleeProfile, roach};
 
     let fight_volume = Collider::cuboid(7.2, 3.5, 7.6);
     assert!(
@@ -1074,7 +1078,7 @@ fn check_roach_fight_space_and_isolation(spatial: &SpatialQuery, filter: &Spatia
             Vec3::new(STOREROOM_DOORWAY.0, FLATS_FLOOR, STOREROOM_DOORWAY.1),
         ),
         ("common room aisle", Vec3::new(-109.0, FLATS_FLOOR, 505.0)),
-        ("innkeeper post", INNKEEPER_POST),
+        ("innkeeper post", keeper_post),
         ("guest doorway", Vec3::new(-116.0, FLATS_FLOOR, 510.0)),
         ("survey doorway", Vec3::new(-109.0, FLATS_FLOOR, 510.0)),
         ("keeper doorway", Vec3::new(-102.0, FLATS_FLOOR, 510.0)),
@@ -1415,7 +1419,8 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
             |spatial: SpatialQuery,
              player: Single<(Entity, &Collider), With<Player>>,
              npcs: Query<Entity, With<NpcId>>,
-             enemies: Query<Entity, With<crate::enemy::Enemy>>| {
+             enemies: Query<Entity, With<crate::enemy::Enemy>>,
+             placements: Res<Placements>| {
                 let (player, capsule) = *player;
                 let static_filter = SpatialQueryFilter::from_excluded_entities(
                     std::iter::once(player)
@@ -1427,7 +1432,13 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
                 );
                 check_storeroom_routes(&spatial, &live_filter, capsule);
                 check_hatch_and_interaction(&spatial, &static_filter, capsule);
-                check_roach_fight_space_and_isolation(&spatial, &static_filter);
+                check_roach_fight_space_and_isolation(
+                    &spatial,
+                    &static_filter,
+                    placements
+                        .npc_post(NpcId::Innkeeper)
+                        .expect("the keeper is placed"),
+                );
                 check_storeroom_enclosure_and_camera(&spatial, &static_filter, capsule);
             },
         )

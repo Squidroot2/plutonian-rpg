@@ -256,15 +256,19 @@ impl<I> SavedNpc<I> {
     /// innkeeper stays at the counter even if the inn moves, and Ilo restarts
     /// his rounds from a valid spot on his route (camp) since route progress is
     /// not saved. Preserve explicit poses for corpses and mid-flee states.
-    pub(super) fn authored_post(&self, id: NpcId) -> Option<Vec3> {
+    pub(super) fn authored_post(
+        &self,
+        id: NpcId,
+        placements: &crate::content::Placements,
+    ) -> Option<Vec3> {
         if self.actor.dead {
             return None;
         }
         match id {
             NpcId::Innkeeper if self.flee == FleeState::civilian().snapshot() => {
-                Some(crate::crossing::INNKEEPER_POST)
+                placements.npc_post(id)
             }
-            NpcId::Ilo if self.flee.is_calm() => Some(crate::crossing::ILO_POST),
+            NpcId::Ilo if self.flee.is_calm() => placements.npc_post(id),
             _ => None,
         }
     }

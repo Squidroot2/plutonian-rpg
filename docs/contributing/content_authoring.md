@@ -1,6 +1,6 @@
 # Authoring content
 
-This guide adds a character with a shop, a quest, an encounter
+This guide covers adding a character with a shop, a quest, an encounter
 and a lasting change to the world, using catalog files alone.
 [Content authoring](../design/content-authoring.md) explains why the catalogs work this way.
 [What still needs Rust](content_inventory.md) lists the mechanics that authors cannot yet reach.
@@ -42,7 +42,7 @@ four greetings in any order, two teaching quests and a sale that opens a shop.
 
 A key is 1–48 lowercase ASCII letters, digits or underscores, starting with a letter.
 Each kind of content has its own namespace,
-so an NPC and their shop can both be `brisa`.
+so an NPC and their shop can both be `tovan`.
 Objective keys are local to their quest,
 topic keys to their speaker
 and outcome keys to their topic.
@@ -51,7 +51,7 @@ Saves refer to content by key.
 Renaming a title or moving a definition to another module is safe.
 Changing a key retires the old identity, so update every reference with it
 and never reuse a retired key.
-Name a fact for what happened, such as `accepted_brisa_stores`.
+Name a fact for what happened, such as `accepted_tovan_mycelium`.
 
 ## Order
 
@@ -66,45 +66,44 @@ Validation rejects anything listed after it.
 A speaker's profile is one definition:
 all of their topics stay in one module.
 
-## Walkthrough: Brisa
+## Adding a character
 
-[`content_example/`](content_example/) adds Brisa, who buys three Scrap,
-opens a shop and asks the player to check back.
-Each step below says where one example file goes.
-A test performs the same steps on a copy of the shipped data and plays the result:
-
-```sh
-cargo test --locked -p plutonian-rpg --lib authoring_example
-```
+Each step names a catalog and the shipped content to copy from.
 
 ### 1. The person, the shop and the facts
 
-Add the entry in [`npc.ron`](content_example/npc.ron) to the NPC catalog.
-`shop` names her shop, which only a civilian can own, one owner per shop.
+Add an entry to the NPC catalog.
+`tovan` is a merchant:
+`shop` names a shop, which only a civilian can own, one owner per shop.
 The [NPC hit behaviors](../design/content-authoring.md#hit-behaviors-in-the-npc-catalog)
 explain `flight`, `interrupt_dialogue`, `protection` and `hit_quest_action`.
 
-Add [`shop.ron`](content_example/shop.ron) to the shop catalog.
+Add the shop to the shop catalog.
 Every stock item needs a trade value.
 
-Add [`fact.ron`](content_example/fact.ron) to the fact catalog.
+Declare the story's facts in the fact catalog.
 A fact is something the journal can remember:
 a choice made, a sale completed, a report given.
 Facts must be declared before anything records or reads them.
 
 ### 2. The place and the encounter
 
-Add [`npc_placement.ron`](content_example/npc_placement.ron) as `npc_placements`
-and [`encounter.ron`](content_example/encounter.ron) to `encounters`,
-both in the placement catalog.
-The encounter is another instance of an existing enemy archetype with its own stable key.
+Stand the person somewhere with an entry in `npc_placements` in the placement catalog.
+The innkeeper and The Order are placed this way:
+
+```ron
+(id: "inn_counter", npc: "innkeeper", area: NivalisBasin, position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
+```
+
+For an enemy, add another instance of an existing archetype to `encounters`
+with its own stable key.
 See [Placing content in the world](world-placements.md)
-for who can be placed this way and how to check the position.
+for who can be placed and how to check the position.
 
 ### 3. The quest
 
-Copy [`brisa.quest.ron`](content_example/brisa.quest.ron) into `data/quests/`
-and list it in the manifest.
+Add a quest module to `data/quests/` and list it in the manifest.
+The [caravan quests](../../data/quests/caravan.quest.ron) show each part:
 
 - `depends_on` names people the quest cannot do without;
   their death hides an unstarted quest and fails an active one.
@@ -118,17 +117,18 @@ and list it in the manifest.
 
 ### 4. The conversation
 
-Copy [`brisa.dialogue.ron`](content_example/brisa.dialogue.ron) into `data/dialogue/`
-and list it in the manifest.
-The catalog needs no entry for greetings:
+Add the speaker's profile to a dialogue module and list it in the manifest.
+Tovan's profile in the [caravan conversations](../../data/dialogue/caravan.dialogue.ron)
+offers quests, buys the samples, opens the shop and trades.
+A greeting needs no registration:
 a topic is offered while every condition in its `when` holds.
 
 ### 5. A change in the world
 
-Merge the condition in [`world.ron`](content_example/world.ron)
-into the rule of the same ID in the world rule catalog.
+Add a rule to the [world rule catalog](../../data/world/catalog.world.ron),
+such as the one that opens the auditor-room door.
 One rule owns each thing it changes,
-so validation rejects a second rule for the auditor-room door;
+so validation rejects a second rule for the same door or route;
 combine conditions with `Any` or `All` instead.
 
 ## Cross-references and conditions
@@ -202,5 +202,6 @@ It loads every catalog the way the game does
 and names the file, entry and field of a broken reference.
 It cannot tell whether the player can reach a speaker or finish a quest,
 so play the path you added,
-or cover it with a test like
-[the walkthrough's](../../src/headless/authoring_example.rs).
+or cover it with a test like `data_only_merchant_and_consequential_encounter_lifecycle`
+in [the merchant tests](../../crates/plutonian-game/src/save/tests/merchants.rs),
+which adds a placed merchant from data and restores a save.

@@ -1,6 +1,0 @@
-// Added to data/facts/catalog.fact.ron.
-[
-    (id: "accepted_brisa_stores", description: "The player agreed to bring Brisa scrap."),
-    (id: "delivered_brisa_scrap", description: "The player sold Brisa three Scrap."),
-    (id: "reported_brisa_stores", description: "Brisa said the stores will last."),
-]

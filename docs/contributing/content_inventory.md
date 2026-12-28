@@ -42,6 +42,6 @@ These need a small mechanic first.
 | `NoticeId` | Every notice is raised by a specific line of code; the text is already data |
 | Caravan convoy: villager seats, paths and homes, and the auditor's walk-in | One-off set piece; a second convoy would justify a catalog |
 | `NpcId` constants and the NPC catalog's required hooks | Validation that each mechanic has the person it needs |
-| NPCs excluded from `npc_placements` | Their mechanics spawn them |
+| Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |
 | World rule behaviors and routes | A new behavior is a new way of moving or changing, which needs collision and restoration rules |
 | Nemi and guards cannot own shops | Their spawn paths attach no merchant; lift it when a story needs it |

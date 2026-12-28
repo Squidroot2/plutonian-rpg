@@ -344,6 +344,13 @@ impl Placements {
         self.npc_placements.iter()
     }
 
+    /// Where the placed NPC stands.
+    pub fn npc_post(&self, npc: NpcId) -> Option<Vec3> {
+        self.npc_placements()
+            .find(|entry| entry.npc == npc)
+            .map(|entry| entry.position.into())
+    }
+
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
         self.guard_posts()
             .find(|entry| entry.id == post.key())
@@ -561,13 +568,7 @@ impl Placements {
                     npcs.area(npc)
                 ));
             }
-            if NpcId::CARAVAN.contains(&npc)
-                || matches!(
-                    npc,
-                    NpcId::Nemi | NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo
-                )
-                || npcs.area(npc) == Area::ClaraAbbey
-            {
+            if NpcId::CARAVAN.contains(&npc) || matches!(npc, NpcId::Nemi | NpcId::Auditor) {
                 return Err(format!(
                     "NPC placement {id} field npc {npc} is already spawned by a dedicated mechanic"
                 ));
@@ -584,6 +585,12 @@ impl Placements {
                 return Err(format!(
                     "NPC placement {id} requires a finite position, nonzero finite facing, and finite interaction height"
                 ));
+            }
+        }
+        // The inn hunt and the waystone road need these people to exist.
+        for npc in [NpcId::Innkeeper, NpcId::Ilo] {
+            if !placed_npcs.contains(&npc) {
+                return Err(format!("Missing NPC placement for {npc}"));
             }
         }
         Ok(())
