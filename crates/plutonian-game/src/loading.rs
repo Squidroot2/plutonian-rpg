@@ -290,7 +290,7 @@ impl GameAssets {
             quests: Handle::default(),
             facts: Handle::default(),
             dialogue: Handle::default(),
-            character: Handle::default(),
+            character: pickup_handle.clone(),
             outpost: None,
             relay: None,
             south_basin: None,

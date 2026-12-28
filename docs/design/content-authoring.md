@@ -49,7 +49,9 @@ Every `guard` holds exactly one guard post in Nivalis Basin,
 persists as that encounter
 and needs a melee weapon.
 Creating a person in the catalog does not place them;
-placement still comes from guard posts or from the mechanic that spawns them.
+placement comes from `npc_placements` in `data/world/catalog.placement.ron` for civilian (and merchant) NPCs,
+from guard posts for guards,
+or from the dedicated mechanic that spawns them.
 
 ### Hit behaviors in the NPC catalog
 

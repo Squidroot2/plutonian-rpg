@@ -353,7 +353,7 @@ pub(super) fn spawn_stationed_speakers(
 /// Spawn civilian (and optionally merchant) NPCs authored in
 /// `Placements::npc_placements` for the requested Area, reusing the same
 /// speaker assembly path as stationed speakers.
-pub(super) fn spawn_npc_placements(
+pub(crate) fn spawn_npc_placements(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,

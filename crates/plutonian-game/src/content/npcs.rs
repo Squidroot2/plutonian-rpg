@@ -606,6 +606,18 @@ impl Npcs {
                     npc.id.key()
                 ));
             }
+            if npc.role != NpcRole::Civilian || npc.id == NpcId::Nemi {
+                let reason = if npc.role != NpcRole::Civilian {
+                    "guards"
+                } else {
+                    "Nemi"
+                };
+                return Err(format!(
+                    "{} entry {}: field shop is not supported for {reason} because their spawn path does not attach a Merchant",
+                    Self::PATH,
+                    npc.id.key()
+                ));
+            }
             if let Some(first) = owners.insert(shop, npc.id) {
                 return Err(format!(
                     "{} entry {}: field shop {shop} is already owned by {}",

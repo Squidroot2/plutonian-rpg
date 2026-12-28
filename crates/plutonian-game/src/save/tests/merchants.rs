@@ -210,6 +210,13 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
     assert!(world.resource::<ShopUnlocks>().is_unlocked(tovan));
 }
 
+fn replace_once(file: &str, target: &str, replacement: &str) -> String {
+    let (head, tail) = file
+        .split_once(target)
+        .unwrap_or_else(|| panic!("fixture must contain {target:?}"));
+    format!("{head}{replacement}{tail}")
+}
+
 fn quartermaster_data_root() -> (
     crate::content::test_support::TempDataRoot,
     crate::content::LoadedCatalogs,
@@ -234,24 +241,28 @@ fn quartermaster_data_root() -> (
     );
     let dialogue_path = temp.path().join("dialogue/campaign.dialogue.ron");
     let dialogue_file = std::fs::read_to_string(&dialogue_path).expect("read dialogue fixture");
-    let (head, tail) = dialogue_file
-        .split_once("profiles: [")
-        .expect("profiles list");
     let profile = r#"(id: "quartermaster", name: "Quartermaster", topics: [
         (id: "open_shop", label: "Open shop", reply: Outcomes([
             (id: "opened", effects: [UnlockShop("quartermaster_shop")], text: "Take a look."),
         ])),
         (id: "trade", label: "Trade", reply: Trade),
     ]),"#;
-    std::fs::write(dialogue_path, format!("{head}profiles: [{profile}{tail}"))
-        .expect("write dialogue");
+    std::fs::write(
+        dialogue_path,
+        replace_once(
+            &dialogue_file,
+            "profiles: [",
+            &format!("profiles: [{profile}"),
+        ),
+    )
+    .expect("write dialogue");
     let placements_path = temp.path().join("world/catalog.placement.ron");
     let placements_file = std::fs::read_to_string(&placements_path).expect("read placements");
-    let placements_file = placements_file.replacen(
+    let placements_file = replace_once(
+        &placements_file,
         "encounters: [",
         r#"encounters: [
         (id: "quartermaster_roach", enemy: "relay_roach", area: NivalisBasin, position: (14.0, 0.0, 14.0), consequential: true),"#,
-        1,
     );
     let body = placements_file
         .trim_end()
@@ -260,7 +271,7 @@ fn quartermaster_data_root() -> (
     std::fs::write(
         placements_path,
         format!(
-            "{body}    npc_placements: [(id: \"quartermaster_post\", npc: \"quartermaster\", area: NivalisBasin, position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0))],\n)"
+            "{body}    npc_placements: [(id: \"quartermaster_post\", npc: \"quartermaster\", area: NivalisBasin, position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)],\n)"
         ),
     )
     .expect("write placements");
@@ -271,39 +282,29 @@ fn quartermaster_data_root() -> (
 }
 
 fn spawn_fixture_actors(world: &mut World, npc: NpcId, encounter: EncounterId) -> (Entity, Entity) {
-    use crate::{
-        content::{Npcs, Placements, Shops},
-        crossing::spawn_stationed_speaker,
-        world::SpawnAreaContent,
-    };
+    use crate::world::SpawnAreaContent;
+
+    // Triggering another Area must not spawn this Nivalis Basin NPC placement.
+    world.trigger(SpawnAreaContent {
+        area: Area::OldRelay,
+        seed_pickups: false,
+    });
+    world.flush();
+    assert!(
+        world.query::<&NpcId>().iter(world).all(|&id| id != npc),
+        "npc placement must not spawn in another Area"
+    );
 
     world.trigger(SpawnAreaContent {
         area: Area::NivalisBasin,
         seed_pickups: false,
     });
     world.flush();
-    let placement = world
-        .resource::<Placements>()
-        .npc_placements()
-        .find(|entry| entry.npc == npc)
-        .expect("quartermaster placement")
-        .clone();
-    let npcs = world.resource::<Npcs>().clone();
-    let items = world.resource::<Items>().clone();
-    let shops = world.resource::<Shops>().clone();
-    let mut commands = world.commands();
-    let npc_entity = spawn_stationed_speaker(
-        &mut commands,
-        &npcs,
-        &items,
-        &shops,
-        &Handle::default(),
-        placement.npc,
-        placement.position.into(),
-        Vec3::new(placement.facing_xz[0], 0.0, placement.facing_xz[1]),
-        false,
-    );
-    world.flush();
+    let npc_entity = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .find_map(|(entity, &id)| (id == npc).then_some(entity))
+        .expect("placed NPC spawned by spawn_npc_placements");
     let enemy_entity = world
         .query::<(Entity, &EncounterId)>()
         .iter(world)
@@ -382,11 +383,24 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
     world.insert_resource(catalogs.npcs.clone());
     world.insert_resource(catalogs.enemies.clone());
     world.insert_resource(catalogs.placements.clone());
+    let mut gltfs = Assets::<bevy::gltf::Gltf>::default();
+    let character_handle = gltfs.add(crate::loading::test_gltf());
+    world.insert_resource(gltfs);
+    world.insert_resource(crate::loading::GameAssets::test_stub(
+        &catalogs.items,
+        character_handle,
+    ));
     world.insert_resource(WorldLayout::Campaign);
     world.insert_resource(EnemyVisuals::test_all_stubs());
     world.add_observer(crate::content::spawn_encounters_for_test);
+    world.add_observer(crate::crossing::spawn_npc_placements);
 
     let (qm, roach) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
+    let speaker = world
+        .get::<crate::dialogue::Speaker>(qm)
+        .expect("speaker attached");
+    assert_eq!(speaker.area, Area::NivalisBasin);
+    assert!((speaker.point(&Transform::IDENTITY).y - 0.75).abs() < 1e-5);
     assert_eq!(
         world.get::<Merchant>(qm).expect("merchant attached").id(),
         qm_shop
@@ -539,12 +553,11 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
     let npcs_path = temp.path().join("npcs/catalog.npc.ron");
     let npcs_file = std::fs::read_to_string(&npcs_path).expect("read npcs fixture");
     let normalized = npcs_file.replace("\r\n", "\n");
-    let patched_npcs = normalized.replacen(
+    let patched_npcs = replace_once(
+        &normalized,
         "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: ClaraAbbey,",
         "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: ClaraAbbey,\n        shop: Some(\"aumer_shop\"),",
-        1,
     );
-    assert_ne!(patched_npcs, normalized, "aumer entry patched");
     std::fs::write(npcs_path, patched_npcs).expect("write npcs fixture");
     let catalogs =
         load_catalogs(temp.path(), CatalogSelection::ALL).expect("merchant home fixture validates");

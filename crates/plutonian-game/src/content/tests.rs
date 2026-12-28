@@ -1284,12 +1284,52 @@ fn broken_identity_references_name_the_record_and_field() {
     }
 }
 
-#[test]
-fn broken_merchant_and_placement_references_are_rejected() {
+fn assert_catalog_edits_rejected(cases: &[(&str, Vec<(&str, &str, &str)>, &[&str])]) {
     fn append_npc_placement(file: &str, entry: &str) -> String {
         let body = file.trim_end().strip_suffix(')').expect("placements close");
         format!("{body}    npc_placements: [{entry}],\n)")
     }
+    fn replace_once(file: &str, target: &str, replacement: &str) -> String {
+        let (head, tail) = file
+            .split_once(target)
+            .unwrap_or_else(|| panic!("fixture must contain {target:?}"));
+        format!("{head}{replacement}{tail}")
+    }
+    for (name, edits, expected) in cases {
+        let temp = TempDataRoot::copy_shipped(name);
+        for (path, payload, kind) in edits {
+            edit_catalog(&temp, path, |file| match *kind {
+                "append_npc" | "append_list" => append_entry(file, payload),
+                "add_profile" => with_profile(file, payload),
+                "replace_tovan_unlock" => replace_once(file, r#"UnlockShop("tovan")"#, payload),
+                "replace_field" => {
+                    let (target, replacement) = payload
+                        .split_once('|')
+                        .expect("replace_field payload uses target|replacement");
+                    replace_once(file, target, replacement)
+                }
+                "add_encounter" => replace_once(
+                    file,
+                    "encounters: [",
+                    &format!("encounters: [\n        {payload}"),
+                ),
+                "add_npc_placement" => append_npc_placement(file, payload),
+                other => unreachable!("unknown edit kind {other}"),
+            });
+        }
+        let error =
+            validate_data_root(temp.path()).expect_err(&format!("{name} must fail validation"));
+        for part in *expected {
+            assert!(
+                error.contains(part),
+                "{name}: expected {part:?} in {error:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn broken_merchant_and_placement_references_are_rejected() {
     let cases = [
         (
             "broken-npc-loadout",
@@ -1315,6 +1355,38 @@ fn broken_merchant_and_placement_references_are_rejected() {
                 ),
             ],
             &["quartermaster", "field shop", "missing_shop"],
+        ),
+        (
+            "shop-on-guard",
+            vec![
+                (
+                    "shops/catalog.shop.ron",
+                    r#"(id: "guard_shop", purse: 50, stock: []),"#,
+                    "append_list",
+                ),
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"id: "sella",|id: "sella", shop: Some("guard_shop"),"#,
+                    "replace_field",
+                ),
+            ],
+            &["sella", "field shop", "guards"],
+        ),
+        (
+            "shop-on-nemi",
+            vec![
+                (
+                    "shops/catalog.shop.ron",
+                    r#"(id: "nemi_shop", purse: 50, stock: []),"#,
+                    "append_list",
+                ),
+                (
+                    "npcs/catalog.npc.ron",
+                    r#"id: "nemi",|id: "nemi", shop: Some("nemi_shop"),"#,
+                    "replace_field",
+                ),
+            ],
+            &["nemi", "field shop", "Nemi"],
         ),
         (
             "duplicate-shop-owner",
@@ -1399,29 +1471,5 @@ fn broken_merchant_and_placement_references_are_rejected() {
             &["nemi_dup", "dedicated mechanic", "nemi"],
         ),
     ];
-    for (name, edits, expected) in cases {
-        let temp = TempDataRoot::copy_shipped(name);
-        for (path, payload, kind) in edits {
-            edit_catalog(&temp, path, |file| match kind {
-                "append_npc" => append_entry(file, payload),
-                "add_profile" => with_profile(file, payload),
-                "replace_tovan_unlock" => file.replacen(r#"UnlockShop("tovan")"#, payload, 1),
-                "add_encounter" => file.replacen(
-                    "encounters: [",
-                    &format!("encounters: [\n        {payload}"),
-                    1,
-                ),
-                "add_npc_placement" => append_npc_placement(file, payload),
-                other => unreachable!("unknown edit kind {other}"),
-            });
-        }
-        let error =
-            validate_data_root(temp.path()).expect_err(&format!("{name} must fail validation"));
-        for part in expected {
-            assert!(
-                error.contains(part),
-                "{name}: expected {part:?} in {error:?}"
-            );
-        }
-    }
+    assert_catalog_edits_rejected(&cases);
 }
