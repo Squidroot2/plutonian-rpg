@@ -40,13 +40,15 @@ pub(super) fn use_mouth(app: &mut App, mouth: ShippedMouth) {
 
 pub(super) fn power_relay(world: &mut World) {
     let mut journal = world.resource_mut::<QuestJournal>();
-    for action in [
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
-    ] {
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
         journal.record(action);
     }
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("returned_beacon_core"),
+        )
+        .expect("shipped fact");
 }
 
 pub(super) fn wait_for_transfer(app: &mut App, area: AreaId) {

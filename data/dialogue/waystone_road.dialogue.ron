@@ -8,15 +8,15 @@
                 (
                     id: "waystones_already_lit",
                     label: "I repaired the dead waystones along the road.",
-                    when: [CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair), Occurred(LitRoadWaystones)],
+                    when: [CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"), Occurred(LitRoadWaystones)],
                     reply: Outcomes([
                         (
                             id: "waystones_already_lit_thanks",
                             effects: [
                                 RecordFact("met_ilo"),
                                 LearnRecipe("battery"),
-                                Record(AcceptedWaystoneRepair),
-                                Record(ReportedWaystoneRepair),
+                                RecordFact("accepted_waystone_repair"),
+                                RecordFact("reported_waystone_repair"),
                             ],
                             text: "You lit every last one of them? I have been watching my count slip down as the gullet membranes wore out — I used to gather shed ones off the floor of the cave east of the road, until the Sawjaws moved in, and I ran out so fast I dropped my lantern in there. I never expected a traveler to put the whole line right without being asked. Take my battery notes all the same, in case you ever need a fresh cell, and thank you — the road has its lights back.\n\nRECIPE LEARNED / BATTERY\nQUEST COMPLETE / THE WAYSTONE ROAD",
                         ),
@@ -26,15 +26,15 @@
                     id: "ask_waystones",
                     label: "Why are some of the road waystones dark?",
                     when: [
-                        CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair),
-                        Not(Occurred(AskedAboutWaystones)),
+                        CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"),
+                        Not(HasFact("asked_about_waystones")),
                         Not(Occurred(LitRoadWaystones)),
                     ],
                     reply: Outcomes([
                         // Hearing the briefing starts nothing, so the player can decline by leaving.
                         (
                             id: "waystones_briefed",
-                            effects: [RecordFact("met_ilo"), Record(AskedAboutWaystones)],
+                            effects: [RecordFact("met_ilo"), RecordFact("asked_about_waystones")],
                             text: "Waystone cells need a gullet membrane to hold a charge, and membranes wear out. For years I gathered shed ones from the floor of the cave east of the road past my camp. Then a colony of Sawjaws moved in. I walked in once, took the hanging flock for rock until it moved, dropped my lantern, and ran.\n\nI have had no membranes since, and the lamps have been going out one by one. The Sawjaws are too much for me — I am old enough to say that plainly. If you are heading down the road and willing to take on the work, I have one good battery left and I can show you how to build the rest.",
                         ),
                     ]),
@@ -43,8 +43,8 @@
                     id: "accept_waystones",
                     label: "I'll repair the dead waystones.",
                     when: [
-                        Occurred(AskedAboutWaystones),
-                        CanStart(quest: "waystone_repair", action: AcceptedWaystoneRepair),
+                        HasFact("asked_about_waystones"),
+                        CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"),
                         Not(Occurred(LitRoadWaystones)),
                     ],
                     reply: Outcomes([
@@ -55,7 +55,7 @@
                                 GiveItem(item: "battery", count: 1),
                                 LearnRecipe("battery"),
                                 RecordFact("met_ilo"),
-                                Record(AcceptedWaystoneRepair),
+                                RecordFact("accepted_waystone_repair"),
                             ],
                             text: "Thank you — I hate asking a guest for help, but the road needs its lights. Here is the last working battery I have on hand, and the way I build them. Pull the spent cell from each dark waystone for the scrap casing, take gullet membranes from the Sawjaws in the cave east of the road, and gather methane ice from the seam behind my tent. The bench outside is yours to use, or any working batteries you already have will fit just as well. Tell me when every dark waystone along the road is lit.\n\nRECIPE LEARNED / BATTERY\nQUEST STARTED / THE WAYSTONE ROAD",
                         ),
@@ -73,8 +73,8 @@
                     reply: Outcomes([
                         (
                             id: "waystones_reported",
-                            when: [Expects(ReportedWaystoneRepair)],
-                            effects: [RecordFact("met_ilo"), Record(ReportedWaystoneRepair)],
+                            when: [ExpectsFact("reported_waystone_repair")],
+                            effects: [RecordFact("met_ilo"), RecordFact("reported_waystone_repair")],
                             text: "Every last one of them burning again... I have watched that count drop for months, and now the road is whole. You did what I could not, and you did it cleanly. Thank you — the cot is always yours whenever the road brings you back.\n\nQUEST COMPLETE / THE WAYSTONE ROAD",
                         ),
                         (
@@ -89,12 +89,12 @@
                     label: "I found your lantern in the cave.",
                     when: [
                         HasItem(item: "ilos_lantern", count: 1),
-                        Not(Occurred(MentionedIlosLantern)),
+                        Not(HasFact("mentioned_ilos_lantern")),
                     ],
                     reply: Outcomes([
                         (
                             id: "ilo_lantern_kept",
-                            effects: [RecordFact("met_ilo"), Record(MentionedIlosLantern)],
+                            effects: [RecordFact("met_ilo"), RecordFact("mentioned_ilos_lantern")],
                             text: "My lantern — you went all the way to the back of the roost for it? Keep it. I ran out of there and left it behind; you went in after it, and I only ever ran out. When I count the lights along this road from now on, I will know one of them is you.",
                         ),
                     ]),

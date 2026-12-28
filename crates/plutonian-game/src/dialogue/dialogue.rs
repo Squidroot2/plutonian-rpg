@@ -1179,7 +1179,7 @@ mod tests {
             ),
             (
                 topic(
-                    r#"CanStart(quest: "last_light", action: ReturnedCore)"#,
+                    r#"CanStart(quest: "last_light", action: TalkedToNemi)"#,
                     plain,
                 ),
                 "can never hold",

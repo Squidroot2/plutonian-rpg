@@ -60,11 +60,17 @@ fn player_xp(app: &App) -> u64 {
     )
 }
 
+fn record_fact(journal: &mut QuestJournal, fact: &str) {
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::FactId::new(fact))
+        .expect("shipped fact");
+}
+
 fn complete_waystone_quest(app: &mut App) {
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    journal.record(QuestAction::AcceptedWaystoneRepair);
+    record_fact(&mut journal, "accepted_waystone_repair");
     journal.record(QuestAction::LitRoadWaystones);
-    journal.record(QuestAction::ReportedWaystoneRepair);
+    record_fact(&mut journal, "reported_waystone_repair");
     assert!(journal.is_complete(WAYSTONE_REPAIR));
 }
 
@@ -149,7 +155,7 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     // the rounds: they follow the report that completes the quest.
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(QuestAction::AcceptedWaystoneRepair);
+        record_fact(&mut journal, "accepted_waystone_repair");
         journal.record(QuestAction::LitRoadWaystones);
     }
     hold_seconds(&mut app, 2.0);
@@ -190,9 +196,10 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         .resource::<QuestJournal>()
         .completion_reward(WAYSTONE_REPAIR)
         .expect("waystone_repair is catalogued");
-    app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::ReportedWaystoneRepair);
+    record_fact(
+        &mut app.world_mut().resource_mut::<QuestJournal>(),
+        "reported_waystone_repair",
+    );
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -290,9 +297,10 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     );
     assert!(app.world().get::<NpcRoute>(ilo).is_none());
     assert_eq!(player_xp(&app), xp_before_report);
-    app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::ReportedWaystoneRepair);
+    record_fact(
+        &mut app.world_mut().resource_mut::<QuestJournal>(),
+        "reported_waystone_repair",
+    );
     wait_for_stop_pause(
         &mut app,
         ilo,

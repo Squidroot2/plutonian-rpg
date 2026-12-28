@@ -38,6 +38,16 @@ The [caravan quests](../../data/quests/caravan.quest.ron)
 and [caravan conversations](../../data/dialogue/caravan.dialogue.ron)
 are the worked example in the shipped game:
 four greetings in any order, two teaching quests and a sale that opens a shop.
+The beacon core handover, the cavern reports, the auditor's debrief,
+Orren's drill and Ilo's waystone road are likewise recorded as facts
+from their conversations;
+what remains built in for those steps is what a mechanic confirms:
+recovering and installing the core, defeating the hushcaps,
+walking the drill's exercises, and lighting the waystones.
+Two dialogue-recorded actions remain in the same stories,
+`TalkedToNemi` and `SpokeToAuditor`,
+until the readers that watch them have a data-facing hook.
+[What still needs Rust](content_inventory.md) lists the rest.
 
 ## Keys
 

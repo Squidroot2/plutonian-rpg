@@ -267,7 +267,7 @@ fn references_across_files_are_checked_after_assembly() {
             r#"(
                 profiles: [(id: "ilo", name: "Ilo", topics: [(
                     id: "lost_road", label: "Ask", reply: Text("No."),
-                    when: [CanStart(quest: "lost_road", action: AcceptedWaystoneRepair)],
+                    when: [CanStartOnFact(quest: "lost_road", fact: "accepted_waystone_repair")],
                 )])],
                 notices: [{}, {}, {}],
             )"#,

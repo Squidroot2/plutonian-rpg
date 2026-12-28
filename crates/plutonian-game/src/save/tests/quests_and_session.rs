@@ -35,10 +35,10 @@ fn tracked_quests_survive_the_save_codec() {
         QuestAction::DiscoveredWormNest,
         QuestAction::TalkedToNemi,
         QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
     ] {
         journal.record(action);
     }
+    journal.record_fact(FactId::new("returned_beacon_core"));
     let full = [
         "worm_nest",
         crate::quest::OLD_RELAY.key(),

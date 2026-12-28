@@ -30,7 +30,7 @@
                 id: "return_core",
                 title: "Bring the core back to Nemi",
                 directions: "Follow the blue waystones south to Nivalis. Speak to Nemi northeast of the beacon tower with the core in your pack and tell Nemi you found the beacon core.",
-                transitions: [(when: Action(ReturnedCore), to: Complete)],
+                transitions: [(when: HasFact("returned_beacon_core"), to: Complete)],
             ),
         ],
         completion: "Nemi used the core to relight the beacon. Its signal guides travelers across the ice and powers the Old Relay.",
@@ -133,7 +133,7 @@
                 title: "Find the source of the Hushcaps",
                 directions: "Tell Nemi about the mushroom creature in the archive. If Nemi is unavailable, follow the survey log’s warning about the colony in South Basin.",
                 transitions: [
-                    (when: Action(ReportedArchiveHushcap), to: Objective("defeat_hushcaps")),
+                    (when: HasFact("reported_archive_hushcap"), to: Objective("defeat_hushcaps")),
                     (when: Occurred(AttackedNemi), to: Objective("defeat_hushcaps")),
                 ],
             ),
@@ -148,7 +148,7 @@
                 title: "Return to Nemi",
                 directions: "Tell Nemi the five cavern Hushcaps are defeated and the southwest gate is clear.",
                 transitions: [
-                    (when: Action(ReportedCavernHushcaps), to: Complete),
+                    (when: HasFact("reported_cavern_hushcaps"), to: Complete),
                     (when: Occurred(AttackedNemi), to: Complete),
                 ],
             ),

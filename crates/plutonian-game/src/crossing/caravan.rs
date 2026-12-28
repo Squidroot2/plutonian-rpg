@@ -1246,12 +1246,12 @@ mod tests {
 
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
-        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal.record_fact(FactId::new("reported_archive_hushcap"));
         journal.record(QuestAction::DefeatedFiveCavernHushcaps);
         assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
-        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
         assert_eq!(journal.take_completion_xp(), 0);
-        journal.record(QuestAction::ReportedCavernHushcaps);
+        journal.record_fact(FactId::new("reported_cavern_hushcaps"));
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
         let contain_reward = journal
             .completion_reward(CONTAIN_THE_HUSHCAPS)

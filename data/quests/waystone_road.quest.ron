@@ -7,7 +7,7 @@
         summary: "Ilo tends the waystones between the overlook turn and the Crossing Inn, but the lamps are failing for want of gullet membranes since Sawjaws moved into the nearby cave. Light every dark waystone along the road and report back to him.",
         outpost_only: true,
         depends_on: ["ilo"],
-        starts_when: [Action(AcceptedWaystoneRepair)],
+        starts_when: [HasFact("accepted_waystone_repair")],
         first_objective: "light_waystones",
         objectives: [
             (
@@ -22,7 +22,7 @@
                 id: "report_ilo",
                 title: "Return to Ilo",
                 directions: "Return to Ilo at his lit tent in the first wide basin before the cave and tell him every dead waystone along the road is lit.",
-                transitions: [(when: Action(ReportedWaystoneRepair), to: Complete)],
+                transitions: [(when: HasFact("reported_waystone_repair"), to: Complete)],
             ),
         ],
         completion: "Every dead waystone between the overlook turn and the Crossing Inn is burning again, and Ilo has your word for it.",

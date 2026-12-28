@@ -90,7 +90,7 @@ fn turn_in_requires_and_consumes_the_core() {
         assert_nemi_reply(app.world(), expected_reply);
         assert_shown_text_does_not_teach_rest(app.world());
         let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.expects(QuestAction::ReturnedCore));
+        assert!(journal.expects_fact(FactId::new("returned_beacon_core")));
         assert!(!journal.beacon_powered());
         assert_eq!(supplies.count(ItemKind::BeaconCore), 1);
 
@@ -117,8 +117,7 @@ fn return_stored_core(app: &mut App, supplies: &mut Inventory) {
     );
 }
 
-const FOOTING_STEPS: [QuestAction; 7] = [
-    QuestAction::AcceptedFindYourFooting,
+const FOOTING_STEPS: [QuestAction; 6] = [
     QuestAction::RanToBeacon,
     QuestAction::SprintedToDummy,
     QuestAction::DodgedBesideDummy,
@@ -128,10 +127,11 @@ const FOOTING_STEPS: [QuestAction; 7] = [
 ];
 
 fn footing_journal_to_report(journal: &mut QuestJournal) {
+    journal.record_fact(FactId::new("accepted_find_your_footing"));
     for action in FOOTING_STEPS {
         journal.record(action);
     }
-    assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+    assert!(journal.expects_fact(FactId::new("reported_find_your_footing")));
 }
 
 #[test]
@@ -180,13 +180,8 @@ fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
                 "available" | "orren_first_declined" => {}
                 "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
                 "hostile" => journal.sync_guard_hostility(true),
-                "drill_active" => journal.record(QuestAction::AcceptedFindYourFooting),
-                "drill_complete" => {
-                    for action in FOOTING_STEPS {
-                        journal.record(action);
-                    }
-                    journal.record(QuestAction::ReportedFindYourFooting);
-                }
+                "drill_active" => journal.record_fact(FactId::new("accepted_find_your_footing")),
+                "drill_complete" => footing_journal_to_report(&mut journal),
                 "repeat_visit" => journal.record(QuestAction::TalkedToNemi),
                 "early_core_carried" | "early_core_stored" => {
                     journal.record(QuestAction::RecoveredCore);
@@ -252,13 +247,8 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
             match case {
                 "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
                 "hostile" => journal.sync_guard_hostility(true),
-                "drill_active" => journal.record(QuestAction::AcceptedFindYourFooting),
-                _ => {
-                    for action in FOOTING_STEPS {
-                        journal.record(action);
-                    }
-                    journal.record(QuestAction::ReportedFindYourFooting);
-                }
+                "drill_active" => journal.record_fact(FactId::new("accepted_find_your_footing")),
+                _ => footing_journal_to_report(&mut journal),
             }
         }
         let footing_before = app
@@ -473,7 +463,7 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
             // the drill with no reward.
             {
                 let journal = app.world().resource::<QuestJournal>();
-                assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+                assert!(journal.expects_fact(FactId::new("reported_find_your_footing")));
                 assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
             }
             let mut journal = app.world_mut().resource_mut::<QuestJournal>();
@@ -493,7 +483,7 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
         if case == "dead_report_due" {
             let journal = app.world().resource::<QuestJournal>();
             assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-            assert!(!journal.expects(QuestAction::ReportedFindYourFooting));
+            assert!(!journal.expects_fact(FactId::new("reported_find_your_footing")));
         }
         close_dialogue(&mut app);
     }
@@ -921,7 +911,7 @@ fn a_removed_turn_in_choice_does_not_redirect_enter_to_a_different_topic() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::ReturnedCore)
+            .expects_fact(FactId::new("returned_beacon_core"))
     );
 }
 
@@ -1095,7 +1085,7 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     let mut app = test_app();
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
-    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal.record_fact(FactId::new("reported_archive_hushcap"));
     journal.record(QuestAction::DefeatedFiveCavernHushcaps);
     journal.record(QuestAction::CaravanArrived);
     app.insert_resource(journal);
@@ -1208,9 +1198,9 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
 fn cavern_return_journal() -> QuestJournal {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
-    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal.record_fact(FactId::new("reported_archive_hushcap"));
     journal.record(QuestAction::DefeatedFiveCavernHushcaps);
-    assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+    assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
     journal.take_completion_xp();
     journal
 }
@@ -1279,7 +1269,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
             let journal = app.world().resource::<QuestJournal>();
             assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
             assert_eq!(journal.status(GREET_THE_CARAVAN), expected_greeting_status);
-            assert!(journal.has_occurred(QuestAction::ReportedCavernHushcaps));
+            assert!(journal.has_fact(FactId::new("reported_cavern_hushcaps")));
             assert_eq!(
                 journal.has_fact(FactId::new("accepted_greet_caravan")),
                 !orla_dead
@@ -1310,7 +1300,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
 fn caravan_greetings_settle_in_order_across_checkpoint_restore() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
-    journal.record(QuestAction::ReportedCavernHushcaps);
+    journal.record_fact(FactId::new("reported_cavern_hushcaps"));
     journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
     journal.take_completion_xp();
@@ -1387,7 +1377,7 @@ fn unavailable_topics_cannot_record_greetings_or_meeting_facts() {
 fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
-    journal.record(QuestAction::ReportedCavernHushcaps);
+    journal.record_fact(FactId::new("reported_cavern_hushcaps"));
     journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
     journal.record_fact(FactId::new("accepted_tovan_mycelium"));
@@ -1455,7 +1445,7 @@ fn crafting_quest_app() -> (App, Entity) {
 fn setup_tovan_tutorial(world: &mut World) -> Entity {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
-    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal.record_fact(FactId::new("reported_archive_hushcap"));
     journal.record(QuestAction::DefeatedFiveCavernHushcaps);
     journal.record(QuestAction::CaravanArrived);
     journal.take_completion_xp();
