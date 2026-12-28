@@ -359,6 +359,9 @@ impl std::error::Error for CatalogDiagnostic {}
 pub const fn catalog_relative_path<T: Catalog>() -> &'static str {
     let bytes = T::PATH.as_bytes();
     let prefix = b"data://";
+    if bytes.len() < prefix.len() {
+        panic!("catalog uses the data asset source");
+    }
     let mut index = 0;
     while index < prefix.len() {
         if bytes[index] != prefix[index] {
@@ -378,10 +381,12 @@ pub const fn catalog_relative_path<T: Catalog>() -> &'static str {
 /// [`CatalogSelection::ALL`].
 ///
 /// This is the single source of truth for that order: each entry is derived
-/// from its catalog type's path, and a content test pins this list against
-/// the paths the loader actually reports, so adding a catalog to the loader
-/// without updating this list (or vice versa) fails that test. Selections
-/// other than `ALL` report the corresponding subsequence.
+/// from its catalog type's path, and the `plutonian-validate` CLI test
+/// `reports_catalogs_in_order_and_stops_at_the_first_failure` pins this list
+/// against the `Validated ...` lines the loader reports, so adding a
+/// catalog to the loader without updating this list (or vice versa) fails
+/// that test. Selections other than `ALL` report the corresponding
+/// subsequence.
 pub const VALIDATED_CATALOG_PATHS: &[&str] = &[
     catalog_relative_path::<Items>(),
     catalog_relative_path::<Shops>(),
