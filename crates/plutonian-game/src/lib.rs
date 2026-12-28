@@ -72,6 +72,7 @@ pub mod travel;
 pub mod weapon;
 pub mod workload;
 pub mod world;
+pub mod world_rules;
 pub mod worm;
 pub mod worm_nest;
 
