@@ -745,7 +745,14 @@ fn bat_cave_mouth_wakes_alone_and_drops_catalog_loot() {
         let world = app.world();
         (
             world.get::<Health>(worm).expect("worm health").current(),
-            world.resource::<QuestJournal>().cavern_defeat_count(),
+            world
+                .resource::<QuestJournal>()
+                .defeat_progress(
+                    crate::quest::CONTAIN_THE_HUSHCAPS,
+                    crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+                )
+                .expect("cavern defeat requirement")
+                .0,
         )
     };
 
@@ -834,7 +841,14 @@ fn bat_cave_mouth_wakes_alone_and_drops_catalog_loot() {
         "the cave fight must not wound unrelated enemies"
     );
     assert_eq!(
-        world.resource::<QuestJournal>().cavern_defeat_count(),
+        world
+            .resource::<QuestJournal>()
+            .defeat_progress(
+                crate::quest::CONTAIN_THE_HUSHCAPS,
+                crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+            )
+            .expect("cavern defeat requirement")
+            .0,
         defeats_before,
         "a Sawjaw defeat must not credit the cavern Hushcap count"
     );
@@ -1306,10 +1320,13 @@ fn check_storeroom_roach_isolation_and_wake(app: &mut App) {
 
     let storeroom_id = app
         .world()
-        .resource::<Placements>()
-        .inn_infestation_roster()
-        .expect("shipped placements expose the inn infestation roster")
-        .storeroom();
+        .resource::<crate::quest::QuestJournal>()
+        .defeat_requirement(
+            crate::quest::INN_INFESTATION,
+            crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+        )
+        .expect("inn storeroom defeat requirement")
+        .placements[0];
     let roach =
         crate::headless_harness::encounter(app.world_mut(), EncounterId::Added(storeroom_id));
     {

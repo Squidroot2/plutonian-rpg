@@ -49,7 +49,6 @@ pub struct InspectorDocument {
     #[serde(flatten)]
     snapshot: content_ids::WireSnapshot,
     collected_pickups: BTreeSet<String>,
-    cavern_defeats: BTreeSet<String>,
     npcs: BTreeMap<String, SavedNpc<String>>,
 }
 
@@ -59,12 +58,6 @@ fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
         snapshot: content_ids::wire_snapshot(snapshot),
         collected_pickups: snapshot
             .collected_pickups
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        cavern_defeats: snapshot
-            .journal
-            .cavern_defeats
             .iter()
             .map(|id| id.as_str().to_owned())
             .collect(),
@@ -98,11 +91,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         )));
     }
     let document: InspectorDocument = serde_json::from_slice(&source).map_err(invalid_save)?;
-    let mut snapshot = content_ids::into_snapshot(
-        document.snapshot,
-        document.cavern_defeats,
-        document.collected_pickups,
-    )?;
+    let mut snapshot = content_ids::into_snapshot(document.snapshot, document.collected_pickups)?;
     snapshot.npcs = content_ids::parse_npcs(document.npcs)?;
     if !snapshot.is_valid() {
         return Err(invalid_save("Invalid save contents"));
@@ -131,7 +120,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
     let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;
     quests
-        .validate_references(&npcs, &facts, &items)
+        .validate_references(&npcs, &facts, &items, &placements)
         .map_err(invalid_save)?;
     QuestJournal::from_snapshot(
         quests,
@@ -190,21 +179,6 @@ pub(super) fn validate_fixture_placements(
 
 pub(super) fn invalid_save(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
-}
-
-pub(super) fn set_cavern_defeats(
-    journal: &mut SavedJournal,
-    defeats: BTreeSet<ContentId>,
-) -> io::Result<()> {
-    if defeats.len() > crate::quest::CAVERN_HUSHCAP_GOAL
-        || defeats
-            .iter()
-            .any(|id| !crate::quest::CAVERN_HUSHCAP_IDS.contains(id))
-    {
-        return Err(invalid_save("Invalid credited cavern defeats"));
-    }
-    journal.cavern_defeats = defeats;
-    Ok(())
 }
 
 pub(super) fn write_save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {

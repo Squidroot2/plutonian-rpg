@@ -415,6 +415,39 @@ fn full_catalog_selection_includes_optional_catalogs() {
     assert!(catalogs.quests.is_some());
 }
 
+/// Minimal encounter entries for every placement the shipped defeat
+/// requirements name, so a fixture placements catalog still resolves
+/// the shipped quests' references during a full data-root validation.
+fn named_defeat_encounters() -> String {
+    use crate::quest::{
+        CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, INN_INFESTATION,
+        INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE, test_journal,
+    };
+    let journal = test_journal();
+    let mut named = std::collections::BTreeSet::new();
+    for (quest, objective) in [
+        (CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+        (INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE),
+        (INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE),
+    ] {
+        named.extend(
+            journal
+                .defeat_requirement(quest, objective)
+                .expect("shipped defeat requirement")
+                .placements,
+        );
+    }
+    named
+        .iter()
+        .map(|id| {
+            format!(
+                r#"(id: "{id}", enemy: "relay_roach", area: "nivalis_basin", position: (0.0, 0.0, 0.0)),"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n                    ")
+}
+
 #[test]
 fn boot_and_tool_validation_identify_invalid_guard_posts() {
     let temp = TempDataRoot::copy_shipped("guard-posts");
@@ -426,6 +459,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                 consequential: {consequential})"
         )
     };
+    let named_encounters = named_defeat_encounters();
     let catalog = |encounter_id: &str, posts: &[&str]| {
         let posts = posts.join(", ");
         format!(
@@ -434,7 +468,8 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                     (chest: Gear, stacks: [])],
                 pickups: [],
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
-                    area: "nivalis_basin", position: (0.0, 0.0, 0.0))],
+                    area: "nivalis_basin", position: (0.0, 0.0, 0.0)),
+                    {named_encounters}],
                 guard_posts: [{posts}],
                 npc_placements: [
                     (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
@@ -863,40 +898,47 @@ fn recipe_skill_requirements_fail_content_validation() {
 }
 
 #[test]
-fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitutes() {
-    use std::collections::BTreeSet;
+fn inn_requirements_name_existing_consequential_roach_placements() {
+    use crate::quest::{
+        INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE,
+        test_journal,
+    };
 
     let placements = test_placements();
     let enemies = test_enemies();
-    let roster = placements
-        .inn_infestation_roster()
-        .expect("shipped placements expose the inn infestation roster");
+    let journal = test_journal();
+    let storeroom_requirement = journal
+        .defeat_requirement(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE)
+        .expect("inn storeroom defeat requirement");
+    let cellar_requirement = journal
+        .defeat_requirement(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE)
+        .expect("inn cellar defeat requirement");
 
-    let storeroom = placements
+    assert_eq!(storeroom_requirement.placements.len(), 1);
+    let storeroom = &storeroom_requirement.placements[0];
+    let entry = placements
         .encounters()
-        .find(|entry| entry.id == roster.storeroom())
+        .find(|entry| entry.id == *storeroom)
         .expect("storeroom roach exists");
-    assert_eq!(storeroom.area, crate::world::AreaId::NivalisBasin);
-    assert!(storeroom.consequential);
-    assert_eq!(storeroom.group, Some(EncounterGroup::InnInfestation));
+    assert_eq!(entry.area, crate::world::AreaId::NivalisBasin);
+    assert!(entry.consequential);
     assert_eq!(
         enemies
-            .get(storeroom.enemy)
+            .get(entry.enemy)
             .expect("storeroom enemy")
             .archetype(),
         EnemyArchetype::Roach
     );
 
-    assert!(!roster.cellar().is_empty());
+    assert!(!cellar_requirement.placements.is_empty());
     let mut cellar_archetypes = Vec::new();
-    for &id in roster.cellar() {
+    for id in &cellar_requirement.placements {
         let entry = placements
             .encounters()
-            .find(|entry| entry.id == id)
+            .find(|entry| entry.id == *id)
             .expect("cellar encounter exists");
         assert_eq!(entry.area, crate::world::AreaId::InnCellar);
         assert!(entry.consequential);
-        assert_eq!(entry.group, Some(EncounterGroup::InnInfestation));
         let archetype = enemies.get(entry.enemy).expect("cellar enemy").archetype();
         assert!(matches!(
             archetype,
@@ -911,13 +953,12 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
     ] {
         assert!(
             cellar_archetypes.contains(&required),
-            "inn cellar roster must include {required:?}"
+            "inn cellar requirement must include {required:?}"
         );
     }
-    assert_eq!(roster.total(), 1 + roster.cellar().len());
-    assert_eq!(roster.all().count(), roster.total());
 
-    let mut defeated = BTreeSet::new();
+    // Identical roaches elsewhere are never named by the requirements,
+    // so defeating them cannot satisfy the hunt.
     for disposable in ["relay_roach", "cave_split_roach", "cave_gallery_roach"] {
         let id = ContentId::new(disposable);
         let entry = placements
@@ -925,134 +966,52 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
             .find(|entry| entry.id == id)
             .expect("disposable roach exists");
         assert!(!entry.consequential);
-        assert_eq!(entry.group, None);
-        assert!(!roster.contains(id));
-        defeated.insert(id);
-    }
-    assert_eq!(roster.cleared_count(&defeated), 0);
-    assert!(!roster.cellar_cleared(&defeated));
-    assert!(!roster.is_cleared(&defeated));
-
-    defeated.extend(roster.all());
-    assert_eq!(roster.cleared_count(&defeated), roster.total());
-    assert!(roster.cellar_cleared(&defeated));
-    assert!(roster.is_cleared(&defeated));
-}
-
-fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
-    let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
-    let boot_error = validate_catalogs(ValidationCatalogs {
-        areas: &test_areas(),
-        items: test_items(),
-        shops: test_shops(),
-        enemies: test_enemies(),
-        placements: &placements,
-        npcs: &test_npcs(),
-        powers: test_powers(),
-        recipes: test_recipes(),
-        backgrounds: &test_backgrounds(),
-        skills: test_skills(),
-        statuses: test_statuses(),
-    })
-    .expect_err("boot validation must reject invalid inn infestation placement")
-    .to_string();
-    for needle in expected {
-        assert!(
-            boot_error.contains(needle),
-            "expected {needle:?} in validation error: {boot_error}"
-        );
+        assert!(!storeroom_requirement.placements.contains(&id));
+        assert!(!cellar_requirement.placements.contains(&id));
     }
 }
+
+const DRY_HUSHCAP: &str = r#"
+    (
+        id: "dry_hushcap",
+        level: 2,
+        name: "Dry hushcap",
+        health: 42,
+        xp: 45,
+        behavior: Hushcap(
+            spit: (
+                sight_m: 8.0,
+                windup_seconds: 0.85,
+                recovery_seconds: 1.25,
+                speed_mps: 9.0,
+                travel_m: 10.0,
+                radius_m: 0.14,
+                damage: 24,
+                muzzle: (0.0, 1.01, 0.56),
+            ),
+        ),
+    ),
+"#;
 
 #[test]
-fn boot_validation_rejects_invalid_inn_infestation_placements() {
-    let raw = include_str!("../../../../data/world/catalog.placement.ron");
-
-    let non_consequential: String = raw
-        .lines()
-        .map(|line| {
-            if line.contains("\"inn_storeroom_roach\"") {
-                line.replacen(", consequential: true", "", 1)
-            } else {
-                line.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_ne!(non_consequential, raw);
-    assert_inn_placement_rejected(
-        &non_consequential,
-        &["inn_storeroom_roach", "consequential: true"],
+fn boot_validation_rejects_hushcap_placements_without_mycelium() {
+    let items = variant_items();
+    let file = append_entry(
+        include_str!("../../../../data/enemies/catalog.enemy.ron"),
+        DRY_HUSHCAP,
     );
-
-    let ungrouped_cellar: String = raw
-        .lines()
-        .map(|line| {
-            if line.contains("\"inn_cellar_lane_charger\"") {
-                line.replacen(", group: Some(InnInfestation)", "", 1)
-            } else {
-                line.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_ne!(ungrouped_cellar, raw);
-    assert_inn_placement_rejected(
-        &ungrouped_cellar,
-        &["inn_cellar_lane_charger", "InnInfestation"],
-    );
-
-    let duplicate_surface = raw.replacen(
-        "(id: \"inn_storeroom_roach\",",
-        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: \"nivalis_basin\", position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
-        1,
-    );
-    assert_ne!(duplicate_surface, raw);
-    assert_inn_placement_rejected(
-        &duplicate_surface,
-        &["Duplicate Nivalis Basin inn infestation"],
-    );
-
-    let surface_charger = raw.replacen(
-        "\"inn_storeroom_roach\", enemy: \"relay_roach\"",
-        "\"inn_storeroom_roach\", enemy: \"charger_roach\"",
-        1,
-    );
-    assert_ne!(surface_charger, raw);
-    assert_inn_placement_rejected(&surface_charger, &["inn_storeroom_roach", "Roach"]);
-
-    let cellar_boss = raw.replacen(
-        "\"inn_cellar_lane_charger\", enemy: \"charger_roach\"",
-        "\"inn_cellar_lane_charger\", enemy: \"broodmother\"",
-        1,
-    );
-    assert_ne!(cellar_boss, raw);
-    assert_inn_placement_rejected(
-        &cellar_boss,
-        &["inn_cellar_lane_charger", "roach archetype"],
-    );
-
-    let wrong_area = raw.replacen(
-        "(id: \"relay_roach\", enemy: \"relay_roach\", area: \"old_relay\", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),",
-        "(id: \"relay_roach\", enemy: \"relay_roach\", area: \"old_relay\", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0, consequential: true, group: Some(InnInfestation)),",
-        1,
-    );
-    assert_ne!(wrong_area, raw);
-    assert_inn_placement_rejected(&wrong_area, &["relay_roach", "old_relay"]);
-
-    let surface_only: String = raw
-        .lines()
-        .filter(|line| !line.contains("area: \"inn_cellar\""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_inn_placement_rejected(&surface_only, &["inn-cellar"]);
-
-    let cellar_only: String = raw
-        .lines()
-        .filter(|line| !line.contains("\"inn_storeroom_roach\""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_inn_placement_rejected(&cellar_only, &["Nivalis Basin storeroom roach"]);
+    let enemies: Enemies = ron::from_str(&file).expect("variant enemies parse");
+    enemies
+        .validate(&items)
+        .expect("dry hushcap definition validates");
+    let mut placements: Placements =
+        ron::from_str(PLACED_CONTENT).expect("fixture placements parse");
+    placements.encounters_mut()[0].enemy = ContentId::new("dry_hushcap");
+    let error = placements
+        .validate(&items, &enemies, &test_npcs())
+        .expect_err("a hushcap placement without mycelium loot must fail");
+    assert!(error.contains("basin_roach_site"), "{error}");
+    assert!(error.contains("Mycelium"), "{error}");
 }
 
 #[test]

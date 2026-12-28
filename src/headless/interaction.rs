@@ -10,7 +10,8 @@ use crate::{
     experience::Experience,
     food::{EatFood, Meal},
     headless_harness::{
-        SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key, tent_bed,
+        SleepMenuChoice, journal_with_cavern_gate_open, place_player, sleep_through_menu,
+        step_until, tap_key, tent_bed,
     },
     interaction::{
         INTERACT_HEIGHT,
@@ -549,8 +550,7 @@ fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
 
 fn open_crossing_gate(app: &mut App) {
     app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::DefeatedFiveCavernHushcaps);
+        .insert_resource(journal_with_cavern_gate_open());
     step_until(app, 200, |world| {
         world
             .query::<&crate::crossing::CrossingGate>()

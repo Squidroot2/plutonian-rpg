@@ -31,7 +31,6 @@ use strum::VariantArray;
 const DEFAULT_RANK_PROFILES: [u8; 4] = [DEFAULT_RANK, 25, 50, 100];
 const AGILITY_REPRESENTATIVES: [u8; 8] = [1, DEFAULT_RANK, 25, 50, 75, 90, 99, MAX_RANK];
 const TRAIL_AND_RELAY_STEPS: usize = 6;
-const MAIN_ROUTE_STEPS: usize = TRAIL_AND_RELAY_STEPS + quest::CAVERN_HUSHCAP_GOAL;
 
 /// Inputs for one simulator run.
 #[derive(Clone, Debug)]
@@ -606,7 +605,7 @@ struct RouteStep {
     note: String,
 }
 
-fn route_steps() -> Vec<RouteStep> {
+fn route_steps(quests: &QuestCatalog) -> Vec<RouteStep> {
     let mut steps = vec![
         RouteStep {
             id: ContentId::new("near_trail_worm"),
@@ -639,17 +638,24 @@ fn route_steps() -> Vec<RouteStep> {
             note: "Old Relay archive (optional kill)".to_owned(),
         },
     ];
-    for (index, &id) in quest::CAVERN_HUSHCAP_IDS.iter().enumerate() {
-        let required = index < quest::CAVERN_HUSHCAP_GOAL;
+    let cavern_requirement = quests
+        .defeat_requirement(
+            quest::CONTAIN_THE_HUSHCAPS,
+            quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("shipped cavern defeat requirement");
+    let cavern_goal = usize::try_from(cavern_requirement.threshold).expect("threshold fits usize");
+    for (index, &id) in cavern_requirement.placements.iter().enumerate() {
+        let required = index < cavern_goal;
         steps.push(RouteStep {
             id,
-            quest: (index + 1 == quest::CAVERN_HUSHCAP_GOAL).then_some(quest::CONTAIN_THE_HUSHCAPS),
+            quest: (index + 1 == cavern_goal).then_some(quest::CONTAIN_THE_HUSHCAPS),
             note: if required {
                 format!(
                     "Cavern Hushcap {index}/{goal}{report}",
                     index = index + 1,
-                    goal = quest::CAVERN_HUSHCAP_GOAL,
-                    report = if index + 1 == quest::CAVERN_HUSHCAP_GOAL {
+                    goal = cavern_goal,
+                    report = if index + 1 == cavern_goal {
                         // The quest completes at the report to Nemi that
                         // follows this defeat, not at the defeat itself.
                         ", then report to Nemi"
@@ -701,7 +707,19 @@ fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), Stri
     let mut quest_xp_total = 0_u64;
     let mut level_ups = Vec::new();
     let mut main_totals = None;
-    let steps = route_steps();
+    let steps = route_steps(&catalogs.quests);
+    let main_route_steps = TRAIL_AND_RELAY_STEPS
+        + usize::try_from(
+            catalogs
+                .quests
+                .defeat_requirement(
+                    quest::CONTAIN_THE_HUSHCAPS,
+                    quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+                )
+                .expect("shipped cavern defeat requirement")
+                .threshold,
+        )
+        .expect("threshold fits usize");
     for (index, step) in steps.iter().enumerate() {
         let enemy_id = placed_enemy(&catalogs.placements, step.id)?;
         let definition = catalogs.enemies.get(enemy_id)?;
@@ -742,7 +760,7 @@ fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), Stri
                 ));
             }
         }
-        if index + 1 == MAIN_ROUTE_STEPS {
+        if index + 1 == main_route_steps {
             main_totals = Some(RouteTotals {
                 configured_kill_xp,
                 awarded_kill_xp,

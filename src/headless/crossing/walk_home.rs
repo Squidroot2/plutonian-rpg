@@ -4,7 +4,7 @@ use super::super::{
     navigation::{ground, instance_of},
     playing_game,
 };
-use crate::headless_harness::step_until;
+use crate::headless_harness::{journal_with_cavern_gate_open, step_until};
 use crate::{
     content::NpcId,
     crossing::{
@@ -13,7 +13,6 @@ use crate::{
     },
     dialogue::Speaker,
     player::NpcGait,
-    quest::{QuestAction, QuestJournal},
     world::AreaId,
 };
 use bevy::prelude::*;
@@ -88,8 +87,7 @@ fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
 
 pub(super) fn open_gate(app: &mut App) {
     app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::DefeatedFiveCavernHushcaps);
+        .insert_resource(journal_with_cavern_gate_open());
     step_until(app, 300, |world| {
         world
             .query::<&CrossingGate>()

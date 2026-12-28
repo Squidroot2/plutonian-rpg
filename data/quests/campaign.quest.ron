@@ -141,7 +141,7 @@
                 id: "defeat_hushcaps",
                 title: "Defeat five Hushcaps in the caverns",
                 directions: "Head south from the courtyard into South Basin. Go around the ice fins and follow the bend behind the ridge to Hushcap Caverns. Defeat five Hushcaps there to clear the spore drift blocking the southwest gate.",
-                transitions: [(when: Occurred(DefeatedFiveCavernHushcaps), to: Objective("report_hushcaps"), credit_early: true)],
+                transitions: [(when: Defeated(placements: ["cave_first_west_hushcap", "cave_first_east_hushcap", "cave_split_west_hushcap", "cave_split_east_hushcap", "cave_split_far_hushcap", "cave_gallery_west_hushcap", "cave_gallery_east_hushcap", "cave_gallery_far_hushcap"], count: 5, window: FromQuestStart), to: Objective("report_hushcaps"), credit_early: true)],
             ),
             (
                 id: "report_hushcaps",

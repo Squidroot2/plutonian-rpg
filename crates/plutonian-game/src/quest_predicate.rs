@@ -19,6 +19,11 @@ pub enum QuestPredicate {
     Occurred(QuestAction),
     Remembered(QuestEvent),
     HasFact(FactId),
+    /// The named quest objective's authored defeat requirement is satisfied.
+    Defeated {
+        quest: QuestId,
+        objective: String,
+    },
     Not(Box<Self>),
     Any(Vec<Self>),
     All(Vec<Self>),
@@ -34,6 +39,7 @@ impl QuestPredicate {
             Self::Occurred(action) => journal.has_occurred(*action),
             Self::Remembered(event) => journal.remembers(*event),
             Self::HasFact(fact) => journal.has_fact(*fact),
+            Self::Defeated { quest, objective } => journal.defeat_satisfied(*quest, objective),
             Self::Not(predicate) => !predicate.holds(journal),
             Self::Any(predicates) => predicates.iter().any(|predicate| predicate.holds(journal)),
             Self::All(predicates) => predicates.iter().all(|predicate| predicate.holds(journal)),
@@ -55,6 +61,16 @@ impl QuestPredicate {
         facts: &FactCatalog,
     ) -> Result<(), String> {
         self.validate_quests(&|id| quests.contains(id))?;
+        self.check_leaves(&|leaf| {
+            if let Self::Defeated { quest, objective } = leaf
+                && quests.defeat_requirement(*quest, objective).is_none()
+            {
+                return Err(format!(
+                    "Defeated names quest {quest} objective {objective} without a defeat requirement"
+                ));
+            }
+            Ok(())
+        })?;
         self.validate_history(npcs, facts)
     }
 
@@ -72,6 +88,7 @@ impl QuestPredicate {
                 Self::QuestCompleted(id) => ("QuestCompleted", id),
                 Self::QuestFailed(id) => ("QuestFailed", id),
                 Self::QuestUnstarted(id) => ("QuestUnstarted", id),
+                Self::Defeated { quest, .. } => ("Defeated", quest),
                 _ => return Ok(()),
             };
             if !valid_quest(*id) {

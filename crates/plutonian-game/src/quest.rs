@@ -5,9 +5,7 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
-    content::{
-        ContentId, InnInfestationRoster, ItemKind, Items, NpcId, Npcs, Placements, catalog_id,
-    },
+    content::{ContentId, ItemKind, Items, NpcId, Npcs, Placements, catalog_id},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
@@ -37,6 +35,9 @@ pub const LAST_LIGHT: QuestId = QuestId::new("last_light");
 pub const OLD_RELAY: QuestId = QuestId::new("old_relay");
 pub const RELIGHT_BEACON: QuestId = QuestId::new("relight_beacon");
 pub const CONTAIN_THE_HUSHCAPS: QuestId = QuestId::new("contain_the_hushcaps");
+/// The *Contain the Hushcaps* objective whose authored defeat requirement
+/// opens the southwest crossing gate.
+pub const CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE: &str = "defeat_hushcaps";
 #[cfg(any(test, feature = "test-support"))]
 pub const TOVANS_MYCELIUM: QuestId = QuestId::new("tovans_mycelium");
 #[cfg(any(test, feature = "test-support"))]
@@ -53,25 +54,16 @@ pub const INN_DEBRIEF: QuestId = QuestId::new("inn_debrief");
 #[cfg(any(test, feature = "test-support"))]
 pub const GREET_THE_CARAVAN: QuestId = QuestId::new("greet_the_caravan");
 pub const INN_INFESTATION: QuestId = QuestId::new("inn_infestation");
+/// The inn hunt's first objective: defeat the storeroom roach placement.
+pub const INN_INFESTATION_STOREROOM_OBJECTIVE: &str = "clear_storeroom";
+/// The inn hunt's second objective: defeat every cellar roach placement.
+pub const INN_INFESTATION_CELLAR_OBJECTIVE: &str = "clear_cellar";
 pub const FIND_YOUR_FOOTING: QuestId = QuestId::new("find_your_footing");
 #[cfg(any(test, feature = "test-support"))]
 pub const WAYSTONE_REPAIR: QuestId = QuestId::new("waystone_repair");
 /// In-world reason recorded when guard hostility ends Orren's drill.
 pub(crate) const FIND_YOUR_FOOTING_HOSTILE_REASON: &str =
     "The guards turned hostile, and Orren called off the drill.";
-/// Encounter IDs eligible for the cavern quest.
-pub const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
-    ContentId::new("cave_first_west_hushcap"),
-    ContentId::new("cave_first_east_hushcap"),
-    ContentId::new("cave_split_west_hushcap"),
-    ContentId::new("cave_split_east_hushcap"),
-    ContentId::new("cave_split_far_hushcap"),
-    ContentId::new("cave_gallery_west_hushcap"),
-    ContentId::new("cave_gallery_east_hushcap"),
-    ContentId::new("cave_gallery_far_hushcap"),
-];
-
-pub const CAVERN_HUSHCAP_GOAL: usize = 5;
 #[cfg(any(test, feature = "test-support"))]
 pub const MYCELIUM_GOAL: u32 = 5;
 #[derive(
@@ -99,7 +91,6 @@ pub enum QuestAction {
     OpenedArchiveGate,
     ReadSurveyLog,
     ReturnedThroughRelayHatch,
-    DefeatedFiveCavernHushcaps,
     CaravanArrived,
     DiscoveredWormNest,
     EnteredWormNest,
@@ -114,8 +105,6 @@ pub enum QuestAction {
     ReceivedCellarKey,
     AskedAboutInfestation,
     AcceptedInnInfestation,
-    DefeatedInnStoreroomRoach,
-    ClearedInnCellarRoaches,
     ReportedInnInfestation,
     RanToBeacon,
     SprintedToDummy,
@@ -124,6 +113,32 @@ pub enum QuestAction {
     JumpedNarrowFissure,
     SprintJumpedWideFissure,
     LitRoadWaystones,
+}
+
+/// When a confirmed defeat of a named encounter placement qualifies
+/// for an authored [`Condition::Defeated`] requirement.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum DefeatWindow {
+    /// Defeats count whenever they happen, even before the quest starts.
+    /// A restored session reconciles these from the surviving encounter
+    /// records, so clearing a place early still counts after a reload.
+    Always,
+    /// Defeats count once the quest has started, in any of its objectives,
+    /// but defeats before the quest starts never count.
+    FromQuestStart,
+    /// Defeats count only while the objective is the current one.
+    /// Entering the objective starts the count over.
+    CurrentObjective,
+}
+
+/// An authored requirement to defeat distinct named encounter placements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefeatRequirement {
+    pub placements: Vec<ContentId>,
+    /// Distinct placements that must be defeated; every named placement
+    /// when the authored condition omits `count`.
+    pub threshold: u32,
+    pub window: DefeatWindow,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -137,12 +152,36 @@ enum Condition {
     QuestCompleted(QuestId),
     QuestFailed(QuestId),
     Predicate(QuestPredicate),
-    Crafted { item: ItemKind, quantity: u32 },
+    Crafted {
+        item: ItemKind,
+        quantity: u32,
+    },
+    Defeated {
+        placements: Vec<ContentId>,
+        /// Distinct placements that must be defeated. Zero, the default,
+        /// requires every named placement.
+        #[serde(default)]
+        count: u32,
+        window: DefeatWindow,
+    },
 }
 
 impl Condition {
     fn is_persistent(&self) -> bool {
-        matches!(self, Self::Predicate(_)) || self.legacy_predicate().is_some()
+        matches!(self, Self::Predicate(_) | Self::Defeated { .. })
+            || self.legacy_predicate().is_some()
+    }
+
+    /// Whether this condition is settled history a quest may credit early:
+    /// a remembered form, or a defeat requirement whose window lets it be
+    /// satisfied before its objective becomes current.
+    fn is_history_leaf(&self) -> bool {
+        match self {
+            Self::Defeated { window, .. } => *window != DefeatWindow::CurrentObjective,
+            _ => self
+                .with_predicate(QuestPredicate::is_history_leaf)
+                .unwrap_or(false),
+        }
     }
 
     fn with_predicate<T>(&self, use_predicate: impl FnOnce(&QuestPredicate) -> T) -> Option<T> {
@@ -238,6 +277,47 @@ impl Objective {
                 _ => None,
             })
     }
+
+    /// The distinct defeats this objective asks for, when it has a defeat goal.
+    pub fn defeat_goal(&self) -> Option<u32> {
+        self.defeat_requirement()
+            .map(|requirement| requirement.threshold)
+    }
+
+    /// The authored defeat requirement, borrowed from the catalog.
+    /// Validation allows at most one per objective.
+    pub(crate) fn defeat_requirement_ref(&self) -> Option<(&[ContentId], u32, DefeatWindow)> {
+        self.transitions.iter().find_map(|transition| {
+            if let Condition::Defeated {
+                placements,
+                count,
+                window,
+            } = &transition.when
+            {
+                Some((
+                    placements.as_slice(),
+                    if *count == 0 {
+                        u32::try_from(placements.len()).expect("named placements fit in u32")
+                    } else {
+                        *count
+                    },
+                    *window,
+                ))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// The authored defeat requirement, when this objective has one.
+    pub(crate) fn defeat_requirement(&self) -> Option<DefeatRequirement> {
+        self.defeat_requirement_ref()
+            .map(|(placements, threshold, window)| DefeatRequirement {
+                placements: placements.to_vec(),
+                threshold,
+                window,
+            })
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -295,6 +375,39 @@ impl QuestDefinition {
             }))
     }
 
+    /// An objective may carry one defeat goal over distinct named
+    /// placements, with a count from one to the number of placements.
+    fn validate_defeat_goals(&self, objective: &Objective) -> Result<(), String> {
+        let mut defeat_goals = objective.transitions.iter().filter_map(|transition| {
+            if let Condition::Defeated {
+                placements, count, ..
+            } = &transition.when
+            {
+                Some((placements, count))
+            } else {
+                None
+            }
+        });
+        if let Some((placements, count)) = defeat_goals.next() {
+            let named: BTreeSet<_> = placements.iter().collect();
+            let impossible =
+                u32::try_from(placements.len()).is_ok_and(|available| *count > available);
+            if placements.is_empty()
+                || named.len() != placements.len()
+                || impossible
+                || defeat_goals.next().is_some()
+            {
+                return Err(format!(
+                    "Quest {} objective {} field transitions.when can have only one \
+                     defeat goal, naming distinct placements with a count between \
+                     1 and the number of placements",
+                    self.id, objective.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn validate(&self, ids: &BTreeSet<QuestId>) -> Result<(), String> {
         if self.completion_xp == 0 {
             return Err(format!("Quest {} needs positive completion_xp", self.id));
@@ -312,6 +425,16 @@ impl QuestDefinition {
         {
             return Err(format!(
                 "Quest {} uses Crafted as an activation rule",
+                self.id
+            ));
+        }
+        if self
+            .starts_when
+            .iter()
+            .any(|condition| matches!(condition, Condition::Defeated { .. }))
+        {
+            return Err(format!(
+                "Quest {} uses Defeated as an activation rule",
                 self.id
             ));
         }
@@ -350,6 +473,7 @@ impl QuestDefinition {
                     self.id, objective.id
                 ));
             }
+            self.validate_defeat_goals(objective)?;
         }
         let validate_target = |id: &str| {
             if objectives.contains(id) {
@@ -374,10 +498,7 @@ impl QuestDefinition {
                 ));
             }
             if transition.credit_early
-                && (!transition
-                    .when
-                    .with_predicate(QuestPredicate::is_history_leaf)
-                    .unwrap_or(false)
+                && (!transition.when.is_history_leaf()
                     || !transition.credit
                     || matches!(transition.to, Destination::Fail(_)))
             {
@@ -527,9 +648,24 @@ impl QuestCatalog {
         npcs: &Npcs,
         facts: &FactCatalog,
         items: &Items,
+        placements: &Placements,
     ) -> Result<(), String> {
+        let encounter_ids: BTreeSet<ContentId> =
+            placements.encounters().map(|entry| entry.id).collect();
         for quest in &self.0 {
             for objective in &quest.objectives {
+                if let Some(requirement) = objective.defeat_requirement()
+                    && let Some(placement) = requirement
+                        .placements
+                        .iter()
+                        .find(|placement| !encounter_ids.contains(placement))
+                {
+                    return Err(format!(
+                        "{}: Quest {} field objectives.{}.transitions.when names unknown \
+                         encounter placement {placement}",
+                        quest.source, quest.id, objective.id
+                    ));
+                }
                 let goals = [
                     ("carry_goal", objective.carry_goal()),
                     ("transitions.when", objective.craft_goal()),
@@ -556,7 +692,7 @@ impl QuestCatalog {
                 let result = match *condition {
                     Condition::Event(event) => event.validate(npcs),
                     _ => condition
-                        .with_predicate(|predicate| predicate.validate_history(npcs, facts))
+                        .with_predicate(|predicate| predicate.validate(self, npcs, facts))
                         .unwrap_or(Ok(())),
                 };
                 result.map_err(|error| {
@@ -572,6 +708,32 @@ impl QuestCatalog {
 
     fn get(&self, id: QuestId) -> Option<&QuestDefinition> {
         self.0.iter().find(|quest| quest.id == id)
+    }
+
+    /// The authored defeat requirement of one quest objective, borrowed
+    /// from the catalog so per-tick readers never clone the placement list.
+    pub(crate) fn defeat_requirement_ref(
+        &self,
+        quest: QuestId,
+        objective: &str,
+    ) -> Option<(&[ContentId], u32, DefeatWindow)> {
+        self.get(quest).and_then(|quest| {
+            quest
+                .objectives
+                .iter()
+                .find(|entry| entry.id == objective)
+                .and_then(Objective::defeat_requirement_ref)
+        })
+    }
+
+    /// The authored defeat requirement of one quest objective, when it has one.
+    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
+        self.defeat_requirement_ref(quest, objective)
+            .map(|(placements, threshold, window)| DefeatRequirement {
+                placements: placements.to_vec(),
+                threshold,
+                window,
+            })
     }
 
     pub fn contains(&self, id: QuestId) -> bool {
@@ -778,14 +940,12 @@ pub struct QuestJournal {
     /// [`Self::sync_guard_hostility`]) instead of saving a second copy.
     guard_hostile: bool,
     pending_completion_xp: u64,
-    cavern_defeats: BTreeSet<ContentId>,
-    /// Inn infestation defeats credited this session, derived from the
-    /// placement roster. Runtime-only on purpose: the defeats themselves
-    /// persist as consequential encounter records, and a restored
-    /// journal rebuilds this set from those facts (see
-    /// [`Self::sync_inn_defeats`]) instead of carrying a second copy
-    /// in the save.
-    inn_defeats: BTreeSet<ContentId>,
+    /// Earned defeat credit per authored requirement: (quest, objective)
+    /// to the distinct placements credited toward its `Defeated`
+    /// condition. Sparse: an entry exists only while it holds credit.
+    /// Encounter records own whether the placement currently lives;
+    /// this journal owns what the player has earned.
+    defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// Each entry was active when tracked; terminal quests are removed
     /// as actions settle. Bed checkpoints persist this list, and
@@ -814,8 +974,7 @@ impl Default for QuestJournal {
             dead_npcs: BTreeSet::new(),
             guard_hostile: false,
             pending_completion_xp: 0,
-            cavern_defeats: BTreeSet::new(),
-            inn_defeats: BTreeSet::new(),
+            defeat_credit: BTreeMap::new(),
             tracked: Vec::new(),
             auto_track: true,
             revision: INITIAL_REVISION,
@@ -833,9 +992,9 @@ impl Default for QuestJournal {
 )]
 #[schemars(deny_unknown_fields)]
 pub struct SavedJournal {
-    #[bitcode(skip)]
-    #[serde(skip)]
-    pub(crate) cavern_defeats: BTreeSet<ContentId>,
+    /// Earned defeat credit by quest key, objective ID, and placement key.
+    /// Sparse: quests and objectives without credit are absent.
+    pub(crate) defeat_credit: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     progress: BTreeMap<String, SavedQuest>,
     occurred: BTreeSet<QuestAction>,
     remembered: BTreeSet<QuestEvent<String>>,
@@ -914,7 +1073,25 @@ impl QuestJournal {
 
     pub fn snapshot(&self) -> SavedJournal {
         SavedJournal {
-            cavern_defeats: self.cavern_defeats.clone(),
+            defeat_credit: self
+                .defeat_credit
+                .iter()
+                .flat_map(|(quest, objectives)| {
+                    objectives
+                        .iter()
+                        .filter(|(_, credited)| !credited.is_empty())
+                        .map(move |(objective, credited)| (quest, objective, credited))
+                })
+                .fold(
+                    BTreeMap::<String, BTreeMap<String, BTreeSet<String>>>::new(),
+                    |mut saved, (quest, objective, credited)| {
+                        saved.entry(quest.key().to_owned()).or_default().insert(
+                            objective.clone(),
+                            credited.iter().map(|id| id.as_str().to_owned()).collect(),
+                        );
+                        saved
+                    },
+                ),
             progress: self
                 .entries()
                 .map(|(quest, progress)| {
@@ -1048,6 +1225,43 @@ impl QuestJournal {
             );
         }
         let tracked = Self::validate_saved_tracked(&catalog, &progress, &snapshot.tracked)?;
+        let mut defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>> =
+            BTreeMap::new();
+        for (quest_key, objectives) in &snapshot.defeat_credit {
+            let quest = catalog
+                .0
+                .iter()
+                .find(|quest| quest.id.key() == quest_key)
+                .ok_or_else(|| format!("Unknown saved quest {quest_key}"))?;
+            for (objective_name, credited) in objectives {
+                let requirement = catalog
+                    .defeat_requirement(quest.id, objective_name)
+                    .ok_or_else(|| {
+                        format!(
+                            "Saved defeat credit for {quest_key} objective {objective_name} \
+                                 without a defeat requirement"
+                        )
+                    })?;
+                let mut placements = BTreeSet::new();
+                for key in credited {
+                    let id = ContentId::parse(key)
+                        .map_err(|error| format!("Saved defeat credit: {error}"))?;
+                    if !requirement.placements.contains(&id) {
+                        return Err(format!(
+                            "Saved defeat credit {id} is not a placement of quest {quest_key} \
+                             objective {objective_name}"
+                        ));
+                    }
+                    placements.insert(id);
+                }
+                if !placements.is_empty() {
+                    defeat_credit
+                        .entry(quest.id)
+                        .or_default()
+                        .insert(objective_name.clone(), placements);
+                }
+            }
+        }
         let mut journal = Self {
             catalog,
             layout,
@@ -1057,7 +1271,7 @@ impl QuestJournal {
             facts: known_facts,
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
-            cavern_defeats: snapshot.cavern_defeats.clone(),
+            defeat_credit,
             tracked,
             // The restore-time record below settles with auto-tracking
             // off, so a quest it starts is not tracked and cannot evict
@@ -1124,76 +1338,203 @@ impl QuestJournal {
         }
     }
 
-    pub(crate) fn credit_cavern_defeat(&mut self, id: ContentId) {
-        if self.status(CONTAIN_THE_HUSHCAPS) == Some(QuestStatus::Active)
-            && self.cavern_defeats.len() < CAVERN_HUSHCAP_GOAL
-            && CAVERN_HUSHCAP_IDS.contains(&id)
-            && self.cavern_defeats.insert(id)
-            && self.cavern_defeats.len() == CAVERN_HUSHCAP_GOAL
-        {
-            self.record(QuestAction::DefeatedFiveCavernHushcaps);
+    /// Record a confirmed defeat of the placed encounter `placement`
+    /// against every authored defeat requirement naming it. Each
+    /// requirement earns its own credit, so two quests can credit the
+    /// same defeat independently, while a renewed placement defeated
+    /// again still counts once per requirement and an identical enemy
+    /// at another placement never counts. The requirement's window
+    /// decides whether the defeat qualifies now: `Always` counts even
+    /// before its quest starts, `FromQuestStart` counts only once the
+    /// quest is active, and `CurrentObjective` counts only while its
+    /// objective is current. Terminal quests earn no further credit.
+    pub fn record_defeat(&mut self, placement: ContentId) {
+        let mut changed = false;
+        for (quest, objective) in self.eligible_defeat_requirements(placement) {
+            if self
+                .defeat_credit
+                .entry(quest)
+                .or_default()
+                .entry(objective)
+                .or_default()
+                .insert(placement)
+            {
+                changed = true;
+            }
+        }
+        if changed {
+            self.settle(None);
+            self.bump_revision();
         }
     }
 
-    pub fn cavern_defeat_count(&self) -> usize {
-        self.cavern_defeats.len()
+    /// The requirements a defeat of `placement` qualifies for right now,
+    /// by window and quest state. Terminal quests qualify for nothing.
+    fn eligible_defeat_requirements(&self, placement: ContentId) -> Vec<(QuestId, String)> {
+        let mut eligible = Vec::new();
+        for quest in &self.catalog.0 {
+            if quest.outpost_only && self.layout != WorldLayout::Campaign {
+                continue;
+            }
+            let (active, current) = match self
+                .progress
+                .get(&quest.id)
+                .map(|progress| &progress.outcome)
+            {
+                Some(QuestOutcome::Active(index)) => (true, Some(*index)),
+                Some(QuestOutcome::Completed | QuestOutcome::Failed(_)) => continue,
+                None => (false, None),
+            };
+            for (index, objective) in quest.objectives.iter().enumerate() {
+                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
+                    continue;
+                };
+                if !placements.contains(&placement) {
+                    continue;
+                }
+                let qualifies = match window {
+                    DefeatWindow::Always => true,
+                    DefeatWindow::FromQuestStart => active,
+                    DefeatWindow::CurrentObjective => current == Some(index),
+                };
+                if qualifies {
+                    eligible.push((quest.id, objective.id.clone()));
+                }
+            }
+        }
+        eligible
     }
 
-    /// Credit one inn infestation defeat against the authored roster.
-    /// Unlike the cavern count, defeats count before the quest is
-    /// accepted, so an early storeroom kill is remembered when the
-    /// keeper's offer is taken later. Duplicates and encounters
-    /// outside the roster change nothing. Completing the storeroom
-    /// roach or the whole cellar roster records the matching
-    /// aggregate action the quest objectives settle on.
-    pub(crate) fn credit_inn_defeat(&mut self, id: ContentId, roster: &InnInfestationRoster) {
-        if !roster.contains(id) || !self.inn_defeats.insert(id) {
-            return;
-        }
-        self.record_inn_aggregates(roster);
+    /// The defeat progress of one objective: distinct credited
+    /// placements and the authored threshold, for journal counters.
+    pub fn defeat_progress(&self, quest: QuestId, objective: &str) -> Option<(usize, u32)> {
+        let (placements, threshold, _) = self.catalog.defeat_requirement_ref(quest, objective)?;
+        let credited = self
+            .defeat_credit
+            .get(&quest)
+            .and_then(|objectives| objectives.get(objective));
+        let count = credited.map_or(0, |credited| {
+            placements
+                .iter()
+                .filter(|placement| credited.contains(placement))
+                .count()
+        });
+        Some((count, threshold))
     }
 
-    /// Replace the credited inn defeats with the roster members among
-    /// `defeated`, then record any aggregates that now hold. Session
-    /// restore calls this with the persistent encounter facts (the
-    /// resident corpses, the absent-Area records, and the checkpoint's
-    /// encounter records) so checkpoint rollback and reload agree
-    /// with the world the player actually returns to.
-    pub(crate) fn sync_inn_defeats(
-        &mut self,
-        defeated: &BTreeSet<ContentId>,
-        roster: &InnInfestationRoster,
-    ) {
-        self.inn_defeats = roster
-            .all()
-            .filter(|id| defeated.contains(id))
-            .collect::<BTreeSet<_>>();
-        self.record_inn_aggregates(roster);
+    /// Whether the objective's authored defeat requirement is satisfied.
+    /// Readers such as the crossing gate use this directly, so the gate
+    /// opens on satisfaction rather than on the later report objective.
+    pub fn defeat_satisfied(&self, quest: QuestId, objective: &str) -> bool {
+        matches!(self.defeat_progress(quest, objective), Some((count, threshold)) if u32::try_from(count).is_ok_and(|count| count >= threshold))
     }
 
-    fn record_inn_aggregates(&mut self, roster: &InnInfestationRoster) {
-        if self.inn_defeats.contains(&roster.storeroom())
-            && !self.has_occurred(QuestAction::DefeatedInnStoreroomRoach)
-        {
-            self.record(QuestAction::DefeatedInnStoreroomRoach);
-        }
-        if roster.cellar_cleared(&self.inn_defeats)
-            && !self.has_occurred(QuestAction::ClearedInnCellarRoaches)
-        {
-            self.record(QuestAction::ClearedInnCellarRoaches);
-        }
+    /// The authored defeat requirement of one quest objective, when it has one.
+    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
+        self.catalog.defeat_requirement(quest, objective)
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn inn_defeat_count(&self) -> usize {
-        self.inn_defeats.len()
+    pub fn defeat_count(&self, quest: QuestId, objective: &str) -> usize {
+        self.defeat_progress(quest, objective)
+            .map_or(0, |(count, _)| count)
     }
 
-    /// Whether this roster encounter's defeat is already credited.
+    /// Whether a defeat of this placement would earn new credit now.
     /// Callers check before crediting so unchanged frames never take
     /// mutable journal access.
-    pub(crate) fn has_credited_inn_defeat(&self, id: ContentId) -> bool {
-        self.inn_defeats.contains(&id)
+    pub(crate) fn can_earn_defeat_credit(&self, placement: ContentId) -> bool {
+        self.eligible_defeat_requirements(placement)
+            .iter()
+            .any(|(quest, objective)| {
+                !self
+                    .defeat_credit
+                    .get(quest)
+                    .and_then(|objectives| objectives.get(objective.as_str()))
+                    .is_some_and(|credited| credited.contains(&placement))
+            })
+    }
+
+    /// Reconcile `Always`-window requirements with the persistent
+    /// encounter facts of a restored session: the resident corpses, the
+    /// absent-Area records, and the checkpoint's encounter records.
+    /// Eligibility is per requirement, so history a settled journal
+    /// already credits is untouched and `FromQuestStart` requirements
+    /// never gain retroactive credit from records alone.
+    pub(crate) fn sync_defeat_history(&mut self, defeated: &BTreeSet<ContentId>) {
+        let mut changed = false;
+        for quest in &self.catalog.0 {
+            if quest.outpost_only && self.layout != WorldLayout::Campaign {
+                continue;
+            }
+            if matches!(
+                self.progress
+                    .get(&quest.id)
+                    .map(|progress| &progress.outcome),
+                Some(QuestOutcome::Completed | QuestOutcome::Failed(_))
+            ) {
+                continue;
+            }
+            for objective in &quest.objectives {
+                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
+                    continue;
+                };
+                if window != DefeatWindow::Always {
+                    continue;
+                }
+                for placement in placements {
+                    if defeated.contains(placement)
+                        && self
+                            .defeat_credit
+                            .entry(quest.id)
+                            .or_default()
+                            .entry(objective.id.clone())
+                            .or_default()
+                            .insert(*placement)
+                    {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.settle(None);
+            self.bump_revision();
+        }
+    }
+
+    /// A `CurrentObjective` requirement starts over when its objective
+    /// is entered; other windows keep the credit they earned.
+    fn reset_fresh_defeat(
+        credit: &mut BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
+        quest: &QuestDefinition,
+        objective_index: usize,
+    ) {
+        let objective = &quest.objectives[objective_index];
+        if objective
+            .defeat_requirement_ref()
+            .is_some_and(|(_, _, window)| window == DefeatWindow::CurrentObjective)
+            && let Some(objectives) = credit.get_mut(&quest.id)
+        {
+            objectives.remove(objective.id.as_str());
+            if objectives.is_empty() {
+                credit.remove(&quest.id);
+            }
+        }
+    }
+
+    fn condition_holds(
+        &self,
+        quest: &QuestDefinition,
+        objective_index: usize,
+        condition: &Condition,
+    ) -> bool {
+        match condition {
+            Condition::Defeated { .. } => {
+                self.defeat_satisfied(quest.id, &quest.objectives[objective_index].id)
+            }
+            _ => self.persistent(condition),
+        }
     }
 
     pub fn expects(&self, action: QuestAction) -> bool {
@@ -1268,17 +1609,25 @@ impl QuestJournal {
 
     /// Stage a completed *Something in the Stores* hand-in for
     /// fixtures that need the inn bed open. The hunt itself is
-    /// covered elsewhere; this records the four quest actions in order.
+    /// covered elsewhere; this accepts, defeats every named placement,
+    /// and reports, in order.
     #[cfg(any(test, feature = "test-support"))]
     pub fn complete_inn_infestation(&mut self) {
-        for action in [
-            QuestAction::AcceptedInnInfestation,
-            QuestAction::DefeatedInnStoreroomRoach,
-            QuestAction::ClearedInnCellarRoaches,
-            QuestAction::ReportedInnInfestation,
+        self.record(QuestAction::AcceptedInnInfestation);
+        for objective in [
+            INN_INFESTATION_STOREROOM_OBJECTIVE,
+            INN_INFESTATION_CELLAR_OBJECTIVE,
         ] {
-            self.record(action);
+            let placements = self
+                .catalog
+                .defeat_requirement(INN_INFESTATION, objective)
+                .expect("inn defeat requirement")
+                .placements;
+            for placement in placements {
+                self.record_defeat(placement);
+            }
         }
+        self.record(QuestAction::ReportedInnInfestation);
         assert!(
             self.is_complete(INN_INFESTATION),
             "the staged hand-in completes the infestation quest"
@@ -1531,6 +1880,7 @@ impl QuestJournal {
     }
 
     fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
+        let mut entered = Vec::new();
         for quest in &self.catalog.0 {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
@@ -1552,7 +1902,15 @@ impl QuestJournal {
                 .find(|transition| transition.when == condition)
             {
                 self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                if let QuestOutcome::Active(entered_index) = progress.outcome {
+                    entered.push((quest.id, entered_index));
+                }
                 changed = true;
+            }
+        }
+        for (id, objective_index) in entered {
+            if let Some(quest) = self.catalog.get(id) {
+                Self::reset_fresh_defeat(&mut self.defeat_credit, quest, objective_index);
             }
         }
         changed |= self.settle(Some(condition));
@@ -1564,6 +1922,7 @@ impl QuestJournal {
     fn record_craft(&mut self, item: ItemKind, quantity: u32) {
         let mut advanced = false;
         let mut changed = false;
+        let mut entered = Vec::new();
         for quest in &self.catalog.0 {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
@@ -1582,9 +1941,17 @@ impl QuestJournal {
                 changed |= progress.crafted != crafted_before;
                 if progress.crafted >= goal_quantity {
                     self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                    if let QuestOutcome::Active(entered_index) = progress.outcome {
+                        entered.push((quest.id, entered_index));
+                    }
                     advanced = true;
                     changed = true;
                 }
+            }
+        }
+        for (id, objective_index) in entered {
+            if let Some(quest) = self.catalog.get(id) {
+                Self::reset_fresh_defeat(&mut self.defeat_credit, quest, objective_index);
             }
         }
         if advanced {
@@ -1632,7 +1999,12 @@ impl QuestJournal {
                         for (objective_index, objective) in quest.objectives.iter().enumerate() {
                             if !progress.completed.contains(&objective_index)
                                 && objective.transitions.iter().any(|transition| {
-                                    transition.credit_early && self.persistent(&transition.when)
+                                    transition.credit_early
+                                        && self.condition_holds(
+                                            quest,
+                                            objective_index,
+                                            &transition.when,
+                                        )
                                 })
                             {
                                 credits.push((quest.id, objective_index));
@@ -1641,7 +2013,7 @@ impl QuestJournal {
                         if let Some(transition) = quest.objectives[index]
                             .transitions
                             .iter()
-                            .find(|transition| self.persistent(&transition.when))
+                            .find(|transition| self.condition_holds(quest, index, &transition.when))
                         {
                             advances.push((quest, transition));
                         }
@@ -1659,16 +2031,17 @@ impl QuestJournal {
             if starts.is_empty() && advances.is_empty() {
                 break;
             }
+            let mut entered = Vec::new();
             for quest in starts {
                 changed = true;
+                let first = quest
+                    .objective_index(&quest.first_objective)
+                    .expect("validated first objective");
+                entered.push((quest, first));
                 self.progress.insert(
                     quest.id,
                     QuestProgress {
-                        outcome: QuestOutcome::Active(
-                            quest
-                                .objective_index(&quest.first_objective)
-                                .expect("validated first objective"),
-                        ),
+                        outcome: QuestOutcome::Active(first),
                         completed: Vec::new(),
                         crafted: 0,
                     },
@@ -1676,12 +2049,18 @@ impl QuestJournal {
             }
             for (quest, transition) in advances {
                 changed = true;
-                let earned = self
-                    .progress
-                    .get_mut(&quest.id)
-                    .expect("active quest")
-                    .advance(quest, transition);
+                let earned = {
+                    let progress = self.progress.get_mut(&quest.id).expect("active quest");
+                    let earned = progress.advance(quest, transition);
+                    if let QuestOutcome::Active(entered_index) = progress.outcome {
+                        entered.push((quest, entered_index));
+                    }
+                    earned
+                };
                 self.pending_completion_xp += u64::from(earned);
+            }
+            for (quest, objective_index) in entered {
+                Self::reset_fresh_defeat(&mut self.defeat_credit, quest, objective_index);
             }
         }
         changed |= self.sync_tracking(&started_before);
@@ -1788,7 +2167,7 @@ impl Plugin for QuestPlugin {
                     exited: GameState::Loading,
                     entered: GameState::Playing,
                 },
-                (sync_dead_npcs, effects).chain(),
+                (sync_dead_npcs, sync_defeat_history, effects).chain(),
             )
             .add_systems(
                 Update,
@@ -1796,6 +2175,7 @@ impl Plugin for QuestPlugin {
                     (
                         react_to_npc_deaths,
                         react_to_player_hits.in_set(PlayerHitQuestActionSystems),
+                        record_defeats,
                     )
                         .in_set(CombatSystems::React)
                         .run_if(in_state(GameState::Playing)),
@@ -1819,6 +2199,45 @@ impl Plugin for QuestPlugin {
 
 fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) {
     journal.record_craft(event.item, event.quantity);
+}
+
+/// Credit each confirmed defeat of a placed encounter to every authored
+/// defeat requirement naming its placement. Restored corpses never emit
+/// `ActorDefeated`, so area reconstruction and reloads cannot re-credit.
+pub(crate) fn record_defeats(
+    mut defeats: MessageReader<ActorDefeated>,
+    encounters: Query<&crate::save::EncounterId>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    for ActorDefeated(entity) in defeats.read() {
+        if let Ok(crate::save::EncounterId::Added(id)) = encounters.get(*entity)
+            && journal.can_earn_defeat_credit(*id)
+        {
+            journal.record_defeat(*id);
+        }
+    }
+}
+
+/// At session start, reconcile `Always`-window defeat requirements with
+/// the persistent encounter facts: the corpses restored into the resident
+/// Area, the records kept for absent Areas, and the checkpoint's own
+/// encounter records.
+fn sync_defeat_history(
+    encounters: Query<(&crate::save::EncounterId, Has<Dead>)>,
+    records: Res<crate::save::LiveAreaRecords>,
+    run: Option<Res<RunSave>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    let mut defeated = records.defeated_encounters();
+    for (id, dead) in &encounters {
+        if dead && let crate::save::EncounterId::Added(content) = id {
+            defeated.insert(*content);
+        }
+    }
+    if let Some(checkpoint) = run.as_deref().and_then(RunSave::checkpoint) {
+        defeated.extend(checkpoint.dead_added_encounters());
+    }
+    journal.sync_defeat_history(&defeated);
 }
 
 pub(crate) fn react_to_player_hits(
@@ -1974,7 +2393,6 @@ mod tests {
             OpenedArchiveGate,
             ReadSurveyLog,
             ReturnedThroughRelayHatch,
-            DefeatedFiveCavernHushcaps,
             CaravanArrived,
             DiscoveredWormNest,
             EnteredWormNest,
@@ -1989,8 +2407,6 @@ mod tests {
             ReceivedCellarKey,
             AskedAboutInfestation,
             AcceptedInnInfestation,
-            DefeatedInnStoreroomRoach,
-            ClearedInnCellarRoaches,
             ReportedInnInfestation,
             RanToBeacon,
             SprintedToDummy,
@@ -2002,8 +2418,8 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            34, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+            31, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2063,16 +2479,10 @@ mod tests {
     fn qualifying_defeats_can_open_the_gate_before_the_report_is_delivered() {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
-        for id in [
-            ContentId::new("cave_first_west_hushcap"),
-            ContentId::new("cave_first_east_hushcap"),
-            ContentId::new("cave_split_west_hushcap"),
-            ContentId::new("cave_split_east_hushcap"),
-            ContentId::new("cave_split_far_hushcap"),
-        ] {
-            journal.credit_cavern_defeat(id);
-        }
-        assert!(journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
+        defeat_cavern_hushcaps(&mut journal);
+        assert!(
+            journal.defeat_satisfied(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+        );
         assert!(journal.expects_fact(FactId::new("reported_archive_hushcap")));
         assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
         journal.record_fact(FactId::new("reported_archive_hushcap"));
@@ -2290,11 +2700,21 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
+    fn defeat_cavern_hushcaps(journal: &mut QuestJournal) {
+        let requirement = journal
+            .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("cavern defeat requirement");
+        let threshold = usize::try_from(requirement.threshold).expect("threshold fits usize");
+        for id in requirement.placements.iter().take(threshold) {
+            journal.record_defeat(*id);
+        }
+    }
+
     fn journal_at_cavern_return() -> QuestJournal {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        defeat_cavern_hushcaps(&mut journal);
         assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
         assert_eq!(journal.take_completion_xp(), 0);
         journal
@@ -2322,15 +2742,7 @@ mod tests {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        for id in [
-            ContentId::new("cave_first_west_hushcap"),
-            ContentId::new("cave_first_east_hushcap"),
-            ContentId::new("cave_split_west_hushcap"),
-            ContentId::new("cave_split_east_hushcap"),
-            ContentId::new("cave_split_far_hushcap"),
-        ] {
-            journal.credit_cavern_defeat(id);
-        }
+        defeat_cavern_hushcaps(&mut journal);
         assert_eq!(
             journal.status(CONTAIN_THE_HUSHCAPS),
             Some(QuestStatus::Active)
@@ -2419,7 +2831,12 @@ mod tests {
         catalog.0.push(quest);
         catalog.validate().expect("fixture quest validates");
         catalog
-            .validate_references(&npcs, &facts, crate::content::test_items())
+            .validate_references(
+                &npcs,
+                &facts,
+                crate::content::test_items(),
+                crate::content::test_placements(),
+            )
             .expect("fixture references resolve");
 
         let mut journal =
@@ -2574,7 +2991,7 @@ mod tests {
                 journal.record_fact(FactId::new("reported_archive_hushcap"));
                 journal.record(QuestAction::AttackedNemi);
             }
-            journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+            defeat_cavern_hushcaps(&mut journal);
             assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
             let reward: u64 = u64::from(
                 journal
@@ -2602,9 +3019,7 @@ mod tests {
             Some(QuestStatus::Active)
         );
         assert!(!restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
-        for id in CAVERN_HUSHCAP_IDS[..CAVERN_HUSHCAP_GOAL].iter().copied() {
-            restored.credit_cavern_defeat(id);
-        }
+        defeat_cavern_hushcaps(&mut restored);
         assert!(restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
 
         let at_return = restored.snapshot();
@@ -2628,10 +3043,23 @@ mod tests {
         assert_eq!(restored.take_completion_xp(), 0);
     }
 
-    fn inn_roster() -> InnInfestationRoster {
-        crate::content::test_placements()
-            .inn_infestation_roster()
-            .expect("shipped inn infestation roster")
+    fn inn_storeroom(journal: &QuestJournal) -> ContentId {
+        journal
+            .defeat_requirement(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE)
+            .expect("inn storeroom defeat requirement")
+            .placements[0]
+    }
+
+    fn inn_cellar(journal: &QuestJournal) -> Vec<ContentId> {
+        journal
+            .defeat_requirement(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE)
+            .expect("inn cellar defeat requirement")
+            .placements
+    }
+
+    fn inn_defeats(journal: &QuestJournal) -> usize {
+        journal.defeat_count(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE)
+            + journal.defeat_count(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE)
     }
 
     fn inn_progress(journal: &QuestJournal) -> &QuestProgress {
@@ -2640,17 +3068,17 @@ mod tests {
 
     #[test]
     fn inn_infestation_counts_an_early_storeroom_kill_then_any_order_cellar_kills() {
-        let roster = inn_roster();
-        let cellar: Vec<ContentId> = roster.cellar().iter().copied().collect();
         let mut journal = test_journal();
+        let storeroom = inn_storeroom(&journal);
+        let cellar = inn_cellar(&journal);
 
         // An early storeroom kill counts before the offer is taken;
         // unrelated and duplicate defeats never do.
-        journal.credit_inn_defeat(roster.storeroom(), &roster);
-        journal.credit_inn_defeat(ContentId::new("relay_roach"), &roster);
-        journal.credit_inn_defeat(roster.storeroom(), &roster);
-        assert_eq!(journal.inn_defeat_count(), 1);
-        assert!(journal.has_occurred(QuestAction::DefeatedInnStoreroomRoach));
+        journal.record_defeat(storeroom);
+        journal.record_defeat(ContentId::new("relay_roach"));
+        journal.record_defeat(storeroom);
+        assert_eq!(inn_defeats(&journal), 1);
+        assert!(journal.defeat_satisfied(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE));
         assert_eq!(journal.status(INN_INFESTATION), None);
 
         // Acceptance settles straight past the already-cleared storeroom.
@@ -2665,23 +3093,23 @@ mod tests {
         // Cellar defeats count in any order; one short is not a clear,
         // and no defeat pays completion XP before the hand-in.
         for id in cellar.iter().rev().skip(1) {
-            journal.credit_inn_defeat(*id, &roster);
+            journal.record_defeat(*id);
         }
-        journal.credit_inn_defeat(cellar[0], &roster);
-        journal.credit_inn_defeat(cellar[0], &roster);
+        journal.record_defeat(cellar[0]);
+        journal.record_defeat(cellar[0]);
         assert_eq!(
-            journal.inn_defeat_count(),
+            inn_defeats(&journal),
             1 + cellar.len() - 1,
             "duplicates and the one surviving roach leave the count short"
         );
-        assert!(!journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+        assert!(!journal.defeat_satisfied(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE));
         assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(1));
         assert_eq!(journal.take_completion_xp(), 0);
 
         // The last cellar defeat prompts the return; only the report
         // completes the quest and pays the catalog XP, exactly once.
-        journal.credit_inn_defeat(*cellar.last().expect("cellar roster"), &roster);
-        assert!(journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+        journal.record_defeat(*cellar.last().expect("cellar roster"));
+        assert!(journal.defeat_satisfied(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE));
         assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(2));
         assert!(journal.expects(QuestAction::ReportedInnInfestation));
         assert_eq!(journal.take_completion_xp(), 0);
@@ -2702,7 +3130,9 @@ mod tests {
 
     #[test]
     fn inn_infestation_death_hides_unstarted_fails_active_and_spares_completed() {
-        let roster = inn_roster();
+        let probe = test_journal();
+        let storeroom = inn_storeroom(&probe);
+        let cellar = inn_cellar(&probe);
 
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
@@ -2711,11 +3141,11 @@ mod tests {
 
         let mut active = test_journal();
         active.record(QuestAction::AcceptedInnInfestation);
-        active.credit_inn_defeat(roster.storeroom(), &roster);
+        active.record_defeat(storeroom);
         assert!(!active.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
         assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
-        for id in roster.cellar().iter().copied() {
-            active.credit_inn_defeat(id, &roster);
+        for id in &cellar {
+            active.record_defeat(*id);
         }
         active.record(QuestAction::ReportedInnInfestation);
         assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
@@ -2723,8 +3153,9 @@ mod tests {
 
         let mut cleared = test_journal();
         cleared.record(QuestAction::AcceptedInnInfestation);
-        for id in roster.all() {
-            cleared.credit_inn_defeat(id, &roster);
+        cleared.record_defeat(storeroom);
+        for id in &cellar {
+            cleared.record_defeat(*id);
         }
         assert!(cleared.expects(QuestAction::ReportedInnInfestation));
         cleared.record_npc_death(NpcId::Innkeeper, "Innkeeper");
@@ -2737,8 +3168,9 @@ mod tests {
 
         let mut completed = test_journal();
         completed.record(QuestAction::AcceptedInnInfestation);
-        for id in roster.all() {
-            completed.credit_inn_defeat(id, &roster);
+        completed.record_defeat(storeroom);
+        for id in &cellar {
+            completed.record_defeat(*id);
         }
         completed.record(QuestAction::ReportedInnInfestation);
         let reward = completed
@@ -2751,26 +3183,20 @@ mod tests {
     }
 
     #[test]
-    fn inn_infestation_restores_by_rebuilding_defeats_from_encounter_facts() {
-        let roster = inn_roster();
-        let cellar: Vec<ContentId> = roster.cellar().iter().copied().collect();
+    fn inn_infestation_credit_persists_in_snapshots_and_reconciles_from_encounter_facts() {
         let mut journal = test_journal();
+        let storeroom = inn_storeroom(&journal);
+        let cellar = inn_cellar(&journal);
         journal.record(QuestAction::AcceptedInnInfestation);
-        journal.credit_inn_defeat(roster.storeroom(), &roster);
-        journal.credit_inn_defeat(cellar[0], &roster);
-        let defeated: BTreeSet<ContentId> = [roster.storeroom(), cellar[0]].into_iter().collect();
+        journal.record_defeat(storeroom);
+        journal.record_defeat(cellar[0]);
 
+        // The journal owns the earned credit, so it survives the snapshot.
         let mut restored = restore_test_journal(&journal.snapshot());
-        assert_eq!(
-            restored.inn_defeat_count(),
-            0,
-            "the credited set is runtime state, rebuilt from encounter facts"
-        );
-        restored.sync_inn_defeats(&defeated, &roster);
-        assert_eq!(restored.inn_defeat_count(), 2);
+        assert_eq!(inn_defeats(&restored), 2);
         assert_eq!(inn_progress(&restored).outcome, QuestOutcome::Active(1));
         for id in cellar.iter().skip(1) {
-            restored.credit_inn_defeat(*id, &roster);
+            restored.record_defeat(*id);
         }
         assert!(restored.expects(QuestAction::ReportedInnInfestation));
         restored.record(QuestAction::ReportedInnInfestation);
@@ -2779,6 +3205,363 @@ mod tests {
         let mut restored = restore_test_journal(&restored.snapshot());
         assert!(restored.is_complete(INN_INFESTATION));
         assert_eq!(restored.take_completion_xp(), 0);
+
+        // A journal restored without the credit reconciles `Always`
+        // requirements from the surviving encounter records.
+        let mut bare = test_journal();
+        bare.record(QuestAction::AcceptedInnInfestation);
+        let mut reconciled = restore_test_journal(&bare.snapshot());
+        assert_eq!(inn_defeats(&reconciled), 0);
+        let defeated: BTreeSet<ContentId> = [storeroom, cellar[0]].into_iter().collect();
+        reconciled.sync_defeat_history(&defeated);
+        assert_eq!(inn_defeats(&reconciled), 2);
+        assert_eq!(inn_progress(&reconciled).outcome, QuestOutcome::Active(1));
+        // Reconciling again changes nothing.
+        reconciled.sync_defeat_history(&defeated);
+        assert_eq!(inn_defeats(&reconciled), 2);
+    }
+
+    fn defeat_fixture_quest(id: &str, starts_when: &str, objectives: &str) -> QuestDefinition {
+        ron::from_str(&format!(
+            r#"(
+            id: "{id}",
+            title: "Fixture hunt",
+            summary: "Defeat the named placements.",
+            completion: "Done.",
+            completion_xp: 10,
+            starts_when: [{starts_when}],
+            first_objective: "prep",
+            objectives: [{objectives}],
+        )"#
+        ))
+        .expect("fixture quest parses")
+    }
+
+    fn fixture_journal(quests: Vec<QuestDefinition>) -> QuestJournal {
+        let mut catalog = test_journal().catalog;
+        catalog.0.extend(quests);
+        catalog.validate().expect("fixture catalog validates");
+        QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
+    }
+
+    #[test]
+    fn defeat_windows_gate_credit_by_when_the_kill_happens() {
+        // One row per window, each with a fresh journal: `Always` counts
+        // before the quest starts, `FromQuestStart` only while it runs,
+        // and `CurrentObjective` only while its objective is current.
+        let cases: [(&str, &str, bool); 3] = [
+            (
+                "always",
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Defeated(placements: ["place_a"], window: Always), to: Complete)])"#,
+                true,
+            ),
+            (
+                "from_start",
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
+                   (id: "hunt", title: "Hunt", directions: "Go.",
+                    transitions: [(when: Defeated(placements: ["place_a"], count: 1, window: FromQuestStart), to: Complete, credit_early: true)])"#,
+                false,
+            ),
+            (
+                "fresh",
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
+                   (id: "hunt", title: "Hunt", directions: "Go.",
+                    transitions: [(when: Defeated(placements: ["place_a"], count: 1, window: CurrentObjective), to: Complete)])"#,
+                false,
+            ),
+        ];
+        for (window_name, objectives, credited_before_start) in cases {
+            let id = QuestId::new(window_name);
+            let quest = defeat_fixture_quest(window_name, "Action(RecoveredCore)", objectives);
+            let mut journal = fixture_journal(vec![quest]);
+            let place_a = ContentId::new("place_a");
+
+            journal.record_defeat(place_a);
+            assert_eq!(
+                journal.defeat_satisfied(id, "prep"),
+                credited_before_start && window_name == "always",
+                "{window_name}: only the Always window credits the prep objective itself"
+            );
+            journal.record(QuestAction::RecoveredCore);
+            if window_name == "always" {
+                assert!(
+                    journal.is_complete(id),
+                    "always: the pre-start defeat settles on acceptance"
+                );
+                continue;
+            }
+            assert_eq!(
+                journal.defeat_count(id, "hunt"),
+                0,
+                "{window_name}: the pre-start defeat never counts"
+            );
+            // A kill during the earlier objective counts for
+            // FromQuestStart (credited early) but not for a fresh hunt.
+            journal.record_defeat(place_a);
+            if window_name == "from_start" {
+                assert!(journal.defeat_satisfied(id, "hunt"));
+            } else {
+                assert_eq!(journal.defeat_count(id, "hunt"), 0);
+            }
+            journal.record(QuestAction::EnteredRelay);
+            if window_name == "from_start" {
+                assert!(journal.is_complete(id), "from_start: early credit settles");
+            } else {
+                assert_eq!(journal.status(id), Some(QuestStatus::Active));
+                journal.record_defeat(place_a);
+                journal.record_defeat(place_a);
+                assert!(
+                    journal.is_complete(id),
+                    "fresh: a current-objective defeat counts once"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fresh_defeat_credit_resets_when_its_objective_is_reentered() {
+        let objectives = r#"(id: "prep", title: "Prep", directions: "Go.",
+                transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
+               (id: "hunt", title: "Hunt", directions: "Go.",
+                transitions: [
+                    (when: Defeated(placements: ["place_a", "place_b"], window: CurrentObjective), to: Complete),
+                    (when: Action(ReadSurveyLog), to: Objective("prep")),
+                ])"#;
+        let quest = defeat_fixture_quest("fresh_reset", "SessionStart", objectives);
+        let id = quest.id;
+        let mut journal = fixture_journal(vec![quest]);
+
+        journal.record(QuestAction::EnteredRelay);
+        journal.record_defeat(ContentId::new("place_a"));
+        assert_eq!(journal.defeat_count(id, "hunt"), 1);
+        journal.record(QuestAction::ReadSurveyLog);
+        journal.record(QuestAction::EnteredRelay);
+        assert_eq!(
+            journal.defeat_count(id, "hunt"),
+            0,
+            "re-entering the objective starts the fresh count over"
+        );
+        journal.record_defeat(ContentId::new("place_b"));
+        assert!(!journal.is_complete(id));
+        journal.record_defeat(ContentId::new("place_a"));
+        assert!(journal.is_complete(id));
+    }
+
+    #[test]
+    fn two_quests_credit_one_defeat_independently() {
+        let mut journal = fixture_journal(vec![
+            defeat_fixture_quest(
+                "first_hunt",
+                "Action(RecoveredCore)",
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Defeated(placements: ["place_a"], window: Always), to: Complete)])"#,
+            ),
+            defeat_fixture_quest(
+                "second_hunt",
+                "Action(EnteredRelay)",
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Defeated(placements: ["place_a"], window: Always), to: Complete)])"#,
+            ),
+        ]);
+        let first = QuestId::new("first_hunt");
+        let second = QuestId::new("second_hunt");
+        let place_a = ContentId::new("place_a");
+
+        journal.record_defeat(place_a);
+        journal.record_defeat(place_a);
+        assert_eq!(journal.defeat_count(first, "prep"), 1);
+        assert_eq!(journal.defeat_count(second, "prep"), 1);
+
+        journal.record(QuestAction::RecoveredCore);
+        assert!(journal.is_complete(first));
+        assert_eq!(journal.status(second), None);
+        assert!(journal.defeat_satisfied(second, "prep"));
+
+        journal.record(QuestAction::EnteredRelay);
+        assert!(journal.is_complete(second));
+    }
+
+    #[test]
+    fn restore_reconciles_always_history_without_crediting_cavern_history() {
+        let mut journal = test_journal();
+        let storeroom = inn_storeroom(&journal);
+        let cavern = journal
+            .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("cavern defeat requirement")
+            .placements;
+        let defeated: BTreeSet<ContentId> = cavern.iter().copied().chain([storeroom]).collect();
+        journal.sync_defeat_history(&defeated);
+        assert_eq!(
+            journal.defeat_count(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE),
+            1,
+            "eligible inn history reconciles on restore"
+        );
+        assert_eq!(
+            journal.defeat_count(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+            0,
+            "pre-acceptance cavern deaths never credit retroactively"
+        );
+    }
+
+    #[test]
+    fn defeat_requirement_validation_rejects_impossible_authoring() {
+        let valid_objectives = r#"(id: "prep", title: "Prep", directions: "Go.",
+            transitions: [(when: Defeated(placements: ["place_a", "place_b"], count: 1, window: Always), to: Complete)])"#;
+        let cases: [(&str, String, String, &str); 6] = [
+            (
+                "valid",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives.to_owned(),
+                "",
+            ),
+            (
+                "empty",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives.replace(r#"["place_a", "place_b"], count: 1"#, "[]"),
+                "transitions.when",
+            ),
+            (
+                "duplicate",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives.replace(r#"["place_a", "place_b"]"#, r#"["place_a", "place_a"]"#),
+                "transitions.when",
+            ),
+            (
+                "impossible",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives.replace("count: 1", "count: 3"),
+                "transitions.when",
+            ),
+            (
+                "twice",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives.replace(
+                    "to: Complete)]",
+                    r#"to: Objective("prep")),
+                    (when: Defeated(placements: ["place_b"], window: Always), to: Complete)]"#,
+                ),
+                "transitions.when",
+            ),
+            (
+                "fresh_credit",
+                "Action(RecoveredCore)".to_owned(),
+                valid_objectives
+                    .replace("window: Always", "window: CurrentObjective")
+                    .replace("to: Complete)]", "to: Complete, credit_early: true)]"),
+                "credit_early",
+            ),
+        ];
+        for (name, starts_when, objectives, needle) in &cases {
+            let quest = defeat_fixture_quest(name, starts_when, objectives);
+            let result = quest.validate(&BTreeSet::from([quest.id]));
+            if needle.is_empty() {
+                result.unwrap_or_else(|error| panic!("{name} must validate: {error}"));
+            } else {
+                let error = result.expect_err(&format!("{name} must be rejected"));
+                assert!(error.contains(quest.id.key()), "{name}: {error}");
+                assert!(error.contains(needle), "{name}: {error}");
+            }
+        }
+
+        let quest = defeat_fixture_quest(
+            "starts_on_defeat",
+            r#"Defeated(placements: ["place_a"], window: Always)"#,
+            valid_objectives,
+        );
+        let error = quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect_err("a defeat requirement cannot start its own quest");
+        assert!(error.contains("starts_on_defeat"), "{error}");
+    }
+
+    #[test]
+    fn defeat_references_and_saved_credit_reject_unknown_placements() {
+        let mut catalog = test_journal().catalog;
+        let contain = catalog
+            .0
+            .iter_mut()
+            .find(|quest| quest.id == CONTAIN_THE_HUSHCAPS)
+            .expect("shipped contain quest");
+        for transition in contain
+            .objectives
+            .iter_mut()
+            .find(|objective| objective.id == CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("defeat objective")
+            .transitions
+            .iter_mut()
+        {
+            if let Condition::Defeated { placements, .. } = &mut transition.when {
+                placements[0] = ContentId::new("nowhere_hushcap");
+            }
+        }
+        let error = catalog
+            .validate_references(
+                &crate::content::test_npcs(),
+                &crate::content::composition::shipped(),
+                crate::content::test_items(),
+                crate::content::test_placements(),
+            )
+            .expect_err("an unknown named placement must fail validation");
+        for needle in [
+            "contain_the_hushcaps",
+            "defeat_hushcaps",
+            "transitions.when",
+            "nowhere_hushcap",
+        ] {
+            assert!(error.contains(needle), "expected {needle:?} in: {error}");
+        }
+
+        let journal = test_journal();
+        let mut saved = journal.snapshot();
+        saved
+            .defeat_credit
+            .entry("contain_the_hushcaps".to_owned())
+            .or_default()
+            .entry("defeat_hushcaps".to_owned())
+            .or_default()
+            .insert("nowhere_hushcap".to_owned());
+        let error =
+            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .map(|_| ())
+                .expect_err("saved credit for an unnamed placement must be rejected");
+        assert!(error.contains("nowhere_hushcap"), "{error}");
+    }
+
+    #[test]
+    fn predicate_defeat_references_require_a_defeat_objective() {
+        for objective in ["typo_objective", "report_hushcaps"] {
+            let mut catalog = test_journal().catalog;
+            let quest = catalog
+                .0
+                .iter_mut()
+                .find(|quest| quest.id == LAST_LIGHT)
+                .expect("shipped first quest");
+            quest.objectives[0].transitions[0].when =
+                Condition::Predicate(QuestPredicate::Defeated {
+                    quest: CONTAIN_THE_HUSHCAPS,
+                    objective: objective.to_owned(),
+                });
+            let error = catalog
+                .validate_references(
+                    &crate::content::test_npcs(),
+                    &crate::content::composition::shipped(),
+                    crate::content::test_items(),
+                    crate::content::test_placements(),
+                )
+                .expect_err("a Defeated predicate must name a defeat objective");
+            for needle in [
+                "last_light",
+                "objectives.meet_nemi.transitions.when",
+                "contain_the_hushcaps",
+                objective,
+                "without a defeat requirement",
+            ] {
+                assert!(error.contains(needle), "expected {needle:?} in: {error}");
+            }
+        }
     }
 
     const FOOTING_STEPS: [QuestAction; 6] = [
@@ -3249,6 +4032,7 @@ mod tests {
                 &crate::content::test_npcs(),
                 &crate::content::composition::shipped(),
                 crate::content::test_items(),
+                crate::content::test_placements(),
             )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));

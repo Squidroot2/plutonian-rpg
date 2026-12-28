@@ -1424,39 +1424,53 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
 
 /// Defeat the Nivalis Basin storeroom roach and wait for the journal credit.
 fn clear_inn_storeroom_roach(app: &mut App) {
-    let roster = crate::content::test_placements()
-        .inn_infestation_roster()
-        .expect("shipped inn infestation roster");
-    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    let storeroom_id = app
+        .world()
+        .resource::<QuestJournal>()
+        .defeat_requirement(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+        )
+        .expect("inn storeroom defeat requirement")
+        .placements[0];
+    let storeroom = encounter(app.world_mut(), EncounterId::Added(storeroom_id));
     defeat_eventually(app, storeroom);
     step_until(app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DefeatedInnStoreroomRoach)
+        world.resource::<QuestJournal>().defeat_satisfied(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+        )
     });
 }
 
 /// Descend through the hatch, defeat every cellar roach in roster
 /// order, and climb back to Nivalis Basin.
 fn clear_inn_cellar_roaches(app: &mut App) {
-    let roster = crate::content::test_placements()
-        .inn_infestation_roster()
-        .expect("shipped inn infestation roster");
+    let cellar_ids = app
+        .world()
+        .resource::<QuestJournal>()
+        .defeat_requirement(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+        )
+        .expect("inn cellar defeat requirement")
+        .placements;
     place_player(
         app,
         crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_playable_area(app, AreaId::InnCellar);
-    for id in roster.cellar().iter().copied() {
+    for id in cellar_ids {
         app.world_mut().actor_data_mut::<Health>().restore();
         let cellar_roach = encounter(app.world_mut(), EncounterId::Added(id));
         defeat_eventually(app, cellar_roach);
     }
     step_until(app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ClearedInnCellarRoaches)
+        world.resource::<QuestJournal>().defeat_satisfied(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+        )
     });
     place_player(
         app,

@@ -7,13 +7,6 @@
     "tints": {}
   },
   "background": "guard",
-  "cavern_defeats": [
-    "cave_first_east_hushcap",
-    "cave_first_west_hushcap",
-    "cave_split_east_hushcap",
-    "cave_split_far_hushcap",
-    "cave_split_west_hushcap"
-  ],
   "checkpoint_bed": "starting_tent_bed",
   "chests": {
     "Gear": {
@@ -768,12 +761,23 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 62,
+  "format_version": 63,
   "inventory": {
     "entries": [],
     "next_key": 2
   },
   "journal": {
+    "defeat_credit": {
+    "contain_the_hushcaps": {
+      "defeat_hushcaps": [
+        "cave_first_east_hushcap",
+        "cave_first_west_hushcap",
+        "cave_split_east_hushcap",
+        "cave_split_far_hushcap",
+        "cave_split_west_hushcap"
+      ]
+    }
+  },
     "facts": [
       "accepted_tovan_mycelium",
       "reported_archive_hushcap",
@@ -787,7 +791,6 @@
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "DefeatedFiveCavernHushcaps",
       "CaravanArrived",
       "RestedAtBed"
     ],

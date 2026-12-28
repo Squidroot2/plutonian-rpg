@@ -25,7 +25,7 @@ use crate::{
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     npc_route::{NpcRoute, RouteStop},
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
     save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
     world::{AreaId, SessionEntity, SpawnAreaContent},
     world_rules::WorldRules,
@@ -183,17 +183,7 @@ impl Plugin for CrossingPlugin {
                 caravan::withdraw_issued_cellar_key
                     .run_if(in_state(GameState::Playing))
                     .after(crate::interaction::InteractionSystems),
-                caravan::record_inn_defeats
-                    .run_if(in_state(GameState::Playing))
-                    .in_set(crate::combat::CombatSystems::React),
             ),
-        );
-        app.add_systems(
-            OnTransition {
-                exited: GameState::Loading,
-                entered: GameState::Playing,
-            },
-            caravan::sync_inn_defeats,
         );
         super::overlook::register(app);
         super::waystones::register(app);
@@ -265,7 +255,10 @@ fn spawn_crossing(
         .get(&crossing.gate)
         .expect("the validated gate model is loaded");
     let gate = CrossingGate::new(live.crossing_gate_elapsed().unwrap_or_else(|| {
-        if journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps) {
+        if journal.defeat_satisfied(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        ) {
             GATE_TRAVEL_SECONDS
         } else {
             0.0
@@ -429,7 +422,10 @@ fn lift_gate(
 ) {
     if let Ok((mut gate, mut pose)) = gates.single_mut()
         && !gate.open()
-        && journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps)
+        && journal.defeat_satisfied(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
     {
         gate.elapsed = (gate.elapsed + time.delta_secs()).min(GATE_TRAVEL_SECONDS);
         pose.translation.y = gate.height();

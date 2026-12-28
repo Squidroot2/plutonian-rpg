@@ -12,10 +12,7 @@ use plutonian_game::{
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player_menu::{MenuTab, PlayerMenu},
-    quest::{
-        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, QuestDefinition, QuestId, QuestJournal,
-        QuestOutcome, QuestProgress, QuestStatus,
-    },
+    quest::{QuestDefinition, QuestId, QuestJournal, QuestOutcome, QuestProgress, QuestStatus},
     save::SessionReset,
 };
 use strum::VariantArray;
@@ -85,14 +82,12 @@ pub struct QuestTrackToggle {
 struct QuestList;
 #[derive(Component)]
 struct QuestDetails;
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Clone, PartialEq, Eq)]
 enum QuestCounter {
-    CavernDefeats,
+    /// The active objective's authored defeat requirement.
+    Defeated { quest: QuestId, objective: String },
     /// The active objective's authored carry goal.
-    Carried {
-        item: ItemKind,
-        goal: u32,
-    },
+    Carried { item: ItemKind, goal: u32 },
 }
 #[derive(Component)]
 pub struct QuestRow {
@@ -338,9 +333,14 @@ fn sync(
                             Text::new(format!("Current objective\n{}", objective.title)),
                             text_style(19.0),
                         ));
-                        if quest.id == CONTAIN_THE_HUSHCAPS {
+                        if objective.defeat_goal().is_some()
+                            && let Some(objective_id) = journal.current_objective(quest.id)
+                        {
                             details.spawn((
-                                QuestCounter::CavernDefeats,
+                                QuestCounter::Defeated {
+                                    quest: quest.id,
+                                    objective: objective_id.to_owned(),
+                                },
                                 Text::default(),
                                 text_style(17.0),
                             ));
@@ -395,15 +395,15 @@ fn refresh_quest_counts(
     inventory: PlayerRead<Inventory>,
     items: Res<Items>,
 ) {
-    for (&counter, mut text) in &mut counters {
+    for (counter, mut text) in &mut counters {
         let next = match counter {
-            QuestCounter::CavernDefeats => {
-                let defeated = journal.cavern_defeat_count();
-                format!("Hushcaps defeated  {defeated}/{CAVERN_HUSHCAP_GOAL}")
+            QuestCounter::Defeated { quest, objective } => {
+                let (defeated, goal) = journal.defeat_progress(*quest, objective).unwrap_or((0, 0));
+                format!("Defeated  {defeated}/{goal}")
             }
             QuestCounter::Carried { item, goal } => {
-                let carried = inventory.count(item).min(goal);
-                let name = items[item].name();
+                let carried = inventory.count(*item).min(*goal);
+                let name = items[*item].name();
                 format!("{name} in backpack  {carried}/{goal}")
             }
         };
@@ -478,8 +478,9 @@ mod tests {
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
         quest::{
-            FactId, LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY,
-            WORM_NEST, test_facts, test_journal,
+            CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, LAST_LIGHT,
+            OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST, test_facts,
+            test_journal,
         },
     };
     use std::collections::BTreeMap;
@@ -739,6 +740,9 @@ mod tests {
         journal
             .record_declared_fact(&test_facts(), FactId::new("reported_archive_hushcap"))
             .expect("shipped fact");
+        let (_, goal) = journal
+            .defeat_progress(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("cavern defeat requirement");
         let mut app = quest_log_app(journal);
         app.update();
         assert_eq!(
@@ -746,9 +750,7 @@ mod tests {
             [(CONTAIN_THE_HUSHCAPS, QuestStatus::Active)]
         );
         assert_eq!(selection(&app), Some(CONTAIN_THE_HUSHCAPS));
-        assert!(
-            detail_texts(&mut app).contains(&format!("Hushcaps defeated  0/{CAVERN_HUSHCAP_GOAL}"))
-        );
+        assert!(detail_texts(&mut app).contains(&format!("Defeated  0/{goal}")));
     }
 
     #[test]

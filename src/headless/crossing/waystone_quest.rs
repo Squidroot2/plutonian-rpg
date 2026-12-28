@@ -11,13 +11,13 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
-        SleepMenuChoice, encounter, gather_pickup, load_session, place_player, sleep_through_menu,
-        step_until, tap_key,
+        SleepMenuChoice, encounter, gather_pickup, journal_with_cavern_gate_open, load_session,
+        place_player, sleep_through_menu, step_until, tap_key,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
-    quest::{QuestAction, QuestJournal, QuestStatus, WAYSTONE_REPAIR},
+    quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
     ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
@@ -296,8 +296,7 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
         "waystone_keeper"
     ));
     app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::DefeatedFiveCavernHushcaps);
+        .insert_resource(journal_with_cavern_gate_open());
     app.update();
     assert!(npc_offers_topic(
         &mut app,

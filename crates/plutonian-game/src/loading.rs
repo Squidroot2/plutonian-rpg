@@ -2,7 +2,7 @@ use crate::{
     GameState,
     appearance::AppearanceModels,
     content::{
-        AppearancePiece, ContentId, Items, Npcs, Recipes, Skills, WorldRules,
+        AppearancePiece, ContentId, Items, Npcs, Placements, Recipes, Skills, WorldRules,
         composition::ModularCatalog,
     },
     crossing::CrossingAssets,
@@ -580,13 +580,14 @@ fn check(
         Res<Assets<FactCatalog>>,
         Res<Assets<WorldRules>>,
     ),
-    (items, shops, recipes, skills, powers, npcs): (
+    (items, shops, recipes, skills, powers, npcs, placements): (
         Res<Items>,
         Res<crate::content::Shops>,
         Res<Recipes>,
         Res<Skills>,
         Res<crate::content::Powers>,
         Res<Npcs>,
+        Res<Placements>,
     ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -677,7 +678,7 @@ fn check(
     let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
         return;
     };
-    if let Err(error) = catalog.validate_references(&npcs, facts, &items) {
+    if let Err(error) = catalog.validate_references(&npcs, facts, &items, &placements) {
         status.error = Some(format!("Invalid quest catalog: {error}"));
         next.set(GameState::Failed);
         return;

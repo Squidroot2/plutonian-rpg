@@ -187,7 +187,10 @@ pub(crate) fn inn_bed_refusal_notice(quest: &QuestJournal) -> Option<NoticeId> {
             Some(NoticeId::InnBedReturnToKeeper)
         }
         Some(QuestStatus::Active)
-            if !quest.has_occurred(QuestAction::DefeatedInnStoreroomRoach) =>
+            if !quest.defeat_satisfied(
+                crate::quest::INN_INFESTATION,
+                crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+            ) =>
         {
             Some(NoticeId::InnBedStoreroomRemains)
         }

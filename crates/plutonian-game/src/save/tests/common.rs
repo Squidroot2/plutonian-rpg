@@ -1285,18 +1285,12 @@ pub(crate) fn write_raw_skill_save(path: &Path, snapshot: &Snapshot, raw_id: &st
     wire_json["progression"] = progress_json;
     let wire: content_ids::WireSnapshot =
         serde_json::from_value(wire_json).expect("mutated wire snapshot");
-    let defeats: BTreeSet<String> = snapshot
-        .journal
-        .cavern_defeats
-        .iter()
-        .map(|id| id.as_str().to_owned())
-        .collect();
     let collected: BTreeSet<String> = snapshot
         .collected_pickups
         .iter()
         .map(|id| id.as_str().to_owned())
         .collect();
-    let base = bitcode::encode(&(wire, defeats, collected));
+    let base = bitcode::encode(&(wire, collected));
     let npcs = content_ids::wire_npcs(&snapshot.npcs);
     let mut bytes = HEADER.to_vec();
     bytes.extend(bitcode::encode(&(base, npcs)));

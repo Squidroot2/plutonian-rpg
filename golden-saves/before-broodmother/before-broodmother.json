@@ -7,7 +7,6 @@
     "tints": {}
   },
   "background": "guard",
-  "cavern_defeats": [],
   "checkpoint_bed": "starting_tent_bed",
   "chests": {
     "Gear": {
@@ -763,12 +762,13 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 62,
+  "format_version": 63,
   "inventory": {
     "entries": [],
     "next_key": 1
   },
   "journal": {
+    "defeat_credit": {},
     "facts": [],
     "occurred": [
       "DiscoveredWormNest",
