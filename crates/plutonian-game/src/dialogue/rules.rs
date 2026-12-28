@@ -41,6 +41,11 @@ pub(super) enum Condition {
     Occurred(QuestAction),
     Remembered(QuestEvent),
     HasFact(FactId),
+    /// The named quest objective's authored defeat requirement is satisfied.
+    Defeated {
+        quest: QuestId,
+        objective: String,
+    },
     BeaconPowered,
     HasItem {
         item: ItemKind,
@@ -182,6 +187,11 @@ impl Condition {
             Self::Occurred(action) => QuestPredicate::Occurred(*action).holds(journal),
             Self::Remembered(event) => QuestPredicate::Remembered(*event).holds(journal),
             Self::HasFact(fact) => QuestPredicate::HasFact(*fact).holds(journal),
+            Self::Defeated { quest, objective } => QuestPredicate::Defeated {
+                quest: *quest,
+                objective: objective.clone(),
+            }
+            .holds(journal),
             Self::BeaconPowered => journal.beacon_powered(),
             Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
             Self::CanCarry { item, count } => {
@@ -299,6 +309,16 @@ impl Condition {
             Self::HasFact(fact) => {
                 validate_predicate(&QuestPredicate::HasFact(*fact), references)
                     .map_err(|error| format!("field {error}"))?;
+            }
+            Self::Defeated { quest, objective } => {
+                validate_predicate(
+                    &QuestPredicate::Defeated {
+                        quest: *quest,
+                        objective: objective.clone(),
+                    },
+                    references,
+                )
+                .map_err(|error| format!("field Defeated: {error}"))?;
             }
             Self::Occurred(_)
             | Self::BeaconPowered

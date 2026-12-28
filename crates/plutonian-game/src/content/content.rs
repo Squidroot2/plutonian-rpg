@@ -22,13 +22,7 @@ pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
 pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
-#[allow(
-    unused_imports,
-    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
-)]
-pub(crate) use placements::EncounterGroup;
 pub(crate) use placements::GuardPostPlacement;
-pub use placements::InnInfestationRoster;
 pub use placements::{
     CollectedPickups, Footprint, NpcPlacement, PickupPlacement, PlacedPickup, Placements,
     SawjawChamber,
@@ -660,7 +654,7 @@ pub fn load_catalogs_with_report(
         .transpose()?;
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
         quests
-            .validate_references(&npcs, facts, &items)
+            .validate_references(&npcs, facts, &items, &placements)
             .map_err(CatalogDiagnostic::error)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =

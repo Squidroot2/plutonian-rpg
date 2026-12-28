@@ -16,7 +16,7 @@ use crate::{
     npc_flight::FleeState,
     player::{ActorVisual, NpcGait, PLUTONIAN_COLLIDER_RADIUS_M, Player, bind_actor_animation},
     quest::{AUDITOR_MEETING, QuestAction, QuestJournal},
-    save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
+    save::{RespawnClock, RunSave},
     statuses::{ActorStatuses, StatusProfile},
     terrain::{ground_heading, walkable_height},
     weapon::{WeaponAttack, WeaponStance},
@@ -95,67 +95,6 @@ const VELLIK_LEAD_M: f32 = 4.20;
 const STAGING_Y: f32 = -1.46;
 const SUPPORT_PROBE_Y: f32 = 2.0;
 const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
-
-/// Credit each defeated roster encounter to the infestation quest,
-/// whichever Area the player is standing in. The journal keeps the
-/// credited set, so defeats in the Nivalis Basin storeroom and the cellar
-/// accumulate across trips between Areas.
-pub(super) fn record_inn_defeats(
-    mut defeats: MessageReader<ActorDefeated>,
-    encounters: Query<&EncounterId>,
-    placements: Res<Placements>,
-    mut journal: ResMut<QuestJournal>,
-) {
-    // Build the roster only when a placed encounter actually falls,
-    // and credit only new roster defeats: idle frames and unrelated
-    // kills must not scan the placements or take mutable journal
-    // access (which would wake change-detection consumers).
-    let mut roster = None;
-    for ActorDefeated(entity) in defeats.read() {
-        let Ok(EncounterId::Added(id)) = encounters.get(*entity) else {
-            continue;
-        };
-        if roster.is_none() {
-            roster = placements.inn_infestation_roster();
-        }
-        let Some(roster) = &roster else {
-            return;
-        };
-        if roster.contains(*id) && !journal.has_credited_inn_defeat(*id) {
-            journal.credit_inn_defeat(*id, roster);
-        }
-    }
-}
-
-/// At session start, rebuild the credited inn defeats from the
-/// persistent encounter facts: the corpses restored into the resident
-/// Area, the records kept for absent Areas, and the checkpoint's own
-/// encounter records. This keeps a restored or rolled-back journal in
-/// step with the defeated roaches the world actually rebuilds.
-pub(super) fn sync_inn_defeats(
-    encounters: Query<(&EncounterId, Has<Dead>)>,
-    placements: Option<Res<Placements>>,
-    records: Res<LiveAreaRecords>,
-    run: Option<Res<RunSave>>,
-    mut journal: ResMut<QuestJournal>,
-) {
-    let Some(placements) = placements else {
-        return;
-    };
-    let Some(roster) = placements.inn_infestation_roster() else {
-        return;
-    };
-    let mut defeated = records.defeated_encounters();
-    for (id, dead) in &encounters {
-        if dead && let EncounterId::Added(content) = id {
-            defeated.insert(*content);
-        }
-    }
-    if let Some(checkpoint) = run.as_deref().and_then(RunSave::checkpoint) {
-        defeated.extend(checkpoint.dead_added_encounters());
-    }
-    journal.sync_inn_defeats(&defeated, &roster);
-}
 
 /// Where the auditor stands: offstage before the meeting, in front of
 /// Nemi in Nivalis on the meeting day, and at the inn station point
@@ -1247,7 +1186,16 @@ mod tests {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        for id in journal
+            .defeat_requirement(
+                crate::quest::CONTAIN_THE_HUSHCAPS,
+                crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+            )
+            .expect("cavern defeat requirement")
+            .placements
+        {
+            journal.record_defeat(id);
+        }
         assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
         assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
         assert_eq!(journal.take_completion_xp(), 0);
@@ -1538,10 +1486,23 @@ mod tests {
 
     #[test]
     fn keeper_report_stays_directions_until_the_clear_then_completes_once() {
-        let roster = crate::content::test_placements()
-            .inn_infestation_roster()
-            .expect("shipped inn infestation roster");
         with_keeper_context(&mut keeper_world(), |context| {
+            let storeroom = context
+                .journal
+                .defeat_requirement(
+                    INN_INFESTATION,
+                    crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+                )
+                .expect("inn storeroom defeat requirement")
+                .placements[0];
+            let cellar = context
+                .journal
+                .defeat_requirement(
+                    INN_INFESTATION,
+                    crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+                )
+                .expect("inn cellar defeat requirement")
+                .placements;
             context.journal.record(QuestAction::AcceptedInnInfestation);
 
             // An incomplete report only redirects the player; the
@@ -1550,9 +1511,7 @@ mod tests {
                 choose_keeper_topic(context, "report_infestation").as_deref(),
                 Some("infestation_still_storeroom")
             );
-            context
-                .journal
-                .credit_inn_defeat(roster.storeroom(), &roster);
+            context.journal.record_defeat(storeroom);
             assert_eq!(
                 choose_keeper_topic(context, "report_infestation").as_deref(),
                 Some("infestation_still_cellar")
@@ -1560,8 +1519,8 @@ mod tests {
             assert!(!context.journal.is_complete(INN_INFESTATION));
             assert_eq!(context.journal.take_completion_xp(), 0);
 
-            for id in roster.cellar().iter().copied() {
-                context.journal.credit_inn_defeat(id, &roster);
+            for id in cellar {
+                context.journal.record_defeat(id);
             }
             assert_eq!(
                 choose_keeper_topic(context, "report_infestation").as_deref(),
@@ -1582,33 +1541,64 @@ mod tests {
     }
 
     #[test]
-    fn inn_defeat_system_credits_only_new_distinct_roster_encounters() {
+    fn inn_defeat_system_credits_only_new_distinct_named_encounters() {
+        use crate::save::EncounterId;
         use bevy::ecs::system::RunSystemOnce;
 
-        let roster = crate::content::test_placements()
-            .inn_infestation_roster()
-            .expect("shipped inn infestation roster");
+        let probe = crate::quest::test_journal();
+        let storeroom = probe
+            .defeat_requirement(
+                INN_INFESTATION,
+                crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+            )
+            .expect("inn storeroom defeat requirement")
+            .placements[0];
+        let cellar_first = probe
+            .defeat_requirement(
+                INN_INFESTATION,
+                crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+            )
+            .expect("inn cellar defeat requirement")
+            .placements[0];
         let mut world = World::new();
         world.init_resource::<Messages<ActorDefeated>>();
         world.insert_resource(crate::quest::test_journal());
-        world.insert_resource(crate::content::test_placements().clone());
         world.insert_resource(crate::content::test_npcs());
         for id in [
-            roster.storeroom(),
+            storeroom,
             ContentId::new("near_trail_worm"),
-            roster.storeroom(),
-            *roster.cellar().first().expect("cellar roster"),
+            storeroom,
+            cellar_first,
         ] {
             let entity = world.spawn(EncounterId::Added(id)).id();
             world.write_message(ActorDefeated(entity));
         }
         world
-            .run_system_once(record_inn_defeats)
+            .run_system_once(crate::quest::record_defeats)
             .expect("read inn defeats");
         let journal = world.resource::<QuestJournal>();
-        assert_eq!(journal.inn_defeat_count(), 2);
-        assert!(journal.has_occurred(QuestAction::DefeatedInnStoreroomRoach));
-        assert!(!journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+        assert_eq!(
+            journal.defeat_count(
+                INN_INFESTATION,
+                crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE
+            ),
+            1
+        );
+        assert_eq!(
+            journal.defeat_count(
+                INN_INFESTATION,
+                crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE
+            ),
+            1
+        );
+        assert!(journal.defeat_satisfied(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE
+        ));
+        assert!(!journal.defeat_satisfied(
+            INN_INFESTATION,
+            crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE
+        ));
     }
 
     #[test]

@@ -241,3 +241,33 @@ fn unknown_placement_enemy_names_record_field_and_value() {
         assert!(stderr.contains(expected), "{stderr}");
     }
 }
+
+#[test]
+fn unknown_defeat_placement_names_quest_objective_field_and_value() {
+    let temp = TempDataRoot::copy_shipped("validate-defeat-placement");
+    let root = temp.path();
+    let quests = root.join("quests/campaign.quest.ron");
+    let content = fs::read_to_string(&quests).expect("read fixture quests");
+    let broken = content.replacen(r#""cave_first_west_hushcap""#, r#""nowhere_hushcap""#, 1);
+    assert_ne!(
+        content, broken,
+        "fixture must contain the cavern defeat requirement"
+    );
+    fs::write(&quests, broken).expect("write broken quest fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(root)
+        .output()
+        .expect("run validator");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        "quests/campaign.quest.ron",
+        "contain_the_hushcaps",
+        "defeat_hushcaps",
+        "transitions.when",
+        "nowhere_hushcap",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+}

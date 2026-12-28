@@ -24,7 +24,7 @@ use capture::{
 use clock::next_sleep_clock;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
-use save_io::{invalid_save, next_save_path, set_cavern_defeats, write_save};
+use save_io::{invalid_save, next_save_path, write_save};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 

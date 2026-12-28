@@ -1086,7 +1086,16 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
     journal.record_fact(FactId::new("reported_archive_hushcap"));
-    journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+    for id in journal
+        .defeat_requirement(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("cavern defeat requirement")
+        .placements
+    {
+        journal.record_defeat(id);
+    }
     journal.record(QuestAction::CaravanArrived);
     app.insert_resource(journal);
     let world = app.world_mut();
@@ -1199,7 +1208,16 @@ fn cavern_return_journal() -> QuestJournal {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
     journal.record_fact(FactId::new("reported_archive_hushcap"));
-    journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+    for id in journal
+        .defeat_requirement(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("cavern defeat requirement")
+        .placements
+    {
+        journal.record_defeat(id);
+    }
     assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
     journal.take_completion_xp();
     journal
@@ -1446,7 +1464,16 @@ fn setup_tovan_tutorial(world: &mut World) -> Entity {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
     journal.record_fact(FactId::new("reported_archive_hushcap"));
-    journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+    for id in journal
+        .defeat_requirement(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("cavern defeat requirement")
+        .placements
+    {
+        journal.record_defeat(id);
+    }
     journal.record(QuestAction::CaravanArrived);
     journal.take_completion_xp();
     world.insert_resource(journal);

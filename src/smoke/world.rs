@@ -78,7 +78,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::OpenedArchiveGate,
     QuestAction::ReadSurveyLog,
     QuestAction::ReturnedThroughRelayHatch,
-    QuestAction::DefeatedFiveCavernHushcaps,
     QuestAction::RanToBeacon,
     QuestAction::SprintedToDummy,
     QuestAction::DodgedBesideDummy,
@@ -94,8 +93,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::DiscoveredInn,
     QuestAction::AuditorAtInn,
     QuestAction::AcceptedInnInfestation,
-    QuestAction::DefeatedInnStoreroomRoach,
-    QuestAction::ClearedInnCellarRoaches,
     QuestAction::ReportedInnInfestation,
 ];
 
@@ -302,7 +299,6 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                 let fact = match action {
                     QuestAction::RecoveredCore => Some("returned_beacon_core"),
                     QuestAction::ReturnedThroughRelayHatch => Some("reported_archive_hushcap"),
-                    QuestAction::DefeatedFiveCavernHushcaps => Some("reported_cavern_hushcaps"),
                     QuestAction::SprintJumpedWideFissure => Some("reported_find_your_footing"),
                     QuestAction::DefeatedBroodmother => Some("accepted_isera_walk"),
                     QuestAction::DiscoveredOverlook => Some("reported_isera_walk"),
@@ -314,7 +310,23 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                         .record_declared_fact(&ctx.facts, FactId::new(fact))
                         .expect("shipped fact");
                 }
-                if action == QuestAction::DefeatedFiveCavernHushcaps {
+                if action == QuestAction::ReturnedThroughRelayHatch {
+                    // The cavern defeats are authored placement requirements,
+                    // credited once the hunt is active.
+                    let placements = ctx
+                        .journal
+                        .defeat_requirement(
+                            crate::quest::CONTAIN_THE_HUSHCAPS,
+                            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+                        )
+                        .expect("cavern defeat requirement")
+                        .placements;
+                    for id in placements {
+                        ctx.journal.record_defeat(id);
+                    }
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("reported_cavern_hushcaps"))
+                        .expect("shipped fact");
                     ctx.journal
                         .record_declared_fact(&ctx.facts, FactId::new("accepted_find_your_footing"))
                         .expect("shipped fact");
@@ -329,6 +341,21 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                         ctx.journal
                             .record_declared_fact(&ctx.facts, FactId::new(fact))
                             .expect("shipped fact");
+                    }
+                }
+                if action == QuestAction::AcceptedInnInfestation {
+                    for objective in [
+                        crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+                        crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+                    ] {
+                        let placements = ctx
+                            .journal
+                            .defeat_requirement(crate::quest::INN_INFESTATION, objective)
+                            .expect("inn defeat requirement")
+                            .placements;
+                        for id in placements {
+                            ctx.journal.record_defeat(id);
+                        }
                     }
                 }
             }

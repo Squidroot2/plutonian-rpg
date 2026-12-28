@@ -119,13 +119,13 @@
                 id: "clear_storeroom",
                 title: "Clear the storeroom roach",
                 directions: "The keeper's counter stands in the common room. East of it, an open doorway leads to the storeroom, where one ordinary roach holds the clear floor among the breached storage pods. Defeat it. A sealed hatch in the storeroom floor leads down to the cellar.",
-                transitions: [(when: Occurred(DefeatedInnStoreroomRoach), to: Objective("clear_cellar"))],
+                transitions: [(when: Defeated(placements: ["inn_storeroom_roach"], window: Always), to: Objective("clear_cellar"))],
             ),
             (
                 id: "clear_cellar",
                 title: "Clear the cellar",
                 directions: "Unlock the storeroom hatch with the keeper's cellar key and climb down. The cellar runs in stages: a pair of ordinary roaches at the entry, a lone Charger in the open charge lane, Fan Spitters behind the cooling fins, and a mixed vault of ordinary, Charger, and Spitter roaches at the far end. Defeat every roach in the cellar, in any order.",
-                transitions: [(when: Occurred(ClearedInnCellarRoaches), to: Objective("report_keeper"), credit_early: true)],
+                transitions: [(when: Defeated(placements: ["inn_cellar_entry_west_roach", "inn_cellar_entry_east_roach", "inn_cellar_lane_charger", "inn_cellar_fin_east_spitter", "inn_cellar_fin_west_spitter", "inn_cellar_vault_roach", "inn_cellar_vault_charger", "inn_cellar_vault_spitter"], window: Always), to: Objective("report_keeper"), credit_early: true)],
             ),
             (
                 id: "report_keeper",

@@ -1,10 +1,5 @@
 use crate::{
-    GameState,
-    combat::{ActorDefeated, CombatSystems},
-    hushcap,
     loading::GameAssets,
-    quest::QuestJournal,
-    save::EncounterId,
     world::{SessionEntity, SpawnAreaContent},
 };
 use bevy::prelude::*;
@@ -28,24 +23,7 @@ pub struct CavePlugin;
 
 impl Plugin for CavePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_basin).add_systems(
-            Update,
-            record_cavern_defeats
-                .in_set(CombatSystems::React)
-                .run_if(in_state(GameState::Playing)),
-        );
-    }
-}
-
-fn record_cavern_defeats(
-    mut defeats: MessageReader<ActorDefeated>,
-    hushcaps: Query<&EncounterId, With<hushcap::Hushcap>>,
-    mut journal: ResMut<QuestJournal>,
-) {
-    for ActorDefeated(entity) in defeats.read() {
-        if let Ok(EncounterId::Added(id)) = hushcaps.get(*entity) {
-            journal.credit_cavern_defeat(*id);
-        }
+        app.add_observer(spawn_basin);
     }
 }
 
@@ -142,8 +120,10 @@ fn spawn_lights(commands: &mut Commands) {
 mod tests {
     use super::*;
     use crate::{
-        combat::Dead,
-        quest::{FactId, QuestAction, test_relay_journal},
+        combat::{ActorDefeated, Dead},
+        hushcap,
+        quest::{CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, QuestJournal, test_relay_journal},
+        save::EncounterId,
     };
     use bevy::ecs::system::RunSystemOnce;
 
@@ -161,7 +141,7 @@ mod tests {
             .id();
         world.write_message(ActorDefeated(early));
         world
-            .run_system_once(record_cavern_defeats)
+            .run_system_once(crate::quest::record_defeats)
             .expect("read early defeat");
         world.resource_mut::<Messages<ActorDefeated>>().clear();
         world.resource_mut::<QuestJournal>().offer_cavern_report();
@@ -187,14 +167,20 @@ mod tests {
             world.write_message(ActorDefeated(entity));
         }
         world
-            .run_system_once(record_cavern_defeats)
+            .run_system_once(crate::quest::record_defeats)
             .expect("count four eligible Hushcaps");
-        assert_eq!(world.resource::<QuestJournal>().cavern_defeat_count(), 4);
-        assert!(
-            !world
-                .resource::<QuestJournal>()
-                .has_occurred(QuestAction::DefeatedFiveCavernHushcaps)
+        let journal = world.resource::<QuestJournal>();
+        assert_eq!(
+            journal.defeat_count(
+                crate::quest::CONTAIN_THE_HUSHCAPS,
+                CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE
+            ),
+            4
         );
+        assert!(!journal.defeat_satisfied(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE
+        ));
 
         let fifth = world
             .spawn((
@@ -204,7 +190,7 @@ mod tests {
             .id();
         world.write_message(ActorDefeated(fifth));
         world
-            .run_system_once(record_cavern_defeats)
+            .run_system_once(crate::quest::record_defeats)
             .expect("settle the fifth defeat");
         let journal = world.resource::<QuestJournal>();
         assert!(

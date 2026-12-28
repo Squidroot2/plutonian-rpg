@@ -42,8 +42,11 @@ The beacon core handover, the cavern reports, the auditor's debrief,
 Orren's drill and Ilo's waystone road are likewise recorded as facts
 from their conversations;
 what remains built in for those steps is what a mechanic confirms:
-recovering and installing the core, defeating the hushcaps,
-walking the drill's exercises, and lighting the waystones.
+recovering and installing the core, walking the drill's exercises,
+and lighting the waystones.
+Defeating named encounters is authored instead:
+a quest can require defeats of its own placed encounters,
+as the cavern Hushcaps and the inn roaches do.
 Two dialogue-recorded actions remain in the same stories,
 `TalkedToNemi` and `SpokeToAuditor`,
 until the readers that watch them have a data-facing hook.
@@ -108,6 +111,8 @@ The innkeeper and The Order are placed this way:
 
 For an enemy, add another instance of an existing archetype to `encounters`
 with its own stable key.
+A quest's `Defeated` condition then names that key,
+so defeating an identical enemy at another placement never counts.
 See [Placing content in the world](world-placements.md)
 for who can be placed and how to check the position.
 
@@ -166,13 +171,34 @@ Quests advance on:
 | `Event(Greeted("npc"))` | The player greets them now. |
 | `Remembered(Greeted("npc"))` | The player has greeted them before. |
 | `Crafted(item: "key", quantity: 3)` | Items crafted while this is the current objective. |
+| `Defeated(placements: ["key"], count: 2, window: FromQuestStart)` | Distinct named encounter placements defeated; `count` may be omitted to require every placement. |
 | `Action(Name)`, `Occurred(Name)` | A built-in gameplay action, now or earlier. |
 | `SessionStart` | A new game begins. |
 
 `Event` and `Action` only count while the quest is waiting for them.
 To give credit for something done early, add a transition on the remembered form
-(`HasFact`, `Remembered` or `Occurred`) with `credit_early: true`,
+(`HasFact`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
+`Always` or `FromQuestStart`) with `credit_early: true`,
 as the greeting quest does.
+
+A `Defeated` requirement's `window` declares when defeats qualify:
+
+- `Always` counts defeats whenever they happen,
+  even before the quest starts;
+  the inn hunt uses this, so clearing the cellar early still counts.
+- `FromQuestStart` counts defeats once the quest is active,
+  in any of its objectives, but never defeats from before the quest started;
+  *Contain the Hushcaps* uses this.
+- `CurrentObjective` counts only defeats while the objective is current,
+  and re-entering the objective starts the count over.
+
+Each requirement earns its own credit,
+so two quests can credit the same defeat independently,
+while defeating a renewed placement again still counts once per requirement
+and an identical enemy at another placement never counts.
+The journal shows a defeated counter for the active objective,
+and validation rejects unknown or duplicate placements,
+an empty list, and a `count` above the number of placements.
 
 Dialogue topics and outcomes use `when` lists:
 
@@ -181,6 +207,7 @@ Dialogue topics and outcomes use `when` lists:
 | `CanStartOnFact(quest: "key", fact: "key")` | Recording the fact would start the quest now. |
 | `ExpectsFact("key")` | An active quest is waiting for this fact. |
 | `QuestActive("key")`, `QuestComplete("key")`, `HasFact("key")` | Quest and fact state. |
+| `Defeated(quest: "key", objective: "key")` | That objective's defeat requirement is satisfied. |
 | `HasItem(item: "key", count: 3)`, `CanCarry(item: "key", count: 1)` | The backpack. |
 | `CanTrade` | The speaker's shop is open. |
 | `Not(...)`, `Any([...])`, `All([...])` | Combinations. |

@@ -1,5 +1,5 @@
 use super::common::*;
-use crate::quest::FactId;
+use crate::quest::{CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId};
 
 #[test]
 fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
@@ -254,34 +254,41 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
     journal.record_fact(FactId::new("reported_archive_hushcap"));
-    for id in [
-        crate::content::ContentId::new("cave_first_west_hushcap"),
-        crate::content::ContentId::new("cave_first_east_hushcap"),
-        crate::content::ContentId::new("cave_split_west_hushcap"),
-        crate::content::ContentId::new("cave_split_east_hushcap"),
-    ] {
-        journal.credit_cavern_defeat(id);
+    let cavern_placements = journal
+        .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+        .expect("cavern defeat requirement")
+        .placements;
+    for id in cavern_placements.iter().take(4) {
+        journal.record_defeat(*id);
     }
     world.insert_resource(journal);
     interact_with(&mut world, bed);
 
     let checkpoint = read_save(&dir.path()).expect("read the cave quest checkpoint");
     let inspection = crate::save::read_document(&dir.path()).expect("inspect cavern credits");
-    let first_id =
-        EncounterId::Added(crate::content::ContentId::new("cave_first_west_hushcap")).key();
+    let first_id = cavern_placements[0].as_str();
     assert!(
-        inspection["cavern_defeats"]
+        inspection["journal"]["defeat_credit"]["contain_the_hushcaps"]["defeat_hushcaps"]
             .as_array()
             .expect("credited IDs")
             .iter()
-            .any(|id| id == first_id.as_str())
+            .any(|id| id == first_id)
     );
     let mut restored = restore_test_journal(&checkpoint.journal);
-    assert_eq!(restored.cavern_defeat_count(), 4);
-    restored.credit_cavern_defeat(crate::content::ContentId::new("cave_first_west_hushcap"));
-    assert!(!restored.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
-    restored.credit_cavern_defeat(crate::content::ContentId::new("cave_split_far_hushcap"));
-    assert_eq!(restored.cavern_defeat_count(), 5);
+    assert_eq!(
+        restored.defeat_count(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+        4
+    );
+    restored.record_defeat(cavern_placements[0]);
+    assert!(
+        !restored.defeat_satisfied(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+        "a renewed placement defeated again still counts once"
+    );
+    restored.record_defeat(cavern_placements[4]);
+    assert_eq!(
+        restored.defeat_count(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+        5
+    );
     // The fifth defeat restores onto the return objective with XP unpaid.
     assert!(!restored.is_complete(CONTAIN_THE_HUSHCAPS));
     assert!(restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
@@ -316,7 +323,10 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
         Some(QuestStatus::Active)
     );
     assert!(restored.has_occurred(QuestAction::CaravanArrived));
-    assert_eq!(restored.cavern_defeat_count(), 5);
+    assert_eq!(
+        restored.defeat_count(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
+        5
+    );
     assert_eq!(restored.take_completion_xp(), 0);
 }
 

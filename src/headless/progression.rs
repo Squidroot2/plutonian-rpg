@@ -1508,7 +1508,22 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
             ],
         );
         record_and_drain_fact(&mut app, "reported_archive_hushcap");
-        record_and_drain_quests(&mut app, &[QuestAction::DefeatedFiveCavernHushcaps]);
+        {
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            let placements = journal
+                .defeat_requirement(
+                    crate::quest::CONTAIN_THE_HUSHCAPS,
+                    crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+                )
+                .expect("cavern defeat requirement")
+                .placements;
+            for id in placements {
+                journal.record_defeat(id);
+            }
+        }
+        step_until(&mut app, 100, |world| {
+            world.resource::<QuestJournal>().pending_completion_xp() == 0
+        });
         record_and_drain_fact(&mut app, "reported_cavern_hushcaps");
         let late_progress = *app.world().actor_data::<CharacterProgress>();
         assert!(

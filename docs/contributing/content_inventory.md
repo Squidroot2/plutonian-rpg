@@ -7,21 +7,13 @@ The quest actions are variants of `QuestAction` in [`quest.rs`](../../crates/plu
 which saves store by position.
 Removing one changes the save format.
 
-## Migrate next
-
-These need no new mechanic, or unblock the most authoring.
-
-| What | Why it matters | Change |
-| --- | --- | --- |
-| Defeating named encounters: the cavern hushcaps, the inn roaches | Authors can place an encounter but no quest can require its defeat | A quest condition naming placement keys, replacing `CAVERN_HUSHCAP_IDS`, its counter and the roach actions |
-
 ## Migrate later
 
 These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| Inn hunt: `AskedAboutInfestation`, `AcceptedInnInfestation`, `ReportedInnInfestation`, and the bed's refusal notices | Facts, after the defeat condition, with authored refusal conditions |
+| Inn hunt: `AskedAboutInfestation`, `AcceptedInnInfestation`, `ReportedInnInfestation`, and the bed's refusal notices | Facts, with authored refusal conditions reading the hunt's defeat requirements |
 | Discoveries: `DiscoveredInn`, `DiscoveredOverlook`, `DiscoveredWormNest` | A condition on a discovered [Location](../design/locations.md) |
 | `AteBraisedWorm` | A condition naming the item used |
 | `ReceivedCellarKey` | An item transfer effect, so the key is not special-cased on the keeper, the corpse and the console |

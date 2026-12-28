@@ -266,6 +266,18 @@ A remembered fact can also describe a conversation milestone such as having hear
 Declaring a fact makes its meaning and valid references explicit.
 Recording it again leaves it true without replaying the original event.
 
+Defeating named encounters follows the same split.
+The encounter record owns whether the placement currently lives,
+renews, or restores as a corpse;
+the journal owns the credit each authored requirement has earned,
+keyed by the placement's stable key.
+A requirement declares its window:
+defeats always count, defeats since the quest started count,
+or only defeats during the current objective count.
+Restoring reconciles the always-counted history from the surviving
+encounter records,
+without retroactively crediting earlier windows.
+
 In the caravan quest, each greeting has the same meaning with a different NPC key.
 Greeting Orla before Vey can leave the current objective unchanged.
 When the player catches up, the journal checks remembered greetings and credits Orla without another conversation.

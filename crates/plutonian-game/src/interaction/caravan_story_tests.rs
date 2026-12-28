@@ -48,7 +48,16 @@ impl Story {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        for id in journal
+            .defeat_requirement(
+                crate::quest::CONTAIN_THE_HUSHCAPS,
+                crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+            )
+            .expect("cavern defeat requirement")
+            .placements
+        {
+            journal.record_defeat(id);
+        }
         journal.take_completion_xp();
         app.insert_resource(journal);
         let speakers = [NpcId::Nemi]

@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     charger_roach::{self, ChargerPhase, ChargerPursuit, ChargerRoach},
-    content::{ContentId, EnemyArchetype, InnInfestationRoster, Placements},
+    content::{ContentId, EnemyArchetype, Placements},
     crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::UseDungeonTarget,
@@ -730,11 +730,42 @@ fn inn_cellar_collision_routes_and_cover() {
         .expect("inn cellar cover checks must run");
 }
 
-fn infestation_roster(world: &World) -> InnInfestationRoster {
-    world
-        .resource::<Placements>()
-        .inn_infestation_roster()
-        .expect("shipped placements must expose the inn infestation roster")
+struct InfestationRoster {
+    storeroom: ContentId,
+    cellar: Vec<ContentId>,
+}
+
+impl InfestationRoster {
+    fn storeroom(&self) -> ContentId {
+        self.storeroom
+    }
+
+    fn cellar(&self) -> &[ContentId] {
+        &self.cellar
+    }
+
+    fn contains(&self, id: ContentId) -> bool {
+        self.storeroom == id || self.cellar.contains(&id)
+    }
+}
+
+fn infestation_roster(world: &World) -> InfestationRoster {
+    let journal = world.resource::<QuestJournal>();
+    let storeroom = journal
+        .defeat_requirement(
+            crate::quest::INN_INFESTATION,
+            crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+        )
+        .expect("inn storeroom defeat requirement")
+        .placements[0];
+    let cellar = journal
+        .defeat_requirement(
+            crate::quest::INN_INFESTATION,
+            crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+        )
+        .expect("inn cellar defeat requirement")
+        .placements;
+    InfestationRoster { storeroom, cellar }
 }
 
 fn catalog_enemy_xp(world: &World, id: ContentId) -> u64 {
@@ -768,13 +799,10 @@ fn defeat_with_player_hit(app: &mut App, id: ContentId) -> Entity {
     target
 }
 
-fn assert_cellar_infestation_spawns_grounded_and_clear(
-    app: &mut App,
-    roster: &InnInfestationRoster,
-) {
+fn assert_cellar_infestation_spawns_grounded_and_clear(app: &mut App, roster: &InfestationRoster) {
     let placements = app.world().resource::<Placements>().clone();
     let enemies = app.world().resource::<crate::content::Enemies>().clone();
-    let cellar_ids: Vec<ContentId> = roster.cellar().iter().copied().collect();
+    let cellar_ids: Vec<ContentId> = roster.cellar().to_vec();
     for id in &cellar_ids {
         let entity = encounter(app.world_mut(), EncounterId::Added(*id));
         let entry = placements
@@ -856,10 +884,7 @@ fn assert_cellar_infestation_spawns_grounded_and_clear(
         .expect("cellar spawn grounding probe");
 }
 
-fn defeat_surface_substitute_and_storeroom(
-    app: &mut App,
-    roster: &InnInfestationRoster,
-) -> ContentId {
+fn defeat_surface_substitute_and_storeroom(app: &mut App, roster: &InfestationRoster) -> ContentId {
     let substitute_id = ContentId::new("cave_split_roach");
     assert!(!roster.contains(substitute_id));
     let substitute = encounter(app.world_mut(), EncounterId::Added(substitute_id));
@@ -891,7 +916,7 @@ fn defeat_surface_substitute_and_storeroom(
 
 fn partial_cellar_clear_and_round_trip(
     app: &mut App,
-    roster: &InnInfestationRoster,
+    roster: &InfestationRoster,
     partial: &[ContentId],
     remaining: &[ContentId],
 ) -> Vec<(ContentId, Vec<Pickup>)> {
@@ -954,7 +979,7 @@ fn sleep_at_tent(app: &mut App, choice: crate::headless_harness::SleepMenuChoice
 
 fn verify_surface_renewal_and_post_checkpoint_rollback(
     app: &mut App,
-    roster: &InnInfestationRoster,
+    roster: &InfestationRoster,
     substitute_id: ContentId,
     partial: &[ContentId],
     remaining: &[ContentId],
@@ -1029,7 +1054,7 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
 
 fn verify_full_clear_renewal_and_disk_reload(
     app: &mut App,
-    roster: &InnInfestationRoster,
+    roster: &InfestationRoster,
     substitute_id: ContentId,
     remaining: &[ContentId],
 ) {
@@ -1122,7 +1147,7 @@ fn inn_infestation_partial_and_full_clears_persist_across_transfer_sleep_renewal
  {
     let mut app = playing_game();
     let roster = infestation_roster(app.world());
-    let cellar_ids: Vec<ContentId> = roster.cellar().iter().copied().collect();
+    let cellar_ids: Vec<ContentId> = roster.cellar().to_vec();
     let split = (cellar_ids.len() / 2).max(1);
     let (partial, remaining) = cellar_ids.split_at(split);
     assert!(!remaining.is_empty());

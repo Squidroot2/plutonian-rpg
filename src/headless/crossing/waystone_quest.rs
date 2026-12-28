@@ -17,7 +17,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
-    quest::{QuestAction, QuestJournal, QuestStatus, WAYSTONE_REPAIR},
+    quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
     ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
@@ -284,6 +284,30 @@ fn save_and_reload_at_cot(app: &mut App) {
     load_session(app);
 }
 
+/// A journal driven through the relay story with the cavern defeat
+/// requirement satisfied, for tests that seed an open southwest gate.
+fn journal_with_cavern_gate_open() -> QuestJournal {
+    let mut journal = crate::quest::test_relay_journal();
+    journal.offer_cavern_report();
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("reported_archive_hushcap"),
+        )
+        .expect("shipped fact");
+    let placements = journal
+        .defeat_requirement(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("cavern defeat requirement")
+        .placements;
+    for id in placements {
+        journal.record_defeat(id);
+    }
+    journal
+}
+
 #[test]
 fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
     let mut app = playing_game();
@@ -296,8 +320,7 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
         "waystone_keeper"
     ));
     app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::DefeatedFiveCavernHushcaps);
+        .insert_resource(journal_with_cavern_gate_open());
     app.update();
     assert!(npc_offers_topic(
         &mut app,

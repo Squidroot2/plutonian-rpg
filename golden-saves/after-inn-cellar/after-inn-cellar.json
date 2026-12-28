@@ -7,13 +7,6 @@
     "tints": {}
   },
   "background": "guard",
-  "cavern_defeats": [
-    "cave_first_east_hushcap",
-    "cave_first_west_hushcap",
-    "cave_split_east_hushcap",
-    "cave_split_far_hushcap",
-    "cave_split_west_hushcap"
-  ],
   "checkpoint_bed": "crossing_inn_bed",
   "chests": {
     "Gear": {
@@ -923,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 62,
+  "format_version": 63,
   "inventory": {
     "entries": [
       {
@@ -939,6 +932,32 @@
     "next_key": 6
   },
   "journal": {
+    "defeat_credit": {
+    "contain_the_hushcaps": {
+      "defeat_hushcaps": [
+        "cave_first_east_hushcap",
+        "cave_first_west_hushcap",
+        "cave_split_east_hushcap",
+        "cave_split_far_hushcap",
+        "cave_split_west_hushcap"
+      ]
+    },
+    "inn_infestation": {
+      "clear_cellar": [
+        "inn_cellar_entry_east_roach",
+        "inn_cellar_entry_west_roach",
+        "inn_cellar_fin_east_spitter",
+        "inn_cellar_fin_west_spitter",
+        "inn_cellar_lane_charger",
+        "inn_cellar_vault_charger",
+        "inn_cellar_vault_roach",
+        "inn_cellar_vault_spitter"
+      ],
+      "clear_storeroom": [
+        "inn_storeroom_roach"
+      ]
+    }
+  },
     "facts": [
       "accepted_greet_caravan",
       "debriefed_auditor",
@@ -953,7 +972,6 @@
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "DefeatedFiveCavernHushcaps",
       "DiscoveredOverlook",
       "RestedAtBed",
       "SpokeToAuditor",
@@ -962,8 +980,6 @@
       "ReceivedCellarKey",
       "AskedAboutInfestation",
       "AcceptedInnInfestation",
-      "DefeatedInnStoreroomRoach",
-      "ClearedInnCellarRoaches",
       "ReportedInnInfestation"
     ],
     "progress": {

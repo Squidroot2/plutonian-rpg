@@ -127,7 +127,7 @@
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
-                            when: [Occurred(DefeatedFiveCavernHushcaps)],
+                            when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps")],
                             effects: [RecordFact("reported_archive_hushcap")],
                             text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                         ),
@@ -145,7 +145,7 @@
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
-                            when: [Occurred(DefeatedFiveCavernHushcaps)],
+                            when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps")],
                             text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                         ),
                         (
@@ -183,7 +183,7 @@
                 (
                     id: "waystone_keeper",
                     label: "Who keeps the road beyond the gate?",
-                    when: [Occurred(DefeatedFiveCavernHushcaps), Not(HasFact("met_ilo"))],
+                    when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps"), Not(HasFact("met_ilo"))],
                     reply: Text("Ilo tends the waystones between the overlook turn and the Crossing Inn, same as I keep the beacon here. He camps in the first wide basin past the turn, before the cave. He has not checked in for a while, and I worry the road is giving him trouble — if you walk south toward the inn, look for the amber glow of his tent."),
                 ),
                 (
@@ -300,7 +300,7 @@
                         ),
                         (
                             id: "infestation_still_storeroom",
-                            when: [Not(Occurred(DefeatedInnStoreroomRoach))],
+                            when: [Not(Defeated(quest: "inn_infestation", objective: "clear_storeroom"))],
                             text: "Not yet, by the sound of it. The storeroom is mine to worry about first — one ordinary roach on that clear floor, east of my counter. Deal with it, then take the hatch down.",
                         ),
                         (

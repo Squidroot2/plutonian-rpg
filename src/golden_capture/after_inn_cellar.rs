@@ -106,9 +106,10 @@ fn contain_the_hushcaps(app: &mut App) -> Result<(), String> {
         defeat_placed(app, ContentId::new(id));
     }
     step_until(app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DefeatedFiveCavernHushcaps)
+        world.resource::<QuestJournal>().defeat_satisfied(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
     });
     talk_to_nemi(app, "report_cavern_hushcaps")
 }
@@ -170,11 +171,25 @@ fn debrief_at_the_inn(app: &mut App) -> Result<(), String> {
 /// *Something in the Stores*: take the key, clear the storeroom and the
 /// cellar, and report to the innkeeper.
 fn clear_the_inn(app: &mut App) -> Result<(), String> {
-    let roster = app
-        .world()
-        .resource::<Placements>()
-        .inn_infestation_roster()
-        .ok_or("placements have no inn infestation roster")?;
+    let (storeroom, cellar) = {
+        let journal = app.world().resource::<QuestJournal>();
+        (
+            journal
+                .defeat_requirement(
+                    crate::quest::INN_INFESTATION,
+                    crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
+                )
+                .ok_or("inn storeroom defeat requirement")?
+                .placements[0],
+            journal
+                .defeat_requirement(
+                    crate::quest::INN_INFESTATION,
+                    crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+                )
+                .ok_or("inn cellar defeat requirement")?
+                .placements,
+        )
+    };
     let keeper = app
         .world()
         .resource::<Placements>()
@@ -184,14 +199,14 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
     talk(app, NpcId::Innkeeper, keeper, "ask_infestation")?;
     talk(app, NpcId::Innkeeper, keeper, "accept_infestation")?;
 
-    defeat_placed(app, roster.storeroom());
+    defeat_placed(app, storeroom);
     place_player(
         app,
         INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     interact(app);
     wait_for_playable_area(app, AreaId::InnCellar);
-    for &id in roster.cellar() {
+    for id in cellar {
         defeat_placed(app, id);
     }
     place_player(
@@ -201,9 +216,10 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
     interact(app);
     wait_for_playable_area(app, AreaId::NivalisBasin);
     step_until(app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ClearedInnCellarRoaches)
+        world.resource::<QuestJournal>().defeat_satisfied(
+            crate::quest::INN_INFESTATION,
+            crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
+        )
     });
 
     talk(app, NpcId::Innkeeper, keeper, "report_infestation")?;

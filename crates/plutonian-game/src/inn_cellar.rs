@@ -2,8 +2,8 @@
 //! interior (`inn_cellar.glb`).
 //!
 //! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`].
-//! Permanent infestation placements live in `data/world/catalog.placement.ron`
-//! under [`crate::content::EncounterGroup::InnInfestation`].
+//! Permanent infestation placements live in `data/world/catalog.placement.ron`;
+//! the inn hunt's defeat requirements name them in `data/quests/frontier.quest.ron`.
 
 use crate::{dungeon::DungeonTarget, loading::GameAssets, world::SpawnAreaContent};
 use bevy::prelude::*;

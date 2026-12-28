@@ -54,66 +54,6 @@ pub struct PickupPlacement {
     pub(crate) renews: bool,
 }
 
-/// Named authored encounter groups in `data/world/catalog.placement.ron`.
-///
-/// Consumers derive eligible encounter rosters from [`Placements`] instead of
-/// duplicating encounter ID lists or counts in quest logic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
-pub enum EncounterGroup {
-    /// Permanent Crossing Inn infestation spanning the Nivalis Basin storeroom and `Area::InnCellar`.
-    InnInfestation,
-}
-
-/// Eligible Crossing Inn infestation encounter IDs derived directly from
-/// `data/world/catalog.placement.ron`.
-#[allow(
-    dead_code,
-    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
-)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InnInfestationRoster {
-    storeroom: ContentId,
-    cellar: BTreeSet<ContentId>,
-}
-
-#[allow(
-    dead_code,
-    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
-)]
-impl InnInfestationRoster {
-    pub const fn storeroom(&self) -> ContentId {
-        self.storeroom
-    }
-
-    pub fn cellar(&self) -> &BTreeSet<ContentId> {
-        &self.cellar
-    }
-
-    pub fn contains(&self, id: ContentId) -> bool {
-        self.storeroom == id || self.cellar.contains(&id)
-    }
-
-    pub(crate) fn total(&self) -> usize {
-        1 + self.cellar.len()
-    }
-
-    pub(crate) fn all(&self) -> impl Iterator<Item = ContentId> + '_ {
-        std::iter::once(self.storeroom).chain(self.cellar.iter().copied())
-    }
-
-    pub(crate) fn cleared_count(&self, defeated: &BTreeSet<ContentId>) -> usize {
-        self.all().filter(|id| defeated.contains(id)).count()
-    }
-
-    pub(crate) fn cellar_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
-        self.cellar.iter().all(|id| defeated.contains(id))
-    }
-
-    pub(crate) fn is_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
-        defeated.contains(&self.storeroom) && self.cellar_cleared(defeated)
-    }
-}
-
 /// Closed horizontal bounds in world XZ coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,10 +126,6 @@ pub struct PlacedEncounter {
     /// Population creatures are disposable and return when their area renews.
     #[serde(default)]
     pub(crate) consequential: bool,
-    /// Optional encounter-group tag used to expose eligible quest rosters
-    /// directly from the placement catalog.
-    #[serde(default)]
-    pub(crate) group: Option<EncounterGroup>,
     /// Named Sawjaw chamber from `sawjaw_chambers`; required for Sawjaw
     /// placements and disallowed for other archetypes.
     #[serde(default)]
@@ -293,39 +229,6 @@ impl Placements {
     #[cfg(test)]
     pub(super) fn sawjaw_chambers_mut(&mut self) -> &mut Vec<SawjawChamber> {
         &mut self.sawjaw_chambers
-    }
-
-    #[allow(
-        dead_code,
-        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
-    )]
-    pub fn group(&self, group: EncounterGroup) -> impl Iterator<Item = &PlacedEncounter> {
-        self.encounters
-            .iter()
-            .filter(move |entry| entry.group == Some(group))
-    }
-
-    #[allow(
-        dead_code,
-        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
-    )]
-    pub fn inn_infestation_roster(&self) -> Option<InnInfestationRoster> {
-        let mut storeroom = None;
-        let mut cellar = BTreeSet::new();
-        for entry in self.group(EncounterGroup::InnInfestation) {
-            if entry.area == AreaId::NivalisBasin {
-                if storeroom.is_some() {
-                    return None;
-                }
-                storeroom = Some(entry.id);
-            } else if entry.area == AreaId::InnCellar {
-                cellar.insert(entry.id);
-            } else {
-                return None;
-            }
-        }
-        let storeroom = storeroom?;
-        (!cellar.is_empty()).then_some(InnInfestationRoster { storeroom, cellar })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -632,16 +535,14 @@ impl Placements {
             let enemy = enemies
                 .get(entry.enemy)
                 .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
-            if (crate::quest::CAVERN_HUSHCAP_IDS.contains(&id)
-                || id == ContentId::new("relay_archive_hushcap"))
-                && (enemy.archetype() != EnemyArchetype::Hushcap
-                    || !enemy
-                        .loot_table()
-                        .iter()
-                        .any(|entry| entry.item == crate::inventory::ItemKind::Mycelium))
+            if enemy.archetype() == EnemyArchetype::Hushcap
+                && !enemy
+                    .loot_table()
+                    .iter()
+                    .any(|entry| entry.item == crate::inventory::ItemKind::Mycelium)
             {
                 return Err(format!(
-                    "Quest encounter {id} must be a Hushcap that drops Mycelium"
+                    "Hushcap encounter {id} field enemy must drop Mycelium"
                 ));
             }
             if enemy.archetype() == EnemyArchetype::Guard {
@@ -675,7 +576,6 @@ impl Placements {
                 ));
             }
         }
-        self.validate_inn_infestation(enemies)?;
         let mut pickups = BTreeSet::new();
         let mut lantern_pickups = 0_usize;
         for entry in &self.pickups {
@@ -700,75 +600,6 @@ impl Placements {
                     .validate_stack(entry.stack)
                     .map_err(|error| format!("Pickup {id} field stack.item: {error}"))?;
             }
-        }
-        Ok(())
-    }
-
-    fn validate_inn_infestation(&self, enemies: &Enemies) -> Result<(), String> {
-        let mut surface_count = 0_usize;
-        let mut cellar_count = 0_usize;
-        for entry in &self.encounters {
-            let id = entry.id;
-            if entry.area == AreaId::InnCellar
-                && entry.group != Some(EncounterGroup::InnInfestation)
-            {
-                return Err(format!(
-                    "Encounter {id} in the inn cellar must set group: Some(InnInfestation)"
-                ));
-            }
-            if entry.group != Some(EncounterGroup::InnInfestation) {
-                continue;
-            }
-            if !entry.consequential {
-                return Err(format!(
-                    "Inn infestation encounter {id} must set consequential: true"
-                ));
-            }
-            let enemy = enemies
-                .get(entry.enemy)
-                .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
-            if entry.area == AreaId::NivalisBasin {
-                if enemy.archetype() != EnemyArchetype::Roach {
-                    return Err(format!(
-                        "Nivalis Basin inn infestation encounter {id} must use Roach"
-                    ));
-                }
-                if surface_count > 0 {
-                    return Err(format!(
-                        "Duplicate Nivalis Basin inn infestation encounter {id}"
-                    ));
-                }
-                surface_count += 1;
-            } else if entry.area == AreaId::InnCellar {
-                if !matches!(
-                    enemy.archetype(),
-                    EnemyArchetype::Roach
-                        | EnemyArchetype::ChargerRoach
-                        | EnemyArchetype::SpitterRoach
-                ) {
-                    return Err(format!(
-                        "Cellar inn infestation encounter {id} must use a roach archetype"
-                    ));
-                }
-                cellar_count += 1;
-            } else {
-                return Err(format!(
-                    "Inn infestation encounter {id} cannot belong to Area {}",
-                    entry.area
-                ));
-            }
-        }
-        if surface_count > 0 && cellar_count == 0 {
-            return Err(
-                "Inn infestation requires at least one inn-cellar encounter alongside the Nivalis Basin storeroom roach"
-                    .into(),
-            );
-        }
-        if surface_count == 0 && cellar_count > 0 {
-            return Err(
-                "Inn infestation requires one Nivalis Basin storeroom roach alongside inn-cellar encounters"
-                    .into(),
-            );
         }
         Ok(())
     }

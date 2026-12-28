@@ -547,10 +547,33 @@ fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
     (auditor, app.world().resource::<RespawnClock>().day())
 }
 
+/// A journal driven through the relay story with the cavern defeat
+/// requirement satisfied, for tests that seed an open southwest gate.
+fn journal_with_cavern_gate_open() -> QuestJournal {
+    let mut journal = crate::quest::test_relay_journal();
+    journal.offer_cavern_report();
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("reported_archive_hushcap"),
+        )
+        .expect("shipped fact");
+    let placements = journal
+        .defeat_requirement(
+            crate::quest::CONTAIN_THE_HUSHCAPS,
+            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+        )
+        .expect("cavern defeat requirement")
+        .placements;
+    for id in placements {
+        journal.record_defeat(id);
+    }
+    journal
+}
+
 fn open_crossing_gate(app: &mut App) {
     app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::DefeatedFiveCavernHushcaps);
+        .insert_resource(journal_with_cavern_gate_open());
     step_until(app, 200, |world| {
         world
             .query::<&crate::crossing::CrossingGate>()

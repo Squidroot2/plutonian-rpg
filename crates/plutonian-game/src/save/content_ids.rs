@@ -8,8 +8,8 @@ use crate::{
 // The save wire format stores item and encounter IDs as strings so authored
 // IDs stay stable across code changes. `WireSnapshot` mirrors the runtime
 // `Snapshot` field-for-field, with string IDs in place of the runtime ID
-// types; collected pickups and credited cavern defeats travel alongside it
-// as string sets in `encode`/`decode`.
+// types; collected pickups travel alongside it as a string set in
+// `encode`/`decode`.
 #[derive(
     Clone,
     bitcode::Encode,
@@ -412,33 +412,20 @@ pub(super) fn encode(snapshot: &Snapshot) -> Vec<u8> {
         .iter()
         .map(|id| id.as_str())
         .collect();
-    let defeats: BTreeSet<_> = snapshot
-        .journal
-        .cavern_defeats
-        .iter()
-        .copied()
-        .map(|id| id.as_str().to_owned())
-        .collect();
-    bitcode::encode(&(wire, defeats, pickups))
+    bitcode::encode(&(wire, pickups))
 }
 
 pub(super) fn decode(bytes: &[u8]) -> io::Result<Snapshot> {
-    let (wire, defeats, collected): (WireSnapshot, BTreeSet<String>, BTreeSet<String>) =
+    let (wire, collected): (WireSnapshot, BTreeSet<String>) =
         bitcode::decode(bytes).map_err(invalid_save)?;
-    into_snapshot(wire, defeats, collected)
+    into_snapshot(wire, collected)
 }
 
 pub(super) fn into_snapshot(
     wire: WireSnapshot,
-    defeats: BTreeSet<String>,
     collected: BTreeSet<String>,
 ) -> io::Result<Snapshot> {
-    let mut journal = wire.journal;
-    let defeats = defeats
-        .iter()
-        .map(|id| ContentId::parse(id).map_err(invalid_save))
-        .collect::<io::Result<_>>()?;
-    set_cavern_defeats(&mut journal, defeats)?;
+    let journal = wire.journal;
     Ok(Snapshot {
         player_name: wire.player_name,
         checkpoint_bed: parse_checkpoint_bed(&wire.checkpoint_bed)?,
