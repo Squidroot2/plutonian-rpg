@@ -1554,6 +1554,7 @@ def rebuild_worm_nest():
     bpy.ops.wm.open_mainfile(filepath=outpost)
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    facets.worm_nest()
     # Frost and wear follow what stands on the ice, so lay it again.
     firmament.outpost_ice()
     save_export('outpost')
@@ -1606,6 +1607,7 @@ def build_listening_flats():
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('listening_flats_collision')
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/listening_flats.blend'))
+    facets.listening_flats()
     firmament.listening_flats()
     save_export('listening_flats')
 
