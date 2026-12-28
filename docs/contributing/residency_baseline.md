@@ -310,7 +310,7 @@ supplied via `PLUTONIAN_RESIDENCY_SHIPPED_NAV` and an empty player cache directo
 | Player navigation cache (MB) | 1.2 | 1.2 | 0.0 | 0.0 |
 
 In a 1-round `trips` run with shipped meshes and an empty player cache,
-all 5 Areas loaded from `assets/navmesh/`
+all 5 Areas loaded from `target/navmesh/` (staged as `assets/navmesh/` when packaged)
 (`shipped_loads = 10`, `disk_loads = 0`, `generations = 0`, 0 files written to the player cache):
 
 | Area | Navigation load | First visit (ms) | Baseline uncached first visit (ms) |

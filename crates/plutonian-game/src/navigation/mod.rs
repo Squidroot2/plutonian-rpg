@@ -16,7 +16,9 @@ mod size;
 #[cfg(test)]
 mod tests;
 
-pub use disk::{file_name, file_path, header_fingerprint, player_cache_dir, shipped_dir};
+pub use disk::{
+    FINGERPRINT_OFFSET, file_name, file_path, header_fingerprint, player_cache_dir, shipped_dir,
+};
 pub(crate) use follow::{FollowOutcome, PathFollower};
 pub use mesh::{CachedNavigation, NavigationMeshes};
 pub(crate) use mesh::{NavigationPlugin, NavigationReadiness};

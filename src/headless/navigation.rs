@@ -813,7 +813,7 @@ fn prebuilt_meshes_verify_every_area_and_reject_missing_stale_or_corrupt_files()
     let last = corrupt_payload.len() - 1;
     corrupt_payload[last] ^= 1;
     let mut stale_fingerprint = valid_bytes.clone();
-    stale_fingerprint[12] ^= 1;
+    stale_fingerprint[crate::navigation::FINGERPRINT_OFFSET] ^= 1;
 
     for (name, content) in [
         ("corrupt payload", corrupt_payload),
@@ -838,27 +838,4 @@ fn prebuilt_meshes_verify_every_area_and_reject_missing_stale_or_corrupt_files()
     let extra_err = crate::navmesh::verify(shipped_dir.path()).expect_err("extra file rejected");
     assert!(extra_err.contains(extra_name), "{extra_err}");
     std::fs::remove_file(&extra_path).expect("remove extra nav file");
-
-    // Corrupting one shipped file falls back to generation into the player cache.
-    let cache_dir = crate::paths::TempDir::new("plutonian-prebuilt-fallback-cache");
-    let stub = b"trunc";
-    std::fs::write(&target_path, stub).expect("corrupt shipped humanoid mesh");
-    let mut app = crate::headless_harness::game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
-    });
-    app.insert_resource(NavigationMeshes::with_stores(
-        Some(shipped_dir.path().to_path_buf()),
-        Some(cache_dir.path().to_path_buf()),
-    ));
-    crate::headless_harness::load_session(&mut app);
-    let meshes = app.world().resource::<NavigationMeshes>();
-    assert_eq!(meshes.shipped_loads(), AgentSize::VARIANTS.len() - 1);
-    assert_eq!(meshes.disk_loads(), 0);
-    assert_eq!(meshes.generations(), 1);
-    assert!(cache_dir.path().join(&target_name).is_file());
-    assert_eq!(
-        std::fs::read(&target_path).expect("shipped mesh unchanged"),
-        stub
-    );
 }

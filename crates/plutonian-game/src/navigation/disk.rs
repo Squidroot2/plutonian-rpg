@@ -23,7 +23,9 @@ const CACHE_SUBDIR: &str = "navmesh";
 const MAGIC: &[u8; 8] = b"PLUTNAV\0";
 const FORMAT_VERSION: u32 = 1;
 const HASH_LEN: usize = 32;
-const HEADER_LEN: usize = MAGIC.len() + size_of::<u32>() + HASH_LEN + HASH_LEN;
+/// Byte offset of the fingerprint field inside a `.nav` header.
+pub const FINGERPRINT_OFFSET: usize = MAGIC.len() + size_of::<u32>();
+const HEADER_LEN: usize = FINGERPRINT_OFFSET + HASH_LEN + HASH_LEN;
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const GENERATOR_VERSIONS: &str = env!("PLUTONIAN_NAVMESH_GENERATOR_VERSIONS");
 const DOMAIN_SEPARATOR: &[u8] = b"plutonian-rpg:navmesh-cache:v1";
@@ -51,7 +53,7 @@ impl StoreKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Fingerprint([u8; HASH_LEN]);
 
-/// Directory where packaged builds ship prebuilt navigation meshes beside `assets/`.
+/// Directory where packaged builds ship prebuilt navigation meshes under `assets/`.
 pub fn shipped_dir() -> PathBuf {
     crate::paths::assets_dir().join(CACHE_SUBDIR)
 }
@@ -1001,7 +1003,7 @@ mod tests {
         let mut bad_version = valid_bytes.clone();
         bad_version[MAGIC.len()] ^= 1;
         let mut bad_fp = valid_bytes.clone();
-        bad_fp[MAGIC.len() + size_of::<u32>()] ^= 1;
+        bad_fp[FINGERPRINT_OFFSET] ^= 1;
         let mut flipped_payload = valid_bytes.clone();
         let last = flipped_payload.len() - 1;
         flipped_payload[last] ^= 1;
