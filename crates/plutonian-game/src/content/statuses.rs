@@ -269,7 +269,10 @@ impl StatusDefinition {
             return Err("description must not be empty".into());
         }
         let Some(group) = groups.get(&self.group) else {
-            return Err(format!("references unknown status group {}", self.group));
+            return Err(format!(
+                "field group: references unknown status group {}",
+                self.group
+            ));
         };
         self.validate_strength(group)?;
         self.validate_trigger(powers)?;
@@ -488,7 +491,7 @@ fn validate_event_conditions(
     let mut handedness: Option<Handedness> = None;
     let mut weapon_kind: Option<WeaponKind> = None;
     let mut power_id: Option<ContentId> = None;
-    for &condition in conditions {
+    for (index, &condition) in conditions.iter().enumerate() {
         if !seen.insert(condition) {
             return Err(format!("repeats trigger condition {condition:?}"));
         }
@@ -543,9 +546,9 @@ fn validate_event_conditions(
                         "mixes conflicting Power conditions {existing} and {id}"
                     ));
                 }
-                powers
-                    .get(id)
-                    .map_err(|_| format!("references unknown Power {id}"))?;
+                powers.get(id).map_err(|_| {
+                    format!("field conditions[{index}]: references unknown Power {id}")
+                })?;
                 power_id = Some(id);
             }
         }

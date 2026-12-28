@@ -437,13 +437,16 @@ impl Placements {
                 return Err(format!("Duplicate starter stock for {:?}", entry.chest));
             }
             let mut ids = BTreeSet::new();
-            for &stack in &entry.stacks {
-                items
-                    .validate_stack(stack)
-                    .map_err(|error| format!("{:?} chest: {error}", entry.chest))?;
+            for (index, &stack) in entry.stacks.iter().enumerate() {
+                items.validate_stack(stack).map_err(|error| {
+                    format!(
+                        "{:?} chest field stacks[{index}].item: {error}",
+                        entry.chest
+                    )
+                })?;
                 if !ids.insert(stack.item) {
                     return Err(format!(
-                        "Duplicate {} in {:?} chest",
+                        "field stacks[{index}].item: Duplicate {} in {:?} chest",
                         stack.item, entry.chest
                     ));
                 }
@@ -508,8 +511,12 @@ impl Placements {
                     "Guard post {id} requires a finite position, nonzero finite facing, and finite interaction height"
                 ));
             }
-            npcs.try_loadout(npc, items)
-                .map_err(|error| format!("Guard post {id} ({npc}): {error}"))?;
+            npcs.try_loadout(npc, items).map_err(|error| {
+                format!(
+                    "Guard post {id} ({npc}) loadout in {}: {error}",
+                    super::catalog_relative_path::<super::Npcs>()
+                )
+            })?;
         }
         for post in GuardPost::VARIANTS {
             if !ids.contains(&post.key()) {
@@ -595,7 +602,7 @@ impl Placements {
             }
             let enemy = enemies
                 .get(entry.enemy)
-                .map_err(|error| format!("Encounter {id}: {error}"))?;
+                .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
             if (crate::quest::CAVERN_HUSHCAP_IDS.contains(&id)
                 || id == ContentId::new("relay_archive_hushcap"))
                 && (enemy.archetype() != EnemyArchetype::Hushcap
@@ -652,7 +659,7 @@ impl Placements {
             if entry.stack.item == super::ItemKind::IlosLantern {
                 items
                     .require(super::ItemKind::IlosLantern)
-                    .map_err(|error| format!("Pickup {id}: {error}"))?;
+                    .map_err(|error| format!("Pickup {id} field stack.item: {error}"))?;
                 if entry.stack.quantity != 1 || entry.renews || lantern_pickups > 0 {
                     return Err(format!(
                         "Pickup {id}: Ilo's lantern must appear at most once as a non-renewing pickup of quantity 1"
@@ -662,7 +669,7 @@ impl Placements {
             } else {
                 items
                     .validate_stack(entry.stack)
-                    .map_err(|error| format!("Pickup {id}: {error}"))?;
+                    .map_err(|error| format!("Pickup {id} field stack.item: {error}"))?;
             }
         }
         Ok(())
@@ -689,7 +696,7 @@ impl Placements {
             }
             let enemy = enemies
                 .get(entry.enemy)
-                .map_err(|error| format!("Encounter {id}: {error}"))?;
+                .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
             match entry.area {
                 Area::NivalisBasin => {
                     if enemy.archetype() != EnemyArchetype::Roach {

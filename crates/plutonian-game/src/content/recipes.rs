@@ -48,13 +48,19 @@ impl Recipes {
             if recipe.ingredients.is_empty() {
                 return Err(format!("Recipe {} has no ingredients", recipe.id));
             }
-            for stack in recipe.ingredients.iter().chain([&recipe.output]) {
+            for (field, stack) in recipe
+                .ingredients
+                .iter()
+                .enumerate()
+                .map(|(index, stack)| (format!("ingredients[{index}]"), stack))
+                .chain([("output".to_owned(), &recipe.output)])
+            {
                 items
                     .require(stack.item)
-                    .map_err(|error| format!("Recipe {}: {error}", recipe.id))?;
+                    .map_err(|error| format!("Recipe {} field {field}.item: {error}", recipe.id))?;
                 if stack.quantity == 0 {
                     return Err(format!(
-                        "Recipe {} item {} has zero quantity",
+                        "Recipe {} field {field}.quantity: item {} has zero quantity",
                         recipe.id, stack.item
                     ));
                 }
@@ -78,7 +84,10 @@ impl Recipes {
             if let Some(requirement) = recipe.requires_skill
                 && let Err(error) = requirement.validate(skills)
             {
-                return Err(format!("Recipe {} requires skill: {error}", recipe.id));
+                return Err(format!(
+                    "Recipe {} field requires_skill: {error}",
+                    recipe.id
+                ));
             }
         }
         Ok(())
@@ -154,19 +163,19 @@ mod tests {
         for (ron, expected) in [
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"missing",quantity:1)],output:(item:"scrap",quantity:1))]"#,
-                "Missing item definition missing",
+                "field ingredients[0].item: Missing item definition missing",
             ),
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:0)],output:(item:"scrap",quantity:1))]"#,
-                "item scrap has zero quantity",
+                "field ingredients[0].quantity: item scrap has zero quantity",
             ),
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"missing",quantity:1))]"#,
-                "Missing item definition missing",
+                "field output.item: Missing item definition missing",
             ),
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"scrap",quantity:0))]"#,
-                "item scrap has zero quantity",
+                "field output.quantity: item scrap has zero quantity",
             ),
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1),(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1))]"#,

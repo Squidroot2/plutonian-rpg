@@ -273,7 +273,8 @@ fn references_across_files_are_checked_after_assembly() {
     );
     let error = load_catalogs(temp.path(), CatalogSelection::ALL)
         .err()
-        .expect("an unknown quest fails validation");
+        .expect("an unknown quest fails validation")
+        .to_string();
     assert!(
         error.starts_with("dialogue/waystone_road.dialogue.ron: Topic ilo/lost_road"),
         "{error}"

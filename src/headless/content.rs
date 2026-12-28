@@ -42,7 +42,8 @@ fn status_catalog_loads_at_boot_and_validates_in_boot_and_tool_paths() {
         test_skills(),
         &invalid,
     )
-    .expect_err("boot validation rejects a status referencing a missing group");
+    .expect_err("boot validation rejects a status referencing a missing group")
+    .to_string();
     assert!(boot_error.contains("missing_group"), "{boot_error}");
 
     let temp = TempDataRoot::copy_shipped("status-catalog");

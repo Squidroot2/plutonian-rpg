@@ -443,7 +443,8 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
             test_skills(),
             test_statuses(),
         )
-        .expect_err("boot rejects an invalid guard post");
+        .expect_err("boot rejects an invalid guard post")
+        .to_string();
         std::fs::write(&placement_path, catalog).expect("test placement catalog writes");
         let tool_error =
             validate_data_root(temp.path()).expect_err("tools reject an invalid guard post");
@@ -593,7 +594,8 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         &invalid,
         test_statuses(),
     )
-    .expect_err("boot rejects a skill graph with an unreachable perk");
+    .expect_err("boot rejects a skill graph with an unreachable perk")
+    .to_string();
     assert!(boot_error.contains(&stranded.to_string()), "{boot_error}");
 
     let temp = TempDataRoot::copy_shipped("skill-graph");
@@ -922,7 +924,8 @@ fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
         test_skills(),
         test_statuses(),
     )
-    .expect_err("boot validation must reject invalid inn infestation placement");
+    .expect_err("boot validation must reject invalid inn infestation placement")
+    .to_string();
     for needle in expected {
         assert!(
             boot_error.contains(needle),
@@ -1146,7 +1149,8 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
             test_skills(),
             test_statuses(),
         )
-        .expect_err(&format!("{name}: validation must fail"));
+        .expect_err(&format!("{name}: validation must fail"))
+        .to_string();
         assert!(
             error.contains(Placements::PATH),
             "{name}: expected {} in {error}",
