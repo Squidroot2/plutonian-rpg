@@ -1554,6 +1554,7 @@ def rebuild_worm_nest():
     bpy.ops.wm.open_mainfile(filepath=outpost)
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    facets.worm_nest()
     # Frost and wear follow what stands on the ice, so lay it again.
     firmament.outpost_ice()
     save_export('outpost')

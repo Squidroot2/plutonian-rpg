@@ -185,7 +185,6 @@ def outpost():
         'Cavern brow tooth',
         'Cavern rubble',
         'Cavern cluster base',
-        'Worm nest solid central rock',
     )
     cavern_slabs = (
         'Cavern wall',
@@ -202,7 +201,7 @@ def outpost():
             fracture(obj, rng, cuts=2, inset=0.92)
         elif obj.name.startswith(small_rocks):
             fracture(obj, rng, cuts=1, inset=0.92)
-        elif obj.name.startswith(cavern_slabs) and len(obj.data.polygons) == 6:
+        elif obj.name.startswith(cavern_slabs) and not obj.name.startswith('Cavern ceiling tooth'):
             fracture(obj, rng, cuts=2, inset=0.94, triangulate=True)
         elif obj.name.startswith('Waystone lamp'):
             refine(obj, (0.22, 0.22, 0.30))
@@ -242,6 +241,14 @@ def outpost():
             [alloy, copper, dark],
             24,
         )
+    worm_nest()
+
+
+def worm_nest():
+    rng = random.Random(891)
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith('Worm nest solid central rock'):
+            fracture(obj, rng, cuts=1, inset=0.92)
 
 
 def listening_flats():
