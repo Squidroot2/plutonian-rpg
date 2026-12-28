@@ -39,7 +39,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
                         item: ItemKind::GulletMembrane,
                         quantity: 1,
                     }],
-                    area: Area::Surface,
+                    area: Area::NivalisBasin,
                 },
                 ExperienceReward::new(45),
                 Collider::sphere(0.3),
@@ -64,7 +64,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     let settled = spawn_bat(&mut world, settled_id, settled_y);
     world.entity_mut(settled).insert(Dead);
 
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     for entity in [falling, hanging, settled] {
         world.despawn(entity);
     }
@@ -73,7 +73,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     let fresh_falling = spawn_bat(&mut world, falling_id, roost_home.translation.y);
     let fresh_hanging = spawn_bat(&mut world, hanging_id, roost_home.translation.y);
     let fresh_settled = spawn_bat(&mut world, settled_id, roost_home.translation.y);
-    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Reentry);
 
     let resumed = world
         .get::<crate::enemy::CorpseDrop>(fresh_falling)
@@ -123,7 +123,7 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
         .get_cursor_current();
 
     capture_area_records(&mut world, Area::WormNest);
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     for entity in [
         fixture.worm,
         fixture.moth,
@@ -141,13 +141,13 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
     let fresh = spawn_live_fresh(&mut world, &fixture);
 
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
-    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Reentry);
 
     assert_live_rebuilt(&world, &fixture, &fresh);
     assert_live_people_rebuilt(&world, &fixture, &fresh, &mut defeats);
     let records = world.resource::<LiveAreaRecords>();
     assert!(!records.is_absent(Area::WormNest));
-    assert!(!records.is_absent(Area::Surface));
+    assert!(!records.is_absent(Area::NivalisBasin));
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
             Transform::from_translation(guard_pose),
             Health::new(140.0),
             HealthRecovery::character(2.0),
-            CorpseLoot::empty(Area::Surface),
+            CorpseLoot::empty(Area::NivalisBasin),
             ExperienceReward::new(50),
             Collider::sphere(0.5),
         ))
@@ -193,7 +193,7 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
         .set_current(33.0);
 
     capture_area_records(&mut world, Area::WormNest);
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     world.despawn(worm);
     world.despawn(guard);
 
@@ -211,14 +211,14 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
         EncounterClass::Consequential,
         guard_home,
         140.0,
-        Area::Surface,
+        Area::NivalisBasin,
     );
     world
         .entity_mut(fresh_guard)
         .insert(HealthRecovery::character(2.0));
 
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Recovery);
-    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Recovery);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Recovery);
 
     assert_eq!(
         world
@@ -261,7 +261,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
     let surface_drop = world
         .spawn((
             shared_stack,
-            PickupArea(Area::Surface),
+            PickupArea(Area::NivalisBasin),
             Transform::from_translation(shared),
         ))
         .id();
@@ -300,17 +300,17 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         .id();
     world.despawn(nest_supply);
     capture_area_records(&mut world, Area::WormNest);
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     for entity in [surface_drop, nest_drop, authored] {
         world.despawn(entity);
     }
 
-    // A fresh build that replays the Surface stack at the shared pose
+    // A fresh build that replays the Nivalis Basin stack at the shared pose
     // and re-seeds the collected supply, but misses the nest drop.
     let fresh_surface = world
         .spawn((
             shared_stack,
-            PickupArea(Area::Surface),
+            PickupArea(Area::NivalisBasin),
             Transform::from_translation(shared),
         ))
         .id();
@@ -385,7 +385,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         "restored with its pickup scene"
     );
 
-    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Reentry);
     // A second restore of the same Area changes nothing.
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
     let loose: Vec<_> = {
@@ -404,7 +404,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         2,
         "one remaining stack per Area, no duplicates"
     );
-    assert!(loose.contains(&(shared_stack, Area::Surface, shared.to_array())));
+    assert!(loose.contains(&(shared_stack, Area::NivalisBasin, shared.to_array())));
     assert!(loose.contains(&(shared_stack, Area::WormNest, shared.to_array())));
 }
 
@@ -452,11 +452,11 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     world.spawn((twin, PickupArea(Area::WormNest)));
     world.spawn((twin, PickupArea(Area::WormNest)));
     capture_area_records(&mut world, Area::WormNest);
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     despawn_area(&mut world, Area::WormNest);
     world.despawn(trail);
-    world.spawn((twin, PickupArea(Area::Surface)));
-    world.spawn((twin, PickupArea(Area::Surface)));
+    world.spawn((twin, PickupArea(Area::NivalisBasin)));
+    world.spawn((twin, PickupArea(Area::NivalisBasin)));
 
     // A failed save comes first, while the absent records still carry
     // their pre-sleep wounds: committing live sleep effects here would
@@ -490,7 +490,7 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
             .contains(&trail_id)
     );
 
-    for area in [Area::WormNest, Area::Surface] {
+    for area in [Area::WormNest, Area::NivalisBasin] {
         let twins = checkpoint
             .pickups
             .iter()
@@ -545,7 +545,7 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
             EncounterClass::Disposable,
             Transform::default(),
             Health::new(40.0),
-            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            CorpseLoot::new(ItemKind::Scrap, Area::NivalisBasin),
             ExperienceReward::new(10),
             Dead,
         ))
@@ -557,7 +557,7 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
             EncounterClass::Consequential,
             Transform::default(),
             Health::new(140.0),
-            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            CorpseLoot::new(ItemKind::Scrap, Area::NivalisBasin),
             ExperienceReward::new(50),
             Dead,
         ))
@@ -582,15 +582,15 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     });
     let trader = world.spawn(merchant).id();
 
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     for entity in [disposable, guard, npc, trader] {
         world.despawn(entity);
     }
     let mut records = world.resource::<LiveAreaRecords>().clone();
     let renewing = placements
-        .renewing_pickups(Area::Surface)
+        .renewing_pickups(Area::NivalisBasin)
         .next()
-        .expect("a renewing Surface pickup")
+        .expect("a renewing Nivalis Basin pickup")
         .id;
     let kept = placements
         .pickups()
@@ -599,11 +599,16 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
         .id;
     let mut collected = CollectedPickups(BTreeSet::from([renewing, kept]));
 
-    records.apply_sleep(RESTOCK_DAYS, &[Area::Surface], &placements, &mut collected);
+    records.apply_sleep(
+        RESTOCK_DAYS,
+        &[Area::NivalisBasin],
+        &placements,
+        &mut collected,
+    );
 
     assert!(!collected.0.contains(&renewing));
     assert!(collected.0.contains(&kept));
-    let state = records.state(Area::Surface);
+    let state = records.state(Area::NivalisBasin);
     assert!(!state.encounters.contains_key(&disposable_id));
     let guard_record = state
         .encounters
@@ -644,7 +649,7 @@ fn failed_transfer_recovery_keeps_the_remaining_health_recovery_delay() {
                 Transform::default(),
                 Health::new(140.0),
                 HealthRecovery::character(2.0),
-                CorpseLoot::empty(Area::Surface),
+                CorpseLoot::empty(Area::NivalisBasin),
                 ExperienceReward::new(50),
             ))
             .id()
@@ -655,10 +660,10 @@ fn failed_transfer_recovery_keeps_the_remaining_health_recovery_delay() {
         .get_mut::<HealthRecovery>(guard)
         .expect("guard recovery")
         .set_wait(wait);
-    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::NivalisBasin);
     world.despawn(guard);
     let rebuilt = spawn_guard(&mut world);
-    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Recovery);
+    restore_area_records(&mut world, Area::NivalisBasin, LiveRestoreMode::Recovery);
     assert_eq!(
         world
             .get::<HealthRecovery>(rebuilt)

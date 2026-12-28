@@ -23,7 +23,7 @@ The region is a **separate Area** under [active Area residency](area-residency.m
 entered through a discrete transfer from the Crossing Inn's perimeter:
 
 - **Own Area, lighting mood, and map panel:**
-  keeping the region its own Area bounds Surface navigation and rendering,
+  keeping the region its own Area bounds Nivalis Basin navigation and rendering,
   gives the fractured high-ice terrain and thawed pitch vents their own lighting mood,
   and adds a dedicated panel on the [map tab](locations.md).
 - **Landmarks and Regions:**

@@ -217,7 +217,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::Surface);
+    wait_for_playable_area(&mut app, Area::NivalisBasin);
 
     place_player(&mut app, WorldLayout::Campaign.start());
     // Exiting the Worm Nest lands on the surface return ledge inside the burrow

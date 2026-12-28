@@ -93,7 +93,7 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
     require_occurred(app, QuestAction::ReadSurveyLog)?;
 
     use_relay_fixture(app, DungeonTarget::Exit, Vec3::new(0.0, 0.9, -1.2))?;
-    wait_for_playable_area(app, Area::Surface);
+    wait_for_playable_area(app, Area::NivalisBasin);
     require_occurred(app, QuestAction::ReturnedThroughRelayHatch)
 }
 
@@ -194,7 +194,7 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
         inn_cellar::ORIGIN + inn_cellar::HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     interact(app);
-    wait_for_playable_area(app, Area::Surface);
+    wait_for_playable_area(app, Area::NivalisBasin);
     step_until(app, 50, |world| {
         world
             .resource::<QuestJournal>()

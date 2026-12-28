@@ -557,7 +557,7 @@
         // Notice IDs are NoticeId variants authored as their snake_case keys.
         (
             id: area_fall_recovery_unavailable,
-            text: "SURFACE UNAVAILABLE\n\nYou’re back on solid ground underground.",
+            text: "NIVALIS BASIN UNAVAILABLE\n\nYou’re back on solid ground underground.",
         ),
         (
             id: beacon_core_recovered_solo,

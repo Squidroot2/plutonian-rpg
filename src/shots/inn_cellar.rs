@@ -255,7 +255,7 @@ fn start_common_room_wait(drive: &mut InnCellarShotDrive, filter: &SpatialQueryF
     place_shot(
         drive,
         filter,
-        Area::Surface,
+        Area::NivalisBasin,
         Vec3::new(-102.0, 0.5, 502.6),
         Vec3::new(-95.0, -0.8, 504.0),
         0.20,
@@ -269,7 +269,7 @@ fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFil
     place_shot(
         drive,
         filter,
-        Area::Surface,
+        Area::NivalisBasin,
         Vec3::new(-95.6, 0.5, 503.6),
         Vec3::new(-92.0, -1.0, 508.5),
         0.30,
@@ -283,7 +283,7 @@ fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
     place_shot(
         drive,
         filter,
-        Area::Surface,
+        Area::NivalisBasin,
         INN_CELLAR_HATCH_RETURN + Vec3::Y * 1.5,
         crate::crossing::INN_CELLAR_HATCH,
         0.16,

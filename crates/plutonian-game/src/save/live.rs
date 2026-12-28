@@ -106,7 +106,7 @@ pub(super) struct LiveAreaState {
     pub(super) merchants: BTreeMap<ContentId, Merchant>,
     pub(super) caravan: Option<SavedCaravan>,
     /// Elapsed lift of the Crossing gate, so an opening interrupted by
-    /// leaving the Surface resumes instead of snapping fully open.
+    /// leaving Nivalis Basin resumes instead of snapping fully open.
     pub(super) gate_elapsed: Option<f32>,
 }
 
@@ -124,7 +124,7 @@ pub struct LiveAreaRecords {
 
 fn area_index(area: Area) -> usize {
     match area {
-        Area::Surface => 0,
+        Area::NivalisBasin => 0,
         Area::OldRelay => 1,
         Area::WormNest => 2,
         Area::InnCellar => 3,
@@ -146,7 +146,7 @@ impl LiveAreaRecords {
     }
 
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
-        self.state(Area::Surface).gate_elapsed
+        self.state(Area::NivalisBasin).gate_elapsed
     }
 
     /// The authored IDs of every encounter recorded dead in an absent
@@ -203,7 +203,7 @@ impl LiveAreaRecords {
                 (
                     EncounterId::Guard(entry.post()),
                     entry.class(),
-                    Area::Surface,
+                    Area::NivalisBasin,
                 )
             }))
             .filter(|(_, _, area)| *area != startup)
@@ -242,16 +242,14 @@ impl LiveAreaRecords {
                 records.seed_npc(area, id, saved, contributed);
             }
         }
-        if startup != Area::Surface {
-            // Merchants live on the Surface, so an interior startup seeds
-            // their checkpoint state as absent records for the first
-            // Surface build to restore, exactly as a departure capture
-            // would. The caravan's route state and the gate's elapsed lift
-            // are live-only and rebuild from authored content and the
-            // journal, as they do for a tent load.
-            let state = records.state_mut(Area::Surface);
-            for (&id, saved) in &save.merchants {
-                state.merchants.insert(id, Merchant::from_saved(id, saved));
+        // Seed merchants in absent Areas before their first build restores them.
+        for (&id, saved) in &save.merchants {
+            let area = merchant_home(npcs, id);
+            if area != startup {
+                records
+                    .state_mut(area)
+                    .merchants
+                    .insert(id, Merchant::from_saved(id, saved));
             }
         }
         records
@@ -424,9 +422,9 @@ impl LiveAreaRecords {
 
     /// Whether the absent record keeps Nemi's pending contribution credit.
     pub(super) fn absent_nemi_contributed(&self) -> bool {
-        self.is_absent(Area::Surface)
+        self.is_absent(Area::NivalisBasin)
             && self
-                .state(Area::Surface)
+                .state(Area::NivalisBasin)
                 .npcs
                 .get(&NpcId::Nemi)
                 .is_some_and(|record| !record.actor.dead && record.player_contributed)
@@ -478,11 +476,19 @@ fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState)
     }
 }
 
+fn merchant_home(npcs: &Npcs, id: ContentId) -> Area {
+    let npc = NpcId::new(id.as_str());
+    if npcs.contains(npc) {
+        npcs.area(npc)
+    } else {
+        Area::default()
+    }
+}
+
 /// Snapshot one resident Area into the live records and mark it absent.
 ///
 /// Only stable IDs are recorded; nothing here serializes entity IDs.
-/// Named NPCs are captured with the Area they live in. Merchants and the
-/// caravan live on the Surface, so their records are captured with it.
+/// Named NPCs and merchant stock are captured with the Area they live in.
 pub fn capture_area_records(world: &mut World, area: Area) {
     let mut state = LiveAreaState::default();
     {
@@ -526,11 +532,15 @@ pub fn capture_area_records(world: &mut World, area: Area) {
         }
     }
     capture_npc_records(world, area, &mut state);
-    if area == Area::Surface {
-        let mut query = world.query::<&Merchant>();
-        for merchant in query.iter(world) {
-            state.merchants.insert(merchant.id(), merchant.clone());
-        }
+    let mut query = world.query::<&Merchant>();
+    let npcs = world.resource::<Npcs>();
+    for merchant in query
+        .iter(world)
+        .filter(|merchant| merchant_home(npcs, merchant.id()) == area)
+    {
+        state.merchants.insert(merchant.id(), merchant.clone());
+    }
+    if area == Area::NivalisBasin {
         let mut query = world.query::<&Caravan>();
         if let Ok(caravan) = query.single(world) {
             state.caravan = Some(caravan.snapshot());
@@ -743,12 +753,7 @@ fn restore_npc_entity(
     {
         recovery.set_wait(wait);
     }
-    let ground_offset_m = if world.get::<Nemi>(entity).is_some() {
-        crate::nemi::GROUND_OFFSET
-    } else {
-        0.0
-    };
-    let mut behaviors = world.resource::<Npcs>().hit_behaviors(id, ground_offset_m);
+    let mut behaviors = world.resource::<Npcs>().hit_behaviors(id);
     if !reset_ilo_to_camp {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
             flee.restore(&record.flee);

@@ -36,12 +36,12 @@ const PLACED_CONTENT: &str = r#"
         (chest: Supply, stacks: []),
         (chest: Gear, stacks: [(item: "relay_pike", quantity: 1)]),
     ],
-    pickups: [(id: "relay_pike_cache", area: Surface, position: (5.5, 2.0, 3.0),
+    pickups: [(id: "relay_pike_cache", area: NivalisBasin, position: (5.5, 2.0, 3.0),
         stack: (item: "relay_pike", quantity: 1))],
     encounters: [
-        (id: "basin_roach_site", enemy: "basin_roach", area: Surface,
+        (id: "basin_roach_site", enemy: "basin_roach", area: NivalisBasin,
             position: (7.0, 2.0, 110.0)),
-        (id: "basin_roach_queen", enemy: "basin_roach", area: Surface,
+        (id: "basin_roach_queen", enemy: "basin_roach", area: NivalisBasin,
             position: (9.0, 2.0, 110.0), consequential: true),
     ],
     guard_posts: [
@@ -412,7 +412,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                     (chest: Gear, stacks: [])],
                 pickups: [],
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
-                    area: Surface, position: (0.0, 0.0, 0.0))],
+                    area: NivalisBasin, position: (0.0, 0.0, 0.0))],
                 guard_posts: [{posts}],
             )"#
         )
@@ -845,7 +845,7 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
         .encounters()
         .find(|entry| entry.id == roster.storeroom())
         .expect("storeroom roach exists");
-    assert_eq!(storeroom.area, crate::world::Area::Surface);
+    assert_eq!(storeroom.area, crate::world::Area::NivalisBasin);
     assert!(storeroom.consequential);
     assert_eq!(storeroom.group, Some(EncounterGroup::InnInfestation));
     assert_eq!(
@@ -971,11 +971,14 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
 
     let duplicate_surface = raw.replacen(
         "(id: \"inn_storeroom_roach\",",
-        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: Surface, position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
+        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: NivalisBasin, position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
         1,
     );
     assert_ne!(duplicate_surface, raw);
-    assert_inn_placement_rejected(&duplicate_surface, &["Duplicate Surface inn infestation"]);
+    assert_inn_placement_rejected(
+        &duplicate_surface,
+        &["Duplicate Nivalis Basin inn infestation"],
+    );
 
     let surface_charger = raw.replacen(
         "\"inn_storeroom_roach\", enemy: \"relay_roach\"",
@@ -1016,7 +1019,7 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
         .filter(|line| !line.contains("\"inn_storeroom_roach\""))
         .collect::<Vec<_>>()
         .join("\n");
-    assert_inn_placement_rejected(&cellar_only, &["Surface storeroom roach"]);
+    assert_inn_placement_rejected(&cellar_only, &["Nivalis Basin storeroom roach"]);
 }
 
 #[test]

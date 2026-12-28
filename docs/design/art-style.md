@@ -36,7 +36,7 @@ Use restrained warm amber light for inhabited spaces and working machinery,
 and cyan light for waystones and luminous features.
 Keep these accents concentrated so they act as landmarks without washing out nearby shapes.
 
-Vary ambient fill, distance fog, color grading, and bloom subtly by Area, Surface region,
+Vary ambient fill, distance fog, color grading, and bloom subtly by Area, Nivalis Basin region,
 and shelter exposure so each space keeps its own mood:
 amber shelter in the Crossing Inn (building across its doorway while the approach is lit by its fixtures),
 silver-blue ice along open trails and Nivalis (where warmth comes from fixtures rather than a screen-wide shift),
@@ -65,7 +65,7 @@ Judge colors under actual in-game lighting rather than a neutral modeling viewpo
 The sky draws the eye beyond the settlement:
 stretches of near-black space between narrow green aurora curtains and a broken violet dust lane,
 with bright stars and a distinct, cratered Charon catching the same light as the cliffs.
-The same sky hangs over every open-sky Area, the high ice around Clara Abbey as well as the Surface.
+The same sky hangs over every open-sky Area, the high ice around Clara Abbey as well as Nivalis Basin.
 It stays clear of terrain fog and is gone when the player goes underground.
 Low on the horizon, [distant backdrops](area-residency.md#suggesting-what-lies-beyond) suggest neighboring outdoor Areas
 in the shadowed blues of far slopes, with at most one small accent light.

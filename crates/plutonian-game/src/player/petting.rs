@@ -132,7 +132,7 @@ impl Petting {
     }
 }
 
-/// Whether the caravan is fully parked on the active, ready Surface.
+/// Whether the caravan is fully parked on the active, ready Nivalis Basin.
 pub(crate) fn caravan_parked_and_ready(
     caravans: &Query<(&Caravan, Option<&AreaMember>)>,
     instances: &Query<&AreaInstance>,
@@ -143,9 +143,9 @@ pub(crate) fn caravan_parked_and_ready(
                 // Isolated systems can run without a world instance.
                 || instances.is_empty(),
                 |owner| {
-                    instances
-                        .get(owner.0)
-                        .is_ok_and(|instance| instance.area == Area::Surface && instance.ready())
+                    instances.get(owner.0).is_ok_and(|instance| {
+                        instance.area == Area::NivalisBasin && instance.ready()
+                    })
                 },
             )
     })
@@ -435,7 +435,7 @@ pub(crate) fn advance_petting(
         }
         let target_valid = match *petting {
             Petting::Approaching { target, .. } | Petting::Active { target, .. } => {
-                parked && player.area == Area::Surface && tame.contains(target)
+                parked && player.area == Area::NivalisBasin && tame.contains(target)
             }
             Petting::Idle => false,
         };

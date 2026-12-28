@@ -60,7 +60,7 @@ impl std::fmt::Display for PlutonianDate {
 #[derive(Resource, Clone, Default)]
 pub struct RespawnClock {
     pub(super) day: u32,
-    pub(super) surface_last_kill: Option<u32>,
+    pub(super) nivalis_basin_last_kill: Option<u32>,
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
     pub(super) inn_cellar_last_kill: Option<u32>,
@@ -72,7 +72,7 @@ impl RespawnClock {
     pub(super) fn from_world(world: &SavedWorld) -> Self {
         Self {
             day: world.day,
-            surface_last_kill: world.surface_last_kill,
+            nivalis_basin_last_kill: world.nivalis_basin_last_kill,
             relay_last_kill: world.relay_last_kill,
             worm_nest_last_kill: world.worm_nest_last_kill,
             inn_cellar_last_kill: world.inn_cellar_last_kill,
@@ -101,10 +101,9 @@ impl RespawnClock {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub fn last_kill(&self, area: Area) -> Option<u32> {
         match area {
-            Area::Surface => self.surface_last_kill,
+            Area::NivalisBasin => self.nivalis_basin_last_kill,
             Area::OldRelay => self.relay_last_kill,
             Area::WormNest => self.worm_nest_last_kill,
             Area::InnCellar => self.inn_cellar_last_kill,
@@ -114,7 +113,7 @@ impl RespawnClock {
 
     pub(super) fn last_kill_mut(&mut self, area: Area) -> &mut Option<u32> {
         match area {
-            Area::Surface => &mut self.surface_last_kill,
+            Area::NivalisBasin => &mut self.nivalis_basin_last_kill,
             Area::OldRelay => &mut self.relay_last_kill,
             Area::WormNest => &mut self.worm_nest_last_kill,
             Area::InnCellar => &mut self.inn_cellar_last_kill,
@@ -123,14 +122,8 @@ impl RespawnClock {
     }
 
     pub(super) fn due(&self, area: Area) -> bool {
-        let last = match area {
-            Area::Surface => self.surface_last_kill,
-            Area::OldRelay => self.relay_last_kill,
-            Area::WormNest => self.worm_nest_last_kill,
-            Area::InnCellar => self.inn_cellar_last_kill,
-            Area::ClaraAbbey => self.clara_abbey_last_kill,
-        };
-        last.is_some_and(|day| self.day.saturating_sub(day) >= RESPAWN_DAYS)
+        self.last_kill(area)
+            .is_some_and(|day| self.day.saturating_sub(day) >= RESPAWN_DAYS)
     }
 }
 

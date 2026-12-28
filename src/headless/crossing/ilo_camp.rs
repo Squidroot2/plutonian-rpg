@@ -34,7 +34,7 @@ const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {
     checkpoint_origin(ILO_CAMP_BED)
-        .expect("Ilo's camp cot resolves to a Surface origin")
+        .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }
 
@@ -56,11 +56,11 @@ fn find_ilo(world: &mut World) -> (Entity, bool, bool) {
         .iter(world)
     {
         if id == NpcId::Ilo {
-            assert!(found.is_none(), "expected exactly one Ilo on the Surface");
+            assert!(found.is_none(), "expected exactly one Ilo in Nivalis Basin");
             found = Some((entity, dead, has_collider));
         }
     }
-    found.expect("Ilo must spawn at his camp on the Surface")
+    found.expect("Ilo must spawn at his camp in Nivalis Basin")
 }
 
 fn map_shows_location(app: &mut App, location_name: &str) -> bool {
@@ -69,8 +69,8 @@ fn map_shows_location(app: &mut App, location_name: &str) -> bool {
         let mut sheets = world.query::<(Entity, &MapSheet, &mut ComputedNode)>();
         let (sheet, _, mut computed) = sheets
             .iter_mut(world)
-            .find(|(_, sheet, _)| sheet.0 == Area::Surface)
-            .expect("the Map tab spawns a Surface sheet");
+            .find(|(_, sheet, _)| sheet.0 == Area::NivalisBasin)
+            .expect("the Map tab spawns a Nivalis Basin sheet");
         *computed = ComputedNode {
             size: Vec2::new(640.0, 400.0),
             inverse_scale_factor: 1.0,
@@ -281,7 +281,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, Area::OldRelay);
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,
@@ -309,7 +309,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, Area::OldRelay);
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,

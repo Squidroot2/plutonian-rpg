@@ -113,7 +113,7 @@ pub fn bed_world_with_placements(
         Collider::sphere(0.5),
     ));
     crate::content::test_npcs()
-        .hit_behaviors(crate::content::NpcId::Nemi, crate::nemi::GROUND_OFFSET)
+        .hit_behaviors(crate::content::NpcId::Nemi)
         .insert_into_world(&mut nemi);
     let mut corpse = Entity::PLACEHOLDER;
     use EncounterId::*;
@@ -136,7 +136,7 @@ pub fn bed_world_with_placements(
     let guards = placements.guard_posts().map(|entry| {
         (
             Guard(entry.post()),
-            Area::Surface,
+            Area::NivalisBasin,
             entry.class(),
             entry.home(),
             140,

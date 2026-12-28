@@ -284,7 +284,7 @@ fn discover_inn(app: &mut App) {
         assert_eq!(
             world
                 .resource::<Locations>()
-                .region_at(Area::Surface, position)
+                .region_at(Area::NivalisBasin, position)
                 .map(|region| region.id),
             Some(ContentId::new("listening_flats")),
             "the inn road left the Flats at {position}"
@@ -389,7 +389,7 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
     reload_checkpoint(&mut app);
     let world = app.world();
     assert_eq!(world.resource::<RespawnClock>().day(), 0);
-    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
     assert!(world.actor_data::<Player>().grounded);
     assert!(
         world
@@ -447,11 +447,11 @@ fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
     assert!(
         app.world()
             .resource::<LiveAreaRecords>()
-            .is_absent(Area::Surface)
+            .is_absent(Area::NivalisBasin)
     );
     transfer_to_area(
         &mut app,
-        Area::Surface,
+        Area::NivalisBasin,
         crate::worm_nest::surface_return_probe(),
     );
     assert_keeper_at_post(&mut app, post);
@@ -539,8 +539,8 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
         "startup Area is resident"
     );
     assert!(
-        records.is_absent(Area::Surface),
-        "Surface reconstructs as absent"
+        records.is_absent(Area::NivalisBasin),
+        "Nivalis Basin reconstructs as absent"
     );
     let checkpoint_beds = app
         .world_mut()
@@ -561,19 +561,20 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     assert_at_origin(&app, TEST_WORM_NEST_BED);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
 
-    // Entering the Surface rebuilds it from the absent checkpoint records:
+    // Entering Nivalis Basin rebuilds it from the absent checkpoint records:
     // the defeated innkeeper stays defeated and the guards stay hostile.
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::Surface,
+            area: Area::NivalisBasin,
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             portal: None,
         });
     step_until(&mut app, 2000, |world| {
-        world.actor_data::<Player>().area == Area::Surface && world.actor_data::<Player>().grounded
+        world.actor_data::<Player>().area == Area::NivalisBasin
+            && world.actor_data::<Player>().grounded
     });
     let restored_keeper = innkeeper(app.world_mut());
     assert_ne!(restored_keeper, keeper);
@@ -601,7 +602,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
         .to_owned();
     let (keeper, nemi) = stage_defeated_surface(&mut app);
 
-    // Enter the Worm Nest through the cove burrow, leaving the Surface
+    // Enter the Worm Nest through the cove burrow, leaving Nivalis Basin
     // absent, and clear the vestibule worms so the landing stays quiet
     // for the sleep menu.
     place_player(
@@ -619,7 +620,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     assert!(
         app.world()
             .resource::<LiveAreaRecords>()
-            .is_absent(Area::Surface)
+            .is_absent(Area::NivalisBasin)
     );
     assert_eq!(
         app.world_mut()
@@ -627,7 +628,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
             .iter(app.world())
             .count(),
         0,
-        "Nemi is absent with the Surface"
+        "Nemi is absent with Nivalis Basin"
     );
     for id in [
         "worm_nest_vestibule_west_worm",
@@ -665,7 +666,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
         .unwrap_or(0);
     assert_eq!(save_files, 0, "plain interior sleep writes no save file");
 
-    // Sleep and Save captures the full world, absent Surface included.
+    // Sleep and Save captures the full world, absent Nivalis Basin included.
     sleep_through_menu(
         &mut app,
         approach,
@@ -691,12 +692,12 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     );
 
     // Loading the interior checkpoint returns to the interior bed, and
-    // combat death recovers there too, with the Surface still absent.
+    // combat death recovers there too, with Nivalis Basin still absent.
     reload_checkpoint(&mut app);
     assert_at_origin(&app, TEST_WORM_NEST_BED);
     assert_eq!(app.world().resource::<RespawnClock>().day(), saved_day);
     let records = app.world().resource::<LiveAreaRecords>();
-    assert!(records.is_absent(Area::Surface));
+    assert!(records.is_absent(Area::NivalisBasin));
     assert!(!records.is_absent(Area::WormNest));
     assert_eq!(app.world().actor_data::<Scrip>().0, 42);
     assert!(app.world().actor_data::<Inventory>().count(ItemKind::Scrap) >= 2);
@@ -709,11 +710,11 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     assert_at_origin(&app, TEST_WORM_NEST_BED);
     assert_eq!(app.world().resource::<RespawnClock>().day(), saved_day);
 
-    // Returning to the Surface rebuilds it from the absent records the
+    // Returning to the Nivalis Basin rebuilds it from the absent records the
     // interior checkpoint carried.
     transfer_to_area(
         &mut app,
-        Area::Surface,
+        Area::NivalisBasin,
         crate::worm_nest::surface_return_probe(),
     );
     let restored_keeper = innkeeper(app.world_mut());
@@ -750,7 +751,7 @@ fn defeat_eventually(app: &mut App, target: Entity) {
     step_until(app, 50, |world| world.get::<Dead>(target).is_some());
 }
 
-/// Durable Surface state that must survive as absent records while the
+/// Durable Nivalis Basin state that must survive as absent records while the
 /// player sleeps in the Worm Nest: a dead innkeeper and Nemi, hostile
 /// guards, scrip, and a fed player carrying scrap. Returns the
 /// innkeeper and Nemi entities defeated here.
@@ -1259,7 +1260,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
             .has_occurred(QuestAction::ReceivedCellarKey)
     );
 
-    // Travel away and back with the Surface absent; the unlooted key
+    // Travel away and back with Nivalis Basin absent; the unlooted key
     // waits in the corpse exactly as left.
     place_player(
         &mut app,
@@ -1274,7 +1275,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
             + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::Surface);
+    wait_for_playable_area(&mut app, Area::NivalisBasin);
     let keeper = innkeeper(app.world_mut());
     assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
     assert_keeper_bag_keyless(app.world(), keeper);
@@ -1405,7 +1406,7 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
     assert!(!journal.can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation));
 }
 
-/// Defeat the Surface storeroom roach and wait for the journal credit.
+/// Defeat the Nivalis Basin storeroom roach and wait for the journal credit.
 fn clear_inn_storeroom_roach(app: &mut App) {
     let roster = crate::content::test_placements()
         .inn_infestation_roster()
@@ -1420,7 +1421,7 @@ fn clear_inn_storeroom_roach(app: &mut App) {
 }
 
 /// Descend through the hatch, defeat every cellar roach in roster
-/// order, and climb back to the Surface.
+/// order, and climb back to Nivalis Basin.
 fn clear_inn_cellar_roaches(app: &mut App) {
     let roster = crate::content::test_placements()
         .inn_infestation_roster()
@@ -1448,7 +1449,7 @@ fn clear_inn_cellar_roaches(app: &mut App) {
             + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_playable_area(app, Area::Surface);
+    wait_for_playable_area(app, Area::NivalisBasin);
 }
 
 fn inn_save_files(app: &App) -> usize {

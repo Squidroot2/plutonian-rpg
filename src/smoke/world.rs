@@ -24,7 +24,7 @@ use crate::{
     dialogue::{Dialogue, Page, Screen},
     interaction::{InteractionTarget, Nearby},
     nemi::Nemi,
-    player::{CharacterProgress, Player, PlayerRead},
+    player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerRead},
     player_menu::PlayerMenu,
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
     quest::{QuestAction, QuestEvent, QuestJournal, REST_BEFORE_THE_RELAY},
@@ -581,7 +581,9 @@ fn drive_approach_nemi(ctx: &mut WorldDrive) {
     if !placed {
         let nemi = ctx.nemi.translation;
         let (_, _, transform, _, _) = &mut *ctx.player;
-        transform.translation = nemi + Vec3::new(0.0, 0.1, 1.5);
+        // Nemi's origin is at her feet; stand the player at his own
+        // resting origin height above that ground point.
+        transform.translation = nemi + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.1, 1.5);
         *ctx.phase = WorldCheck::ApproachNemi { placed: true };
         return;
     }

@@ -65,7 +65,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --cre
     --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
     --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.\n\
     --dialogue Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.\n\
-    --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
+    --view <spec>  Capture one Nivalis Basin spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges), player=<shown|hidden> (default shown; hidden also hides everything worn or carried).\n\
     --save <fixture.json>  Start --view runs from a save in the `plutonian-save inspect --json` format instead of a new game. The fixture is not modified.";
@@ -744,7 +744,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
-                Area::Surface,
+                Area::NivalisBasin,
                 COURTYARD_SPOT,
                 COURTYARD_LOOK_TARGET,
                 0.14,
@@ -776,7 +776,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
-                Area::Surface,
+                Area::NivalisBasin,
                 NEMI_APPROACH_SPOT,
                 nemi,
                 0.18,
@@ -795,7 +795,7 @@ fn drive_world(mut drive: WorldDrive) {
                     &mut dodge,
                     &mut transform,
                     &mut drive.orbit,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     CAVERN_CHAMBER_SPOT,
                     CAVERN_LOOK_TARGET,
                     0.22,
@@ -804,7 +804,7 @@ fn drive_world(mut drive: WorldDrive) {
                 assert_eq!(
                     drive
                         .locations
-                        .hud_label(Area::Surface, transform.translation),
+                        .hud_label(Area::NivalisBasin, transform.translation),
                     "HUSHCAP CAVERNS"
                 );
                 *drive.step = ShotStep::SettleCavern(SETTLE_FRAMES);
@@ -1010,7 +1010,7 @@ fn drive_landscapes(drive: &mut WorldDrive) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         probe,
         target,
         pitch,
@@ -1179,7 +1179,7 @@ mod tests {
                 let filter = SpatialQueryFilter::default();
                 let (pitch, distance) = (orbit.pitch, orbit.distance);
 
-                for area in [Area::WormNest, Area::OldRelay, Area::Surface] {
+                for area in [Area::WormNest, Area::OldRelay, Area::NivalisBasin] {
                     place_player(
                         &spatial,
                         &filter,

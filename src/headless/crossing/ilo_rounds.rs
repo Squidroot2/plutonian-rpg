@@ -37,7 +37,7 @@ fn find_ilo(world: &mut World) -> Entity {
         .query::<(Entity, &NpcId)>()
         .iter(world)
         .find_map(|(entity, &id)| (id == NpcId::Ilo).then_some(entity))
-        .expect("Ilo spawns on the Surface")
+        .expect("Ilo spawns in Nivalis Basin")
 }
 
 fn ilo_position(world: &World, ilo: Entity) -> Vec3 {
@@ -49,7 +49,7 @@ fn ilo_position(world: &World, ilo: Entity) -> Vec3 {
 
 fn cot_approach() -> Vec3 {
     checkpoint_origin(ILO_CAMP_BED)
-        .expect("Ilo's camp cot resolves to a Surface origin")
+        .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }
 
@@ -321,14 +321,14 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
         "continue rounds after mid-route reload",
     );
 
-    // Leave the Surface while Ilo is away from camp and return.
+    // Leave Nivalis Basin while Ilo is away from camp and return.
     power_relay(app.world_mut());
     use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
     wait_for_transfer(&mut app, Area::OldRelay);
     use_dungeon(&mut app, crate::dungeon::DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let ilo = find_ilo(app.world_mut());
-    assert_standing_on_walkable_ground(&mut app, ilo, "after Surface re-entry");
+    assert_standing_on_walkable_ground(&mut app, ilo, "after Nivalis Basin re-entry");
     step_until(&mut app, WALK_BUDGET, |world| {
         ilo_position(world, ilo).xz().distance(ILO_POST.xz()) > 8.0
     });

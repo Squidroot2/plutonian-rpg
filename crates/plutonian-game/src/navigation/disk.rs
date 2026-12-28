@@ -60,7 +60,7 @@ fn layout_slug(layout: WorldLayout) -> &'static str {
 
 fn area_slug(area: Area) -> &'static str {
     match area {
-        Area::Surface => "surface",
+        Area::NivalisBasin => "surface",
         Area::OldRelay => "old-relay",
         Area::WormNest => "worm-nest",
         Area::InnCellar => "inn-cellar",
@@ -811,7 +811,7 @@ mod tests {
         };
         let base_mesh = fp_for(
             WorldLayout::Campaign,
-            Area::Surface,
+            Area::NivalisBasin,
             AgentSize::Humanoid,
             0.25,
             &base_settings,
@@ -822,7 +822,7 @@ mod tests {
             mutate(&mut settings);
             fp_for(
                 WorldLayout::Campaign,
-                Area::Surface,
+                Area::NivalisBasin,
                 AgentSize::Humanoid,
                 0.25,
                 &settings,
@@ -834,7 +834,7 @@ mod tests {
                 "layout",
                 fp_for(
                     WorldLayout::SmokeArena,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     AgentSize::Humanoid,
                     0.25,
                     &base_settings,
@@ -856,7 +856,7 @@ mod tests {
                 "size",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     AgentSize::Large,
                     0.25,
                     &base_settings,
@@ -867,7 +867,7 @@ mod tests {
                 "cell_size_m",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     AgentSize::Humanoid,
                     0.125,
                     &base_settings,
@@ -890,7 +890,7 @@ mod tests {
                 "generator versions",
                 fp_for(
                     WorldLayout::Campaign,
-                    Area::Surface,
+                    Area::NivalisBasin,
                     AgentSize::Humanoid,
                     0.25,
                     &base_settings,
@@ -907,7 +907,7 @@ mod tests {
     fn saved_mesh_round_trips_and_corrupt_files_return_none() {
         let dir = TempDir::new("plutonian-nav-disk-test");
         let layout = WorldLayout::SmokeArena;
-        let area = Area::Surface;
+        let area = Area::NivalisBasin;
         let size = AgentSize::Humanoid;
         let original = sample_navmesh();
         let terrain = terrain_fingerprint([]);

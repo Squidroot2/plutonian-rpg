@@ -120,7 +120,7 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
                 "{area:?} keeps only its own effects"
             );
             use_dungeon(&mut app, exit);
-            wait_for_transfer(&mut app, Area::Surface);
+            wait_for_transfer(&mut app, Area::NivalisBasin);
             assert_eq!(effects(app.world_mut()), surface);
             app.update();
             let materials = app.world().resource::<Assets<StandardMaterial>>().len();

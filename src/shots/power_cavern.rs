@@ -108,7 +108,7 @@ fn place_shot(drive: &mut PowerCavernShotDrive, filter: &SpatialQueryFilter, ind
         dodge,
         transform,
         &mut drive.orbit,
-        Area::Surface,
+        Area::NivalisBasin,
         spot,
         target,
         pitch,

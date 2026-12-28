@@ -80,7 +80,7 @@ Story hunting camps and future open-ice patrols follow clear engagement and pers
   story sites such as the Fellow's captivity camp, the occupied [methane mine](methane-mine.md),
   and the fueled [snare site](snare-site.md) are **consequential**:
   defeated members never respawn, and their deaths, hostility, and unlooted corpses persist across sleep and [bed checkpoints](saves.md).
-  Non-story Clan sites — such as the three repeatable [Surface Clan Hideouts](clan-hideouts.md) —
+  Non-story Clan sites — such as the three repeatable [Nivalis Basin Clan Hideouts](clan-hideouts.md) —
   use disposable renewal without affecting story sites.
 
 ## Visual identity and camp language

@@ -23,7 +23,7 @@ use bevy::{
 const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     (
         "worm-nest-surface-entrance.png",
-        Area::Surface,
+        Area::NivalisBasin,
         Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
         Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
         0.28,
@@ -184,7 +184,7 @@ fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter
             .find_map(|(entity, target)| {
                 (*target == DungeonTarget::WormNestEntrance).then_some(entity)
             })
-            .expect("the Surface cove has its entrance");
+            .expect("the Nivalis Basin cove has its entrance");
         drive.commands.trigger(UseDungeonTarget(entrance));
         *drive.step = ShotStep::WormNest(Step::WaitDescend);
     } else if index + 1 < SHOTS.len() {

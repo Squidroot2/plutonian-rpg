@@ -299,7 +299,7 @@ fn assert_orren_reply(world: &World, reached: Reached) {
 fn spawn_orren(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
-            Speaker::new(NpcId::Orren, Area::Surface, 0.35),
+            Speaker::new(NpcId::Orren, Area::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ))
         .id()
@@ -609,7 +609,7 @@ fn bed_requires_the_interact_key_and_clear_reach() {
 #[test]
 fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
     let mut app = test_app();
-    // The player stands on the Surface: an interior checkpoint bed and
+    // The player stands in Nivalis Basin: an interior checkpoint bed and
     // a bed with an unknown identity must never be offered, matching
     // the sleep systems' refusal, while the tent bed still is.
     app.world_mut().spawn((
@@ -692,7 +692,7 @@ fn menu_action_alone_starts_dialogue_but_does_not_collect_pickups_or_loot_corpse
     app.world_mut().spawn((
         Name::new("Ice worm"),
         Transform::from_xyz(0.0, 0.0, -2.0),
-        CorpseLoot::new(ItemKind::WormMeat, Area::Surface),
+        CorpseLoot::new(ItemKind::WormMeat, Area::NivalisBasin),
         Dead,
     ));
     press_key(&mut app, KeyCode::Enter);
@@ -1017,7 +1017,7 @@ fn corpse_selection_checks_sight_and_reach_and_looting_rejects_the_wrong_area() 
         .spawn((
             Name::new("Ice worm"),
             Transform::from_xyz(0.0, 0.0, -2.0),
-            CorpseLoot::new(ItemKind::WormMeat, Area::Surface),
+            CorpseLoot::new(ItemKind::WormMeat, Area::NivalisBasin),
         ))
         .id();
 
@@ -1035,7 +1035,7 @@ fn corpse_selection_checks_sight_and_reach_and_looting_rejects_the_wrong_area() 
     app.world_mut()
         .get_mut::<CorpseLoot>(corpse)
         .expect("loot")
-        .area = Area::Surface;
+        .area = Area::NivalisBasin;
     app.world_mut()
         .get_mut::<Transform>(corpse)
         .expect("position")
@@ -1091,7 +1091,7 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     }
     world.spawn((
         NpcId::Tovan,
-        Speaker::new(NpcId::Tovan, Area::Surface, 1.0),
+        Speaker::new(NpcId::Tovan, Area::NivalisBasin, 1.0),
         crate::crossing::tovan_merchant(),
         Dead,
         Transform::from_xyz(0.0, 0.0, -1.0),
@@ -1195,7 +1195,7 @@ fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
     app.world_mut()
         .spawn((
             npc,
-            Speaker::new(npc, Area::Surface, 1.0),
+            Speaker::new(npc, Area::NivalisBasin, 1.0),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
         .id()
@@ -1444,7 +1444,7 @@ fn setup_tovan_tutorial(world: &mut World) -> Entity {
     world
         .spawn((
             NpcId::Tovan,
-            Speaker::new(NpcId::Tovan, Area::Surface, 1.0),
+            Speaker::new(NpcId::Tovan, Area::NivalisBasin, 1.0),
             crate::crossing::tovan_merchant(),
             Transform::from_xyz(0.0, 0.0, -1.0),
         ))
@@ -1478,13 +1478,19 @@ pub(crate) fn buy_pouches(app: &mut App, tovan: Entity, quantity: u32) {
     assert_eq!(world.actor_data::<Inventory>().count(item), quantity);
 }
 
-pub(crate) fn use_workshop_station(app: &mut App, recipe: &Recipe, runs: u32) {
+fn use_workshop_station(app: &mut App, tovan: Entity, recipe: &Recipe, runs: u32) {
     let world = app.world_mut();
     let station_x = INTERACT_RANGE + 1.0;
-    world.spawn((
+    let station = crate::test_app::spawn_crafting_station(
+        world,
         recipe.station,
-        Transform::from_xyz(station_x, INTERACT_HEIGHT, -1.0),
-    ));
+        Area::default(),
+        Vec3::new(station_x, INTERACT_HEIGHT, -1.0),
+    );
+    let member = *world
+        .get::<crate::world::AreaMember>(station)
+        .expect("station owner");
+    world.entity_mut(tovan).insert(member);
     world.actor_data_mut::<Transform>().translation.x = station_x;
     for ingredient in &recipe.ingredients {
         assert!(world.actor_data_mut::<Inventory>().add(
@@ -1579,7 +1585,7 @@ fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
         runs > 1,
         "the lesson should exercise a partly completed craft goal"
     );
-    use_workshop_station(&mut app, recipe, runs);
+    use_workshop_station(&mut app, tovan, recipe, runs);
     craft_potions(&mut app, CraftAmount::One);
     assert_eq!(crafting_entry(&app).1.crafted, recipe.output.quantity);
     let snapshot = app.world().resource::<QuestJournal>().snapshot();
@@ -1680,7 +1686,7 @@ fn authored_pickup_records_its_id_only_after_collection_in_the_right_area() {
     assert!(app.world().resource::<CollectedPickups>().0.is_empty());
     assert!(app.world().get_entity(entity).is_ok());
 
-    marker.area = Area::Surface;
+    marker.area = Area::NivalisBasin;
     app.world_mut().entity_mut(entity).insert(marker);
     let next_key = {
         let mut bag = app.world_mut().actor_data_mut::<Inventory>();

@@ -58,7 +58,7 @@ pub struct PickupPlacement {
 /// duplicating encounter ID lists or counts in quest logic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum EncounterGroup {
-    /// Permanent Crossing Inn infestation spanning the Surface storeroom and `Area::InnCellar`.
+    /// Permanent Crossing Inn infestation spanning the Nivalis Basin storeroom and `Area::InnCellar`.
     InnInfestation,
 }
 
@@ -292,7 +292,7 @@ impl Placements {
         let mut cellar = BTreeSet::new();
         for entry in self.group(EncounterGroup::InnInfestation) {
             match entry.area {
-                Area::Surface => {
+                Area::NivalisBasin => {
                     if storeroom.is_some() {
                         return None;
                     }
@@ -617,14 +617,16 @@ impl Placements {
                 .get(entry.enemy)
                 .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
             match entry.area {
-                Area::Surface => {
+                Area::NivalisBasin => {
                     if enemy.archetype() != EnemyArchetype::Roach {
                         return Err(format!(
-                            "Surface inn infestation encounter {id} must use Roach"
+                            "Nivalis Basin inn infestation encounter {id} must use Roach"
                         ));
                     }
                     if surface_count > 0 {
-                        return Err(format!("Duplicate Surface inn infestation encounter {id}"));
+                        return Err(format!(
+                            "Duplicate Nivalis Basin inn infestation encounter {id}"
+                        ));
                     }
                     surface_count += 1;
                 }
@@ -651,13 +653,13 @@ impl Placements {
         }
         if surface_count > 0 && cellar_count == 0 {
             return Err(
-                "Inn infestation requires at least one Area::InnCellar encounter alongside the Surface storeroom roach"
+                "Inn infestation requires at least one Area::InnCellar encounter alongside the Nivalis Basin storeroom roach"
                     .into(),
             );
         }
         if surface_count == 0 && cellar_count > 0 {
             return Err(
-                "Inn infestation requires one Surface storeroom roach alongside Area::InnCellar encounters"
+                "Inn infestation requires one Nivalis Basin storeroom roach alongside Area::InnCellar encounters"
                     .into(),
             );
         }
@@ -844,7 +846,7 @@ mod tests {
         app.cleanup();
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
-            area: crate::world::Area::Surface,
+            area: crate::world::Area::NivalisBasin,
             seed_pickups: true,
         });
         world.flush();
@@ -944,7 +946,7 @@ mod tests {
         app.cleanup();
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
-            area: crate::world::Area::Surface,
+            area: crate::world::Area::NivalisBasin,
             seed_pickups: true,
         });
         world.flush();
@@ -956,7 +958,7 @@ mod tests {
                 guard_id,
                 guard_class,
                 Dead,
-                CorpseLoot::empty(Area::Surface),
+                CorpseLoot::empty(Area::NivalisBasin),
             ))
             .id();
         world
@@ -973,7 +975,7 @@ mod tests {
             .expect("consequential pose")
             .translation = pose;
 
-        world.write_message(crate::save::RenewArea(Area::Surface));
+        world.write_message(crate::save::RenewArea(Area::NivalisBasin));
         world
             .run_system_once(renew_encounters)
             .expect("renewal system");

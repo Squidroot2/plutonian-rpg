@@ -32,7 +32,7 @@ pub(super) fn break_destination(world: &mut World, area: Area) {
     let pair = Some((missing.clone(), missing));
     match area {
         Area::OldRelay => assets.relay = pair,
-        Area::Surface => assets.outpost = pair,
+        Area::NivalisBasin => assets.outpost = pair,
         _ => panic!("unsupported failure fixture"),
     }
 }
@@ -80,7 +80,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         .query_filtered::<Entity, With<Player>>()
         .single(world)
         .expect("player");
-    let surface = instance(world, Area::Surface);
+    let surface = instance(world, Area::NivalisBasin);
     // Leave an unrelated scene permanently pending to exercise the local wait.
     let pending = world
         .spawn((PendingScene, SessionEntity, AreaMember(surface)))
@@ -211,12 +211,12 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     app.update();
     assert_racked_spear(app.world_mut(), None);
     let world = app.world_mut();
-    let surface = instance(world, Area::Surface);
+    let surface = instance(world, Area::NivalisBasin);
     let placement = world
         .resource::<Placements>()
         .pickups()
-        .find(|placement| placement.area == Area::Surface)
-        .expect("Surface placement")
+        .find(|placement| placement.area == Area::NivalisBasin)
+        .expect("Nivalis Basin placement")
         .id;
     world.resource_mut::<CollectedPickups>().0.insert(placement);
     let mut journal = world.resource_mut::<QuestJournal>();
@@ -224,10 +224,10 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     journal.record(QuestAction::RecoveredCore);
     journal.record(QuestAction::ReturnedCore);
     assert!(journal.beacon_powered());
-    capture_area_records(world, Area::Surface);
+    capture_area_records(world, Area::NivalisBasin);
     remove_area(world, surface);
-    let rebuilt =
-        build_area(world, Area::Surface, LiveRestoreMode::Reentry).expect("Surface can rebuild");
+    let rebuilt = build_area(world, Area::NivalisBasin, LiveRestoreMode::Reentry)
+        .expect("Nivalis Basin can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
     assert_racked_spear(world, Some(AreaMember(rebuilt)));
@@ -287,7 +287,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
             .any(|pickup| pickup.area == Area::OldRelay)
     );
     load_session(&mut app);
-    assert_resident(app.world_mut(), Area::Surface);
+    assert_resident(app.world_mut(), Area::NivalisBasin);
     for action in [
         QuestAction::TalkedToNemi,
         QuestAction::RecoveredCore,
@@ -314,14 +314,14 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     let mut app = playing_campaign();
     let world = app.world_mut();
     power_relay(world);
-    let source = instance(world, Area::Surface);
+    let source = instance(world, Area::NivalisBasin);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
     assert!(world.resource::<GameAssets>().relay.is_none());
     break_destination(world, Area::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let world = app.world_mut();
-    assert_eq!(instance(world, Area::Surface), source);
+    assert_eq!(instance(world, Area::NivalisBasin), source);
     assert!(
         !world
             .resource::<QuestJournal>()
@@ -417,7 +417,7 @@ fn nemi_entity(world: &mut World) -> Entity {
         .query::<(Entity, &crate::content::NpcId)>()
         .iter(world)
         .find_map(|(entity, id)| (*id == crate::content::NpcId::Nemi).then_some(entity))
-        .expect("Nemi exists on Surface")
+        .expect("Nemi exists in Nivalis Basin")
 }
 
 fn seed_transfer_statuses(
@@ -688,7 +688,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     let mut app = playing_campaign();
     let world = app.world_mut();
     power_relay(world);
-    let source = instance(world, Area::Surface);
+    let source = instance(world, Area::NivalisBasin);
     let player = world.player_entity();
     let old_nemi = nemi_entity(world);
     let hatch = dungeon_entity(world, DungeonTarget::Hatch);
@@ -697,8 +697,8 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     // Phase 1: failed preparation before teardown.
     break_destination(world, Area::OldRelay);
     world.trigger(UseDungeonTarget(hatch));
-    wait_for_transfer(&mut app, Area::Surface);
-    assert_eq!(instance(app.world_mut(), Area::Surface), source);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
+    assert_eq!(instance(app.world_mut(), Area::NivalisBasin), source);
     assert_restored_statuses(app.world(), player, old_nemi, &seeded, "failed preparation");
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
@@ -728,8 +728,8 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
             notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
             portal: Some(DungeonTarget::Hatch),
         });
-    wait_for_transfer(&mut app, Area::Surface);
-    let rebuilt_surface = instance(app.world_mut(), Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
+    let rebuilt_surface = instance(app.world_mut(), Area::NivalisBasin);
     let rebuilt_nemi = nemi_entity(app.world_mut());
     assert_ne!(rebuilt_surface, source);
     assert_ne!(rebuilt_nemi, old_nemi);
@@ -755,7 +755,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
     use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::Surface);
+    wait_for_transfer(&mut app, Area::NivalisBasin);
     let final_nemi = nemi_entity(app.world_mut());
     assert!(
         app.world()
@@ -808,7 +808,7 @@ fn outgoing_shot(world: &mut World) -> Entity {
         .expect("one outgoing projectile")
 }
 
-/// A Surface caster's bolt, released through the shared cast cycle.
+/// A Nivalis Basin caster's bolt, released through the shared cast cycle.
 /// It hangs at the muzzle, so only teardown can remove it.
 fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
     let power = crate::content::ContentId::new("crystal_bolt");
@@ -833,13 +833,13 @@ fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
             crate::powers::caster_components(
                 crate::attributes::AttributeRanks::default(),
                 known,
-                Area::Surface,
+                Area::NivalisBasin,
             ),
             SessionEntity,
             Transform::from_xyz(0.0, 30.0, 0.0),
         ))
         .id();
-    own_in_area(&mut world.commands(), caster, Area::Surface);
+    own_in_area(&mut world.commands(), caster, Area::NivalisBasin);
     world.flush();
     let mut shots = world.query_filtered::<Entity, With<crate::ranged::RangedShot>>();
     let earlier: Vec<Entity> = shots.iter(world).collect();
