@@ -1218,7 +1218,7 @@ fn errand(depends_on: &str, starts_when: &str) -> String {
         r#"(id: "count_stores", title: "Count the Stores", summary: "Count.", completion: "Counted.",
         completion_xp: 10, depends_on: ["{depends_on}"], starts_when: [{starts_when}], first_objective: "count",
         objectives: [(id: "count", title: "Count", directions: "Count the stores.",
-            transitions: [(when: Action(AcceptedFindYourFooting), to: Complete)])]),"#
+            transitions: [(when: HasFact("accepted_find_your_footing"), to: Complete)])]),"#
     )
 }
 

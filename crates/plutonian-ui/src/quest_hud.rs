@@ -327,7 +327,7 @@ mod tests {
 
     /// Four-quest synthetic catalog: Alpha and Beta start at SessionStart,
     /// Gamma and Delta start on later actions, Beta completes on
-    /// ReturnedCore, and Alpha fails on AttackedNemi.
+    /// InstalledCore, and Alpha fails on AttackedNemi.
     const SYNTHETIC_CATALOG: &str = r#"[
         (
             id: "alpha",
@@ -355,7 +355,7 @@ mod tests {
             first_objective: "b_only",
             objectives: [
                 (id: "b_only", title: "Beta only step", directions: "Beta directions.",
-                 transitions: [(when: Action(ReturnedCore), to: Complete)]),
+                 transitions: [(when: Action(InstalledCore), to: Complete)]),
             ],
         ),
         (
@@ -470,7 +470,7 @@ mod tests {
 
         // Completing a tracked quest removes its pair.
         let (mut app, _) = hud_app(synthetic_journal(true));
-        record(&mut app, QuestAction::ReturnedCore);
+        record(&mut app, QuestAction::InstalledCore);
         assert_displayed(&mut app, &[ALPHA_FIRST_PAIR]);
 
         // Failing a tracked quest also removes its pair.

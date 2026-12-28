@@ -553,7 +553,7 @@ fn telling_ilo_works_before_or_after_repair_quest_and_death_blocks_nothing() {
         assert!(
             app.world()
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::MentionedIlosLantern)
+                .has_fact(crate::quest::FactId::new("mentioned_ilos_lantern"))
         );
         assert!(
             !offer_topic_and_select(&mut app, approach, "mention_lantern", false),
@@ -566,9 +566,19 @@ fn telling_ilo_works_before_or_after_repair_quest_and_death_blocks_nothing() {
         let mut app = playing_game();
         {
             let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            journal.record(QuestAction::AcceptedWaystoneRepair);
+            journal
+                .record_declared_fact(
+                    &crate::quest::test_facts(),
+                    crate::quest::FactId::new("accepted_waystone_repair"),
+                )
+                .expect("shipped fact");
             journal.record(QuestAction::LitRoadWaystones);
-            journal.record(QuestAction::ReportedWaystoneRepair);
+            journal
+                .record_declared_fact(
+                    &crate::quest::test_facts(),
+                    crate::quest::FactId::new("reported_waystone_repair"),
+                )
+                .expect("shipped fact");
             assert!(journal.is_complete(WAYSTONE_REPAIR));
         }
         gather_pickup(&mut app, LANTERN_PICKUP_ID, 0.8);

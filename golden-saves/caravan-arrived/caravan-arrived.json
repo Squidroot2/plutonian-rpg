@@ -768,7 +768,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 61,
+  "format_version": 62,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -776,17 +776,17 @@
   "journal": {
     "facts": [
       "accepted_tovan_mycelium",
+      "reported_archive_hushcap",
+      "returned_beacon_core",
       "showed_tovan_mycelium"
     ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
-      "ReturnedCore",
       "EnteredRelay",
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "ReportedArchiveHushcap",
       "DefeatedFiveCavernHushcaps",
       "CaravanArrived",
       "RestedAtBed"

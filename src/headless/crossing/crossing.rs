@@ -363,10 +363,16 @@ fn open_crossing(app: &mut App) {
 
     // Seed the preceding Relay story; the cavern defeats go through combat and quest tracking.
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
+        journal.record(action);
+    }
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("returned_beacon_core"),
+        )
+        .expect("shipped fact");
     for action in [
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
         QuestAction::EnteredRelay,
         QuestAction::OpenedArchiveGate,
         QuestAction::ReadSurveyLog,
@@ -374,7 +380,12 @@ fn open_crossing(app: &mut App) {
         journal.record(action);
     }
     journal.offer_cavern_report();
-    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("reported_archive_hushcap"),
+        )
+        .expect("shipped fact");
     assert_eq!(
         journal.status(CONTAIN_THE_HUSHCAPS),
         Some(QuestStatus::Active)
@@ -402,7 +413,7 @@ fn open_crossing(app: &mut App) {
             journal.status(CONTAIN_THE_HUSHCAPS),
             Some(QuestStatus::Active)
         );
-        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert!(journal.expects_fact(crate::quest::FactId::new("reported_cavern_hushcaps")));
     }
     report_cavern_hushcaps_to_nemi(app);
 }

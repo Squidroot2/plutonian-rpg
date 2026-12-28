@@ -363,7 +363,7 @@ mod tests {
             AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, sync_auditor_door,
         },
         npc_route::NpcRoute,
-        quest::{QuestAction, test_journal},
+        quest::{FactId, QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
         world::AreaId,
     };
@@ -398,18 +398,14 @@ mod tests {
             .expect("the shipped catalog assigns the auditor door");
 
         let mut journal = test_journal();
-        for action in [
-            QuestAction::AcceptedWaystoneRepair,
-            QuestAction::LitRoadWaystones,
-        ] {
-            journal.record(action);
-        }
+        journal.record_fact(FactId::new("accepted_waystone_repair"));
+        journal.record(QuestAction::LitRoadWaystones);
         assert!(
             !ilo.when.holds(&journal),
             "lighting the last waystone satisfies its objective before the report completes the quest"
         );
         assert!(!door.when.holds(&journal));
-        journal.record(QuestAction::ReportedWaystoneRepair);
+        journal.record_fact(FactId::new("reported_waystone_repair"));
         assert!(ilo.when.holds(&journal), "the report activates the rounds");
         journal.record(QuestAction::AuditorAtInn);
         assert!(door.when.holds(&journal));
@@ -508,6 +504,12 @@ mod tests {
             .record(action);
     }
 
+    fn record_fact(app: &mut App, fact: FactId) {
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record_fact(fact);
+    }
+
     /// A data-only catalog with the shipped slots, parameterised over
     /// Ilo's rule so tests can reinsert equivalent catalogs, rename the
     /// owning rule, or swap its predicate without touching Rust.
@@ -581,9 +583,9 @@ mod tests {
         camp.facing_xz = [1.0, 0.0];
         app.insert_resource(placements);
 
-        record(&mut app, QuestAction::AcceptedWaystoneRepair);
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
         record(&mut app, QuestAction::LitRoadWaystones);
-        record(&mut app, QuestAction::ReportedWaystoneRepair);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
         app.update();
 
         let camp_stop = app
@@ -603,7 +605,7 @@ mod tests {
         let (mut app, ilo, door) = reconcile_app("fixture_ilo_rounds", COMPLETED_WAYSTONE);
 
         // Accepting opens the door (quest active) but starts no rounds.
-        record(&mut app, QuestAction::AcceptedWaystoneRepair);
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
         app.update();
         app.update();
         assert!(
@@ -632,7 +634,7 @@ mod tests {
 
         // Reporting completes the quest: the owned route starts and the
         // door closes again because its own predicate no longer holds.
-        record(&mut app, QuestAction::ReportedWaystoneRepair);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
         app.update();
         assert_eq!(
             route_stop(&app, ilo),
@@ -698,13 +700,9 @@ mod tests {
     #[test]
     fn replacement_rollback_death_and_rebuild_reconcile_by_slot() {
         let (mut app, ilo, door) = reconcile_app("renamed_ilo_rounds", COMPLETED_WAYSTONE);
-        for action in [
-            QuestAction::AcceptedWaystoneRepair,
-            QuestAction::LitRoadWaystones,
-            QuestAction::ReportedWaystoneRepair,
-        ] {
-            record(&mut app, action);
-        }
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
+        record(&mut app, QuestAction::LitRoadWaystones);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
         app.update();
         assert_eq!(
             marker_id(&app, ilo),
@@ -765,7 +763,7 @@ mod tests {
             .expect("travel movement")
             .destination = Some(Vec3::ZERO);
         let mut rolled_back = test_journal();
-        rolled_back.record(QuestAction::AcceptedWaystoneRepair);
+        rolled_back.record_fact(FactId::new("accepted_waystone_repair"));
         app.world_mut().insert_resource(rolled_back);
         app.update();
         assert_eq!(
@@ -787,7 +785,7 @@ mod tests {
 
         // Death stops the owned route even while its predicate holds.
         record(&mut app, QuestAction::LitRoadWaystones);
-        record(&mut app, QuestAction::ReportedWaystoneRepair);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
         app.update();
         assert!(route_stop(&app, ilo).is_some());
         app.world_mut().entity_mut(ilo).insert(Dead);

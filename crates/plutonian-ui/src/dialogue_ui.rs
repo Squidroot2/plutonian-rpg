@@ -1705,13 +1705,15 @@ mod tests {
         // can start, then accept it: the fixture reply records the same
         // fact the samples topic records.
         let mut journal = world.resource_mut::<QuestJournal>();
-        for action in [
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
-        ] {
+        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
             journal.record(action);
         }
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                FactId::new("returned_beacon_core"),
+            )
+            .expect("shipped fact");
         journal
             .record_declared_fact(
                 &plutonian_game::quest::test_facts(),

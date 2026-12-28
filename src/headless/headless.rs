@@ -1534,7 +1534,11 @@ fn prepare_saved_state(app: &mut App) {
     world.resource_mut::<QuestJournal>().offer_cavern_report();
     world
         .resource_mut::<QuestJournal>()
-        .record(QuestAction::ReportedArchiveHushcap);
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("reported_archive_hushcap"),
+        )
+        .expect("shipped fact");
     world.resource_mut::<QuestJournal>().take_completion_xp();
     for id in [
         EncounterId::Added(crate::content::ContentId::new("relay_roach")),
@@ -1686,7 +1690,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         quest.status(CONTAIN_THE_HUSHCAPS),
         Some(QuestStatus::Active)
     );
-    assert!(quest.has_occurred(QuestAction::ReportedArchiveHushcap));
+    assert!(quest.has_fact(crate::quest::FactId::new("reported_archive_hushcap")));
     assert!(!quest.has_occurred(QuestAction::AttackedNemi));
     assert!(world.resource::<DungeonProgress>().gate_open());
     assert_restored_encounters(world);

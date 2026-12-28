@@ -3,7 +3,7 @@ use crate::{
     camera::Orbit,
     dungeon::{DungeonTarget, ORIGIN, UseDungeonTarget},
     player::{Dodge, Player},
-    quest::{QuestAction, QuestJournal},
+    quest::{FactCatalog, FactId, QuestAction, QuestJournal},
     world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -49,6 +49,7 @@ pub(super) struct RelayShotDrive<'w, 's> {
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
     journal: ResMut<'w, QuestJournal>,
+    facts: Res<'w, FactCatalog>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
     out_dir: Res<'w, OutputDir>,
@@ -71,13 +72,13 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
     match *drive.step {
         ShotStep::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
-            for action in [
-                QuestAction::TalkedToNemi,
-                QuestAction::RecoveredCore,
-                QuestAction::ReturnedCore,
-            ] {
+            for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
                 drive.journal.record(action);
             }
+            drive
+                .journal
+                .record_declared_fact(&drive.facts, FactId::new("returned_beacon_core"))
+                .expect("shipped fact");
             let hatch = drive
                 .targets
                 .iter()

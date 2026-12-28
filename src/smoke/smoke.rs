@@ -1724,7 +1724,9 @@ fn check_beacon_quest(
                 };
                 return;
             }
-            if quest.expects(QuestAction::ReturnedCore) && !*core_checked {
+            if quest.expects_fact(crate::quest::FactId::new("returned_beacon_core"))
+                && !*core_checked
+            {
                 assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
                 keys.press(KeyCode::KeyI);
                 *step = ArenaStep::SelectCore;

@@ -13,7 +13,7 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::PlayerWorldExt as _,
     quest::{
-        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
+        CONTAIN_THE_HUSHCAPS, FactId, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
         QuestId, QuestJournal, QuestPlugin, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM,
         restore_test_journal, test_relay_journal,
     },
@@ -47,7 +47,7 @@ impl Story {
             .add_plugins((QuestPlugin, TradingPlugin));
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
-        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal.record_fact(FactId::new("reported_archive_hushcap"));
         journal.record(QuestAction::DefeatedFiveCavernHushcaps);
         journal.take_completion_xp();
         app.insert_resource(journal);

@@ -223,7 +223,12 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     let mut journal = world.resource_mut::<QuestJournal>();
     journal.record(QuestAction::TalkedToNemi);
     journal.record(QuestAction::RecoveredCore);
-    journal.record(QuestAction::ReturnedCore);
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("returned_beacon_core"),
+        )
+        .expect("shipped fact");
     assert!(journal.beacon_powered());
     capture_area_records(world, AreaId::NivalisBasin);
     remove_area(world, surface);
@@ -289,15 +294,18 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     );
     load_session(&mut app);
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
-    for action in [
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
-    ] {
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
         app.world_mut()
             .resource_mut::<QuestJournal>()
             .record(action);
     }
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("returned_beacon_core"),
+        )
+        .expect("shipped fact");
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();

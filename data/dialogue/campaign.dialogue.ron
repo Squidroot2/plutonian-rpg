@@ -18,11 +18,11 @@
                 (
                     id: "accept_footing_drill",
                     label: "Can you teach me to cross the ice safely?",
-                    when: [Not(GuardsHostile), CanStart(quest: "find_your_footing", action: AcceptedFindYourFooting)],
+                    when: [Not(GuardsHostile), CanStartOnFact(quest: "find_your_footing", fact: "accepted_find_your_footing")],
                     reply: Outcomes([
                         (
                             id: "footing_drill_accepted",
-                            effects: [Record(AcceptedFindYourFooting)],
+                            effects: [RecordFact("accepted_find_your_footing")],
                             text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.\n\nQUEST STARTED / FIND YOUR FOOTING",
                         ),
                     ]),
@@ -30,11 +30,11 @@
                 (
                     id: "report_footing_drill",
                     label: "I finished the watch drill.",
-                    when: [Not(GuardsHostile), Expects(ReportedFindYourFooting)],
+                    when: [Not(GuardsHostile), ExpectsFact("reported_find_your_footing")],
                     reply: Outcomes([
                         (
                             id: "footing_drill_reported",
-                            effects: [Record(ReportedFindYourFooting)],
+                            effects: [RecordFact("reported_find_your_footing")],
                             text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
                         ),
                     ]),
@@ -67,7 +67,7 @@
                         ),
                         (
                             id: "core_missing",
-                            when: [Expects(ReturnedCore)],
+                            when: [ExpectsFact("returned_beacon_core")],
                             text: "Bring the beacon power core back to me first.",
                         ),
                         (
@@ -84,12 +84,12 @@
                         (
                             id: "early_core_returned",
                             when: [Expects(TalkedToNemi)],
-                            effects: [Record(TalkedToNemi), TakeItem(item: "beacon_core", count: 1), Record(ReturnedCore)],
+                            effects: [Record(TalkedToNemi), TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
                             text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
                         ),
                         (
                             id: "core_returned",
-                            effects: [TakeItem(item: "beacon_core", count: 1), Record(ReturnedCore)],
+                            effects: [TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
                             text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
                         ),
                     ]),
@@ -123,17 +123,17 @@
                 (
                     id: "report_archive_hushcap",
                     label: "I saw a mushroom creature in the archive",
-                    when: [Expects(ReportedArchiveHushcap)],
+                    when: [ExpectsFact("reported_archive_hushcap")],
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
                             when: [Occurred(DefeatedFiveCavernHushcaps)],
-                            effects: [Record(ReportedArchiveHushcap)],
+                            effects: [RecordFact("reported_archive_hushcap")],
                             text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                         ),
                         (
                             id: "cavern_briefing",
-                            effects: [Record(ReportedArchiveHushcap)],
+                            effects: [RecordFact("reported_archive_hushcap")],
                             text: "A Hushcap. Spores from South Basin have reached the gate approaches. The families can see our light, but the velliks won’t pull through a spore drift. Go south into the basin and follow the bend behind the ridge. Defeat five Hushcaps in the caverns. The gate will open when the drift thins.",
                         ),
                     ]),
@@ -141,7 +141,7 @@
                 (
                     id: "contain_the_hushcaps",
                     label: "What should I do about the Hushcaps?",
-                    when: [QuestActive("contain_the_hushcaps"), Not(Expects(ReportedArchiveHushcap))],
+                    when: [QuestActive("contain_the_hushcaps"), Not(ExpectsFact("reported_archive_hushcap"))],
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
@@ -157,19 +157,19 @@
                 (
                     id: "report_cavern_hushcaps",
                     label: "I defeated five Hushcaps in the caverns.",
-                    when: [Expects(ReportedCavernHushcaps)],
+                    when: [ExpectsFact("reported_cavern_hushcaps")],
                     reply: Outcomes([
                         // A caravan member who died before this report keeps Greet the Caravan
                         // from ever starting, so its start is announced only when it can happen.
                         (
                             id: "cavern_reported",
                             when: [CanStartOnFact(quest: "greet_the_caravan", fact: "accepted_greet_caravan")],
-                            effects: [Record(ReportedCavernHushcaps), RecordFact("accepted_greet_caravan")],
+                            effects: [RecordFact("reported_cavern_hushcaps"), RecordFact("accepted_greet_caravan")],
                             text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
                         ),
                         (
                             id: "cavern_reported_no_greeting",
-                            effects: [Record(ReportedCavernHushcaps)],
+                            effects: [RecordFact("reported_cavern_hushcaps")],
                             text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS",
                         ),
                     ]),
@@ -205,11 +205,11 @@
                 (
                     id: "out_of_practice",
                     label: "I'm a little out of practice",
-                    when: [Not(GuardsHostile), CanStart(quest: "find_your_footing", action: AcceptedFindYourFooting)],
+                    when: [Not(GuardsHostile), CanStartOnFact(quest: "find_your_footing", fact: "accepted_find_your_footing")],
                     reply: Outcomes([
                         (
                             id: "out_of_practice_orren",
-                            effects: [Record(TalkedToNemi), Record(AcceptedFindYourFooting)],
+                            effects: [Record(TalkedToNemi), RecordFact("accepted_find_your_footing")],
                             text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
                         ),
                     ]),
@@ -236,11 +236,11 @@
                 (
                     id: "inn_debrief",
                     label: "Here is my account from the overlook.",
-                    when: [Expects(DebriefedAuditor)],
+                    when: [ExpectsFact("debriefed_auditor")],
                     reply: Outcomes([
                         (
                             id: "auditor_debriefed",
-                            effects: [Record(DebriefedAuditor)],
+                            effects: [RecordFact("debriefed_auditor")],
                             text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.\n\nQUEST COMPLETE / DEBRIEF AT THE INN",
                         ),
                     ]),

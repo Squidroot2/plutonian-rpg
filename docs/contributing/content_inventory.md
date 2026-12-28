@@ -13,10 +13,6 @@ These need no new mechanic, or unblock the most authoring.
 
 | What | Why it matters | Change |
 | --- | --- | --- |
-| Isera's walk: `AcceptedIseraWalk`, `ReportedIseraWalk` | The last bespoke pair in the caravan conversations | Facts, as the other caravan quests use |
-| Choices that only dialogue records: `ReportedArchiveHushcap`, `ReportedCavernHushcaps`, `DebriefedAuditor` | No code reads them outside quest data | Facts |
-| Orren's drill: `AcceptedFindYourFooting`, `ReportedFindYourFooting` | Same shape | Facts, updating the drill's tips |
-| Ilo's road: `AskedAboutWaystones`, `MentionedIlosLantern`, `AcceptedWaystoneRepair`, `ReportedWaystoneRepair` | Same shape | Facts |
 | Defeating named encounters: the cavern hushcaps, the inn roaches | Authors can place an encounter but no quest can require its defeat | A quest condition naming placement keys, replacing `CAVERN_HUSHCAP_IDS`, its counter and the roach actions |
 
 ## Migrate later
@@ -29,7 +25,7 @@ These need a small mechanic first.
 | Discoveries: `DiscoveredInn`, `DiscoveredOverlook`, `DiscoveredWormNest` | A condition on a discovered [Location](../design/locations.md) |
 | `AteBraisedWorm` | A condition naming the item used |
 | `ReceivedCellarKey` | An item transfer effect, so the key is not special-cased on the keeper, the corpse and the console |
-| `SpokeToAuditor`, `TalkedToNemi`, `ReturnedCore` | Facts, once the camera, Nemi and enemy readers have a data-facing hook |
+| `SpokeToAuditor`, `TalkedToNemi` | Facts, once the camera and Nemi readers have a data-facing hook |
 | Guard hostility blocking *Find Your Footing* | A quest prerequisite any quest can declare |
 | The required quest list and `QuestId` constants | Shrinks as the readers above move; keep only the quests a mechanic names |
 

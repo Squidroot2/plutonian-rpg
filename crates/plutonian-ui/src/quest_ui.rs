@@ -478,8 +478,8 @@ mod tests {
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
         quest::{
-            LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
-            test_journal,
+            FactId, LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY,
+            WORM_NEST, test_facts, test_journal,
         },
     };
     use std::collections::BTreeMap;
@@ -721,10 +721,13 @@ mod tests {
     #[test]
     fn cavern_briefing_shows_an_empty_defeat_counter_in_the_active_log() {
         let mut journal = test_journal();
+        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
+            journal.record(action);
+        }
+        journal
+            .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))
+            .expect("shipped fact");
         for action in [
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
             QuestAction::EnteredRelay,
             QuestAction::OpenedArchiveGate,
             QuestAction::ReadSurveyLog,
@@ -733,7 +736,9 @@ mod tests {
             journal.record(action);
         }
         journal.offer_cavern_report();
-        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal
+            .record_declared_fact(&test_facts(), FactId::new("reported_archive_hushcap"))
+            .expect("shipped fact");
         let mut app = quest_log_app(journal);
         app.update();
         assert_eq!(
@@ -755,13 +760,13 @@ mod tests {
         // refresh the log; a change tick would not fire here.
         {
             let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            for action in [
-                QuestAction::TalkedToNemi,
-                QuestAction::RecoveredCore,
-                QuestAction::ReturnedCore,
-            ] {
+            for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
                 journal.bypass_change_detection().record(action);
             }
+            journal
+                .bypass_change_detection()
+                .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))
+                .expect("shipped fact");
         }
         app.update();
         assert_eq!(

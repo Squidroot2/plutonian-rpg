@@ -318,7 +318,7 @@ mod tests {
     use crate::{
         combat::{CombatPlugin, Hit, TrainingTarget},
         dialogue::Dialogue,
-        quest::{QuestAction, test_journal},
+        quest::{FactId, QuestAction, test_journal},
     };
     use bevy::state::app::StatesPlugin;
 
@@ -433,8 +433,10 @@ mod tests {
             .init_resource::<Dialogue>()
             .add_systems(
                 Update,
-                (|mut journal: ResMut<QuestJournal>| journal.record(QuestAction::ReturnedCore))
-                    .in_set(InteractionSystems),
+                (|mut journal: ResMut<QuestJournal>| {
+                    journal.record_fact(FactId::new("returned_beacon_core"))
+                })
+                .in_set(InteractionSystems),
             );
         let world = app.world_mut();
         let player = world.spawn(Player::default()).id();

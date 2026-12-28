@@ -423,7 +423,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 61,
+  "format_version": 62,
   "inventory": {
     "entries": [
       {
@@ -476,20 +476,20 @@
   },
   "journal": {
     "facts": [
-      "met_ilo"
+      "accepted_find_your_footing",
+      "met_ilo",
+      "reported_archive_hushcap",
+      "returned_beacon_core"
     ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
-      "ReturnedCore",
       "InspectedSealedHatch",
       "EnteredRelay",
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "ReportedArchiveHushcap",
       "RestedAtBed",
-      "AcceptedFindYourFooting",
       "RanToBeacon",
       "SprintedToDummy"
     ],

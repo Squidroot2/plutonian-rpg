@@ -929,7 +929,10 @@ fn drive_completion(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::DismissCoreNotice;
         }
         QuestTrackingCheck::DismissCoreNotice
-            if ctx.dialogue.is_open() && ctx.journal.expects(QuestAction::ReturnedCore) =>
+            if ctx.dialogue.is_open()
+                && ctx
+                    .journal
+                    .expects_fact(crate::quest::FactId::new("returned_beacon_core")) =>
         {
             ctx.keys.press(KeyCode::Escape);
             *ctx.phase = QuestTrackingCheck::PlaceAtNemiForCore;

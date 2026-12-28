@@ -56,7 +56,12 @@ fn probe_reaction(
     observed.saw_dead = dead.contains(probe.victim);
     match probe.case {
         ReactionCase::EngagementXpAndDialogue => {
-            journal.record(QuestAction::ReportedFindYourFooting);
+            journal
+                .record_declared_fact(
+                    &crate::quest::test_facts(),
+                    crate::quest::FactId::new("reported_find_your_footing"),
+                )
+                .expect("shipped fact");
             hostility.raise(OUTPOST_GROUP);
             dialogue.show_notice_text(REACTION_NOTICE);
         }
@@ -214,8 +219,13 @@ fn run_reaction_case(case: ReactionCase) {
 
 fn stage_drill_before_report(app: &mut App) {
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    journal
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("accepted_find_your_footing"),
+        )
+        .expect("shipped fact");
     for action in [
-        QuestAction::AcceptedFindYourFooting,
         QuestAction::RanToBeacon,
         QuestAction::SprintedToDummy,
         QuestAction::DodgedBesideDummy,
@@ -225,7 +235,7 @@ fn stage_drill_before_report(app: &mut App) {
     ] {
         journal.record(action);
     }
-    assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+    assert!(journal.expects_fact(crate::quest::FactId::new("reported_find_your_footing")));
 }
 
 fn count_dialogue_buttons(app: &mut App) -> usize {
@@ -281,7 +291,12 @@ fn run_bed_hit_case(case: BedHitCase, hostile_reason: Option<&str>) -> String {
 fn stage_active_footing(app: &mut App) {
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(QuestAction::AcceptedFindYourFooting);
+        journal
+            .record_declared_fact(
+                &crate::quest::test_facts(),
+                crate::quest::FactId::new("accepted_find_your_footing"),
+            )
+            .expect("shipped fact");
         journal.record(QuestAction::RanToBeacon);
     }
     place_player(app, OUTSIDE_OUTPOST_GROUND);

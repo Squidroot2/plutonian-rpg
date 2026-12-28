@@ -1212,25 +1212,29 @@ fn observe_jump_landing(ctx: &mut DrillContext, plan: JumpPlan) {
         JumpSite::NarrowFirst | JumpSite::NarrowRedo => (
             NARROW_CROSSING.landing,
             false,
-            QuestAction::SprintJumpedWideFissure,
+            Some(QuestAction::SprintJumpedWideFissure),
         ),
         JumpSite::WideMiss => (
             WIDE_CROSSING.gap,
             true,
-            QuestAction::SprintJumpedWideFissure,
+            Some(QuestAction::SprintJumpedWideFissure),
         ),
-        JumpSite::WideSuccess => (
-            WIDE_CROSSING.landing,
-            false,
-            QuestAction::ReportedFindYourFooting,
-        ),
+        JumpSite::WideSuccess => (WIDE_CROSSING.landing, false, None),
     };
     assert_crossing_landing(ctx, plan.site, zone, below_shelf);
-    assert!(
-        ctx.journal.expects(next_expect),
-        "the {:?} landing must leave the drill expecting {next_expect:?}",
-        plan.site
-    );
+    match next_expect {
+        Some(action) => assert!(
+            ctx.journal.expects(action),
+            "the {:?} landing must leave the drill expecting {action:?}",
+            plan.site
+        ),
+        None => assert!(
+            ctx.journal
+                .expects_fact(crate::quest::FactId::new("reported_find_your_footing")),
+            "the {:?} landing must leave the drill expecting the report",
+            plan.site
+        ),
+    }
     *ctx.phase = match plan.site {
         JumpSite::NarrowFirst => DrillCheck::DefeatPress { final_: false },
         JumpSite::NarrowRedo => DrillCheck::Route {

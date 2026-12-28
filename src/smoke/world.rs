@@ -68,37 +68,31 @@ const ALCHEMIST: ContentId = ContentId::new("alchemist");
 const SURVEY_TOPIC: &str = "survey_records";
 
 /// Quest actions recorded after stepping outside the tent, in dependency
-/// order, so the run levels up from real completion XP.
+/// order, so the run levels up from real completion XP. The run records
+/// the dialogue-only choices as facts at the matching points in the
+/// chain (see the fact matches in the chain loop below).
 const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::TalkedToNemi,
     QuestAction::RecoveredCore,
-    QuestAction::ReturnedCore,
     QuestAction::EnteredRelay,
     QuestAction::OpenedArchiveGate,
     QuestAction::ReadSurveyLog,
     QuestAction::ReturnedThroughRelayHatch,
-    QuestAction::ReportedArchiveHushcap,
     QuestAction::DefeatedFiveCavernHushcaps,
-    QuestAction::ReportedCavernHushcaps,
-    QuestAction::AcceptedFindYourFooting,
     QuestAction::RanToBeacon,
     QuestAction::SprintedToDummy,
     QuestAction::DodgedBesideDummy,
     QuestAction::ReachedTrainingGround,
     QuestAction::JumpedNarrowFissure,
     QuestAction::SprintJumpedWideFissure,
-    QuestAction::ReportedFindYourFooting,
     QuestAction::DiscoveredWormNest,
     QuestAction::EnteredWormNest,
     QuestAction::SightedBroodmother,
     QuestAction::DefeatedBroodmother,
-    QuestAction::AcceptedIseraWalk,
     QuestAction::DiscoveredOverlook,
-    QuestAction::ReportedIseraWalk,
     QuestAction::SpokeToAuditor,
     QuestAction::DiscoveredInn,
     QuestAction::AuditorAtInn,
-    QuestAction::DebriefedAuditor,
     QuestAction::AcceptedInnInfestation,
     QuestAction::DefeatedInnStoreroomRoach,
     QuestAction::ClearedInnCellarRoaches,
@@ -303,8 +297,28 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
             ctx.baseline.skills = Some(skills);
             for &action in QUEST_CHAIN {
                 ctx.journal.record(action);
-                // The caravan story is authored as facts and greetings.
-                if action == QuestAction::ReportedCavernHushcaps {
+                // The dialogue-only choices in the chain are authored
+                // facts, recorded at the point their action stood.
+                let fact = match action {
+                    QuestAction::RecoveredCore => Some("returned_beacon_core"),
+                    QuestAction::ReturnedThroughRelayHatch => Some("reported_archive_hushcap"),
+                    QuestAction::DefeatedFiveCavernHushcaps => Some("reported_cavern_hushcaps"),
+                    QuestAction::SprintJumpedWideFissure => Some("reported_find_your_footing"),
+                    QuestAction::DefeatedBroodmother => Some("accepted_isera_walk"),
+                    QuestAction::DiscoveredOverlook => Some("reported_isera_walk"),
+                    QuestAction::AuditorAtInn => Some("debriefed_auditor"),
+                    _ => None,
+                };
+                if let Some(fact) = fact {
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new(fact))
+                        .expect("shipped fact");
+                }
+                if action == QuestAction::DefeatedFiveCavernHushcaps {
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("accepted_find_your_footing"))
+                        .expect("shipped fact");
+                    // The caravan story is authored as facts and greetings.
                     ctx.journal
                         .record_declared_fact(&ctx.facts, FactId::new("accepted_greet_caravan"))
                         .expect("shipped fact");

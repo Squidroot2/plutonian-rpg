@@ -143,7 +143,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::Dead,
-        quest::{QuestAction, test_relay_journal},
+        quest::{FactId, QuestAction, test_relay_journal},
     };
     use bevy::ecs::system::RunSystemOnce;
 
@@ -167,7 +167,7 @@ mod tests {
         world.resource_mut::<QuestJournal>().offer_cavern_report();
         world
             .resource_mut::<QuestJournal>()
-            .record(QuestAction::ReportedArchiveHushcap);
+            .record_fact(FactId::new("reported_archive_hushcap"));
 
         let archive = world
             .spawn((
@@ -211,11 +211,11 @@ mod tests {
             !journal.is_complete(crate::quest::CONTAIN_THE_HUSHCAPS),
             "the fifth defeat leaves the return to Nemi current"
         );
-        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
         assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
         world
             .resource_mut::<QuestJournal>()
-            .record(QuestAction::ReportedCavernHushcaps);
+            .record_fact(FactId::new("reported_cavern_hushcaps"));
         assert!(
             world
                 .resource::<QuestJournal>()

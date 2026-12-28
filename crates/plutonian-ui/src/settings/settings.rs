@@ -4204,7 +4204,7 @@ mod tests {
 
     #[test]
     fn tutorials_and_auto_track_are_independent_and_leave_journal_and_rewards_untouched() {
-        use plutonian_game::quest::{LAST_LIGHT, QuestAction, QuestStatus};
+        use plutonian_game::quest::{FactId, LAST_LIGHT, QuestAction, QuestStatus};
 
         let dir = IsolatedConfigDir::new("independence");
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
@@ -4321,17 +4321,24 @@ mod tests {
         // Progressing and completing quests while Tutorials is off still
         // advances the journal, auto-tracks new quests, and awards XP.
         let mut expected_journal = plutonian_game::quest::test_journal();
-        for action in [
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
-            QuestAction::DiscoveredWormNest,
-        ] {
+        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
             expected_journal.record(action);
             app.world_mut()
                 .resource_mut::<QuestJournal>()
                 .record(action);
         }
+        let facts = plutonian_game::quest::test_facts();
+        expected_journal
+            .record_declared_fact(&facts, FactId::new("returned_beacon_core"))
+            .expect("shipped fact");
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record_declared_fact(&facts, FactId::new("returned_beacon_core"))
+            .expect("shipped fact");
+        expected_journal.record(QuestAction::DiscoveredWormNest);
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::DiscoveredWormNest);
         let expected_xp = expected_journal.pending_completion_xp();
         assert!(expected_xp > 0);
         let journal = app.world().resource::<QuestJournal>();

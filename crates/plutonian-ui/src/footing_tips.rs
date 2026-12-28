@@ -289,7 +289,7 @@ mod tests {
         TIP_MIN_VISIBLE_SECONDS, TIP_REARM_COOLDOWN_SECONDS, TIP_VISIBLE_SECONDS, TutorialPlugin,
     };
     use plutonian_game::{
-        quest::QuestAction,
+        quest::{FactId, QuestAction},
         test_app::{base_app, finish_app},
         world::training_ground::TRAINING_GROUND_ZONE,
     };
@@ -299,6 +299,12 @@ mod tests {
 
     fn tip_app(actions: &[QuestAction], xz: Vec2, stamina_current: f64) -> (App, Entity) {
         let mut journal = plutonian_game::quest::test_journal();
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                FactId::new("accepted_find_your_footing"),
+            )
+            .expect("shipped fact");
         for &action in actions {
             journal.record(action);
         }
@@ -337,28 +343,21 @@ mod tests {
     fn footing_tips_follow_the_current_exercise_zone_and_stamina() {
         use QuestAction as Action;
 
-        let to_run = [Action::AcceptedFindYourFooting];
-        let to_sprint = [Action::AcceptedFindYourFooting, Action::RanToBeacon];
-        let to_dodge = [
-            Action::AcceptedFindYourFooting,
-            Action::RanToBeacon,
-            Action::SprintedToDummy,
-        ];
+        let to_run = [];
+        let to_sprint = [Action::RanToBeacon];
+        let to_dodge = [Action::RanToBeacon, Action::SprintedToDummy];
         let to_reach = [
-            Action::AcceptedFindYourFooting,
             Action::RanToBeacon,
             Action::SprintedToDummy,
             Action::DodgedBesideDummy,
         ];
         let to_narrow = [
-            Action::AcceptedFindYourFooting,
             Action::RanToBeacon,
             Action::SprintedToDummy,
             Action::DodgedBesideDummy,
             Action::ReachedTrainingGround,
         ];
         let to_wide = [
-            Action::AcceptedFindYourFooting,
             Action::RanToBeacon,
             Action::SprintedToDummy,
             Action::DodgedBesideDummy,
@@ -366,7 +365,6 @@ mod tests {
             Action::JumpedNarrowFissure,
         ];
         let to_report = [
-            Action::AcceptedFindYourFooting,
             Action::RanToBeacon,
             Action::SprintedToDummy,
             Action::DodgedBesideDummy,
@@ -474,7 +472,6 @@ mod tests {
     #[test]
     fn footing_recovery_preempts_then_retires_and_hostility_clears_every_tip() {
         let to_wide = [
-            QuestAction::AcceptedFindYourFooting,
             QuestAction::RanToBeacon,
             QuestAction::SprintedToDummy,
             QuestAction::DodgedBesideDummy,
@@ -631,11 +628,7 @@ mod tests {
 
     #[test]
     fn footing_tips_wait_for_dialogue_to_close_and_stay_off_when_disabled() {
-        let (mut app, _) = tip_app(
-            &[QuestAction::AcceptedFindYourFooting],
-            BEACON_PRACTICE_ZONE.center(),
-            100.0,
-        );
+        let (mut app, _) = tip_app(&[], BEACON_PRACTICE_ZONE.center(), 100.0);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .show_notice_text("A conversation at the beacon.");

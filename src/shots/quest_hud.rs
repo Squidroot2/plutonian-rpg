@@ -8,7 +8,9 @@ use crate::{
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    quest::{MAX_TRACKED_QUESTS, QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
+    quest::{
+        FactCatalog, FactId, MAX_TRACKED_QUESTS, QuestAction, QuestJournal, REST_BEFORE_THE_RELAY,
+    },
     ui::{
         level_up::LevelBanner,
         quest_hud::tracked_pairs,
@@ -43,6 +45,7 @@ pub(super) struct Drive<'w, 's> {
     out: Res<'w, OutputDir>,
     orbit: ResMut<'w, Orbit>,
     journal: ResMut<'w, QuestJournal>,
+    facts: Res<'w, FactCatalog>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
@@ -146,10 +149,12 @@ fn seed(drive: &mut Drive) {
         QuestAction::DiscoveredWormNest,
         QuestAction::TalkedToNemi,
         QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
     ] {
         journal.record(action);
     }
+    journal
+        .record_declared_fact(&drive.facts, FactId::new("returned_beacon_core"))
+        .expect("shipped fact");
 }
 
 fn inspect(drive: &Drive) {
