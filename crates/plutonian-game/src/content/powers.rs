@@ -57,13 +57,13 @@ impl Powers {
             };
             let Some(definition) = statuses.get(status) else {
                 return Err(format!(
-                    "{} entry {id}: references unknown status {status}",
+                    "{} entry {id} field targeting: references unknown status {status}",
                     Self::PATH
                 ));
             };
             if definition.trigger != trigger {
                 return Err(format!(
-                    "{} entry {id}: status {status} must use the {trigger:?} trigger",
+                    "{} entry {id} field targeting.trigger: status {status} must use the {trigger:?} trigger",
                     Self::PATH
                 ));
             }

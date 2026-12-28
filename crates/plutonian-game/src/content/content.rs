@@ -282,6 +282,75 @@ pub struct LoadedCatalogs {
     pub quests: Option<QuestCatalog>,
 }
 
+/// How serious a catalog finding is.
+///
+/// Errors stop loading at the first failure; warnings are reported through
+/// the diagnostic callback in [`load_catalogs_with_report`] and loading
+/// continues, so a warning alone never rejects a catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticSeverity {
+    Warning,
+    Error,
+}
+
+/// One catalog validation finding, shared by boot validation, offline tools
+/// and the `plutonian-validate` CLI so all of them format findings alike.
+///
+/// `path` is relative to the data root where the loading boundary knows it.
+/// Owning-record and field context (for example
+/// `entry sella field equipment[0].item`) is carried in `message` by the
+/// validating catalog. Warnings render with a `warning: ` prefix so they
+/// stay visible while loading continues; errors keep the established
+/// `{path}: {message}` form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogDiagnostic {
+    severity: DiagnosticSeverity,
+    path: Option<String>,
+    message: String,
+}
+
+impl CatalogDiagnostic {
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            severity: DiagnosticSeverity::Error,
+            path: None,
+            message: message.into(),
+        }
+    }
+
+    pub fn warning(message: impl Into<String>) -> Self {
+        Self {
+            severity: DiagnosticSeverity::Warning,
+            path: None,
+            message: message.into(),
+        }
+    }
+
+    pub fn severity(&self) -> DiagnosticSeverity {
+        self.severity
+    }
+
+    /// Attach the data-root-relative catalog path this finding belongs to.
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+}
+
+impl fmt::Display for CatalogDiagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.severity == DiagnosticSeverity::Warning {
+            write!(f, "warning: ")?;
+        }
+        if let Some(path) = &self.path {
+            write!(f, "{path}: ")?;
+        }
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for CatalogDiagnostic {}
+
 pub fn catalog_relative_path<T: Catalog>() -> &'static str {
     T::PATH
         .strip_prefix("data://")
@@ -292,11 +361,11 @@ fn load_asset_catalog<T: Catalog>(
     root: &std::path::Path,
     validate: impl FnOnce(&T) -> Result<(), String>,
     on_validated: &mut impl FnMut(&str),
-) -> Result<T, String> {
+) -> Result<T, CatalogDiagnostic> {
     let relative_path = catalog_relative_path::<T>();
-    let catalog: T =
-        read_ron(root.join(relative_path)).map_err(|error| format!("{relative_path}: {error}"))?;
-    validate(&catalog).map_err(|error| format!("{relative_path}: {error}"))?;
+    let catalog: T = read_ron(root.join(relative_path))
+        .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(relative_path))?;
+    validate(&catalog).map_err(|error| CatalogDiagnostic::error(error).with_path(relative_path))?;
     on_validated(relative_path);
     Ok(catalog)
 }
@@ -304,19 +373,27 @@ fn load_asset_catalog<T: Catalog>(
 fn load_modular_catalog<T: ModularCatalog>(
     root: &std::path::Path,
     on_validated: &mut impl FnMut(&str),
-) -> Result<T, String> {
-    let catalog = compose_from_root(root)?;
+) -> Result<T, CatalogDiagnostic> {
+    let catalog = compose_from_root(root).map_err(CatalogDiagnostic::error)?;
     on_validated(T::PATH);
     Ok(catalog)
 }
 
 /// Read and validate the selected authored catalogs beneath `root`, invoking `on_validated`
-/// with each catalog's relative path as it passes validation.
+/// with each catalog's relative path as it passes validation and `on_diagnostic`
+/// with each warning as it is found. Loading stops at the first error and no
+/// partial catalogs are returned; warnings never interrupt loading.
+///
+/// No shipped rule emits a warning yet: the callback is the reporting contract
+/// later progression checks will use, exercised today by a controlled test
+/// diagnostic in the validator CLI.
 pub fn load_catalogs_with_report(
     root: &std::path::Path,
     selection: CatalogSelection,
     mut on_validated: impl FnMut(&str),
-) -> Result<LoadedCatalogs, String> {
+    on_diagnostic: impl FnMut(&CatalogDiagnostic),
+) -> Result<LoadedCatalogs, CatalogDiagnostic> {
+    let _ = &on_diagnostic;
     // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
     let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
     let enemies: Enemies = load_asset_catalog(
@@ -325,15 +402,15 @@ pub fn load_catalogs_with_report(
         &mut on_validated,
     )?;
     let npc_path = catalog_relative_path::<Npcs>();
-    let npcs: Npcs =
-        read_ron(root.join(npc_path)).map_err(|error| format!("{npc_path}: {error}"))?;
+    let npcs: Npcs = read_ron(root.join(npc_path))
+        .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(npc_path))?;
     let placements = load_asset_catalog(
         root,
         |catalog: &Placements| catalog.validate(&items, &enemies, &npcs),
         &mut on_validated,
     )?;
     npcs.validate(&items)
-        .map_err(|error| format!("{npc_path}: {error}"))?;
+        .map_err(|error| CatalogDiagnostic::error(error).with_path(npc_path))?;
     on_validated(npc_path);
     let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
     let recipes: Recipes = load_asset_catalog(
@@ -341,7 +418,9 @@ pub fn load_catalogs_with_report(
         |recipes: &Recipes| recipes.validate(&items),
         &mut on_validated,
     )?;
-    items.validate_powers(&powers)?;
+    items
+        .validate_powers(&powers)
+        .map_err(CatalogDiagnostic::error)?;
     let locations = selection
         .locations
         .then(|| load_asset_catalog(root, Locations::validate, &mut on_validated))
@@ -366,19 +445,23 @@ pub fn load_catalogs_with_report(
         })
         .transpose()?;
     if let Some(status_catalog) = &statuses {
-        powers.validate_statuses(status_catalog)?;
+        powers
+            .validate_statuses(status_catalog)
+            .map_err(CatalogDiagnostic::error)?;
     }
     if let Some(skill_catalog) = &skills {
         recipes
             .validate_skill_requirements(skill_catalog)
-            .map_err(|error| format!("{}: {error}", catalog_relative_path::<Recipes>()))?;
+            .map_err(|error| {
+                CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Recipes>())
+            })?;
     }
     let dialogue = selection
         .dialogue
         .then(|| load_modular_catalog::<DialogueCatalog>(root, &mut on_validated))
         .transpose()?;
     if let Some(skill_catalog) = &skills {
-        crate::dungeon::validate_skill_inspects(skill_catalog)?;
+        crate::dungeon::validate_skill_inspects(skill_catalog).map_err(CatalogDiagnostic::error)?;
     }
     let quests = selection
         .quests
@@ -389,20 +472,24 @@ pub fn load_catalogs_with_report(
         .then(|| load_modular_catalog::<FactCatalog>(root, &mut on_validated))
         .transpose()?;
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
-        quests.validate_references(&npcs, facts)?;
+        quests
+            .validate_references(&npcs, facts)
+            .map_err(CatalogDiagnostic::error)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =
         (&dialogue, &skills, &quests, &facts)
     {
-        dialogue.validate_references(crate::dialogue::DialogueReferences {
-            npcs: &npcs,
-            items: &items,
-            recipes: &recipes,
-            skills,
-            powers: &powers,
-            quests,
-            facts,
-        })?;
+        dialogue
+            .validate_references(crate::dialogue::DialogueReferences {
+                npcs: &npcs,
+                items: &items,
+                recipes: &recipes,
+                skills,
+                powers: &powers,
+                quests,
+                facts,
+            })
+            .map_err(CatalogDiagnostic::error)?;
     }
 
     Ok(LoadedCatalogs {
@@ -425,8 +512,8 @@ pub fn load_catalogs_with_report(
 pub fn load_catalogs(
     root: &std::path::Path,
     selection: CatalogSelection,
-) -> Result<LoadedCatalogs, String> {
-    load_catalogs_with_report(root, selection, |_| {})
+) -> Result<LoadedCatalogs, CatalogDiagnostic> {
+    load_catalogs_with_report(root, selection, |_| {}, |_| {})
 }
 
 /// Load and validate the catalogs a checkpoint needs, including the Orbit
@@ -467,21 +554,24 @@ pub fn validate_catalogs(
     backgrounds: &Backgrounds,
     skills: &Skills,
     statuses: &Statuses,
-) -> Result<(), String> {
+) -> Result<(), CatalogDiagnostic> {
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
-    items.validate()?;
-    enemies.validate(items)?;
-    placements.validate(items, enemies, npcs)?;
-    npcs.validate(items)?;
-    powers.validate()?;
-    recipes.validate(items)?;
-    recipes.validate_skill_requirements(skills)?;
-    items.validate_powers(powers)?;
-    backgrounds.validate(items, powers, recipes)?;
-    skills.validate()?;
-    statuses.validate(powers)?;
-    powers.validate_statuses(statuses)?;
-    crate::dungeon::validate_skill_inspects(skills)
+    let error = CatalogDiagnostic::error;
+    items.validate().map_err(error)?;
+    enemies.validate(items).map_err(error)?;
+    placements.validate(items, enemies, npcs).map_err(error)?;
+    npcs.validate(items).map_err(error)?;
+    powers.validate().map_err(error)?;
+    recipes.validate(items).map_err(error)?;
+    recipes.validate_skill_requirements(skills).map_err(error)?;
+    items.validate_powers(powers).map_err(error)?;
+    backgrounds
+        .validate(items, powers, recipes)
+        .map_err(error)?;
+    skills.validate().map_err(error)?;
+    statuses.validate(powers).map_err(error)?;
+    powers.validate_statuses(statuses).map_err(error)?;
+    crate::dungeon::validate_skill_inspects(skills).map_err(error)
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
@@ -577,9 +667,9 @@ fn prepare_catalogs(
         skills,
         statuses,
     )
-    .and_then(|()| locations.validate())
+    .and_then(|()| locations.validate().map_err(CatalogDiagnostic::error))
     {
-        status.error = Some(error);
+        status.error = Some(error.to_string());
         next.set(GameState::Failed);
         return;
     }

@@ -467,10 +467,15 @@ impl NpcDefinition {
         let ranks = self.attributes.build()?;
         let mut bag = Inventory::default();
         let mut slots = BTreeMap::new();
-        for gear in &self.equipment {
-            items.require(gear.item)?;
+        for (index, gear) in self.equipment.iter().enumerate() {
+            items
+                .require(gear.item)
+                .map_err(|error| format!("field equipment[{index}].item: {error}"))?;
             if slots.insert(gear.slot, gear.item).is_some() {
-                return Err(format!("Duplicate slot {:?}", gear.slot));
+                return Err(format!(
+                    "field equipment[{index}].slot: Duplicate slot {:?}",
+                    gear.slot
+                ));
             }
         }
         let mut equipment = Equipment::default();
@@ -489,24 +494,29 @@ impl NpcDefinition {
                     ranks.rank(AttributeId::Marksmanship),
                     items,
                 )
-                .map_err(|reason| format!("{item} in {slot:?}: {reason}"))?;
+                .map_err(|reason| format!("field equipment: {item} in {slot:?}: {reason}"))?;
         }
-        for &stack in &self.inventory {
+        for (index, &stack) in self.inventory.iter().enumerate() {
             // The keeper's single cellar key is the one ordinary-stack
             // exception: unique quest items otherwise never ride in an
             // authored ordinary stack (placements, backgrounds, loot).
             if stack.item == ItemKind::CellarKey {
                 if self.id != NpcId::Innkeeper || stack.quantity != 1 {
                     return Err(format!(
-                        "Only the innkeeper may carry one cellar key, not {} x{}",
+                        "field inventory[{index}].item: Only the innkeeper may carry one cellar key, not {} x{}",
                         stack.item, stack.quantity
                     ));
                 }
             } else {
-                items.validate_stack(stack)?;
+                items
+                    .validate_stack(stack)
+                    .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
             }
             if !bag.add(stack.item, stack.quantity, items) {
-                return Err(format!("Invalid inventory quantity for {}", stack.item));
+                return Err(format!(
+                    "field inventory[{index}].quantity: Invalid inventory quantity {} for {}",
+                    stack.quantity, stack.item
+                ));
             }
         }
         if self.role == NpcRole::Guard
@@ -515,7 +525,10 @@ impl NpcDefinition {
                 .and_then(|item| items[item].attack())
                 .is_none()
         {
-            return Err("A guard needs a main-hand melee weapon for combat and corpse loot".into());
+            return Err(
+                "field equipment: A guard needs a main-hand melee weapon for combat and corpse loot"
+                    .into(),
+            );
         }
         Ok((ranks, bag, equipment))
     }
@@ -729,6 +742,20 @@ mod tests {
             .validate(items)
             .expect_err("a polearm reserves the off hand");
         assert!(error.contains("sella") && error.contains("both hands"));
+
+        let unknown = file.replacen(
+            r#"(slot: MainHand, item: "guard_polearm")"#,
+            r#"(slot: MainHand, item: "missing_loadout_item")"#,
+            1,
+        );
+        let unknown: Npcs = ron::from_str(&unknown).expect("an unknown gear item still parses");
+        let error = unknown
+            .validate(items)
+            .expect_err("an unknown loadout item is rejected");
+        assert!(error.contains("sella"), "{error}");
+        assert!(error.contains("field equipment["), "{error}");
+        assert!(error.contains("].item"), "{error}");
+        assert!(error.contains("missing_loadout_item"), "{error}");
     }
 
     #[test]

@@ -190,7 +190,7 @@ impl Items {
             if let Some(power) = self[item].taught_power() {
                 powers.get(power).map_err(|error| {
                     format!(
-                        "{}: Manual {item}: {error}",
+                        "{}: Manual {item} field kind.power: {error}",
                         super::catalog_relative_path::<Self>()
                     )
                 })?;

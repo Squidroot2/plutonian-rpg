@@ -178,10 +178,15 @@ impl Gear {
     ) -> Result<(Inventory, Equipment), String> {
         let mut bag = Inventory::default();
         let mut slots = BTreeMap::new();
-        for piece in gear {
-            items.require(piece.item)?;
+        for (index, piece) in gear.iter().enumerate() {
+            items
+                .require(piece.item)
+                .map_err(|error| format!("field gear[{index}].item: {error}"))?;
             if slots.insert(piece.slot, piece.item).is_some() {
-                return Err(format!("Duplicate slot {:?}", piece.slot));
+                return Err(format!(
+                    "field gear[{index}].slot: Duplicate slot {:?}",
+                    piece.slot
+                ));
             }
         }
         let mut equipment = Equipment::default();
@@ -199,7 +204,7 @@ impl Gear {
                     ranks.rank(AttributeId::Marksmanship),
                     items,
                 )
-                .map_err(|reason| format!("{item} in {slot:?}: {reason}"))?;
+                .map_err(|reason| format!("field gear: {item} in {slot:?}: {reason}"))?;
         }
         Ok((bag, equipment))
     }
@@ -221,22 +226,29 @@ impl BackgroundDefinition {
         }
         let ranks = self.ranks.build()?;
         let (mut inventory, equipment) = Gear::equip(&self.gear, &ranks, items)?;
-        for &stack in &self.inventory {
-            items.validate_stack(stack)?;
+        for (index, &stack) in self.inventory.iter().enumerate() {
+            items
+                .validate_stack(stack)
+                .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
             if !inventory.add(stack.item, stack.quantity, items) {
-                return Err(format!("Invalid inventory quantity for {}", stack.item));
+                return Err(format!(
+                    "field inventory[{index}].quantity: Invalid inventory quantity for {}",
+                    stack.item
+                ));
             }
         }
         let mut known = BTreeSet::new();
-        for &id in &self.powers {
-            powers.get(id)?;
+        for (index, &id) in self.powers.iter().enumerate() {
+            powers
+                .get(id)
+                .map_err(|error| format!("field powers[{index}]: {error}"))?;
             known.insert(id);
         }
         let mut known_recipes = BTreeSet::new();
-        for &id in &self.recipes {
+        for (index, &id) in self.recipes.iter().enumerate() {
             recipes
                 .get(id)
-                .ok_or_else(|| format!("Missing recipe definition {id}"))?;
+                .ok_or_else(|| format!("field recipes[{index}]: Missing recipe definition {id}"))?;
             known_recipes.insert(id);
         }
         Ok(StartingState {
