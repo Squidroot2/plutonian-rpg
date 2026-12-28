@@ -27,7 +27,7 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerRead},
     player_menu::PlayerMenu,
     powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
-    quest::{QuestAction, QuestEvent, QuestJournal, REST_BEFORE_THE_RELAY},
+    quest::{FactCatalog, FactId, QuestAction, QuestEvent, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
@@ -80,9 +80,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::ReportedArchiveHushcap,
     QuestAction::DefeatedFiveCavernHushcaps,
     QuestAction::ReportedCavernHushcaps,
-    QuestAction::AcceptedGreetCaravan,
-    QuestAction::AcceptedTovanMycelium,
-    QuestAction::ShowedTovanMycelium,
     QuestAction::AcceptedFindYourFooting,
     QuestAction::RanToBeacon,
     QuestAction::SprintedToDummy,
@@ -240,6 +237,7 @@ pub(super) struct WorldDrive<'w, 's> {
     clock: Res<'w, RespawnClock>,
     run_save: Res<'w, RunSave>,
     journal: ResMut<'w, QuestJournal>,
+    facts: Res<'w, FactCatalog>,
     commands: SmokeCommands<'w, 's>,
     hits: MessageWriter<'w, Hit>,
     run: Res<'w, SmokeRun>,
@@ -305,9 +303,18 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
             ctx.baseline.skills = Some(skills);
             for &action in QUEST_CHAIN {
                 ctx.journal.record(action);
-                if action == QuestAction::AcceptedGreetCaravan {
-                    for npc in [NpcId::Isera, NpcId::Vey, NpcId::Tovan, NpcId::Orla] {
+                // The caravan story is authored as facts and greetings.
+                if action == QuestAction::ReportedCavernHushcaps {
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("accepted_greet_caravan"))
+                        .expect("shipped fact");
+                    for npc in NpcId::CARAVAN {
                         ctx.journal.record_event(QuestEvent::Greeted(npc));
+                    }
+                    for fact in ["accepted_tovan_mycelium", "showed_tovan_mycelium"] {
+                        ctx.journal
+                            .record_declared_fact(&ctx.facts, FactId::new(fact))
+                            .expect("shipped fact");
                     }
                 }
             }

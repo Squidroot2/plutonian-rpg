@@ -1,3 +1,10 @@
 [
     (id: "met_ilo", description: "The player chose a dialogue topic in their conversation with Ilo."),
+    (id: "accepted_greet_caravan", description: "Nemi asked the player to welcome the caravan families home."),
+    (id: "accepted_tovan_mycelium", description: "The player greeted Tovan, taking up the request for Mycelium."),
+    (id: "showed_tovan_mycelium", description: "The player sold Tovan the Mycelium samples."),
+    (id: "accepted_tovan_crafting", description: "Tovan taught the player the healing potion recipe."),
+    (id: "reported_tovan_crafting", description: "The player told Tovan the potions were made."),
+    (id: "accepted_orla_cooking", description: "Orla taught the player the braised worm recipe."),
+    (id: "reported_orla_cooking", description: "The player told Orla how the braised worm turned out."),
 ]

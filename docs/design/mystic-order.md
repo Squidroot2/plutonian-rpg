@@ -119,4 +119,4 @@ the lesson recognizes it without wasting a duplicate manual and advances straigh
 - Dialogue conditions, quest actions, and save state live in `crates/plutonian-game/src/dialogue/rules.rs`,
   `crates/plutonian-game/src/quest.rs`, and `crates/plutonian-game/src/save/`.
 - Authored catalogs live in `data/powers/catalog.power.ron`, `data/statuses/catalog.status.ron`,
-  `data/items/catalog.item.ron`, `data/quests/campaign.quest.ron`, and `data/dialogue/campaign.dialogue.ron`.
+  `data/items/catalog.item.ron`, `data/quests/catalog.quest.ron`, and `data/dialogue/catalog.dialogue.ron`.

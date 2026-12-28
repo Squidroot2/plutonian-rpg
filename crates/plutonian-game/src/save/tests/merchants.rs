@@ -218,7 +218,7 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
 fn tovan_sale_pays_once_across_bed_save_and_reload() {
     use crate::{
         attributes::PriceMultiplier,
-        quest::{MYCELIUM_GOAL, TOVANS_MYCELIUM},
+        quest::{FactId, MYCELIUM_GOAL, TOVANS_MYCELIUM},
         trading::item_prices,
     };
 
@@ -229,8 +229,8 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
 
     let mut journal = test_relay_journal();
     journal.record(QuestAction::CaravanArrived);
-    journal.record(QuestAction::AcceptedTovanMycelium);
-    assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+    journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+    assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
     world.insert_resource(journal);
 
     let mut inventory = Inventory::default();
@@ -366,6 +366,16 @@ fn quartermaster_data_root() -> (
             (id: "opened", effects: [UnlockShop("quartermaster_shop")], text: "Take a look."),
         ])),
         (id: "trade", label: "Trade", reply: Trade),
+        (id: "accept_stores", label: "Need a hand?",
+            when: [CanStartOnFact(quest: "quartermaster_stores", fact: "accepted_quartermaster_stores")],
+            reply: Outcomes([
+                (id: "accepted", effects: [RecordFact("accepted_quartermaster_stores")], text: "Count the stores."),
+            ])),
+        (id: "report_stores", label: "The stores are counted.",
+            when: [ExpectsFact("counted_quartermaster_stores")],
+            reply: Outcomes([
+                (id: "reported", effects: [RecordFact("counted_quartermaster_stores")], text: "Good."),
+            ])),
     ]),"#;
     std::fs::write(
         dialogue_path,
@@ -376,27 +386,47 @@ fn quartermaster_data_root() -> (
         ),
     )
     .expect("write dialogue");
-    let placements_path = temp.path().join("world/catalog.placement.ron");
-    let placements_file = std::fs::read_to_string(&placements_path).expect("read placements");
-    let placements_file = replace_once(
-        &placements_file,
-        "encounters: [",
-        r#"encounters: [
-        (id: "quartermaster_roach", enemy: "relay_roach", area: "nivalis_basin", position: (14.0, 0.0, 14.0), consequential: true),"#,
+    append_ron(
+        "facts/catalog.fact.ron",
+        r#"(id: "accepted_quartermaster_stores", description: "The player offered to count the quartermaster's stores."),
+    (id: "counted_quartermaster_stores", description: "The player told the quartermaster the stores were counted."),"#,
     );
-    let body = placements_file
-        .trim_end()
-        .strip_suffix(')')
-        .expect("placements close");
+    append_ron(
+        "quests/campaign.quest.ron",
+        r#"(id: "quartermaster_stores", title: "Count the Stores", completion_xp: 25,
+        summary: "The quartermaster wants the stores counted.", completion: "The stores are counted.",
+        depends_on: ["quartermaster"], starts_when: [HasFact("accepted_quartermaster_stores")],
+        first_objective: "count", objectives: [
+            (id: "count", title: "Count the stores", directions: "Tell the quartermaster once you have counted.",
+                transitions: [(when: HasFact("counted_quartermaster_stores"), to: Complete)]),
+        ]),"#,
+    );
+    // The door already has an owning rule, so the fixture widens that rule.
     std::fs::write(
-        placements_path,
-        format!(
-            "{body}    npc_placements: [(id: \"quartermaster_post\", npc: \"quartermaster\", area: \"nivalis_basin\", position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)],\n)"
-        ),
+        temp.path().join("world/catalog.world.ron"),
+        r#"[
+            (id: "ilo_rounds_after_waystone_repair", when: QuestCompleted("waystone_repair"),
+                applies: NpcRoute(npc: "ilo", route: IloRounds)),
+            (id: "auditor_door_open_at_inn",
+                when: Any([Occurred(AuditorAtInn), QuestCompleted("quartermaster_stores")]),
+                applies: AuditorDoorOpen),
+        ]"#,
     )
-    .expect("write placements");
+    .expect("write world rules");
     let mut catalogs =
         load_catalogs(temp.path(), CatalogSelection::ALL).expect("data-only fixture validates");
+    catalogs.placements.encounters_mut().push(
+        ron::from_str(r#"(id: "quartermaster_roach", enemy: "relay_roach", area: "nivalis_basin", position: (14.0, 0.0, 14.0), consequential: true)"#)
+            .expect("fixture encounter parses"),
+    );
+    catalogs.placements.npc_placements_mut().push(
+        ron::from_str(r#"(id: "quartermaster_post", npc: "quartermaster", area: "nivalis_basin", position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)"#)
+            .expect("fixture placement parses"),
+    );
+    catalogs
+        .placements
+        .validate(&catalogs.items, &catalogs.enemies, &catalogs.npcs)
+        .expect("added placements validate");
     let dialogue = catalogs.dialogue.take().expect("dialogue loaded");
     (temp, catalogs, dialogue)
 }
@@ -481,8 +511,110 @@ fn run_dialogue_topic(
     })
 }
 
+fn spawn_closed_door(world: &mut World) -> Entity {
+    use crate::crossing::{AuditorDoor, auditor_door_closed};
+
+    world
+        .spawn((
+            AuditorDoor,
+            Transform::from_translation(auditor_door_closed()),
+        ))
+        .id()
+}
+
+/// Run the door's rule once, then report where the door stands.
+fn settle_door(world: &mut World, door: Entity) -> Vec3 {
+    world
+        .run_system_once(crate::crossing::sync_auditor_door)
+        .expect("door rule runs");
+    world
+        .get::<Transform>(door)
+        .expect("door transform")
+        .translation
+}
+
+/// The quest and door condition the fixture adds, followed from offer to restore.
+struct StoresQuest {
+    quests: crate::quest::QuestCatalog,
+    facts: crate::quest::FactCatalog,
+    door: Entity,
+}
+
+impl StoresQuest {
+    const ID: crate::quest::QuestId = crate::quest::QuestId::new("quartermaster_stores");
+
+    fn install(
+        world: &mut World,
+        data_root: &std::path::Path,
+        catalogs: &crate::content::LoadedCatalogs,
+    ) -> Self {
+        let quests = catalogs.quests.clone().expect("quests loaded");
+        world.insert_resource(QuestJournal::new_with_auto_track(
+            quests.clone(),
+            crate::world::WorldLayout::Campaign,
+            true,
+        ));
+        world.insert_resource(catalogs.world_rules.clone().expect("world rules loaded"));
+        Self {
+            quests,
+            facts: crate::content::composition::compose_from_root(data_root)
+                .expect("fixture facts"),
+            door: spawn_closed_door(world),
+        }
+    }
+
+    fn complete(&self, world: &mut World, dialogue: &crate::dialogue::DialogueCatalog, npc: NpcId) {
+        use crate::crossing::{auditor_door_closed, auditor_door_open};
+
+        assert_eq!(
+            run_dialogue_topic(world, dialogue, npc, "accept_stores").as_deref(),
+            Some("accepted")
+        );
+        assert_eq!(settle_door(world, self.door), auditor_door_closed());
+        assert_eq!(
+            run_dialogue_topic(world, dialogue, npc, "report_stores").as_deref(),
+            Some("reported")
+        );
+        let reward = world
+            .resource::<QuestJournal>()
+            .completion_reward(Self::ID)
+            .expect("the fixture quest has a reward");
+        assert_eq!(
+            world.resource_mut::<QuestJournal>().take_completion_xp(),
+            reward
+        );
+        assert_eq!(settle_door(world, self.door), auditor_door_open());
+    }
+
+    /// Rebuild the journal and the door from the checkpoint, as loading does.
+    fn assert_restored(self, world: &mut World, run: &RunSave, npcs: &crate::content::Npcs) {
+        let checkpoint = run.checkpoint().expect("validated checkpoint");
+        let journal = QuestJournal::from_snapshot(
+            self.quests,
+            crate::world::WorldLayout::Campaign,
+            &checkpoint.journal,
+            npcs,
+            &self.facts,
+        )
+        .expect("saved journal resolves against the fixture");
+        assert!(journal.is_complete(Self::ID));
+        world.insert_resource(journal);
+        assert_eq!(
+            world.resource_mut::<QuestJournal>().take_completion_xp(),
+            0,
+            "loading pays no completion XP again"
+        );
+        world.entity_mut(self.door).despawn();
+        let door = spawn_closed_door(world);
+        assert_eq!(
+            settle_door(world, door),
+            crate::crossing::auditor_door_open()
+        );
+    }
+}
+
 #[test]
-fn data_only_merchant_and_consequential_encounter_lifecycle() {
+fn data_only_merchant_quest_and_world_change_lifecycle() {
     use crate::{
         attributes::PriceMultiplier,
         loading::EnemyVisuals,
@@ -490,12 +622,11 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
         world::WorldLayout,
     };
 
-    let (_temp, catalogs, dialogue) = quartermaster_data_root();
+    let (temp, catalogs, dialogue) = quartermaster_data_root();
     let qm_npc = NpcId::parse("quartermaster").expect("valid NPC ID");
     let qm_shop = ShopId::new("quartermaster_shop");
     let tovan_shop = ShopId::new("tovan");
     let roach_id = EncounterId::Added(ContentId::new("quartermaster_roach"));
-
     let dir = TestDirectory::new();
     let (mut world, bed, player, _) = bed_world(dir.path());
     world.insert_resource(catalogs.items.clone());
@@ -514,6 +645,7 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
     world.insert_resource(EnemyVisuals::test_all_stubs());
     world.add_observer(crate::content::spawn_encounters_for_test);
     world.add_observer(crate::crossing::spawn_npc_placements);
+    let stores_quest = StoresQuest::install(&mut world, temp.path(), &catalogs);
 
     let (qm, roach) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
     let speaker = world
@@ -531,6 +663,8 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
     );
     assert!(world.resource::<ShopUnlocks>().is_unlocked(qm_shop));
     assert!(!world.resource::<ShopUnlocks>().is_unlocked(tovan_shop));
+
+    stores_quest.complete(&mut world, &dialogue, qm_npc);
 
     let charm = *world
         .get::<PriceMultiplier>(player)
@@ -611,6 +745,7 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
     );
 
     world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
+    stores_quest.assert_restored(&mut world, &run, &catalogs.npcs);
     assert!(world.despawn(qm_return) && world.despawn(roach_return));
     let (qm_reload, roach_reload) = spawn_fixture_actors(&mut world, qm_npc, roach_id);
     world.insert_resource(run);

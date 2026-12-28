@@ -8,10 +8,8 @@ use super::{
 use crate::dungeon::ShippedMouth;
 use crate::{
     combat::{Dead, Hit},
-    content::{NpcId, WorldRules},
-    crossing::{
-        ILO_NORTH_WAYSTONE_STOP, ILO_POST, ILO_ROUNDS_PAUSE_SECONDS, ILO_SOUTH_WAYSTONE_STOP,
-    },
+    content::{NpcId, WorldRules, test_placements},
+    crossing::{ILO_NORTH_WAYSTONE_STOP, ILO_ROUNDS_PAUSE_SECONDS, ILO_SOUTH_WAYSTONE_STOP},
     dialogue::{Dialogue, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
@@ -276,7 +274,7 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     // Stop 0: back to camp, closing the loop. The generic repeat/pause cycle
     // is owned by `generic_npc_repeats_route_and_pauses_at_each_stop`; this
     // test pins Ilo's stops and pause timing.
-    wait_for_stop_pause(&mut app, ilo, 0, ILO_POST.xz(), "south waystone -> camp");
+    wait_for_stop_pause(&mut app, ilo, 0, ilo_post().xz(), "south waystone -> camp");
 
     // Roll back to the lit-but-unreported checkpoint: the rebuilt Ilo has
     // no route and the completion XP is back to its pre-report value.
@@ -317,7 +315,7 @@ fn ilo_rounds_resume_after_dialogue_hit_and_blocking_player() {
 
     // Wait until Ilo has stepped away from camp toward the north waystone.
     step_until(&mut app, WALK_BUDGET, |world| {
-        ilo_position(world, ilo).xz().distance(ILO_POST.xz()) > 8.0
+        ilo_position(world, ilo).xz().distance(ilo_post().xz()) > 8.0
     });
 
     // 1. Interrupt with dialogue: Ilo stops walking, faces the player, and resumes afterward.
@@ -435,7 +433,7 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
 
     // Let Ilo walk well away from camp before saving.
     step_until(&mut app, WALK_BUDGET, |world| {
-        ilo_position(world, ilo).xz().distance(ILO_POST.xz()) > 12.0
+        ilo_position(world, ilo).xz().distance(ilo_post().xz()) > 12.0
     });
 
     // Save mid-route at the travelers' cot and reload.
@@ -465,7 +463,7 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
     let ilo = find_ilo(app.world_mut());
     assert_standing_on_walkable_ground(&mut app, ilo, "after Nivalis Basin re-entry");
     step_until(&mut app, WALK_BUDGET, |world| {
-        ilo_position(world, ilo).xz().distance(ILO_POST.xz()) > 8.0
+        ilo_position(world, ilo).xz().distance(ilo_post().xz()) > 8.0
     });
 
     // Killing Ilo stops his rounds immediately and permanently.
@@ -497,4 +495,10 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
         corpse_pos,
         "dead Ilo must stay motionless after reload"
     );
+}
+
+fn ilo_post() -> Vec3 {
+    test_placements()
+        .npc_post(NpcId::Ilo)
+        .expect("Ilo is placed")
 }

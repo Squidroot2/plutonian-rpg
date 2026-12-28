@@ -9,7 +9,7 @@ use crate::{
     GameState,
     camera::Orbit,
     content::{BackgroundId, ContentId, Locations, NpcId, Placements},
-    crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN, INNKEEPER_POST},
+    crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN},
     dialogue::Dialogue,
     dungeon::{DungeonProgress, DungeonTarget, HATCH, PortalMouth, ShippedMouth},
     experience::DiscoveredLocations,
@@ -175,7 +175,12 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
         .resource::<Placements>()
         .inn_infestation_roster()
         .ok_or("placements have no inn infestation roster")?;
-    let keeper = INNKEEPER_POST + INNKEEPER_APPROACH_OFFSET;
+    let keeper = app
+        .world()
+        .resource::<Placements>()
+        .npc_post(NpcId::Innkeeper)
+        .ok_or("placements have no innkeeper post")?
+        + INNKEEPER_APPROACH_OFFSET;
     talk(app, NpcId::Innkeeper, keeper, "ask_infestation")?;
     talk(app, NpcId::Innkeeper, keeper, "accept_infestation")?;
 

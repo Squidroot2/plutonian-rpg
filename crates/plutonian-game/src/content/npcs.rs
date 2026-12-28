@@ -39,12 +39,19 @@ impl NpcId {
     pub const Auditor: Self = Self::new("auditor");
     pub const Innkeeper: Self = Self::new("innkeeper");
     pub const Ilo: Self = Self::new("ilo");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Aumer: Self = Self::new("aumer");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Ysolde: Self = Self::new("ysolde");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Brannoc: Self = Self::new("brannoc");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Cael: Self = Self::new("cael");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Maren: Self = Self::new("maren");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Hollis: Self = Self::new("hollis");
+    #[cfg(any(test, feature = "test-support"))]
     pub const Pim: Self = Self::new("pim");
 
     /// The traveling caravan's speakers.
@@ -96,7 +103,7 @@ impl FlightProfile {
 
 /// People Rust mechanics name, so the catalog has to supply each one
 /// with the role and Area the mechanic relies on.
-const HOOKS: [(NpcId, NpcRole, AreaId, &str); 17] = [
+const HOOKS: [(NpcId, NpcRole, AreaId, &str); 10] = [
     (
         NpcId::Sella,
         NpcRole::Guard,
@@ -156,48 +163,6 @@ const HOOKS: [(NpcId, NpcRole, AreaId, &str); 17] = [
         NpcRole::Civilian,
         AreaId::NivalisBasin,
         "the waystone road",
-    ),
-    (
-        NpcId::Aumer,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Ysolde,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Brannoc,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Cael,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Maren,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Hollis,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
-    ),
-    (
-        NpcId::Pim,
-        NpcRole::Civilian,
-        AreaId::ClaraAbbey,
-        "the Order's posts",
     ),
 ];
 

@@ -1,4 +1,5 @@
 use super::common::*;
+use crate::quest::FactId;
 
 #[test]
 fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
@@ -282,7 +283,7 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     assert!(restored.expects(QuestAction::ReportedCavernHushcaps));
     assert_eq!(restored.take_completion_xp(), 0);
     restored.record(QuestAction::ReportedCavernHushcaps);
-    restored.record(QuestAction::AcceptedGreetCaravan);
+    restored.record_fact(FactId::new("accepted_greet_caravan"));
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
     let contain_reward = restored
         .completion_reward(CONTAIN_THE_HUSHCAPS)
@@ -293,10 +294,10 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
         Some(QuestStatus::Active)
     );
     restored.record(QuestAction::CaravanArrived);
-    assert!(!restored.expects(QuestAction::ShowedTovanMycelium));
-    restored.record(QuestAction::AcceptedTovanMycelium);
-    assert!(restored.expects(QuestAction::ShowedTovanMycelium));
-    restored.record(QuestAction::ShowedTovanMycelium);
+    assert!(!restored.expects_fact(FactId::new("showed_tovan_mycelium")));
+    restored.record_fact(FactId::new("accepted_tovan_mycelium"));
+    assert!(restored.expects_fact(FactId::new("showed_tovan_mycelium")));
+    restored.record_fact(FactId::new("showed_tovan_mycelium"));
     assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
     assert_eq!(restored.take_completion_xp(), 60);
     world.insert_resource(restored);

@@ -19,7 +19,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        NpcId, Npcs, catalog_id,
+        NpcId, Npcs, Placements, catalog_id,
         composition::{ModularCatalog, SourcePath, register_modular},
     },
     crossing::{ilo_rounds, village},
@@ -60,9 +60,13 @@ pub enum NpcRouteKind {
 }
 
 impl NpcRouteKind {
-    fn build(self) -> NpcRoute {
+    fn build(self, placements: &Placements) -> NpcRoute {
         match self {
-            Self::IloRounds => ilo_rounds(),
+            Self::IloRounds => ilo_rounds(
+                placements
+                    .npc_placement(NpcId::Ilo)
+                    .expect("placement validation keeps Ilo placed"),
+            ),
         }
     }
 
@@ -290,7 +294,7 @@ fn remove_owned_route(entity: Entity, commands: &mut Commands) {
 /// route with no marker belongs to another mechanic and is left alone.
 pub(crate) fn sync_route_rules(
     journal: Res<QuestJournal>,
-    rules: Option<Res<WorldRules>>,
+    (rules, placements): (Option<Res<WorldRules>>, Option<Res<Placements>>),
     added_speakers: Query<(), Added<NpcId>>,
     new_deaths: Query<(), (With<NpcId>, Added<Dead>)>,
     speakers: Query<(
@@ -303,7 +307,7 @@ pub(crate) fn sync_route_rules(
     )>,
     mut commands: Commands,
 ) {
-    let Some(rules) = rules else {
+    let (Some(rules), Some(placements)) = (rules, placements) else {
         return;
     };
     if !journal.is_changed()
@@ -339,7 +343,7 @@ pub(crate) fn sync_route_rules(
             }
             commands
                 .entity(entity)
-                .insert((route.build(), RuleRoute(rule.id)));
+                .insert((route.build(&placements), RuleRoute(rule.id)));
         } else if marker.is_some_and(|marker| marker.0 != rule.id) {
             // The route already matches the desired state; only the
             // owning rule changed (e.g. a catalog rename or replacement).
@@ -354,7 +358,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::Dead,
-        content::{composition, test_npcs},
+        content::{composition, test_npcs, test_placements},
         crossing::{
             AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, sync_auditor_door,
         },
@@ -526,6 +530,7 @@ mod tests {
         let mut app = base_app(STEP);
         app.insert_resource(fixture_catalog(ilo_id, ilo_when));
         app.insert_resource(test_journal());
+        app.insert_resource(test_placements().clone());
         app.add_systems(Update, (sync_route_rules, sync_auditor_door));
         let ilo = app
             .world_mut()
@@ -562,6 +567,33 @@ mod tests {
     }
 
     const COMPLETED_WAYSTONE: &str = r#"QuestCompleted("waystone_repair")"#;
+
+    #[test]
+    fn rounds_return_to_wherever_the_placement_puts_ilos_camp() {
+        let (mut app, ilo, _) = reconcile_app("fixture_ilo_rounds", COMPLETED_WAYSTONE);
+        let mut placements = test_placements().clone();
+        let camp = placements
+            .npc_placements_mut()
+            .iter_mut()
+            .find(|entry| entry.npc == NpcId::Ilo)
+            .expect("Ilo is placed");
+        camp.position = [-100.0, -1.46, 150.0];
+        camp.facing_xz = [1.0, 0.0];
+        app.insert_resource(placements);
+
+        record(&mut app, QuestAction::AcceptedWaystoneRepair);
+        record(&mut app, QuestAction::LitRoadWaystones);
+        record(&mut app, QuestAction::ReportedWaystoneRepair);
+        app.update();
+
+        let camp_stop = app
+            .world()
+            .get::<NpcRoute>(ilo)
+            .expect("rounds under way")
+            .stops()[0];
+        assert_eq!(camp_stop.position, Vec2::new(-100.0, 150.0));
+        assert_eq!(camp_stop.facing, Vec3::X);
+    }
 
     /// A catalog written in data alone starts Ilo's existing route only
     /// when its predicate holds, and forced re-evaluation (including a
@@ -620,8 +652,13 @@ mod tests {
         // alone triggers no guard, but the catalog change does. Progress
         // and the journal must survive untouched; a reconciler that
         // restarts eligible routes resets to the first leg and fails here.
-        let progressed =
-            NpcRoute::starting_at(AreaId::NivalisBasin, ilo_rounds().stops().to_vec(), 2);
+        let stops = app
+            .world()
+            .get::<NpcRoute>(ilo)
+            .expect("rounds under way")
+            .stops()
+            .to_vec();
+        let progressed = NpcRoute::starting_at(AreaId::NivalisBasin, stops, 2);
         app.world_mut().entity_mut(ilo).insert(progressed);
         let settled = journal_revision(&app);
         replace_catalog(&mut app, "fixture_ilo_rounds", COMPLETED_WAYSTONE);
@@ -692,7 +729,13 @@ mod tests {
 
         // A route with no marker belongs to another mechanic: a true
         // assignment leaves it alone and does not adopt it.
-        app.world_mut().entity_mut(ilo).insert(ilo_rounds());
+        let unowned = ilo_rounds(
+            app.world()
+                .resource::<Placements>()
+                .npc_placement(NpcId::Ilo)
+                .expect("Ilo is placed"),
+        );
+        app.world_mut().entity_mut(ilo).insert(unowned);
         replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
         app.update();
         app.update();

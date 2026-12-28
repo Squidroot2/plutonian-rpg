@@ -1571,7 +1571,7 @@ mod tests {
     use plutonian_game::inventory::ItemKind;
     use plutonian_game::nemi;
     use plutonian_game::player::PlayerWorldExt as _;
-    use plutonian_game::quest::{QuestAction, TOVANS_MYCELIUM};
+    use plutonian_game::quest::{FactId, QuestAction, TOVANS_MYCELIUM};
     use plutonian_game::storage::ChestId;
     use plutonian_game::trading::{Scrip, item_prices};
     use plutonian_game::world::AreaId;
@@ -1681,10 +1681,10 @@ mod tests {
         r#"(profiles: [
         (id: "nemi", name: "Traveller", topics: [
             (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)),
-                when: [Expects(ShowedTovanMycelium), HasItem(item: "mycelium", count: 1)],
+                when: [ExpectsFact("showed_tovan_mycelium"), HasItem(item: "mycelium", count: 1)],
                 reply: Outcomes([(
                     id: "solution_accepted",
-                    effects: [SellItem(item: "mycelium", count: 1), Record(ShowedTovanMycelium)],
+                    effects: [SellItem(item: "mycelium", count: 1), RecordFact("showed_tovan_mycelium")],
                     text: "Then we settle it that way. Done.",
                 )])),
             (id: "secret", label: "Ask about the side trail", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Text("The side trail keeps to the lee of the ridge.")),
@@ -1703,17 +1703,22 @@ mod tests {
         ));
         // Complete *The Last Light* so the beacon-gated mycelium objective
         // can start, then accept it: the fixture reply records the same
-        // action the samples topic records.
+        // fact the samples topic records.
         let mut journal = world.resource_mut::<QuestJournal>();
         for action in [
             QuestAction::TalkedToNemi,
             QuestAction::RecoveredCore,
             QuestAction::ReturnedCore,
-            QuestAction::AcceptedTovanMycelium,
         ] {
             journal.record(action);
         }
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                FactId::new("accepted_tovan_mycelium"),
+            )
+            .expect("shipped fact");
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
         world.spawn((
             Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),

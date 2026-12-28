@@ -7,8 +7,11 @@ The catalogs choose who sells what, which choices advance the story and when the
 
 This design guides the incremental conversion of the existing RON catalogs.
 The examples describe gameplay decisions.
-For syntax supported today, see the [quest](../../data/quests/campaign.quest.ron)
-and [dialogue](../../data/dialogue/campaign.dialogue.ron) modules.
+For syntax supported today, follow the [authoring guide](../contributing/content_authoring.md).
+The caravan families are the first story whose choices and progress are declared facts:
+see their [quests](../../data/quests/caravan.quest.ron)
+and [conversations](../../data/dialogue/caravan.dialogue.ron).
+The [inventory](../contributing/content_inventory.md) tracks what remains in code.
 
 ## Adding a quest giver and an encounter
 
@@ -209,6 +212,8 @@ either hold the whole catalog or list its modules in composition order:
 ```ron
 Modules([
     "campaign.quest.ron",
+    "caravan.quest.ron",
+    "frontier.quest.ron",
     "waystone_road.quest.ron",
 ])
 ```

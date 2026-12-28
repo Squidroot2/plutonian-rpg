@@ -281,7 +281,7 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
     }
 }
 
-fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
+pub(super) fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
     let profile = world
         .resource::<DialogueCatalog>()
         .profile(npc)
@@ -812,14 +812,27 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
         profile.topic(id).is_some(),
         "a checked topic ID must exist in {npc:?}'s profile"
     );
+    offered_topics(world, npc).iter().any(|topic| topic == id)
+}
+
+/// The topic IDs `npc` lists for the player right now, in authored order.
+pub(super) fn offered_topics(world: &World, npc: NpcId) -> Vec<String> {
+    let profile = world
+        .resource::<DialogueCatalog>()
+        .profile(npc)
+        .expect("NPC profile must be loaded");
     let empty_skills = crate::skills::SkillRanks::default();
     let skills = world
         .get::<crate::skills::SkillRanks>(world.player_entity())
         .unwrap_or(&empty_skills);
     let can_trade = match world.resource::<Dialogue>().screen() {
-        Some(dialogue::Screen::Conversation { speaker, .. }) => {
-            world.get::<crate::trading::Merchant>(*speaker).is_some()
-        }
+        Some(dialogue::Screen::Conversation { speaker, .. }) => world
+            .get::<crate::trading::Merchant>(*speaker)
+            .is_some_and(|merchant| {
+                world
+                    .get_resource::<ShopUnlocks>()
+                    .is_some_and(|unlocks| unlocks.is_unlocked(merchant.id()))
+            }),
         _ => false,
     };
     let guards_hostile = world
@@ -838,7 +851,8 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
     };
     profile
         .available_topics(&context)
-        .any(|topic| topic.id == id)
+        .map(|topic| topic.id.clone())
+        .collect()
 }
 
 fn shows_topic(app: &mut App, id: &str) -> bool {
@@ -1148,7 +1162,7 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
     {
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
     }
     assert!(
         !app.world()
@@ -1267,7 +1281,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
             assert_eq!(journal.status(GREET_THE_CARAVAN), expected_greeting_status);
             assert!(journal.has_occurred(QuestAction::ReportedCavernHushcaps));
             assert_eq!(
-                journal.has_occurred(QuestAction::AcceptedGreetCaravan),
+                journal.has_fact(FactId::new("accepted_greet_caravan")),
                 !orla_dead
             );
             if !orla_dead {
@@ -1297,7 +1311,7 @@ fn caravan_greetings_settle_in_order_across_checkpoint_restore() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
     journal.record(QuestAction::ReportedCavernHushcaps);
-    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
     journal.take_completion_xp();
     app.insert_resource(journal);
@@ -1374,10 +1388,10 @@ fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
     journal.record(QuestAction::ReportedCavernHushcaps);
-    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
-    journal.record(QuestAction::AcceptedTovanMycelium);
-    journal.record(QuestAction::ShowedTovanMycelium);
+    journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+    journal.record_fact(FactId::new("showed_tovan_mycelium"));
     assert!(journal.is_complete(TOVANS_MYCELIUM));
     journal.take_completion_xp();
     app.insert_resource(journal);
@@ -1617,7 +1631,7 @@ fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::ReportedTovanCrafting)
+            .expects_fact(FactId::new("reported_tovan_crafting"))
     );
     leave_modal(&mut app);
 
@@ -1664,7 +1678,7 @@ fn killing_tovan_before_trade_unlock_never_offers_crafting() {
     // The greeting was never accepted, so the mycelium quest never started.
     assert_eq!(journal.status(TOVANS_MYCELIUM), None);
     assert_eq!(journal.status(TOVANS_CRAFTING), None);
-    assert!(!journal.can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting));
+    assert!(!journal.can_start_on_fact(TOVANS_CRAFTING, FactId::new("accepted_tovan_crafting")));
     assert!(
         !app.world()
             .actor_data::<KnownRecipes>()

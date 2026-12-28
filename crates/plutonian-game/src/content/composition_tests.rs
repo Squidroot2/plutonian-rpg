@@ -88,7 +88,12 @@ fn the_manifest_alone_orders_assembled_content() {
     write(
         rewritten.path(),
         QuestCatalog::PATH,
-        r#"Modules(["waystone_road.quest.ron", "campaign.quest.ron"])"#,
+        r#"Modules([
+            "waystone_road.quest.ron",
+            "campaign.quest.ron",
+            "caravan.quest.ron",
+            "frontier.quest.ron",
+        ])"#,
     );
     let reordered: QuestCatalog = compose_from_root(rewritten.path()).expect("quests compose");
     let (mut expected, mut actual) = (quests.authored_order(), reordered.authored_order());

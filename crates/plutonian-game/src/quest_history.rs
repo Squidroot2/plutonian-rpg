@@ -69,7 +69,7 @@ struct FactDefinition {
     source: SourcePath,
 }
 
-#[derive(Asset, TypePath, Clone, Deserialize)]
+#[derive(Asset, TypePath, Resource, Clone, Deserialize)]
 #[serde(transparent)]
 pub struct FactCatalog(Vec<FactDefinition>);
 

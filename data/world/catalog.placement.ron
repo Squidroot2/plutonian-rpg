@@ -121,4 +121,16 @@
         (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
         (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
     ],
+    npc_placements: [
+        (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
+        (id: "road_camp", npc: "ilo", area: "nivalis_basin", position: (-109.2, -1.46, 161.2), facing_xz: (0.45, -0.89)),
+        // The Order. Clara Abbey's scene starts at (-110, 0, 545).
+        (id: "abbey_dais", npc: "aumer", area: "clara_abbey", position: (-110.0, 15.22, 729.2), facing_xz: (0.0, -1.0)),
+        (id: "abbey_scriptorium", npc: "ysolde", area: "clara_abbey", position: (-127.6, 15.04, 708.4), facing_xz: (1.0, 0.0)),
+        (id: "abbey_study", npc: "brannoc", area: "clara_abbey", position: (-127.4, 15.04, 730.9), facing_xz: (0.0, -1.0)),
+        (id: "abbey_courtyard", npc: "cael", area: "clara_abbey", position: (-115.2, 15.04, 703.5), facing_xz: (1.0, 0.0)),
+        (id: "abbey_stores", npc: "maren", area: "clara_abbey", position: (-93.6, 15.04, 715.0), facing_xz: (-1.0, 0.0)),
+        (id: "abbey_hunting_camp", npc: "hollis", area: "clara_abbey", position: (-64.2, 7.5, 789.0), facing_xz: (0.0, -1.0)),
+        (id: "abbey_guest_room", npc: "pim", area: "clara_abbey", position: (-94.6, 15.04, 728.2), facing_xz: (1.0, 0.0)),
+    ],
 )

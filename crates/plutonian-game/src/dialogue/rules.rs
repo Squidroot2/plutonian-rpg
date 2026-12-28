@@ -31,6 +31,13 @@ pub(super) enum Condition {
     },
     /// An active quest's current objective advances on this action.
     Expects(QuestAction),
+    /// The quest has not started, and recording `fact` would start it now.
+    CanStartOnFact {
+        quest: QuestId,
+        fact: FactId,
+    },
+    /// An active quest's current objective advances once this fact is recorded.
+    ExpectsFact(FactId),
     Occurred(QuestAction),
     Remembered(QuestEvent),
     HasFact(FactId),
@@ -170,6 +177,8 @@ impl Condition {
             Self::QuestComplete(quest) => QuestPredicate::QuestCompleted(*quest).holds(journal),
             Self::CanStart { quest, action } => journal.can_start(*quest, *action),
             Self::Expects(action) => journal.expects(*action),
+            Self::CanStartOnFact { quest, fact } => journal.can_start_on_fact(*quest, *fact),
+            Self::ExpectsFact(fact) => journal.expects_fact(*fact),
             Self::Occurred(action) => QuestPredicate::Occurred(*action).holds(journal),
             Self::Remembered(event) => QuestPredicate::Remembered(*event).holds(journal),
             Self::HasFact(fact) => QuestPredicate::HasFact(*fact).holds(journal),
@@ -244,6 +253,29 @@ impl Condition {
             Self::Expects(action) => {
                 if !quests.awaits(*action) {
                     return Err(format!("can never hold: no objective awaits {action:?}"));
+                }
+            }
+            Self::CanStartOnFact { quest, fact } => {
+                if !quests.contains(*quest) {
+                    return Err(format!(
+                        "field CanStartOnFact.quest names unknown quest {quest}"
+                    ));
+                }
+                references
+                    .facts
+                    .require(*fact)
+                    .map_err(|error| format!("field CanStartOnFact.fact: {error}"))?;
+                if !quests.starts_on_fact(*quest, *fact) {
+                    return Err(format!("can never hold: {fact} does not start {quest}"));
+                }
+            }
+            Self::ExpectsFact(fact) => {
+                references
+                    .facts
+                    .require(*fact)
+                    .map_err(|error| format!("field ExpectsFact: {error}"))?;
+                if !quests.awaits_fact(*fact) {
+                    return Err(format!("can never hold: no objective awaits {fact}"));
                 }
             }
             Self::HasItem { item, .. } | Self::CanCarry { item, .. } => {

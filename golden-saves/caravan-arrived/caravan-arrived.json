@@ -768,13 +768,16 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 60,
+  "format_version": 61,
   "inventory": {
     "entries": [],
     "next_key": 2
   },
   "journal": {
-    "facts": [],
+    "facts": [
+      "accepted_tovan_mycelium",
+      "showed_tovan_mycelium"
+    ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -786,7 +789,6 @@
       "ReportedArchiveHushcap",
       "DefeatedFiveCavernHushcaps",
       "CaravanArrived",
-      "ShowedTovanMycelium",
       "RestedAtBed"
     ],
     "progress": {

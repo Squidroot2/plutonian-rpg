@@ -110,7 +110,7 @@ offered by the surviving miners' foreman:
   without quest markers (see [quests.md](quests.md)).
 - **Any order, early credit, and auto-completion:**
   the quest tracks clearing each of the three hideouts using independent `Occurred` clear actions
-  with `credit_early: true` (matching the pattern used by `greet_the_caravan` in `data/quests/campaign.quest.ron`).
+  with `credit_early: true` (matching the pattern used by `greet_the_caravan` in `data/quests/caravan.quest.ron`).
   Clearing the hideouts in any order — including clearing one or more before liberating the Methane Mine —
   credits cleanly, and the quest **completes automatically as soon as all three have been cleared**,
   requiring no return trip to the foreman.

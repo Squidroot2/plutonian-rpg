@@ -286,7 +286,7 @@ impl Placements {
     }
 
     #[cfg(test)]
-    pub(super) fn encounters_mut(&mut self) -> &mut Vec<PlacedEncounter> {
+    pub(crate) fn encounters_mut(&mut self) -> &mut Vec<PlacedEncounter> {
         &mut self.encounters
     }
 
@@ -340,6 +340,20 @@ impl Placements {
 
     pub fn npc_placements(&self) -> impl Iterator<Item = &NpcPlacement> {
         self.npc_placements.iter()
+    }
+
+    pub fn npc_placement(&self, npc: NpcId) -> Option<&NpcPlacement> {
+        self.npc_placements().find(|entry| entry.npc == npc)
+    }
+
+    /// Where the placed NPC stands.
+    pub fn npc_post(&self, npc: NpcId) -> Option<Vec3> {
+        self.npc_placement(npc).map(|entry| entry.position.into())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn npc_placements_mut(&mut self) -> &mut Vec<NpcPlacement> {
+        &mut self.npc_placements
     }
 
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
@@ -576,13 +590,7 @@ impl Placements {
                     npcs.area(npc)
                 ));
             }
-            if NpcId::CARAVAN.contains(&npc)
-                || matches!(
-                    npc,
-                    NpcId::Nemi | NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo
-                )
-                || npcs.area(npc) == AreaId::ClaraAbbey
-            {
+            if NpcId::CARAVAN.contains(&npc) || matches!(npc, NpcId::Nemi | NpcId::Auditor) {
                 return Err(format!(
                     "NPC placement {id} field npc {npc} is already spawned by a dedicated mechanic"
                 ));
@@ -599,6 +607,12 @@ impl Placements {
                 return Err(format!(
                     "NPC placement {id} requires a finite position, nonzero finite facing, and finite interaction height"
                 ));
+            }
+        }
+        // The inn hunt and the waystone road need these people to exist.
+        for npc in [NpcId::Innkeeper, NpcId::Ilo] {
+            if !placed_npcs.contains(&npc) {
+                return Err(format!("Missing NPC placement for {npc}"));
             }
         }
         Ok(())

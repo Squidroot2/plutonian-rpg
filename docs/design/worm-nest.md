@@ -92,7 +92,7 @@ caste drops in [`data/items/catalog.item.ron`](../../data/items/catalog.item.ron
 the canyon walls in [`scripts/blender/perimeter.py`](../../scripts/blender/perimeter.py)
 and the spur and cove in [`scripts/blender/worm_nest.py`](../../scripts/blender/worm_nest.py),
 placements and consequential flags in [`data/world/catalog.placement.ron`](../../data/world/catalog.placement.ron),
-and quest transitions in [`data/quests/campaign.quest.ron`](../../data/quests/campaign.quest.ron).
+and quest transitions in [`data/quests/frontier.quest.ron`](../../data/quests/frontier.quest.ron).
 Nest sighting, encounter wiring, and Broodmother rules live in
 [`crates/plutonian-game/src/worm_nest.rs`](../../crates/plutonian-game/src/worm_nest.rs),
 alongside shared enemy combat in `crates/plutonian-game/src/enemy/enemy.rs` and throat-fade behavior in `crates/plutonian-game/src/worm.rs`.

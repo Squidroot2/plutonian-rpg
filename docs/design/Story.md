@@ -198,8 +198,8 @@ carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 
 The sequence through the inn debrief is currently authored in the
-[quest catalog](../../data/quests/campaign.quest.ron) and
-[dialogue catalog](../../data/dialogue/campaign.dialogue.ron),
+[quest catalog](../../data/quests/catalog.quest.ron) and
+[dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
 while the monastery chapter, the order's side questline, the methane mine,
 and the Trapper's camp / Clan snare site are planned next;
 see [Quests](quests.md) for runtime behavior.

@@ -677,7 +677,7 @@ fn check(
     let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
         return;
     };
-    if let Err(error) = catalog.validate_references(&npcs, facts) {
+    if let Err(error) = catalog.validate_references(&npcs, facts, &items) {
         status.error = Some(format!("Invalid quest catalog: {error}"));
         next.set(GameState::Failed);
         return;
@@ -746,6 +746,7 @@ fn check(
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     commands.insert_resource(world_rules.clone());
+    commands.insert_resource(facts.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
 }

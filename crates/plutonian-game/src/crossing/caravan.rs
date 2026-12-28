@@ -304,9 +304,8 @@ pub(super) fn place_auditor(
     }
 }
 
-/// Spawn stationary Nivalis Basin speakers as settled villagers so they share
-/// the normal grounding, dialogue, and flee behavior.
-pub(super) fn spawn_stationed_speakers(
+/// The auditor's post follows the meeting, so it is not a data placement.
+pub(super) fn spawn_auditor(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,
@@ -324,30 +323,23 @@ pub(super) fn spawn_stationed_speakers(
         .expect("the validated character rig must remain loaded")
         .scenes[0]
         .clone();
-    let (auditor_post, auditor_facing) = auditor_post_for(
+    let (post, facing) = auditor_post_for(
         journal.is_complete(AUDITOR_MEETING),
         clock.auditor_meeting_day(),
         clock.day(),
     )
     .pose();
-    let key_issued = cellar_key_issued(&journal);
-    for (id, post, facing) in [
-        (NpcId::Auditor, auditor_post, auditor_facing),
-        (NpcId::Innkeeper, super::INNKEEPER_POST, Vec3::NEG_Z),
-        (NpcId::Ilo, super::ILO_POST, super::ILO_FACING),
-    ] {
-        spawn_stationed_speaker(
-            &mut commands,
-            &npcs,
-            &items,
-            &shops,
-            &character,
-            id,
-            post,
-            facing,
-            key_issued,
-        );
-    }
+    spawn_stationed_speaker(
+        &mut commands,
+        &npcs,
+        &items,
+        &shops,
+        &character,
+        NpcId::Auditor,
+        post,
+        facing,
+        false,
+    );
 }
 
 /// Spawn civilian (and optionally merchant) NPCs authored in
@@ -359,6 +351,7 @@ pub(crate) fn spawn_npc_placements(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     (placements, npcs, items, shops): (Res<Placements>, Res<Npcs>, Res<Items>, Res<Shops>),
+    journal: Res<QuestJournal>,
     mut commands: Commands,
 ) {
     if *layout != WorldLayout::Campaign {
@@ -386,7 +379,7 @@ pub(crate) fn spawn_npc_placements(
             entry.npc,
             entry.position.into(),
             Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
-            false,
+            cellar_key_issued(&journal),
         );
         commands.entity(entity).insert(Speaker::new(
             entry.npc,
@@ -1226,8 +1219,8 @@ mod tests {
         order::OrderRank,
         powers::KnownPowers,
         quest::{
-            CONTAIN_THE_HUSHCAPS, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus, TOVANS_MYCELIUM,
-            test_relay_journal,
+            CONTAIN_THE_HUSHCAPS, FactId, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus,
+            TOVANS_MYCELIUM, test_relay_journal,
         },
         skills::SkillRanks,
         trading::{Scrip, ShopUnlocks, item_prices},
@@ -1268,8 +1261,8 @@ mod tests {
 
         journal.record(QuestAction::CaravanArrived);
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
-        journal.record(QuestAction::AcceptedTovanMycelium);
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
 
         let items = test_items();
         let charm = PriceMultiplier::for_rank(50);
