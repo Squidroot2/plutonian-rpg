@@ -1565,7 +1565,7 @@ mod tests {
                         let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
                         assert!(!journal.has_occurred(QuestAction::TalkedToNemi));
                         skills.set_rank(gate.id, gate.minimum_rank);
-                        let speaker = Speaker::new(NpcId::Nemi, Area::Surface, 0.0);
+                        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
                         let offered = profile.first_eligible_topic(
                             &DialogueContextRef {
                                 journal: &journal,
