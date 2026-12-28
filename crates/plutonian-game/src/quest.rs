@@ -5,7 +5,9 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
-    content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Npcs, Placements, catalog_id},
+    content::{
+        ContentId, InnInfestationRoster, ItemKind, Items, NpcId, Npcs, Placements, catalog_id,
+    },
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
@@ -35,8 +37,11 @@ pub const LAST_LIGHT: QuestId = QuestId::new("last_light");
 pub const OLD_RELAY: QuestId = QuestId::new("old_relay");
 pub const RELIGHT_BEACON: QuestId = QuestId::new("relight_beacon");
 pub const CONTAIN_THE_HUSHCAPS: QuestId = QuestId::new("contain_the_hushcaps");
+#[cfg(any(test, feature = "test-support"))]
 pub const TOVANS_MYCELIUM: QuestId = QuestId::new("tovans_mycelium");
+#[cfg(any(test, feature = "test-support"))]
 pub const TOVANS_CRAFTING: QuestId = QuestId::new("tovans_crafting");
+#[cfg(any(test, feature = "test-support"))]
 pub const LEARN_TO_COOK: QuestId = QuestId::new("learn_to_cook");
 pub const WORM_NEST: QuestId = QuestId::new("worm_nest");
 pub const SECOND_LIGHT: QuestId = QuestId::new("second_light");
@@ -44,6 +49,7 @@ pub const REST_BEFORE_THE_RELAY: QuestId = QuestId::new("rest_before_the_relay")
 pub const REST_BEFORE_THE_RELAY_OBJECTIVE: &str = "sleep_at_cot";
 pub const AUDITOR_MEETING: QuestId = QuestId::new("auditor_meeting");
 pub const INN_DEBRIEF: QuestId = QuestId::new("inn_debrief");
+#[cfg(any(test, feature = "test-support"))]
 pub const GREET_THE_CARAVAN: QuestId = QuestId::new("greet_the_caravan");
 pub const INN_INFESTATION: QuestId = QuestId::new("inn_infestation");
 pub const FIND_YOUR_FOOTING: QuestId = QuestId::new("find_your_footing");
@@ -64,6 +70,7 @@ pub const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
 ];
 
 pub const CAVERN_HUSHCAP_GOAL: usize = 5;
+#[cfg(any(test, feature = "test-support"))]
 pub const MYCELIUM_GOAL: u32 = 5;
 #[derive(
     Clone,
@@ -93,18 +100,12 @@ pub enum QuestAction {
     ReturnedThroughRelayHatch,
     ReportedArchiveHushcap,
     DefeatedFiveCavernHushcaps,
-    LegacyNemiSamples,
     CaravanArrived,
-    ShowedTovanMycelium,
-    AcceptedTovanCrafting,
-    ReportedTovanCrafting,
     DiscoveredWormNest,
     EnteredWormNest,
     SightedBroodmother,
     DefeatedBroodmother,
-    AcceptedOrlaCooking,
     AteBraisedWorm,
-    ReportedOrlaCooking,
     DiscoveredOverlook,
     AcceptedIseraWalk,
     ReportedIseraWalk,
@@ -113,9 +114,7 @@ pub enum QuestAction {
     DiscoveredInn,
     DebriefedAuditor,
     AuditorAtInn,
-    AcceptedTovanMycelium,
     ReportedCavernHushcaps,
-    AcceptedGreetCaravan,
     ReceivedCellarKey,
     AskedAboutInfestation,
     AcceptedInnInfestation,
@@ -161,6 +160,12 @@ impl Condition {
             Self::Predicate(predicate) => Some(use_predicate(predicate)),
             legacy => legacy.legacy_predicate().as_ref().map(use_predicate),
         }
+    }
+
+    /// Whether this condition is exactly `HasFact(fact)`, however it was written.
+    fn is_fact(&self, fact: FactId) -> bool {
+        self.with_predicate(|predicate| *predicate == QuestPredicate::HasFact(fact))
+            .unwrap_or(false)
     }
 
     fn legacy_predicate(&self) -> Option<QuestPredicate> {
@@ -210,10 +215,26 @@ pub struct Objective {
     id: String,
     pub title: String,
     pub directions: String,
+    /// The backpack count the journal shows while this objective is active.
+    #[serde(default)]
+    carry_goal: Option<CarryGoal>,
     transitions: Vec<Transition>,
 }
 
+/// Items an objective asks the player to hold.
+/// It only drives the journal's counter: the transition decides what advances.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CarryGoal {
+    item: ItemKind,
+    quantity: u32,
+}
+
 impl Objective {
+    pub fn carry_goal(&self) -> Option<(ItemKind, u32)> {
+        self.carry_goal.map(|goal| (goal.item, goal.quantity))
+    }
+
     pub fn craft_goal(&self) -> Option<(ItemKind, u32)> {
         self.craft_transition()
             .map(|(item, quantity, _)| (item, quantity))
@@ -315,6 +336,12 @@ impl QuestDefinition {
             if objective.transitions.is_empty() {
                 return Err(format!(
                     "Quest {} objective {} needs a transition",
+                    self.id, objective.id
+                ));
+            }
+            if objective.carry_goal.is_some_and(|goal| goal.quantity == 0) {
+                return Err(format!(
+                    "Quest {} objective {} field carry_goal needs a positive quantity",
                     self.id, objective.id
                 ));
             }
@@ -509,8 +536,26 @@ impl QuestCatalog {
         &self,
         npcs: &Npcs,
         facts: &FactCatalog,
+        items: &Items,
     ) -> Result<(), String> {
         for quest in &self.0 {
+            for objective in &quest.objectives {
+                let goals = [
+                    ("carry_goal", objective.carry_goal()),
+                    ("transitions.when", objective.craft_goal()),
+                ];
+                for (field, goal) in goals {
+                    let Some((item, _)) = goal else {
+                        continue;
+                    };
+                    items.require(item).map_err(|error| {
+                        format!(
+                            "{}: Quest {} field objectives.{}.{field}: {error}",
+                            quest.source, quest.id, objective.id
+                        )
+                    })?;
+                }
+            }
             if let Some(npc) = quest.depends_on.iter().find(|&&npc| !npcs.contains(npc)) {
                 return Err(format!(
                     "{}: Quest {} field depends_on names unknown NPC {npc}",
@@ -548,6 +593,21 @@ impl QuestCatalog {
         self.0
             .iter()
             .any(|quest| quest.id == id && quest.starts_when.contains(&Condition::Action(action)))
+    }
+
+    /// Whether recording `fact` can activate the quest.
+    pub(crate) fn starts_on_fact(&self, id: QuestId, fact: FactId) -> bool {
+        self.get(id)
+            .is_some_and(|quest| quest.starts_when.iter().any(|rule| rule.is_fact(fact)))
+    }
+
+    /// Whether any quest objective advances once `fact` is recorded.
+    pub(crate) fn awaits_fact(&self, fact: FactId) -> bool {
+        self.0
+            .iter()
+            .flat_map(|quest| &quest.objectives)
+            .flat_map(|objective| &objective.transitions)
+            .any(|transition| transition.when.is_fact(fact))
     }
 
     /// Whether any quest objective advances on `action`.
@@ -595,15 +655,11 @@ impl QuestCatalog {
             OLD_RELAY,
             RELIGHT_BEACON,
             CONTAIN_THE_HUSHCAPS,
-            TOVANS_MYCELIUM,
-            TOVANS_CRAFTING,
-            LEARN_TO_COOK,
             WORM_NEST,
             SECOND_LIGHT,
             REST_BEFORE_THE_RELAY,
             AUDITOR_MEETING,
             INN_DEBRIEF,
-            GREET_THE_CARAVAN,
             INN_INFESTATION,
             FIND_YOUR_FOOTING,
             WAYSTONE_REPAIR,
@@ -1168,13 +1224,30 @@ impl QuestJournal {
         })
     }
 
+    /// Whether some active quest's current objective advances once `fact` is recorded.
+    pub fn expects_fact(&self, fact: FactId) -> bool {
+        self.entries().any(|(quest, progress)| {
+            matches!(progress.outcome, QuestOutcome::Active(index) if quest.objectives[index]
+                .transitions.iter().any(|transition| transition.when.is_fact(fact)))
+        })
+    }
+
     pub fn can_start(&self, id: QuestId, action: QuestAction) -> bool {
+        self.could_start(id, |rule| *rule == Condition::Action(action))
+    }
+
+    /// Whether the quest has not started and recording `fact` would start it now.
+    pub fn can_start_on_fact(&self, id: QuestId, fact: FactId) -> bool {
+        self.could_start(id, |rule| rule.is_fact(fact))
+    }
+
+    fn could_start(&self, id: QuestId, triggers: impl Fn(&Condition) -> bool) -> bool {
         !self.progress.contains_key(&id)
             && self.catalog.0.iter().any(|quest| {
                 quest.id == id
                     && (!quest.outpost_only || self.layout == WorldLayout::Campaign)
                     && self.meets_start_prerequisites(quest)
-                    && quest.starts_when.contains(&Condition::Action(action))
+                    && quest.starts_when.iter().any(&triggers)
             })
     }
 
@@ -1450,7 +1523,8 @@ impl QuestJournal {
         self.apply_trigger(Condition::Event(event), new_history);
     }
 
-    pub(crate) fn record_fact(&mut self, fact: FactId) {
+    /// Remember a declared fact. Quests waiting on it settle at once.
+    pub fn record_fact(&mut self, fact: FactId) {
         if self.facts.insert(fact) {
             self.settle(None);
             self.bump_revision();
@@ -1898,18 +1972,12 @@ mod tests {
             ReturnedThroughRelayHatch,
             ReportedArchiveHushcap,
             DefeatedFiveCavernHushcaps,
-            LegacyNemiSamples,
             CaravanArrived,
-            ShowedTovanMycelium,
-            AcceptedTovanCrafting,
-            ReportedTovanCrafting,
             DiscoveredWormNest,
             EnteredWormNest,
             SightedBroodmother,
             DefeatedBroodmother,
-            AcceptedOrlaCooking,
             AteBraisedWorm,
-            ReportedOrlaCooking,
             DiscoveredOverlook,
             AcceptedIseraWalk,
             ReportedIseraWalk,
@@ -1918,9 +1986,7 @@ mod tests {
             DiscoveredInn,
             DebriefedAuditor,
             AuditorAtInn,
-            AcceptedTovanMycelium,
             ReportedCavernHushcaps,
-            AcceptedGreetCaravan,
             ReceivedCellarKey,
             AskedAboutInfestation,
             AcceptedInnInfestation,
@@ -1943,9 +2009,9 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            54, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            46, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
             23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 50, 51, 52, 53,
+            45,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2046,11 +2112,11 @@ mod tests {
     fn orlas_death_hides_an_untaken_lesson_and_fails_an_active_one_without_doom() {
         let mut untaken = test_relay_journal();
         assert!(!untaken.record_npc_death(NpcId::Orla, "Orla"));
-        assert!(!untaken.can_start(LEARN_TO_COOK, QuestAction::AcceptedOrlaCooking));
+        assert!(!untaken.can_start_on_fact(LEARN_TO_COOK, FactId::new("accepted_orla_cooking")));
         assert_eq!(untaken.status(LEARN_TO_COOK), None);
 
         let mut active = test_relay_journal();
-        active.record(QuestAction::AcceptedOrlaCooking);
+        active.record_fact(FactId::new("accepted_orla_cooking"));
         assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Active));
         assert!(!active.record_npc_death(NpcId::Orla, "Orla"));
         assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Failed));
@@ -2248,7 +2314,7 @@ mod tests {
     fn journal_greeting_caravan() -> QuestJournal {
         let mut journal = journal_at_cavern_return();
         journal.record(QuestAction::ReportedCavernHushcaps);
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record_fact(FactId::new("accepted_greet_caravan"));
         assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
         journal.take_completion_xp();
         journal
@@ -2287,18 +2353,20 @@ mod tests {
         let mut dead_before = test_journal();
         assert!(!dead_before.record_npc_death(NpcId::Tovan, "Tovan"));
         dead_before.record(QuestAction::CaravanArrived);
-        assert!(!dead_before.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium));
-        dead_before.record(QuestAction::AcceptedTovanMycelium);
+        assert!(
+            !dead_before.can_start_on_fact(TOVANS_MYCELIUM, FactId::new("accepted_tovan_mycelium"))
+        );
+        dead_before.record_fact(FactId::new("accepted_tovan_mycelium"));
         assert_eq!(dead_before.status(TOVANS_MYCELIUM), None);
 
         // The caravan arriving does not start the quest;
         // accepting Tovan's greeting does, and the quest then fails without doom if he dies.
         journal.record(QuestAction::CaravanArrived);
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
-        assert!(!journal.expects(QuestAction::ShowedTovanMycelium));
-        journal.record(QuestAction::AcceptedTovanMycelium);
+        assert!(!journal.expects_fact(FactId::new("showed_tovan_mycelium")));
+        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
         assert!(!journal.record_npc_death(NpcId::Tovan, "Tovan"));
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
     }
@@ -2315,12 +2383,12 @@ mod tests {
         journal.record(QuestAction::ReportedCavernHushcaps);
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(journal.status(GREET_THE_CARAVAN), None);
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record_fact(FactId::new("accepted_greet_caravan"));
         assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
         assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
         assert_eq!(journal.take_completion_xp(), reward);
         journal.record(QuestAction::ReportedCavernHushcaps);
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record_fact(FactId::new("accepted_greet_caravan"));
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
@@ -2333,7 +2401,7 @@ mod tests {
             summary: "Greet Ilo after accepting.",
             completion: "Done.",
             completion_xp: 10,
-            starts_when: [Action(AcceptedGreetCaravan)],
+            starts_when: [Action(CaravanArrived)],
             first_objective: "greet",
             objectives: [
                 (id: "greet", title: "Greet Ilo", directions: "Speak with the keeper.",
@@ -2347,19 +2415,22 @@ mod tests {
         )
         .expect("fixture quest parses");
         let id = quest.id;
-        let facts: FactCatalog = ron::from_str(
-            r#"[
+        let mut facts: FactCatalog = crate::content::composition::shipped();
+        facts.append(
+            ron::from_str(
+                r#"[
             (id: "heard_ilo_story", description: "Ilo told the player his story."),
         ]"#,
-        )
-        .expect("fixture fact parses");
+            )
+            .expect("fixture fact parses"),
+        );
         facts.validate_assembled().expect("fixture facts validate");
         let npcs = crate::content::test_npcs();
         let mut catalog = test_journal().catalog;
         catalog.0.push(quest);
         catalog.validate().expect("fixture quest validates");
         catalog
-            .validate_references(&npcs, &facts)
+            .validate_references(&npcs, &facts, crate::content::test_items())
             .expect("fixture references resolve");
 
         let mut journal =
@@ -2384,7 +2455,7 @@ mod tests {
         for invalid in [
             "All([Not(HasItem(item: \"battery\", count: 1))])",
             "Any([Event(Greeted(\"ilo\"))])",
-            "Not(Expects(AcceptedGreetCaravan))",
+            "Not(Expects(CaravanArrived))",
         ] {
             assert!(
                 ron::from_str::<QuestPredicate>(invalid).is_err(),
@@ -2397,7 +2468,7 @@ mod tests {
         assert!(invalid.validate(&catalog, &npcs, &facts).is_err());
         journal.record_event(greeting);
         journal.record_fact(fact);
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record(QuestAction::CaravanArrived);
         let saved = journal.snapshot();
         let mut journal = QuestJournal::from_snapshot(
             catalog.clone(),
@@ -2476,7 +2547,7 @@ mod tests {
         let mut journal = journal_at_cavern_return();
         journal.record_event(QuestEvent::Greeted(NpcId::Tovan));
         journal.record(QuestAction::ReportedCavernHushcaps);
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record_fact(FactId::new("accepted_greet_caravan"));
         assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
         assert!(greet_progress(&journal).completed.contains(&2));
         journal.record_event(QuestEvent::Greeted(NpcId::Isera));
@@ -2491,9 +2562,11 @@ mod tests {
         let mut untaken = journal_at_cavern_return();
         assert!(!untaken.record_npc_death(NpcId::Vey, "Vey"));
         untaken.record(QuestAction::ReportedCavernHushcaps);
-        untaken.record(QuestAction::AcceptedGreetCaravan);
+        untaken.record_fact(FactId::new("accepted_greet_caravan"));
         assert_eq!(untaken.status(GREET_THE_CARAVAN), None);
-        assert!(!untaken.can_start(GREET_THE_CARAVAN, QuestAction::AcceptedGreetCaravan));
+        assert!(
+            !untaken.can_start_on_fact(GREET_THE_CARAVAN, FactId::new("accepted_greet_caravan"))
+        );
 
         let mut active = journal_greeting_caravan();
         assert!(!active.record_npc_death(NpcId::Orla, "Orla"));
@@ -2522,7 +2595,7 @@ mod tests {
             );
             assert_eq!(journal.take_completion_xp(), reward);
             assert_eq!(journal.status(GREET_THE_CARAVAN), None);
-            assert!(!journal.has_occurred(QuestAction::AcceptedGreetCaravan));
+            assert!(!journal.has_fact(FactId::new("accepted_greet_caravan")));
         }
     }
 
@@ -3184,6 +3257,7 @@ mod tests {
             .validate_references(
                 &crate::content::test_npcs(),
                 &crate::content::composition::shipped(),
+                crate::content::test_items(),
             )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));
@@ -3670,6 +3744,7 @@ mod tests {
             id: id.into(),
             title: "Step".into(),
             directions: "Directions".into(),
+            carry_goal: None,
             transitions,
         }
     }
@@ -4030,8 +4105,9 @@ mod tests {
                 id: "step".into(),
                 title: "Step".into(),
                 directions: "Directions".into(),
+                carry_goal: None,
                 transitions: vec![Transition {
-                    when: Condition::Action(QuestAction::ShowedTovanMycelium),
+                    when: Condition::Action(QuestAction::MentionedIlosLantern),
                     to: Destination::Complete,
                     credit: true,
                     credit_early: false,
@@ -4392,6 +4468,7 @@ mod tests {
                     id: "step".into(),
                     title: "Step".into(),
                     directions: "Directions".into(),
+                    carry_goal: None,
                     transitions: vec![Transition {
                         when: Condition::Action(advance_on),
                         to: Destination::Objective("finish".into()),
@@ -4403,6 +4480,7 @@ mod tests {
                     id: "finish".into(),
                     title: "Finish".into(),
                     directions: "Directions".into(),
+                    carry_goal: None,
                     transitions: vec![Transition {
                         when: Condition::Action(complete_on),
                         to: Destination::Complete,
@@ -4435,6 +4513,7 @@ mod tests {
                 id: "step".into(),
                 title: "Step".into(),
                 directions: "Directions".into(),
+                carry_goal: None,
                 transitions: vec![Transition {
                     when: Condition::Occurred(QuestAction::DiscoveredInn),
                     to,
@@ -4467,7 +4546,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -4496,7 +4575,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -4508,7 +4587,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::MentionedIlosLantern,
                     QuestAction::EnteredWormNest,
                 ),
                 tracking_quest(
@@ -4556,7 +4635,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -4568,7 +4647,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::MentionedIlosLantern,
                     QuestAction::EnteredWormNest,
                 ),
             ],
@@ -4609,7 +4688,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -4701,7 +4780,7 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_alpha"),
                 vec![Condition::SessionStart],
-                QuestAction::LegacyNemiSamples,
+                QuestAction::AskedAboutWaystones,
                 QuestAction::AteBraisedWorm,
             )],
             false,
@@ -4719,12 +4798,12 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::MentionedIlosLantern,
                     QuestAction::EnteredWormNest,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_delta"),
-                    vec![Condition::Action(QuestAction::LegacyNemiSamples)],
+                    vec![Condition::Action(QuestAction::AskedAboutWaystones)],
                     QuestAction::SightedBroodmother,
                     QuestAction::ReportedIseraWalk,
                 ),
@@ -4761,7 +4840,7 @@ mod tests {
             "turning it back on does not retroactively track gamma"
         );
 
-        journal.record(QuestAction::LegacyNemiSamples);
+        journal.record(QuestAction::AskedAboutWaystones);
         assert_eq!(
             journal.status(QuestId::new("tracking_delta")),
             Some(QuestStatus::Active)
@@ -4809,13 +4888,13 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
                 vec![Condition::Action(QuestAction::DiscoveredInn)],
-                QuestAction::ReportedOrlaCooking,
+                QuestAction::MentionedIlosLantern,
                 QuestAction::EnteredWormNest,
             )],
             false,
         );
         untracked.record(QuestAction::DiscoveredInn);
-        untracked.record(QuestAction::ReportedOrlaCooking);
+        untracked.record(QuestAction::MentionedIlosLantern);
         assert!(
             matches!(
                 untracked.progress[&QuestId::new("tracking_gamma")].outcome,
@@ -4849,7 +4928,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
                     vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::ReportedOrlaCooking,
+                    QuestAction::MentionedIlosLantern,
                     QuestAction::EnteredWormNest,
                 ),
             ],
@@ -4897,7 +4976,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -4953,7 +5032,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -5055,7 +5134,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -5095,7 +5174,7 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
                 vec![Condition::Action(QuestAction::DiscoveredInn)],
-                QuestAction::ReportedOrlaCooking,
+                QuestAction::MentionedIlosLantern,
                 QuestAction::EnteredWormNest,
             )],
             true,
@@ -5136,7 +5215,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AskedAboutWaystones,
                     QuestAction::AteBraisedWorm,
                 ),
                 tracking_quest(
@@ -5206,7 +5285,7 @@ mod tests {
     #[test]
     fn declaration_order_does_not_change_lookup_tracking_or_dependencies() {
         let mut journal = test_journal();
-        journal.record(QuestAction::AcceptedGreetCaravan);
+        journal.record_fact(FactId::new("accepted_greet_caravan"));
         journal.record(QuestAction::AcceptedWaystoneRepair);
         let saved = journal.snapshot();
         assert!(saved.tracked.len() > 1, "the fixture tracks several quests");

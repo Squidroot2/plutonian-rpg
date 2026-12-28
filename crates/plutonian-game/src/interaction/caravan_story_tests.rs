@@ -1,9 +1,7 @@
 //! Replays the shipped caravan story through its dialogue topics alone,
 //! so the outcomes stay comparable however the catalogs express the story.
 
-use super::test_support::{
-    choose_topic, interaction_app_with, leave_modal, press_interact,
-};
+use super::test_support::{choose_topic, interaction_app_with, leave_modal, press_interact};
 use super::tests::{assert_reply, offered_topics};
 use crate::{
     GameState,
@@ -159,12 +157,11 @@ impl Story {
     }
 
     fn give(&mut self, item: ItemKind, count: u32) {
-        assert!(
-            self.app
-                .world_mut()
-                .actor_data_mut::<Inventory>()
-                .add(item, count, crate::content::test_items())
-        );
+        assert!(self.app.world_mut().actor_data_mut::<Inventory>().add(
+            item,
+            count,
+            crate::content::test_items()
+        ));
     }
 
     fn carried(&self, item: ItemKind) -> u32 {
@@ -284,7 +281,10 @@ fn caravan_story_in_order() {
     story.assert_paid(&[CONTAIN_THE_HUSHCAPS]);
     story.arrive();
 
-    assert_eq!(story.offered(NpcId::Isera), ["greetings", "crossing", "second_light"]);
+    assert_eq!(
+        story.offered(NpcId::Isera),
+        ["greetings", "crossing", "second_light"]
+    );
     assert_eq!(story.offered(NpcId::Vey), ["greetings", "velliks"]);
     assert_eq!(story.offered(NpcId::Tovan), ["greetings", "craft"]);
     assert_eq!(story.offered(NpcId::Orla), ["greetings", "home"]);
@@ -306,7 +306,10 @@ fn caravan_story_in_order() {
 
     story.restore();
     story.say(NpcId::Orla, "greetings", "orla_greeted");
-    assert_eq!(story.status(GREET_THE_CARAVAN), Some(QuestStatus::Completed));
+    assert_eq!(
+        story.status(GREET_THE_CARAVAN),
+        Some(QuestStatus::Completed)
+    );
     story.assert_paid(&[GREET_THE_CARAVAN]);
 
     story.sell_samples();
@@ -343,7 +346,10 @@ fn caravan_story_out_of_order() {
     assert_eq!(story.objective(GREET_THE_CARAVAN), Some("greet_isera"));
     story.restore();
     story.say(NpcId::Isera, "greetings", "isera_greeted");
-    assert_eq!(story.status(GREET_THE_CARAVAN), Some(QuestStatus::Completed));
+    assert_eq!(
+        story.status(GREET_THE_CARAVAN),
+        Some(QuestStatus::Completed)
+    );
     story.assert_paid(&[GREET_THE_CARAVAN]);
 }
 

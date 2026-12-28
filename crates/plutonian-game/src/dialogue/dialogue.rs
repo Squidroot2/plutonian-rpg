@@ -2231,7 +2231,9 @@ mod tests {
     /// that cannot pay twice.
     #[test]
     fn tovan_sale_through_the_reply_pays_once() {
-        use crate::quest::{MYCELIUM_GOAL, QuestAction, TOVANS_MYCELIUM, test_relay_journal};
+        use crate::quest::{
+            FactId, MYCELIUM_GOAL, QuestAction, TOVANS_MYCELIUM, test_relay_journal,
+        };
         use crate::trading::item_prices;
         use bevy::ecs::system::RunSystemOnce;
 
@@ -2242,8 +2244,8 @@ mod tests {
             .clone();
         let mut journal = test_relay_journal();
         journal.record(QuestAction::CaravanArrived);
-        journal.record(QuestAction::AcceptedTovanMycelium);
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
 
         let charm = PriceMultiplier::for_rank(50);
         let expected_payout = item_prices(crate::content::test_items(), ItemKind::Mycelium, charm)

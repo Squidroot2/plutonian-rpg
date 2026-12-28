@@ -923,7 +923,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 59,
+  "format_version": 60,
   "inventory": {
     "entries": [
       {
@@ -939,7 +939,9 @@
     "next_key": 6
   },
   "journal": {
-    "facts": [],
+    "facts": [
+      "accepted_greet_caravan"
+    ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -957,7 +959,6 @@
       "DebriefedAuditor",
       "AuditorAtInn",
       "ReportedCavernHushcaps",
-      "AcceptedGreetCaravan",
       "ReceivedCellarKey",
       "AskedAboutInfestation",
       "AcceptedInnInfestation",

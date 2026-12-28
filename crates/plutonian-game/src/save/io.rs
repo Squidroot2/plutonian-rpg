@@ -130,7 +130,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
     let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;
     quests
-        .validate_references(&npcs, &facts)
+        .validate_references(&npcs, &facts, &items)
         .map_err(invalid_save)?;
     QuestJournal::from_snapshot(
         quests,

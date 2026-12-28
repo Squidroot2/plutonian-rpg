@@ -1,0 +1,187 @@
+// The caravan families. Nemi's topic that welcomes them home stays with Nemi
+// in campaign.dialogue.ron, because a profile lives in one module.
+(
+    profiles: [
+        (
+            id: "isera",
+            name: "Isera",
+            topics: [
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("isera")))],
+                    reply: Outcomes([
+                        (
+                            id: "isera_greeted",
+                            effects: [Emit(Greeted("isera"))],
+                            text: "You kept the beacon lit. We walked behind that light the whole way home.",
+                        ),
+                    ]),
+                ),
+                (id: "crossing", label: "How did you find Nivalis?", reply: Text("We kept the beacon to our left. Halfway across, a second light kept pace on our right. Nobody looked at it twice.")),
+                (
+                    id: "second_light",
+                    label: "Tell me about the southwest road from the gate.",
+                    when: [Occurred(CaravanArrived), CanStart(quest: "second_light", action: AcceptedIseraWalk)],
+                    reply: Outcomes([
+                        (
+                            id: "second_light_offered",
+                            effects: [Record(AcceptedIseraWalk)],
+                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_second_light",
+                    label: "I stood the overlook. Something kept pace.",
+                    when: [Expects(ReportedIseraWalk)],
+                    reply: Outcomes([
+                        (
+                            id: "second_light_reported",
+                            effects: [Record(ReportedIseraWalk)],
+                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the southwest road and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT",
+                        ),
+                    ]),
+                ),
+            ],
+        ),
+        (
+            id: "tovan",
+            name: "Tovan",
+            topics: [
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [Any([
+                        All([Occurred(CaravanArrived), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")]),
+                        All([QuestActive("greet_the_caravan"), Not(Remembered(Greeted("tovan")))]),
+                    ])],
+                    reply: Outcomes([
+                        (
+                            id: "mycelium_offered",
+                            when: [Occurred(CaravanArrived), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")],
+                            effects: [Emit(Greeted("tovan")), RecordFact("accepted_tovan_mycelium")],
+                            text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade.",
+                        ),
+                        (
+                            id: "tovan_greeted",
+                            effects: [Emit(Greeted("tovan")), RecordFact("accepted_tovan_mycelium")],
+                            text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "show_mycelium",
+                    label: "I brought five Mycelium samples.",
+                    when: [ExpectsFact("showed_tovan_mycelium")],
+                    reply: Outcomes([
+                        (
+                            id: "samples_examined",
+                            when: [HasItem(item: "mycelium", count: 5)],
+                            effects: [SellItem(item: "mycelium", count: 5), UnlockShop("tovan"), RecordFact("showed_tovan_mycelium")],
+                            text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP",
+                        ),
+                        (
+                            id: "samples_needed",
+                            text: "I need five together in your pack before I can buy the lot and inspect them.",
+                        ),
+                    ]),
+                ),
+                (id: "trade", label: "Trade", reply: Trade),
+                (
+                    id: "learn_crafting",
+                    label: "Can you teach me to make healing potions?",
+                    when: [CanTrade, QuestComplete("tovans_mycelium"), CanStartOnFact(quest: "tovans_crafting", fact: "accepted_tovan_crafting")],
+                    reply: Outcomes([
+                        (
+                            id: "crafting_taught",
+                            effects: [RecordFact("accepted_tovan_crafting"), LearnRecipe("healing_potion")],
+                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crafting",
+                    label: "I made the healing potions.",
+                    when: [ExpectsFact("reported_tovan_crafting")],
+                    reply: Outcomes([
+                        (
+                            id: "crafting_reported",
+                            effects: [RecordFact("reported_tovan_crafting")],
+                            text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.\n\nQUEST COMPLETE / LEARN TO CRAFT",
+                        ),
+                    ]),
+                ),
+                (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
+                (
+                    id: "batch_conservation",
+                    label: "Your mixture wastes less mycelium if you chill the alloy tray first.",
+                    requires_skill: Some((id: "batch_work", minimum_rank: 2)),
+                    reply: Text("Ha — someone who actually weighs what goes into the pot instead of guessing. Most folks burn through twice the pale thread and blame the cavern air. Keep a cold tray and measure in batches; out here, the supplies you save are the ones that see you through the next crossing."),
+                ),
+            ],
+        ),
+        (
+            id: "vey",
+            name: "Vey",
+            topics: [
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("vey")))],
+                    reply: Outcomes([
+                        (
+                            id: "vey_greeted",
+                            effects: [Emit(Greeted("vey"))],
+                            text: "The velliks came through the gate by sound alone. Thank you for clearing the way.",
+                        ),
+                    ]),
+                ),
+                (id: "velliks", label: "How do velliks find their footing?", reply: Text("Watch the forks above their heads. They lean toward sound ice. If they lean back toward you, hold still.")),
+            ],
+        ),
+        (
+            id: "orla",
+            name: "Orla",
+            topics: [
+                (
+                    id: "greetings",
+                    label: "Greetings",
+                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("orla")))],
+                    reply: Outcomes([
+                        (
+                            id: "orla_greeted",
+                            effects: [Emit(Greeted("orla"))],
+                            text: "Home, at last. The kettle is already missed less than the quiet is.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "learn_cooking",
+                    label: "Can you teach me to cook?",
+                    when: [QuestComplete("tovans_crafting"), CanStartOnFact(quest: "learn_to_cook", fact: "accepted_orla_cooking")],
+                    reply: Outcomes([
+                        (
+                            id: "cooking_taught",
+                            effects: [RecordFact("accepted_orla_cooking"), LearnRecipe("braised_worm")],
+                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_cooking",
+                    label: "I cooked and ate the braised worm.",
+                    when: [ExpectsFact("reported_orla_cooking")],
+                    reply: Outcomes([
+                        (
+                            id: "cooking_reported",
+                            effects: [RecordFact("reported_orla_cooking")],
+                            text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK",
+                        ),
+                    ]),
+                ),
+                (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Little things like that. You miss them after days of staring at the ice.")),
+            ],
+        ),
+    ],
+)

@@ -2,5 +2,7 @@
 // See docs/design/content-authoring.md.
 Modules([
     "campaign.quest.ron",
+    "caravan.quest.ron",
+    "frontier.quest.ron",
     "waystone_road.quest.ron",
 ])

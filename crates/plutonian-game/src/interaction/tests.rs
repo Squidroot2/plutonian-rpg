@@ -1162,7 +1162,7 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
     {
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
     }
     assert!(
         !app.world()
@@ -1281,7 +1281,7 @@ fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
             assert_eq!(journal.status(GREET_THE_CARAVAN), expected_greeting_status);
             assert!(journal.has_occurred(QuestAction::ReportedCavernHushcaps));
             assert_eq!(
-                journal.has_occurred(QuestAction::AcceptedGreetCaravan),
+                journal.has_fact(FactId::new("accepted_greet_caravan")),
                 !orla_dead
             );
             if !orla_dead {
@@ -1311,7 +1311,7 @@ fn caravan_greetings_settle_in_order_across_checkpoint_restore() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
     journal.record(QuestAction::ReportedCavernHushcaps);
-    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
     journal.take_completion_xp();
     app.insert_resource(journal);
@@ -1388,10 +1388,10 @@ fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
     let mut app = test_app();
     let mut journal = cavern_return_journal();
     journal.record(QuestAction::ReportedCavernHushcaps);
-    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record_fact(FactId::new("accepted_greet_caravan"));
     journal.record(QuestAction::CaravanArrived);
-    journal.record(QuestAction::AcceptedTovanMycelium);
-    journal.record(QuestAction::ShowedTovanMycelium);
+    journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+    journal.record_fact(FactId::new("showed_tovan_mycelium"));
     assert!(journal.is_complete(TOVANS_MYCELIUM));
     journal.take_completion_xp();
     app.insert_resource(journal);
@@ -1631,7 +1631,7 @@ fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::ReportedTovanCrafting)
+            .expects_fact(FactId::new("reported_tovan_crafting"))
     );
     leave_modal(&mut app);
 
@@ -1678,7 +1678,7 @@ fn killing_tovan_before_trade_unlock_never_offers_crafting() {
     // The greeting was never accepted, so the mycelium quest never started.
     assert_eq!(journal.status(TOVANS_MYCELIUM), None);
     assert_eq!(journal.status(TOVANS_CRAFTING), None);
-    assert!(!journal.can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting));
+    assert!(!journal.can_start_on_fact(TOVANS_CRAFTING, FactId::new("accepted_tovan_crafting")));
     assert!(
         !app.world()
             .actor_data::<KnownRecipes>()

@@ -666,7 +666,7 @@ fn check(
     let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
         return;
     };
-    if let Err(error) = catalog.validate_references(&npcs, facts) {
+    if let Err(error) = catalog.validate_references(&npcs, facts, &items) {
         status.error = Some(format!("Invalid quest catalog: {error}"));
         next.set(GameState::Failed);
         return;

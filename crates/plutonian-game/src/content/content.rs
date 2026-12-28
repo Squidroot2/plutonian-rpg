@@ -630,7 +630,7 @@ pub fn load_catalogs_with_report(
         .transpose()?;
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
         quests
-            .validate_references(&npcs, facts)
+            .validate_references(&npcs, facts, &items)
             .map_err(CatalogDiagnostic::error)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =

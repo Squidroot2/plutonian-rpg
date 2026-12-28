@@ -1226,8 +1226,8 @@ mod tests {
         order::OrderRank,
         powers::KnownPowers,
         quest::{
-            CONTAIN_THE_HUSHCAPS, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus, TOVANS_MYCELIUM,
-            test_relay_journal,
+            CONTAIN_THE_HUSHCAPS, FactId, INN_INFESTATION, MYCELIUM_GOAL, QuestStatus,
+            TOVANS_MYCELIUM, test_relay_journal,
         },
         skills::SkillRanks,
         trading::{Scrip, ShopUnlocks, item_prices},
@@ -1268,8 +1268,8 @@ mod tests {
 
         journal.record(QuestAction::CaravanArrived);
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
-        journal.record(QuestAction::AcceptedTovanMycelium);
-        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
 
         let items = test_items();
         let charm = PriceMultiplier::for_rank(50);

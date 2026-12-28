@@ -216,7 +216,7 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
 fn tovan_sale_pays_once_across_bed_save_and_reload() {
     use crate::{
         attributes::PriceMultiplier,
-        quest::{MYCELIUM_GOAL, TOVANS_MYCELIUM},
+        quest::{FactId, MYCELIUM_GOAL, TOVANS_MYCELIUM},
         trading::item_prices,
     };
 
@@ -227,8 +227,8 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
 
     let mut journal = test_relay_journal();
     journal.record(QuestAction::CaravanArrived);
-    journal.record(QuestAction::AcceptedTovanMycelium);
-    assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+    journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+    assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
     world.insert_resource(journal);
 
     let mut inventory = Inventory::default();

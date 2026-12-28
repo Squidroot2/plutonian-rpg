@@ -1409,7 +1409,7 @@ fn broken_merchant_and_placement_references_are_rejected() {
         (
             "unknown-unlock-shop",
             vec![(
-                "dialogue/campaign.dialogue.ron",
+                "dialogue/caravan.dialogue.ron",
                 r#"UnlockShop("missing_shop")"#,
                 "replace_tovan_unlock",
             )],

@@ -6,14 +6,15 @@ use crate::{
 };
 use bevy::prelude::*;
 use plutonian_game::{
+    content::Items,
     controls::{Control, Keybinds},
     experience::ExperienceUpdates,
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player_menu::{MenuTab, PlayerMenu},
     quest::{
-        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestId,
-        QuestJournal, QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
+        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, QuestDefinition, QuestId, QuestJournal,
+        QuestOutcome, QuestProgress, QuestStatus,
     },
     save::SessionReset,
 };
@@ -87,7 +88,11 @@ struct QuestDetails;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum QuestCounter {
     CavernDefeats,
-    TovanMycelium,
+    /// The active objective's authored carry goal.
+    Carried {
+        item: ItemKind,
+        goal: u32,
+    },
 }
 #[derive(Component)]
 pub struct QuestRow {
@@ -339,9 +344,10 @@ fn sync(
                                 Text::default(),
                                 text_style(17.0),
                             ));
-                        } else if quest.id == TOVANS_MYCELIUM {
+                        }
+                        if let Some((item, goal)) = objective.carry_goal() {
                             details.spawn((
-                                QuestCounter::TovanMycelium,
+                                QuestCounter::Carried { item, goal },
                                 Text::default(),
                                 text_style(17.0),
                             ));
@@ -387,6 +393,7 @@ fn refresh_quest_counts(
     mut counters: Query<(&QuestCounter, &mut Text)>,
     journal: Res<QuestJournal>,
     inventory: PlayerRead<Inventory>,
+    items: Res<Items>,
 ) {
     for (&counter, mut text) in &mut counters {
         let next = match counter {
@@ -394,9 +401,10 @@ fn refresh_quest_counts(
                 let defeated = journal.cavern_defeat_count();
                 format!("Hushcaps defeated  {defeated}/{CAVERN_HUSHCAP_GOAL}")
             }
-            QuestCounter::TovanMycelium => {
-                let carried = inventory.count(ItemKind::Mycelium).min(MYCELIUM_GOAL);
-                format!("Mycelium in backpack  {carried}/{MYCELIUM_GOAL}")
+            QuestCounter::Carried { item, goal } => {
+                let carried = inventory.count(item).min(goal);
+                let name = items[item].name();
+                format!("{name} in backpack  {carried}/{goal}")
             }
         };
         text.set_if_neq(Text::new(next));
@@ -525,6 +533,7 @@ mod tests {
         app.init_resource::<Keybinds>();
         app.add_plugins(QuestUiPlugin);
         app.add_systems(Last, crate::menu_ui::close);
+        app.insert_resource(plutonian_game::content::test_items().clone());
         app.insert_resource(journal);
         app.world_mut().spawn(Player::default());
         app.world_mut()

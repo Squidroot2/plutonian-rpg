@@ -38,8 +38,13 @@ pub const STEP: Duration = Duration::from_millis(20);
 /// Minimal headless `App` wired to the desktop `assets/` and `data/` roots,
 /// without registering the full game plugins.
 pub fn app() -> App {
+    app_with_data_root(crate::paths::desktop_roots().1)
+}
+
+/// [`app`] reading its catalogs from `data` in place of the shipped `data/` root.
+pub fn app_with_data_root(data: &str) -> App {
     let mut app = App::new();
-    let (assets, data) = crate::paths::desktop_roots();
+    let (assets, _) = crate::paths::desktop_roots();
     app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
     app.add_plugins((
         MinimalPlugins,
