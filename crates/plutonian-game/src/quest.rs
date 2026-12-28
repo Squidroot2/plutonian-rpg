@@ -2375,18 +2375,17 @@ fn sync_dead_npcs(
         .map(|(&id, _, _)| id)
         .collect();
     let checkpoint = run.as_deref().and_then(RunSave::checkpoint);
-    let saved_dead = checkpoint
-        .into_iter()
-        .flat_map(crate::save::Snapshot::dead_npcs);
-    // Guards save as encounters, not checkpoint NPC records, so the
-    // saved-dead scan above cannot see a fallen Orren. Recover him from
-    // the checkpoint's guard encounters through the authored posts,
-    // whatever order actor restoration runs in beside this sync.
-    let saved_guards: Vec<NpcId> = match (checkpoint, placements.as_deref()) {
-        (Some(snapshot), Some(placements)) => snapshot.dead_guard_npcs(placements),
+    // Guards save as encounters, not checkpoint NPC records, so their
+    // deaths are recovered through the authored posts. `all_dead_npcs`
+    // is the checkpoint's one saved-death list, shared with load-time
+    // seeding, whatever order actor restoration runs in beside this sync.
+    // Without placements only the NPC records can be read.
+    let saved_dead: Vec<NpcId> = match (checkpoint, placements.as_deref()) {
+        (Some(snapshot), Some(placements)) => snapshot.all_dead_npcs(placements),
+        (Some(snapshot), None) => snapshot.dead_npcs().collect(),
         _ => Vec::new(),
     };
-    journal.sync_dead_npcs(world_dead.into_iter().chain(saved_dead).chain(saved_guards));
+    journal.sync_dead_npcs(world_dead.into_iter().chain(saved_dead));
     if let Some(checkpoint) = checkpoint {
         journal.sync_guard_hostility(checkpoint.guards_hostile());
     }

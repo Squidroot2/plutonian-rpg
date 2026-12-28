@@ -81,6 +81,17 @@ impl Snapshot {
             .collect()
     }
 
+    /// Every death this checkpoint records: civilian NPC records
+    /// plus the guards behind its defeated guard encounters. The
+    /// one list load-time death seeding and the live restore sync
+    /// share, so a future saved death source cannot drift
+    /// between them.
+    pub(crate) fn all_dead_npcs(&self, placements: &Placements) -> Vec<NpcId> {
+        self.dead_npcs()
+            .chain(self.dead_guard_npcs(placements))
+            .collect()
+    }
+
     /// The authored IDs of every placed encounter this checkpoint
     /// records dead, for reconciling quest progress with the world a
     /// restore rebuilds.
