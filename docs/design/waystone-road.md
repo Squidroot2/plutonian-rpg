@@ -105,7 +105,7 @@ Compare the same waystone [dead](images/waystone-dead.jpg) and [lit](images/ways
 - **Lit waystones stay lit.**
   They never drain, because upkeep would turn a repair into a chore.
 
-Once the road is lit, Ilo resumes his rounds,
+Once the road is lit and Ilo has heard the report, he resumes his rounds,
 walking between his camp and the nearby lamps so later trips can pass him on the road.
 
 ## The Sawjaw cave
