@@ -550,7 +550,7 @@ impl Skills {
             }
             if !known.contains(id) {
                 return Err(format!(
-                    "{}: centre link names missing skill {id}",
+                    "{} field centre_links: centre link names missing skill {id}",
                     Self::PATH
                 ));
             }
@@ -571,7 +571,7 @@ impl Skills {
             for endpoint in [link.from, link.to] {
                 if !known.contains(&endpoint) {
                     return Err(format!(
-                        "{}: link {}-{} names missing skill {endpoint}",
+                        "{} field links: link {}-{} names missing skill {endpoint}",
                         Self::PATH,
                         link.from,
                         link.to
