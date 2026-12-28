@@ -5,6 +5,7 @@ mod returning;
 
 pub use enemy::*;
 pub use pursuit::{BiteApproach, PursuitCrowd, snapshot_crowd, target_ground};
+pub(crate) use pursuit::{clear_crowd, clear_crowd_on_reset};
 #[cfg(test)]
 pub(crate) use returning::tests as returning_tests;
 pub use returning::{
