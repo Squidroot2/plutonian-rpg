@@ -541,6 +541,8 @@ struct StoresQuest {
 }
 
 impl StoresQuest {
+    const ID: crate::quest::QuestId = crate::quest::QuestId::new("quartermaster_stores");
+
     fn install(
         world: &mut World,
         data_root: &std::path::Path,
@@ -573,9 +575,13 @@ impl StoresQuest {
             run_dialogue_topic(world, dialogue, npc, "report_stores").as_deref(),
             Some("reported")
         );
+        let reward = world
+            .resource::<QuestJournal>()
+            .completion_reward(Self::ID)
+            .expect("the fixture quest has a reward");
         assert_eq!(
             world.resource_mut::<QuestJournal>().take_completion_xp(),
-            25
+            reward
         );
         assert_eq!(settle_door(world, self.door), auditor_door_open());
     }
@@ -591,7 +597,7 @@ impl StoresQuest {
             &self.facts,
         )
         .expect("saved journal resolves against the fixture");
-        assert!(journal.is_complete(crate::quest::QuestId::new("quartermaster_stores")));
+        assert!(journal.is_complete(Self::ID));
         world.insert_resource(journal);
         assert_eq!(
             world.resource_mut::<QuestJournal>().take_completion_xp(),
