@@ -436,6 +436,7 @@ fn reload_checkpoint_from_disk(app: &mut App) {
             0,
             &mut run,
             test_items(),
+            plutonian_game::content::test_shops(),
             &crate::content::test_npcs(),
             test_placements(),
             test_powers(),

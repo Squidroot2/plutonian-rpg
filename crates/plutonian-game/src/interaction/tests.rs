@@ -1111,7 +1111,9 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
             .is_complete(TOVANS_MYCELIUM)
     );
 
-    app.world_mut().resource_mut::<ShopUnlocks>().tovan = true;
+    app.world_mut()
+        .resource_mut::<ShopUnlocks>()
+        .unlock(crate::content::ShopId::new("tovan"));
     press_interact(&mut app);
     assert!(app.world().resource::<Nearby>().0.is_none());
     assert_eq!(
@@ -1148,7 +1150,11 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
     }
-    assert!(!app.world().resource::<ShopUnlocks>().tovan);
+    assert!(
+        !app.world()
+            .resource::<ShopUnlocks>()
+            .is_unlocked(crate::content::ShopId::new("tovan"))
+    );
 
     // Advance past the reply back to topics -> greetings is gone, show_mycelium is first.
     press_key(&mut app, KeyCode::Enter);
@@ -1162,7 +1168,11 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
             .resource::<QuestJournal>()
             .is_complete(TOVANS_MYCELIUM)
     );
-    assert!(app.world().resource::<ShopUnlocks>().tovan);
+    assert!(
+        app.world()
+            .resource::<ShopUnlocks>()
+            .is_unlocked(crate::content::ShopId::new("tovan"))
+    );
 
     // Advance past the reply back to topics -> Trade is now first eligible topic.
     press_key(&mut app, KeyCode::Enter);
@@ -1534,7 +1544,11 @@ fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
     press_key(&mut app, KeyCode::Enter); // Continue to topics.
     press_key(&mut app, KeyCode::Enter); // Sell the samples.
     press_key(&mut app, KeyCode::Enter); // Continue to topics.
-    assert!(app.world().resource::<ShopUnlocks>().tovan);
+    assert!(
+        app.world()
+            .resource::<ShopUnlocks>()
+            .is_unlocked(crate::content::ShopId::new("tovan"))
+    );
     choose_topic(&mut app, "learn_crafting");
     assert!(
         app.world()
@@ -1635,7 +1649,11 @@ fn killing_tovan_before_trade_unlock_never_offers_crafting() {
     app.world_mut().write_message(ActorDefeated(tovan));
     press_key(&mut app, KeyCode::Enter);
     assert!(!app.world().resource::<Dialogue>().is_open());
-    assert!(!app.world().resource::<ShopUnlocks>().tovan);
+    assert!(
+        !app.world()
+            .resource::<ShopUnlocks>()
+            .is_unlocked(crate::content::ShopId::new("tovan"))
+    );
     let journal = app.world().resource::<QuestJournal>();
     // The greeting was never accepted, so the mycelium quest never started.
     assert_eq!(journal.status(TOVANS_MYCELIUM), None);

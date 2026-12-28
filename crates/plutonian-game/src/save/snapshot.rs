@@ -37,7 +37,7 @@ pub struct Snapshot {
     pub discovered_locations: DiscoveredLocations,
     pub collected_pickups: BTreeSet<ContentId>,
     pub(super) npcs: BTreeMap<NpcId, SavedNpc>,
-    pub(super) merchants: BTreeMap<ContentId, SavedMerchant>,
+    pub(super) merchants: BTreeMap<ShopId, SavedMerchant>,
 }
 
 impl Snapshot {
@@ -106,7 +106,7 @@ impl Snapshot {
         self.scrip
     }
 
-    pub(crate) fn merchant(&self, id: ContentId) -> Option<&SavedMerchant> {
+    pub(crate) fn merchant(&self, id: ShopId) -> Option<&SavedMerchant> {
         self.merchants.get(&id)
     }
 
@@ -263,12 +263,22 @@ impl Snapshot {
     pub(super) fn apply_catalogs(
         &mut self,
         items: &Items,
+        shops: &Shops,
         npcs: &Npcs,
         placements: &Placements,
         powers: &Powers,
         recipes: &Recipes,
         skills: &Skills,
     ) -> Result<(), String> {
+        if let Some(id) = self
+            .world
+            .unlocked_shops
+            .iter()
+            .chain(self.merchants.keys())
+            .find(|&&id| !shops.contains(id))
+        {
+            return Err(format!("Save references unknown shop {id}"));
+        }
         if let Some(id) = self
             .npcs
             .keys()

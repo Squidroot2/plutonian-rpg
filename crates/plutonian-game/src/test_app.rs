@@ -117,6 +117,7 @@ pub fn base_app(step: Duration) -> App {
 #[cfg(any(test, feature = "test-support"))]
 pub fn add_session_reset_resources(app: &mut App) {
     app.insert_resource(test_items().clone())
+        .insert_resource(crate::content::test_shops().clone())
         .insert_resource(test_placements().clone())
         .insert_resource(crate::content::test_npcs())
         .init_resource::<RunSave>()

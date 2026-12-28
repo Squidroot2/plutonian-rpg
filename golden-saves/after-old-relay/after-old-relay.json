@@ -416,7 +416,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 57,
+  "format_version": 58,
   "inventory": {
     "entries": [
       {
@@ -602,7 +602,7 @@
     "inn_cellar_last_kill": null,
     "relay_last_kill": null,
     "surface_last_kill": null,
-    "tovan_shop_unlocked": false,
+    "unlocked_shops": [],
     "worm_nest_last_kill": null
   }
 }

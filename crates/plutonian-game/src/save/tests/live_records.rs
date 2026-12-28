@@ -620,7 +620,7 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     assert_eq!(npc_record.actor.health, npc_record.actor.maximum);
     let merchant_record = state
         .merchants
-        .get(&ContentId::new("tovan"))
+        .get(&ShopId::new("tovan"))
         .expect("merchant record restocked");
     let baseline = crate::crossing::tovan_merchant();
     assert_eq!(

@@ -7,7 +7,7 @@ use super::{
     workload::Scenario,
 };
 use crate::{
-    content::{ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs},
+    content::{ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs, Shops},
     crossing::spawn_stationed_speaker,
     enemy::{EncounterClass, spawn_variant},
     loading::{EnemyVisuals, GameAssets},
@@ -101,6 +101,7 @@ pub(super) struct Catalogs<'w> {
     enemies: Res<'w, Enemies>,
     npcs: Res<'w, Npcs>,
     items: Res<'w, Items>,
+    shops: Res<'w, Shops>,
     visuals: Res<'w, EnemyVisuals>,
     assets: Res<'w, GameAssets>,
     models: Res<'w, Assets<Gltf>>,
@@ -130,6 +131,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                     commands,
                     &catalogs.npcs,
                     &catalogs.items,
+                    &catalogs.shops,
                     &character,
                     civilians.next().expect("the cycle never ends"),
                     at,

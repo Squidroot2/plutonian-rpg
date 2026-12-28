@@ -1,8 +1,8 @@
 use super::{
     appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
-    enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, skills,
-    statuses,
+    enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, shops,
+    skills, statuses,
 };
 
 pub(crate) use super::ids::catalog_id;
@@ -28,7 +28,8 @@ pub(crate) use placements::EncounterGroup;
 pub(crate) use placements::GuardPostPlacement;
 pub use placements::InnInfestationRoster;
 pub use placements::{
-    CollectedPickups, Footprint, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
+    CollectedPickups, Footprint, NpcPlacement, PickupPlacement, PlacedPickup, Placements,
+    SawjawChamber,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
@@ -38,6 +39,7 @@ pub use plutonian_appearance::{
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};
+pub use shops::{ShopDefinition, ShopId, Shops};
 pub(crate) use skills::{MIN_MODIFIER_PERCENT, ModifierGroupDefinition};
 pub use skills::{
     ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
@@ -174,6 +176,7 @@ impl<T: Catalog> AssetLoader for CatalogLoader<T> {
 #[derive(Resource)]
 struct CatalogHandles {
     items: Handle<Items>,
+    shops: Handle<Shops>,
     enemies: Handle<Enemies>,
     placements: Handle<Placements>,
     npcs: Handle<Npcs>,
@@ -191,6 +194,7 @@ pub struct ContentPlugin;
 impl Plugin for ContentPlugin {
     fn build(&self, app: &mut App) {
         register::<Items>(app);
+        register::<Shops>(app);
         register::<Enemies>(app);
         register::<Placements>(app);
         register::<Npcs>(app);
@@ -248,6 +252,7 @@ impl CatalogSelection {
 
 pub struct LoadedCatalogs {
     pub items: Items,
+    pub shops: Shops,
     pub enemies: Enemies,
     pub placements: Placements,
     pub npcs: Npcs,
@@ -319,6 +324,11 @@ pub fn load_catalogs_with_report(
 ) -> Result<LoadedCatalogs, String> {
     // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
     let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
+    let shops: Shops = load_asset_catalog(
+        root,
+        |catalog: &Shops| catalog.validate(&items),
+        &mut on_validated,
+    )?;
     let enemies: Enemies = load_asset_catalog(
         root,
         |catalog: &Enemies| catalog.validate(&items),
@@ -333,6 +343,7 @@ pub fn load_catalogs_with_report(
         &mut on_validated,
     )?;
     npcs.validate(&items)
+        .and_then(|()| npcs.validate_references(&shops))
         .map_err(|error| format!("{npc_path}: {error}"))?;
     on_validated(npc_path);
     let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
@@ -396,6 +407,7 @@ pub fn load_catalogs_with_report(
     {
         dialogue.validate_references(crate::dialogue::DialogueReferences {
             npcs: &npcs,
+            shops: &shops,
             items: &items,
             recipes: &recipes,
             skills,
@@ -407,6 +419,7 @@ pub fn load_catalogs_with_report(
 
     Ok(LoadedCatalogs {
         items,
+        shops,
         enemies,
         placements,
         npcs,
@@ -433,10 +446,11 @@ pub fn load_catalogs(
 /// skill graph used to check saved perk ranks.
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
-) -> io::Result<(Items, Npcs, Placements, Powers, Recipes, Skills)> {
+) -> io::Result<(Items, Shops, Npcs, Placements, Powers, Recipes, Skills)> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
     Ok((
         catalogs.items,
+        catalogs.shops,
         catalogs.npcs,
         catalogs.placements,
         catalogs.powers,
@@ -459,6 +473,7 @@ pub fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io:
 
 pub fn validate_catalogs(
     items: &Items,
+    shops: &Shops,
     enemies: &Enemies,
     placements: &Placements,
     npcs: &Npcs,
@@ -470,9 +485,11 @@ pub fn validate_catalogs(
 ) -> Result<(), String> {
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
+    shops.validate(items)?;
     enemies.validate(items)?;
     placements.validate(items, enemies, npcs)?;
     npcs.validate(items)?;
+    npcs.validate_references(shops)?;
     powers.validate()?;
     recipes.validate(items)?;
     recipes.validate_skill_requirements(skills)?;
@@ -487,6 +504,7 @@ pub fn validate_catalogs(
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
     commands.insert_resource(CatalogHandles {
         items: server.load(Items::PATH),
+        shops: server.load(Shops::PATH),
         enemies: server.load(Enemies::PATH),
         placements: server.load(Placements::PATH),
         npcs: server.load(Npcs::PATH),
@@ -505,6 +523,7 @@ fn prepare_catalogs(
     server: Res<AssetServer>,
     handles: Res<CatalogHandles>,
     items: Res<Assets<Items>>,
+    shops: Res<Assets<Shops>>,
     enemies: Res<Assets<Enemies>>,
     placements: Res<Assets<Placements>>,
     npcs: Res<Assets<Npcs>>,
@@ -519,6 +538,7 @@ fn prepare_catalogs(
 ) {
     for (id, path) in [
         (handles.items.id().untyped(), Items::PATH),
+        (handles.shops.id().untyped(), Shops::PATH),
         (handles.enemies.id().untyped(), Enemies::PATH),
         (handles.placements.id().untyped(), Placements::PATH),
         (handles.npcs.id().untyped(), Npcs::PATH),
@@ -542,6 +562,7 @@ fn prepare_catalogs(
     }
     let (
         Some(items),
+        Some(shops),
         Some(enemies),
         Some(placements),
         Some(npcs),
@@ -553,6 +574,7 @@ fn prepare_catalogs(
         Some(statuses),
     ) = (
         items.get(&handles.items),
+        shops.get(&handles.shops),
         enemies.get(&handles.enemies),
         placements.get(&handles.placements),
         npcs.get(&handles.npcs),
@@ -568,6 +590,7 @@ fn prepare_catalogs(
     };
     if let Err(error) = validate_catalogs(
         items,
+        shops,
         enemies,
         placements,
         npcs,
@@ -584,6 +607,7 @@ fn prepare_catalogs(
         return;
     }
     commands.insert_resource(items.clone());
+    commands.insert_resource(shops.clone());
     commands.insert_resource(enemies.clone());
     commands.insert_resource(placements.clone());
     commands.insert_resource(npcs.clone());
@@ -614,6 +638,8 @@ pub use placements::{test_consequential_placements, test_placements, test_reloca
 pub use powers::test_powers;
 #[cfg(any(test, feature = "test-support"))]
 pub use recipes::test_recipes;
+#[cfg(any(test, feature = "test-support"))]
+pub use shops::test_shops;
 #[cfg(any(test, feature = "test-support"))]
 pub use skills::{
     SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,

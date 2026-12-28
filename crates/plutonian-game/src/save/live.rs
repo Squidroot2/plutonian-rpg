@@ -103,7 +103,7 @@ pub(super) struct LiveAreaState {
     pub(super) npcs: BTreeMap<NpcId, LiveNpc>,
     /// Full merchant clones, so a later restock keeps each trader's own
     /// baseline stock and purse.
-    pub(super) merchants: BTreeMap<ContentId, Merchant>,
+    pub(super) merchants: BTreeMap<ShopId, Merchant>,
     pub(super) caravan: Option<SavedCaravan>,
     /// Elapsed lift of the Crossing gate, so an opening interrupted by
     /// leaving the Surface resumes instead of snapping fully open.
@@ -242,16 +242,17 @@ impl LiveAreaRecords {
                 records.seed_npc(area, id, saved, contributed);
             }
         }
-        if startup != Area::Surface {
-            // Merchants live on the Surface, so an interior startup seeds
-            // their checkpoint state as absent records for the first
-            // Surface build to restore, exactly as a departure capture
-            // would. The caravan's route state and the gate's elapsed lift
-            // are live-only and rebuild from authored content and the
-            // journal, as they do for a tent load.
-            let state = records.state_mut(Area::Surface);
-            for (&id, saved) in &save.merchants {
-                state.merchants.insert(id, Merchant::from_saved(id, saved));
+        // Each merchant seeds into the Area of the NPC that owns its shop
+        // (falling back to Surface for standalone test shops).
+        for (&id, saved) in &save.merchants {
+            let area = npcs
+                .shop_owner(id)
+                .map_or(Area::Surface, |owner| npcs.area(owner));
+            if area != startup {
+                records
+                    .state_mut(area)
+                    .merchants
+                    .insert(id, Merchant::from_saved(id, saved));
             }
         }
         records
@@ -409,7 +410,7 @@ impl LiveAreaRecords {
         npcs
     }
 
-    pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ContentId, SavedMerchant> {
+    pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ShopId, SavedMerchant> {
         let mut merchants = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
             if !self.is_absent(area) {
@@ -526,11 +527,17 @@ pub fn capture_area_records(world: &mut World, area: Area) {
         }
     }
     capture_npc_records(world, area, &mut state);
-    if area == Area::Surface {
-        let mut query = world.query::<&Merchant>();
-        for merchant in query.iter(world) {
-            state.merchants.insert(merchant.id(), merchant.clone());
+    {
+        let mut query = world.query::<(&Merchant, Option<&NpcId>)>();
+        let npcs = world.resource::<Npcs>();
+        for (merchant, npc) in query.iter(world) {
+            let merchant_area = npc.map_or(Area::Surface, |&id| npcs.area(id));
+            if merchant_area == area {
+                state.merchants.insert(merchant.id(), merchant.clone());
+            }
         }
+    }
+    if area == Area::Surface {
         let mut query = world.query::<&Caravan>();
         if let Ok(caravan) = query.single(world) {
             state.caravan = Some(caravan.snapshot());
@@ -837,21 +844,22 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
 
 fn restore_merchants(world: &mut World, state: &LiveAreaState) {
     // A trader rebuilt with its caravan gains the Merchant component
-    // only when the convoy parks, so match records by NPC as well as by
-    // any merchant component the fresh spawn already carries.
-    let found: Vec<(Entity, ContentId)> = {
-        let mut query = world.query::<(Entity, &NpcId, Option<&Merchant>)>();
+    // only when the convoy parks, so match records by the NPC's authored
+    // shop ID as well as by any Merchant component already attached.
+    let found: Vec<(Entity, ShopId)> = {
+        let mut query = world.query::<(Entity, Option<&NpcId>, Option<&Merchant>)>();
+        let npcs = world.resource::<Npcs>();
         query
             .iter(world)
             .filter_map(|(entity, npc, merchant)| {
-                let by_npc = ContentId::new(npc.key());
-                let record_id = if state.merchants.contains_key(&by_npc) {
-                    Some(by_npc)
-                } else {
-                    merchant
-                        .map(Merchant::id)
-                        .filter(|id| state.merchants.contains_key(id))
-                };
+                let record_id = npc
+                    .and_then(|&id| npcs.shop(id))
+                    .filter(|shop| state.merchants.contains_key(shop))
+                    .or_else(|| {
+                        merchant
+                            .map(Merchant::id)
+                            .filter(|id| state.merchants.contains_key(id))
+                    });
                 record_id.map(|id| (entity, id))
             })
             .collect()

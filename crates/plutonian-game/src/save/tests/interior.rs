@@ -38,7 +38,12 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         checkpoint.world.hostile_groups.is_hostile(OUTPOST_GROUP),
         "hostility while the Surface is absent"
     );
-    assert!(checkpoint.world.tovan_shop_unlocked);
+    assert!(
+        checkpoint
+            .world
+            .unlocked_shops
+            .contains(&ShopId::new("tovan"))
+    );
     assert_eq!(checkpoint.scrip.0, 42);
     assert!(checkpoint.inventory.count(ItemKind::Scrap) >= 2);
     assert_eq!(checkpoint.player_experience(), fixture.staging.experience);

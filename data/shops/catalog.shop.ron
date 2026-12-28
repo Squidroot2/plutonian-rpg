@@ -1,0 +1,11 @@
+[
+    (
+        id: "tovan",
+        purse: 300,
+        stock: [
+            (item: "methane_pouch", quantity: 4),
+            (item: "scrap", quantity: 8),
+            (item: "methane_ice", quantity: 6),
+        ],
+    ),
+]

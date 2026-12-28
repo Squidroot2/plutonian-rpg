@@ -12,6 +12,7 @@ pub use caravan::PET_CROWN_LEAN_RAD;
 pub use caravan::TameVellik;
 pub use caravan::spawn_stationed_speaker;
 #[cfg(test)]
+#[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
 pub use caravan::{Caravan, WagonUnit};
 pub(crate) use caravan::{CaravanBody, SavedCaravan, apply_saved_pose, settled_components};
@@ -202,6 +203,7 @@ impl Plugin for CrossingPlugin {
         super::waystones::register(app);
         app.add_observer(spawn_crossing)
             .add_observer(caravan::spawn_stationed_speakers)
+            .add_observer(caravan::spawn_npc_placements)
             .add_systems(
                 crate::world::GroundArea,
                 caravan::stage_caravan

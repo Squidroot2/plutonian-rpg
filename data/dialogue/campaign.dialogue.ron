@@ -292,7 +292,7 @@
                         (
                             id: "samples_examined",
                             when: [HasItem(item: "mycelium", count: 5)],
-                            effects: [SellItem(item: "mycelium", count: 5), UnlockShop(tovan), Record(ShowedTovanMycelium)],
+                            effects: [SellItem(item: "mycelium", count: 5), UnlockShop("tovan"), Record(ShowedTovanMycelium)],
                             text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP",
                         ),
                         (

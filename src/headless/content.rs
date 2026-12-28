@@ -32,6 +32,7 @@ fn status_catalog_loads_at_boot_and_validates_in_boot_and_tool_paths() {
     invalid.statuses[0].group = ContentId::new("missing_group");
     let boot_error = validate_catalogs(
         test_items(),
+        plutonian_game::content::test_shops(),
         test_enemies(),
         test_placements(),
         &test_npcs(),

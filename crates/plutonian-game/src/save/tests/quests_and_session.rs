@@ -85,7 +85,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         .expect("checkpointed Nemi")
         .actor
         .dead = true;
-    let merchant_id = ContentId::new("tovan");
+    let merchant_id = ShopId::new("tovan");
     snapshot.merchants.insert(
         merchant_id,
         crate::trading::SavedMerchant {
@@ -140,6 +140,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
             0,
             &mut run,
             test_items(),
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -211,6 +212,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         1,
         &mut run,
         test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
@@ -277,6 +279,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
         0,
         &mut RunSave::default(),
         test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         test_placements(),
         test_powers(),
@@ -324,6 +327,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         bad,
         &mut run,
         test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),
@@ -338,6 +342,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         0,
         &mut run,
         test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),

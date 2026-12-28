@@ -949,6 +949,28 @@ pub fn test_catalog() -> DialogueCatalog {
     crate::content::composition::shipped()
 }
 
+/// Choose a topic in `catalog` as its open conversation would.
+/// Returns the ID of the outcome it reached, or `None` when the topic is not offered.
+#[cfg(test)]
+pub(crate) fn choose_topic(
+    catalog: &DialogueCatalog,
+    speaker: NpcId,
+    topic: &str,
+    context: &mut DialogueContextMut<'_>,
+) -> Option<String> {
+    let topic = catalog
+        .profile(speaker)
+        .and_then(|profile| profile.topic(topic))
+        .expect("the catalogue must carry the chosen topic");
+    if !topic.is_offered(&context.as_read_only()) {
+        return None;
+    }
+    let Reply::Outcomes(outcomes) = &topic.reply else {
+        panic!("{} must resolve through outcomes", topic.id);
+    };
+    Some(rules::resolve(outcomes, context).id.clone())
+}
+
 /// Choose a shipped topic as its open conversation would.
 /// Returns the ID of the outcome it reached, or `None` when the topic is not offered.
 #[cfg(any(test, feature = "test-support"))]
@@ -986,6 +1008,7 @@ mod tests {
         static NPCS: std::sync::OnceLock<crate::content::Npcs> = std::sync::OnceLock::new();
         DialogueReferences {
             npcs: NPCS.get_or_init(crate::content::test_npcs),
+            shops: crate::content::test_shops(),
             items: crate::content::test_items(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
@@ -1295,6 +1318,15 @@ mod tests {
             (id: "done", effects: [UnlockShop(nemi)], text: "Done."),
         ]))"#;
         assert!(ron::from_str::<Topic>(shop).is_err());
+        let unknown_shop = r#"(id: "t", label: "Ask", reply: Outcomes([
+            (id: "done", effects: [UnlockShop("nemi")], text: "Done."),
+        ]))"#;
+        let error = validate_with_topic(unknown_shop)
+            .expect_err("an NPC key without a matching shop must fail validation");
+        assert!(
+            error.contains("UnlockShop") && error.contains("unknown shop nemi"),
+            "{error}"
+        );
     }
 
     #[test]
