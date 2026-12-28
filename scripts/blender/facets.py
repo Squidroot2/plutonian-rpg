@@ -121,17 +121,24 @@ def character(attach, skin, glow, hide):
     attach(ico('Crown pearl', (0, 0.257, 1.55), (0.023, 0.014, 0.037), glow, 2), 'head')
 
 
-def escarpment(obj, rng):
-    # Preserve the original corners. Break up the long faces with inset fractures.
+def fracture(obj, rng, *, cuts=2, inset=0.93, triangulate=False):
+    """Preserve original corners while breaking flat faces into irregular facets."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     old = {tuple(vertex.co) for vertex in mesh.verts}
-    bmesh.ops.subdivide_edges(mesh, edges=list(mesh.edges), cuts=3, use_grid_fill=True)
+    bmesh.ops.subdivide_edges(mesh, edges=list(mesh.edges), cuts=cuts, use_grid_fill=True)
     for vertex in mesh.verts:
         if tuple(vertex.co) not in old:
-            vertex.co *= rng.uniform(0.93, 1.0)
+            vertex.co *= rng.uniform(inset, 1.0)
+    if triangulate:
+        bmesh.ops.triangulate(mesh, faces=list(mesh.faces))
     mesh.to_mesh(obj.data)
     mesh.free()
+
+
+def escarpment(obj, rng):
+    # Preserve the original corners. Break up the long faces with inset fractures.
+    fracture(obj, rng, cuts=3, inset=0.93)
     colors = obj.data.color_attributes.new(name='Rime', type='BYTE_COLOR', domain='POINT')
     for vertex, color in zip(obj.data.vertices, colors.data):
         t = min(1, max(0, vertex.co.z / 9 + 0.24 + rng.uniform(-0.13, 0.13)))
@@ -167,10 +174,36 @@ def outpost():
     tree.links.new(attr.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
     dark = bpy.data.materials['Basalt']
     phosphor = bpy.data.materials['Trail phosphor']
+    large_rocks = (
+        'Cavern approach rock',
+        'Cavern shoulder',
+        'Cavern outer rock',
+        'Cavern corner',
+    )
+    small_rocks = (
+        'Cavern apron',
+        'Cavern brow tooth',
+        'Cavern rubble',
+        'Cavern cluster base',
+        'Worm nest solid central rock',
+    )
+    cavern_slabs = (
+        'Cavern wall',
+        'Cavern back',
+        'Cavern brow west',
+        'Cavern brow east',
+        'Cavern ceiling',
+    )
     for obj in list(bpy.context.scene.objects):
         if obj.name.startswith('Ice escarpment'):
             obj.data.materials[0] = rime
             escarpment(obj, rng)
+        elif obj.name.startswith(large_rocks):
+            fracture(obj, rng, cuts=2, inset=0.92)
+        elif obj.name.startswith(small_rocks):
+            fracture(obj, rng, cuts=1, inset=0.92)
+        elif obj.name.startswith(cavern_slabs) and len(obj.data.polygons) == 6:
+            fracture(obj, rng, cuts=2, inset=0.94, triangulate=True)
         elif obj.name.startswith('Waystone lamp'):
             refine(obj, (0.22, 0.22, 0.30))
             profile(
@@ -209,3 +242,10 @@ def outpost():
             [alloy, copper, dark],
             24,
         )
+
+
+def listening_flats():
+    rng = random.Random(914)
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith(('Flats solid Ice fin', 'Flats solid Basalt spur')):
+            fracture(obj, rng, cuts=2, inset=0.92)

@@ -1606,6 +1606,7 @@ def build_listening_flats():
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('listening_flats_collision')
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/listening_flats.blend'))
+    facets.listening_flats()
     firmament.listening_flats()
     save_export('listening_flats')
 
