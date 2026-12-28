@@ -1771,7 +1771,6 @@ impl QuestJournal {
         }
         let reason = format!("{name} died.");
         let mut doom = false;
-        let mut changed = false;
         for quest in &self.catalog.0 {
             if !quest.depends_on_npc(npc) {
                 continue;
@@ -1779,7 +1778,6 @@ impl QuestJournal {
             match self.progress.get_mut(&quest.id) {
                 Some(progress) if matches!(progress.outcome, QuestOutcome::Active(_)) => {
                     progress.fail(&reason);
-                    changed = true;
                     if quest.critical {
                         doom = true;
                     }
@@ -1792,9 +1790,10 @@ impl QuestJournal {
                 Some(_) => {}
             }
         }
-        if changed {
-            self.settle(None);
-        }
+        // Settle even when no dependent quest failed: a quest waiting
+        // on a death predicate advances at the death, not at the next
+        // unrelated trigger.
+        self.settle(None);
         // The new dead NPC can hide unstarted quests even when none failed.
         self.bump_revision();
         doom
@@ -1842,6 +1841,9 @@ impl QuestJournal {
             changed |= self.dead_npcs.insert(npc);
         }
         if changed {
+            // As in `record_npc_death`, a newly recorded death settles
+            // quests waiting on a death predicate at once.
+            self.settle(None);
             self.bump_revision();
         }
     }
@@ -3239,6 +3241,36 @@ mod tests {
         catalog.0.extend(quests);
         catalog.validate().expect("fixture catalog validates");
         QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
+    }
+
+    /// A quest waiting on a death predicate settles at the death
+    /// itself, even when the dead NPC is nobody's dependency and no
+    /// dependent quest fails to trigger the settle.
+    #[test]
+    fn a_death_predicate_settles_at_the_death_without_a_dependent_failure() {
+        let quest = defeat_fixture_quest(
+            "after_death",
+            "SessionStart",
+            r#"(id: "prep", title: "Aftermath", directions: "Wait.",
+                transitions: [(when: Predicate(NpcDead("orla")), to: Complete)])"#,
+        );
+        let id = quest.id;
+
+        let mut journal = fixture_journal(vec![quest.clone()]);
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        journal.record_npc_death(NpcId::Orla, "Orla");
+        assert!(
+            journal.is_complete(id),
+            "the death advances the waiting quest at once"
+        );
+        assert_eq!(journal.take_completion_xp(), 10);
+
+        let mut journal = fixture_journal(vec![quest]);
+        journal.sync_dead_npcs([NpcId::Orla]);
+        assert!(
+            journal.is_complete(id),
+            "a synced death settles like a recorded one"
+        );
     }
 
     #[test]

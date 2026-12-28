@@ -307,10 +307,6 @@ impl DialogueCatalog {
         None
     }
 
-    pub(crate) fn has_inn_bed_refusals(&self) -> bool {
-        !self.bed_refusals.is_empty()
-    }
-
     /// Every topic and outcome in precedence order.
     #[cfg(test)]
     pub(crate) fn authored_order(&self) -> Vec<String> {
@@ -1178,11 +1174,7 @@ mod tests {
     }
 
     fn inn_completed(journal: &mut QuestJournal) {
-        inn_accept(journal);
-        inn_defeat(journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
-        inn_defeat(journal, INN_INFESTATION_CELLAR_OBJECTIVE);
-        journal.record_fact(FactId::new("reported_inn_infestation"));
-        assert!(journal.is_complete(INN_INFESTATION));
+        journal.complete_inn_infestation();
     }
 
     /// One row per distinct decision path through the shipped authored
