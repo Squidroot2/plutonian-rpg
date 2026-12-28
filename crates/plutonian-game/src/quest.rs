@@ -100,7 +100,6 @@ pub enum QuestAction {
     RestedAtBed,
     SpokeToAuditor,
     AuditorAtInn,
-    ReceivedCellarKey,
     RanToBeacon,
     SprintedToDummy,
     DodgedBesideDummy,
@@ -950,6 +949,12 @@ pub struct QuestJournal {
     occurred: BTreeSet<QuestAction>,
     remembered: BTreeSet<QuestEvent>,
     facts: BTreeSet<FactId>,
+    /// Unique items whose single copy gameplay has transferred to
+    /// the player exactly once (see `initial_holder` in the item
+    /// catalog). Issuance is distinct from currently holding the
+    /// item: checkpoints carry both, and restoring brings back
+    /// exactly the issued set and the player's inventory together.
+    issued_unique_items: BTreeSet<ItemKind>,
     dead_npcs: BTreeSet<NpcId>,
     /// Discovered Locations mirrored from the location discovery
     /// owner (`DiscoveredLocations`). Runtime-only on purpose:
@@ -996,6 +1001,7 @@ impl Default for QuestJournal {
             occurred: BTreeSet::new(),
             remembered: BTreeSet::new(),
             facts: BTreeSet::new(),
+            issued_unique_items: BTreeSet::new(),
             dead_npcs: BTreeSet::new(),
             discovered_locations: BTreeSet::new(),
             guard_hostile: false,
@@ -1025,6 +1031,8 @@ pub struct SavedJournal {
     occurred: BTreeSet<QuestAction>,
     remembered: BTreeSet<QuestEvent<String>>,
     facts: BTreeSet<String>,
+    /// Item IDs whose single copy has been issued to the player.
+    pub(crate) issued_unique_items: BTreeSet<String>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// An empty list means nothing was tracked at the checkpoint;
     /// restoring it must not auto-track any active quest.
@@ -1034,6 +1042,11 @@ pub struct SavedJournal {
 impl SavedJournal {
     pub fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
+    }
+
+    /// Whether this item's single copy has been issued to the player.
+    pub(crate) fn has_issued_unique_item(&self, item: ItemKind) -> bool {
+        self.issued_unique_items.contains(item.as_str())
     }
 
     /// The tracked-list shape check that needs no quest catalog:
@@ -1149,6 +1162,11 @@ impl QuestJournal {
                 .iter()
                 .map(|fact| fact.key().to_owned())
                 .collect(),
+            issued_unique_items: self
+                .issued_unique_items
+                .iter()
+                .map(|item| item.as_str().to_owned())
+                .collect(),
             tracked: self.tracked.iter().map(|id| id.key().to_owned()).collect(),
         }
     }
@@ -1212,6 +1230,13 @@ impl QuestJournal {
             })
             .collect::<Result<_, _>>()
             .map_err(|error| format!("Saved quest fact: {error}"))?;
+        let issued_unique_items = snapshot
+            .issued_unique_items
+            .iter()
+            .map(|key| {
+                ItemKind::parse(key).map_err(|error| format!("Saved issued unique item: {error}"))
+            })
+            .collect::<Result<_, _>>()?;
         let mut progress = BTreeMap::new();
         for (id, saved) in &snapshot.progress {
             let quest = catalog
@@ -1295,6 +1320,7 @@ impl QuestJournal {
             occurred: snapshot.occurred.clone(),
             remembered,
             facts: known_facts,
+            issued_unique_items,
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             defeat_credit,
@@ -1623,6 +1649,24 @@ impl QuestJournal {
 
     pub fn has_fact(&self, fact: FactId) -> bool {
         self.facts.contains(&fact)
+    }
+
+    /// Whether this unique item's single copy has been issued to
+    /// the player by the transfer operation. Distinct from the
+    /// player currently holding it: issuance is the one-time
+    /// handover record, holding is where the copy sits now.
+    pub fn is_unique_item_issued(&self, item: ItemKind) -> bool {
+        self.issued_unique_items.contains(&item)
+    }
+
+    /// Record that this unique item's single copy has now been
+    /// issued to the player. Callers are the transfer operation,
+    /// which has already moved the copy; recording again changes
+    /// nothing.
+    pub fn record_unique_item_issued(&mut self, item: ItemKind) {
+        if self.issued_unique_items.insert(item) {
+            self.bump_revision();
+        }
     }
 
     /// Whether this NPC's death is recorded, from live reactions or a
@@ -2463,7 +2507,6 @@ mod tests {
             RestedAtBed,
             SpokeToAuditor,
             AuditorAtInn,
-            ReceivedCellarKey,
             RanToBeacon,
             SprintedToDummy,
             DodgedBesideDummy,
@@ -2474,8 +2517,7 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            24, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23,
+            23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -5562,7 +5604,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5591,7 +5633,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5651,7 +5693,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5704,7 +5746,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5793,7 +5835,7 @@ mod tests {
                 QuestId::new("tracking_alpha"),
                 vec![Condition::SessionStart],
                 QuestAction::CaravanArrived,
-                QuestAction::ReceivedCellarKey,
+                QuestAction::LitRoadWaystones,
             )],
             false,
         );
@@ -5867,7 +5909,7 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_alpha"),
                 vec![Condition::SessionStart],
-                QuestAction::ReceivedCellarKey,
+                QuestAction::LitRoadWaystones,
                 QuestAction::DefeatedBroodmother,
             )],
             true,
@@ -5882,7 +5924,7 @@ mod tests {
             "the last light objective advanced"
         );
         assert_eq!(tracked_ids(&tracked), [LAST_LIGHT.key(), "tracking_alpha"]);
-        tracked.record(QuestAction::ReceivedCellarKey);
+        tracked.record(QuestAction::LitRoadWaystones);
         assert!(
             matches!(
                 tracked.progress[&QuestId::new("tracking_alpha")].outcome,
@@ -5928,7 +5970,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                     QuestAction::DefeatedBroodmother,
                 ),
                 tracking_quest(
@@ -5986,7 +6028,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -6039,7 +6081,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -6142,7 +6184,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -6223,7 +6265,7 @@ mod tests {
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
                     QuestAction::CaravanArrived,
-                    QuestAction::ReceivedCellarKey,
+                    QuestAction::LitRoadWaystones,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),

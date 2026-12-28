@@ -275,7 +275,7 @@ pub(super) fn spawn_auditor(
         NpcId::Auditor,
         post,
         facing,
-        false,
+        &journal,
     );
 }
 
@@ -316,7 +316,7 @@ pub(crate) fn spawn_npc_placements(
             entry.npc,
             entry.position.into(),
             Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
-            cellar_key_issued(&journal),
+            &journal,
         );
         commands.entity(entity).insert(Speaker::new(
             entry.npc,
@@ -336,18 +336,13 @@ pub fn spawn_stationed_speaker(
     id: NpcId,
     post: Vec3,
     facing: Vec3,
-    key_issued: bool,
+    journal: &QuestJournal,
 ) -> Entity {
     let (ranks, mut inventory, equipment) = npcs.loadout(id, items);
     let appearance = npcs.appearance(id);
-    // An issued key lives with the player; a fresh spawn must not
-    // duplicate the catalog copy the keeper already handed over.
-    if id == NpcId::Innkeeper && key_issued && inventory.count(ItemKind::CellarKey) > 0 {
-        assert!(
-            inventory.remove(ItemKind::CellarKey, 1),
-            "the catalogued keeper carries the cellar key until it is issued"
-        );
-    }
+    // An issued unique item lives with the player; a fresh spawn
+    // must not duplicate the catalog copy its holder starts with.
+    strip_issued_unique_items(id, items, journal, &mut inventory);
     let mut speaker = commands.spawn((
         id,
         Name::new(npcs.name(id).to_owned()),
@@ -370,9 +365,12 @@ pub fn spawn_stationed_speaker(
     if post != OFFSTAGE {
         speaker.insert(village::speaker(npcs, id));
     }
-    if id == NpcId::Innkeeper {
-        // Empty until death moves the keeper's possessions (the cellar
-        // key unless already issued) into lootable stacks.
+    if items
+        .ids()
+        .any(|item| items[item].initial_holder() == Some(id))
+    {
+        // Empty until death moves the holder's possessions (its
+        // unique item unless already issued) into lootable stacks.
         speaker.insert(CorpseLoot {
             stacks: Vec::new(),
             area: AreaId::NivalisBasin,
@@ -401,55 +399,87 @@ pub fn spawn_stationed_speaker(
     speaker.id()
 }
 
-/// Whether the single cellar key has left the keeper by handover or by
-/// corpse loot. This journal fact is the one issuance record shared by
-/// both acquisition paths: once set, neither path can issue a second key.
-/// Rolling back to a checkpoint restores the fact together with the
-/// player's inventory and the keeper's state, so the counts still agree.
-pub(crate) fn cellar_key_issued(journal: &QuestJournal) -> bool {
-    journal.has_occurred(QuestAction::ReceivedCellarKey)
-}
-
-/// Withdraw the cellar key from a living keeper once it has been issued,
-/// keeping exactly one copy in play between keeper, corpse, and player.
-pub(super) fn withdraw_issued_cellar_key(
-    journal: Res<QuestJournal>,
-    mut keepers: Query<(&NpcId, &mut Inventory)>,
+/// Remove every already-issued unique item this NPC starts with
+/// from a fresh catalog bag: the single copy lives with the player,
+/// so a rebuilt holder must not resurrect a second one. Rolling
+/// back to a checkpoint restores issuance together with the
+/// player's inventory and the holder's state, so counts still agree.
+pub(super) fn strip_issued_unique_items(
+    id: NpcId,
+    items: &Items,
+    journal: &QuestJournal,
+    inventory: &mut Inventory,
 ) {
-    if !cellar_key_issued(&journal) {
-        return;
-    }
-    for (&id, mut inventory) in &mut keepers {
-        if id == NpcId::Innkeeper && inventory.count(ItemKind::CellarKey) > 0 {
+    for item in items.ids() {
+        if items[item].initial_holder() == Some(id)
+            && journal.is_unique_item_issued(item)
+            && inventory.count(item) > 0
+        {
             assert!(
-                inventory.remove(ItemKind::CellarKey, 1),
-                "the keeper carries the cellar key until it is issued"
+                inventory.remove(item, 1),
+                "the catalogued holder carries {item} until it is issued"
             );
         }
     }
 }
 
-/// Move a dead keeper's possessions into lootable corpse stacks: every
-/// carried stack survives, except the cellar key when it was already
-/// issued by handover, which can never be duplicated from the corpse.
-pub(super) fn resolve_innkeeper_corpse_loot(
+/// Withdraw every issued unique item from its living holder,
+/// keeping exactly one copy in play between holder, corpse and
+/// player. Handover and corpse loot already move the copy
+/// atomically; this reconciles any holder rebuilt from the catalog
+/// after issuance (area reconstruction, checkpoint restore paths
+/// that rebuild from loadouts).
+pub(super) fn withdraw_issued_unique_items(
+    journal: Res<QuestJournal>,
+    items: Res<Items>,
+    mut holders: Query<(&NpcId, &mut Inventory)>,
+) {
+    let issued: Vec<ItemKind> = items
+        .ids()
+        .filter(|&item| {
+            items[item].initial_holder().is_some() && journal.is_unique_item_issued(item)
+        })
+        .collect();
+    if issued.is_empty() {
+        return;
+    }
+    for (&id, mut inventory) in &mut holders {
+        strip_issued_unique_items(id, &items, &journal, &mut inventory);
+    }
+}
+
+/// Move a dead holder's possessions into lootable corpse stacks:
+/// every carried stack survives, except the holder's unique item
+/// when it was already issued, which can never be duplicated from
+/// the corpse.
+pub(super) fn resolve_holder_corpse_loot(
     mut defeats: MessageReader<ActorDefeated>,
     journal: Res<QuestJournal>,
-    mut keepers: Query<(&NpcId, &mut Inventory, &mut CorpseLoot)>,
+    items: Res<Items>,
+    mut holders: Query<(&NpcId, &mut Inventory, &mut CorpseLoot)>,
     mut commands: Commands,
 ) {
-    let issued = cellar_key_issued(&journal);
+    // Only initial holders resolve this way; other corpses (guards,
+    // encounters) keep their own loot resolution untouched.
+    let holder_ids: std::collections::BTreeSet<NpcId> = items
+        .ids()
+        .filter_map(|item| items[item].initial_holder())
+        .collect();
     for ActorDefeated(entity) in defeats.read() {
-        let Ok((&id, mut inventory, mut loot)) = keepers.get_mut(*entity) else {
+        let Ok((&id, mut inventory, mut loot)) = holders.get_mut(*entity) else {
             continue;
         };
-        if id != NpcId::Innkeeper {
+        if !holder_ids.contains(&id) {
             continue;
         }
         let carried = std::mem::take(&mut inventory.entries);
         loot.stacks = carried
             .into_iter()
-            .filter(|entry| !(issued && entry.item == ItemKind::CellarKey))
+            .filter(|entry| {
+                !(items.require(entry.item).is_ok()
+                    && items[entry.item].initial_holder() == Some(id)
+                    && journal.is_unique_item_issued(entry.item))
+            })
             .map(|entry| Pickup {
                 item: entry.item,
                 quantity: entry.quantity(),
@@ -1220,6 +1250,7 @@ mod tests {
                 let mut context = DialogueContextMut {
                     journal,
                     inventory,
+                    speaker_inventory: None,
                     scrip,
                     known_recipes,
                     items,
@@ -1277,6 +1308,21 @@ mod tests {
     }
 
     fn with_keeper_context(world: &mut World, run: impl FnOnce(&mut DialogueContextMut<'_>)) {
+        // The keeper stands in the world with the catalogued bag the
+        // handover draws from. Its inventory is taken out for the
+        // duration of the synchronous dialogue call (no systems run
+        // meanwhile) and put back afterwards, so assertions can read
+        // the bag the transfer left behind.
+        let keeper = world
+            .spawn((
+                NpcId::Innkeeper,
+                crate::content::test_npcs()
+                    .loadout(NpcId::Innkeeper, crate::content::test_items())
+                    .1,
+            ))
+            .id();
+        let mut keeper_inventory =
+            std::mem::take(&mut *world.get_mut::<Inventory>(keeper).expect("keeper bag"));
         world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
@@ -1294,6 +1340,7 @@ mod tests {
                     let mut context = DialogueContextMut {
                         journal,
                         inventory,
+                        speaker_inventory: Some(&mut keeper_inventory),
                         scrip,
                         known_recipes,
                         items: &items,
@@ -1310,17 +1357,19 @@ mod tests {
                 });
             });
         });
+        *world.get_mut::<Inventory>(keeper).expect("keeper bag") = keeper_inventory;
     }
 
     fn keeper_death_loot(issued: bool, keep_scrap: bool) -> (Vec<Pickup>, bool) {
         let mut journal = crate::quest::test_journal();
         if issued {
-            journal.record(QuestAction::ReceivedCellarKey);
+            journal.record_unique_item_issued(ItemKind::CellarKey);
         }
         let mut app = crate::enemy::tests::test_app_builder();
         app.insert_resource(journal)
+            .insert_resource(crate::content::test_items().clone())
             .add_message::<ActorDefeated>()
-            .add_systems(Update, resolve_innkeeper_corpse_loot);
+            .add_systems(Update, resolve_holder_corpse_loot);
         app.finish();
         app.cleanup();
         let items = crate::content::test_items();
@@ -1420,7 +1469,16 @@ mod tests {
             );
             assert_eq!(context.journal.status(INN_INFESTATION), None);
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
-            assert!(!cellar_key_issued(&context.journal));
+            assert!(!context.journal.is_unique_item_issued(ItemKind::CellarKey));
+            assert_eq!(
+                context
+                    .speaker_inventory
+                    .as_deref()
+                    .expect("the keeper carries the handover bag")
+                    .count(ItemKind::CellarKey),
+                1,
+                "the failed handover leaves the keeper's copy in place"
+            );
             context.inventory.next_key = 1;
 
             assert_eq!(
@@ -1432,7 +1490,16 @@ mod tests {
                 Some(QuestStatus::Active)
             );
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
-            assert!(cellar_key_issued(&context.journal));
+            assert!(context.journal.is_unique_item_issued(ItemKind::CellarKey));
+            assert_eq!(
+                context
+                    .speaker_inventory
+                    .as_deref()
+                    .expect("the keeper carries the handover bag")
+                    .count(ItemKind::CellarKey),
+                0,
+                "the handover itself moves the keeper's copy"
+            );
 
             // Repeated dialogue issues no second key and pays nothing.
             assert_eq!(choose_keeper_topic(context, "accept_infestation"), None);
@@ -1444,20 +1511,39 @@ mod tests {
     #[test]
     fn accepting_with_a_carried_cellar_key_keeps_it_the_only_one() {
         with_keeper_context(&mut keeper_world(), |context| {
-            assert!(
-                context
-                    .inventory
-                    .add(ItemKind::CellarKey, 1, crate::content::test_items())
-            );
+            // Already holding the key the way every shipped path
+            // grants it: transferred from the keeper and issued.
+            let items = crate::content::test_items();
+            let holder = context
+                .speaker_inventory
+                .as_deref_mut()
+                .expect("the keeper carries the handover bag");
+            crate::inventory::transfer_unique_item_from_inventory(
+                ItemKind::CellarKey,
+                items,
+                &mut context.journal,
+                holder,
+                &mut context.inventory,
+            )
+            .expect("the earlier grant issued the key");
             choose_keeper_topic(context, "ask_infestation");
             assert_eq!(
                 choose_keeper_topic(context, "accept_infestation").as_deref(),
-                Some("infestation_accepted")
+                Some("infestation_already_has_key")
             );
             assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
             assert!(
-                cellar_key_issued(&context.journal),
-                "the keeper's own copy must be withdrawn"
+                context.journal.is_unique_item_issued(ItemKind::CellarKey),
+                "acceptance keeps the one issued copy"
+            );
+            assert_eq!(
+                context
+                    .speaker_inventory
+                    .as_deref()
+                    .expect("the keeper carries the handover bag")
+                    .count(ItemKind::CellarKey),
+                0,
+                "no second copy waits with the keeper"
             );
         });
     }

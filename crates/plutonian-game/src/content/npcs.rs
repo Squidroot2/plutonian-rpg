@@ -466,14 +466,19 @@ impl NpcDefinition {
                 .map_err(|reason| format!("field equipment: {item} in {slot:?}: {reason}"))?;
         }
         for (index, &stack) in self.inventory.iter().enumerate() {
-            // The keeper's single cellar key is the one ordinary-stack
-            // exception: unique quest items otherwise never ride in an
-            // authored ordinary stack (placements, backgrounds, loot).
-            if stack.item == ItemKind::CellarKey {
-                if self.id != NpcId::Innkeeper || stack.quantity != 1 {
+            // A uniquely transferable item's single copy is the one
+            // ordinary-stack exception: unique quest items otherwise
+            // never ride in an authored ordinary stack (placements,
+            // backgrounds, loot). Only its initial holder may carry
+            // it, and only the single copy.
+            items
+                .require(stack.item)
+                .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
+            if let Some(holder) = items[stack.item].initial_holder() {
+                if self.id != holder || stack.quantity != 1 {
                     return Err(format!(
-                        "field inventory[{index}].item: Only the innkeeper may carry one cellar key, not {} x{}",
-                        stack.item, stack.quantity
+                        "field inventory[{index}].item: Only {holder} may carry one {}, not {} x{}",
+                        stack.item, self.id, stack.quantity
                     ));
                 }
             } else {
@@ -521,19 +526,37 @@ impl Npcs {
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
             npc.validate_hit_behaviors()
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
-            // The cellar key is guaranteed: exactly one copy starts with
-            // the keeper, so handover or corpse loot can never miss it.
-            if npc.id == NpcId::Innkeeper
-                && npc
+            // Every uniquely transferable item is guaranteed: exactly
+            // one copy starts with its initial holder, so handover or
+            // corpse loot can never miss it. (No other NPC may carry
+            // it at all; `build` rejects those stacks above.)
+            for item in items.ids() {
+                let Some(holder) = items[item].initial_holder() else {
+                    continue;
+                };
+                if npc.id != holder {
+                    continue;
+                }
+                let carried = npc
                     .inventory
                     .iter()
-                    .filter(|stack| stack.item == ItemKind::CellarKey)
+                    .filter(|stack| stack.item == item)
                     .map(|stack| stack.quantity)
-                    .sum::<u32>()
-                    != 1
+                    .sum::<u32>();
+                if carried != 1 {
+                    return Err(format!(
+                        "{} entry {key}: {holder} must carry exactly one {item}",
+                        Self::PATH
+                    ));
+                }
+            }
+        }
+        for item in items.ids() {
+            if let Some(holder) = items[item].initial_holder()
+                && self.definition(holder).is_none()
             {
                 return Err(format!(
-                    "{} entry {key}: the innkeeper must carry exactly one cellar key",
+                    "{}: item {item} names initial holder {holder}, who is not catalogued",
                     Self::PATH
                 ));
             }
@@ -827,7 +850,131 @@ mod tests {
         let error = keyless
             .validate(items)
             .expect_err("the keeper's cellar key is guaranteed");
-        assert!(error.contains("innkeeper") && error.contains("cellar key"));
+        assert!(error.contains("innkeeper") && error.contains("cellar_key"));
+    }
+
+    /// A second uniquely transferable item is configuration, not code:
+    /// declaring its initial holder in the item catalog and giving
+    /// that NPC the single copy validates, while a missing holder,
+    /// a missing or doubled copy, and a non-quest kind all fail.
+    #[test]
+    fn a_second_unique_key_configures_in_data_and_conflicts_fail() {
+        let shipped = include_str!("../../../../data/items/catalog.item.ron");
+        let vault_entry = r#"(
+        id: "vault_key",
+        name: "Vault key",
+        description: "Quest item. The key to the vault.",
+        weight_hg: 5,
+        pickup_model: "models/scrap.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        initial_holder: Some("ilo"),
+        kind: QuestItem,
+    ),
+    "#;
+        let with_vault = shipped.replacen(
+            "(\n        id: \"large_boulder\",",
+            &format!("{vault_entry}(\n        id: \"large_boulder\","),
+            1,
+        );
+        assert_ne!(with_vault, shipped, "the fixture entry must be inserted");
+        let items: Items = ron::from_str(&with_vault).expect("vault key catalog parses");
+        items.validate().expect("vault key catalog validates");
+        let vault_key = ItemKind::parse("vault_key").expect("vault key id parses");
+        assert_eq!(items[vault_key].initial_holder(), Some(NpcId::Ilo));
+        assert!(items[vault_key].is_unique_transferable());
+
+        let give_to_ilo = |npcs: &mut Npcs, quantity: u32| {
+            npcs.0
+                .iter_mut()
+                .find(|entry| entry.id == NpcId::Ilo)
+                .expect("Ilo is catalogued")
+                .inventory
+                .push(crate::inventory::Pickup {
+                    item: vault_key,
+                    quantity,
+                });
+        };
+
+        // The configured happy path: exactly one copy with the holder.
+        let mut configured = test_npcs();
+        give_to_ilo(&mut configured, 1);
+        configured
+            .validate(&items)
+            .expect("a second unique key held by its holder validates");
+        assert_eq!(
+            configured.loadout(NpcId::Ilo, &items).1.count(vault_key),
+            1,
+            "the holder's loadout carries the second key"
+        );
+
+        // The holder carries none.
+        let error = test_npcs()
+            .validate(&items)
+            .expect_err("the holder must carry the single copy");
+        assert!(
+            error.contains("vault_key") && error.contains("ilo"),
+            "{error}"
+        );
+
+        // The holder carries two.
+        let mut doubled = test_npcs();
+        give_to_ilo(&mut doubled, 2);
+        let error = doubled
+            .validate(&items)
+            .expect_err("a doubled unique key must fail");
+        assert!(error.contains("vault_key"), "{error}");
+
+        // Someone else carries it.
+        let mut wrong_holder = test_npcs();
+        wrong_holder
+            .0
+            .iter_mut()
+            .find(|entry| entry.id == NpcId::Innkeeper)
+            .expect("the innkeeper is catalogued")
+            .inventory
+            .push(crate::inventory::Pickup {
+                item: vault_key,
+                quantity: 1,
+            });
+        give_to_ilo(&mut wrong_holder, 1);
+        let error = wrong_holder
+            .validate(&items)
+            .expect_err("only the initial holder may carry the key");
+        assert!(
+            error.contains("vault_key") && error.contains("ilo"),
+            "{error}"
+        );
+
+        // The named holder is not catalogued.
+        let orphaned = shipped.replacen(
+            "(\n        id: \"large_boulder\",",
+            &format!(
+                "{}(\n        id: \"large_boulder\",",
+                vault_entry.replace("\"ilo\"", "\"nobody\"")
+            ),
+            1,
+        );
+        let items: Items = ron::from_str(&orphaned).expect("orphaned holder catalog parses");
+        let error = test_npcs()
+            .validate(&items)
+            .expect_err("an uncatalogued initial holder must fail");
+        assert!(
+            error.contains("vault_key") && error.contains("nobody"),
+            "{error}"
+        );
+
+        // A transferable item that is not a quest item.
+        let material = with_vault.replacen(
+            "kind: QuestItem,\n    ),\n    (\n        id: \"large_boulder\"",
+            "kind: Material,\n    ),\n    (\n        id: \"large_boulder\"",
+            1,
+        );
+        assert_ne!(material, with_vault, "the fixture kind must change");
+        let items: Items = ron::from_str(&material).expect("material vault key parses");
+        let error = items
+            .validate()
+            .expect_err("a transferable item must be a quest item");
+        assert!(error.contains("vault_key"), "{error}");
     }
 
     #[test]
@@ -1095,7 +1242,7 @@ mod tests {
             NpcId::Ilo,
             Vec3::ZERO,
             Vec3::Z,
-            false,
+            &crate::quest::QuestJournal::default(),
         );
         world.flush();
         target

@@ -6,7 +6,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK, MIN_RANK},
     combat::{Dead, Health, Hit},
     content::{
-        ContentId, ItemKind, Skills, test_items, test_placements, test_powers, test_recipes,
+        ContentId, ItemKind, NpcId, Skills, test_items, test_placements, test_powers, test_recipes,
         test_skills,
     },
     headless::playing_game,
@@ -85,6 +85,54 @@ fn console_isolates_shortcuts_and_only_grants_valid_items_while_paused() {
         GameState::Playing
     );
     assert_eq!(count(&app, ItemKind::Scrap), before + 1);
+}
+
+/// Granting a uniquely transferable item requests the gameplay
+/// transfer from its current holder instead of creating a copy:
+/// the first grant moves the keeper's key and records issuance,
+/// a repeated grant changes nothing.
+#[test]
+fn console_grant_transfers_the_cellar_key_from_its_holder_once() {
+    let mut app = paused();
+    let keeper = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &NpcId)>()
+            .iter(world)
+            .find_map(|(entity, id)| (*id == NpcId::Innkeeper).then_some(entity))
+            .expect("the shipped innkeeper")
+    };
+    let keeper_count = |app: &App| {
+        app.world()
+            .get::<Inventory>(keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey)
+    };
+    let player_count = |app: &App| {
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey)
+    };
+    assert_eq!(keeper_count(&app), 1, "the keeper starts with the key");
+    assert_eq!(player_count(&app), 0);
+
+    submit(&mut app, "give cellar_key");
+    assert_eq!(player_count(&app), 1, "the grant transfers the copy");
+    assert_eq!(keeper_count(&app), 0, "the holder's copy moves, not copies");
+    assert!(
+        app.world()
+            .resource::<crate::quest::QuestJournal>()
+            .is_unique_item_issued(ItemKind::CellarKey),
+        "the grant records the one-time issuance"
+    );
+
+    submit(&mut app, "give cellar_key");
+    assert_eq!(
+        player_count(&app),
+        1,
+        "a repeated grant issues no second key"
+    );
+    assert_eq!(keeper_count(&app), 0);
 }
 
 #[test]

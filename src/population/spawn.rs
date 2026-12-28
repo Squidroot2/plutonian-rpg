@@ -136,7 +136,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                     civilians.next().expect("the cycle never ends"),
                     at,
                     Quat::from_rotation_y(placement.yaw) * Vec3::Z,
-                    false,
+                    &crate::quest::QuestJournal::default(),
                 );
                 own_in_area(commands, entity, AreaId::NivalisBasin);
                 entity

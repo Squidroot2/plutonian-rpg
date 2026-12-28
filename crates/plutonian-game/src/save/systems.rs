@@ -1098,16 +1098,29 @@ pub(super) fn restore_actors(
             if let Some(loot) = &mut loot {
                 if saved.actor.dead {
                     loot.stacks.clone_from(&saved.corpse_loot);
-                    // The fresh catalog loadout still carries its cellar
-                    // key; the saved corpse stacks are now authoritative,
-                    // so no second copy may ride in the dead keeper's bag.
-                    if let Some(bag) = &mut bag
-                        && bag.count(crate::content::ItemKind::CellarKey) > 0
-                    {
-                        assert!(
-                            bag.remove(crate::content::ItemKind::CellarKey, 1),
-                            "the catalogued keeper carries the cellar key until it is issued"
-                        );
+                    // The fresh catalog loadout still carries the
+                    // holder's unique item; the saved corpse stacks
+                    // are now authoritative, so no second copy may
+                    // ride in the dead holder's bag. The bag copy
+                    // goes whenever the item was already issued to
+                    // the player or the corpse stacks carry it.
+                    if let Some(bag) = &mut bag {
+                        let duplicates: Vec<ItemKind> = bag
+                            .entries()
+                            .map(|entry| entry.item)
+                            .filter(|&item| {
+                                journal.is_unique_item_issued(item)
+                                    || saved.corpse_loot.iter().any(|stack| stack.item == item)
+                            })
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect();
+                        for item in duplicates {
+                            assert!(
+                                bag.remove(item, 1),
+                                "the catalogued holder carries {item} until it is issued"
+                            );
+                        }
                     }
                 } else {
                     loot.stacks.clear();

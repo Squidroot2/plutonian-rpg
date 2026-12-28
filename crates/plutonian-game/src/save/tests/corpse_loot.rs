@@ -144,6 +144,21 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         keeper.corpse_loot = loot;
         keeper
     };
+    // Custody of the single copy is catalog-aware: structural
+    // decoding accepts the shape, `apply_catalogs` rejects the
+    // inconsistent checkpoints before live state is replaced.
+    let apply_catalogs = |snapshot: &mut Snapshot| {
+        snapshot.apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
+    };
 
     // A dead keeper holding the unlooted key is the one valid carrier.
     let mut unlooted = base.clone();
@@ -151,6 +166,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     assert!(unlooted.is_valid());
+    apply_catalogs(&mut unlooted).expect("the unlooted holder corpse keeps custody");
 
     // A living keeper carrying corpse loot is not a state the game writes.
     let mut living = base.clone();
@@ -162,7 +178,9 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // No other NPC's corpse may hold the key.
     let mut nemi_loot = base.clone();
     nemi_loot.npcs.insert(NpcId::Nemi, dead_keeper(vec![key]));
-    assert!(!nemi_loot.is_valid());
+    let error =
+        apply_catalogs(&mut nemi_loot).expect_err("only the holder's corpse may carry the key");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // Two copies anywhere in the snapshot cannot both be real.
     let mut duplicated = base.clone();
@@ -174,7 +192,8 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
-    assert!(!duplicated.is_valid());
+    let error = apply_catalogs(&mut duplicated).expect_err("two copies cannot both be real");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // The handed-over state: the player carries the key, the journal
     // records issuance, and the dead keeper's remaining corpse holds
@@ -193,19 +212,21 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         }]),
     );
     let mut journal = crate::quest::restore_test_journal(&handed_over.journal);
-    journal.record(QuestAction::ReceivedCellarKey);
+    journal.record_unique_item_issued(ItemKind::CellarKey);
     handed_over.journal = journal.snapshot();
     assert!(handed_over.is_valid(), "handover state must save");
+    apply_catalogs(&mut handed_over).expect("handover custody must load");
 
-    // A carried key without the issuance fact would rebuild a second
-    // copy beside the living keeper's catalog key.
+    // A carried key without the issuance record would rebuild a
+    // second copy beside the living keeper's catalog key.
     let mut carried_unissued = base.clone();
     assert!(
         carried_unissued
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
-    assert!(!carried_unissued.is_valid());
+    let error = apply_catalogs(&mut carried_unissued).expect_err("a carried key implies issuance");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // An issued key left on the corpse would duplicate on looting.
     let mut issued_on_corpse = base.clone();
@@ -213,9 +234,11 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.journal);
-    journal.record(QuestAction::ReceivedCellarKey);
+    journal.record_unique_item_issued(ItemKind::CellarKey);
     issued_on_corpse.journal = journal.snapshot();
-    assert!(!issued_on_corpse.is_valid());
+    let error =
+        apply_catalogs(&mut issued_on_corpse).expect_err("an issued key must sit with the player");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // Encounter corpses never carry the key either.
     let mut encounter_loot = base.clone();

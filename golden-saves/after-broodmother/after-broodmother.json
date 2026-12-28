@@ -730,7 +730,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 66,
+  "format_version": 67,
   "inventory": {
     "entries": [
       {
@@ -802,6 +802,7 @@
   "journal": {
     "defeat_credit": {},
     "facts": [],
+    "issued_unique_items": [],
     "occurred": [
       "EnteredWormNest",
       "SightedBroodmother",

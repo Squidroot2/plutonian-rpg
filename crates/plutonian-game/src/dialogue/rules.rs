@@ -55,6 +55,9 @@ pub(super) enum Condition {
         item: ItemKind,
         count: u32,
     },
+    /// The item's single copy has been issued to the player by the
+    /// unique-item transfer (handover, corpse loot or console).
+    UniqueItemIssued(ItemKind),
     /// The backpack can accept this many more of the item.
     CanCarry {
         item: ItemKind,
@@ -95,6 +98,12 @@ pub(super) enum Effect {
     GiveItem {
         item: ItemKind,
         count: u32,
+    },
+    /// Transfer the item's single copy from the speaker, who must
+    /// currently hold it, recording its one-time issuance. Only for
+    /// items whose catalog definition names an initial holder.
+    TransferUniqueItem {
+        item: ItemKind,
     },
     /// Take the items and pay the player's Charm-adjusted sell price for them.
     SellItem {
@@ -202,6 +211,7 @@ impl Condition {
             .holds(journal),
             Self::BeaconPowered => journal.beacon_powered(),
             Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
+            Self::UniqueItemIssued(item) => journal.is_unique_item_issued(*item),
             Self::CanCarry { item, count } => {
                 context.inventory.can_add(*item, *count, context.items)
             }
@@ -299,6 +309,14 @@ impl Condition {
             Self::HasItem { item, .. } | Self::CanCarry { item, .. } => {
                 references.items.require(*item)?;
             }
+            Self::UniqueItemIssued(item) => {
+                references.items.require(*item)?;
+                if !references.items[*item].is_unique_transferable() {
+                    return Err(format!(
+                        "field UniqueItemIssued names {item}, which has no initial holder"
+                    ));
+                }
+            }
             Self::Not(condition) => condition.validate_references(references)?,
             Self::Any(conditions) | Self::All(conditions) => {
                 for condition in conditions {
@@ -370,6 +388,10 @@ impl Effect {
                 missing == 0 || inventory.add(item, missing, items)
             }
             Self::GiveItem { item, count } => inventory.add(item, count, items),
+            // Handled against the speaker's inventory in `can_apply`
+            // and `apply`; it never moves the player's projected bag
+            // on its own.
+            Self::TransferUniqueItem { .. } => true,
             Self::Record(_)
             | Self::Emit(_)
             | Self::RecordFact(_)
@@ -383,6 +405,18 @@ impl Effect {
     /// this updates) once earlier effects in its list have been accounted for.
     fn can_apply(&self, projected: &mut Inventory, context: &DialogueContextMut<'_>) -> bool {
         match *self {
+            Self::TransferUniqueItem { item } => {
+                context.speaker_inventory.as_deref().is_some_and(|holder| {
+                    crate::inventory::can_transfer_unique_item_from_inventory(
+                        item,
+                        context.items,
+                        &context.journal,
+                        holder,
+                        projected,
+                    )
+                    .is_ok()
+                })
+            }
             Self::SellItem { item, .. } => {
                 item_prices(context.items, item, context.charm).is_some()
                     && self.inventory_move(projected, context.items)
@@ -406,6 +440,20 @@ impl Effect {
                     "checked effects apply in order"
                 );
             }
+            Self::TransferUniqueItem { item } => {
+                let holder = context
+                    .speaker_inventory
+                    .as_deref_mut()
+                    .expect("checked effects name a holder");
+                crate::inventory::transfer_unique_item_from_inventory(
+                    item,
+                    context.items,
+                    &mut context.journal,
+                    holder,
+                    &mut context.inventory,
+                )
+                .expect("checked effects transfer in order");
+            }
             Self::SellItem { item, count } => {
                 let payout = item_prices(context.items, item, context.charm)
                     .expect("checked effects sell a tradable item")
@@ -427,6 +475,7 @@ impl Effect {
     /// The item stack this effect moves, if any.
     fn stack(&self) -> Option<(ItemKind, u32)> {
         match *self {
+            Self::TransferUniqueItem { item } => Some((item, 1)),
             Self::TakeItem { item, count }
             | Self::EnsureItem { item, count }
             | Self::GiveItem { item, count }
@@ -450,8 +499,12 @@ impl Effect {
                 !matches!(self, Self::GiveItem { .. }) && item == moved && count >= needed
             }
             Condition::CanCarry { item, count } => {
-                matches!(self, Self::EnsureItem { .. } | Self::GiveItem { .. })
-                    && item == moved
+                matches!(
+                    self,
+                    Self::EnsureItem { .. }
+                        | Self::GiveItem { .. }
+                        | Self::TransferUniqueItem { .. }
+                ) && item == moved
                     && count >= needed
             }
             _ => false,
@@ -475,6 +528,13 @@ impl Effect {
             }
             Self::SellItem { item, .. } if references.items[*item].base_value().is_none() => {
                 Err(format!("sells {item}, which has no trade value"))
+            }
+            Self::TransferUniqueItem { item }
+                if !references.items[*item].is_unique_transferable() =>
+            {
+                Err(format!(
+                    "effect TransferUniqueItem: {item} has no initial holder to transfer it from"
+                ))
             }
             Self::UnlockShop(shop) => references
                 .shops

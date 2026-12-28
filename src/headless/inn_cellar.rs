@@ -314,7 +314,7 @@ fn issue_key_by_handover(app: &mut App) {
     ));
     world
         .resource_mut::<QuestJournal>()
-        .record(QuestAction::ReceivedCellarKey);
+        .record_unique_item_issued(ItemKind::CellarKey);
 }
 
 fn assert_hatch_prompt(app: &mut App) {
@@ -429,7 +429,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReceivedCellarKey)
+            .is_unique_item_issued(ItemKind::CellarKey)
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_locked_hatch_notice(&app);
@@ -566,7 +566,7 @@ fn inn_cellar_key_from_keeper_corpse_opens_hatch_without_handover() {
     assert!(
         world
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReceivedCellarKey),
+            .is_unique_item_issued(ItemKind::CellarKey),
         "corpse loot records the shared issuance fact"
     );
 

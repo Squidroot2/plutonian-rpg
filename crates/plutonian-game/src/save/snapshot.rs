@@ -134,43 +134,66 @@ impl Snapshot {
                 .all(|encounter| encounter.actor.is_valid())
     }
 
-    /// The cellar key's custody across the snapshot: the player's bag
-    /// and chests versus every corpse or loose-pickup copy. Issuance is
-    /// single and journaled, so a carried key implies the issuance
-    /// fact, an issued key sits with the player and never on a corpse,
-    /// and at most one copy is recorded anywhere.
-    fn cellar_key_custody_is_consistent(&self) -> bool {
-        let in_inventory = |inventory: &Inventory| inventory.count(ItemKind::CellarKey);
-        let carried =
-            in_inventory(&self.inventory) + self.chests.0.values().map(in_inventory).sum::<u32>();
-        let on_corpses = self
-            .pickups
-            .iter()
-            .filter(|pickup| pickup.stack.item == ItemKind::CellarKey)
-            .map(|pickup| pickup.stack.quantity)
-            .sum::<u32>()
-            + self
+    /// Custody of every uniquely transferable item's single copy
+    /// across the snapshot, checked against the item catalog:
+    /// the player's bag and chests versus every corpse or
+    /// loose-pickup copy. Issuance is single and journaled, so a
+    /// carried copy implies issuance, an issued copy sits with the
+    /// player and never on a corpse or the ground, and before
+    /// issuance the only possible carrier besides the holder's own
+    /// bag (not recorded here) is the holder's corpse. At most one
+    /// copy is recorded anywhere. Structural validation cannot see
+    /// the catalog, so this runs in `apply_catalogs`, still before
+    /// any live state is replaced.
+    fn unique_custody_is_consistent(&self, items: &Items) -> Result<(), String> {
+        for item in items.ids() {
+            let Some(holder) = items[item].initial_holder() else {
+                continue;
+            };
+            let in_inventory = |inventory: &Inventory| inventory.count(item);
+            let carried = in_inventory(&self.inventory)
+                + self.chests.0.values().map(in_inventory).sum::<u32>();
+            let in_pickups = self
+                .pickups
+                .iter()
+                .filter(|pickup| pickup.stack.item == item)
+                .map(|pickup| pickup.stack.quantity)
+                .sum::<u32>();
+            let in_encounter_corpses = self
                 .corpse_loot
                 .values()
                 .flatten()
-                .filter(|stack| stack.item == ItemKind::CellarKey)
-                .map(|stack| stack.quantity)
-                .sum::<u32>()
-            + self
-                .npcs
-                .values()
-                .flat_map(|npc| npc.corpse_loot.iter())
-                .filter(|stack| stack.item == ItemKind::CellarKey)
+                .filter(|stack| stack.item == item)
                 .map(|stack| stack.quantity)
                 .sum::<u32>();
-        if carried + on_corpses > 1 {
-            return false;
+            let (mut on_holder_corpse, mut on_other_corpses) = (0, 0);
+            for (&id, npc) in &self.npcs {
+                for stack in npc.corpse_loot.iter().filter(|stack| stack.item == item) {
+                    if id == holder {
+                        on_holder_corpse += stack.quantity;
+                    } else {
+                        on_other_corpses += stack.quantity;
+                    }
+                }
+            }
+            let total =
+                carried + in_pickups + in_encounter_corpses + on_holder_corpse + on_other_corpses;
+            if total > 1 || in_pickups > 0 || in_encounter_corpses > 0 || on_other_corpses > 0 {
+                return Err(format!(
+                    "Inconsistent custody for {item}: carried {carried}, pickups {in_pickups}, encounter corpses {in_encounter_corpses}, holder corpse {on_holder_corpse}, other corpses {on_other_corpses}"
+                ));
+            }
+            if self.journal.has_issued_unique_item(item) {
+                if carried != 1 || on_holder_corpse != 0 {
+                    return Err(format!(
+                        "Issued {item} must sit with the player, not on the holder's corpse"
+                    ));
+                }
+            } else if carried != 0 {
+                return Err(format!("Carried {item} was never issued"));
+            }
         }
-        if self.journal.has_occurred(QuestAction::ReceivedCellarKey) {
-            carried == 1 && on_corpses == 0
-        } else {
-            carried == 0
-        }
+        Ok(())
     }
 
     pub(super) fn valid_state(&self) -> bool {
@@ -213,19 +236,18 @@ impl Snapshot {
                     && !pickup.stack.item.is_unique_quest_item()
                     && Vec3::from_array(pickup.position).is_finite()
             })
-            && self.npcs.iter().all(|(&id, npc)| {
-                // Living NPCs carry no corpse loot; dead ones may, and
-                // only the innkeeper's corpse may hold the cellar key.
+            && self.npcs.iter().all(|(_, npc)| {
+                // Living NPCs carry no corpse loot; dead ones may.
+                // Which corpse may hold a uniquely transferable
+                // item's copy is catalog custody (`apply_catalogs`);
+                // the beacon core and lantern never ride corpses.
                 (npc.actor.dead || npc.corpse_loot.is_empty())
                     && npc.corpse_loot.iter().all(|stack| {
                         stack.quantity > 0
                             && stack.item != ItemKind::BeaconCore
                             && stack.item != ItemKind::IlosLantern
-                            && (stack.item != ItemKind::CellarKey
-                                || (id == NpcId::Innkeeper && stack.quantity == 1))
                     })
             })
-            && self.cellar_key_custody_is_consistent()
             && self.corpse_loot.iter().all(|(id, stacks)| {
                 // Structural decoding cannot see the placement catalog, so it
                 // accepts any dead recorded encounter with stacks. Loading
@@ -325,6 +347,22 @@ impl Snapshot {
         for item in saved_items {
             items.require(item)?;
         }
+        // The journal's issuance record must name catalogued items
+        // that are actually transferable, and custody of their
+        // single copies must be consistent (see
+        // `unique_custody_is_consistent`). Both reject the
+        // checkpoint here, before live state is replaced.
+        for key in &self.journal.issued_unique_items {
+            let item = ItemKind::parse(key)
+                .map_err(|error| format!("Saved issued unique item {key:?}: {error}"))?;
+            items.require(item)?;
+            if !items[item].is_unique_transferable() {
+                return Err(format!(
+                    "Save records {item} as issued, but it has no initial holder"
+                ));
+            }
+        }
+        self.unique_custody_is_consistent(items)?;
         for merchant in self.merchants.values() {
             for &item in merchant.stock.keys() {
                 if items[item].base_value().is_none() {

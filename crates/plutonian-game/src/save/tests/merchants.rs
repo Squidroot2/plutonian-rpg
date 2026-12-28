@@ -493,6 +493,7 @@ fn run_dialogue_topic(
                 let mut context = DialogueContextMut {
                     journal,
                     inventory,
+                    speaker_inventory: None,
                     scrip,
                     known_recipes,
                     items: &items,

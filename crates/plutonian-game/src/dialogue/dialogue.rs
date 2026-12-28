@@ -441,9 +441,14 @@ pub struct DialogueContextRef<'a> {
 }
 
 /// Borrows the live game state that dialogue effects change.
+/// `speaker_inventory` is the speaking NPC's own bag when it has
+/// one: the `TransferUniqueItem` effect moves the item's single
+/// copy out of it, so the handover is atomic with issuance.
+/// Every other effect leaves it untouched.
 pub struct DialogueContextMut<'a> {
     pub journal: Mut<'a, QuestJournal>,
     pub inventory: Mut<'a, Inventory>,
+    pub speaker_inventory: Option<&'a mut Inventory>,
     pub scrip: Mut<'a, Scrip>,
     pub known_recipes: Mut<'a, KnownRecipes>,
     pub items: &'a Items,
@@ -818,7 +823,15 @@ pub fn handle_input(
         ResMut<ShopUnlocks>,
         ResMut<ActiveMerchant>,
     ),
-    speakers: Query<(&Speaker, &Transform, Option<&Merchant>), Without<Dead>>,
+    mut speakers: Query<
+        (
+            &Speaker,
+            &Transform,
+            Option<&Merchant>,
+            Option<&mut Inventory>,
+        ),
+        Without<Dead>,
+    >,
     mut players: Query<
         (
             Entity,
@@ -834,7 +847,7 @@ pub fn handle_input(
             &mut OrderRank,
             Option<&BackgroundId>,
         ),
-        Without<Dead>,
+        (Without<Dead>, Without<Speaker>),
     >,
     spatial: SpatialQuery,
     hostility: Option<Res<crate::hostility::Hostility>>,
@@ -887,7 +900,7 @@ pub fn handle_input(
     };
     let Some((definition, charm_rank, merchant_id)) =
         catalog.profile(profile).and_then(|definition| {
-            let Ok((actor, transform, merchant)) = speakers.get(speaker) else {
+            let Ok((actor, transform, merchant, _)) = speakers.get(speaker) else {
                 return None;
             };
             let expected = match page {
@@ -924,9 +937,20 @@ pub fn handle_input(
         || hostility
             .as_deref()
             .is_some_and(|hostility| hostility.is_hostile(crate::guard::OUTPOST_GROUP));
+    // The speaker's own bag, for a handover effect to move the
+    // item's single copy out of. Fetched after the checks above
+    // have settled which speaker this conversation is with. The
+    // `Mut` stays in a local so the context can borrow it for the
+    // whole conversation step.
+    let mut speaker_bag = speakers
+        .get_mut(speaker)
+        .ok()
+        .and_then(|(_, _, _, inventory)| inventory);
+    let speaker_inventory = speaker_bag.as_deref_mut();
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,
+        speaker_inventory,
         scrip,
         known_recipes,
         items: &items,
@@ -1549,10 +1573,7 @@ mod tests {
                 ),
                 "can never hold",
             ),
-            (
-                topic("Not(Expects(ReceivedCellarKey))", plain),
-                "can never hold",
-            ),
+            (topic("Not(Expects(AttackedNemi))", plain), "can never hold"),
             (
                 topic(r#"HasItem(item: "no_such_item", count: 1)"#, plain),
                 "no_such_item",
@@ -1657,6 +1678,7 @@ mod tests {
                     let mut context = DialogueContextMut {
                         journal,
                         inventory,
+                        speaker_inventory: None,
                         scrip,
                         known_recipes,
                         items,
@@ -1882,6 +1904,7 @@ mod tests {
                     let mut context = DialogueContextMut {
                         journal: journal.reborrow(),
                         inventory: inventory.reborrow(),
+                        speaker_inventory: None,
                         items: &items,
                         known_recipes: known_recipes.reborrow(),
                         scrip: scrip.reborrow(),
@@ -2008,6 +2031,7 @@ mod tests {
                         let mut context = DialogueContextMut {
                             journal: journal.reborrow(),
                             inventory: inventory.reborrow(),
+                            speaker_inventory: None,
                             items: &items,
                             known_recipes: recipes.reborrow(),
                             scrip: scrip.reborrow(),
@@ -2061,6 +2085,7 @@ mod tests {
         DialogueContextMut {
             journal,
             inventory,
+            speaker_inventory: None,
             scrip,
             known_recipes,
             items,
@@ -2133,6 +2158,7 @@ mod tests {
                 let mut context = DialogueContextMut {
                     journal,
                     inventory,
+                    speaker_inventory: None,
                     scrip,
                     known_recipes,
                     items,
