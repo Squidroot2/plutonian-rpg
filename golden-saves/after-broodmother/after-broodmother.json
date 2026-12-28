@@ -730,7 +730,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 63,
+  "format_version": 64,
   "inventory": {
     "entries": [
       {
@@ -955,6 +955,10 @@
   },
   "recipes": [],
   "scrip": 75,
+  "visited_areas": [
+    "nivalis_basin",
+    "worm_nest"
+  ],
   "waystones": {},
   "weapon_rack": {
     "loaded": [

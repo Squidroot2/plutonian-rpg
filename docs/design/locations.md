@@ -55,7 +55,7 @@ with no second Location or discovery reward of its own.
 The map is a schematic projected directly from catalog coordinates
 so it can never disagree with the world,
 aligned to the exact same north as the HUD compass.
-Landmarks appear from the start (waystone trails stay world-only to avoid map clutter),
+Landmarks appear with their sheet (waystone trails stay world-only to avoid map clutter),
 while Locations appear only once discovered.
 
 There is **no player dot** on the map.
@@ -75,12 +75,15 @@ and its empty space would show where undiscovered Areas lie.
 
 - **Which sheets are known:**
   Nivalis Basin is known from the start.
-  Any other sheet joins the list with the first Location discovered on it.
+  Any other sheet joins the list once the player enters its Area,
+  since the HUD names the Area from the first step.
   Until then the map does not mention it, count it or leave a gap for it.
+  Its Landmarks are charted at once, while its Locations still wait to be discovered.
 - **Which sheet opens first:**
   the map opens on the sheet for the player's current Area.
   Inside an interior without a sheet, it opens on the outdoor Area that holds the entrance.
-  If that sheet is still unknown, it opens on the last one viewed.
+  If the player has never entered that outdoor Area, it opens on Nivalis Basin
+  rather than reveal it.
   This shows no more than the HUD place label already does, so it is not a player dot.
 - **How sheets connect:**
   a border mark sits where the way through leaves the sheet and names the neighbor.
@@ -91,7 +94,8 @@ and its empty space would show where undiscovered Areas lie.
 - **Interiors:**
   an interior is listed by name under the outdoor Area that holds its entrance, once it is discovered.
   A large interior can have a sheet of its own when its layout is worth charting.
-  That sheet follows the same discovery rule.
+  That sheet joins the list once the player enters the interior,
+  in the same place under its outdoor Area.
 
 The map tab also displays the current date in the six-day Plutonian week,
 derived from the same day counter used by sleep and checkpoints.
@@ -122,3 +126,4 @@ All Landmark, Location, and Region definitions — coordinates, radii, kinds, an
 live in `data/locations/catalog.location.ron`.
 The discovered Location set is saved in [bed checkpoints](saves.md),
 so discoveries made after the last save are lost on combat death just like XP.
+The set of Areas the player has entered is saved beside it and follows the same rule.

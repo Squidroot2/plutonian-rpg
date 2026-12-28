@@ -8,7 +8,7 @@ use crate::{
     level::Level,
     player::{CharacterProgress, Player},
     quest::QuestJournal,
-    world::WorldLayout,
+    world::{AreaId, WorldLayout},
 };
 use std::collections::BTreeSet;
 
@@ -18,6 +18,27 @@ pub struct DiscoveredLocations(pub BTreeSet<LocationId>);
 impl Default for DiscoveredLocations {
     fn default() -> Self {
         Self(BTreeSet::from([LocationId::new("nivalis")]))
+    }
+}
+
+/// Every Area the player has entered, which decides the map sheets they know.
+/// [`Self::enter`] is called wherever the player arrives in an Area.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct VisitedAreas(pub BTreeSet<AreaId>);
+
+impl Default for VisitedAreas {
+    fn default() -> Self {
+        Self(BTreeSet::from([AreaId::default()]))
+    }
+}
+
+impl VisitedAreas {
+    pub(crate) fn enter(&mut self, area: AreaId) {
+        self.0.insert(area);
+    }
+
+    pub fn contains(&self, area: AreaId) -> bool {
+        self.0.contains(&area)
     }
 }
 

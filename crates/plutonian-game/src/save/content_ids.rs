@@ -45,6 +45,7 @@ pub(super) struct WireSnapshot {
     recipes: BTreeSet<String>,
     meal: Meal,
     discovered_locations: BTreeSet<String>,
+    visited_areas: BTreeSet<AreaId>,
     merchants: BTreeMap<String, SavedMerchant<String>>,
 }
 
@@ -384,6 +385,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             .iter()
             .map(|id| id.as_str().to_owned())
             .collect(),
+        visited_areas: snapshot.visited_areas.0.clone(),
         merchants: snapshot
             .merchants
             .iter()
@@ -539,6 +541,7 @@ pub(super) fn into_snapshot(
                 .map(|id| ContentId::parse(&id).map_err(invalid_save))
                 .collect::<io::Result<_>>()?,
         ),
+        visited_areas: VisitedAreas(wire.visited_areas),
         merchants: parse_merchants(wire.merchants)?,
         collected_pickups: collected
             .into_iter()

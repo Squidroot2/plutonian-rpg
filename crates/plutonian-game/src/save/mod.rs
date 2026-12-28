@@ -53,7 +53,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     experience::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
-        LastDiscovery, LevelGained,
+        LastDiscovery, LevelGained, VisitedAreas,
     },
     food::Meal,
     guard::{GuardPost, OUTPOST_GROUP},

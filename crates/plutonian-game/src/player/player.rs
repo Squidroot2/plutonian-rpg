@@ -193,6 +193,7 @@ pub struct NewAppearance(pub PlayerAppearance);
     crate::crafting::KnownRecipes,
     crate::food::Meal,
     crate::experience::DiscoveredLocations,
+    crate::experience::VisitedAreas,
     crate::experience::LastDiscovery,
     crate::powers::CastCycle,
     crate::consumables::DrinkCycle,

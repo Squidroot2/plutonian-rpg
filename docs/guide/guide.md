@@ -46,7 +46,11 @@ Press **Tab** (or direct tab shortcuts) to open the player menu: **Quest**, **In
 The world keeps running while the menu is open.
 
 - **Map and compass:** North is up, matching the HUD compass.
-  Landmarks appear from the start, and places are named as you discover them.
+  The map shows one area at a time and opens on the one you are in.
+  Landmarks appear as soon as you enter an area, and places are named as you discover them.
+  Choose another area you have visited from the list,
+  or click a border mark to turn to the area it leads to.
+  Discovered interiors are listed under the area that holds their entrance.
   There is no player marker on the map and no quest markers on the compass;
   orient yourself using landmarks, compass pins for discovered places in your current area, and the current-region label above the compass.
   The Map tab also shows the six-day Plutonian week (Pluna, Chara, Stygia, Kerros, Nix, Hydra).
