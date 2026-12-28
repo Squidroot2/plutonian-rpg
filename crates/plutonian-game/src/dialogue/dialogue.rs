@@ -1681,10 +1681,6 @@ mod tests {
     }
 
     /// Build the mutable dialogue context the conversation handler runs on.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "test helper mirrors the context fields"
-    )]
     fn topics_context<'a>(
         journal: Mut<'a, QuestJournal>,
         inventory: Mut<'a, Inventory>,
@@ -2215,7 +2211,10 @@ mod tests {
                     context.inventory.next_key = 3;
                     assert!(context.inventory.remove(ItemKind::Scrap, 1));
                     choose!("trade_scrap");
-                    assert_eq!(dialogue.text(), Some("Bring scrap."));
+                    assert_eq!(
+                        dialogue.text(),
+                        Some(profile.outcome_text("trade_scrap", "missing"))
+                    );
                     assert_eq!(context.journal.revision(), revision);
                     assert_eq!(context.scrip.get(), 0);
                 },

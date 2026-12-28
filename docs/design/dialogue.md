@@ -6,6 +6,9 @@ Conversations open to a speaker's topic list,
 with an optional opening line above the choices so a speaker can prompt the player before they reply.
 Selecting a topic displays the reply and returns to the topic list,
 letting players ask multiple questions, reread answers, or leave without replaying introductions.
+If the selected outcome can no longer apply in full,
+no effects are committed, the success reply is withheld,
+and the conversation stays on the topic list with refreshed choices.
 
 Quest choices appear only while their quest is in the matching state,
 and only an explicit choice starts, advances, or completes a quest or hands over an item.
@@ -33,7 +36,9 @@ inventory, known Powers, Order rank, background,
 trade access, and outpost hostility.
 Effects emit quest events, record actions and facts, teach recipes, transfer or sell items, unlock shops, and set Order rank.
 A topic evaluates its conditions before applying any effects,
-picking the first matching outcome from an ordered list so every valid choice produces a reply.
+picking the first matching outcome from an ordered list,
+so a valid choice produces a reply only when its effects can all apply;
+when they cannot, the exchange is refused whole and the topic list is refreshed instead.
 New conditions or effects are added only when a rule is reusable across conversations.
 
 ## Skill-gated versus Charm-gated choices
