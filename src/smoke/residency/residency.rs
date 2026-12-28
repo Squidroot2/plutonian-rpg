@@ -19,7 +19,7 @@ use crate::{
     GameState,
     camera::Orbit,
     combat::Health,
-    content::{Items, Placements, Powers, Recipes, Skills},
+    content::SaveCatalogResources,
     dungeon::{DungeonTarget, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
@@ -286,13 +286,7 @@ fn record_frame(mut state: ResMut<Residency>) {
 struct Checkpoint<'w> {
     slot: ResMut<'w, SaveSlot>,
     run: ResMut<'w, RunSave>,
-    items: Res<'w, Items>,
-    shops: Res<'w, crate::content::Shops>,
-    npcs: Res<'w, crate::content::Npcs>,
-    placements: Res<'w, Placements>,
-    powers: Res<'w, Powers>,
-    recipes: Res<'w, Recipes>,
-    skills: Res<'w, Skills>,
+    catalogs: SaveCatalogResources<'w>,
 }
 
 impl Checkpoint<'_> {
@@ -311,17 +305,9 @@ impl Checkpoint<'_> {
             .iter()
             .position(|entry| entry.path == target)
             .expect("the staged checkpoint is listed");
-        let loaded = self.slot.load_into(
-            index,
-            &mut self.run,
-            &self.items,
-            &self.shops,
-            &self.npcs,
-            &self.placements,
-            &self.powers,
-            &self.recipes,
-            &self.skills,
-        );
+        let loaded = self
+            .slot
+            .load_into(index, &mut self.run, self.catalogs.save_catalogs());
         assert!(loaded, "checkpoint fixture: {:?}", self.slot.error());
     }
 }

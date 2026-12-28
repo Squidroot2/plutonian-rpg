@@ -8,7 +8,7 @@ use bevy::{
 };
 use plutonian_game::{
     GameState,
-    content::{Items, Placements},
+    content::SaveCatalogResources,
     controls::{Control, Keybinds, binding_labels},
     save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
 };
@@ -125,13 +125,7 @@ fn process(
     mut picker: ResMut<SavePicker>,
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
-    items: Option<Res<Items>>,
-    shops: Option<Res<plutonian_game::content::Shops>>,
-    npcs: Option<Res<plutonian_game::content::Npcs>>,
-    placements: Option<Res<Placements>>,
-    powers: Option<Res<plutonian_game::content::Powers>>,
-    recipes: Option<Res<plutonian_game::content::Recipes>>,
-    skills: Option<Res<plutonian_game::content::Skills>>,
+    catalogs: Option<SaveCatalogResources>,
     mut next: ResMut<NextState<GameState>>,
 ) {
     if picker.pending.is_none() {
@@ -143,27 +137,8 @@ fn process(
     match action {
         PickerAction::Select(index) => picker.selected = index,
         PickerAction::Load(index) if !picker.confirming => {
-            if let (
-                Some(items),
-                Some(shops),
-                Some(npcs),
-                Some(placements),
-                Some(powers),
-                Some(recipes),
-                Some(skills),
-            ) = (items, shops, npcs, placements, powers, recipes, skills)
-            {
-                if slot.load_into(
-                    index,
-                    &mut run,
-                    &items,
-                    &shops,
-                    &npcs,
-                    &placements,
-                    &powers,
-                    &recipes,
-                    &skills,
-                ) {
+            if let Some(catalogs) = catalogs {
+                if slot.load_into(index, &mut run, catalogs.save_catalogs()) {
                     picker.open = false;
                     next.set(GameState::Loading);
                 } else if let Some(error) = slot.error() {

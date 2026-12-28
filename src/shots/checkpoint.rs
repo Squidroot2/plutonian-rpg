@@ -2,7 +2,7 @@
 use super::{ShotStep, fail};
 use crate::{
     GameState,
-    content::{Items, Npcs, Placements, Powers, Recipes, Skills},
+    content::SaveCatalogResources,
     save::{RunSave, SaveSlot},
 };
 use bevy::{app::AppExit, ecs::system::SystemParam, prelude::*};
@@ -42,13 +42,7 @@ pub(super) fn stage(slot: &SaveSlot, fixture: &Path) -> Result<CheckpointFile, S
 pub(super) struct CheckpointLoader<'w> {
     slot: ResMut<'w, SaveSlot>,
     run: ResMut<'w, RunSave>,
-    items: Res<'w, Items>,
-    shops: Res<'w, plutonian_game::content::Shops>,
-    npcs: Res<'w, Npcs>,
-    placements: Res<'w, Placements>,
-    powers: Res<'w, Powers>,
-    recipes: Res<'w, Recipes>,
-    skills: Res<'w, Skills>,
+    catalogs: SaveCatalogResources<'w>,
     next: ResMut<'w, NextState<GameState>>,
 }
 
@@ -61,17 +55,8 @@ impl CheckpointLoader<'_> {
             .iter()
             .position(|entry| entry.path.ends_with(CHECKPOINT_FILE));
         let loaded = index.is_some_and(|index| {
-            self.slot.load_into(
-                index,
-                &mut self.run,
-                &self.items,
-                &self.shops,
-                &self.npcs,
-                &self.placements,
-                &self.powers,
-                &self.recipes,
-                &self.skills,
-            )
+            self.slot
+                .load_into(index, &mut self.run, self.catalogs.save_catalogs())
         });
         if loaded {
             self.next.set(GameState::Loading);
