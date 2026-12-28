@@ -1084,13 +1084,15 @@ fn verify_full_clear_renewal_and_disk_reload(
     assert!(slot.load_into(
         0,
         &mut run,
-        crate::content::test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        crate::content::SaveCatalogs {
+            items: crate::content::test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;
     load_session(app);

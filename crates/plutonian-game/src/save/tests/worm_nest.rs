@@ -139,13 +139,15 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     assert!(slot.load_into(
         0,
         &mut loaded_run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        &placements,
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: &placements,
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     let loaded_snapshot = loaded_run
         .checkpoint()

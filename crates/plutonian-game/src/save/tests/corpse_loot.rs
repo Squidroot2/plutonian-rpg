@@ -73,15 +73,15 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     snapshot.corpse_loot.insert(unknown, scrap.clone());
     snapshot.corpse_loot.insert(live_disposable, scrap);
     snapshot
-        .apply_catalogs(
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("loading prunes invalid corpse records");
 
     // A civilian record the catalog no longer defines rejects the checkpoint.
@@ -94,15 +94,15 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         .npcs
         .insert(crate::content::NpcId::new("retired_person"), record);
     let error = stranger
-        .apply_catalogs(
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect_err("an unknown NPC cannot be restored");
     assert!(error.contains("retired_person"), "{error}");
     for pruned in [unknown, live_disposable, dead_disposable] {

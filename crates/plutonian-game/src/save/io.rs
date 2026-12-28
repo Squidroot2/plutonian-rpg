@@ -117,15 +117,15 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     // written save still describes the state provided by the fixture.
     snapshot
         .clone()
-        .apply_catalogs(
-            &items,
-            &shops,
-            &npcs,
-            &placements,
-            &powers,
-            &recipes,
-            &skills,
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: &items,
+            shops: &shops,
+            npcs: &npcs,
+            placements: &placements,
+            powers: &powers,
+            recipes: &recipes,
+            skills: &skills,
+        })
         .map_err(invalid_save)?;
     let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
     let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;

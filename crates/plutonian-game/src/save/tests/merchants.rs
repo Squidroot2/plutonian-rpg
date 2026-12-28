@@ -72,15 +72,15 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     // Restore into a fresh merchant with baseline values to verify restore_actors reloads saved state.
     let mut reloaded = read_save(&dir.path()).expect("reload day-5 save");
     reloaded
-        .apply_catalogs(
+        .apply_catalogs(SaveCatalogs {
             items,
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("validate merchant save");
     world.insert_resource(RunSave(Some(Arc::new(reloaded))));
     {
@@ -176,15 +176,15 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
         .stock
         .insert(ItemKind::Battery, 1);
     let error = snapshot
-        .apply_catalogs(
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect_err("non-tradable stock must be rejected");
     assert!(error.contains("non-tradable"), "{error}");
 }
@@ -471,30 +471,30 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
     assert!(!slot.load_into(
         0,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     assert!(
         slot.error()
             .expect("missing shop rejected")
             .contains("quartermaster_shop")
     );
-    assert!(slot.load_into(
-        0,
-        &mut run,
-        &catalogs.items,
-        &catalogs.shops,
-        &catalogs.npcs,
-        &catalogs.placements,
-        &catalogs.powers,
-        &catalogs.recipes,
-        crate::content::test_skills(),
-    ));
+    assert!(
+        slot.load_into(
+            0,
+            &mut run,
+            catalogs
+                .save_catalogs()
+                .expect("the ALL selection always loads the skill graph"),
+        )
+    );
 
     world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
     assert!(world.despawn(qm_return) && world.despawn(roach_return));

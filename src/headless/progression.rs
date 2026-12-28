@@ -110,13 +110,15 @@ fn reload_latest_save_from_disk(app: &mut App) {
         slot.load_into(
             0,
             &mut run,
-            test_items(),
-            plutonian_game::content::test_shops(),
-            &crate::content::test_npcs(),
-            test_placements(),
-            test_powers(),
-            test_recipes(),
-            test_skills(),
+            crate::content::SaveCatalogs {
+                items: test_items(),
+                shops: plutonian_game::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: test_placements(),
+                powers: test_powers(),
+                recipes: test_recipes(),
+                skills: test_skills(),
+            },
         ),
         "latest saved checkpoint must load cleanly from disk"
     );
@@ -1354,13 +1356,15 @@ fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSa
         slot.load_into(
             0,
             &mut run,
-            test_items(),
-            plutonian_game::content::test_shops(),
-            &crate::content::test_npcs(),
-            test_placements(),
-            test_powers(),
-            test_recipes(),
-            test_skills(),
+            crate::content::SaveCatalogs {
+                items: test_items(),
+                shops: plutonian_game::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: test_placements(),
+                powers: test_powers(),
+                recipes: test_recipes(),
+                skills: test_skills(),
+            },
         ),
         "{name} fixture must load through SaveSlot"
     );
