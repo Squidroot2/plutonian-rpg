@@ -91,17 +91,17 @@ pub struct CachedNavigation {
     pub polygons: usize,
 }
 
-/// Every mesh built or loaded by this process, with optional on-disk persistence.
+/// Every mesh built or loaded by this process, with optional shipped and player-cache stores.
 #[derive(Resource, Default)]
 pub struct NavigationMeshes {
     entries: HashMap<MeshKey, Entry>,
+    shipped_dir: Option<PathBuf>,
     disk_dir: Option<PathBuf>,
+    generations: usize,
+    shipped_loads: usize,
+    disk_loads: usize,
     #[cfg(any(test, feature = "test-support"))]
     builds: usize,
-    #[cfg(any(test, feature = "test-support"))]
-    generations: usize,
-    #[cfg(any(test, feature = "test-support"))]
-    disk_loads: usize,
     #[cfg(any(test, feature = "test-support"))]
     settings_override: Option<fn(&mut NavmeshSettings)>,
     /// Set by a test that needs this App to run the generator itself.
@@ -118,11 +118,16 @@ pub struct NavigationMeshes {
 }
 
 impl NavigationMeshes {
-    pub fn with_disk_cache(disk_dir: Option<PathBuf>) -> Self {
+    pub fn with_stores(shipped_dir: Option<PathBuf>, disk_dir: Option<PathBuf>) -> Self {
         Self {
+            shipped_dir,
             disk_dir,
             ..Self::default()
         }
+    }
+
+    pub fn with_disk_cache(disk_dir: Option<PathBuf>) -> Self {
+        Self::with_stores(None, disk_dir)
     }
 
     /// What the cache holds; entries are never evicted.
@@ -164,24 +169,27 @@ impl NavigationMeshes {
     }
 
     /// How many size-class meshes were submitted to the generator.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn generations(&self) -> usize {
         self.generations
     }
 
-    /// How many size-class meshes were satisfied from disk.
-    #[cfg(any(test, feature = "test-support"))]
+    /// How many size-class meshes were satisfied from shipped prebuilt meshes.
+    pub fn shipped_loads(&self) -> usize {
+        self.shipped_loads
+    }
+
+    /// How many size-class meshes were satisfied from the player disk cache.
     pub fn disk_loads(&self) -> usize {
         self.disk_loads
     }
 
     /// Override generation settings so tests can exercise settings-change invalidation.
-    #[cfg(test)]
-    pub(super) fn override_settings(&mut self, override_fn: fn(&mut NavmeshSettings)) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn override_settings(&mut self, override_fn: fn(&mut NavmeshSettings)) {
         self.settings_override = Some(override_fn);
     }
 
-    /// Enable an isolated disk cache directory, bypassing the process-wide test mesh share.
+    /// Enable an isolated player disk cache directory, bypassing the process-wide test mesh share.
     #[cfg(any(test, feature = "test-support"))]
     pub fn use_disk_cache(&mut self, dir: PathBuf) {
         self.disk_dir = Some(dir);
@@ -191,6 +199,18 @@ impl NavigationMeshes {
     #[cfg(any(test, feature = "test-support"))]
     pub fn has_disk_cache(&self) -> bool {
         self.disk_dir.is_some()
+    }
+
+    /// Enable an isolated shipped prebuilt mesh directory, bypassing the process-wide test mesh share.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn use_shipped_meshes(&mut self, dir: PathBuf) {
+        self.shipped_dir = Some(dir);
+        self.isolated = true;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_shipped_meshes(&self) -> bool {
+        self.shipped_dir.is_some()
     }
 
     /// Stop taking meshes that other test Apps generated.
@@ -208,7 +228,11 @@ impl NavigationMeshes {
         landmass_meshes: &mut Assets<NavMesh3d>,
         commands: &mut Commands,
     ) -> bool {
-        if self.isolated || self.disk_dir.is_some() || key.layout != WorldLayout::Campaign {
+        if self.isolated
+            || self.shipped_dir.is_some()
+            || self.disk_dir.is_some()
+            || key.layout != WorldLayout::Campaign
+        {
             return false;
         }
         let Some(shared) = AgentSize::VARIANTS
@@ -238,6 +262,7 @@ impl NavigationMeshes {
     #[cfg(any(test, feature = "test-support"))]
     fn shared_ready(&self, key: MeshKey) -> bool {
         !self.isolated
+            && self.shipped_dir.is_none()
             && self.disk_dir.is_none()
             && key.layout == WorldLayout::Campaign
             && AgentSize::VARIANTS
@@ -483,6 +508,7 @@ fn start_prepare(
             return Ok(None);
         }
         if !cache.isolated
+            && cache.shipped_dir.is_none()
             && cache.disk_dir.is_none()
             && key.layout == WorldLayout::Campaign
             && !cache.claim_generation(key)
@@ -498,7 +524,11 @@ fn start_prepare(
     }
     let mut ready = Vec::new();
     let mut missing = Vec::new();
-    if let Some(dir) = cache.disk_dir.clone() {
+    let mut from_shipped = 0_usize;
+    let mut from_cache = 0_usize;
+    if cache.shipped_dir.is_some() || cache.disk_dir.is_some() {
+        let shipped_dir = cache.shipped_dir.clone();
+        let disk_dir = cache.disk_dir.clone();
         let terrain_fp = disk::terrain_fingerprint(
             area_colliders
                 .iter()
@@ -515,24 +545,37 @@ fn start_prepare(
                 &size_settings,
                 &terrain_fp,
             );
-            if let Some(navmesh) = disk::load(&dir, key.layout, key.area, size, fp, &size_settings)
+            if let Some(dir) = shipped_dir.as_deref()
+                && let Some(converted) = try_load_from_store(
+                    dir,
+                    disk::StoreKind::Shipped,
+                    key,
+                    size,
+                    fp,
+                    &size_settings,
+                    landmass_meshes,
+                )
             {
-                match convert_one(size, &navmesh, landmass_meshes) {
-                    Ok(converted) => {
-                        #[cfg(any(test, feature = "test-support"))]
-                        {
-                            cache.disk_loads += 1;
-                        }
-                        ready.push(converted);
-                        continue;
-                    }
-                    Err(error) => {
-                        warn!(
-                            "Cached navigation mesh for {:?} {:?} {:?} is invalid ({error}); regenerating",
-                            key.layout, key.area, size
-                        );
-                    }
-                }
+                cache.shipped_loads += 1;
+                from_shipped += 1;
+                ready.push(converted);
+                continue;
+            }
+            if let Some(dir) = disk_dir.as_deref()
+                && let Some(converted) = try_load_from_store(
+                    dir,
+                    disk::StoreKind::PlayerCache,
+                    key,
+                    size,
+                    fp,
+                    &size_settings,
+                    landmass_meshes,
+                )
+            {
+                cache.disk_loads += 1;
+                from_cache += 1;
+                ready.push(converted);
+                continue;
             }
             missing.push((size, Some(fp)));
         }
@@ -540,8 +583,13 @@ fn start_prepare(
         missing.extend(AgentSize::VARIANTS.iter().map(|&size| (size, None)));
     }
     if missing.is_empty() {
+        let source = match (from_shipped > 0, from_cache > 0) {
+            (true, false) => "shipped",
+            (true, true) => "shipped+cached",
+            _ => "cached",
+        };
         info!(
-            "NAVIGATION MESH {:?} {:?} (cached): {:.1} ms",
+            "NAVIGATION MESH {:?} {:?} ({source}): {:.1} ms",
             key.layout,
             key.area,
             started.elapsed().as_secs_f64() * 1000.0
@@ -552,10 +600,7 @@ fn start_prepare(
     let pending = missing
         .into_iter()
         .map(|(size, fingerprint)| {
-            #[cfg(any(test, feature = "test-support"))]
-            {
-                cache.generations += 1;
-            }
+            cache.generations += 1;
             let handle = generator.generate(settings_for(cache, size, input.clone()));
             PendingMesh {
                 size,
@@ -626,7 +671,11 @@ fn poll_generating(
             }
         }
         #[cfg(any(test, feature = "test-support"))]
-        if cache.disk_dir.is_none() && key.layout == WorldLayout::Campaign {
+        if !cache.isolated
+            && cache.shipped_dir.is_none()
+            && cache.disk_dir.is_none()
+            && key.layout == WorldLayout::Campaign
+        {
             for item in &pending {
                 let navmesh = navmeshes
                     .get(&item.handle)
@@ -671,6 +720,31 @@ fn poll_generating(
         return Ok(None);
     }
     Err("the generator rejected the terrain".to_owned())
+}
+
+fn try_load_from_store(
+    dir: &std::path::Path,
+    store: disk::StoreKind,
+    key: MeshKey,
+    size: AgentSize,
+    fp: disk::Fingerprint,
+    size_settings: &NavmeshSettings,
+    landmass_meshes: &mut Assets<NavMesh3d>,
+) -> Option<Converted> {
+    let navmesh = disk::load(dir, store, key.layout, key.area, size, fp, size_settings)?;
+    match convert_one(size, &navmesh, landmass_meshes) {
+        Ok(converted) => Some(converted),
+        Err(error) => {
+            warn!(
+                "Invalid {} for {:?} {:?} {:?} ({error}); skipping",
+                store.label(),
+                key.layout,
+                key.area,
+                size
+            );
+            None
+        }
+    }
 }
 
 /// Convert every generated mesh before spawning any, so a failure leaves nothing behind.

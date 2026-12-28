@@ -6,3 +6,4 @@ __pycache__/
 .serena/
 /golden-saves/**/*.save
 /assets/music/
+/assets/navmesh/

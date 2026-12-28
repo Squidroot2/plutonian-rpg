@@ -68,7 +68,8 @@ All of the following must succeed before a tag or draft is created:
    checks merged PR identity, passing **Rust CI** on the PR head SHA,
    version/baseline/save-format revalidation, `plutonian-assets`, and `plutonian-validate`.
 2. **Package Linux archive (`package_linux`)** and **Package Windows archive (`package_windows`):**
-   build, package, verify checksums and contents, and launch each extracted player binary
+   build, generate and verify prebuilt navigation meshes for every Area on each platform,
+   package, verify checksums and contents, and launch each extracted player binary
    outside the checkout until title readiness using `scripts/package_game.py`.
 3. **Full desktop smoke suite (`smoke`):**
    runs `.github/workflows/smoke.yml` on the exact pinned candidate SHA.

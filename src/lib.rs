@@ -26,6 +26,8 @@ pub mod golden_capture;
 mod headless;
 #[cfg(any(test, feature = "headless"))]
 mod headless_harness;
+#[cfg(any(test, feature = "headless"))]
+pub mod navmesh;
 #[cfg(any(test, feature = "headless", feature = "smoke"))]
 mod population;
 #[cfg(test)]
@@ -48,6 +50,12 @@ pub(crate) use plutonian_ui as ui;
 #[cfg(feature = "headless")]
 pub fn population_cli(args: impl IntoIterator<Item = String>) -> std::process::ExitCode {
     population::run_cli(args)
+}
+
+/// Run the `plutonian-navmesh` command line.
+#[cfg(feature = "headless")]
+pub fn navmesh_cli(args: impl IntoIterator<Item = String>) -> std::process::ExitCode {
+    navmesh::run_cli(args)
 }
 
 /// Process options needed to construct the game application.
@@ -337,7 +345,8 @@ fn add_game_plugins(
         .add_plugins(simulation_level::SimulationLevelPlugin)
         .add_plugins(lantern::LanternPlugin);
     if !settings_smoke {
-        app.insert_resource(navigation::NavigationMeshes::with_disk_cache(
+        app.insert_resource(navigation::NavigationMeshes::with_stores(
+            Some(navigation::shipped_dir()),
             navigation::player_cache_dir(),
         ));
     }
