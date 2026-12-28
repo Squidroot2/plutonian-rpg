@@ -26,6 +26,9 @@ pub enum Counter {
     RouteCandidates,
     /// Targets examined for the player's interaction prompt.
     InteractionCandidates,
+    /// Prompt candidates whose eligibility was evaluated after the
+    /// distance pre-check in `find_target` (#1170).
+    InteractionEligibilityChecks,
     /// Downward rays looking for walkable ground.
     GroundProbes,
     /// Rays testing sight, a clear corridor or an unobstructed target.

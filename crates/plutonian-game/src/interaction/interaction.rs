@@ -133,7 +133,7 @@ impl CorpseLoot {
 
 pub const INTERACT_RANGE: f32 = 3.0;
 pub const INTERACT_HEIGHT: f32 = 0.45;
-const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
+pub(crate) const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
 pub const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
 /// Build a primary pointer click on `entity` for unit tests, headless tests,
@@ -271,7 +271,7 @@ impl Plugin for InteractionPlugin {
 }
 /// Collects the interaction capabilities that may be present on an entity.
 #[derive(QueryData)]
-struct Candidate {
+pub(crate) struct Candidate {
     entity: Entity,
     owner: Option<&'static AreaMember>,
     transform: &'static Transform,
@@ -295,6 +295,48 @@ struct Candidate {
 }
 
 impl CandidateItem<'_, '_> {
+    /// Minimum squared distance from `origin` to any point [`Self::interaction`]
+    /// could return for this candidate, without evaluating eligibility.
+    ///
+    /// Every branch point is in the set, or is the plain local translation
+    /// for the zero-height branches: the inspection and speaker heights,
+    /// the pickup and hatch offsets, and the global-transform points for
+    /// petting (the contact point) and waystones. Points are computed from
+    /// the same transforms `interaction` reads, so transformed children
+    /// keep its exact local/global split. Skipping a candidate whose
+    /// nearest possible point is already at or beyond the current best
+    /// distance therefore cannot change selection, including ties.
+    fn nearest_possible_distance_squared(&self, origin: Vec3) -> f32 {
+        let local = self.transform.translation;
+        let mut nearest = origin.distance_squared(local);
+        let mut consider = |point: Vec3| {
+            nearest = nearest.min(origin.distance_squared(point));
+        };
+        if let Some(inspect) = self.inspect {
+            consider(local + Vec3::Y * inspect.height);
+        }
+        if let Some(speaker) = self.speaker {
+            consider(speaker.point(self.transform));
+        }
+        if self.pickup.is_some() {
+            consider(local + Vec3::Y * PICKUP_INTERACTION_OFFSET);
+        }
+        if self.dungeon.is_some() {
+            consider(local + Vec3::Y * HATCH_INTERACTION_OFFSET);
+        }
+        if self.pettable
+            && let Some(world) = self.global_transform
+        {
+            consider(world.transform_point(PET_VELLIK.contact_point_m));
+        }
+        if self.waystone.is_some()
+            && let Some(world) = self.global_transform
+        {
+            consider(world.translation() + Vec3::Y * WAYSTONE_INTERACTION_OFFSET_M);
+        }
+        nearest
+    }
+
     fn interaction(
         &self,
         area: Area,
@@ -415,7 +457,7 @@ impl CandidateItem<'_, '_> {
     }
 }
 
-fn find_target(
+pub(crate) fn find_target(
     players: Query<(Entity, &Transform, &Player, Option<&Petting>, &SkillRanks), Without<Dead>>,
     targets: Query<
         Candidate,
@@ -462,6 +504,12 @@ fn find_target(
     let mut closest = INTERACT_RANGE;
     for candidate in &targets {
         count(Counter::InteractionCandidates);
+        // Distant candidates cannot win, so their eligibility (catalog,
+        // quest, pet-approach and waystone lookups) is never evaluated.
+        if candidate.nearest_possible_distance_squared(origin) >= closest * closest {
+            continue;
+        }
+        count(Counter::InteractionEligibilityChecks);
         let Some((interaction, point)) = candidate.interaction(
             player.area,
             caravan_parked,

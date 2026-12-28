@@ -1124,7 +1124,6 @@ pub(crate) fn plan_actions(
             state.mark_decision_ran();
         }
         let to_target = target - position;
-        let sight = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
         let bite = pursuit.bite;
         let in_chamber = pursuit
             .chamber
@@ -1135,10 +1134,14 @@ pub(crate) fn plan_actions(
                 MeleePhase::Windup(_) | MeleePhase::Recovery(_)
             )
         {
+            // The contact filter excludes only attacker and player, unlike
+            // the crowd sight filter (#1170): other bodies must block the
+            // bite. Building it here keeps the per-tick allocation off
+            // every enemy that is not completing an attack this tick.
             if pursuit.phase.tick_attack(delta, bite.recovery)
                 && bite_contact(
                     &spatial,
-                    &sight,
+                    &SpatialQueryFilter::from_excluded_entities([entity, player_entity]),
                     &transform,
                     target,
                     bite.range,
@@ -1154,13 +1157,6 @@ pub(crate) fn plan_actions(
             }
             continue;
         }
-        let has_sight = to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
-            && clear_path(
-                &spatial,
-                &crowd.sight,
-                position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
-                target,
-            );
         let enemy_within_leash = if pursuit.chamber.is_some() {
             in_chamber
         } else {
@@ -1171,6 +1167,25 @@ pub(crate) fn plan_actions(
         } else {
             target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
         };
+        // The sight ray feeds reacquisition (both leashes) and the search
+        // fallback in `search_or_return_melee`, whose activation mirrors
+        // `search_needs_sight` exactly. Outside the leashes with no search
+        // pending on the result the ray cannot change either outcome, so
+        // skip it (#1170); range still gates the ray first.
+        let search_needs_sight = pursuit.chamber.is_none()
+            && match pursuit.phase {
+                MeleePhase::Searching { .. } => true,
+                MeleePhase::Pursuing => pursuit.last_seen.is_some(),
+                _ => false,
+            };
+        let has_sight = to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
+            && ((enemy_within_leash && target_within_leash) || search_needs_sight)
+            && clear_path(
+                &spatial,
+                &crowd.sight,
+                position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
+                target,
+            );
         let sees_player = enemy_within_leash && target_within_leash && has_sight;
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
@@ -2659,5 +2674,316 @@ pub(crate) mod tests {
             "a pistol hit must not borrow the equipped melee weapon's facts"
         );
         assert!((statuses_of(&app, victim).movement_adjustment(&catalog).0 - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    #[ignore = "measurement harness for #1170 comparing melee sight work; run with --features workload-counters -- --ignored --nocapture"]
+    fn measure_melee_sight_work() {
+        use crate::workload::{Counter, record, take};
+        use std::time::Instant;
+        use strum::VariantArray as _;
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((Player::default(), Transform::from_xyz(0.0, 0.9, 0.0)));
+        let bite = melee(EnemyArchetype::Worm, GROUND_OFFSET).bite;
+        let mut z = 0.0_f32;
+        for _ in 0..5 {
+            let mut x = 3.0_f32;
+            for _ in 0..10 {
+                let position = Vec3::new(x, 0.9, z);
+                world.spawn((
+                    MeleePursuit::new(Transform::from_translation(position + Vec3::X * 20.0), bite),
+                    GroundMovement::new(2.0, 1.0),
+                    Transform::from_translation(position),
+                ));
+                x += 0.3;
+            }
+            z += 0.3;
+        }
+        world.flush();
+        record(true);
+        for _ in 0..10 {
+            app.world_mut()
+                .run_system_once(plan_actions)
+                .expect("melee planning runs");
+        }
+        record(false);
+        let counts = take();
+        let get = |counter: Counter| {
+            counts[Counter::VARIANTS
+                .iter()
+                .position(|known| *known == counter)
+                .expect("counter exists")]
+        };
+        eprintln!(
+            "melee line probes/plan={} ground probes/plan={}",
+            get(Counter::LineProbes) / 10,
+            get(Counter::GroundProbes) / 10
+        );
+        let start = Instant::now();
+        for _ in 0..200 {
+            app.world_mut()
+                .run_system_once(plan_actions)
+                .expect("melee planning runs");
+        }
+        eprintln!("melee plan per call={:?}", start.elapsed() / 200);
+    }
+
+    #[cfg(feature = "workload-counters")]
+    #[test]
+    fn sight_ray_runs_only_when_leash_or_search_can_use_it() {
+        use crate::workload::{Counter, record, take};
+        use strum::VariantArray as _;
+
+        struct SightRow {
+            phase: MeleePhase,
+            player_x: f32,
+            sight_range: f32,
+            leash_radius: f32,
+            bite_range: f32,
+            expected_probes: u64,
+            expected_phase: MeleePhase,
+        }
+
+        let rows = [
+            // Player beyond the leash and no search pending: the ray
+            // could not change reacquisition or the search fallback.
+            SightRow {
+                phase: MeleePhase::Returning,
+                player_x: 8.0,
+                sight_range: 20.0,
+                leash_radius: 5.0,
+                bite_range: 1.5,
+                expected_probes: 0,
+                expected_phase: MeleePhase::Waiting,
+            },
+            // Searching while beyond the leash: the fallback gates on
+            // sight, so the ray still runs and clear sight ends the search.
+            SightRow {
+                phase: MeleePhase::Searching {
+                    last_seen: Vec3::new(8.0, 0.9, 0.0),
+                    remaining: 2.0,
+                },
+                player_x: 8.0,
+                sight_range: 20.0,
+                leash_radius: 5.0,
+                bite_range: 1.5,
+                expected_probes: 1,
+                expected_phase: MeleePhase::Waiting,
+            },
+            // Both leashes satisfied inside bite range: sight reacquires
+            // and the approach enters windup with exactly that one ray.
+            SightRow {
+                phase: MeleePhase::Waiting,
+                player_x: 3.0,
+                sight_range: 20.0,
+                leash_radius: 10.0,
+                bite_range: 4.0,
+                expected_probes: 1,
+                expected_phase: MeleePhase::Windup(1.0),
+            },
+            // Outside sight range the ray never ran, as before.
+            SightRow {
+                phase: MeleePhase::Waiting,
+                player_x: 25.0,
+                sight_range: 20.0,
+                leash_radius: 30.0,
+                bite_range: 1.5,
+                expected_probes: 0,
+                expected_phase: MeleePhase::Waiting,
+            },
+        ];
+
+        for row in rows {
+            let mut app = test_app();
+            let world = app.world_mut();
+            world.spawn((
+                Player::default(),
+                Transform::from_xyz(row.player_x, 0.9, 0.0),
+            ));
+            let enemy = world
+                .spawn((
+                    MeleePursuit::with_profile(
+                        Transform::from_xyz(0.0, 0.9, 0.0),
+                        Bite {
+                            range: row.bite_range,
+                            windup: 1.0,
+                            recovery: 1.0,
+                            damage: 10,
+                        },
+                        MeleeProfile {
+                            sight_range: row.sight_range,
+                            leash_radius: row.leash_radius,
+                            attack_origin: DEFAULT_ATTACK_ORIGIN,
+                            chamber: None,
+                            turn_speed: 3.0,
+                        },
+                    ),
+                    GroundMovement::new(2.0, 1.0),
+                    Transform::from_xyz(0.0, 0.9, 0.0),
+                ))
+                .id();
+            world
+                .get_mut::<MeleePursuit>(enemy)
+                .expect("enemy pursuit")
+                .phase = row.phase;
+            world.flush();
+            record(true);
+            world
+                .run_system_once(plan_actions)
+                .expect("melee planning runs");
+            record(false);
+            let counts = take();
+            let probes = counts[Counter::VARIANTS
+                .iter()
+                .position(|known| *known == Counter::LineProbes)
+                .expect("counter exists")];
+            assert_eq!(
+                probes, row.expected_probes,
+                "sight probes for phase {:?} at player x={}",
+                row.phase, row.player_x
+            );
+            assert_eq!(
+                world
+                    .get::<MeleePursuit>(enemy)
+                    .expect("enemy pursuit")
+                    .phase,
+                row.expected_phase,
+                "phase after planning for {:?}",
+                row.phase
+            );
+        }
+    }
+
+    #[test]
+    fn melee_sight_loss_reacquisition_and_blocked_windup() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        let player = world
+            .spawn((Player::default(), Transform::from_xyz(0.0, 0.9, 3.0)))
+            .id();
+        let enemy = world
+            .spawn((
+                MeleePursuit::with_profile(
+                    Transform::from_xyz(0.0, 0.9, 0.0),
+                    Bite {
+                        range: 1.5,
+                        windup: 0.5,
+                        recovery: 0.5,
+                        damage: 10,
+                    },
+                    MeleeProfile {
+                        sight_range: 12.0,
+                        leash_radius: 10.0,
+                        attack_origin: DEFAULT_ATTACK_ORIGIN,
+                        chamber: None,
+                        turn_speed: 3.0,
+                    },
+                ),
+                GroundMovement::new(2.0, 1.0),
+                Transform::from_xyz(0.0, 0.9, 0.0),
+            ))
+            .id();
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let phase_of = |app: &App| {
+            app.world()
+                .get::<MeleePursuit>(enemy)
+                .expect("enemy pursuit")
+                .phase
+        };
+
+        assert!(
+            step_until(&mut app, 2.0, |app| phase_of(app) == MeleePhase::Pursuing),
+            "a clear sight line pursues the player"
+        );
+
+        let wall = app
+            .world_mut()
+            .spawn((
+                RigidBody::Static,
+                Collider::cuboid(3.0, 3.0, 0.2),
+                Transform::from_xyz(0.0, 0.9, 1.5),
+            ))
+            .id();
+        step_seconds(&mut app, 1.0);
+        assert_eq!(
+            phase_of(&app),
+            MeleePhase::Waiting,
+            "blocking sight drops pursuit while the wall stands"
+        );
+        assert!(
+            app.world()
+                .get::<MeleePursuit>(enemy)
+                .expect("enemy pursuit")
+                .last_seen
+                .is_none(),
+            "lost sight clears the last seen position (no ReturnPath here, so search gives up)"
+        );
+
+        app.world_mut().despawn(wall);
+        assert!(
+            step_until(&mut app, 2.0, |app| phase_of(app) == MeleePhase::Pursuing),
+            "clearing the sight line reacquires the player"
+        );
+
+        // A wall between jaw and player blocks the completing windup:
+        // no hit is written, and the strike goes to recovery.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player position")
+            .translation = Vec3::new(0.0, 0.9, 1.2);
+        let wall = app
+            .world_mut()
+            .spawn((
+                RigidBody::Static,
+                Collider::cuboid(1.0, 2.0, 0.2),
+                Transform::from_xyz(0.0, 0.9, 0.7),
+            ))
+            .id();
+        for _ in 0..3 {
+            app.update();
+        }
+        let mut attacks = app.world().resource::<Messages<Hit>>().get_cursor_current();
+        app.world_mut()
+            .get_mut::<MeleePursuit>(enemy)
+            .expect("enemy pursuit")
+            .phase = MeleePhase::Windup(0.001);
+        let mut blocked_hits = 0;
+        for _ in 0..10 {
+            app.update();
+            blocked_hits += attacks
+                .read(app.world().resource::<Messages<Hit>>())
+                .filter(|hit| hit.source == enemy && hit.target == player)
+                .count();
+        }
+        assert_eq!(blocked_hits, 0, "a blocked windup writes no hit");
+        assert!(
+            matches!(phase_of(&app), MeleePhase::Recovery(_)),
+            "the blocked strike still completes into recovery"
+        );
+
+        app.world_mut().despawn(wall);
+        for _ in 0..3 {
+            app.update();
+        }
+        let mut attacks = app.world().resource::<Messages<Hit>>().get_cursor_current();
+        app.world_mut()
+            .get_mut::<MeleePursuit>(enemy)
+            .expect("enemy pursuit")
+            .phase = MeleePhase::Windup(0.001);
+        let mut landed = false;
+        for _ in 0..10 {
+            app.update();
+            landed |= attacks
+                .read(app.world().resource::<Messages<Hit>>())
+                .any(|hit| hit.source == enemy && hit.target == player);
+        }
+        assert!(
+            landed,
+            "the same completing windup hits once the wall is gone"
+        );
     }
 }
