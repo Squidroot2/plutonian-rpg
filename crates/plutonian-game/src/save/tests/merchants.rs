@@ -210,6 +210,121 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
     assert!(world.resource::<ShopUnlocks>().is_unlocked(tovan));
 }
 
+/// Tovan's one-time sale commits through the dialogue seam, persists at the
+/// bed, and cannot pay a second time after the checkpoint is reloaded.
+#[test]
+fn tovan_sale_pays_once_across_bed_save_and_reload() {
+    use crate::{
+        attributes::PriceMultiplier,
+        quest::{MYCELIUM_GOAL, TOVANS_MYCELIUM},
+        trading::item_prices,
+    };
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    world.insert_resource(test_items().clone());
+    let dialogue = crate::dialogue::test_catalog();
+
+    let mut journal = test_relay_journal();
+    journal.record(QuestAction::CaravanArrived);
+    journal.record(QuestAction::AcceptedTovanMycelium);
+    assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+    world.insert_resource(journal);
+
+    let mut inventory = Inventory::default();
+    assert!(inventory.add(ItemKind::Mycelium, MYCELIUM_GOAL, test_items()));
+    world.entity_mut(player).insert((inventory, Scrip(0)));
+    let expected_payout = item_prices(test_items(), ItemKind::Mycelium, PriceMultiplier::default())
+        .expect("mycelium is tradable")
+        .sell
+        * u64::from(MYCELIUM_GOAL);
+    assert_eq!(
+        run_dialogue_topic(&mut world, &dialogue, NpcId::Tovan, "show_mycelium").as_deref(),
+        Some("samples_examined")
+    );
+    assert_eq!(
+        world.get::<Scrip>(player).expect("player scrip").get(),
+        expected_payout
+    );
+    assert!(
+        world
+            .resource::<ShopUnlocks>()
+            .is_unlocked(ShopId::new("tovan"))
+    );
+
+    interact_with(&mut world, bed);
+    let saved = read_save(&dir.path()).expect("read sale checkpoint");
+    assert!(saved.world.unlocked_shops.contains(&ShopId::new("tovan")));
+    assert_eq!(saved.player_scrip(), Scrip(expected_payout));
+
+    // Reload into a wiped live session and restore from the checkpoint.
+    world.insert_resource(test_journal());
+    world
+        .entity_mut(player)
+        .insert((Inventory::<ItemKind>::default(), Scrip(0)));
+    world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut run = RunSave::default();
+    assert!(
+        slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            crate::content::test_shops(),
+            &crate::content::test_npcs(),
+            test_placements(),
+            test_powers(),
+            test_recipes(),
+            crate::content::test_skills(),
+        ),
+        "checkpoint loads: {:?}",
+        slot.error()
+    );
+    // Install the restored session pieces (journal, inventory, scrip) from
+    // the loaded checkpoint, then restore actors for the shop flags.
+    let checkpoint = run.checkpoint().expect("validated checkpoint").clone();
+    world.insert_resource(restore_test_journal(&checkpoint.journal));
+    world
+        .entity_mut(player)
+        .insert((checkpoint.inventory.clone(), checkpoint.player_scrip()));
+    world.insert_resource(run);
+    world
+        .run_system_once(restore_actors)
+        .expect("restore reloaded checkpoint");
+
+    assert!(
+        world
+            .resource::<ShopUnlocks>()
+            .is_unlocked(ShopId::new("tovan"))
+    );
+    assert_eq!(
+        world.get::<Scrip>(player).expect("player scrip").get(),
+        expected_payout
+    );
+    assert_eq!(
+        world
+            .get::<Inventory>(player)
+            .expect("player inventory")
+            .count(ItemKind::Mycelium),
+        0
+    );
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(TOVANS_MYCELIUM)
+    );
+
+    // The handoff is spent: choosing the topic again pays nothing.
+    assert_eq!(
+        run_dialogue_topic(&mut world, &dialogue, NpcId::Tovan, "show_mycelium"),
+        None
+    );
+    assert_eq!(
+        world.get::<Scrip>(player).expect("player scrip").get(),
+        expected_payout
+    );
+}
+
 fn replace_once(file: &str, target: &str, replacement: &str) -> String {
     let (head, tail) = file
         .split_once(target)
