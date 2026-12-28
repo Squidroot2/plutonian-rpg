@@ -2,6 +2,11 @@
 
 use std::time::Duration;
 
+#[cfg(test)]
+use crate::quest::{
+    CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, QuestAction, QuestJournal,
+    QuestStatus, test_facts, test_relay_journal,
+};
 use crate::{
     content::{ContentId, PlacedPickup},
     experience::LevelGained,
@@ -184,6 +189,59 @@ pub(crate) fn queue_key(
         repeat: false,
         window: Entity::PLACEHOLDER,
     });
+}
+
+/// Offer the archive report on a relay-complete journal, then
+/// optionally credit every cavern defeat placement outright.
+#[cfg(test)]
+fn offer_archive_report_and_defeat(journal: &mut QuestJournal, defeat: bool) {
+    journal.offer_cavern_report();
+    journal
+        .record_declared_fact(&test_facts(), FactId::new("reported_archive_hushcap"))
+        .expect("shipped fact");
+    if defeat {
+        let placements = journal
+            .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("cavern defeat requirement")
+            .placements;
+        for id in placements {
+            journal.record_defeat(id);
+        }
+    }
+    assert_eq!(
+        journal.status(CONTAIN_THE_HUSHCAPS),
+        Some(QuestStatus::Active),
+        "the cavern hunt is active at its defeat objective"
+    );
+}
+
+/// Drive a journal through the relay story to the cavern defeat
+/// objective, leaving the named Hushcaps to the scenario under test.
+#[cfg(test)]
+pub(crate) fn seed_cavern_defeat_objective(journal: &mut QuestJournal) {
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
+        journal.record(action);
+    }
+    journal
+        .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))
+        .expect("shipped fact");
+    for action in [
+        QuestAction::EnteredRelay,
+        QuestAction::OpenedArchiveGate,
+        QuestAction::ReadSurveyLog,
+    ] {
+        journal.record(action);
+    }
+    offer_archive_report_and_defeat(journal, false);
+}
+
+/// A journal driven through the relay story with the cavern defeat
+/// requirement satisfied, for tests that seed an open southwest gate.
+#[cfg(test)]
+pub(crate) fn journal_with_cavern_gate_open() -> QuestJournal {
+    let mut journal = test_relay_journal();
+    offer_archive_report_and_defeat(&mut journal, true);
+    journal
 }
 
 pub(crate) fn encounter(world: &mut World, wanted: EncounterId) -> Entity {

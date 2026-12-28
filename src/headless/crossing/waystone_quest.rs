@@ -11,8 +11,8 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
-        SleepMenuChoice, encounter, gather_pickup, load_session, place_player, sleep_through_menu,
-        step_until, tap_key,
+        SleepMenuChoice, encounter, gather_pickup, journal_with_cavern_gate_open, load_session,
+        place_player, sleep_through_menu, step_until, tap_key,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, Pickup},
@@ -282,30 +282,6 @@ fn save_and_reload_at_cot(app: &mut App) {
         SleepMenuChoice::SleepAndSave,
     );
     load_session(app);
-}
-
-/// A journal driven through the relay story with the cavern defeat
-/// requirement satisfied, for tests that seed an open southwest gate.
-fn journal_with_cavern_gate_open() -> QuestJournal {
-    let mut journal = crate::quest::test_relay_journal();
-    journal.offer_cavern_report();
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("reported_archive_hushcap"),
-        )
-        .expect("shipped fact");
-    let placements = journal
-        .defeat_requirement(
-            crate::quest::CONTAIN_THE_HUSHCAPS,
-            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-        )
-        .expect("cavern defeat requirement")
-        .placements;
-    for id in placements {
-        journal.record_defeat(id);
-    }
-    journal
 }
 
 #[test]

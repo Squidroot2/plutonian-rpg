@@ -4,7 +4,7 @@ use super::super::{
     navigation::{ground, instance_of},
     playing_game,
 };
-use crate::headless_harness::step_until;
+use crate::headless_harness::{journal_with_cavern_gate_open, step_until};
 use crate::{
     content::NpcId,
     crossing::{
@@ -13,7 +13,6 @@ use crate::{
     },
     dialogue::Speaker,
     player::NpcGait,
-    quest::QuestJournal,
     world::AreaId,
 };
 use bevy::prelude::*;
@@ -84,30 +83,6 @@ fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
         }
     }
     panic!("{name}: still walking at {last} after {WALK_BUDGET} steps");
-}
-
-/// A journal driven through the relay story with the cavern defeat
-/// requirement satisfied, for tests that seed an open southwest gate.
-fn journal_with_cavern_gate_open() -> QuestJournal {
-    let mut journal = crate::quest::test_relay_journal();
-    journal.offer_cavern_report();
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("reported_archive_hushcap"),
-        )
-        .expect("shipped fact");
-    let placements = journal
-        .defeat_requirement(
-            crate::quest::CONTAIN_THE_HUSHCAPS,
-            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-        )
-        .expect("cavern defeat requirement")
-        .placements;
-    for id in placements {
-        journal.record_defeat(id);
-    }
-    journal
 }
 
 pub(super) fn open_gate(app: &mut App) {

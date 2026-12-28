@@ -370,33 +370,7 @@ fn open_crossing(app: &mut App) {
 
     // Seed the preceding Relay story; the cavern defeats go through combat and quest tracking.
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("returned_beacon_core"),
-        )
-        .expect("shipped fact");
-    for action in [
-        QuestAction::EnteredRelay,
-        QuestAction::OpenedArchiveGate,
-        QuestAction::ReadSurveyLog,
-    ] {
-        journal.record(action);
-    }
-    journal.offer_cavern_report();
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("reported_archive_hushcap"),
-        )
-        .expect("shipped fact");
-    assert_eq!(
-        journal.status(CONTAIN_THE_HUSHCAPS),
-        Some(QuestStatus::Active)
-    );
+    crate::headless_harness::seed_cavern_defeat_objective(&mut journal);
 
     let (fifth, first_four) = ELIGIBLE.split_last().expect("five authored defeats");
     for (index, id) in first_four.iter().enumerate() {
@@ -443,39 +417,6 @@ fn open_crossing(app: &mut App) {
     report_cavern_hushcaps_to_nemi(app);
 }
 
-/// Seed the relay story so *Contain the Hushcaps* is active at its
-/// defeat objective, as `open_crossing` does before its combat defeats.
-fn seed_cavern_defeat_objective(app: &mut App) {
-    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("returned_beacon_core"),
-        )
-        .expect("shipped fact");
-    for action in [
-        QuestAction::EnteredRelay,
-        QuestAction::OpenedArchiveGate,
-        QuestAction::ReadSurveyLog,
-    ] {
-        journal.record(action);
-    }
-    journal.offer_cavern_report();
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("reported_archive_hushcap"),
-        )
-        .expect("shipped fact");
-    assert_eq!(
-        journal.status(CONTAIN_THE_HUSHCAPS),
-        Some(QuestStatus::Active)
-    );
-}
-
 fn cavern_credit(app: &App) -> usize {
     app.world()
         .resource::<QuestJournal>()
@@ -497,7 +438,10 @@ fn assert_gate_open(app: &mut App) {
 #[test]
 fn cavern_credit_and_gate_persist_across_sleep_renewal_save_load_and_rollback() {
     let mut app = playing_game();
-    seed_cavern_defeat_objective(&mut app);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        crate::headless_harness::seed_cavern_defeat_objective(&mut journal);
+    }
     let requirement = app
         .world()
         .resource::<QuestJournal>()
@@ -543,6 +487,17 @@ fn cavern_credit_and_gate_persist_across_sleep_renewal_save_load_and_rollback() 
     // Defeating the renewed placement again earns nothing twice.
     defeat(&mut app, renewed);
     assert_eq!(cavern_credit(&app), threshold);
+
+    // Area return: leave the basin and come back; the journal credit,
+    // the restored corpse, and the open gate survive reconstruction.
+    reenter_surface(&mut app);
+    assert_eq!(cavern_credit(&app), threshold);
+    let redefeated_after_return = encounter(app.world_mut(), EncounterId::Added(placements[0]));
+    assert!(
+        app.world().get::<Dead>(redefeated_after_return).is_some(),
+        "the re-defeated Hushcap stays dead after area return"
+    );
+    assert_gate_open(&mut app);
 
     // A bed save keeps the credit across load; a defeat after the
     // checkpoint rolls back with the checkpoint on death.

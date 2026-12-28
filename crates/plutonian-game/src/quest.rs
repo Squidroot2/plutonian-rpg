@@ -284,9 +284,9 @@ impl Objective {
             .map(|requirement| requirement.threshold)
     }
 
-    /// The authored defeat requirement, when this objective has one.
+    /// The authored defeat requirement, borrowed from the catalog.
     /// Validation allows at most one per objective.
-    pub(crate) fn defeat_requirement(&self) -> Option<DefeatRequirement> {
+    pub(crate) fn defeat_requirement_ref(&self) -> Option<(&[ContentId], u32, DefeatWindow)> {
         self.transitions.iter().find_map(|transition| {
             if let Condition::Defeated {
                 placements,
@@ -294,19 +294,29 @@ impl Objective {
                 window,
             } = &transition.when
             {
-                Some(DefeatRequirement {
-                    placements: placements.clone(),
-                    threshold: if *count == 0 {
+                Some((
+                    placements.as_slice(),
+                    if *count == 0 {
                         u32::try_from(placements.len()).expect("named placements fit in u32")
                     } else {
                         *count
                     },
-                    window: *window,
-                })
+                    *window,
+                ))
             } else {
                 None
             }
         })
+    }
+
+    /// The authored defeat requirement, when this objective has one.
+    pub(crate) fn defeat_requirement(&self) -> Option<DefeatRequirement> {
+        self.defeat_requirement_ref()
+            .map(|(placements, threshold, window)| DefeatRequirement {
+                placements: placements.to_vec(),
+                threshold,
+                window,
+            })
     }
 }
 
@@ -682,7 +692,7 @@ impl QuestCatalog {
                 let result = match *condition {
                     Condition::Event(event) => event.validate(npcs),
                     _ => condition
-                        .with_predicate(|predicate| predicate.validate_history(npcs, facts))
+                        .with_predicate(|predicate| predicate.validate(self, npcs, facts))
                         .unwrap_or(Ok(())),
                 };
                 result.map_err(|error| {
@@ -700,15 +710,30 @@ impl QuestCatalog {
         self.0.iter().find(|quest| quest.id == id)
     }
 
-    /// The authored defeat requirement of one quest objective, when it has one.
-    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
+    /// The authored defeat requirement of one quest objective, borrowed
+    /// from the catalog so per-tick readers never clone the placement list.
+    pub(crate) fn defeat_requirement_ref(
+        &self,
+        quest: QuestId,
+        objective: &str,
+    ) -> Option<(&[ContentId], u32, DefeatWindow)> {
         self.get(quest).and_then(|quest| {
             quest
                 .objectives
                 .iter()
                 .find(|entry| entry.id == objective)
-                .and_then(Objective::defeat_requirement)
+                .and_then(Objective::defeat_requirement_ref)
         })
+    }
+
+    /// The authored defeat requirement of one quest objective, when it has one.
+    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
+        self.defeat_requirement_ref(quest, objective)
+            .map(|(placements, threshold, window)| DefeatRequirement {
+                placements: placements.to_vec(),
+                threshold,
+                window,
+            })
     }
 
     pub fn contains(&self, id: QuestId) -> bool {
@@ -920,7 +945,7 @@ pub struct QuestJournal {
     /// condition. Sparse: an entry exists only while it holds credit.
     /// Encounter records own whether the placement currently lives;
     /// this journal owns what the player has earned.
-    defeat_credit: BTreeMap<(QuestId, String), BTreeSet<ContentId>>,
+    defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// Each entry was active when tracked; terminal quests are removed
     /// as actions settle. Bed checkpoints persist this list, and
@@ -1051,10 +1076,15 @@ impl QuestJournal {
             defeat_credit: self
                 .defeat_credit
                 .iter()
-                .filter(|(_, credited)| !credited.is_empty())
+                .flat_map(|(quest, objectives)| {
+                    objectives
+                        .iter()
+                        .filter(|(_, credited)| !credited.is_empty())
+                        .map(move |(objective, credited)| (quest, objective, credited))
+                })
                 .fold(
                     BTreeMap::<String, BTreeMap<String, BTreeSet<String>>>::new(),
-                    |mut saved, ((quest, objective), credited)| {
+                    |mut saved, (quest, objective, credited)| {
                         saved.entry(quest.key().to_owned()).or_default().insert(
                             objective.clone(),
                             credited.iter().map(|id| id.as_str().to_owned()).collect(),
@@ -1195,7 +1225,8 @@ impl QuestJournal {
             );
         }
         let tracked = Self::validate_saved_tracked(&catalog, &progress, &snapshot.tracked)?;
-        let mut defeat_credit: BTreeMap<(QuestId, String), BTreeSet<ContentId>> = BTreeMap::new();
+        let mut defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>> =
+            BTreeMap::new();
         for (quest_key, objectives) in &snapshot.defeat_credit {
             let quest = catalog
                 .0
@@ -1224,7 +1255,10 @@ impl QuestJournal {
                     placements.insert(id);
                 }
                 if !placements.is_empty() {
-                    defeat_credit.insert((quest.id, objective_name.clone()), placements);
+                    defeat_credit
+                        .entry(quest.id)
+                        .or_default()
+                        .insert(objective_name.clone(), placements);
                 }
             }
         }
@@ -1316,8 +1350,15 @@ impl QuestJournal {
     /// objective is current. Terminal quests earn no further credit.
     pub fn record_defeat(&mut self, placement: ContentId) {
         let mut changed = false;
-        for key in self.eligible_defeat_requirements(placement) {
-            if self.defeat_credit.entry(key).or_default().insert(placement) {
+        for (quest, objective) in self.eligible_defeat_requirements(placement) {
+            if self
+                .defeat_credit
+                .entry(quest)
+                .or_default()
+                .entry(objective)
+                .or_default()
+                .insert(placement)
+            {
                 changed = true;
             }
         }
@@ -1345,13 +1386,13 @@ impl QuestJournal {
                 None => (false, None),
             };
             for (index, objective) in quest.objectives.iter().enumerate() {
-                let Some(requirement) = objective.defeat_requirement() else {
+                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
                     continue;
                 };
-                if !requirement.placements.contains(&placement) {
+                if !placements.contains(&placement) {
                     continue;
                 }
-                let qualifies = match requirement.window {
+                let qualifies = match window {
                     DefeatWindow::Always => true,
                     DefeatWindow::FromQuestStart => active,
                     DefeatWindow::CurrentObjective => current == Some(index),
@@ -1367,16 +1408,18 @@ impl QuestJournal {
     /// The defeat progress of one objective: distinct credited
     /// placements and the authored threshold, for journal counters.
     pub fn defeat_progress(&self, quest: QuestId, objective: &str) -> Option<(usize, u32)> {
-        let requirement = self.catalog.defeat_requirement(quest, objective)?;
-        let credited = self.defeat_credit.get(&(quest, objective.to_owned()));
+        let (placements, threshold, _) = self.catalog.defeat_requirement_ref(quest, objective)?;
+        let credited = self
+            .defeat_credit
+            .get(&quest)
+            .and_then(|objectives| objectives.get(objective));
         let count = credited.map_or(0, |credited| {
-            requirement
-                .placements
+            placements
                 .iter()
                 .filter(|placement| credited.contains(placement))
                 .count()
         });
-        Some((count, requirement.threshold))
+        Some((count, threshold))
     }
 
     /// Whether the objective's authored defeat requirement is satisfied.
@@ -1403,10 +1446,11 @@ impl QuestJournal {
     pub(crate) fn can_earn_defeat_credit(&self, placement: ContentId) -> bool {
         self.eligible_defeat_requirements(placement)
             .iter()
-            .any(|key| {
+            .any(|(quest, objective)| {
                 !self
                     .defeat_credit
-                    .get(key)
+                    .get(quest)
+                    .and_then(|objectives| objectives.get(objective.as_str()))
                     .is_some_and(|credited| credited.contains(&placement))
             })
     }
@@ -1432,17 +1476,19 @@ impl QuestJournal {
                 continue;
             }
             for objective in &quest.objectives {
-                let Some(requirement) = objective.defeat_requirement() else {
+                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
                     continue;
                 };
-                if requirement.window != DefeatWindow::Always {
+                if window != DefeatWindow::Always {
                     continue;
                 }
-                for placement in &requirement.placements {
+                for placement in placements {
                     if defeated.contains(placement)
                         && self
                             .defeat_credit
-                            .entry((quest.id, objective.id.clone()))
+                            .entry(quest.id)
+                            .or_default()
+                            .entry(objective.id.clone())
                             .or_default()
                             .insert(*placement)
                     {
@@ -1460,16 +1506,20 @@ impl QuestJournal {
     /// A `CurrentObjective` requirement starts over when its objective
     /// is entered; other windows keep the credit they earned.
     fn reset_fresh_defeat(
-        credit: &mut BTreeMap<(QuestId, String), BTreeSet<ContentId>>,
+        credit: &mut BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
         quest: &QuestDefinition,
         objective_index: usize,
     ) {
         let objective = &quest.objectives[objective_index];
         if objective
-            .defeat_requirement()
-            .is_some_and(|requirement| requirement.window == DefeatWindow::CurrentObjective)
+            .defeat_requirement_ref()
+            .is_some_and(|(_, _, window)| window == DefeatWindow::CurrentObjective)
+            && let Some(objectives) = credit.get_mut(&quest.id)
         {
-            credit.remove(&(quest.id, objective.id.clone()));
+            objectives.remove(objective.id.as_str());
+            if objectives.is_empty() {
+                credit.remove(&quest.id);
+            }
         }
     }
 
@@ -2429,7 +2479,7 @@ mod tests {
     fn qualifying_defeats_can_open_the_gate_before_the_report_is_delivered() {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
-        defeat_cavern_hushcaps(&mut journal, 5);
+        defeat_cavern_hushcaps(&mut journal);
         assert!(
             journal.defeat_satisfied(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
         );
@@ -2650,12 +2700,12 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
-    fn defeat_cavern_hushcaps(journal: &mut QuestJournal, count: usize) {
-        let placements = journal
+    fn defeat_cavern_hushcaps(journal: &mut QuestJournal) {
+        let requirement = journal
             .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
-            .expect("cavern defeat requirement")
-            .placements;
-        for id in placements.iter().take(count) {
+            .expect("cavern defeat requirement");
+        let threshold = usize::try_from(requirement.threshold).expect("threshold fits usize");
+        for id in requirement.placements.iter().take(threshold) {
             journal.record_defeat(*id);
         }
     }
@@ -2664,7 +2714,7 @@ mod tests {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        defeat_cavern_hushcaps(&mut journal, 5);
+        defeat_cavern_hushcaps(&mut journal);
         assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
         assert_eq!(journal.take_completion_xp(), 0);
         journal
@@ -2692,7 +2742,7 @@ mod tests {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record_fact(FactId::new("reported_archive_hushcap"));
-        defeat_cavern_hushcaps(&mut journal, 5);
+        defeat_cavern_hushcaps(&mut journal);
         assert_eq!(
             journal.status(CONTAIN_THE_HUSHCAPS),
             Some(QuestStatus::Active)
@@ -2941,7 +2991,7 @@ mod tests {
                 journal.record_fact(FactId::new("reported_archive_hushcap"));
                 journal.record(QuestAction::AttackedNemi);
             }
-            defeat_cavern_hushcaps(&mut journal, 5);
+            defeat_cavern_hushcaps(&mut journal);
             assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
             let reward: u64 = u64::from(
                 journal
@@ -2969,7 +3019,7 @@ mod tests {
             Some(QuestStatus::Active)
         );
         assert!(!restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
-        defeat_cavern_hushcaps(&mut restored, 5);
+        defeat_cavern_hushcaps(&mut restored);
         assert!(restored.expects_fact(FactId::new("reported_cavern_hushcaps")));
 
         let at_return = restored.snapshot();
@@ -3478,6 +3528,40 @@ mod tests {
                 .map(|_| ())
                 .expect_err("saved credit for an unnamed placement must be rejected");
         assert!(error.contains("nowhere_hushcap"), "{error}");
+    }
+
+    #[test]
+    fn predicate_defeat_references_require_a_defeat_objective() {
+        for objective in ["typo_objective", "report_hushcaps"] {
+            let mut catalog = test_journal().catalog;
+            let quest = catalog
+                .0
+                .iter_mut()
+                .find(|quest| quest.id == LAST_LIGHT)
+                .expect("shipped first quest");
+            quest.objectives[0].transitions[0].when =
+                Condition::Predicate(QuestPredicate::Defeated {
+                    quest: CONTAIN_THE_HUSHCAPS,
+                    objective: objective.to_owned(),
+                });
+            let error = catalog
+                .validate_references(
+                    &crate::content::test_npcs(),
+                    &crate::content::composition::shipped(),
+                    crate::content::test_items(),
+                    crate::content::test_placements(),
+                )
+                .expect_err("a Defeated predicate must name a defeat objective");
+            for needle in [
+                "last_light",
+                "objectives.meet_nemi.transitions.when",
+                "contain_the_hushcaps",
+                objective,
+                "without a defeat requirement",
+            ] {
+                assert!(error.contains(needle), "expected {needle:?} in: {error}");
+            }
+        }
     }
 
     const FOOTING_STEPS: [QuestAction; 6] = [

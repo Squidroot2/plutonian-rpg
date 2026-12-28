@@ -10,7 +10,8 @@ use crate::{
     experience::Experience,
     food::{EatFood, Meal},
     headless_harness::{
-        SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key, tent_bed,
+        SleepMenuChoice, journal_with_cavern_gate_open, place_player, sleep_through_menu,
+        step_until, tap_key, tent_bed,
     },
     interaction::{
         INTERACT_HEIGHT,
@@ -545,30 +546,6 @@ fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
     );
     tap_key(app, KeyCode::Escape, "");
     (auditor, app.world().resource::<RespawnClock>().day())
-}
-
-/// A journal driven through the relay story with the cavern defeat
-/// requirement satisfied, for tests that seed an open southwest gate.
-fn journal_with_cavern_gate_open() -> QuestJournal {
-    let mut journal = crate::quest::test_relay_journal();
-    journal.offer_cavern_report();
-    journal
-        .record_declared_fact(
-            &crate::quest::test_facts(),
-            crate::quest::FactId::new("reported_archive_hushcap"),
-        )
-        .expect("shipped fact");
-    let placements = journal
-        .defeat_requirement(
-            crate::quest::CONTAIN_THE_HUSHCAPS,
-            crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-        )
-        .expect("cavern defeat requirement")
-        .placements;
-    for id in placements {
-        journal.record_defeat(id);
-    }
-    journal
 }
 
 fn open_crossing_gate(app: &mut App) {
