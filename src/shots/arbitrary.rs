@@ -7,7 +7,7 @@ use crate::{
     lantern::LanternState,
     player::{Dodge, Player},
     weapon::WeaponStance,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -514,7 +514,7 @@ fn place_view(drive: &mut ArbitraryShotDrive, filter: &SpatialQueryFilter, index
         dodge,
         transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         view.spot(),
         view.target(),
         view.pitch_degrees.to_radians(),

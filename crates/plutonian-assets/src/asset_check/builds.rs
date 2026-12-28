@@ -103,6 +103,7 @@ mod tests {
             })
             .collect();
         Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![vec![BODY]],
             morph_targets: vec![morph_targets],

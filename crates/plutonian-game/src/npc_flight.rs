@@ -23,7 +23,7 @@ use crate::{
     simulation_level::ActorRelevance,
     statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -183,7 +183,7 @@ impl FleeState {
         entity: Entity,
         queue: &mut PathQueue,
         layout: Option<crate::world::WorldLayout>,
-        (area, position): (Area, Vec3),
+        (area, position): (AreaId, Vec3),
         away: Vec3,
         delta: f32,
     ) -> Option<(Vec3, f32)> {
@@ -307,8 +307,8 @@ pub(crate) fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
 }
 
 /// The Area whose navigation mesh leads a fleeing actor home.
-fn area_of(npcs: &Npcs, id: Option<&NpcId>) -> Area {
-    id.map_or_else(Area::default, |&id| npcs.area(id))
+fn area_of(npcs: &Npcs, id: Option<&NpcId>) -> AreaId {
+    id.map_or_else(AreaId::default, |&id| npcs.area(id))
 }
 
 pub(crate) fn move_fleeing_actors(
@@ -510,7 +510,7 @@ mod tests {
             .world_mut()
             .spawn((
                 flee,
-                Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35),
+                Speaker::new(NpcId::Ilo, AreaId::NivalisBasin, 0.35),
                 Transform::from_translation(home),
                 Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, 1.0),
                 RigidBody::Kinematic,

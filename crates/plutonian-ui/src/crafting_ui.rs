@@ -440,7 +440,7 @@ mod tests {
         crafting::{ActiveCraftingStation, test_perk_crafting_catalogs},
         player::PlayerWorldExt as _,
         test_app::{base_app, finish_app, spawn_crafting_station, spawn_player},
-        world::Area,
+        world::AreaId,
     };
     use std::{collections::BTreeMap, time::Duration};
 
@@ -459,7 +459,7 @@ mod tests {
         let station = spawn_crafting_station(
             app.world_mut(),
             RecipeStation::CraftingStation,
-            Area::default(),
+            AreaId::default(),
             Vec3::new(0.0, 0.75, -2.0),
         );
         app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);

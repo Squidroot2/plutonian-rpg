@@ -111,6 +111,7 @@ fn reload_latest_save_from_disk(app: &mut App) {
             0,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: plutonian_game::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -1357,6 +1358,7 @@ fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSa
             0,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: plutonian_game::content::test_shops(),
                 npcs: &crate::content::test_npcs(),

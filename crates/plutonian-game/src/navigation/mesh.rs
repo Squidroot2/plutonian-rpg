@@ -3,7 +3,7 @@
 use super::{disk, query::snaps_to_mesh, size::AgentSize};
 use crate::{
     terrain::{MAX_GROUND_STEP, MIN_WALKABLE_NORMAL_Y},
-    world::{Area, AreaInstance, AreaMember, AreaTerrain, WorldLayout},
+    world::{AreaId, AreaInstance, AreaMember, AreaTerrain, WorldLayout},
 };
 use avian_rerecast::{AvianBackendPlugin, ExcludeColliderFromNavmesh};
 use avian3d::prelude::*;
@@ -41,7 +41,7 @@ pub(crate) enum NavigationReadiness {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct MeshKey {
     layout: WorldLayout,
-    area: Area,
+    area: AreaId,
 }
 
 /// A query mesh that is not yet in an archipelago.
@@ -114,7 +114,7 @@ pub struct NavigationMeshes {
     counted: HashSet<MeshKey>,
     /// This cache's generation claims on Areas, by Area.
     #[cfg(any(test, feature = "test-support"))]
-    claims: HashMap<Area, u64>,
+    claims: HashMap<AreaId, u64>,
 }
 
 impl NavigationMeshes {
@@ -142,7 +142,12 @@ impl NavigationMeshes {
         cached
     }
 
-    pub fn archipelago(&self, layout: WorldLayout, area: Area, size: AgentSize) -> Option<Entity> {
+    pub fn archipelago(
+        &self,
+        layout: WorldLayout,
+        area: AreaId,
+        size: AgentSize,
+    ) -> Option<Entity> {
         match self.entries.get(&MeshKey { layout, area })? {
             Entry::Generating { .. } => None,
             Entry::Built(classes) => classes

@@ -16,7 +16,7 @@ use crate::{
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::Pickup,
-    player::{PLAYER_GROUND_OFFSET, in_recovery_bounds},
+    player::PLAYER_GROUND_OFFSET,
     roach::{self, Roach},
     route_probe::{check_route, segment_samples},
     save::{RESPAWN_DAYS, RenewArea, RespawnClock, SaveSlot},
@@ -126,10 +126,6 @@ fn assert_anchors_and_recovery_bounds(
     ];
     for (label, local, expected_y, is_enemy) in anchors {
         let world_pos = ORIGIN + local;
-        assert!(
-            in_recovery_bounds(WorldLayout::Campaign, Area::InnCellar, world_pos + Vec3::Y),
-            "{label} anchor {world_pos} must stay inside Campaign recovery bounds"
-        );
         let probe = world_pos + Vec3::Y * 2.4;
         let feet = walkable_height(&spatial, &filter, probe, 4.0, 0.0)
             .unwrap_or_else(|| panic!("{label} anchor has no walkable ground below {probe}"));
@@ -335,7 +331,7 @@ fn descend_into_inn_cellar(app: &mut App) {
     );
     assert_hatch_prompt(app);
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::InnCellar);
+    wait_for_transfer(app, AreaId::InnCellar);
 }
 
 fn climb_out_of_inn_cellar(app: &mut App) {
@@ -347,15 +343,17 @@ fn climb_out_of_inn_cellar(app: &mut App) {
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::InnCellarExit))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::INN_CELLAR_EXIT.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_transfer(app, Area::NivalisBasin);
+    wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
 fn assert_cellar_landing(app: &App) {
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::InnCellar);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::InnCellar);
     assert_eq!(world.resource::<crate::camera::Orbit>().yaw, 0.0);
     assert_eq!(
         world.resource::<crate::camera::Orbit>().pitch,
@@ -372,7 +370,7 @@ fn assert_cellar_landing(app: &App) {
 
 fn assert_surface_return_landing(app: &App) {
     let world = app.world();
-    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     assert_eq!(world.resource::<crate::camera::Orbit>().yaw, 0.0);
     assert_eq!(
         world.resource::<crate::camera::Orbit>().pitch,
@@ -397,7 +395,7 @@ fn assert_locked_hatch_notice(app: &App) {
     );
     assert_eq!(
         world.actor_data::<Player>().area,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "a locked attempt must stay in Nivalis Basin"
     );
     assert!(
@@ -445,7 +443,10 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     app.world_mut()
         .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     assert!(
         !app.world()
             .resource::<crate::world::transfer::Transfer>()
@@ -469,9 +470,9 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
         let world = app.world_mut();
         assert!(
             world
-                .query::<&DungeonTarget>()
+                .query::<&PortalMouth>()
                 .iter(world)
-                .any(|target| *target == DungeonTarget::InnCellarExit),
+                .any(|mouth| mouth.key.as_str() == ShippedMouth::INN_CELLAR_EXIT.key),
             "cellar return hatch must exist inside the cellar"
         );
     }
@@ -479,14 +480,17 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     // The way back always works and lands by the storeroom hatch.
     // Capture the exit entity first: leaving despawns it, so the trigger
     // below exercises a genuinely stale target from the previous visit.
-    let stale_exit = dungeon_entity(app.world_mut(), DungeonTarget::InnCellarExit);
+    let stale_exit = portal_entity(app.world_mut(), ShippedMouth::INN_CELLAR_EXIT);
     climb_out_of_inn_cellar(&mut app);
     assert_surface_return_landing(&app);
     assert_eq!(earned_xp(app.world()), xp_before);
 
     app.world_mut().trigger(UseDungeonTarget(stale_exit));
     app.update();
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     assert!(
         !app.world()
             .resource::<crate::world::transfer::Transfer>()
@@ -587,7 +591,7 @@ fn drop_loose_pickup(app: &mut App, stack: Pickup, local: Vec3) -> Entity {
         scene,
         "Cellar test drop".into(),
         stack,
-        Area::InnCellar,
+        AreaId::InnCellar,
         ORIGIN + local,
     );
     world.flush();
@@ -616,7 +620,7 @@ fn assert_checkpoint_keeps_cellar_pickup(app: &App, stack: Pickup) {
         checkpoint
             .pickups
             .iter()
-            .filter(|pickup| pickup.stack == stack && pickup.area == Area::InnCellar)
+            .filter(|pickup| pickup.stack == stack && pickup.area == AreaId::InnCellar)
             .count(),
         1,
         "the absent cellar pickup merges into the bed checkpoint"
@@ -639,7 +643,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         app.world().get_entity(kept_entity).is_err(),
         "the cellar pickup must leave with its Area"
     );
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
 
     // A bed save while the cellar is absent records its loose pickup and clock.
     super::outpost::place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
@@ -655,7 +659,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
     assert_eq!(
         app.world()
             .resource::<RespawnClock>()
-            .last_kill(Area::InnCellar),
+            .last_kill(AreaId::InnCellar),
         None
     );
 
@@ -682,7 +686,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(&mut app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -867,7 +871,7 @@ fn defeat_surface_substitute_and_storeroom(
     assert!(
         app.world()
             .resource::<RespawnClock>()
-            .last_kill(Area::NivalisBasin)
+            .last_kill(AreaId::NivalisBasin)
             .is_some(),
         "killing a disposable Nivalis Basin roach must stamp Nivalis Basin renewal"
     );
@@ -904,7 +908,7 @@ fn partial_cellar_clear_and_round_trip(
         assert_eq!(
             app.world()
                 .resource::<RespawnClock>()
-                .last_kill(Area::InnCellar),
+                .last_kill(AreaId::InnCellar),
             None,
             "consequential cellar kills must not start area renewal"
         );
@@ -1002,7 +1006,7 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(app);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     assert_eq!(earned_xp(app.world()), checkpoint_xp);
     let storeroom_after = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
     assert!(app.world().get::<Dead>(storeroom_after).is_some());
@@ -1061,14 +1065,14 @@ fn verify_full_clear_renewal_and_disk_reload(
     assert_eq!(earned_xp(app.world()), xp_after_substitute);
 
     descend_into_inn_cellar(app);
-    app.world_mut().write_message(RenewArea(Area::InnCellar));
+    app.world_mut().write_message(RenewArea(AreaId::InnCellar));
     app.update();
     app.update();
     for &id in roster.cellar() {
         let entity = encounter(app.world_mut(), EncounterId::Added(id));
         assert!(
             app.world().get::<Dead>(entity).is_some(),
-            "{id} must not revive on Area::InnCellar renewal"
+            "{id} must not revive on inn-cellar renewal"
         );
     }
     assert_eq!(earned_xp(app.world()), xp_after_substitute);
@@ -1085,6 +1089,7 @@ fn verify_full_clear_renewal_and_disk_reload(
         0,
         &mut run,
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

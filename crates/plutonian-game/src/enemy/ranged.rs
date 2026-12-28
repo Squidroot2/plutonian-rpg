@@ -5,7 +5,7 @@ use crate::{
     interaction::InteractionSystems,
     player::Player,
     terrain::ground_heading,
-    world::{Area, SessionEntity},
+    world::{AreaId, SessionEntity},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -60,7 +60,7 @@ impl Spit {
 
 #[derive(Component)]
 pub(crate) struct RangedAttack {
-    area: Area,
+    area: AreaId,
     spit: Spit,
     phase: Phase,
 }
@@ -77,7 +77,7 @@ impl RangedAttack {
         self.phase != Phase::Idle
     }
 
-    pub(crate) const fn new(area: Area, spit: Spit) -> Self {
+    pub(crate) const fn new(area: AreaId, spit: Spit) -> Self {
         Self {
             area,
             spit,
@@ -253,7 +253,7 @@ pub(crate) fn spawn_spit(
     commands: &mut Commands,
     visuals: &SpitVisuals,
     source: Entity,
-    area: Area,
+    area: AreaId,
     transform: &Transform,
     aim: Dir3,
     spit: Spit,
@@ -427,7 +427,7 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let mut player = Player::default();
-        player.area = Area::OldRelay;
+        player.area = AreaId::OldRelay;
         let player = world
             .spawn((
                 player,
@@ -438,7 +438,7 @@ mod tests {
             .id();
         let enemy = world
             .spawn((
-                RangedAttack::new(Area::OldRelay, spit()),
+                RangedAttack::new(AreaId::OldRelay, spit()),
                 SpitSource,
                 EnemyPose::Idle,
                 Transform::IDENTITY,
@@ -591,7 +591,7 @@ mod tests {
         let mut world = World::new();
         let spit = spit();
         let attack = RangedAttack {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             spit,
             phase: Phase::Windup {
                 remaining: spit.windup_seconds * 0.5,

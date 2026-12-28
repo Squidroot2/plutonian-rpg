@@ -1,7 +1,7 @@
 //! The player's chosen look, from character creation through a loaded save.
 use super::{
     crossing::{assert_profile_pieces, descendants},
-    power_relay, trigger_mouse_click, use_dungeon, wait_for_transfer,
+    power_relay, trigger_mouse_click, use_dungeon, use_portal, wait_for_transfer,
 };
 use crate::{
     GameState,
@@ -10,7 +10,7 @@ use crate::{
         AppearanceChoices, BodyBuild, GrowthStyle, ItemKind, MarkingStyle, Npcs,
         PlutonianAppearance, SurfaceRole,
     },
-    dungeon::DungeonTarget,
+    dungeon::{DungeonTarget, ShippedMouth},
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{game, load_session, place_player, save_at_checkpoint_bed, step_until},
     loading::PendingScene,
@@ -19,7 +19,7 @@ use crate::{
     },
     save::{RunSave, SaveSlot},
     weapon::{WeaponAttack, WeaponStance},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::{gltf::GltfMaterialName, mesh::morph::MorphWeights, prelude::*};
@@ -178,6 +178,7 @@ pub(super) fn load_newest_save(app: &mut App) {
         0,
         &mut run,
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -218,10 +219,10 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
 
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_wears(&app, &look, "another area");
-    use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    use_portal(&mut app, ShippedMouth::EXIT);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert_wears(&app, &look, "return");
 
     save_at_checkpoint_bed(&mut app);

@@ -15,10 +15,10 @@ pub mod clara_abbey {
 }
 pub mod content {
     pub use crate::content::{
-        BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,
+        AreaId, Areas, BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,
         DiagnosticSeverity, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, LoadedCatalogs,
         MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path, load_catalogs_with_report,
-        marking_fit, positive,
+        marking_fit, positive, read_ron,
     };
 }
 pub mod crossing {
@@ -57,10 +57,10 @@ pub mod loading {
 }
 pub mod player {
     pub use crate::player::{
-        ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLUTONIAN_COLLIDER_RADIUS_M,
-        PROFILE_CLIPS, PetVellikContract, ProfileClips, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
-        WEAPON_MASK_REFERENCE, WeaponPoseMask, add_weapon_mask_groups, directional_walk_clips,
-        overlay_mask, profile_clips,
+        ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLAYER_COLLIDER_LENGTH,
+        PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M, PROFILE_CLIPS, PetVellikContract,
+        ProfileClips, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, WEAPON_MASK_REFERENCE, WeaponPoseMask,
+        add_weapon_mask_groups, directional_walk_clips, overlay_mask, profile_clips,
     };
 }
 pub mod storage {

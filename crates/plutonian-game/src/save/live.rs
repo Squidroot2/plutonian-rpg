@@ -118,35 +118,40 @@ pub(super) struct LiveAreaState {
 /// round trip. Starting or loading a run replaces them.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct LiveAreaRecords {
-    areas: [LiveAreaState; Area::COUNT],
-    absent: [bool; Area::COUNT],
+    areas: BTreeMap<AreaId, LiveAreaState>,
+    absent: BTreeSet<AreaId>,
 }
 
-fn area_index(area: Area) -> usize {
-    match area {
-        Area::NivalisBasin => 0,
-        Area::OldRelay => 1,
-        Area::WormNest => 2,
-        Area::InnCellar => 3,
-        Area::ClaraAbbey => 4,
-    }
+fn default_state() -> &'static LiveAreaState {
+    static DEFAULT: std::sync::LazyLock<LiveAreaState> =
+        std::sync::LazyLock::new(|| LiveAreaState {
+            encounters: BTreeMap::new(),
+            checkpoint_encounters: BTreeSet::new(),
+            checkpoint_npcs: BTreeSet::new(),
+            pickups: Vec::new(),
+            npcs: BTreeMap::new(),
+            merchants: BTreeMap::new(),
+            caravan: None,
+            gate_elapsed: None,
+        });
+    &DEFAULT
 }
 
 impl LiveAreaRecords {
-    pub(super) fn state(&self, area: Area) -> &LiveAreaState {
-        &self.areas[area_index(area)]
+    pub(super) fn state(&self, area: AreaId) -> &LiveAreaState {
+        self.areas.get(&area).unwrap_or_else(|| default_state())
     }
 
-    fn state_mut(&mut self, area: Area) -> &mut LiveAreaState {
-        &mut self.areas[area_index(area)]
+    fn state_mut(&mut self, area: AreaId) -> &mut LiveAreaState {
+        self.areas.entry(area).or_default()
     }
 
-    pub fn is_absent(&self, area: Area) -> bool {
-        self.absent[area_index(area)]
+    pub fn is_absent(&self, area: AreaId) -> bool {
+        self.absent.contains(&area)
     }
 
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
-        self.state(Area::NivalisBasin).gate_elapsed
+        self.state(AreaId::NivalisBasin).gate_elapsed
     }
 
     /// The authored IDs of every encounter recorded dead in an absent
@@ -156,7 +161,7 @@ impl LiveAreaRecords {
         &self,
     ) -> std::collections::BTreeSet<crate::content::ContentId> {
         let mut defeated = std::collections::BTreeSet::new();
-        for area in Area::VARIANTS.iter().copied() {
+        for area in self.absent.iter().copied() {
             if !self.is_absent(area) {
                 continue;
             }
@@ -171,19 +176,25 @@ impl LiveAreaRecords {
         defeated
     }
 
-    pub(crate) fn set_absent(&mut self, area: Area, absent: bool) {
-        self.absent[area_index(area)] = absent;
+    pub(crate) fn set_absent(&mut self, area: AreaId, absent: bool) {
+        if absent {
+            self.absent.insert(area);
+        } else {
+            self.absent.remove(&area);
+        }
     }
 
     pub(super) fn for_new_session(
         checkpoint: Option<&Snapshot>,
         npcs: &Npcs,
         placements: &Placements,
-        due: &[Area],
-        startup: Area,
+        area_ids: &[AreaId],
+        due: &[AreaId],
+        startup: AreaId,
     ) -> Self {
         let mut records = Self::default();
-        for area in Area::VARIANTS.iter().copied() {
+        for &area in area_ids {
+            records.state_mut(area);
             if area != startup {
                 records.set_absent(area, true);
             }
@@ -203,7 +214,7 @@ impl LiveAreaRecords {
                 (
                     EncounterId::Guard(entry.post()),
                     entry.class(),
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                 )
             }))
             .filter(|(_, _, area)| *area != startup)
@@ -257,7 +268,7 @@ impl LiveAreaRecords {
 
     /// Seed an absent Area with one checkpoint NPC record for its first
     /// build to restore.
-    fn seed_npc(&mut self, area: Area, id: NpcId, saved: &SavedNpc, player_contributed: bool) {
+    fn seed_npc(&mut self, area: AreaId, id: NpcId, saved: &SavedNpc, player_contributed: bool) {
         let state = self.state_mut(area);
         state.checkpoint_npcs.insert(id);
         state.npcs.insert(
@@ -291,11 +302,12 @@ impl LiveAreaRecords {
     pub(super) fn apply_sleep(
         &mut self,
         next_day: u32,
-        due: &[Area],
+        due: &[AreaId],
         placements: &Placements,
         collected: &mut CollectedPickups,
     ) {
-        for area in Area::VARIANTS.iter().copied() {
+        let known: Vec<AreaId> = self.areas.keys().copied().collect();
+        for area in known {
             let absent = self.is_absent(area);
             let state = self.state_mut(area);
             for record in state.encounters.values_mut() {
@@ -331,7 +343,7 @@ impl LiveAreaRecords {
     /// only consequential corpses keep their remaining loot.
     pub(super) fn absent_encounters(
         &self,
-        due: &[Area],
+        due: &[AreaId],
     ) -> (
         BTreeMap<EncounterId, SavedEncounter>,
         BTreeMap<EncounterId, Vec<Pickup>>,
@@ -340,7 +352,7 @@ impl LiveAreaRecords {
         let mut encounters = BTreeMap::new();
         let mut corpse_loot = BTreeMap::new();
         let mut contributions = BTreeSet::new();
-        for area in Area::VARIANTS.iter().copied() {
+        for area in self.absent.iter().copied() {
             if !self.is_absent(area) {
                 continue;
             }
@@ -376,7 +388,7 @@ impl LiveAreaRecords {
     /// merging this with the resident capture cannot duplicate a stack.
     pub(super) fn absent_pickups(&self) -> Vec<SavedPickup> {
         let mut pickups = Vec::new();
-        for area in Area::VARIANTS.iter().copied() {
+        for area in self.absent.iter().copied() {
             if self.is_absent(area) {
                 pickups.extend(self.state(area).pickups.iter().cloned());
             }
@@ -386,7 +398,7 @@ impl LiveAreaRecords {
 
     pub(super) fn absent_npcs(&self, catalog: &Npcs) -> BTreeMap<NpcId, SavedNpc> {
         let mut npcs = BTreeMap::new();
-        for area in Area::VARIANTS.iter().copied() {
+        for area in self.absent.iter().copied() {
             if !self.is_absent(area) {
                 continue;
             }
@@ -409,7 +421,7 @@ impl LiveAreaRecords {
 
     pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ShopId, SavedMerchant> {
         let mut merchants = BTreeMap::new();
-        for area in Area::VARIANTS.iter().copied() {
+        for area in self.absent.iter().copied() {
             if !self.is_absent(area) {
                 continue;
             }
@@ -422,9 +434,9 @@ impl LiveAreaRecords {
 
     /// Whether the absent record keeps Nemi's pending contribution credit.
     pub(super) fn absent_nemi_contributed(&self) -> bool {
-        self.is_absent(Area::NivalisBasin)
+        self.is_absent(AreaId::NivalisBasin)
             && self
-                .state(Area::NivalisBasin)
+                .state(AreaId::NivalisBasin)
                 .npcs
                 .get(&NpcId::Nemi)
                 .is_some_and(|record| !record.actor.dead && record.player_contributed)
@@ -439,7 +451,7 @@ fn heal_record(actor: &mut LiveActor) {
 
 /// Record the named NPCs who live in `area`. Travelling caravan villagers
 /// carry no flee state yet and rebuild from the convoy's route progress.
-fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState) {
+fn capture_npc_records(world: &mut World, area: AreaId, state: &mut LiveAreaState) {
     let mut query = world.query::<(
         &NpcId,
         &Transform,
@@ -476,16 +488,16 @@ fn capture_npc_records(world: &mut World, area: Area, state: &mut LiveAreaState)
     }
 }
 
-fn merchant_home(npcs: &Npcs, id: ShopId) -> Area {
+fn merchant_home(npcs: &Npcs, id: ShopId) -> AreaId {
     npcs.shop_owner(id)
-        .map_or_else(Area::default, |owner| npcs.area(owner))
+        .map_or_else(AreaId::default, |owner| npcs.area(owner))
 }
 
 /// Snapshot one resident Area into the live records and mark it absent.
 ///
 /// Only stable IDs are recorded; nothing here serializes entity IDs.
 /// Named NPCs and merchant stock are captured with the Area they live in.
-pub fn capture_area_records(world: &mut World, area: Area) {
+pub fn capture_area_records(world: &mut World, area: AreaId) {
     let mut state = LiveAreaState::default();
     {
         let mut query = world.query::<(
@@ -536,7 +548,7 @@ pub fn capture_area_records(world: &mut World, area: Area) {
     {
         state.merchants.insert(merchant.id(), merchant.clone());
     }
-    if area == Area::NivalisBasin {
+    if area == AreaId::NivalisBasin {
         let mut query = world.query::<&Caravan>();
         if let Ok(caravan) = query.single(world) {
             state.caravan = Some(caravan.snapshot());
@@ -569,7 +581,7 @@ pub enum LiveRestoreMode {
 /// defeat, loot, experience, or journal systems, so rebuilding an Area
 /// awards no credit. Entities are expected to be freshly spawned for
 /// this Area, so their pursuit and animation state starts cleared.
-pub fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode) {
+pub fn restore_area_records(world: &mut World, area: AreaId, mode: LiveRestoreMode) {
     let state = world.resource::<LiveAreaRecords>().state(area).clone();
     restore_encounters(world, &state, mode);
     restore_npcs(world, &state, mode);
@@ -881,9 +893,9 @@ fn restore_merchants(world: &mut World, state: &LiveAreaState) {
 /// and changes nothing. Spawning a missed stack requires the `Items`,
 /// `GameAssets`, and `Assets<Gltf>` resources in the world, as the
 /// running game always has them.
-fn restore_pickups(world: &mut World, area: Area, state: &LiveAreaState) {
+fn restore_pickups(world: &mut World, area: AreaId, state: &LiveAreaState) {
     let mut remaining = state.pickups.clone();
-    let existing: Vec<(Entity, Pickup, Area, [f32; 3])> = {
+    let existing: Vec<(Entity, Pickup, AreaId, [f32; 3])> = {
         let mut query = world.query::<(
             Entity,
             &Pickup,

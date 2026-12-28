@@ -14,7 +14,7 @@ use crate::{
     dialogue::Speaker,
     player::NpcGait,
     quest::{QuestAction, QuestJournal},
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -30,7 +30,7 @@ const GATE_REACHED_M: f32 = GATE_SIZE.z * 0.5 + VILLAGER_BODY_SIZE.x;
 /// Stand the auditor on the ground under `from` and send it to the courtyard.
 fn send_auditor_home(app: &mut App, from: Vec3) -> Entity {
     let world = app.world_mut();
-    let surface = instance_of(world, Area::NivalisBasin);
+    let surface = instance_of(world, AreaId::NivalisBasin);
     let start = ground(world, surface, from);
     let auditor = world
         .query::<(Entity, &NpcId)>()

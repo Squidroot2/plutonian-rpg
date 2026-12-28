@@ -14,7 +14,7 @@ use crate::{
     player_menu::{MenuTab, PlayerMenu},
     powers::KnownPowers,
     save::{RunSave, SavedPickup},
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
 pub use crate::content::ItemKind;
@@ -84,7 +84,7 @@ pub struct Pickup<I = ItemKind> {
 /// an Area from its position. Authored pickups carry the same marker
 /// alongside their [`PlacedPickup`] placement.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PickupArea(pub Area);
+pub struct PickupArea(pub AreaId);
 #[derive(Event)]
 pub struct DropRequest {
     pub key: InventoryKey,
@@ -243,7 +243,7 @@ fn spawn_initial_pickup(
         assets,
         gltfs,
         Pickup { item, quantity: 1 },
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
@@ -294,7 +294,7 @@ fn spawn_loot(
         );
         return;
     }
-    if event.area != Area::NivalisBasin {
+    if event.area != AreaId::NivalisBasin {
         return;
     }
     if *layout == WorldLayout::SmokeArena {
@@ -338,7 +338,7 @@ fn spawn_authored_pickups(
     items: &Items,
     placements: &Placements,
     collected: &CollectedPickups,
-    area: Area,
+    area: AreaId,
 ) {
     for placement in placements
         .pickups()
@@ -418,7 +418,7 @@ pub fn spawn_pickup(
     assets: &GameAssets,
     gltfs: &Assets<Gltf>,
     pickup: Pickup,
-    area: Area,
+    area: AreaId,
     position: Vec3,
 ) -> Entity {
     spawn_pickup_with_scene(
@@ -440,7 +440,7 @@ pub fn spawn_pickup_with_scene(
     scene: Handle<bevy::world_serialization::WorldAsset>,
     name: String,
     pickup: Pickup,
-    area: Area,
+    area: AreaId,
     position: Vec3,
 ) -> Entity {
     let entity = commands
@@ -468,7 +468,7 @@ pub(crate) fn spawn_saved_pickups_for_area(
     assets: &GameAssets,
     gltfs: &Assets<Gltf>,
     pickups: &[SavedPickup],
-    area: Area,
+    area: AreaId,
 ) {
     for pickup in pickups.iter().filter(|pickup| pickup.area == area) {
         spawn_pickup(
@@ -1067,12 +1067,12 @@ mod tests {
         let saved = std::sync::Arc::new(vec![
             Saved {
                 stack,
-                area: Area::NivalisBasin,
+                area: AreaId::NivalisBasin,
                 position: [1.0, 2.0, 3.0],
             },
             Saved {
                 stack,
-                area: Area::WormNest,
+                area: AreaId::WormNest,
                 position: [1.0, 2.0, 3.0],
             },
         ]);
@@ -1089,7 +1089,7 @@ mod tests {
                         &assets,
                         &gltfs,
                         &spawned,
-                        Area::WormNest,
+                        AreaId::WormNest,
                     );
                 },
             )
@@ -1108,10 +1108,10 @@ mod tests {
         };
         assert_eq!(
             found,
-            vec![(stack, Area::WormNest, Vec3::new(1.0, 2.0, 3.0))],
+            vec![(stack, AreaId::WormNest, Vec3::new(1.0, 2.0, 3.0))],
             "only the requested Area's identical stack spawns, with its ownership"
         );
-        assert_eq!(saved[0].area, Area::NivalisBasin);
+        assert_eq!(saved[0].area, AreaId::NivalisBasin);
     }
 
     #[test]
@@ -1172,8 +1172,8 @@ mod tests {
                     (chest: Gear, stacks: []),
                 ],
                 pickups: [
-                    (id: "renew_frost", area: NivalisBasin, position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-                    (id: "renew_cord", area: NivalisBasin, position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
+                    (id: "renew_frost", area: "nivalis_basin", position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
+                    (id: "renew_cord", area: "nivalis_basin", position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
                 ],
                 encounters: [],
             )"#,

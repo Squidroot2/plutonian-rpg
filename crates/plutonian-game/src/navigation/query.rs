@@ -1,7 +1,7 @@
 use super::{mesh::NavigationMeshes, size::AgentSize};
 use crate::{
     workload::{Counter, count},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_landmass::{
@@ -45,7 +45,7 @@ impl Navigation<'_, '_> {
     /// An Area without a mesh yet has no ground to be on, so it answers [`PathError::OffMesh`].
     pub fn find_path(
         &self,
-        area: Area,
+        area: AreaId,
         size: AgentSize,
         start: Vec3,
         goal: Vec3,
@@ -62,7 +62,7 @@ impl Navigation<'_, '_> {
 
     fn search(
         &self,
-        area: Area,
+        area: AreaId,
         size: AgentSize,
         start: Vec3,
         goal: Vec3,

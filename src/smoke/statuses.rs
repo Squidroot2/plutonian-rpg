@@ -39,7 +39,7 @@ use crate::{
         status_hud::{StatusHudRead, StatusHudState},
     },
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{Area, SmokeRun},
+    world::{AreaId, SmokeRun},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -396,7 +396,7 @@ fn drive_setup(ctx: &mut StatusesContext<'_, '_>) {
     else {
         return;
     };
-    if !ctx.player.1.grounded || ctx.player.1.area != Area::NivalisBasin {
+    if !ctx.player.1.grounded || ctx.player.1.area != AreaId::NivalisBasin {
         return;
     }
     let (base_cost, discounted_cost) = cost_pair(powers, catalog);
@@ -888,7 +888,7 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
             ctx.keys.press(KeyCode::KeyE);
             *ctx.phase = StatusesCheck::WaitRelayArea;
         }
-        StatusesCheck::WaitRelayArea if ctx.player.1.area == Area::OldRelay => {
+        StatusesCheck::WaitRelayArea if ctx.player.1.area == AreaId::OldRelay => {
             *ctx.phase = StatusesCheck::AssertClearedAfterTransfer { base_cost };
         }
         StatusesCheck::AssertClearedAfterTransfer { base_cost } => {

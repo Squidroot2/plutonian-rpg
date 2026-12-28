@@ -31,7 +31,7 @@ use crate::{
     skills::SkillRanks,
     trading::{Merchant, Scrip, ShopUnlocks},
     ui::loot_ui::LootAction,
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use crate::{guard::OUTPOST_GROUP, hostility::Hostility};
 use bevy::{input::ButtonState, prelude::*};
@@ -214,6 +214,7 @@ fn read_save_file(directory: &Path, path: &Path) -> (RunSave, Option<u32>) {
             index,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: crate::content::test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -287,7 +288,7 @@ fn discover_inn(app: &mut App) {
         assert_eq!(
             world
                 .resource::<Locations>()
-                .region_at(Area::NivalisBasin, position)
+                .region_at(AreaId::NivalisBasin, position)
                 .map(|region| region.id),
             Some(ContentId::new("listening_flats")),
             "the inn road left the Flats at {position}"
@@ -363,6 +364,7 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
         0,
         &mut world.resource_mut::<RunSave>(),
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -395,7 +397,7 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
     reload_checkpoint(&mut app);
     let world = app.world();
     assert_eq!(world.resource::<RespawnClock>().day(), 0);
-    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     assert!(world.actor_data::<Player>().grounded);
     assert!(
         world
@@ -453,11 +455,11 @@ fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
     assert!(
         app.world()
             .resource::<LiveAreaRecords>()
-            .is_absent(Area::NivalisBasin)
+            .is_absent(AreaId::NivalisBasin)
     );
     transfer_to_area(
         &mut app,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         crate::worm_nest::surface_return_probe(),
     );
     assert_keeper_at_post(&mut app, post);
@@ -541,11 +543,11 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
     let records = app.world().resource::<LiveAreaRecords>();
     assert!(
-        !records.is_absent(Area::WormNest),
+        !records.is_absent(AreaId::WormNest),
         "startup Area is resident"
     );
     assert!(
-        records.is_absent(Area::NivalisBasin),
+        records.is_absent(AreaId::NivalisBasin),
         "Nivalis Basin reconstructs as absent"
     );
     let checkpoint_beds = app
@@ -572,14 +574,14 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: None,
+            portal: crate::content::ContentId::new("test_transfer"),
         });
     step_until(&mut app, 2000, |world| {
-        world.actor_data::<Player>().area == Area::NivalisBasin
+        world.actor_data::<Player>().area == AreaId::NivalisBasin
             && world.actor_data::<Player>().grounded
     });
     let restored_keeper = innkeeper(app.world_mut());
@@ -617,16 +619,16 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(
-            crate::dungeon::DungeonTarget::WormNestEntrance
-        ))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE.key,
+        )))
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::WormNest);
+    wait_for_playable_area(&mut app, AreaId::WormNest);
     assert!(
         app.world()
             .resource::<LiveAreaRecords>()
-            .is_absent(Area::NivalisBasin)
+            .is_absent(AreaId::NivalisBasin)
     );
     assert_eq!(
         app.world_mut()
@@ -703,8 +705,8 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     assert_at_origin(&app, TEST_WORM_NEST_BED);
     assert_eq!(app.world().resource::<RespawnClock>().day(), saved_day);
     let records = app.world().resource::<LiveAreaRecords>();
-    assert!(records.is_absent(Area::NivalisBasin));
-    assert!(!records.is_absent(Area::WormNest));
+    assert!(records.is_absent(AreaId::NivalisBasin));
+    assert!(!records.is_absent(AreaId::WormNest));
     assert_eq!(app.world().actor_data::<Scrip>().0, 42);
     assert!(app.world().actor_data::<Inventory>().count(ItemKind::Scrap) >= 2);
     let player = app.world().player_entity();
@@ -720,7 +722,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     // interior checkpoint carried.
     transfer_to_area(
         &mut app,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         crate::worm_nest::surface_return_probe(),
     );
     let restored_keeper = innkeeper(app.world_mut());
@@ -793,7 +795,7 @@ fn stage_defeated_surface(app: &mut App) -> (Entity, Entity) {
     (keeper, nemi)
 }
 
-fn transfer_to_area(app: &mut App, area: Area, probe: Vec3) {
+fn transfer_to_area(app: &mut App, area: AreaId, probe: Vec3) {
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
@@ -801,7 +803,7 @@ fn transfer_to_area(app: &mut App, area: Area, probe: Vec3) {
             probe,
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: None,
+            portal: crate::content::ContentId::new("test_transfer"),
         });
     wait_for_playable_area(app, area);
 }
@@ -813,7 +815,7 @@ fn spawn_interior_test_bed(world: &mut World) -> Vec3 {
     let instance = world
         .query::<(Entity, &crate::world::AreaInstance)>()
         .iter(world)
-        .find_map(|(entity, instance)| (instance.area == Area::WormNest).then_some(entity))
+        .find_map(|(entity, instance)| (instance.area == AreaId::WormNest).then_some(entity))
         .expect("the Worm Nest instance is built");
     let bed_point =
         crate::worm_nest::ORIGIN + crate::worm_nest::INTERIOR_LANDING_LOCAL + Vec3::Y * 0.45;
@@ -863,6 +865,7 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
             index,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: crate::content::test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -1276,7 +1279,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
         crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::WormNest);
+    wait_for_playable_area(&mut app, AreaId::WormNest);
     place_player(
         &mut app,
         crate::worm_nest::ORIGIN
@@ -1284,7 +1287,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
             + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::NivalisBasin);
+    wait_for_playable_area(&mut app, AreaId::NivalisBasin);
     let keeper = innkeeper(app.world_mut());
     assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
     assert_keeper_bag_keyless(app.world(), keeper);
@@ -1323,6 +1326,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
         0,
         &mut app.world_mut().resource_mut::<RunSave>(),
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -1443,7 +1447,7 @@ fn clear_inn_cellar_roaches(app: &mut App) {
         crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_playable_area(app, Area::InnCellar);
+    wait_for_playable_area(app, AreaId::InnCellar);
     for id in roster.cellar().iter().copied() {
         app.world_mut().actor_data_mut::<Health>().restore();
         let cellar_roach = encounter(app.world_mut(), EncounterId::Added(id));
@@ -1461,7 +1465,7 @@ fn clear_inn_cellar_roaches(app: &mut App) {
             + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(app, KeyCode::KeyE, "e");
-    wait_for_playable_area(app, Area::NivalisBasin);
+    wait_for_playable_area(app, AreaId::NivalisBasin);
 }
 
 fn inn_save_files(app: &App) -> usize {

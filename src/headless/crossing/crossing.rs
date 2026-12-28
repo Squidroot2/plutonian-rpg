@@ -13,7 +13,7 @@ use crate::{
     },
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
-    dungeon::DungeonTarget,
+    dungeon::{DungeonTarget, ShippedMouth},
     equipment::{Equipment, EquipmentSlot, WornEquipment},
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
@@ -110,11 +110,11 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
 }
 
 fn reenter_surface(app: &mut App) {
-    use super::super::{use_dungeon, wait_for_transfer};
+    use super::super::{use_dungeon, use_portal, wait_for_transfer};
     use_dungeon(app, DungeonTarget::Hatch);
-    wait_for_transfer(app, crate::world::Area::OldRelay);
-    use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, crate::world::Area::NivalisBasin);
+    wait_for_transfer(app, crate::world::AreaId::OldRelay);
+    use_portal(app, ShippedMouth::EXIT);
+    wait_for_transfer(app, crate::world::AreaId::NivalisBasin);
 }
 
 /// Every growth and marking mounted under one actor, with its visibility.
@@ -324,8 +324,8 @@ fn exercise_growth_tint(app: &mut App) {
 }
 
 fn round_trip_during_convoy_movement(app: &mut App) {
-    use super::super::{assert_resident, use_dungeon, wait_for_transfer};
-    use crate::world::Area;
+    use super::super::{assert_resident, use_dungeon, use_portal, wait_for_transfer};
+    use crate::world::AreaId;
     let mut caravans = app.world_mut().query::<(Entity, &Caravan)>();
     step_until(app, 250, |world| {
         caravans
@@ -335,14 +335,14 @@ fn round_trip_during_convoy_movement(app: &mut App) {
     let (old, caravan) = caravans.single(app.world()).expect("moving convoy");
     let distance = caravan.snapshot().distance;
     use_dungeon(app, DungeonTarget::Hatch);
-    wait_for_transfer(app, Area::OldRelay);
+    wait_for_transfer(app, AreaId::OldRelay);
     assert!(
         caravans.single(app.world()).is_err(),
         "convoy cannot tick while absent"
     );
-    use_dungeon(app, DungeonTarget::Exit);
-    wait_for_transfer(app, Area::NivalisBasin);
-    assert_resident(app.world_mut(), Area::NivalisBasin);
+    use_portal(app, ShippedMouth::EXIT);
+    wait_for_transfer(app, AreaId::NivalisBasin);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
     let (rebuilt, caravan) = caravans.single(app.world()).expect("restored convoy");
     assert_ne!(old, rebuilt);
     let resumed = caravan.snapshot().distance;

@@ -6,7 +6,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     terrain::walkable_height,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -233,7 +233,7 @@ fn assert_protected_interaction(
     );
 }
 
-fn grounded_pickup(world: &mut World, fixture: &PickupFixture) -> (Entity, Area, Pickup, Vec3) {
+fn grounded_pickup(world: &mut World, fixture: &PickupFixture) -> (Entity, AreaId, Pickup, Vec3) {
     let id = fixture.id;
     let mut placed = world.query::<(Entity, &PlacedPickup, &Pickup, &Transform)>();
     let mut matches = placed
@@ -249,9 +249,13 @@ fn grounded_pickup(world: &mut World, fixture: &PickupFixture) -> (Entity, Area,
     );
     let position = pose.translation;
     world
-        .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
-            assert_pickup_grounded(&spatial, &locations, placement, position);
-        })
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  locations: Res<Locations>,
+                  areas: Res<crate::content::Areas>| {
+                assert_pickup_grounded(&spatial, &locations, &areas, placement, position);
+            },
+        )
         .expect("the pickup grounding probe must run");
     (entity, placement.area, stack, position)
 }
@@ -261,7 +265,7 @@ fn grounded_pickup(world: &mut World, fixture: &PickupFixture) -> (Entity, Area,
 fn select_from_approach(
     app: &mut App,
     target: (Entity, InteractionTarget),
-    area: Area,
+    area: AreaId,
     anchor: Vec3,
     offset: Vec2,
 ) -> Result<Vec3, String> {

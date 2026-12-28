@@ -3,17 +3,16 @@ use crate::{
     broodmother::{self, Broodmother},
     combat::{ActorDefeated, CombatSystems, Dead},
     content::LocationId,
-    dungeon::DungeonTarget,
     experience::DiscoveredLocations,
     interaction::unobstructed,
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{self, QuestAction, QuestJournal},
     save::EncounterId,
     world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::SpatialQuery;
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 /// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
 /// Separated horizontally and vertically from the surface shelf, Old Relay, Listening Flats,
@@ -81,7 +80,11 @@ pub fn surface_return_probe() -> Vec3 {
 pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
-        DungeonTarget::WormNestEntrance,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
+            "Descend into the Worm Nest",
+        ),
         Name::new("Worm Nest entrance"),
         Transform::from_translation(SURFACE_ENTRANCE),
     ));
@@ -169,28 +172,20 @@ fn record_broodmother_defeat(
     }
 }
 
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::Area::WormNest {
+fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+    if event.area != crate::world::AreaId::WormNest {
         return;
     }
-    let Some(scenes) = &assets.worm_nest_interior else {
+    if assets.area_scenes(crate::world::AreaId::WormNest).is_none() {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("Worm Nest interior visuals", "Worm Nest interior collision"),
-        ORIGIN,
-    );
+    }
     commands.spawn((
         SessionEntity,
-        DungeonTarget::WormNestExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_EXIT,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
+            "Climb to the surface",
+        ),
         Name::new("Worm Nest return shaft"),
         Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
     ));

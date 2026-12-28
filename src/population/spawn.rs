@@ -13,7 +13,7 @@ use crate::{
     loading::{EnemyVisuals, GameAssets},
     npc_route::{NpcRoute, RouteStop},
     save::EncounterId,
-    world::{Area, AreaTerrain, SessionEntity, SpawnAreaContent, own_in_area},
+    world::{AreaId, AreaTerrain, SessionEntity, SpawnAreaContent, own_in_area},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::SystemParam, gltf::Gltf, prelude::*};
@@ -49,7 +49,7 @@ pub(super) fn spawn_field(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::NivalisBasin || matches!(config.workload.scenario, Scenario::Normal) {
+    if event.area != AreaId::NivalisBasin || matches!(config.workload.scenario, Scenario::Normal) {
         return;
     }
     let half_m = config
@@ -138,7 +138,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                     Quat::from_rotation_y(placement.yaw) * Vec3::Z,
                     false,
                 );
-                own_in_area(commands, entity, Area::NivalisBasin);
+                own_in_area(commands, entity, AreaId::NivalisBasin);
                 entity
             }
             Kind::Pursuer | Kind::Waiting => spawn_variant(
@@ -146,7 +146,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                 &catalogs.visuals,
                 roach,
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(placement.yaw)),
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 EncounterId::Added(ContentId::new("population")),
                 EncounterClass::Disposable,
                 None,
@@ -175,6 +175,6 @@ pub(super) fn release_walkers(actors: &Query<(Entity, &PopulationActor)>, comman
             .collect();
         commands
             .entity(entity)
-            .insert(NpcRoute::starting_at(Area::NivalisBasin, stops, 1));
+            .insert(NpcRoute::starting_at(AreaId::NivalisBasin, stops, 1));
     }
 }

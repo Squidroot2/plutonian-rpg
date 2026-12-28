@@ -17,7 +17,7 @@ use crate::{
     quest::QuestJournal,
     skills::{HasSkill, SkillRanks},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
@@ -506,13 +506,13 @@ pub(crate) enum Availability {
 #[derive(Component)]
 pub struct Speaker {
     pub profile: NpcId,
-    pub(crate) area: Area,
+    pub(crate) area: AreaId,
     height: f32,
     pub(crate) availability: Availability,
 }
 
 impl Speaker {
-    pub fn new(profile: NpcId, area: Area, height: f32) -> Self {
+    pub fn new(profile: NpcId, area: AreaId, height: f32) -> Self {
         Self {
             profile,
             area,
@@ -1616,7 +1616,7 @@ mod tests {
                         let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
                         assert!(!journal.has_occurred(QuestAction::TalkedToNemi));
                         skills.set_rank(gate.id, gate.minimum_rank);
-                        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+                        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
                         let offered = profile.first_eligible_topic(
                             &DialogueContextRef {
                                 journal: &journal,
@@ -2158,7 +2158,7 @@ mod tests {
                     &mut OrderRank,
                 )>| {
                     let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                    let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+                    let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
                     dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
                     let revision = journal.revision();
                     let mut context = topics_context(
@@ -2282,7 +2282,7 @@ mod tests {
                     &mut OrderRank,
                 )>| {
                     let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                    let speaker = Speaker::new(NpcId::Tovan, Area::NivalisBasin, 0.0);
+                    let speaker = Speaker::new(NpcId::Tovan, AreaId::NivalisBasin, 0.0);
                     let offered = profile.first_eligible_topic(
                         &DialogueContextRef {
                             journal: &journal,

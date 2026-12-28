@@ -1,7 +1,7 @@
 use super::{
     super::{
         playing_game,
-        transfer::{power_relay, use_dungeon, wait_for_transfer},
+        transfer::{power_relay, use_dungeon, use_portal, wait_for_transfer},
     },
     assert_profile_pieces,
     crossing::defeat,
@@ -13,7 +13,7 @@ use crate::{
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
     crossing::{ILO_COUNT_BOOK_POS, ILO_POST},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
-    dungeon::DungeonTarget,
+    dungeon::{DungeonTarget, ShippedMouth},
     experience::{DiscoveredLocations, Experience, test_support::earned},
     headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
     interaction::{InteractionTarget, Nearby},
@@ -24,7 +24,7 @@ use crate::{
     save::{ILO_CAMP_BED, RunSave, checkpoint_origin},
     skills::SkillRanks,
     ui::{compass::CompassPin, map_ui::MapSheet},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
@@ -69,7 +69,7 @@ fn map_shows_location(app: &mut App, location_name: &str) -> bool {
         let mut sheets = world.query::<(Entity, &MapSheet, &mut ComputedNode)>();
         let (sheet, _, mut computed) = sheets
             .iter_mut(world)
-            .find(|(_, sheet, _)| sheet.0 == Area::NivalisBasin)
+            .find(|(_, sheet, _)| sheet.0 == AreaId::NivalisBasin)
             .expect("the Map tab spawns a Nivalis Basin sheet");
         *computed = ComputedNode {
             size: Vec2::new(640.0, 400.0),
@@ -279,9 +279,9 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
 
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
-    use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    use_portal(&mut app, ShippedMouth::EXIT);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,
@@ -307,9 +307,9 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
 
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
-    wait_for_transfer(&mut app, Area::OldRelay);
-    use_dungeon(&mut app, DungeonTarget::Exit);
-    wait_for_transfer(&mut app, Area::NivalisBasin);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    use_portal(&mut app, ShippedMouth::EXIT);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,

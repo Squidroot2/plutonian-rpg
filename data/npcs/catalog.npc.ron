@@ -117,7 +117,7 @@
     (
         id: "aumer",
         name: "Master Aumer",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -135,7 +135,7 @@
     (
         id: "ysolde",
         name: "Elder Ysolde",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -153,7 +153,7 @@
     (
         id: "brannoc",
         name: "Elder Brannoc",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -171,7 +171,7 @@
     (
         id: "cael",
         name: "Fellow Cael",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -189,7 +189,7 @@
     (
         id: "maren",
         name: "Fellow Maren",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -207,7 +207,7 @@
     (
         id: "hollis",
         name: "Fellow Hollis",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (
@@ -224,7 +224,7 @@
     (
         id: "pim",
         name: "Novice Pim",
-        area: ClaraAbbey,
+        area: "clara_abbey",
         flight: civilian,
         interrupt_dialogue: true,
         appearance: (

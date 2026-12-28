@@ -366,6 +366,7 @@ mod tests {
 
     fn character_with_clip(name: &str, duration_s: f32) -> Model {
         Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![],
             morph_targets: vec![],

@@ -18,7 +18,7 @@ use crate::{
     ranged::{Aiming, RangedCycle},
     terrain::{ground_heading, walkable_height},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, AreaInstance, AreaMember},
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -144,7 +144,7 @@ pub(crate) fn caravan_parked_and_ready(
                 || instances.is_empty(),
                 |owner| {
                     instances.get(owner.0).is_ok_and(|instance| {
-                        instance.area == Area::NivalisBasin && instance.ready()
+                        instance.area == AreaId::NivalisBasin && instance.ready()
                     })
                 },
             )
@@ -435,7 +435,7 @@ pub(crate) fn advance_petting(
         }
         let target_valid = match *petting {
             Petting::Approaching { target, .. } | Petting::Active { target, .. } => {
-                parked && player.area == Area::NivalisBasin && tame.contains(target)
+                parked && player.area == AreaId::NivalisBasin && tame.contains(target)
             }
             Petting::Idle => false,
         };

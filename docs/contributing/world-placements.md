@@ -6,7 +6,7 @@ choose the Area and supply the world position in meters.
 For example, a new entry in `pickups` can look like this:
 
 ```ron
-(id: "ridge_supply", area: NivalisBasin, position: (-12.5, 2.0, 30.0),
+(id: "ridge_supply", area: "nivalis_basin", position: (-12.5, 2.0, 30.0),
  stack: (item: "battery", quantity: 1)),
 ```
 

@@ -7,7 +7,7 @@ use crate::{
     navigation::{AgentSize, PathQueue},
     player::{PLUTONIAN_COLLIDER_RADIUS_M, Player},
     terrain::ground_heading,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -192,7 +192,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let charge = definition.charge();
@@ -684,7 +684,7 @@ mod tests {
                 .get(EnemyArchetype::ChargerRoach.id())
                 .expect("shipped Charger definition"),
             Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             enemy::EncounterClass::Disposable,
         );
         world

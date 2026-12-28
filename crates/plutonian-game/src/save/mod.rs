@@ -77,7 +77,7 @@ use crate::{
     statuses::{ActorStatuses, ConfirmedStatusEvent, StatusEventLog},
     storage::{ChestStorage, WeaponRackStorage},
     trading::{ActiveMerchant, Merchant, SavedMerchant, Scrip, ShopUnlocks},
-    world::{Area, AreaInstance, AreaMember, SessionEntity},
+    world::{AreaId, AreaInstance, AreaMember, SessionEntity},
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;

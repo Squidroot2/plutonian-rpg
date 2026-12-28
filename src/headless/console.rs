@@ -436,6 +436,7 @@ fn reload_checkpoint_from_disk(app: &mut App) {
             0,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: plutonian_game::content::test_shops(),
                 npcs: &crate::content::test_npcs(),

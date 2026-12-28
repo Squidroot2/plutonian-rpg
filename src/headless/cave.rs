@@ -205,7 +205,11 @@ fn assert_region(world: &World, expected: &str) {
     let position = world.actor_data::<Transform>().translation;
     let area = world.actor_data::<Player>().area;
     assert_eq!(
-        world.resource::<Locations>().hud_label(area, position),
+        world.resource::<Locations>().hud_label(
+            world.resource::<crate::content::Areas>(),
+            area,
+            position
+        ),
         expected,
         "region at {position}"
     );

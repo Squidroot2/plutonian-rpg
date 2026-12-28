@@ -10,7 +10,7 @@ use crate::{
     loading::EnemyVisuals,
     player::Player,
     terrain::{ground_heading, walkable_height},
-    world::Area,
+    world::AreaId,
     worm_nest::{ORIGIN, VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL},
 };
 use avian3d::prelude::*;
@@ -243,7 +243,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let config = definition.melee(HOVER_OFFSET);

@@ -11,7 +11,7 @@ use crate::{
     navigation::{AgentSize, PathQueue},
     player::Player,
     terrain::ground_heading,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -135,7 +135,7 @@ pub struct SpitterRoach;
 pub struct SpitterPursuit {
     pub phase: SpitterPhase,
     home: Transform,
-    area: Area,
+    area: AreaId,
     config: SpitterConfig,
     last_seen: Option<Vec3>,
 }
@@ -191,7 +191,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let config = definition.spitter_config();
@@ -576,7 +576,7 @@ mod tests {
                 .get(EnemyArchetype::SpitterRoach.id())
                 .expect("shipped Spitter definition"),
             Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             enemy::EncounterClass::Disposable,
         );
         let barrier = cover_z.map(|z| {
@@ -1019,7 +1019,7 @@ mod tests {
             .init_resource::<crate::save::LiveAreaRecords>();
         let instance = crate::world::build_area(
             app.world_mut(),
-            Area::NivalisBasin,
+            AreaId::NivalisBasin,
             crate::save::LiveRestoreMode::Reentry,
         )
         .expect("the Nivalis Basin instance builds");

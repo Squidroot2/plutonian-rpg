@@ -25,7 +25,7 @@ use plutonian_game::{
     trading::{
         ActiveMerchant, BuyFromMerchant, Merchant, Scrip, SellToMerchant, TradeError, item_prices,
     },
-    world::Area,
+    world::AreaId,
 };
 
 pub struct TradeUiPlugin;
@@ -190,7 +190,7 @@ fn open(
         );
         let delta = target - origin;
         let distance = delta.length();
-        (player.area == Area::NivalisBasin
+        (player.area == AreaId::NivalisBasin
             && distance < INTERACT_RANGE
             && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
         .then_some(name.as_str())

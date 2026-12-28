@@ -1,5 +1,5 @@
 use super::{
-    AppearanceChoices, AppearancePiece, BodyBuild, Catalog, ContentId, GrowthStyle, Items,
+    AppearanceChoices, AppearancePiece, Areas, BodyBuild, Catalog, ContentId, GrowthStyle, Items,
     MarkingStyle, PlutonianAppearance, ShopId, Shops, SurfaceRole,
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     npc_flight::FleeState,
     quest::{HitQuestAction, QuestActionOnPlayerHit},
     trading::Merchant,
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -96,107 +96,107 @@ impl FlightProfile {
 
 /// People Rust mechanics name, so the catalog has to supply each one
 /// with the role and Area the mechanic relies on.
-const HOOKS: [(NpcId, NpcRole, Area, &str); 17] = [
+const HOOKS: [(NpcId, NpcRole, AreaId, &str); 17] = [
     (
         NpcId::Sella,
         NpcRole::Guard,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the combat simulator",
     ),
     (
         NpcId::Orren,
         NpcRole::Guard,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the footing drill",
     ),
     (
         NpcId::Nemi,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the beacon keeper",
     ),
     (
         NpcId::Isera,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the caravan",
     ),
     (
         NpcId::Vey,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the caravan",
     ),
     (
         NpcId::Tovan,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the caravan shop",
     ),
     (
         NpcId::Orla,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the caravan",
     ),
     (
         NpcId::Auditor,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the overlook meeting",
     ),
     (
         NpcId::Innkeeper,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the Crossing inn",
     ),
     (
         NpcId::Ilo,
         NpcRole::Civilian,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         "the waystone road",
     ),
     (
         NpcId::Aumer,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Ysolde,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Brannoc,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Cael,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Maren,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Hollis,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
     (
         NpcId::Pim,
         NpcRole::Civilian,
-        Area::ClaraAbbey,
+        AreaId::ClaraAbbey,
         "the Order's posts",
     ),
 ];
@@ -218,7 +218,7 @@ struct NpcDefinition {
     /// The Area this person lives in: where they spawn, speak, flee, and
     /// keep their live record while it is absent.
     #[serde(default)]
-    area: Area,
+    area: AreaId,
     #[serde(default)]
     role: NpcRole,
     /// Optional shop identity from the shop catalog attached to this NPC.
@@ -593,6 +593,14 @@ impl Npcs {
         Ok(())
     }
 
+    /// Every NPC must live in a defined Area.
+    pub(crate) fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
+        for npc in &self.0 {
+            areas.require(npc.area, &format!("NPC {} field area", npc.id.key()))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_references(&self, shops: &Shops) -> Result<(), String> {
         let mut owners = BTreeMap::new();
         for npc in &self.0 {
@@ -652,7 +660,7 @@ impl Npcs {
         &self.require(id).name
     }
 
-    pub fn area(&self, id: NpcId) -> Area {
+    pub fn area(&self, id: NpcId) -> AreaId {
         self.require(id).area
     }
 
@@ -1174,7 +1182,7 @@ mod tests {
                 .get::<FleeState>(target)
                 .expect("Ilo flight")
                 .snapshot();
-            crate::save::capture_area_records(world, Area::NivalisBasin);
+            crate::save::capture_area_records(world, AreaId::NivalisBasin);
             assert!(world.despawn(target));
             let rebuilt = spawn_catalog_hit_target(world, &npcs, items);
             // Exercise a rebuild that relies on restore to supply every hit component.
@@ -1186,7 +1194,7 @@ mod tests {
             )>();
             crate::save::restore_area_records(
                 world,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 crate::save::LiveRestoreMode::Reentry,
             );
             assert_eq!(
@@ -1228,7 +1236,7 @@ mod tests {
         let profile = catalog
             .profile(NpcId::Nemi)
             .expect("the shipped Nemi profile");
-        let talker = Speaker::new(NpcId::Ilo, Area::NivalisBasin, 0.35);
+        let talker = Speaker::new(NpcId::Ilo, AreaId::NivalisBasin, 0.35);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .start(target, &talker, profile, None);

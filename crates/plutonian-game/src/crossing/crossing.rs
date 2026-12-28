@@ -26,16 +26,13 @@ use crate::{
     npc_route::{NpcRoute, RouteStop},
     quest::{QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
-    world::{Area, SessionEntity, SpawnAreaContent},
+    world::{AreaId, SessionEntity, SpawnAreaContent},
     world_rules::WorldRules,
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
-pub(crate) const FLATS_FAR_WALL_Z: f32 = 532.0;
-pub(crate) const WEST_RECOVERY_X: f32 = -135.0;
 /// Beyond the back wall of the deep Sawjaw roost.
-pub(crate) const EAST_RECOVERY_X: f32 = 95.0;
 pub const GATE_CENTER: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 pub const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
 pub const FLATS_MODEL: &str = "models/listening_flats.glb";
@@ -61,7 +58,7 @@ pub const ILO_SOUTH_WAYSTONE_STOP: Vec2 = Vec2::new(-79.4, 180.4);
 /// and the first-basin waystone south of camp, staying well clear of the cave.
 pub fn ilo_rounds() -> NpcRoute {
     NpcRoute::starting_at(
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         vec![
             RouteStop::new(ILO_POST.xz(), ILO_FACING, ILO_ROUNDS_PAUSE_SECONDS),
             RouteStop::new(
@@ -245,7 +242,7 @@ fn spawn_crossing(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area != crate::world::Area::NivalisBasin {
+    if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
     let Some(crossing) = &assets.crossing else {
@@ -415,7 +412,7 @@ fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
         SessionEntity,
         Name::new("Ilo's count book"),
         ReadableNotice {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             label: "Read the count book",
             notice: NoticeId::IloCountBook,
         },

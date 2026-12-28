@@ -17,7 +17,7 @@ use crate::{
     skills::SkillRanks,
     terrain::ground_heading,
     trading::{Merchant, ShopUnlocks},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -44,7 +44,7 @@ pub(crate) fn collider() -> Collider {
 pub struct NemiPlugin;
 
 pub fn speaker() -> Speaker {
-    Speaker::new(NpcId::Nemi, Area::NivalisBasin, INTERACTION_HEIGHT)
+    Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, INTERACTION_HEIGHT)
 }
 
 /// Nemi's story identity. Hit behaviors (refusing flight, dialogue
@@ -136,7 +136,7 @@ fn initiate_opening_greeting(
     else {
         return;
     };
-    if greeting.done || controller.area != Area::NivalisBasin {
+    if greeting.done || controller.area != AreaId::NivalisBasin {
         return;
     }
     let player_pos = player_transform.translation;

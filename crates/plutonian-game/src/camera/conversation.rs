@@ -238,7 +238,7 @@ pub(super) fn frame_conversation(
 mod tests {
     use super::*;
     use crate::camera::{FollowCamera, follow};
-    use crate::{dialogue::test_catalog, world::Area};
+    use crate::{dialogue::test_catalog, world::AreaId};
     use std::time::Duration;
 
     const STEP_S: f32 = 0.05;
@@ -272,7 +272,7 @@ mod tests {
         ));
         let speaker = world
             .spawn((
-                Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
+                Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
                 Transform::from_xyz(0.0, 0.0, -2.0),
                 RigidBody::Static,
                 crate::crossing::villager_collider(SPEAKER_HEIGHT_M),
@@ -284,7 +284,7 @@ mod tests {
     fn talk(app: &mut App, entity: Entity) {
         let catalog = test_catalog();
         let profile = catalog.profile(NpcId::Nemi).expect("shipped Nemi profile");
-        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35);
+        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35);
         app.world_mut()
             .resource_mut::<Dialogue>()
             .start(entity, &speaker, profile, None);
@@ -358,7 +358,7 @@ mod tests {
             .expect("shipped Auditor profile");
         app.world_mut().resource_mut::<Dialogue>().start(
             speaker,
-            &Speaker::new(NpcId::Auditor, Area::NivalisBasin, 0.35),
+            &Speaker::new(NpcId::Auditor, AreaId::NivalisBasin, 0.35),
             profile,
             None,
         );

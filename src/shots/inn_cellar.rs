@@ -14,7 +14,7 @@ use crate::{
     save::EncounterId,
     spitter_roach::{SpitterPhase, SpitterPursuit},
     ui::level_up::LevelBanner,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -110,12 +110,12 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
             descend_to_cellar(&mut drive, &filter);
         }
         ShotStep::InnCellar(Step::WaitDescend)
-            if drive.player.1.area == Area::InnCellar && drive.player.1.grounded =>
+            if drive.player.1.area == AreaId::InnCellar && drive.player.1.grounded =>
         {
             place_shot(
                 &mut drive,
                 &filter,
-                Area::InnCellar,
+                AreaId::InnCellar,
                 ORIGIN + Vec3::new(-1.3, 2.4, -1.5),
                 ORIGIN + Vec3::new(0.2, -0.8, -7.8),
                 0.30,
@@ -255,7 +255,7 @@ fn start_common_room_wait(drive: &mut InnCellarShotDrive, filter: &SpatialQueryF
     place_shot(
         drive,
         filter,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(-102.0, 0.5, 502.6),
         Vec3::new(-95.0, -0.8, 504.0),
         0.20,
@@ -269,7 +269,7 @@ fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFil
     place_shot(
         drive,
         filter,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(-95.6, 0.5, 503.6),
         Vec3::new(-92.0, -1.0, 508.5),
         0.30,
@@ -283,7 +283,7 @@ fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
     place_shot(
         drive,
         filter,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         INN_CELLAR_HATCH_RETURN + Vec3::Y * 1.5,
         crate::crossing::INN_CELLAR_HATCH,
         0.16,
@@ -305,7 +305,7 @@ fn start_charger_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
     place_shot(
         drive,
         filter,
-        Area::InnCellar,
+        AreaId::InnCellar,
         ORIGIN + Vec3::new(-1.2, 1.4, -10.5),
         ORIGIN + CHARGER_ANCHOR_LOCAL + Vec3::Y * 0.4,
         0.28,
@@ -319,7 +319,7 @@ fn start_spitter_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
     place_shot(
         drive,
         filter,
-        Area::InnCellar,
+        AreaId::InnCellar,
         ORIGIN + Vec3::new(-1.6, 1.4, -23.0),
         ORIGIN + Vec3::new(2.4, -0.5, -24.4),
         0.26,
@@ -333,7 +333,7 @@ fn start_vault_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
     place_shot(
         drive,
         filter,
-        Area::InnCellar,
+        AreaId::InnCellar,
         ORIGIN + Vec3::new(-2.1, 1.4, -29.6),
         ORIGIN + MIXED_FIGHT_CENTER_LOCAL + Vec3::new(-0.5, 0.7, -2.9),
         0.28,
@@ -366,7 +366,7 @@ fn defeat_encounter(drive: &mut InnCellarShotDrive, id: &str) {
 fn place_shot(
     drive: &mut InnCellarShotDrive,
     filter: &SpatialQueryFilter,
-    area: Area,
+    area: AreaId,
     probe: Vec3,
     look_target: Vec3,
     pitch: f32,

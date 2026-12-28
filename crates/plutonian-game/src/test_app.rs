@@ -117,6 +117,7 @@ pub fn base_app(step: Duration) -> App {
 #[cfg(any(test, feature = "test-support"))]
 pub fn add_session_reset_resources(app: &mut App) {
     app.insert_resource(test_items().clone())
+        .insert_resource(crate::content::test_areas())
         .insert_resource(crate::content::test_shops().clone())
         .insert_resource(test_placements().clone())
         .insert_resource(crate::content::test_npcs())
@@ -170,9 +171,11 @@ pub fn spawn_static_floor(app: &mut App) -> Entity {
 /// collider resting on the `y = 0.0` floor (`y = 0.905`).
 #[cfg(any(test, feature = "test-support"))]
 pub fn spawn_player(app: &mut App) -> Entity {
+    let mut player = Player::default();
+    player.area_entry_pose = Some(Transform::from_xyz(0.0, 0.905, 0.0));
     app.world_mut()
         .spawn((
-            Player::default(),
+            player,
             RigidBody::Kinematic,
             CustomPositionIntegration,
             Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
@@ -196,7 +199,7 @@ pub fn spawn_player(app: &mut App) -> Entity {
 pub fn spawn_crafting_station(
     world: &mut World,
     kind: crate::content::RecipeStation,
-    area: crate::world::Area,
+    area: crate::world::AreaId,
     position: Vec3,
 ) -> Entity {
     use crate::world::{AreaInstance, AreaMember};

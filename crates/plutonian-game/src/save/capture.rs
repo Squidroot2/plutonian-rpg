@@ -15,7 +15,7 @@ pub(super) type EncounterToSave = (
 pub(super) fn collected_pickups_after_renewal(
     collected: &CollectedPickups,
     placements: &Placements,
-    due: &[Area],
+    due: &[AreaId],
 ) -> BTreeSet<ContentId> {
     let mut ids = collected.0.clone();
     for area in due {
@@ -28,7 +28,7 @@ pub(super) fn collected_pickups_after_renewal(
 
 pub(super) fn capture_encounters(
     encounters: &Query<EncounterToSave>,
-    due: &[Area],
+    due: &[AreaId],
 ) -> BTreeMap<EncounterId, SavedEncounter> {
     encounters
         .iter()

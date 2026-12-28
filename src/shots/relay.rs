@@ -4,7 +4,7 @@ use crate::{
     dungeon::{DungeonTarget, ORIGIN, UseDungeonTarget},
     player::{Dodge, Player},
     quest::{QuestAction, QuestJournal},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -87,7 +87,7 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
             *drive.step = ShotStep::Relay(Step::WaitDescend);
         }
         ShotStep::Relay(Step::WaitDescend)
-            if drive.player.1.area == Area::OldRelay && drive.player.1.grounded =>
+            if drive.player.1.area == AreaId::OldRelay && drive.player.1.grounded =>
         {
             place_shot(&mut drive, &filter, 0);
             *drive.step = ShotStep::Relay(Step::Settle {
@@ -136,7 +136,7 @@ fn place_shot(drive: &mut RelayShotDrive, filter: &SpatialQueryFilter, index: us
         dodge,
         transform,
         &mut drive.orbit,
-        Area::OldRelay,
+        AreaId::OldRelay,
         ORIGIN + spot,
         ORIGIN + target,
         pitch,

@@ -14,7 +14,7 @@ use crate::{
     skills::{SkillContext, SkillModifiers},
     travel::TravelCandidate,
     weapon::{WeaponAttack, WeaponStance},
-    world::WorldLayout,
+    world::AreaInstance,
 };
 use avian3d::prelude::*;
 use az::CheckedAs;
@@ -147,7 +147,7 @@ impl Player {
 /// Collision radius shared by every Plutonian, whatever their appearance,
 /// and by the `Humanoid` navigation mesh.
 pub const PLUTONIAN_COLLIDER_RADIUS_M: f32 = 0.32;
-pub(crate) const PLAYER_COLLIDER_LENGTH: f32 = 1.15;
+pub const PLAYER_COLLIDER_LENGTH: f32 = 1.15;
 pub const PLAYER_GROUND_OFFSET: f32 = 0.905;
 pub(super) const PLAYER_HIT_PROTECTION_SECONDS: f32 = 0.75;
 pub const DODGE_KEY: KeyCode = KeyCode::ControlLeft;
@@ -172,7 +172,6 @@ const GROUNDING_MAX_UPWARD_SPEED: f32 = 0.1;
 const GROUND_STICK_SPEED: f32 = 0.6;
 pub const WALK_STAMINA_RECOVERY_FACTOR: f32 = 0.5;
 const WORLD_MIN_Y: f32 = -15.0;
-const WORLD_MIN_Z: f32 = -140.0;
 pub(super) const DODGE_ANIMATION_BLEND: Duration = Duration::from_millis(50);
 pub(super) const LOCOMOTION_ANIMATION_BLEND: Duration = Duration::from_millis(160);
 pub(crate) const RUN_SPEED: f32 = 5.2;
@@ -810,12 +809,12 @@ pub(crate) fn movement(
     time: Res<Time>,
     orbit: Res<Orbit>,
     dialogue: Res<Dialogue>,
-    layout: Res<WorldLayout>,
-    mut transfer: Option<ResMut<crate::world::transfer::Transfer>>,
+    transfer: Option<ResMut<crate::world::transfer::Transfer>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     tuning: Option<Res<MovementTuning>>,
     mut input: ResMut<MovementInput>,
+    instances: Query<&AreaInstance>,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
     mut players: Query<(
@@ -880,12 +879,6 @@ pub(crate) fn movement(
         player.grounded = (!player.jumping || player.velocity.y <= GROUNDING_MAX_UPWARD_SPEED)
             && stands_on_ground(&spatial, entity, transform.translation, dodge.active());
         let pre_launch_grounded = player.grounded;
-        if player.grounded
-            && !player.area.recovers_at_start()
-            && in_recovery_bounds(*layout, player.area, transform.translation)
-        {
-            player.fall_recovery_ground = Some(*transform);
-        }
         if player.grounded || !can_move || !agile {
             dodge.hop = None;
         }
@@ -974,11 +967,20 @@ pub(crate) fn movement(
         // Follow the slope this tick without carrying its upward motion as jump velocity.
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
-        if !in_recovery_bounds(*layout, player.area, transform.translation) {
-            if player.area.recovers_at_start() {
-                player.respawn(&mut dodge, &mut transform, layout.start());
-            } else if let Some(transfer) = &mut transfer {
-                transfer.request_fall(*layout, player.area);
+        if fallen_outside_area(&instances, player.area, transform.translation) {
+            // Falling outside the map is always a bug; recovery returns
+            // the player to where they last entered this Area, without a
+            // transfer and keeping live progress.
+            if let Some(entry) = player.area_entry_pose {
+                warn!(
+                    "Player fell outside Area {} at {:?}; returning to where they entered it at {:?}",
+                    player.area.key(),
+                    transform.translation,
+                    entry.translation
+                );
+                player.respawn(&mut dodge, &mut transform, entry.translation);
+                transform.rotation = entry.rotation;
+                player.grounded = true;
             }
         } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
             if player.movement_direction == Vec2::ZERO {
@@ -1038,21 +1040,22 @@ fn tick_movement_factor(
     )
 }
 
-/// Whether a position is still inside `area`, rather than fallen out of it.
-pub fn in_recovery_bounds(
-    layout: WorldLayout,
-    area: crate::world::Area,
-    translation: Vec3,
+/// Whether `position` has fallen outside `area`: beyond the resident
+/// terrain colliders' bounds (plus margin), or below the world floor
+/// when no resident Area has registered bounds yet.
+fn fallen_outside_area(
+    instances: &Query<&AreaInstance>,
+    area: crate::content::AreaId,
+    position: Vec3,
 ) -> bool {
-    if area == crate::world::Area::ClaraAbbey {
-        return translation.y >= WORLD_MIN_Y
-            && crate::clara_abbey::RECOVERY_X.contains(&translation.x)
-            && crate::clara_abbey::RECOVERY_Z.contains(&translation.z);
+    match instances
+        .iter()
+        .find(|instance| instance.area == area)
+        .and_then(|instance| instance.bounds)
+    {
+        Some(bounds) => crate::world::fallen_outside(bounds, position),
+        None => position.y < WORLD_MIN_Y,
     }
-    translation.y >= WORLD_MIN_Y
-        && layout.recovery_x().contains(&translation.x)
-        && translation.z <= layout.recovery_max_z()
-        && translation.z >= WORLD_MIN_Z
 }
 
 #[cfg(test)]

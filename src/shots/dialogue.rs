@@ -18,7 +18,7 @@ use crate::{
         dialogue_ui::{ButtonChoice, ScrollPane},
         level_up::LevelBanner,
     },
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -269,7 +269,7 @@ fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         probe,
         target,
         0.18,

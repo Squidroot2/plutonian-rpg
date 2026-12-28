@@ -59,19 +59,9 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
         for candidate in [catalog, &reordered] {
             let mut slot = SaveSlot::open(Some(dir.0.clone()));
             let mut run = RunSave::default();
-            assert!(slot.load_into(
-                0,
-                &mut run,
-                SaveCatalogs {
-                    items: test_items(),
-                    shops: crate::content::test_shops(),
-                    npcs: &crate::content::test_npcs(),
-                    placements: test_placements(),
-                    powers: test_powers(),
-                    recipes: test_recipes(),
-                    skills: candidate,
-                },
-            ));
+            let areas = crate::content::test_areas();
+            let npcs = crate::content::test_npcs();
+            assert!(slot.load_into(0, &mut run, test_save_catalogs(&areas, &npcs, candidate),));
             let loaded = run.checkpoint().expect("loaded checkpoint");
             assert_eq!(loaded.progression.skill_ranks(), skills);
             assert_eq!(loaded.progression.skill_balance(), expected_balance);
@@ -117,7 +107,6 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     let baseline_ranks = attribute_ranks_meeting(catalog, &baseline_skills);
     let baseline_mods =
         SkillModifiers::derive(catalog, &baseline_skills).expect("baseline modifiers");
-
     let dir = TestDirectory::new();
     let (mut world, bed, player, _) = bed_world(dir.path());
     world.entity_mut(player).insert((
@@ -221,20 +210,10 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         let before = fs::read(&bad_path).expect("read invalid file before load");
         let mut slot = SaveSlot::open(Some(bad_dir.0.clone()));
         let mut run = RunSave(world.resource::<RunSave>().0.clone());
+        let areas = crate::content::test_areas();
+        let npcs = crate::content::test_npcs();
         assert!(
-            !slot.load_into(
-                0,
-                &mut run,
-                SaveCatalogs {
-                    items: test_items(),
-                    shops: crate::content::test_shops(),
-                    npcs: &crate::content::test_npcs(),
-                    placements: test_placements(),
-                    powers: test_powers(),
-                    recipes: test_recipes(),
-                    skills: catalog,
-                },
-            ),
+            !slot.load_into(0, &mut run, test_save_catalogs(&areas, &npcs, catalog)),
             "{label} must be rejected"
         );
         if let Some(expected) = expected_error {

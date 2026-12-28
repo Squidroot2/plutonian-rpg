@@ -15,7 +15,7 @@ use crate::{
         quest_ui::{QuestRow, QuestSelection},
         settings::FpsPosition,
     },
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -134,7 +134,7 @@ fn seed(drive: &mut Drive) {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         COURTYARD_SPOT,
         COURTYARD_LOOK_TARGET,
         0.14,

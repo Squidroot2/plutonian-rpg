@@ -1,5 +1,5 @@
-use super::{Catalog, ContentId, positive};
-use crate::world::Area;
+use super::{Areas, Catalog, ContentId, positive};
+use crate::world::AreaId;
 use az::SaturatingAs;
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -38,7 +38,7 @@ pub struct LocationDefinition {
     pub name: String,
     pub kind: LocationKind,
     #[serde(default)]
-    pub area: Area,
+    pub area: AreaId,
     pub position: [f32; 3],
     pub radius_m: f32,
     pub xp: u16,
@@ -49,7 +49,7 @@ pub struct LocationDefinition {
 pub struct Landmark {
     pub id: ContentId,
     #[serde(default)]
-    pub area: Area,
+    pub area: AreaId,
     pub kind: LandmarkKind,
 }
 
@@ -75,7 +75,7 @@ pub struct RegionDefinition {
     pub id: ContentId,
     pub label: String,
     #[serde(default)]
-    pub area: Area,
+    pub area: AreaId,
     #[serde(default)]
     pub min_y: Option<f32>,
     #[serde(default)]
@@ -90,7 +90,7 @@ pub enum RegionBounds {
 }
 
 impl RegionDefinition {
-    pub fn contains(&self, area: Area, position: Vec3) -> bool {
+    pub fn contains(&self, area: AreaId, position: Vec3) -> bool {
         if self.area != area {
             return false;
         }
@@ -143,30 +143,21 @@ fn point_in_polygon(point: Vec2, polygon: &[[f32; 2]]) -> bool {
 
 impl Locations {
     /// Returns the first Region matching `area` and `position` in catalog order.
-    pub fn region_at(&self, area: Area, position: Vec3) -> Option<&RegionDefinition> {
+    pub fn region_at(&self, area: AreaId, position: Vec3) -> Option<&RegionDefinition> {
         self.regions
             .iter()
             .find(|region| region.contains(area, position))
     }
 
-    /// Resolves the HUD current-place label from `area` and `position`, falling back to `area.hud_label()`.
-    pub fn hud_label(&self, area: Area, position: Vec3) -> &str {
+    /// Resolves the HUD current-place label from `area` and `position`, falling back to the
+    /// Area catalog's label for `area`.
+    pub fn hud_label<'a>(&'a self, areas: &'a Areas, area: AreaId, position: Vec3) -> &'a str {
         self.region_at(area, position)
-            .map_or_else(|| area.hud_label(), |region| region.label.as_str())
+            .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
     }
 }
 
 const REGION_GRID_SIDE: u16 = 16;
-
-const fn area_index(area: Area) -> usize {
-    match area {
-        Area::NivalisBasin => 0,
-        Area::OldRelay => 1,
-        Area::WormNest => 2,
-        Area::InnCellar => 3,
-        Area::ClaraAbbey => 4,
-    }
-}
 
 fn cell_coord(value: f32, min: f32, inv_span: f32) -> usize {
     ((value - min) * inv_span)
@@ -235,40 +226,41 @@ impl AreaRegionGrid {
 }
 
 struct RegionIndex {
-    areas: [Option<AreaRegionGrid>; Area::COUNT],
+    areas: std::collections::BTreeMap<AreaId, AreaRegionGrid>,
 }
 
 impl RegionIndex {
     fn build(regions: &[RegionDefinition]) -> Self {
-        let mut bounds: [Option<([f32; 2], [f32; 2])>; Area::COUNT] = [None; Area::COUNT];
+        let mut bounds: std::collections::BTreeMap<AreaId, ([f32; 2], [f32; 2])> =
+            std::collections::BTreeMap::new();
         for region in regions {
             let Some((r_min, r_max)) = region.xz_bounds() else {
                 continue;
             };
-            let slot = &mut bounds[area_index(region.area)];
-            *slot = Some(match *slot {
-                None => (r_min, r_max),
-                Some((min, max)) => (
-                    [min[0].min(r_min[0]), min[1].min(r_min[1])],
-                    [max[0].max(r_max[0]), max[1].max(r_max[1])],
-                ),
-            });
+            let slot = bounds.entry(region.area).or_insert((r_min, r_max));
+            slot.0[0] = slot.0[0].min(r_min[0]);
+            slot.0[1] = slot.0[1].min(r_min[1]);
+            slot.1[0] = slot.1[0].max(r_max[0]);
+            slot.1[1] = slot.1[1].max(r_max[1]);
         }
-        let mut areas = bounds.map(|entry| entry.map(|(min, max)| AreaRegionGrid::new(min, max)));
+        let mut areas: std::collections::BTreeMap<AreaId, AreaRegionGrid> = bounds
+            .into_iter()
+            .map(|(area, (min, max))| (area, AreaRegionGrid::new(min, max)))
+            .collect();
         for (region_idx, region) in regions.iter().enumerate() {
             let Some((r_min, r_max)) = region.xz_bounds() else {
                 continue;
             };
-            if let Some(grid) = &mut areas[area_index(region.area)] {
+            if let Some(grid) = areas.get_mut(&region.area) {
                 grid.insert(region_idx, r_min, r_max);
             }
         }
         Self { areas }
     }
 
-    fn candidates(&self, area: Area, position: Vec3) -> &[usize] {
-        self.areas[area_index(area)]
-            .as_ref()
+    fn candidates(&self, area: AreaId, position: Vec3) -> &[usize] {
+        self.areas
+            .get(&area)
             .map_or(&[], |grid| grid.candidates(position))
     }
 }
@@ -279,7 +271,7 @@ impl RegionIndex {
 #[derive(Default)]
 pub struct RegionCache {
     index: Option<RegionIndex>,
-    last_query: Option<(Area, Vec3, Option<usize>)>,
+    last_query: Option<(AreaId, Vec3, Option<usize>)>,
 }
 
 impl RegionCache {
@@ -293,7 +285,7 @@ impl RegionCache {
     pub fn region_at<'a>(
         &mut self,
         locations: &'a Locations,
-        area: Area,
+        area: AreaId,
         position: Vec3,
     ) -> Option<&'a RegionDefinition> {
         if let Some((cached_area, cached_pos, cached_idx)) = self.last_query
@@ -314,19 +306,41 @@ impl RegionCache {
         matched.map(|idx| &locations.regions[idx])
     }
 
-    /// Resolves the HUD current-place label from `area` and `position`, falling back to `area.hud_label()`.
+    /// Resolves the HUD current-place label from `area` and `position`, falling back to the
+    /// Area catalog's label for `area`.
     pub fn hud_label<'a>(
         &mut self,
+        areas: &'a Areas,
         locations: &'a Locations,
-        area: Area,
+        area: AreaId,
         position: Vec3,
     ) -> &'a str {
         self.region_at(locations, area, position)
-            .map_or_else(|| area.hud_label(), |region| region.label.as_str())
+            .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
     }
 }
 
 impl Locations {
+    /// Every location, landmark and region must name a defined Area.
+    pub(crate) fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
+        for location in &self.locations {
+            areas.require(
+                location.area,
+                &format!("Location {} field area", location.id),
+            )?;
+        }
+        for landmark in &self.landmarks {
+            areas.require(
+                landmark.area,
+                &format!("Landmark {} field area", landmark.id),
+            )?;
+        }
+        for region in &self.regions {
+            areas.require(region.area, &format!("Region {} field area", region.id))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for location in &self.locations {
@@ -436,12 +450,13 @@ mod tests {
 
     #[test]
     fn hud_label_resolves_regions_vertical_cave_overlaps_and_area_fallbacks() {
+        let areas = crate::content::test_areas();
         let mut catalog = Locations {
             locations: vec![LocationDefinition {
                 id: ContentId::new("nivalis"),
                 name: "Nivalis".to_owned(),
                 kind: LocationKind::Settlement,
-                area: Area::NivalisBasin,
+                area: AreaId::NivalisBasin,
                 position: [0.0, 0.0, 0.0],
                 radius_m: 10.0,
                 xp: 0,
@@ -451,7 +466,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("cavern"),
                     label: "CAVERN".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: Some(5.0),
                     bounds: RegionBounds::Box {
@@ -462,7 +477,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("flats"),
                     label: "FLATS".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Polygon(vec![
@@ -475,7 +490,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("settlement"),
                     label: "SETTLEMENT".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -487,35 +502,35 @@ mod tests {
         };
 
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
             "SETTLEMENT"
         );
         // Outside every Region falls back to Area::NivalisBasin's display name.
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, -25.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(0.0, 0.0, -25.0)),
             "NIVALIS BASIN"
         );
         // Overlapping Regions pick the first matching catalog entry, and reverse crossings restore it.
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(-11.0, 0.0, 12.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(-11.0, 0.0, 12.0)),
             "FLATS"
         );
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 12.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(0.0, 0.0, 12.0)),
             "SETTLEMENT"
         );
         // Vertical ceiling separates an underground Region from terrain above.
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(10.0, 0.0, 30.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(10.0, 0.0, 30.0)),
             "CAVERN"
         );
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(10.0, 10.0, 30.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(10.0, 10.0, 30.0)),
             "NIVALIS BASIN"
         );
         // Area without Regions uses its own fallback display name regardless of coordinates.
         assert_eq!(
-            catalog.hud_label(Area::OldRelay, Vec3::new(0.0, 0.0, 0.0)),
+            catalog.hud_label(&areas, AreaId::OldRelay, Vec3::new(0.0, 0.0, 0.0)),
             "THE OLD RELAY"
         );
 
@@ -524,7 +539,7 @@ mod tests {
             RegionDefinition {
                 id: ContentId::new("inner"),
                 label: "INNER".to_owned(),
-                area: Area::NivalisBasin,
+                area: AreaId::NivalisBasin,
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
@@ -534,17 +549,18 @@ mod tests {
             },
         );
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(0.0, 0.0, 0.0)),
             "INNER"
         );
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(5.0, 0.0, 0.0)),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(5.0, 0.0, 0.0)),
             "SETTLEMENT"
         );
     }
 
     #[test]
     fn shipped_catalog_regions_resolve_from_their_authored_bounds() {
+        let areas = crate::content::test_areas();
         let catalog: Locations = ron::from_str(include_str!(
             "../../../../data/locations/catalog.location.ron"
         ))
@@ -584,24 +600,29 @@ mod tests {
             }
         }
         assert_eq!(
-            catalog.hud_label(Area::NivalisBasin, Vec3::new(10_000.0, 0.0, 10_000.0)),
-            Area::NivalisBasin.hud_label()
+            catalog.hud_label(
+                &areas,
+                AreaId::NivalisBasin,
+                Vec3::new(10_000.0, 0.0, 10_000.0)
+            ),
+            areas.hud_label(AreaId::NivalisBasin)
         );
         assert_eq!(
-            catalog.hud_label(Area::OldRelay, Vec3::ZERO),
-            Area::OldRelay.hud_label()
+            catalog.hud_label(&areas, AreaId::OldRelay, Vec3::ZERO),
+            areas.hud_label(AreaId::OldRelay)
         );
     }
 
     #[test]
     fn region_cache_matches_linear_scan_across_shipped_regions_and_boundaries() {
+        let areas = crate::content::test_areas();
         let catalog: Locations = ron::from_str(include_str!(
             "../../../../data/locations/catalog.location.ron"
         ))
         .expect("shipped location catalog parses");
         let mut cache = RegionCache::default();
 
-        for area in [Area::NivalisBasin, Area::OldRelay, Area::WormNest] {
+        for area in [AreaId::NivalisBasin, AreaId::OldRelay, AreaId::WormNest] {
             for y in [-5.0_f32, 0.0, 8.0, 8.5, 15.0] {
                 for x_step in -15..=4 {
                     let x = f32::from(i16::try_from(x_step).expect("small step")) * 10.0;
@@ -609,8 +630,8 @@ mod tests {
                         let z = f32::from(i16::try_from(z_step).expect("small step")) * 10.0;
                         let pos = Vec3::new(x, y, z);
                         assert_eq!(
-                            cache.hud_label(&catalog, area, pos),
-                            catalog.hud_label(area, pos),
+                            cache.hud_label(&areas, &catalog, area, pos),
+                            catalog.hud_label(&areas, area, pos),
                             "mismatch at {area:?} {pos}"
                         );
                         // Repeat same query to exercise stationary cache hit.
@@ -632,8 +653,8 @@ mod tests {
             Vec3::new(f32::NAN, 0.0, 0.0),
         ] {
             assert_eq!(
-                cache.hud_label(&catalog, Area::NivalisBasin, pos),
-                catalog.hud_label(Area::NivalisBasin, pos),
+                cache.hud_label(&areas, &catalog, AreaId::NivalisBasin, pos),
+                catalog.hud_label(&areas, AreaId::NivalisBasin, pos),
                 "boundary mismatch at {pos}"
             );
         }
@@ -641,6 +662,7 @@ mod tests {
 
     #[test]
     fn region_cache_avoids_full_scan_and_refreshes_on_invalidate() {
+        let areas = crate::content::test_areas();
         let mut catalog = Locations {
             locations: Vec::new(),
             landmarks: Vec::new(),
@@ -648,7 +670,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("distant"),
                     label: "DISTANT".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -659,7 +681,7 @@ mod tests {
                 RegionDefinition {
                     id: ContentId::new("center"),
                     label: "CENTER".to_owned(),
-                    area: Area::NivalisBasin,
+                    area: AreaId::NivalisBasin,
                     min_y: None,
                     max_y: None,
                     bounds: RegionBounds::Box {
@@ -672,18 +694,18 @@ mod tests {
         let index = RegionIndex::build(&catalog.regions);
         let position = Vec3::ZERO;
 
-        assert_eq!(index.candidates(Area::NivalisBasin, position), &[1]);
+        assert_eq!(index.candidates(AreaId::NivalisBasin, position), &[1]);
         assert!(
             index
-                .candidates(Area::NivalisBasin, Vec3::new(-10.0, 0.0, -10.0))
+                .candidates(AreaId::NivalisBasin, Vec3::new(-10.0, 0.0, -10.0))
                 .is_empty()
         );
-        assert!(index.candidates(Area::OldRelay, Vec3::ZERO).is_empty());
+        assert!(index.candidates(AreaId::OldRelay, Vec3::ZERO).is_empty());
 
         let mut cache = RegionCache::default();
         assert_eq!(
-            cache.hud_label(&catalog, Area::NivalisBasin, position),
-            catalog.hud_label(Area::NivalisBasin, position)
+            cache.hud_label(&areas, &catalog, AreaId::NivalisBasin, position),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, position)
         );
         // Shift the cached index onto the distant region so a stale lookup can't pass.
         catalog.regions.insert(
@@ -691,7 +713,7 @@ mod tests {
             RegionDefinition {
                 id: ContentId::new("override_center"),
                 label: "OVERRIDE".to_owned(),
-                area: Area::NivalisBasin,
+                area: AreaId::NivalisBasin,
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
@@ -702,8 +724,8 @@ mod tests {
         );
         cache.invalidate();
         assert_eq!(
-            cache.hud_label(&catalog, Area::NivalisBasin, position),
-            catalog.hud_label(Area::NivalisBasin, position)
+            cache.hud_label(&areas, &catalog, AreaId::NivalisBasin, position),
+            catalog.hud_label(&areas, AreaId::NivalisBasin, position)
         );
     }
 }

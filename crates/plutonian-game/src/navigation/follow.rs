@@ -5,7 +5,7 @@ use super::{
     queue::{PathKey, PathPriority, PathQueue, PathRequest, PathResult, PathTicket, PollResult},
     size::AgentSize,
 };
-use crate::world::Area;
+use crate::world::AreaId;
 use bevy::prelude::*;
 
 /// The shortest time between two plans for one follower.
@@ -112,7 +112,7 @@ fn flat_distance(from: Vec3, to: Vec3) -> f32 {
 
 #[derive(Debug)]
 struct Plan {
-    area: Area,
+    area: AreaId,
     goal: Vec3,
     route: Result<Route, PathError>,
 }
@@ -120,7 +120,7 @@ struct Plan {
 #[derive(Clone, Copy, Debug)]
 struct PendingRequest {
     ticket: PathTicket,
-    area: Area,
+    area: AreaId,
     start: Vec3,
     goal: Vec3,
     priority: PathPriority,
@@ -192,7 +192,7 @@ impl PathFollower {
         &mut self,
         queue: &mut PathQueue,
         key: PathKey,
-        area: Area,
+        area: AreaId,
         priority: PathPriority,
         position: Vec3,
         goal: Vec3,
@@ -340,7 +340,7 @@ impl PathFollower {
         &mut self,
         queue: &mut PathQueue,
         key: PathKey,
-        area: Area,
+        area: AreaId,
         priority: PathPriority,
         position: Vec3,
         goal: Vec3,
@@ -401,7 +401,7 @@ mod tests {
                 outcome = self.follower.follow(
                     &mut self.queue,
                     self.key,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     PathPriority::Routine,
                     position,
                     goal,
@@ -504,7 +504,7 @@ mod tests {
                 follower.follow(
                     &mut queue,
                     key,
-                    Area::NivalisBasin,
+                    AreaId::NivalisBasin,
                     PathPriority::Routine,
                     position,
                     goal,
@@ -517,7 +517,7 @@ mod tests {
             let steered = follower.follow(
                 &mut queue,
                 key,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 PathPriority::Routine,
                 position,
                 goal,
@@ -539,7 +539,7 @@ mod tests {
             let outcome = follower.follow(
                 &mut queue,
                 key,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 PathPriority::Routine,
                 Vec3::ZERO,
                 Vec3::X,
@@ -590,7 +590,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 PathPriority::Routine,
                 start,
                 goal,
@@ -607,7 +607,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 PathPriority::Routine,
                 start,
                 goal,
@@ -626,7 +626,7 @@ mod tests {
             follower.follow(
                 &mut queue,
                 key,
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 PathPriority::Routine,
                 drifted,
                 goal,

@@ -25,7 +25,7 @@ pub(super) fn record_disposable_deaths(
             && class.is_disposable()
         {
             let day = clock.day;
-            *clock.last_kill_mut(loot.area) = Some(day);
+            clock.record_kill(loot.area, day);
         }
     }
 }
@@ -210,7 +210,7 @@ fn apply_projected_rest(
 fn select_checkpoint_bed(
     requested: &[(Entity, Option<ValidatedAllocation>)],
     beds: &Query<&CheckpointBed>,
-    area: Area,
+    area: AreaId,
 ) -> Option<(ContentId, Option<ValidatedAllocation>)> {
     requested.iter().find_map(|(entity, allocation)| {
         beds.get(*entity)
@@ -262,7 +262,7 @@ fn assemble_bed_snapshot(
         &Hostility,
         &ShopUnlocks,
         &RespawnClock,
-        &[Area],
+        &[AreaId],
         &CollectedPickups,
         &Placements,
         &Npcs,
@@ -352,11 +352,7 @@ fn assemble_bed_snapshot(
             },
             unlocked_shops: shop_unlocks.unlocked().collect(),
             day: next_clock.day,
-            nivalis_basin_last_kill: next_clock.nivalis_basin_last_kill,
-            relay_last_kill: next_clock.relay_last_kill,
-            worm_nest_last_kill: next_clock.worm_nest_last_kill,
-            inn_cellar_last_kill: next_clock.inn_cellar_last_kill,
-            clara_abbey_last_kill: next_clock.clara_abbey_last_kill,
+            last_kill_days: next_clock.last_kill_days.clone(),
             auditor_meeting_day: next_clock.auditor_meeting_day,
         },
         collected_pickups: collected_pickups_after_renewal(collected, placements, due),
@@ -687,7 +683,7 @@ fn merged_merchants(
 fn commit_sleep_effects(
     clock: &mut RespawnClock,
     next: RespawnClock,
-    due: Vec<Area>,
+    due: Vec<AreaId>,
     renewals: &mut MessageWriter<RenewArea>,
     (mut pools, ranks, mut meal): (DerivedPoolsItem, &AttributeRanks, Mut<Meal>),
     last_discovery: &mut LastDiscovery,
@@ -757,7 +753,7 @@ pub fn bed_area(
     entity: Entity,
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
-) -> Option<Area> {
+) -> Option<AreaId> {
     let (checkpoint, member) = beds.get(entity).ok()?;
     if let Some(checkpoint) = checkpoint {
         return checkpoint_origin(checkpoint.0).map(|origin| origin.area);
@@ -920,13 +916,14 @@ pub fn reset_session(world: &mut World) {
         .map_or_else(RespawnClock::default, |save| {
             RespawnClock::from_world(&save.world)
         });
-    let due: Vec<Area> = Area::VARIANTS
-        .iter()
+    let due: Vec<AreaId> = clock
+        .last_kill_days
+        .keys()
         .copied()
         .filter(|&area| clock.due(area))
         .collect();
     for &area in &due {
-        *clock.last_kill_mut(area) = None;
+        clock.clear_kill(area);
     }
     world.insert_resource(clock);
     if let Some(save) = &checkpoint {
@@ -954,15 +951,17 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(DungeonProgress::default());
         world.insert_resource(WaystoneRepairs::default());
     }
-    let startup = checkpoint.as_deref().map_or_else(Area::default, |save| {
+    let startup = checkpoint.as_deref().map_or_else(AreaId::default, |save| {
         checkpoint_origin(save.checkpoint_bed)
             .expect("validated checkpoint bed resolves to an origin")
             .area
     });
+    let area_ids: Vec<AreaId> = world.resource::<crate::content::Areas>().ids().collect();
     world.insert_resource(LiveAreaRecords::for_new_session(
         checkpoint.as_deref(),
         world.resource::<Npcs>(),
         world.resource::<Placements>(),
+        &area_ids,
         &due,
         startup,
     ));

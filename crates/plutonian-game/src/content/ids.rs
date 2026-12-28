@@ -9,7 +9,18 @@
 macro_rules! catalog_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize)]
+        #[derive(
+            Clone,
+            Copy,
+            PartialEq,
+            Eq,
+            PartialOrd,
+            Ord,
+            Hash,
+            serde::Deserialize,
+            bitcode::Encode,
+            bitcode::Decode,
+        )]
         #[serde(transparent)]
         pub struct $name($crate::content::ContentId);
 

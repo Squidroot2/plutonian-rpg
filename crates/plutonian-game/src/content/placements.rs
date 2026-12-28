@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, NpcRole, Npcs};
+use super::{Areas, Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, NpcRole, Npcs};
 use crate::{
     enemy,
     guard::GuardPost,
@@ -7,7 +7,7 @@ use crate::{
     save::EncounterId,
     storage::{ChestId, ChestStorage},
     terrain::ground_heading,
-    world::{Area, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SpawnAreaContent, WorldLayout},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -38,14 +38,14 @@ struct Stock {
 #[derive(Component, Clone, Copy)]
 pub struct PlacedPickup {
     pub id: ContentId,
-    pub area: Area,
+    pub area: AreaId,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickupPlacement {
     pub id: ContentId,
-    pub area: Area,
+    pub area: AreaId,
     pub(crate) position: [f32; 3],
     pub(crate) stack: Pickup,
     /// Whether a gathered pickup returns when its area renews.
@@ -178,7 +178,7 @@ impl SawjawChamber {
 pub struct PlacedEncounter {
     pub id: ContentId,
     pub enemy: ContentId,
-    pub area: Area,
+    pub area: AreaId,
     pub position: [f32; 3],
     #[serde(default)]
     pub(crate) yaw_degrees: f32,
@@ -247,7 +247,7 @@ fn default_speaker_height() -> f32 {
 pub struct NpcPlacement {
     pub id: ContentId,
     pub npc: NpcId,
-    pub area: Area,
+    pub area: AreaId,
     pub position: [f32; 3],
     pub facing_xz: [f32; 2],
     #[serde(default = "default_speaker_height")]
@@ -313,17 +313,15 @@ impl Placements {
         let mut storeroom = None;
         let mut cellar = BTreeSet::new();
         for entry in self.group(EncounterGroup::InnInfestation) {
-            match entry.area {
-                Area::NivalisBasin => {
-                    if storeroom.is_some() {
-                        return None;
-                    }
-                    storeroom = Some(entry.id);
+            if entry.area == AreaId::NivalisBasin {
+                if storeroom.is_some() {
+                    return None;
                 }
-                Area::InnCellar => {
-                    cellar.insert(entry.id);
-                }
-                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => return None,
+                storeroom = Some(entry.id);
+            } else if entry.area == AreaId::InnCellar {
+                cellar.insert(entry.id);
+            } else {
+                return None;
             }
         }
         let storeroom = storeroom?;
@@ -366,10 +364,27 @@ impl Placements {
     }
 
     /// The pickups that return when `area` renews, such as gathered plants and outcrops.
-    pub fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
+    pub fn renewing_pickups(&self, area: AreaId) -> impl Iterator<Item = &PickupPlacement> {
         self.pickups
             .iter()
             .filter(move |entry| entry.renews && entry.area == area)
+    }
+
+    /// Every placement must name a defined Area.
+    pub(crate) fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
+        for entry in &self.pickups {
+            areas.require(entry.area, &format!("Pickup {} field area", entry.id))?;
+        }
+        for entry in &self.encounters {
+            areas.require(entry.area, &format!("Encounter {} field area", entry.id))?;
+        }
+        for entry in &self.npc_placements {
+            areas.require(
+                entry.area,
+                &format!("NPC placement {} field area", entry.id),
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn validate(
@@ -566,7 +581,7 @@ impl Placements {
                     npc,
                     NpcId::Nemi | NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo
                 )
-                || npcs.area(npc) == Area::ClaraAbbey
+                || npcs.area(npc) == AreaId::ClaraAbbey
             {
                 return Err(format!(
                     "NPC placement {id} field npc {npc} is already spawned by a dedicated mechanic"
@@ -680,10 +695,11 @@ impl Placements {
         let mut cellar_count = 0_usize;
         for entry in &self.encounters {
             let id = entry.id;
-            if entry.area == Area::InnCellar && entry.group != Some(EncounterGroup::InnInfestation)
+            if entry.area == AreaId::InnCellar
+                && entry.group != Some(EncounterGroup::InnInfestation)
             {
                 return Err(format!(
-                    "Encounter {id} in Area::InnCellar must set group: Some(InnInfestation)"
+                    "Encounter {id} in the inn cellar must set group: Some(InnInfestation)"
                 ));
             }
             if entry.group != Some(EncounterGroup::InnInfestation) {
@@ -697,50 +713,46 @@ impl Placements {
             let enemy = enemies
                 .get(entry.enemy)
                 .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
-            match entry.area {
-                Area::NivalisBasin => {
-                    if enemy.archetype() != EnemyArchetype::Roach {
-                        return Err(format!(
-                            "Nivalis Basin inn infestation encounter {id} must use Roach"
-                        ));
-                    }
-                    if surface_count > 0 {
-                        return Err(format!(
-                            "Duplicate Nivalis Basin inn infestation encounter {id}"
-                        ));
-                    }
-                    surface_count += 1;
-                }
-                Area::InnCellar => {
-                    if !matches!(
-                        enemy.archetype(),
-                        EnemyArchetype::Roach
-                            | EnemyArchetype::ChargerRoach
-                            | EnemyArchetype::SpitterRoach
-                    ) {
-                        return Err(format!(
-                            "Cellar inn infestation encounter {id} must use a roach archetype"
-                        ));
-                    }
-                    cellar_count += 1;
-                }
-                Area::OldRelay | Area::WormNest | Area::ClaraAbbey => {
+            if entry.area == AreaId::NivalisBasin {
+                if enemy.archetype() != EnemyArchetype::Roach {
                     return Err(format!(
-                        "Inn infestation encounter {id} cannot belong to {:?}",
-                        entry.area
+                        "Nivalis Basin inn infestation encounter {id} must use Roach"
                     ));
                 }
+                if surface_count > 0 {
+                    return Err(format!(
+                        "Duplicate Nivalis Basin inn infestation encounter {id}"
+                    ));
+                }
+                surface_count += 1;
+            } else if entry.area == AreaId::InnCellar {
+                if !matches!(
+                    enemy.archetype(),
+                    EnemyArchetype::Roach
+                        | EnemyArchetype::ChargerRoach
+                        | EnemyArchetype::SpitterRoach
+                ) {
+                    return Err(format!(
+                        "Cellar inn infestation encounter {id} must use a roach archetype"
+                    ));
+                }
+                cellar_count += 1;
+            } else {
+                return Err(format!(
+                    "Inn infestation encounter {id} cannot belong to Area {}",
+                    entry.area
+                ));
             }
         }
         if surface_count > 0 && cellar_count == 0 {
             return Err(
-                "Inn infestation requires at least one Area::InnCellar encounter alongside the Nivalis Basin storeroom roach"
+                "Inn infestation requires at least one inn-cellar encounter alongside the Nivalis Basin storeroom roach"
                     .into(),
             );
         }
         if surface_count == 0 && cellar_count > 0 {
             return Err(
-                "Inn infestation requires one Nivalis Basin storeroom roach alongside Area::InnCellar encounters"
+                "Inn infestation requires one Nivalis Basin storeroom roach alongside inn-cellar encounters"
                     .into(),
             );
         }
@@ -927,7 +939,7 @@ mod tests {
         app.cleanup();
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
-            area: crate::world::Area::NivalisBasin,
+            area: crate::world::AreaId::NivalisBasin,
             seed_pickups: true,
         });
         world.flush();
@@ -1027,7 +1039,7 @@ mod tests {
         app.cleanup();
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
-            area: crate::world::Area::NivalisBasin,
+            area: crate::world::AreaId::NivalisBasin,
             seed_pickups: true,
         });
         world.flush();
@@ -1039,7 +1051,7 @@ mod tests {
                 guard_id,
                 guard_class,
                 Dead,
-                CorpseLoot::empty(Area::NivalisBasin),
+                CorpseLoot::empty(AreaId::NivalisBasin),
             ))
             .id();
         world
@@ -1056,7 +1068,7 @@ mod tests {
             .expect("consequential pose")
             .translation = pose;
 
-        world.write_message(crate::save::RenewArea(Area::NivalisBasin));
+        world.write_message(crate::save::RenewArea(AreaId::NivalisBasin));
         world
             .run_system_once(renew_encounters)
             .expect("renewal system");

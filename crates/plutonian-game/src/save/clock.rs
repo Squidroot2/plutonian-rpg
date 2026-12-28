@@ -60,11 +60,9 @@ impl std::fmt::Display for PlutonianDate {
 #[derive(Resource, Clone, Default)]
 pub struct RespawnClock {
     pub(super) day: u32,
-    pub(super) nivalis_basin_last_kill: Option<u32>,
-    pub(super) relay_last_kill: Option<u32>,
-    pub(super) worm_nest_last_kill: Option<u32>,
-    pub(super) inn_cellar_last_kill: Option<u32>,
-    pub(super) clara_abbey_last_kill: Option<u32>,
+    /// The day each Area last had a kill that renewal counts, by Area.
+    /// Areas with no entry have had no such kill.
+    pub(super) last_kill_days: std::collections::BTreeMap<AreaId, u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 
@@ -72,11 +70,7 @@ impl RespawnClock {
     pub(super) fn from_world(world: &SavedWorld) -> Self {
         Self {
             day: world.day,
-            nivalis_basin_last_kill: world.nivalis_basin_last_kill,
-            relay_last_kill: world.relay_last_kill,
-            worm_nest_last_kill: world.worm_nest_last_kill,
-            inn_cellar_last_kill: world.inn_cellar_last_kill,
-            clara_abbey_last_kill: world.clara_abbey_last_kill,
+            last_kill_days: world.last_kill_days.clone(),
             auditor_meeting_day: world.auditor_meeting_day,
         }
     }
@@ -101,45 +95,38 @@ impl RespawnClock {
         }
     }
 
-    pub fn last_kill(&self, area: Area) -> Option<u32> {
-        match area {
-            Area::NivalisBasin => self.nivalis_basin_last_kill,
-            Area::OldRelay => self.relay_last_kill,
-            Area::WormNest => self.worm_nest_last_kill,
-            Area::InnCellar => self.inn_cellar_last_kill,
-            Area::ClaraAbbey => self.clara_abbey_last_kill,
-        }
+    pub fn last_kill(&self, area: AreaId) -> Option<u32> {
+        self.last_kill_days.get(&area).copied()
     }
 
-    pub(super) fn last_kill_mut(&mut self, area: Area) -> &mut Option<u32> {
-        match area {
-            Area::NivalisBasin => &mut self.nivalis_basin_last_kill,
-            Area::OldRelay => &mut self.relay_last_kill,
-            Area::WormNest => &mut self.worm_nest_last_kill,
-            Area::InnCellar => &mut self.inn_cellar_last_kill,
-            Area::ClaraAbbey => &mut self.clara_abbey_last_kill,
-        }
+    pub(super) fn record_kill(&mut self, area: AreaId, day: u32) {
+        self.last_kill_days.insert(area, day);
     }
 
-    pub(super) fn due(&self, area: Area) -> bool {
+    pub(super) fn clear_kill(&mut self, area: AreaId) {
+        self.last_kill_days.remove(&area);
+    }
+
+    pub(super) fn due(&self, area: AreaId) -> bool {
         self.last_kill(area)
             .is_some_and(|day| self.day.saturating_sub(day) >= RESPAWN_DAYS)
     }
 }
 
 #[derive(Message)]
-pub struct RenewArea(pub Area);
+pub struct RenewArea(pub AreaId);
 
-pub(super) fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<Area>) {
+pub(super) fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<AreaId>) {
     let mut next = clock.clone();
     next.day = next.day.saturating_add(1);
-    let due: Vec<_> = Area::VARIANTS
-        .iter()
+    let due: Vec<_> = next
+        .last_kill_days
+        .keys()
         .copied()
         .filter(|&area| next.due(area))
         .collect();
     for &area in &due {
-        *next.last_kill_mut(area) = None;
+        next.clear_kill(area);
     }
     (next, due)
 }
