@@ -122,10 +122,13 @@ pub(super) fn all_hold(conditions: &[Condition], context: &DialogueContextRef<'_
 
 /// Pick the first outcome whose conditions hold, then apply its effects.
 /// Every condition is read before any effect, so an effect never changes the choice.
+/// Returns `None` when the selected outcome's effects cannot all apply: no other
+/// outcome is tried, no reply is owed, and every gameplay owner is left untouched,
+/// so the caller can refresh its choices instead of presenting a success.
 pub(super) fn resolve<'a>(
     outcomes: &'a [Outcome],
     context: &mut DialogueContextMut<'_>,
-) -> &'a Outcome {
+) -> Option<&'a Outcome> {
     let outcome = {
         let context = context.as_read_only();
         outcomes
@@ -133,10 +136,29 @@ pub(super) fn resolve<'a>(
             .find(|outcome| all_hold(&outcome.when, &context))
             .expect("dialogue loading requires a final unconditional outcome")
     };
-    for effect in &outcome.effects {
+    apply_effects(&outcome.effects, context).then_some(outcome)
+}
+
+/// Apply an ordered effect list as a whole, or not at all.
+///
+/// Every fallible operation is first checked against a projected inventory
+/// that accounts for earlier transfers in the list, including remaining
+/// capacity. Only when every operation can succeed are the effects committed,
+/// once and in authored order, through their gameplay owners. A failed check
+/// therefore leaves inventory, scrip, recipes, shop flags, journal and queued
+/// XP untouched. The other effects (journal, recipe, shop, rank) cannot fail.
+pub(super) fn apply_effects(effects: &[Effect], context: &mut DialogueContextMut<'_>) -> bool {
+    let mut projected = (*context.inventory).clone();
+    if !effects
+        .iter()
+        .all(|effect| effect.can_apply(&mut projected, context))
+    {
+        return false;
+    }
+    for effect in effects {
         effect.apply(context);
     }
-    outcome
+    true
 }
 
 impl Condition {
@@ -265,32 +287,65 @@ fn validate_predicate(
 }
 
 impl Effect {
+    /// Whether this effect's item move (if any) succeeds against `inventory`,
+    /// applying the move to it so later effects see earlier transfers.
+    /// `EnsureItem` hands over only what bringing the total to `count` lacks,
+    /// while `GiveItem` adds the full quantity on top of what is carried.
+    fn inventory_move(&self, inventory: &mut Inventory, items: &Items) -> bool {
+        match *self {
+            Self::TakeItem { item, count } | Self::SellItem { item, count } => {
+                inventory.remove(item, count)
+            }
+            Self::EnsureItem { item, count } => {
+                let missing = count.saturating_sub(inventory.count(item));
+                missing == 0 || inventory.add(item, missing, items)
+            }
+            Self::GiveItem { item, count } => inventory.add(item, count, items),
+            Self::Record(_)
+            | Self::Emit(_)
+            | Self::RecordFact(_)
+            | Self::LearnRecipe(_)
+            | Self::UnlockShop(_)
+            | Self::SetOrderRank(_) => true,
+        }
+    }
+
+    /// Whether this effect can apply (against the projected inventory, which
+    /// this updates) once earlier effects in its list have been accounted for.
+    fn can_apply(&self, projected: &mut Inventory, context: &DialogueContextMut<'_>) -> bool {
+        match *self {
+            Self::SellItem { item, .. } => {
+                item_prices(context.items, item, context.charm).is_some()
+                    && self.inventory_move(projected, context.items)
+            }
+            _ => self.inventory_move(projected, context.items),
+        }
+    }
+
+    /// Commit this effect through its gameplay owner. Item moves were proven
+    /// by `can_apply` against the projected inventory in authored order, so a
+    /// failure here would mean the check and the commit diverged.
     fn apply(&self, context: &mut DialogueContextMut<'_>) {
         match *self {
             Self::Record(action) => context.journal.record(action),
             Self::Emit(event) => context.journal.record_event(event),
             Self::RecordFact(fact) => context.journal.record_fact(fact),
             Self::LearnRecipe(recipe) => context.known_recipes.learn(recipe),
-            Self::TakeItem { item, count } => take_items(context, item, count),
-            Self::EnsureItem { item, count } => {
-                let missing = count.saturating_sub(context.inventory.count(item));
+            Self::TakeItem { .. } | Self::EnsureItem { .. } | Self::GiveItem { .. } => {
                 assert!(
-                    missing == 0 || context.inventory.add(item, missing, context.items),
-                    "dialogue loading requires proof that {item} fits before handing it over"
-                );
-            }
-            Self::GiveItem { item, count } => {
-                assert!(
-                    context.inventory.add(item, count, context.items),
-                    "dialogue loading requires proof that {item} fits before handing it over"
+                    self.inventory_move(&mut context.inventory, context.items),
+                    "checked effects apply in order"
                 );
             }
             Self::SellItem { item, count } => {
                 let payout = item_prices(context.items, item, context.charm)
-                    .expect("dialogue loading rejects selling an untradable item")
+                    .expect("checked effects sell a tradable item")
                     .sell
                     .saturating_mul(u64::from(count));
-                take_items(context, item, count);
+                assert!(
+                    self.inventory_move(&mut context.inventory, context.items),
+                    "checked effects apply in order"
+                );
                 context.scrip.0 = context.scrip.0.saturating_add(payout);
             }
             Self::UnlockShop(shop) => context.shop_unlocks.unlock(shop),
@@ -360,13 +415,6 @@ impl Effect {
             _ => Ok(()),
         }
     }
-}
-
-fn take_items(context: &mut DialogueContextMut<'_>, item: ItemKind, count: u32) {
-    assert!(
-        context.inventory.remove(item, count),
-        "dialogue loading requires proof that the player carries {item} before taking it"
-    );
 }
 
 fn validate_count(item: ItemKind, count: u32) -> Result<(), String> {
