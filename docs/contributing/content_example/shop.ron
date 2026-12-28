@@ -1,0 +1,8 @@
+// Added to data/shops/catalog.shop.ron.
+[
+    (
+        id: "brisa",
+        purse: 100,
+        stock: [(item: "methane_ice", quantity: 4)],
+    ),
+]

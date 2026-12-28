@@ -3,6 +3,7 @@
 //! and that bed-save rollback restores the shipped world's gameplay state.
 mod ambient;
 mod area_instances;
+mod authoring_example;
 mod cave;
 mod character_creation;
 mod clara_abbey;

@@ -22,7 +22,17 @@ pub use crate::test_app::{app, step_until};
 pub(crate) const DEFAULT_PLAYER_NAME: &str = "Smoke";
 
 pub(crate) fn game() -> App {
-    let mut app = app();
+    with_game_plugins(app())
+}
+
+/// The full game over another data root, for content that does not ship.
+#[cfg(test)]
+pub(crate) fn game_with_data_root(data: &std::path::Path) -> App {
+    let data = data.to_str().expect("a UTF-8 data root");
+    with_game_plugins(crate::test_app::app_with_data_root(data))
+}
+
+fn with_game_plugins(mut app: App) -> App {
     app.init_asset::<Font>()
         .init_asset::<StandardMaterial>()
         .register_asset_reflect::<StandardMaterial>()

@@ -1,0 +1,4 @@
+// Added to encounters in data/world/catalog.placement.ron.
+[
+    (id: "brisa_stores_worm", enemy: "ice_worm", area: NivalisBasin, position: (20.0, 2.0, 40.0), yaw_degrees: 0.0),
+]
