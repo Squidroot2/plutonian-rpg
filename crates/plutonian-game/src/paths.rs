@@ -56,6 +56,12 @@ pub(crate) fn user_directory(xdg: &str, home_suffix: &str) -> Option<PathBuf> {
         .map(|base| base.join("plutonian-rpg"))
 }
 
+/// Directory holding the game's `assets/` tree, resolved via Bevy's base path
+/// and [`desktop_roots`].
+pub fn assets_dir() -> PathBuf {
+    FileAssetReader::get_base_path().join(desktop_roots().0)
+}
+
 /// Relative roots by ancestor distance from the executable directory.
 /// Four levels cover `target/<profile>`, `target/<triple>/<profile>`,
 /// and a custom target directory inside the checkout,

@@ -65,11 +65,23 @@ fn mesh_app_with_cache(
     cache_dir: Option<&std::path::Path>,
     settings_override: Option<fn(&mut NavmeshSettings)>,
 ) -> App {
+    mesh_app_with_stores(blocks, None, cache_dir, settings_override)
+}
+
+fn mesh_app_with_stores(
+    blocks: &[Block],
+    shipped_dir: Option<&std::path::Path>,
+    cache_dir: Option<&std::path::Path>,
+    settings_override: Option<fn(&mut NavmeshSettings)>,
+) -> App {
     let mut app = base_app(STEP);
     app.insert_resource(WorldLayout::SmokeArena)
         .add_plugins(NavigationPlugin);
-    if cache_dir.is_some() || settings_override.is_some() {
+    if shipped_dir.is_some() || cache_dir.is_some() || settings_override.is_some() {
         let mut cache = app.world_mut().resource_mut::<NavigationMeshes>();
+        if let Some(dir) = shipped_dir {
+            cache.use_shipped_meshes(dir.to_path_buf());
+        }
         if let Some(dir) = cache_dir {
             cache.use_disk_cache(dir.to_path_buf());
         }
@@ -369,4 +381,157 @@ fn disk_cache_invalidates_on_terrain_or_setting_change_and_tolerates_write_failu
         0
     );
     assert!(path(&mut uncached, start, goal).is_ok());
+}
+
+#[test]
+fn shipped_meshes_take_precedence_and_reject_changed_terrain_settings_or_corruption() {
+    const CLASSES: usize = AgentSize::VARIANTS.len();
+    let shipped = crate::paths::TempDir::new("plutonian-nav-shipped");
+    let player_cache = crate::paths::TempDir::new("plutonian-nav-player-cache");
+    let empty_cache = crate::paths::TempDir::new("plutonian-nav-empty-cache");
+    let start = Vec3::new(-3.0, 0.0, -3.0);
+    let goal = Vec3::new(-3.0, 0.0, 3.0);
+    let ground = floor(-HALF_M, HALF_M, 0.0);
+    let doorway_blocks = [ground, wall(-HALF_M, -0.7), wall(0.7, HALF_M)];
+
+    let mut seed_shipped = mesh_app_with_stores(&doorway_blocks, None, Some(shipped.path()), None);
+    let expected_route = path(&mut seed_shipped, start, goal).expect("doorway route");
+    let _seed_cache = mesh_app_with_stores(&doorway_blocks, None, Some(player_cache.path()), None);
+
+    // Shipped meshes load without touching or populating an empty player cache.
+    let mut from_shipped = mesh_app_with_stores(
+        &doorway_blocks,
+        Some(shipped.path()),
+        Some(empty_cache.path()),
+        None,
+    );
+    let meshes = from_shipped.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), CLASSES);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), 0);
+    assert_eq!(path(&mut from_shipped, start, goal), Ok(expected_route));
+    assert_eq!(
+        std::fs::read_dir(empty_cache.path())
+            .expect("read empty cache")
+            .count(),
+        0
+    );
+
+    // Shipped takes precedence even when the player cache also has valid meshes.
+    let precedence = mesh_app_with_stores(
+        &doorway_blocks,
+        Some(shipped.path()),
+        Some(player_cache.path()),
+        None,
+    );
+    let meshes = precedence.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), CLASSES);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), 0);
+
+    // A corrupt shipped mesh falls back to the player cache, then generation (writing only cache).
+    let shipped_humanoid = super::disk::file_path(
+        shipped.path(),
+        WorldLayout::SmokeArena,
+        AreaId::NivalisBasin,
+        AgentSize::Humanoid,
+    );
+    let cache_humanoid = super::disk::file_path(
+        player_cache.path(),
+        WorldLayout::SmokeArena,
+        AreaId::NivalisBasin,
+        AgentSize::Humanoid,
+    );
+    let original_humanoid = std::fs::read(&shipped_humanoid).expect("read valid shipped mesh");
+    let stub = b"corrupt";
+    std::fs::write(&shipped_humanoid, stub).expect("corrupt shipped humanoid mesh");
+
+    let fallback_cache = mesh_app_with_stores(
+        &doorway_blocks,
+        Some(shipped.path()),
+        Some(player_cache.path()),
+        None,
+    );
+    let meshes = fallback_cache.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), CLASSES - 1);
+    assert_eq!(meshes.disk_loads(), 1);
+    assert_eq!(meshes.generations(), 0);
+
+    std::fs::remove_file(&cache_humanoid).expect("remove cached humanoid mesh");
+    let mut fallback_gen = mesh_app_with_stores(
+        &doorway_blocks,
+        Some(shipped.path()),
+        Some(player_cache.path()),
+        None,
+    );
+    let meshes = fallback_gen.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), CLASSES - 1);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), 1);
+    assert!(path(&mut fallback_gen, start, goal).is_ok());
+    assert!(
+        cache_humanoid.is_file(),
+        "generated mesh saved to player cache"
+    );
+    assert_eq!(
+        std::fs::read(&shipped_humanoid).expect("shipped mesh stays untouched"),
+        stub
+    );
+
+    // A missing shipped mesh falls back safely and writes only to player cache.
+    std::fs::remove_file(&shipped_humanoid).expect("remove shipped humanoid mesh");
+    std::fs::remove_file(&cache_humanoid).expect("remove cached humanoid mesh");
+    let missing_shipped = mesh_app_with_stores(
+        &doorway_blocks,
+        Some(shipped.path()),
+        Some(player_cache.path()),
+        None,
+    );
+    let meshes = missing_shipped.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), CLASSES - 1);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), 1);
+    assert!(!shipped_humanoid.exists());
+    assert!(cache_humanoid.is_file());
+
+    // Changed terrain rejects shipped meshes and generates from the new geometry.
+    std::fs::write(&shipped_humanoid, &original_humanoid).expect("restore shipped humanoid mesh");
+    let changed_blocks = [ground, wall(-HALF_M, 3.0)];
+    let mut changed_terrain = mesh_app_with_stores(
+        &changed_blocks,
+        Some(shipped.path()),
+        Some(empty_cache.path()),
+        None,
+    );
+    let meshes = changed_terrain.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), 0);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), CLASSES);
+    let detour = path(&mut changed_terrain, start, goal).expect("detour route");
+    assert!(crossing_x(start, &detour) > 3.0, "{detour:?}");
+
+    // Changed settings reject shipped meshes and generate with the new settings.
+    let step_shipped = crate::paths::TempDir::new("plutonian-nav-step-shipped");
+    let step_cache = crate::paths::TempDir::new("plutonian-nav-step-cache");
+    let step_height = MAX_GROUND_STEP + 0.15;
+    let step_blocks = [floor(-HALF_M, 0.0, 0.0), floor(0.0, HALF_M, step_height)];
+    let _seed_step = mesh_app_with_stores(&step_blocks, None, Some(step_shipped.path()), None);
+    let mut changed_settings = mesh_app_with_stores(
+        &step_blocks,
+        Some(step_shipped.path()),
+        Some(step_cache.path()),
+        Some(allow_higher_step),
+    );
+    let meshes = changed_settings.world().resource::<NavigationMeshes>();
+    assert_eq!(meshes.shipped_loads(), 0);
+    assert_eq!(meshes.disk_loads(), 0);
+    assert_eq!(meshes.generations(), CLASSES);
+    assert!(
+        path(
+            &mut changed_settings,
+            Vec3::new(-3.0, 0.0, 0.0),
+            Vec3::new(3.0, step_height, 0.0),
+        )
+        .is_ok()
+    );
 }

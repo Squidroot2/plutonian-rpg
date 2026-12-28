@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = 'assets/models/battery.glb'
 WINDOWS = sys.platform == 'win32'
 PLAYER = 'plutonian-rpg.exe' if WINDOWS else 'plutonian-rpg'
+NAVMESH_TOOL = 'plutonian-navmesh.exe' if WINDOWS else 'plutonian-navmesh'
+NAVMESH_MAGIC = b'PLUTNAV\x00'
 LAUNCH = PLAYER if WINDOWS else './' + PLAYER
 README = f'Extract the entire folder, then run {LAUNCH} from inside it.\n'.encode()
 
@@ -31,7 +33,64 @@ def digest(path):
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
-def runtime_files(root, binary):
+def navmesh_env(asset_root: Path, cache_dir: Path | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    env.pop('CARGO_MANIFEST_DIR', None)
+    env['BEVY_ASSET_ROOT'] = str(asset_root)
+    if cache_dir is not None:
+        env['XDG_CACHE_HOME'] = str(cache_dir)
+    return env
+
+
+def build_navmeshes(tool: Path, out_dir: Path, root: Path) -> None:
+    subprocess.run(
+        [tool, 'build', '--out', out_dir],
+        cwd=root,
+        env=navmesh_env(root),
+        check=True,
+    )
+
+
+def verify_navmeshes(
+    tool: Path,
+    navmesh_dir: Path,
+    asset_root: Path,
+    cache_dir: Path,
+    cwd: Path | None = None,
+) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [tool, 'verify', '--dir', navmesh_dir],
+        cwd=cwd or asset_root,
+        env=navmesh_env(asset_root, cache_dir),
+        check=True,
+    )
+    leaked = [p for p in cache_dir.rglob('*') if p.is_file()]
+    if leaked:
+        raise ValueError(f'Navigation mesh verification wrote to cache: {leaked}')
+
+
+def navmesh_files(navmesh_dir: Path) -> dict[str, Path]:
+    if not navmesh_dir.is_dir():
+        raise ValueError(f'Missing navigation mesh directory: {navmesh_dir}')
+    entries = sorted(navmesh_dir.iterdir())
+    if not entries:
+        raise ValueError(f'Navigation mesh directory is empty: {navmesh_dir}')
+    files: dict[str, Path] = {}
+    for path in entries:
+        if not path.is_file() or path.suffix != '.nav':
+            raise ValueError(f'Unexpected entry in navigation mesh directory: {path}')
+        with path.open('rb') as source:
+            header = source.read(128)
+        if header.startswith(b'version https://git-lfs.github.com/spec/'):
+            raise ValueError(f'Git LFS pointer in assets/navmesh/{path.name}')
+        if not header.startswith(NAVMESH_MAGIC):
+            raise ValueError(f'Invalid navigation mesh header in {path}')
+        files[f'assets/navmesh/{path.name}'] = path
+    return files
+
+
+def runtime_files(root: Path, binary: Path, navmesh_dir: Path) -> dict[str, Path]:
     # A filesystem walk alone would silently accept a deleted catalog.
     tracked = (
         subprocess.check_output(
@@ -48,6 +107,7 @@ def runtime_files(root, binary):
         files[path.relative_to(root).as_posix()] = path
     for name in ('LICENSE', 'CREDITS.md', 'assets/fonts/OFL.txt', MODEL):
         files[name] = root / name
+    files.update(navmesh_files(navmesh_dir))
     files[PLAYER] = binary
     for name, path in files.items():
         with path.open('rb') as source:
@@ -75,6 +135,9 @@ def launch(binary, cwd):
     env = os.environ.copy()
     for key in ('BEVY_ASSET_ROOT', 'CARGO_MANIFEST_DIR'):
         env.pop(key, None)
+    cache_dir = cwd / 'cache'
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    env['XDG_CACHE_HOME'] = str(cache_dir)
     env['RUST_LOG'] = 'warn,plutonian_rpg=info,plutonian_game=info,plutonian_ui=info'
     args = [binary, '--windowed', '--save-dir', cwd / 'saves', '--config-dir', cwd / 'config']
     log = cwd / 'player.log'
@@ -101,7 +164,7 @@ def checksum(archive):
     return f'{digest(archive)}  {archive.name}\n'
 
 
-def verify(archive, folder_name, files):
+def verify(archive, folder_name, files, navmesh_tool):
     if Path(f'{archive}.sha256').read_text() != checksum(archive):
         raise ValueError(f'Checksum mismatch for {archive}')
     with tempfile.TemporaryDirectory() as tmp:
@@ -124,6 +187,13 @@ def verify(archive, folder_name, files):
             raise ValueError(f'Missing execute permission on {binary}')
         cwd = base / 'working'
         cwd.mkdir()
+        verify_navmeshes(
+            navmesh_tool,
+            folder / 'assets/navmesh',
+            folder,
+            cwd / 'nav-verify-cache',
+            cwd=cwd,
+        )
         launch(binary, cwd)
 
 
@@ -152,20 +222,41 @@ def main():
     name = f'the-plutonian-{version}-{platform}-x86_64'
     dist = target / 'dist'
     archive = dist / (name + ('.zip' if WINDOWS else '.tar.gz'))
+    navmesh_tool = target / 'release' / NAVMESH_TOOL
+    navmesh_dir = target / 'navmesh'
     if not args.verify_only:
         subprocess.run(
             ['cargo', 'build', '--locked', '--release', '--bin', 'plutonian-rpg'],
             cwd=ROOT,
             check=True,
         )
-    files = runtime_files(ROOT, target / 'release' / PLAYER)
+        subprocess.run(
+            [
+                'cargo',
+                'build',
+                '--locked',
+                '--release',
+                '--features',
+                'headless',
+                '--bin',
+                'plutonian-navmesh',
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        build_navmeshes(navmesh_tool, navmesh_dir, ROOT)
+    if not navmesh_tool.is_file():
+        raise FileNotFoundError(f'Missing {navmesh_tool}; run without --verify-only to build it')
+    with tempfile.TemporaryDirectory() as cache_tmp:
+        verify_navmeshes(navmesh_tool, navmesh_dir, ROOT, Path(cache_tmp) / 'cache')
+    files = runtime_files(ROOT, target / 'release' / PLAYER, navmesh_dir)
     if not args.verify_only:
         dist.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dist) as tmp:
             stage(Path(tmp) / name, files)
             shutil.make_archive(str(dist / name), 'zip' if WINDOWS else 'gztar', tmp, name)
         Path(f'{archive}.sha256').write_text(checksum(archive), newline='\n')
-    verify(archive, name, files)
+    verify(archive, name, files, navmesh_tool)
     print(f'Verified {archive}')
 
 

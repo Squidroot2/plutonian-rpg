@@ -154,7 +154,7 @@ impl GameAssets {
 
     /// Pin the active and incoming Areas. The last departure stays warm for
     /// a reversal until a different destination needs its slot.
-    pub(crate) fn retain_areas(&mut self, keep: &[AreaId]) {
+    pub fn retain_areas(&mut self, keep: &[AreaId]) {
         self.area_scenes.retain(|area, _| keep.contains(area));
         self.area_backdrops.retain(|area, _| keep.contains(area));
         if !keep.contains(&AreaId::NivalisBasin) {

@@ -96,7 +96,8 @@ The ceiling is the fixed totals below, so it does not move as Nivalis Basin chan
 
 At that size, frame times stayed close to those of the unexpanded Nivalis Basin, and returning to it took about 500 ms.
 Generating navigation without a cache took over 14 s and raised peak memory to 5.4 GiB,
-so navigation is the first limit to expect until meshes ship with the game (#1242).
+so navigation was the first limit expected until prebuilt meshes shipped with release packages (#1242);
+see [Prebuilt navigation meshes](#prebuilt-navigation-meshes-1242) for the measured cold-start improvement.
 Stay under these totals rather than aiming to fill them.
 
 These values are provisional.
@@ -293,3 +294,35 @@ Tracing adds overhead, so use these to find hotspots and not as frame-time basel
 - Frame times were measured with Mesa's headless swapchain, so they exclude presentation;
   only the trace was shown on screen.
 - Page cache eviction is a request to the kernel, not a guarantee.
+
+## Prebuilt navigation meshes (#1242)
+
+Measured on the same host on 2026-12-28 with prebuilt `.nav` files in `target/navmesh/`
+supplied via `PLUTONIAN_RESIDENCY_SHIPPED_NAV` and an empty player cache directory
+(3 cold/warm startup repeats, page cache evicted before each cold run, 0 extra copies).
+
+| Metric | Baseline cold | Baseline warm | Shipped cold (empty cache) | Shipped warm |
+| --- | --- | --- | --- | --- |
+| Launch to playable (s) | 4.14–4.28 | 0.55–0.62 | 0.64–0.73 | 0.56–0.57 |
+| New game load (ms) | 3,889–3,909 | 355–392 | 388–422 | 365–377 |
+| Checkpoint load (ms) | 92–98 | 89–97 | 92–106 | 92–98 |
+| Peak RSS (MiB) | 1,989–2,034 | 834–868 | 921–978 | 840–877 |
+| Player navigation cache (MB) | 1.2 | 1.2 | 0.0 | 0.0 |
+
+In a 1-round `trips` run with shipped meshes and an empty player cache,
+all 5 Areas loaded from `target/navmesh/` (staged as `assets/navmesh/` when packaged)
+(`shipped_loads = 10`, `disk_loads = 0`, `generations = 0`, 0 files written to the player cache):
+
+| Area | Navigation load | First visit (ms) | Baseline uncached first visit (ms) |
+| --- | --- | --- | --- |
+| `nivalis_basin` | 6.4 ms (`shipped`) | — | — |
+| `old_relay` | 1.2 ms (`shipped`) | 366 | 378 |
+| `worm_nest` | 1.1 ms (`shipped`) | 363 | 443 |
+| `inn_cellar` | 0.5 ms (`shipped`) | 372 | 391 |
+| `clara_abbey` | 3.3 ms (`shipped`) | 369 | 816 |
+
+All 10 generated `.nav` files (1.75 MB uncompressed) and their fingerprints matched byte-for-byte
+between Linux (`x86_64-unknown-linux-gnu`) and Windows (`x86_64-pc-windows-msvc`),
+and each platform's `plutonian-navmesh verify` accepted the other platform's files.
+`scripts/package_game.py` still builds and verifies them per platform
+so local and CI packaging stays self-contained and resilient to future math-library changes.

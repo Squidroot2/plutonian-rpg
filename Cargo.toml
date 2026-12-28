@@ -66,6 +66,11 @@ name = "plutonian-population"
 path = "src/bin/plutonian-population.rs"
 required-features = ["population"]
 
+[[bin]]
+name = "plutonian-navmesh"
+path = "src/bin/plutonian-navmesh.rs"
+required-features = ["headless"]
+
 [dependencies]
 plutonian-game = { path = "crates/plutonian-game" }
 plutonian-ui = { path = "crates/plutonian-ui" }

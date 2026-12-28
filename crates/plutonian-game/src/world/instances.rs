@@ -91,7 +91,7 @@ impl AreaInstance {
     }
 
     /// Why this build can never become ready.
-    pub(crate) fn navigation_error(&self) -> Option<&str> {
+    pub fn navigation_error(&self) -> Option<&str> {
         match &self.navigation {
             NavigationReadiness::Failed(error) => Some(error),
             NavigationReadiness::Pending | NavigationReadiness::Ready => None,
