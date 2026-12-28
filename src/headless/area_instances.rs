@@ -369,7 +369,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
             .resource::<crate::world::transfer::Transfer>()
             .busy()
     );
-    use_dungeon(&mut app, DungeonTarget::Exit);
+    use_portal(&mut app, ShippedMouth::EXIT);
     let player = app.world().player_entity();
     let catalog = crate::content::test_statuses();
     let slow = catalog
@@ -787,7 +787,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     );
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
-    use_dungeon(&mut app, DungeonTarget::Exit);
+    use_portal(&mut app, ShippedMouth::EXIT);
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let final_nemi = nemi_entity(app.world_mut());
     assert!(

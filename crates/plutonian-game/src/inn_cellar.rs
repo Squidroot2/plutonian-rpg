@@ -85,7 +85,11 @@ fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut comm
     }
     commands.spawn((
         crate::world::SessionEntity,
-        DungeonTarget::InnCellarExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::INN_CELLAR_EXIT,
+            crate::dialogue::NoticeId::InnCellarHatchObstructed,
+            "Climb to the storeroom",
+        ),
         Name::new("Inn cellar return hatch"),
         Transform::from_translation(ORIGIN + HATCH_EXIT_LOCAL),
     ));

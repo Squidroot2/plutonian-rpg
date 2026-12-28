@@ -619,9 +619,9 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(
-            crate::dungeon::DungeonTarget::WormNestEntrance
-        ))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE.key,
+        )))
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::WormNest);

@@ -34,7 +34,7 @@ use crate::{
     GameState,
     combat::{Dead, Health, Hit},
     content::Locations,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
     equipment::Equipment,
     experience::Experience,
     inventory::{Inventory, ItemKind},

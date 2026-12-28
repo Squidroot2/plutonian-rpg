@@ -40,24 +40,32 @@ fn assert_landed(app: &App, area: AreaId, expected: Vec3, yaw: f32) {
 }
 
 /// Stand at a pass mouth and take it with the interact key.
-fn take_pass(app: &mut App, stand: Vec3, expected: DungeonTarget) {
+fn take_pass(app: &mut App, stand: Vec3, expected: ShippedMouth) {
     place_player(app, stand + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    let world = app.world_mut();
+    let entity = portal_entity(world, expected);
+    assert!(
+        world.get::<PortalMouth>(entity).is_some(),
+        "the pass mouth is a generic PortalMouth fixture"
+    );
     assert_eq!(
-        app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(expected))
+        world.resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            expected.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
 }
 
 fn enter_high_ice(app: &mut App) {
     let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
-    take_pass(app, doorstep, DungeonTarget::ClaraPassEntrance);
+    take_pass(app, doorstep, ShippedMouth::CLARA_PASS_ENTRANCE);
     wait_for_transfer(app, AreaId::ClaraAbbey);
 }
 
 fn leave_high_ice(app: &mut App) {
     let doorstep = ORIGIN + PASS_EXIT_LOCAL + Vec3::Z * 1.2;
-    take_pass(app, doorstep, DungeonTarget::ClaraPassExit);
+    take_pass(app, doorstep, ShippedMouth::CLARA_PASS_EXIT);
 }
 
 fn assert_notice(app: &App, notice: NoticeId) {
@@ -103,7 +111,7 @@ fn the_pass_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() 
 
     // Outward: the destination is torn down and Nivalis Basin comes back.
     let doorstep = PASS_MOUTH + Vec3::NEG_Z * 1.2;
-    take_pass(&mut app, doorstep, DungeonTarget::ClaraPassEntrance);
+    take_pass(&mut app, doorstep, ShippedMouth::CLARA_PASS_ENTRANCE);
     let departure = app.world().actor_data::<Transform>().translation;
     let blocker = block_next_landing(&mut app, AreaId::ClaraAbbey, arrival);
     wait_for_transfer(&mut app, AreaId::NivalisBasin);

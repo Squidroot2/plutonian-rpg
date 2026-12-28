@@ -4,7 +4,7 @@ use super::{playing_game, step_until, transfer::*};
 use crate::{
     broodmother::Broodmother,
     crossing::COURTYARD_AUDITOR_POST,
-    dungeon::DungeonTarget,
+    dungeon::{DungeonTarget, ShippedMouth},
     enemy::{Enemy, GroundMovement, ReturnPath},
     navigation::{AgentSize, Navigation, NavigationMeshes},
     save::LiveRestoreMode,
@@ -213,7 +213,7 @@ fn leaving_and_re_entering_an_area_reuses_its_mesh() {
     for visit in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
         wait_for_transfer(&mut app, AreaId::OldRelay);
-        use_dungeon(&mut app, DungeonTarget::Exit);
+        use_portal(&mut app, ShippedMouth::EXIT);
         wait_for_transfer(&mut app, AreaId::NivalisBasin);
         assert_eq!(generations(&app), 2, "visit {visit}: one mesh per Area");
     }
@@ -391,7 +391,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         ),
         relay_route
     );
-    use_dungeon(&mut second, DungeonTarget::Exit);
+    use_portal(&mut second, ShippedMouth::EXIT);
     wait_for_transfer(&mut second, AreaId::NivalisBasin);
     crate::headless_harness::load_session(&mut second);
 

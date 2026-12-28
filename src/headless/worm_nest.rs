@@ -44,9 +44,9 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
     assert_resident(world, AreaId::NivalisBasin);
     assert!(
         world
-            .query::<&DungeonTarget>()
+            .query::<&PortalMouth>()
             .iter(world)
-            .any(|target| *target == DungeonTarget::WormNestEntrance),
+            .any(|mouth| mouth.key.as_str() == ShippedMouth::WORM_NEST_ENTRANCE.key),
         "surface Worm Nest entrance must be published in normal Outpost runs"
     );
     app.world_mut()
@@ -190,14 +190,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
     assert_transfer_snaps_before_reveal(
         &mut app,
-        DungeonTarget::WormNestEntrance,
+        ShippedMouth::WORM_NEST_ENTRANCE,
         AreaId::WormNest,
         LightingProfileId::WormNest,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        DungeonTarget::WormNestExit,
+        ShippedMouth::WORM_NEST_EXIT,
         AreaId::NivalisBasin,
         LightingProfileId::SurfaceTrail,
         true,
@@ -222,14 +222,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        DungeonTarget::Hatch,
+        ShippedMouth::HATCH,
         AreaId::OldRelay,
         LightingProfileId::OldRelay,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        DungeonTarget::Exit,
+        ShippedMouth::EXIT,
         AreaId::NivalisBasin,
         LightingProfileId::NivalisCourtyard,
         true,
@@ -596,12 +596,15 @@ fn walk_steps(start: Vec3, end: Vec3) -> usize {
 
 fn assert_transfer_snaps_before_reveal(
     app: &mut App,
-    target: DungeonTarget,
+    mouth: ShippedMouth,
     destination: AreaId,
     profile: crate::world::lighting::LightingProfileId,
     outdoors: bool,
 ) {
-    let entity = dungeon_entity(app.world_mut(), target);
+    let entity = match mouth.hook {
+        Some(hook) => dungeon_entity(app.world_mut(), hook),
+        None => portal_entity(app.world_mut(), mouth),
+    };
     app.world_mut().trigger(UseDungeonTarget(entity));
     let mut saw_reveal = false;
     step_until(app, 5_000, |world| {
@@ -888,7 +891,9 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     assert_eq!(hud_region_label(app), "WORM NEST");
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
 
     // Out of range must not expose the entrance or transfer on Interact.
@@ -898,7 +903,9 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     );
     assert_ne!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
@@ -921,7 +928,9 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     }
     assert_ne!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
@@ -934,7 +943,9 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     }
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
 
     // Wrong-area return trigger must fail while in Nivalis Basin, and no rejection advances entry.
@@ -1021,7 +1032,9 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     super::outpost::place_player(app, approach);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_EXIT.key
+        )))
     );
 
     // Obstructed return target blocks interaction without changing area.
@@ -1045,7 +1058,9 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     }
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_EXIT.key
+        )))
     );
 
     // Start a weapon attack and cancel it cleanly during return transfer.
@@ -1105,7 +1120,9 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     // Reenter via KeyE and verify second interior landing is also stable.
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::WormNest);
@@ -1133,7 +1150,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
 
     // Block the destination capsule after the source is gone, forcing a rebuild of the source.
     let before = app.world().actor_data::<Transform>().translation;
-    let stale = dungeon_entity(app.world_mut(), DungeonTarget::WormNestEntrance);
+    let stale = portal_entity(app.world_mut(), ShippedMouth::WORM_NEST_ENTRANCE);
     tap_key(app, KeyCode::KeyE, "e");
     let mut destination = None;
     step_until(app, 100, |world| {
@@ -3250,7 +3267,9 @@ fn creature_stands_at(world: &mut World, point: Vec3) -> bool {
 
 fn descend_into_worm_nest_from_cove(app: &mut App) {
     place_player_on_return_ledge(app);
-    let expected = Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance));
+    let expected = Some(InteractionTarget::Portal(crate::content::ContentId::new(
+        ShippedMouth::WORM_NEST_ENTRANCE.key,
+    )));
     if app.world().resource::<Nearby>().0.map(|(_, target)| target) != expected {
         // A returning surface worm can stand off-mesh between the return
         // ledge and the burrow center, occluding the prompt ray and with
@@ -3283,7 +3302,9 @@ fn climb_out_of_worm_nest(app: &mut App) {
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_EXIT.key
+        )))
     );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::NivalisBasin);
@@ -3541,7 +3562,9 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            ShippedMouth::WORM_NEST_ENTRANCE.key
+        )))
     );
 }
 

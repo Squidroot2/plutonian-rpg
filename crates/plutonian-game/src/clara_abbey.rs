@@ -8,7 +8,6 @@
 use crate::{
     content::{Items, NpcId, Npcs, Shops},
     crossing::spawn_stationed_speaker,
-    dungeon::DungeonTarget,
     loading::GameAssets,
     save::{CLARA_ABBEY_BED, CheckpointBed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
@@ -92,7 +91,11 @@ fn spawn_surface_pass(
     }
     commands.spawn((
         SessionEntity,
-        DungeonTarget::ClaraPassEntrance,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::CLARA_PASS_ENTRANCE,
+            crate::dialogue::NoticeId::ClaraPassObstructed,
+            "Take the high pass",
+        ),
         Name::new("Clara pass"),
         Transform::from_translation(PASS_MOUTH),
     ));
@@ -119,7 +122,11 @@ fn spawn_high_ice(
     crate::world::spawn_sky_lights(&mut commands);
     commands.spawn((
         SessionEntity,
-        DungeonTarget::ClaraPassExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::CLARA_PASS_EXIT,
+            crate::dialogue::NoticeId::ClaraPassObstructed,
+            "Return to the Flats",
+        ),
         Name::new("Clara pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));

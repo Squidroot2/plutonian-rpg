@@ -1173,14 +1173,8 @@ fn refresh_experience_notice(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct PromptCatalogs<'w> {
-    areas: Option<Res<'w, plutonian_game::content::Areas>>,
-    items: Option<Res<'w, Items>>,
-}
-
 fn refresh_prompt(
-    catalogs: PromptCatalogs,
+    items: Option<Res<Items>>,
     state: Res<State<GameState>>,
     status: Res<LoadStatus>,
     quest: Res<QuestJournal>,
@@ -1188,10 +1182,11 @@ fn refresh_prompt(
     dialogue: Res<Dialogue>,
     nearby: Res<Nearby>,
     catalog: Res<DialogueCatalog>,
-    (speakers, inspects, readables): (
+    (speakers, inspects, readables, portals): (
         Query<&Speaker>,
         Query<&SkillInspect>,
         Query<&ReadableNotice>,
+        Query<&plutonian_game::dungeon::PortalMouth>,
     ),
     inventory: Query<(&Player, &plutonian_game::inventory::Inventory), With<Player>>,
     bindings: Res<Keybinds>,
@@ -1257,7 +1252,7 @@ fn refresh_prompt(
                     InteractionTarget::Pickup(pickup) => {
                         format!(
                             "Pick up {} x{}",
-                            catalogs.items.as_ref().map_or_else(
+                            items.as_ref().map_or_else(
                                 || pickup.item.as_str(),
                                 |items| items[pickup.item].name()
                             ),
@@ -1285,37 +1280,19 @@ fn refresh_prompt(
                             "Inspect the sealed hatch".into()
                         }
                         DungeonTarget::Hatch => "Enter the Old Relay".into(),
-                        DungeonTarget::Exit => "Return to Nivalis".into(),
-                        DungeonTarget::WormNestEntrance => "Descend into the Worm Nest".into(),
-                        DungeonTarget::WormNestExit => "Climb to the surface".into(),
                         DungeonTarget::InnCellarEntrance if !has_cellar_key => {
                             "Try the locked cellar hatch".into()
                         }
                         DungeonTarget::InnCellarEntrance => "Open the cellar hatch".into(),
-                        DungeonTarget::InnCellarExit => "Climb to the storeroom".into(),
-                        DungeonTarget::ClaraPassEntrance => "Take the high pass".into(),
-                        DungeonTarget::ClaraPassExit => "Return to the Flats".into(),
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
                         }
                         DungeonTarget::Switch => "Operate maintenance switch".into(),
                         DungeonTarget::SurveyLog => "Read the survey log".into(),
                     },
-                    InteractionTarget::Portal(key) => {
-                        let destination = catalogs.areas.as_deref().and_then(|areas| {
-                            inventory
-                                .single()
-                                .ok()
-                                .and_then(|(player, _)| {
-                                    areas.transition_from(player.area, key.as_str())
-                                })
-                                .map(|(_, destination)| areas.hud_label(destination))
-                        });
-                        match destination {
-                            Some(label) => format!("Head to {}", label.to_lowercase()),
-                            None => "Take the passage".into(),
-                        }
-                    }
+                    InteractionTarget::Portal(_key) => portals
+                        .get(entity)
+                        .map_or_else(|_| "Take the passage".into(), |mouth| mouth.label.into()),
                 };
                 format!("[{key}] {action}")
             })

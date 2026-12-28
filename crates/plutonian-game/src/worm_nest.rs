@@ -3,7 +3,6 @@ use crate::{
     broodmother::{self, Broodmother},
     combat::{ActorDefeated, CombatSystems, Dead},
     content::LocationId,
-    dungeon::DungeonTarget,
     experience::DiscoveredLocations,
     interaction::unobstructed,
     loading::GameAssets,
@@ -81,7 +80,11 @@ pub fn surface_return_probe() -> Vec3 {
 pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
-        DungeonTarget::WormNestEntrance,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
+            "Descend into the Worm Nest",
+        ),
         Name::new("Worm Nest entrance"),
         Transform::from_translation(SURFACE_ENTRANCE),
     ));
@@ -178,7 +181,11 @@ fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut comm
     }
     commands.spawn((
         SessionEntity,
-        DungeonTarget::WormNestExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_EXIT,
+            crate::dialogue::NoticeId::WormNestBurrowObstructed,
+            "Climb to the surface",
+        ),
         Name::new("Worm Nest return shaft"),
         Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
     ));

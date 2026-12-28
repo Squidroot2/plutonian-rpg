@@ -544,9 +544,10 @@ pub fn load_catalogs_with_report(
     let _ = &on_diagnostic;
     // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
     let areas: Areas = load_asset_catalog(root, Areas::validate, &mut on_validated)?;
-    crate::dungeon::validate_transition_portals(&areas).map_err(|error| {
-        CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Areas>())
-    })?;
+    crate::dungeon::validate_transition_portals(&areas, &crate::dungeon::ShippedMouth::ALL)
+        .map_err(|error| {
+            CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Areas>())
+        })?;
     let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
     let shops: Shops = load_asset_catalog(
         root,
@@ -746,7 +747,8 @@ pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), Catalog
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     let error = CatalogDiagnostic::error;
     areas.validate().map_err(error)?;
-    crate::dungeon::validate_transition_portals(areas).map_err(error)?;
+    crate::dungeon::validate_transition_portals(areas, &crate::dungeon::ShippedMouth::ALL)
+        .map_err(error)?;
     placements.validate_area_references(areas).map_err(error)?;
     npcs.validate_area_references(areas).map_err(error)?;
     items.validate().map_err(error)?;

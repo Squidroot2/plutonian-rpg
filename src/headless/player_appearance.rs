@@ -1,7 +1,7 @@
 //! The player's chosen look, from character creation through a loaded save.
 use super::{
     crossing::{assert_profile_pieces, descendants},
-    power_relay, trigger_mouse_click, use_dungeon, wait_for_transfer,
+    power_relay, trigger_mouse_click, use_dungeon, use_portal, wait_for_transfer,
 };
 use crate::{
     GameState,
@@ -10,7 +10,7 @@ use crate::{
         AppearanceChoices, BodyBuild, GrowthStyle, ItemKind, MarkingStyle, Npcs,
         PlutonianAppearance, SurfaceRole,
     },
-    dungeon::DungeonTarget,
+    dungeon::{DungeonTarget, ShippedMouth},
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{game, load_session, place_player, save_at_checkpoint_bed, step_until},
     loading::PendingScene,
@@ -213,7 +213,7 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_wears(&app, &look, "another area");
-    use_dungeon(&mut app, DungeonTarget::Exit);
+    use_portal(&mut app, ShippedMouth::EXIT);
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert_wears(&app, &look, "return");
 

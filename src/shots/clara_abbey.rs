@@ -4,7 +4,7 @@ use crate::{
     clara_abbey::{
         CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_LANDING_LOCAL, PASS_MOUTH,
     },
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
     experience::ExperienceNotice,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -132,7 +132,7 @@ pub(super) struct ClaraAbbeyShotDrive<'w, 's> {
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -167,7 +167,7 @@ pub(super) fn drive(mut drive: ClaraAbbeyShotDrive) {
                 .targets
                 .iter()
                 .find_map(|(entity, target)| {
-                    (*target == DungeonTarget::ClaraPassEntrance).then_some(entity)
+                    (target.key.as_str() == ShippedMouth::CLARA_PASS_ENTRANCE.key).then_some(entity)
                 })
                 .expect("Nivalis Basin has the pass behind the inn");
             drive.commands.trigger(UseDungeonTarget(pass));

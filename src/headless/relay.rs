@@ -6,7 +6,7 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN},
+    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, ShippedMouth},
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -438,7 +438,7 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
-    super::use_dungeon(app, DungeonTarget::Exit);
+    super::use_portal(app, ShippedMouth::EXIT);
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     assert_eq!(
         app.world().actor_data::<Player>().area,

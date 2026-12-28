@@ -1,7 +1,7 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -118,7 +118,7 @@ pub(super) struct WormNestShotDrive<'w, 's> {
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
     rows: Query<'w, 's, (Entity, &'static QuestRow)>,
     captures: Query<'w, 's, (), With<Screenshot>>,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -182,7 +182,7 @@ fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter
             .targets
             .iter()
             .find_map(|(entity, target)| {
-                (*target == DungeonTarget::WormNestEntrance).then_some(entity)
+                (target.key.as_str() == ShippedMouth::WORM_NEST_ENTRANCE.key).then_some(entity)
             })
             .expect("the Nivalis Basin cove has its entrance");
         drive.commands.trigger(UseDungeonTarget(entrance));

@@ -405,7 +405,7 @@ mod tests {
     fn shipped_areas_validate_and_resolve_transitions_both_ways() {
         let areas = shipped();
         areas.validate().expect("shipped Areas validate");
-        crate::dungeon::validate_transition_portals(&areas)
+        crate::dungeon::validate_transition_portals(&areas, &crate::dungeon::ShippedMouth::ALL)
             .expect("shipped portals pass the boot validation path");
         for (id, _) in HOOKS {
             assert!(areas.contains(id), "{id} hook supplied");
@@ -518,7 +518,18 @@ mod tests {
         // The extra Area runs through the same portal validation as
         // shipped content: ordinary catalog keys need no Rust fixture
         // enum entry, only the hook portals must resolve on their side.
-        crate::dungeon::validate_transition_portals(&areas)
+        let mut fixtures = crate::dungeon::ShippedMouth::ALL.to_vec();
+        fixtures.push(crate::dungeon::ShippedMouth {
+            key: "test_border",
+            area: AreaId::NivalisBasin,
+            hook: None,
+        });
+        fixtures.push(crate::dungeon::ShippedMouth {
+            key: "test_border_return",
+            area: AreaId::new("test_area"),
+            hook: None,
+        });
+        crate::dungeon::validate_transition_portals(&areas, &fixtures)
             .expect("test Area passes the boot validation path");
         let test_area = AreaId::new("test_area");
         assert!(areas.is_outdoor(test_area));

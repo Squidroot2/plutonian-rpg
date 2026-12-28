@@ -11,7 +11,7 @@ use crate::{
     content::{BackgroundId, ContentId, Locations, NpcId, Placements},
     crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN, INNKEEPER_POST},
     dialogue::Dialogue,
-    dungeon::{DungeonProgress, DungeonTarget, HATCH},
+    dungeon::{DungeonProgress, DungeonTarget, HATCH, PortalMouth, ShippedMouth},
     experience::DiscoveredLocations,
     headless_harness::{
         SleepMenuChoice, encounter, game, load_session, place_player, sleep_through_menu,
@@ -92,7 +92,7 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
     use_relay_fixture(app, DungeonTarget::SurveyLog, Vec3::new(0.0, 0.9, 1.2))?;
     require_occurred(app, QuestAction::ReadSurveyLog)?;
 
-    use_relay_fixture(app, DungeonTarget::Exit, Vec3::new(0.0, 0.9, -1.2))?;
+    use_relay_portal(app, ShippedMouth::EXIT, Vec3::new(0.0, 0.9, -1.2))?;
     wait_for_playable_area(app, AreaId::NivalisBasin);
     require_occurred(app, QuestAction::ReturnedThroughRelayHatch)
 }
@@ -259,6 +259,18 @@ fn close_dialogue(app: &mut App) {
 }
 
 /// Stand beside an Old Relay fixture and use it.
+fn use_relay_portal(app: &mut App, wanted: ShippedMouth, offset: Vec3) -> Result<(), String> {
+    let world = app.world_mut();
+    let anchor = world
+        .query::<(&PortalMouth, &Transform)>()
+        .iter(world)
+        .find_map(|(mouth, pose)| (mouth.key.as_str() == wanted.key).then_some(pose.translation))
+        .ok_or_else(|| format!("no portal {:?} in the Old Relay", wanted.key))?;
+    place_player(app, anchor + offset);
+    interact(app);
+    Ok(())
+}
+
 fn use_relay_fixture(app: &mut App, wanted: DungeonTarget, offset: Vec3) -> Result<(), String> {
     let world = app.world_mut();
     let anchor = world

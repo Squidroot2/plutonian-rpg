@@ -20,7 +20,7 @@ use crate::{
     camera::Orbit,
     combat::Health,
     content::SaveCatalogResources,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player},
@@ -55,22 +55,22 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-const INTERIORS: [(AreaId, DungeonTarget, DungeonTarget); 4] = [
-    (AreaId::OldRelay, DungeonTarget::Hatch, DungeonTarget::Exit),
+const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 4] = [
+    (AreaId::OldRelay, ShippedMouth::HATCH, ShippedMouth::EXIT),
     (
         AreaId::WormNest,
-        DungeonTarget::WormNestEntrance,
-        DungeonTarget::WormNestExit,
+        ShippedMouth::WORM_NEST_ENTRANCE,
+        ShippedMouth::WORM_NEST_EXIT,
     ),
     (
         AreaId::InnCellar,
-        DungeonTarget::InnCellarEntrance,
-        DungeonTarget::InnCellarExit,
+        ShippedMouth::INN_CELLAR_ENTRANCE,
+        ShippedMouth::INN_CELLAR_EXIT,
     ),
     (
         AreaId::ClaraAbbey,
-        DungeonTarget::ClaraPassEntrance,
-        DungeonTarget::ClaraPassExit,
+        ShippedMouth::CLARA_PASS_ENTRANCE,
+        ShippedMouth::CLARA_PASS_EXIT,
     ),
 ];
 
@@ -92,7 +92,7 @@ enum Step {
     Travel {
         round: u16,
         destination: AreaId,
-        target: DungeonTarget,
+        target: ShippedMouth,
     },
     Exit,
 }
@@ -324,7 +324,15 @@ struct Actors<'w, 's> {
             &'static mut Health,
         ),
     >,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static DungeonTarget>,
+            Option<&'static PortalMouth>,
+        ),
+    >,
     spatial: SpatialQuery<'w, 's>,
     orbit: ResMut<'w, Orbit>,
 }
@@ -437,7 +445,11 @@ fn drive(
                 let entity = actors
                     .targets
                     .iter()
-                    .find_map(|(entity, portal)| (*portal == target).then_some(entity))
+                    .find_map(|(entity, hook, mouth)| {
+                        (hook.is_some_and(|t| Some(*t) == target.hook)
+                            || mouth.is_some_and(|m| m.key.as_str() == target.key))
+                        .then_some(entity)
+                    })
                     .expect("every planned portal exists in the current Area");
                 commands.trigger(UseDungeonTarget(entity));
                 state.requested = true;

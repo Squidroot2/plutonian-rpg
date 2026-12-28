@@ -10,7 +10,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
     content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
-    dungeon::{DungeonProgress, DungeonTarget},
+    dungeon::{DungeonProgress, DungeonTarget, ShippedMouth},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OUTPOST_GROUP},
@@ -778,7 +778,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         .get_mut::<Health>(relay)
         .expect("roach health")
         .set_current(1.0);
-    super::use_dungeon(&mut app, DungeonTarget::Exit);
+    super::use_portal(&mut app, ShippedMouth::EXIT);
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
@@ -1552,7 +1552,7 @@ fn prepare_saved_state(app: &mut App) {
             .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
-    super::use_dungeon(app, DungeonTarget::Exit);
+    super::use_portal(app, ShippedMouth::EXIT);
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     outpost::place_player(app, WorldLayout::Campaign.start());
     let world = app.world_mut();
