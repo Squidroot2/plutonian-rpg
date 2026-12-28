@@ -1,10 +1,21 @@
 # Worm Nest
 
-The Worm Nest is a subterranean ice-worm colony beneath the hidden northwest cove.
+The Worm Nest is a subterranean ice-worm colony beneath a hidden cove west of the ice shelf.
 An ice burrow opens into a separate interior Area
 with its own sleep renewal clock and two-way transfer
 (see [Locations](locations.md) and [Enemy Respawning](respawning.md)),
 requiring no Old Relay or beacon prerequisite.
+
+## Finding the cove
+
+Nothing on the ice shelf announces the nest.
+West of the beacon trail lies a quiet hollow that seems to end at bare cliffs.
+A rock spur at its back hides the mouth of a narrow canyon,
+which bends twice before it opens into the cove.
+No surface nest worm is in view from the hollow or the first two legs of the canyon;
+the player goes looking, and the first glowing throats appear only on the last leg.
+The nest's Location pin, HUD label and quest wait for the cove itself, so none of them gives the way in away.
+The map's charted shelf escarpment leaves the canyon out for the same reason.
 
 ## Colony identity and tone
 
@@ -78,6 +89,8 @@ so the quest advances cleanly through defeat to completion.
 Creature stats, levels, and regeneration tuning live in
 [`data/enemies/catalog.enemy.ron`](../../data/enemies/catalog.enemy.ron),
 caste drops in [`data/items/catalog.item.ron`](../../data/items/catalog.item.ron),
+the canyon walls in [`scripts/blender/perimeter.py`](../../scripts/blender/perimeter.py)
+and the spur and cove in [`scripts/blender/worm_nest.py`](../../scripts/blender/worm_nest.py),
 placements and consequential flags in [`data/world/catalog.placement.ron`](../../data/world/catalog.placement.ron),
 and quest transitions in [`data/quests/campaign.quest.ron`](../../data/quests/campaign.quest.ron).
 Nest sighting, encounter wiring, and Broodmother rules live in

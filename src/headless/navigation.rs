@@ -545,6 +545,8 @@ fn spawn_courtyard_walker(app: &mut App, surface: Entity) -> (Entity, Vec3) {
     (entity, start)
 }
 
+const GUARD_PROOF_HEALTH: f64 = 1.0e6;
+
 #[test]
 fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
     use crate::{
@@ -570,6 +572,10 @@ fn guard_pursuit_and_civilian_returns_progress_under_a_tight_path_budget() {
         .raise(OUTPOST_GROUP);
 
     let player = app.world().player_entity();
+    // Outlast the guard: losing the fight would freeze the civilian before it heads home.
+    app.world_mut()
+        .entity_mut(player)
+        .insert(crate::combat::Health::new(GUARD_PROOF_HEALTH));
     // Pick a peaceful civilian to flee/return (Observable) and a nearby ground walker
     // in Nivalis Basin (Routine) so all three priority tiers compete under budget 1.
     let mut fleeing_candidates: Vec<(Entity, Vec3)> = app

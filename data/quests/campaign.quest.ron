@@ -286,7 +286,7 @@
         id: "worm_nest",
         title: "The Worm Nest",
         completion_xp: 200,
-        summary: "A gaping ice burrow beneath the northwest cove leads down into the colony's tunnels.",
+        summary: "A gaping ice burrow in a hidden cove far to the west leads down into the colony's tunnels.",
         outpost_only: true,
         starts_when: [Occurred(DiscoveredWormNest)],
         first_objective: "enter_worm_nest",
@@ -294,7 +294,7 @@
             (
                 id: "enter_worm_nest",
                 title: "Enter the worm nest",
-                directions: "On the ice shelf northwest of the beacon trail's midpoint, step to the open descent burrow on the cove's western rim and use your Interact key to climb down.",
+                directions: "West of the beacon trail's midpoint, a hollow in the ice shelf seems to end at bare cliffs. A narrow canyon behind the rock spur at its back winds on to the cove. Step to the open descent burrow on the cove's western rim and use your Interact key to climb down.",
                 transitions: [(when: Occurred(EnteredWormNest), to: Objective("explore_worm_nest"))],
             ),
             (
