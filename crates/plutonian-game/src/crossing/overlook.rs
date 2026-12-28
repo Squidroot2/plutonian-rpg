@@ -22,6 +22,8 @@ use std::collections::VecDeque;
 
 const VALLEY_EAST_X: f32 = -85.0;
 const VALLEY_LIP_Z: f32 = 65.0;
+// Inside the north rim, short of the worm canyon that runs behind it.
+const VALLEY_NORTH_Z: f32 = -45.0;
 const LIGHT_X: f32 = -109.0;
 const CLIMB_PER_M: f32 = 0.65;
 const LIGHT_RADIUS_M: f32 = 0.56;
@@ -102,7 +104,7 @@ fn spawn_light(
 
 /// A jump down either side of the markers can miss the discovery circle entirely.
 pub(crate) fn in_valley(position: Vec3) -> bool {
-    position.x < VALLEY_EAST_X && position.z < VALLEY_LIP_Z
+    position.x < VALLEY_EAST_X && (VALLEY_NORTH_Z..VALLEY_LIP_Z).contains(&position.z)
 }
 
 fn light_position(player: Vec3) -> Vec3 {
@@ -209,7 +211,8 @@ fn encounter(
     let position = pose.translation;
     let eye = position + Vec3::Y * INTERACT_HEIGHT;
     let active = journal.status(AUDITOR_MEETING) == Some(QuestStatus::Active);
-    let nearby = position.x < VALLEY_EAST_X && position.z < OVERLOOK_APPROACH_Z;
+    let nearby =
+        position.x < VALLEY_EAST_X && (VALLEY_NORTH_Z..OVERLOOK_APPROACH_Z).contains(&position.z);
     if journal.is_complete(AUDITOR_MEETING) {
         if !dialogue.is_open() {
             visibility.set_if_neq(Visibility::Hidden);

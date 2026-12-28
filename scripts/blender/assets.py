@@ -1554,6 +1554,7 @@ def rebuild_worm_nest():
     bpy.ops.wm.open_mainfile(filepath=outpost)
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    facets.worm_nest()
     # Frost and wear follow what stands on the ice, so lay it again.
     firmament.outpost_ice()
     save_export('outpost')
@@ -1563,10 +1564,14 @@ def rebuild_worm_nest():
     worm_nest.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
         target.objects = [
-            name for name in source.objects if name.startswith(worm_nest.SOLID_PREFIX)
+            name
+            for name in source.objects
+            if name.startswith(worm_nest.SOLID_PREFIX) and name != worm_nest.OUTER_SHELF
         ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
+    # Collision keeps a plain slab, without the finished ice's tint cells and textures.
+    worm_nest.outer_shelf(bpy.data.materials['Blue graphite ice'])
     bpy.context.view_layer.update()
     save_export('outpost_collision')
 
@@ -1606,6 +1611,7 @@ def build_listening_flats():
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('listening_flats_collision')
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/listening_flats.blend'))
+    facets.listening_flats()
     firmament.listening_flats()
     save_export('listening_flats')
 

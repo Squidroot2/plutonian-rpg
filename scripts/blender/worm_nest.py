@@ -1,4 +1,4 @@
-"""Build the northwestern worm nest hollow, burrow mounds, and scout cache."""
+"""Build the hidden western worm nest cove, its screening spur, burrow mounds, and scout cache."""
 
 import math
 import random
@@ -12,8 +12,8 @@ from perimeter import mesh
 SOLID_PREFIX = 'Worm nest solid '
 TRIM_PREFIX = 'Worm nest trim '
 
-# Bevy coordinates for the 3 escarpments relocated to frame the hidden nest entrance
-# and northern shoulder instead of plugging the middle of the western shelf.
+# Bevy coordinates for the 3 escarpments relocated to frame the hollow before the canyon
+# and its northern shoulder instead of plugging the middle of the western shelf.
 ESCARPMENT_MOVES = {
     'Ice escarpment.048': (-29.0, 60.5, 1.20),
     'Ice escarpment.056': (-45.5, 51.0, 1.20),
@@ -22,18 +22,18 @@ ESCARPMENT_MOVES = {
 
 # (Bevy x, Bevy z, outer radius, rim height, yaw_deg)
 BURROW_SITES = (
-    (-57.0, -61.0, 2.5, 1.45, 25.0),
-    (-59.0, -70.5, 2.7, 1.60, -15.0),
-    (-50.5, -75.5, 2.6, 1.50, -75.0),
-    (-41.5, -73.0, 2.4, 1.35, -130.0),
-    (-44.0, -58.5, 2.3, 1.30, 110.0),
+    (-123.0, -77.0, 2.5, 1.45, 25.0),
+    (-125.0, -86.5, 2.7, 1.60, -15.0),
+    (-116.5, -91.5, 2.6, 1.50, -75.0),
+    (-107.5, -89.0, 2.4, 1.35, -130.0),
+    (-110.0, -74.5, 2.3, 1.30, 110.0),
 )
 
-CENTRAL_ROCK_SITE = (-47.5, -66.5)
-SCOUT_CRATE_SITE = (-55.5, -66.5)
-SCOUT_LANTERN_SITE = (-54.85, -67.25)
-SURFACE_ENTRANCE_SITE = (-59.5, -65.5)
-SURFACE_RETURN_SITE = (-57.2, -65.5)
+CENTRAL_ROCK_SITE = (-113.5, -82.5)
+SCOUT_CRATE_SITE = (-121.5, -82.5)
+SCOUT_LANTERN_SITE = (-120.85, -83.25)
+SURFACE_ENTRANCE_SITE = (-125.5, -81.5)
+SURFACE_RETURN_SITE = (-123.2, -81.5)
 
 # West to east in Bevy coordinates: x, south foot z, crest z, north foot z, crest y.
 # The eastern tip lets explorers round the ridge on the way west from the core trail.
@@ -47,6 +47,23 @@ SOUTH_RIDGE_PROFILES = (
     (-15.0, -45.0, -46.5, -48.0, 4.5),
     (-12.5, -46.0, -47.0, -47.5, 0.6),
 )
+
+
+# North to south, a spur standing in front of the canyon mouth at the back of the old hollow.
+# Explorers only find the way through by walking up to the west wall and looking behind it.
+CANYON_SPUR_PROFILES = (
+    ((-52.6, -80.5), (-55.0, -80.5), (-57.4, -80.5), 9.0),
+    ((-52.4, -77.0), (-54.6, -77.0), (-56.8, -77.0), 7.8),
+    ((-52.8, -73.5), (-55.0, -73.3), (-57.0, -73.3), 8.4),
+    ((-53.8, -70.6), (-55.4, -70.2), (-57.1, -70.0), 6.2),
+    ((-55.4, -68.6), (-56.1, -68.4), (-56.8, -68.3), 2.6),
+)
+
+OUTER_SHELF = f'{SOLID_PREFIX}outer shelf'
+# West of the ice shelf: x extent in meters, and the offset and length along the shelf's slope.
+OUTER_SHELF_X = (-150.0, -72.0)
+OUTER_SHELF_SLOPE_OFFSET = 34.0
+OUTER_SHELF_LENGTH = 72.0
 
 
 def is_worm_nest(name):
@@ -69,26 +86,48 @@ def reposition_escarpments():
             obj.location = location
 
 
+def outer_shelf(ice):
+    """Continue the ice shelf west on the same inclined plane, under the canyon and cove."""
+    shelf = bpy.data.objects['Ice shelf']
+    low, high = OUTER_SHELF_X
+    tilt = shelf.rotation_euler.to_matrix()
+    offset = tilt @ Vector((0, OUTER_SHELF_SLOPE_OFFSET, 0))
+    center = shelf.location + offset
+    zs = [vertex.co.z for vertex in shelf.data.vertices]
+    obj = box(
+        OUTER_SHELF,
+        ((low + high) / 2, center.y, center.z),
+        (high - low, OUTER_SHELF_LENGTH, max(zs) - min(zs)),
+        ice,
+    )
+    obj.rotation_euler = shelf.rotation_euler
+    bpy.context.view_layer.update()
+    return obj
+
+
 def _shelf_height(shelf, inv, down, x, y):
     hit, loc, _, _ = shelf.ray_cast(inv @ Vector((x, y, 20.0)), down)
     if not hit:
-        raise RuntimeError(f'Worm nest point ({x:.2f}, {y:.2f}) missed Ice shelf')
+        raise RuntimeError(f'Worm nest point ({x:.2f}, {y:.2f}) missed the outer shelf')
     return (shelf.matrix_world @ loc).z
 
 
-def _south_ridge(materials):
-    """Screen the nest from settlement cameras with a continuous faceted ridge."""
+def _ridge(name, profiles, materials):
+    """Loft a continuous faceted ridge; each section runs from its near foot to its far foot.
+
+    A section is (foot, crest, foot, crest height), with feet and crest as Bevy (x, z).
+    """
     vertices = []
-    for x, south, crest, north, height in SOUTH_RIDGE_PROFILES:
-        vertices.extend(
-            [
-                (x, -0.8, south),
-                (x, height * 0.58, south + (crest - south) * 0.40),
-                (x, height, crest),
-                (x, height * 0.73, north + (crest - north) * 0.50),
-                (x, -0.8, north),
-            ]
-        )
+    for near, crest, far, height in profiles:
+        near, crest, far = Vector(near), Vector(crest), Vector(far)
+        for point, y in (
+            (near, -0.8),
+            (near.lerp(crest, 0.40), height * 0.58),
+            (crest, height),
+            (far.lerp(crest, 0.50), height * 0.73),
+            (far, -0.8),
+        ):
+            vertices.append((point.x, y, point.y))
 
     width = 5
     faces = [tuple(range(width))]
@@ -98,7 +137,7 @@ def _south_ridge(materials):
             b = start + (side + 1) % width
             faces.extend([(a, a + width, b), (b, a + width, b + width)])
     faces.append(tuple(reversed(range(len(vertices) - width, len(vertices)))))
-    ridge = mesh(f'{SOLID_PREFIX}south ridge', vertices, faces, materials)
+    ridge = mesh(f'{SOLID_PREFIX}{name}', vertices, faces, materials)
     for face in ridge.data.polygons[1:-1]:
         segment, facet = divmod(face.index - 1, width * 2)
         face.material_index = (facet // 2 + segment % 2) % len(materials)
@@ -173,7 +212,7 @@ def _descent_burrow(shelf, inv, down, materials, rng):
         (outer_r * 0.62, 2.05, 0.16),
         (outer_r * 0.54, 0.65, 0.08),
         # Keep the innermost pit floor slightly above shelf height (gz) so the
-        # dark basalt throat floor renders cleanly and sits above Ice shelf collision.
+        # dark basalt throat floor renders cleanly and sits above the shelf collision.
         (outer_r * 0.50, 0.04, 0.04),
     ]
     vertices = []
@@ -181,7 +220,7 @@ def _descent_burrow(shelf, inv, down, materials, rng):
         for seg in range(segments):
             angle = math.tau * seg / segments
             # Keep the east lip (+X, angle ~ 0) low and tucked deterministically away
-            # from SURFACE_RETURN_LEDGE (-57.2, -65.5) so RNG shifts never block approach.
+            # from SURFACE_RETURN_LEDGE (-123.2, -81.5) so RNG shifts never block approach.
             east_open = max(0.0, math.cos(angle))
             if ring_idx in (1, 2):
                 rim_scale = 1.0 - 0.84 * (east_open**1.4)
@@ -255,11 +294,11 @@ def _descent_burrow(shelf, inv, down, materials, rng):
 def build():
     clear()
     bpy.context.view_layer.update()
-    shelf = bpy.data.objects['Ice shelf']
+    ice = bpy.data.materials['Blue graphite ice']
+    shelf = outer_shelf(ice)
     inv = shelf.matrix_world.inverted()
     down = inv.to_3x3() @ Vector((0, 0, -1))
 
-    ice = bpy.data.materials['Blue graphite ice']
     frost = bpy.data.materials['Rim frost seams']
     basalt = bpy.data.materials['Basalt']
     crate_mat = bpy.data.materials['Shelter enamel green']
@@ -268,7 +307,13 @@ def build():
     amber = bpy.data.materials['Amber habitation']
     rng = random.Random(310)
 
-    _south_ridge((basalt, ice, frost))
+    # Screen the old hollow from settlement cameras.
+    south_ridge = [
+        ((x, south), (x, crest), (x, north), height)
+        for x, south, crest, north, height in SOUTH_RIDGE_PROFILES
+    ]
+    _ridge('south ridge', south_ridge, (basalt, ice, frost))
+    _ridge('canyon spur', CANYON_SPUR_PROFILES, (basalt, ice, frost))
 
     for index, (bx, bz, radius, height, yaw_deg) in enumerate(BURROW_SITES, start=1):
         cx, cy = bx, -bz

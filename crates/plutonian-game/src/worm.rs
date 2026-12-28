@@ -14,11 +14,11 @@ use bevy::{
     color::Mix, gltf::GltfMaterialName, prelude::*, world_serialization::WorldInstanceReady,
 };
 
-const NEST_FILL_LIGHT_POS: Vec3 = Vec3::new(-47.0, 4.5, -66.5);
+const NEST_FILL_LIGHT_POS: Vec3 = Vec3::new(-113.0, 4.7, -82.5);
 const NEST_FILL_LIGHT_COLOR: Color = Color::srgb(0.28, 0.48, 0.74);
 const NEST_FILL_LIGHT_LUMENS: f32 = 35_000.0;
 const NEST_FILL_LIGHT_RANGE_M: f32 = 24.0;
-const NEST_LANTERN_POS: Vec3 = Vec3::new(-54.85, 0.85, -67.25);
+const NEST_LANTERN_POS: Vec3 = Vec3::new(-120.85, 1.09, -83.25);
 const NEST_LANTERN_COLOR: Color = Color::srgb(1.0, 0.52, 0.20);
 const NEST_LANTERN_LUMENS: f32 = 8_000.0;
 const NEST_LANTERN_RANGE_M: f32 = 7.0;

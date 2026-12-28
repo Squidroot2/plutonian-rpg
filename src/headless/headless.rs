@@ -1336,7 +1336,7 @@ fn area_ground_accepts_each_known_floor() {
     assert_pickup_on_area_ground(
         id,
         AreaId::NivalisBasin,
-        Vec3::new(-54.0, 0.02, -66.0),
+        Vec3::new(-120.0, 0.26, -82.0),
         &locations,
         &crate::content::test_areas(),
     );
@@ -1775,14 +1775,26 @@ pub(super) fn assert_nest_hidden_from_nivalis(
     id: crate::content::ContentId,
 ) {
     // Sample views across the settlement, including its north exit.
-    for ground in [
+    let views = [
         Vec3::new(-14.0, -1.0, -5.0),
         Vec3::new(0.0, -1.0, -2.0),
         Vec3::new(16.0, -1.0, -8.0),
         Vec3::new(0.0, -0.8, -18.0),
         Vec3::new(20.0, -0.8, -18.0),
         Vec3::new(-16.0, -1.2, 10.0),
-    ] {
+    ];
+    assert_hidden_from(spatial, filter, &views, target, id);
+}
+
+/// Assert terrain screens `target` from the follow camera of a player standing at each view.
+pub(super) fn assert_hidden_from(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    views: &[Vec3],
+    target: Vec3,
+    id: crate::content::ContentId,
+) {
+    for &ground in views {
         let player = ground + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET;
         let behind = (player - target).with_y(0.0).normalize();
         for (distance, pitch) in [(5.5, 0.22_f32), (8.0, 1.15)] {

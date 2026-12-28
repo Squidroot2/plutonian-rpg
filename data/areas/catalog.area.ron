@@ -73,7 +73,7 @@
             id: "worm_nest_burrow",
             ends: [
                 (area: "nivalis_basin", portal: "worm_nest_entrance", landing: (-98.0, -9.4, -71.5), yaw: 0.0),
-                (area: "worm_nest", portal: "worm_nest_exit", landing: (-57.2, 3.0, -65.5), yaw: -1.5707963),
+                (area: "worm_nest", portal: "worm_nest_exit", landing: (-123.2, 3.0, -81.5), yaw: -1.5707963),
             ],
         ),
         (

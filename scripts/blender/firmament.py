@@ -6,6 +6,7 @@ from itertools import pairwise
 import bmesh
 import bpy
 import numpy as np
+import worm_nest
 from asset_helpers import material
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -258,10 +259,14 @@ def ice_normals():
 
 
 class IceRegion:
-    """A plan-view raster over one ice sheet, shared by its gloss map and vertex tint."""
+    """A plan-view raster over one stretch of ice, shared by its gloss map and vertex tint."""
 
-    def __init__(self, floor, texels):
-        corners = [(floor.matrix_world @ vertex.co).xy for vertex in floor.data.vertices]
+    def __init__(self, floors, texels):
+        corners = [
+            (floor.matrix_world @ vertex.co).xy
+            for floor in floors
+            for vertex in floor.data.vertices
+        ]
         self.low = np.min(corners, axis=0)
         self.size = np.max(corners, axis=0) - self.low
         u, v = coordinates(*texels)
@@ -417,19 +422,21 @@ def divide_floor(mesh):
     cells.free()
 
 
-def ice_sheet(floor_name, landform_names, track_names, *, routes, texels):
+def ice_sheet(floor_name, landform_names, track_names, *, routes, texels, extension_names=()):
     """Finish a floor, its walkable landforms and its tracks as one stretch of ice.
 
-    Only the floor gains vertices. Landforms and tracks keep their authored topology,
+    Extensions carry the floor's own plane past its edge.
+    Only the floors gain vertices. Landforms and tracks keep their authored topology,
     and tracks keep a colder color so travellers can still pick them out.
     """
     bpy.context.view_layer.update()
     floor = bpy.data.objects[floor_name]
+    floors = [floor, *(bpy.data.objects[name] for name in extension_names)]
     landforms = [bpy.data.objects[name] for name in landform_names]
     tracks = [bpy.data.objects[name] for name in track_names]
-    region = IceRegion(floor, texels)
+    region = IceRegion(floors, texels)
     outlines = foundation_outlines(
-        [floor, *landforms, *tracks], walking_height([floor, *landforms], floor)
+        [*floors, *landforms, *tracks], walking_height([*floors, *landforms], floor)
     )
     shelter = 1 - smoothstep(0, SHELTER_M, region.distance(outlines, SHELTER_M))
     segments = [segment for route in routes for segment in pairwise(route)]
@@ -443,8 +450,9 @@ def ice_sheet(floor_name, landform_names, track_names, *, routes, texels):
     mat = ice_material(ice_gloss(region, origin, rime_shift, wear))
     tint = OPEN_TINT * (1 + 0.12 * np.clip(weather, -1, 1))
     tint += (1 - tint) * shelter - (tint - WORN_TINT) * wear
-    divide_floor(floor.data)
-    for obj in (floor, *landforms, *tracks):
+    for sheet in floors:
+        divide_floor(sheet.data)
+    for obj in (*floors, *landforms, *tracks):
         mesh = obj.data
         mesh.materials[0] = mat
         for name in (TILE_UV, REGION_UV):
@@ -477,7 +485,8 @@ def outpost_ice():
         [],
         ['Trail rise'],
         routes=[[COURTYARD, *trail, CAVERN_MOUTH], *COURTYARD_ROUTES],
-        texels=(1024, 1024),
+        texels=(1536, 1024),
+        extension_names=[worm_nest.OUTER_SHELF],
     )
 
 
