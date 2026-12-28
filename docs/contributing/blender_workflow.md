@@ -59,7 +59,9 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
   Recheck fit after changing the character rig.
 - **Marking fits**: `marking_shoulder_band` and `marking_centre_stripe` hold one `Fit <item>` node per body item, plus `Fit bare`,
   draped by `markings.py` over the shipped garment sources.
-  After adding or reshaping a body garment, list it in `BODY_GARMENTS` or `background_armor.BONES` and rebuild with `-- --markings`;
+  After adding or reshaping a body garment, add it in `background_armor.py`
+  (its `BODY_GARMENTS`, derived from `BONES` there, drives both these fits and `build_check.py`)
+  and rebuild with `-- --markings`;
   `plutonian-assets` fails when a body item has no fit.
   In a preview recipe, set `fit: "<item>"` on the marking's effect to match the garment staged with it.
 - **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/plutonian_appearance.rs`.

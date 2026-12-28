@@ -3,7 +3,9 @@
 Each marking is authored in character rest space (Z up, facing -Y), then
 converted into the exported `spine` bone rest frame so an identity local
 transform mounts it on the animated bone. Markings sit outside the armour or
-mantle they dress and leave the arms, holsters, and head free.
+mantle they dress and leave the holsters and head free. The shoulder cape is
+draped to clear the arm swing sampled through `Idle`, `Walk`, and `Run` only;
+attack clips are not fitted, so raised arms may poke through it there.
 """
 
 import math
@@ -12,7 +14,7 @@ from pathlib import Path
 
 import bpy
 from asset_helpers import material
-from background_armor import BONES, curved_arc_plate, frustum_shell
+from background_armor import BODY_GARMENTS, curved_arc_plate, frustum_shell
 from background_gear import solid_mesh
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -37,13 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # game shows the one that matches the worn body item.
 FIT_PREFIX = 'Fit '
 BARE_FIT = 'bare'
-BODY_GARMENTS = (
-    'field_armor',
-    'reinforced_armor',
-    *(name for name, bone in BONES.items() if bone == 'spine'),
-)
 SWING_CLIPS = ('Idle', 'Walk', 'Run')
-SPINE_HEAD = Vector((0, 0, 0.7))
 
 # Metres in rest space.
 CLEARANCE = 0.022
@@ -71,11 +67,14 @@ def marking_materials():
 
 
 def character_garments():
-    """Return the bare torso and swinging arms in rest space, as posed triangle soups.
+    """Return the bare torso, swinging arms, and spine head in rest space.
 
-    The torso covers the neutral and broad builds together, since one bare fit
-    serves every build. Arms are sampled through the everyday clips relative to
-    the spine, so a piece draped over the shoulders clears their swing.
+    The torso and arms are posed triangle soups. The torso covers the neutral
+    and broad builds together, since one bare fit serves every build. Arms are
+    sampled through the everyday clips relative to the spine, so a piece draped
+    over the shoulders clears their swing. The spine head is the rig's own, so
+    worn garments are returned to rest space by the same frame the bare body
+    was measured in, wherever a rig edit moves it.
     """
     path = ROOT / 'art/plutonian.blend'
     with bpy.data.libraries.load(str(path)) as (source, target):
@@ -88,6 +87,7 @@ def character_garments():
     if not rig.animation_data:
         rig.animation_data_create()
     rig.animation_data.action = None
+    spine_head = rig.data.bones['spine'].head_local.copy()
     for bone in rig.pose.bones:
         bone.matrix_basis = Matrix.Identity(4)
     parts = [obj for obj in loaded if obj.type == 'MESH']
@@ -114,18 +114,18 @@ def character_garments():
             to_rest = rest @ rig.pose.bones['spine'].matrix.inverted()
             swing.append(surface(arms, to_rest @ rig.matrix_world.inverted()))
     discard(loaded)
-    return body, swing
+    return body, swing, spine_head
 
 
-def garment_surface(name):
-    """Return one worn body garment in rest space."""
+def garment_surface(name, spine_head):
+    """Return one worn body garment in rest space, re-based by the rig's spine head."""
     with bpy.data.libraries.load(str(ROOT / 'art' / f'{name}.blend')) as (source, target):
         target.objects = source.objects
     loaded = [obj for obj in target.objects if obj is not None]
     for obj in loaded:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
-    tree = surface([obj for obj in loaded if obj.type == 'MESH'], Matrix.Translation(SPINE_HEAD))
+    tree = surface([obj for obj in loaded if obj.type == 'MESH'], Matrix.Translation(spine_head))
     discard(loaded)
     return tree
 
@@ -387,10 +387,10 @@ NAMES = (*DRAPED_BUILDERS, *BUILDERS)
 
 def build_fits(builder):
     """Build a draped marking over the bare body and over every body garment."""
-    body, swing = character_garments()
+    body, swing, spine_head = character_garments()
     fits = {BARE_FIT: body}
     # The cloak still shows around the shorter garments.
-    fits |= {name: [*body, garment_surface(name)] for name in BODY_GARMENTS}
+    fits |= {name: [*body, garment_surface(name, spine_head)] for name in BODY_GARMENTS}
     # Made only now, because discarding the references purges unused materials.
     materials = list(marking_materials())
     for name, trees in fits.items():
