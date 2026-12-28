@@ -139,13 +139,15 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
         !slot.load_into(
             0,
             &mut run,
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
+            SaveCatalogs {
+                items: test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: crate::content::test_placements(),
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },
         ),
         "unknown checkpoint bed cannot be loaded through the slot"
     );
@@ -211,13 +213,15 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
     assert!(slot.load_into(
         1,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     assert_eq!(slot.active.as_ref(), Some(&first));
     assert_eq!(
@@ -278,13 +282,15 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
     assert!(slot.load_into(
         0,
         &mut RunSave::default(),
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        test_placements(),
-        test_powers(),
-        test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: test_placements(),
+            powers: test_powers(),
+            recipes: test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     slot.delete(0).expect("delete the only save");
     slot.refresh();
@@ -326,13 +332,15 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
     assert!(!slot.load_into(
         bad,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     slot.delete(bad).expect("delete unreadable save");
     assert!(!garbage.exists());
@@ -341,13 +349,15 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
     assert!(slot.load_into(
         0,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
 }
 

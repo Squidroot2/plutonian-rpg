@@ -101,13 +101,7 @@ impl SaveSlot {
         &mut self,
         index: usize,
         run: &mut RunSave,
-        items: &Items,
-        shops: &Shops,
-        npcs: &Npcs,
-        placements: &Placements,
-        powers: &Powers,
-        recipes: &Recipes,
-        skills: &Skills,
+        catalogs: SaveCatalogs<'_>,
     ) -> bool {
         let Some(entry) = self.entries.get(index) else {
             return false;
@@ -117,8 +111,7 @@ impl SaveSlot {
         }
         let path = entry.path.clone();
         let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(items, shops, npcs, placements, powers, recipes, skills)
-                .map_err(invalid_save)?;
+            save.apply_catalogs(catalogs).map_err(invalid_save)?;
             Ok(save)
         });
         match result {

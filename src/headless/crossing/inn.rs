@@ -213,13 +213,15 @@ fn read_save_file(directory: &Path, path: &Path) -> (RunSave, Option<u32>) {
         slot.load_into(
             index,
             &mut run,
-            crate::content::test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
+            crate::content::SaveCatalogs {
+                items: crate::content::test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: crate::content::test_placements(),
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },
         ),
         "saved file loads through the slot"
     );
@@ -360,13 +362,15 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
     assert!(slot.load_into(
         0,
         &mut world.resource_mut::<RunSave>(),
-        crate::content::test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        crate::content::SaveCatalogs {
+            items: crate::content::test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     reload_checkpoint(&mut app);
     let restored = innkeeper(app.world_mut());
@@ -858,13 +862,15 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
         slot.load_into(
             index,
             &mut run,
-            crate::content::test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
+            crate::content::SaveCatalogs {
+                items: crate::content::test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: crate::content::test_placements(),
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },
         ),
         "fabricated checkpoint loads through the slot"
     );
@@ -1316,13 +1322,15 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     assert!(slot.load_into(
         0,
         &mut app.world_mut().resource_mut::<RunSave>(),
-        crate::content::test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        crate::content::SaveCatalogs {
+            items: crate::content::test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     reload_checkpoint(&mut app);
     let restored = innkeeper(app.world_mut());

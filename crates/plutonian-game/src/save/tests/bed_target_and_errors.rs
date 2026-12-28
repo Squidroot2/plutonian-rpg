@@ -60,13 +60,15 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     assert!(slot.load_into(
         0,
         &mut restarted,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     let save = restarted.checkpoint().expect("saved run");
     assert_eq!(save.inventory.count(ItemKind::Scrap), 3);
