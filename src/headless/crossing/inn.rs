@@ -1419,7 +1419,10 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
     let journal = world.resource::<QuestJournal>();
     assert!(journal.has_occurred(QuestAction::ReceivedCellarKey));
     assert_eq!(journal.status(INN_INFESTATION), None);
-    assert!(!journal.can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation));
+    assert!(!journal.can_start_on_fact(
+        INN_INFESTATION,
+        crate::quest::FactId::new("accepted_inn_infestation")
+    ));
 }
 
 /// Defeat the Nivalis Basin storeroom roach and wait for the journal credit.

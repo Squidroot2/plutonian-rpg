@@ -13,7 +13,7 @@ Every catalog is [RON](https://github.com/ron-rs/ron) under `data/`.
 | --- | --- | --- |
 | People, loadouts, hit reactions | `data/npcs/catalog.npc.ron` | No |
 | Shops | `data/shops/catalog.shop.ron` | No |
-| Conversations and notices | `data/dialogue/catalog.dialogue.ron` | Yes |
+| Conversations, notices and the inn bed's refusals | `data/dialogue/catalog.dialogue.ron` | Yes |
 | Quests | `data/quests/catalog.quest.ron` | Yes |
 | Facts | `data/facts/catalog.fact.ron` | Yes |
 | NPC, encounter and pickup placements | `data/world/catalog.placement.ron` | No |
@@ -218,6 +218,43 @@ so a topic never offers a quest that cannot start.
 
 World rules use the quest and history conditions,
 not the dialogue ones, because no speaker or backpack is involved.
+
+### The inn bed
+
+The crossing inn bed is the one bed with authored refusals.
+The hunt's briefing, acceptance and report are facts,
+recorded by the innkeeper's topics.
+Its refusal list lives in the dialogue catalog,
+beside the notices it raises:
+
+```ron
+bed_refusals: [
+    (id: "quest_completed", when: Some(QuestCompleted("inn_infestation")), outcome: Available),
+    (id: "keeper_gone", when: Some(Any([QuestFailed("inn_infestation"), NpcDead("innkeeper")])), outcome: Refuse(inn_bed_keeper_gone)),
+    (id: "available", outcome: Available),
+]
+```
+
+Entries are tried in order and the first match wins.
+Each entry has an `id`, an optional `when` shared predicate and an `outcome`.
+`Refuse(<notice>)` shuts the bed with that notice.
+`Available` leaves both sleep choices open.
+Omitting `when` makes an entry unconditional.
+The last entry must be an unconditional `Available` fallback.
+Validation rejects entries after an unconditional entry,
+a list without that fallback,
+and predicates naming unknown quests, facts, NPCs or defeat objectives,
+such as a `Defeated` objective with no defeat requirement.
+Completion is listed first,
+so a cleared hunt stays cleared even after the keeper dies.
+Keeper death is the shared `NpcDead("innkeeper")` predicate,
+also usable in world rules and `Predicate(...)` conditions.
+Refusing changes nothing:
+sleeping, saving and showing the notice keep their existing owners,
+and interacting with the bed rechecks the decision at use,
+so a change since the prompt was offered is honored.
+Limit changes to this bed;
+other beds stay open unless a mechanic refuses them in Rust.
 
 ## Effects
 

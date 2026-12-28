@@ -13,6 +13,7 @@ use plutonian_game::{
     combat::CombatSystems,
     content::{ContentId, Locations, RegionCache, Skills},
     controls::{Control, Keybinds},
+    dialogue::DialogueCatalog,
     experience::{Experience, ExperienceUpdates},
     interaction::InteractionSystems,
     player::{CharacterProgress, Player},
@@ -351,6 +352,7 @@ fn navigate(
     >,
     journal: Res<QuestJournal>,
     skills: Option<Res<Skills>>,
+    catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
     mut pending: ResMut<PendingAllocation>,
     mut selection: ResMut<Selection>,
@@ -382,6 +384,7 @@ fn navigate(
             &beds,
             &instances,
             skills.as_deref(),
+            catalog.as_deref(),
         );
         activate(selection.0, &mut chosen, &mut next, &mut pending, draft);
     }
@@ -417,6 +420,7 @@ fn click(
     >,
     journal: Res<QuestJournal>,
     skills: Option<Res<Skills>>,
+    catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
     mut pending: ResMut<PendingAllocation>,
     mut chosen: ResMut<ChosenAction>,
@@ -439,6 +443,7 @@ fn click(
             &beds,
             &instances,
             skills.as_deref(),
+            catalog.as_deref(),
         );
         activate(button.0, &mut chosen, &mut next, &mut pending, draft);
     }
@@ -470,13 +475,14 @@ fn allocation_draft(
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
     catalog: Option<&Skills>,
+    dialogue: Option<&DialogueCatalog>,
 ) -> Option<AttributeAllocationDraft> {
     let (player, ranks, progress, experience, starting_skills) = players.single().ok()?;
     let catalog = catalog?;
     let bed = bed?;
     let choice = action.to_choice()?;
     let (checkpoint, _) = beds.get(bed).ok()?;
-    if checkpoint.is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, journal)) {
+    if checkpoint.is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, journal, dialogue)) {
         return None;
     }
     if bed_area(bed, beds, instances) != Some(player.area) {

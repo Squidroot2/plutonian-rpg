@@ -92,8 +92,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::SpokeToAuditor,
     QuestAction::DiscoveredInn,
     QuestAction::AuditorAtInn,
-    QuestAction::AcceptedInnInfestation,
-    QuestAction::ReportedInnInfestation,
 ];
 
 #[derive(Resource, Default)]
@@ -343,7 +341,14 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                             .expect("shipped fact");
                     }
                 }
-                if action == QuestAction::AcceptedInnInfestation {
+                if action == QuestAction::AuditorAtInn {
+                    // The inn hunt's choices are authored facts, with the
+                    // defeats credited between acceptance and the report.
+                    for fact in ["asked_about_infestation", "accepted_inn_infestation"] {
+                        ctx.journal
+                            .record_declared_fact(&ctx.facts, FactId::new(fact))
+                            .expect("shipped fact");
+                    }
                     for objective in [
                         crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
                         crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
@@ -357,6 +362,9 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                             ctx.journal.record_defeat(id);
                         }
                     }
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("reported_inn_infestation"))
+                        .expect("shipped fact");
                 }
             }
             *ctx.phase = WorldCheck::WaitLevelUpBanner { settled: 0 };

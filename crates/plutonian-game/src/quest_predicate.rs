@@ -1,5 +1,5 @@
 use crate::{
-    content::Npcs,
+    content::{NpcId, Npcs},
     quest::{
         FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestJournal,
         QuestStatus,
@@ -19,6 +19,11 @@ pub enum QuestPredicate {
     Occurred(QuestAction),
     Remembered(QuestEvent),
     HasFact(FactId),
+    /// The NPC's death is recorded, from live reactions or a restored
+    /// checkpoint. A completed quest dependency stays completed, so
+    /// gates that must not direct the player to a dead NPC pair this
+    /// with the quest's own progress instead of reading death alone.
+    NpcDead(NpcId),
     /// The named quest objective's authored defeat requirement is satisfied.
     Defeated {
         quest: QuestId,
@@ -39,6 +44,7 @@ impl QuestPredicate {
             Self::Occurred(action) => journal.has_occurred(*action),
             Self::Remembered(event) => journal.remembers(*event),
             Self::HasFact(fact) => journal.has_fact(*fact),
+            Self::NpcDead(npc) => journal.is_npc_dead(*npc),
             Self::Defeated { quest, objective } => journal.defeat_satisfied(*quest, objective),
             Self::Not(predicate) => !predicate.holds(journal),
             Self::Any(predicates) => predicates.iter().any(|predicate| predicate.holds(journal)),
@@ -106,6 +112,9 @@ impl QuestPredicate {
             Self::HasFact(fact) => facts
                 .require(*fact)
                 .map_err(|error| format!("HasFact: {error}")),
+            Self::NpcDead(npc) if !npcs.contains(*npc) => {
+                Err(format!("NpcDead names unknown NPC {npc}"))
+            }
             _ => Ok(()),
         })
     }

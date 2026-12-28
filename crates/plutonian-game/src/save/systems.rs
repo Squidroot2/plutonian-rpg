@@ -1,5 +1,6 @@
 use super::capture::EncounterToSave;
 use super::*;
+use crate::dialogue::DialogueCatalog;
 
 #[derive(Event)]
 pub struct SleepCommitted(pub PlutonianDate);
@@ -30,13 +31,26 @@ pub(super) fn record_disposable_deaths(
     }
 }
 
-/// Whether the inn bed's sleep choices are refused: both stay shut
-/// until the *Something in the Stores* hand-in completes the quest,
-/// and stay open forever after, including after the keeper's death.
+/// Whether the inn bed's sleep choices are refused, by the dialogue
+/// catalog's authored decision: both stay shut until the
+/// *Something in the Stores* hand-in completes the quest, and stay
+/// open forever after, including after the keeper's death.
 /// Interaction explains the refusal; this check is the enforcement,
 /// so a request that reaches execution changes nothing at all.
-pub fn inn_bed_refuses_sleep(bed: ContentId, journal: &QuestJournal) -> bool {
-    bed == CROSSING_INN_BED && !journal.is_complete(crate::quest::INN_INFESTATION)
+/// Worlds built without dialogue data (unit fixtures) keep the
+/// completion gate the shipped authored list encodes.
+pub fn inn_bed_refuses_sleep(
+    bed: ContentId,
+    journal: &QuestJournal,
+    catalog: Option<&DialogueCatalog>,
+) -> bool {
+    bed == CROSSING_INN_BED
+        && match catalog {
+            Some(catalog) if catalog.has_inn_bed_refusals() => {
+                catalog.inn_bed_refusal(journal).is_some()
+            }
+            _ => !journal.is_complete(crate::quest::INN_INFESTATION),
+        }
 }
 
 /// One rest projected on copies of the live journal, XP, and progression.
@@ -421,7 +435,7 @@ pub(crate) fn save_at_bed(
         Res<Npcs>,
         Res<Skills>,
     ),
-    (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks): (
+    (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks, catalog): (
         ResMut<QuestJournal>,
         Res<ChestStorage>,
         Res<WeaponRackStorage>,
@@ -429,6 +443,7 @@ pub(crate) fn save_at_bed(
         Res<WaystoneRepairs>,
         ResMut<Hostility>,
         Res<ShopUnlocks>,
+        Option<Res<DialogueCatalog>>,
     ),
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
@@ -488,7 +503,7 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    if inn_bed_refuses_sleep(checkpoint_bed, &journal) {
+    if inn_bed_refuses_sleep(checkpoint_bed, &journal, catalog.as_deref()) {
         return;
     }
     // Project the rest on copies so the checkpoint includes its outcome
@@ -804,6 +819,7 @@ pub(super) fn sleep_without_saving(
         ResMut<Hostility>,
     ),
     mut journal: ResMut<QuestJournal>,
+    catalog: Option<Res<DialogueCatalog>>,
 ) {
     if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
         requests.clear();
@@ -839,7 +855,9 @@ pub(super) fn sleep_without_saving(
         .get(*request)
         .ok()
         .and_then(|(checkpoint, _)| checkpoint)
-        .is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, &journal));
+        .is_some_and(|checkpoint| {
+            inn_bed_refuses_sleep(checkpoint.0, &journal, catalog.as_deref())
+        });
     if gated {
         return;
     }

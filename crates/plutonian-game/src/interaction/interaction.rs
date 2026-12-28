@@ -5,7 +5,7 @@ use crate::{
     blocking::BlockStance,
     combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
-    content::{BackgroundId, CollectedPickups, ContentId, NpcId, PlacedPickup, RecipeStation},
+    content::{BackgroundId, CollectedPickups, ContentId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     crossing::{
@@ -26,7 +26,7 @@ use crate::{
     },
     player_menu::PlayerMenu,
     powers::{CastCycle, KnownPowers},
-    quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
+    quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
     save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, SaveNotice, checkpoint_origin},
     skills::{HasSkill, SkillRanks},
@@ -166,35 +166,6 @@ pub fn pointer_click(entity: Entity) -> PointerClick {
         hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
         duration: std::time::Duration::from_millis(50),
         count: 1,
-    }
-}
-
-/// The refusal notice for the crossing inn bed, or `None` when the
-/// completed *Something in the Stores* hand-in leaves both sleep
-/// choices open. A dead keeper never gets directions to their counter:
-/// their death hides or fails the hunt, and only a completed quest
-/// survives them, so the dead-keeper case is told first.
-pub(crate) fn inn_bed_refusal_notice(quest: &QuestJournal) -> Option<NoticeId> {
-    match quest.status(INN_INFESTATION) {
-        Some(QuestStatus::Completed) => None,
-        Some(QuestStatus::Failed) => Some(NoticeId::InnBedKeeperGone),
-        None if quest.is_npc_dead(NpcId::Innkeeper) => Some(NoticeId::InnBedKeeperGone),
-        None => Some(NoticeId::InnBedTalkToKeeper),
-        Some(QuestStatus::Active) if quest.is_npc_dead(NpcId::Innkeeper) => {
-            Some(NoticeId::InnBedKeeperGone)
-        }
-        Some(QuestStatus::Active) if quest.expects(QuestAction::ReportedInnInfestation) => {
-            Some(NoticeId::InnBedReturnToKeeper)
-        }
-        Some(QuestStatus::Active)
-            if !quest.defeat_satisfied(
-                crate::quest::INN_INFESTATION,
-                crate::quest::INN_INFESTATION_STOREROOM_OBJECTIVE,
-            ) =>
-        {
-            Some(NoticeId::InnBedStoreroomRemains)
-        }
-        Some(QuestStatus::Active) => Some(NoticeId::InnBedCellarRemains),
     }
 }
 
@@ -429,9 +400,9 @@ impl CandidateItem<'_, '_> {
         // A checkpoint bed is a candidate only in the Area its identity
         // resolves to, matching the sleep systems' dispatch check, so
         // the menu never opens for a bed in another Area. The crossing
-        // inn bed stays a candidate before its quest completes, so the
-        // room stays accessible and `interact` can explain the refusal;
-        // the sleep systems refuse the execution as well.
+        // inn bed stays a candidate while its authored refusals refuse
+        // it, so the room stays accessible and `interact` can explain
+        // the refusal; the sleep systems refuse the execution as well.
         // Plain beds belong to the resident instance via `belongs_to`.
         } else if self.bed
             && self.checkpoint.is_none_or(|bed| {
@@ -925,10 +896,13 @@ fn interact(
                 // The inn guest room refuses both choices until the
                 // infestation hand-in completes; the notice says what
                 // stands in the way instead of opening the menu.
+                // Recheck the authored decision at use, from the live
+                // journal: a change since the prompt was offered is
+                // honored here rather than forcing the stale outcome.
                 let refusal = candidate
                     .checkpoint
                     .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
-                    .then(|| inn_bed_refusal_notice(&quest))
+                    .then(|| catalog.inn_bed_refusal(&quest))
                     .flatten();
                 match refusal {
                     Some(notice) => dialogue.show_notice(&catalog, notice),

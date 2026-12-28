@@ -14,7 +14,7 @@ use crate::{
     order::OrderRank,
     player::Player,
     powers::KnownPowers,
-    quest::QuestJournal,
+    quest::{QuestJournal, QuestPredicate},
     skills::{HasSkill, SkillRanks},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
     world::AreaId,
@@ -67,6 +67,8 @@ pub struct DialogueCatalog {
     profiles: Vec<Profile>,
     #[serde(default)]
     notices: Vec<NoticeLine>,
+    #[serde(default)]
+    bed_refusals: Vec<BedRefusal>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -76,6 +78,30 @@ struct NoticeLine {
     text: String,
     #[serde(skip)]
     source: SourcePath,
+}
+
+/// One ordered outcome for the crossing inn bed: the first refusal whose
+/// conditions hold decides, so authors order the list deliberately.
+/// Omitting `when` makes the entry unconditional; validation requires
+/// the shipped fallback to be an unconditional `Available` last entry
+/// and rejects anything after an unconditional entry.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BedRefusal {
+    id: String,
+    #[serde(default)]
+    when: Option<QuestPredicate>,
+    outcome: BedRefusalOutcome,
+    #[serde(skip)]
+    source: SourcePath,
+}
+
+/// Whether a matched inn bed refusal shuts the bed with a notice or
+/// leaves it available. A refusal notice's text stays in the notices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+enum BedRefusalOutcome {
+    Refuse(NoticeId),
+    Available,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
@@ -168,6 +194,49 @@ fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_bed_refusals(refusals: &[BedRefusal]) -> Result<(), String> {
+    if refusals.is_empty() {
+        return Err(format!(
+            "{}: Missing inn bed refusals",
+            DialogueCatalog::PATH
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    let mut unconditional: Option<&str> = None;
+    for refusal in refusals {
+        if let Some(first) = unconditional {
+            return Err(format!(
+                "{}: Inn bed refusal {} is unreachable after unconditional {first}",
+                refusal.source, refusal.id
+            ));
+        }
+        if refusal.id.trim().is_empty() || !ids.insert(refusal.id.as_str()) {
+            return Err(format!(
+                "{}: Inn bed refusal has a blank or duplicate ID {:?}",
+                refusal.source, refusal.id
+            ));
+        }
+        if let Some(when) = &refusal.when {
+            when.validate_shape().map_err(|error| {
+                format!(
+                    "{}: Inn bed refusal {} field when: {error}",
+                    refusal.source, refusal.id
+                )
+            })?;
+        } else {
+            unconditional = Some(&refusal.id);
+        }
+    }
+    let last = refusals.last().expect("non-empty refusal list");
+    if last.when.is_some() || last.outcome != BedRefusalOutcome::Available {
+        return Err(format!(
+            "{}: Inn bed refusals need an unconditional available fallback last, but {} refuses or has conditions",
+            last.source, last.id
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -220,6 +289,28 @@ impl DialogueCatalog {
             .expect("dialogue loading must validate every notice ID")
     }
 
+    /// The refusal notice for the crossing inn bed, or `None` when the
+    /// first matching authored refusal leaves the bed available.
+    /// Read-only: evaluating a refusal never records journal state,
+    /// advances time, or saves. A validated catalog ends with an
+    /// unconditional `Available` fallback, so the decision is total;
+    /// an unvalidated catalog with no match also decides available.
+    pub fn inn_bed_refusal(&self, journal: &QuestJournal) -> Option<NoticeId> {
+        for refusal in &self.bed_refusals {
+            if refusal.when.as_ref().is_none_or(|when| when.holds(journal)) {
+                return match refusal.outcome {
+                    BedRefusalOutcome::Refuse(notice) => Some(notice),
+                    BedRefusalOutcome::Available => None,
+                };
+            }
+        }
+        None
+    }
+
+    pub(crate) fn has_inn_bed_refusals(&self) -> bool {
+        !self.bed_refusals.is_empty()
+    }
+
     /// Every topic and outcome in precedence order.
     #[cfg(test)]
     pub(crate) fn authored_order(&self) -> Vec<String> {
@@ -244,6 +335,7 @@ impl DialogueCatalog {
 
     pub(crate) fn validate_content(&self) -> Result<(), String> {
         validate_notices(&self.notices)?;
+        validate_bed_refusals(&self.bed_refusals)?;
         let mut profiles = BTreeMap::new();
         for profile in &self.profiles {
             if let Some(first) = profiles.insert(profile.id, &profile.source) {
@@ -275,6 +367,17 @@ impl DialogueCatalog {
         if let Some(id) = npcs.ids().find(|&id| self.profile(id).is_none()) {
             return Err(format!("{}: Missing speaker profile for {id}", Self::PATH));
         }
+        for refusal in &self.bed_refusals {
+            if let Some(when) = &refusal.when {
+                when.validate(references.quests, npcs, references.facts)
+                    .map_err(|error| {
+                        format!(
+                            "{}: Inn bed refusal {} field when: {error}",
+                            refusal.source, refusal.id
+                        )
+                    })?;
+            }
+        }
         for profile in &self.profiles {
             for topic in &profile.topics {
                 topic.validate_references(references).map_err(|error| {
@@ -302,11 +405,15 @@ impl ModularCatalog for DialogueCatalog {
         for notice in &mut self.notices {
             notice.source = source.clone();
         }
+        for refusal in &mut self.bed_refusals {
+            refusal.source = source.clone();
+        }
     }
 
     fn append(&mut self, later: Self) {
         self.profiles.extend(later.profiles);
         self.notices.extend(later.notices);
+        self.bed_refusals.extend(later.bed_refusals);
     }
 
     fn validate_assembled(&self) -> Result<(), String> {
@@ -1012,7 +1119,10 @@ mod tests {
     use crate::{
         content::{ContentId, Skills},
         inventory::ItemKind,
-        quest::{FactCatalog, QuestCatalog},
+        quest::{
+            FactCatalog, FactId, INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE,
+            INN_INFESTATION_STOREROOM_OBJECTIVE, QuestCatalog, restore_test_journal, test_journal,
+        },
     };
 
     fn shipped_references() -> DialogueReferences<'static> {
@@ -1050,6 +1160,263 @@ mod tests {
         catalog
             .validate_references(shipped_references())
             .expect("shipped topics name catalogued content");
+    }
+
+    fn inn_accept(journal: &mut QuestJournal) {
+        journal.record_fact(FactId::new("asked_about_infestation"));
+        journal.record_fact(FactId::new("accepted_inn_infestation"));
+    }
+
+    fn inn_defeat(journal: &mut QuestJournal, objective: &str) {
+        let placements = journal
+            .defeat_requirement(INN_INFESTATION, objective)
+            .expect("inn defeat requirement")
+            .placements;
+        for placement in placements {
+            journal.record_defeat(placement);
+        }
+    }
+
+    fn inn_completed(journal: &mut QuestJournal) {
+        inn_accept(journal);
+        inn_defeat(journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+        inn_defeat(journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+        journal.record_fact(FactId::new("reported_inn_infestation"));
+        assert!(journal.is_complete(INN_INFESTATION));
+    }
+
+    /// One row per distinct decision path through the shipped authored
+    /// inn bed refusals, including keeper death at every stage and a
+    /// restored journal.
+    #[test]
+    fn inn_bed_refusals_follow_the_authored_order_through_every_stage() {
+        let catalog = test_catalog();
+        let journal_at = |stage: &str| {
+            let mut journal = test_journal();
+            match stage {
+                "unstarted" => {}
+                "unstarted_keeper_dead" => {
+                    journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+                }
+                "accepted_storeroom_stands" => inn_accept(&mut journal),
+                "accepted_storeroom_clear" => {
+                    inn_accept(&mut journal);
+                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+                }
+                "early_cellar_only" => {
+                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+                    inn_accept(&mut journal);
+                }
+                "early_clear_before_accept" => {
+                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+                    inn_accept(&mut journal);
+                }
+                "accepted_cellar_clear" => {
+                    inn_accept(&mut journal);
+                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+                }
+                "completed" => inn_completed(&mut journal),
+                "completed_keeper_dead" => {
+                    inn_completed(&mut journal);
+                    journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+                }
+                "active_keeper_dead" => {
+                    inn_accept(&mut journal);
+                    journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+                }
+                "cleared_keeper_dead_before_report" => {
+                    inn_accept(&mut journal);
+                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+                    journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+                }
+                "restored_cellar_clear" => {
+                    inn_accept(&mut journal);
+                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
+                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
+                    return restore_test_journal(&journal.snapshot());
+                }
+                "restored_completed_keeper_dead" => {
+                    inn_completed(&mut journal);
+                    let mut restored = restore_test_journal(&journal.snapshot());
+                    restored.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+                    return restored;
+                }
+                other => panic!("unknown inn stage {other}"),
+            }
+            journal
+        };
+        for (stage, expected) in [
+            ("unstarted", Some(NoticeId::InnBedTalkToKeeper)),
+            ("unstarted_keeper_dead", Some(NoticeId::InnBedKeeperGone)),
+            (
+                "accepted_storeroom_stands",
+                Some(NoticeId::InnBedStoreroomRemains),
+            ),
+            (
+                "accepted_storeroom_clear",
+                Some(NoticeId::InnBedCellarRemains),
+            ),
+            ("early_cellar_only", Some(NoticeId::InnBedStoreroomRemains)),
+            (
+                "early_clear_before_accept",
+                Some(NoticeId::InnBedReturnToKeeper),
+            ),
+            (
+                "accepted_cellar_clear",
+                Some(NoticeId::InnBedReturnToKeeper),
+            ),
+            ("completed", None),
+            ("completed_keeper_dead", None),
+            ("active_keeper_dead", Some(NoticeId::InnBedKeeperGone)),
+            (
+                "cleared_keeper_dead_before_report",
+                Some(NoticeId::InnBedKeeperGone),
+            ),
+            (
+                "restored_cellar_clear",
+                Some(NoticeId::InnBedReturnToKeeper),
+            ),
+            ("restored_completed_keeper_dead", None),
+        ] {
+            let journal = journal_at(stage);
+            let revision = journal.revision();
+            assert_eq!(catalog.inn_bed_refusal(&journal), expected, "stage {stage}");
+            assert_eq!(
+                journal.revision(),
+                revision,
+                "stage {stage}: evaluating a refusal records nothing"
+            );
+        }
+    }
+
+    #[test]
+    fn inn_bed_refusal_order_notices_and_fallback_are_authored_and_validated() {
+        // Authors reorder refusals in data: moving keeper death ahead
+        // of completion refuses a completed, keeper-dead hunt.
+        let mut catalog = test_catalog();
+        let keeper_gone = catalog
+            .bed_refusals
+            .iter()
+            .position(|refusal| refusal.id == "keeper_gone")
+            .expect("shipped keeper-gone refusal");
+        let rule = catalog.bed_refusals.remove(keeper_gone);
+        catalog.bed_refusals.insert(0, rule);
+        catalog
+            .validate_content()
+            .expect("reordered refusals still validate");
+        let mut journal = test_journal();
+        inn_completed(&mut journal);
+        journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
+        assert_eq!(
+            catalog.inn_bed_refusal(&journal),
+            Some(NoticeId::InnBedKeeperGone)
+        );
+
+        // Authors also choose which notice a refusal raises.
+        let mut catalog = test_catalog();
+        let storeroom = catalog
+            .bed_refusals
+            .iter_mut()
+            .find(|refusal| refusal.id == "storeroom_remains")
+            .expect("shipped storeroom refusal");
+        storeroom.outcome = BedRefusalOutcome::Refuse(NoticeId::InnBedCellarRemains);
+        let mut journal = test_journal();
+        inn_accept(&mut journal);
+        assert_eq!(
+            catalog.inn_bed_refusal(&journal),
+            Some(NoticeId::InnBedCellarRemains)
+        );
+
+        let cases: Vec<(&str, Box<dyn Fn(&mut DialogueCatalog)>, &[&str])> = vec![
+            (
+                "missing fallback",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    catalog.bed_refusals.pop();
+                }),
+                &["available fallback"],
+            ),
+            (
+                "refusing fallback",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    catalog.bed_refusals.last_mut().expect("fallback").outcome =
+                        BedRefusalOutcome::Refuse(NoticeId::InnBedTalkToKeeper);
+                }),
+                &["available fallback"],
+            ),
+            (
+                "unreachable after fallback",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    let extra = catalog.bed_refusals[0].clone();
+                    catalog.bed_refusals.push(extra);
+                }),
+                &["unreachable", "available"],
+            ),
+            (
+                "duplicate refusal ID",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    catalog.bed_refusals[1].id = catalog.bed_refusals[0].id.clone();
+                }),
+                &["blank or duplicate"],
+            ),
+            (
+                "unknown keeper",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    let refusal = catalog
+                        .bed_refusals
+                        .iter_mut()
+                        .find(|refusal| refusal.id == "keeper_gone")
+                        .expect("shipped keeper-gone refusal");
+                    refusal.when = Some(QuestPredicate::NpcDead(NpcId::new("missing_keeper")));
+                }),
+                &["keeper_gone", "missing_keeper"],
+            ),
+            (
+                "unknown quest",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    let refusal = catalog
+                        .bed_refusals
+                        .iter_mut()
+                        .find(|refusal| refusal.id == "talk_to_keeper")
+                        .expect("shipped talk refusal");
+                    refusal.when = Some(QuestPredicate::QuestUnstarted(
+                        crate::quest::QuestId::new("missing_quest"),
+                    ));
+                }),
+                &["talk_to_keeper", "missing_quest"],
+            ),
+            (
+                "objective without a defeat requirement",
+                Box::new(|catalog: &mut DialogueCatalog| {
+                    let refusal = catalog
+                        .bed_refusals
+                        .iter_mut()
+                        .find(|refusal| refusal.id == "return_to_keeper")
+                        .expect("shipped return refusal");
+                    refusal.when = Some(QuestPredicate::Defeated {
+                        quest: INN_INFESTATION,
+                        objective: "report_keeper".to_owned(),
+                    });
+                }),
+                &["return_to_keeper", "report_keeper"],
+            ),
+        ];
+        for (label, mutate, needles) in cases {
+            let mut catalog = test_catalog();
+            mutate(&mut catalog);
+            let error = catalog
+                .validate_content()
+                .and_then(|()| catalog.validate_references(shipped_references()))
+                .expect_err("invalid inn bed refusals must be rejected");
+            for needle in needles {
+                assert!(
+                    error.contains(needle),
+                    "{label}: expected {needle:?} in {error}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -27,7 +27,10 @@ use crate::{
         QuestJournal, QuestOutcome, QuestPlugin, QuestProgress, QuestStatus, TOVANS_CRAFTING,
         TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
     },
-    save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
+    save::{
+        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, STARTING_TENT_BED,
+        TEST_WORM_NEST_BED,
+    },
     storage::{ChestId, ChestStorage},
     test_app::finish_app,
     trading::{ActiveMerchant, BuyFromMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
@@ -626,6 +629,76 @@ fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
         Some((tent_bed, InteractionTarget::Bed)),
         "only the bed resolving to the player's Area is offered"
     );
+}
+
+/// The inn bed prompt is offered while its authored refusals refuse,
+/// but executing the prompt rechecks the same decision from the live
+/// journal, so a change between prompt and use is honored.
+#[test]
+fn inn_bed_rechecks_the_authored_refusal_at_use_not_at_the_prompt() {
+    let mut app = test_app();
+    let bed = app
+        .world_mut()
+        .spawn((
+            CheckpointBed(CROSSING_INN_BED),
+            Transform::from_xyz(0.0, 0.45, -2.0),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((bed, InteractionTarget::Bed))
+    );
+
+    let use_prompt = |app: &mut App| {
+        app.world_mut().resource_mut::<Nearby>().0 = Some((bed, InteractionTarget::Bed));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
+        run_interact_once(app.world_mut());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    };
+
+    // Accepting the hunt after the prompt was offered changes the
+    // refusal the use shows, instead of the unstarted one.
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_fact(FactId::new("accepted_inn_infestation"));
+    use_prompt(&mut app);
+    let expected = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .notice_text(NoticeId::InnBedStoreroomRemains)
+        .to_owned();
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(expected.as_str())
+    );
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing
+    );
+    assert_eq!(app.world().resource::<ActiveBed>().0, None);
+
+    // Completing the hunt after the prompt was offered opens the menu
+    // instead of showing the refusal the prompt carried.
+    app.world_mut().resource_mut::<Dialogue>().clear();
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .complete_inn_infestation();
+    use_prompt(&mut app);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    app.update();
+    app.update();
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    assert_eq!(app.world().resource::<ActiveBed>().0, Some(bed));
 }
 
 #[test]
