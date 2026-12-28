@@ -1,9 +1,9 @@
 use super::{compass_plane, menu_ui, styled_text, text_style};
-use bevy::{ecs::entity::EntityHashMap, prelude::*};
+use bevy::prelude::*;
 use plutonian_game::player_menu::{MenuTab, PlayerMenu};
 use plutonian_game::{
-    content::{Areas, LandmarkKind, LocationDefinition, Locations},
-    experience::{DiscoveredLocations, LastDiscovery},
+    content::{Areas, LandmarkKind, LocationDefinition, Locations, SheetBorder},
+    experience::{DiscoveredLocations, LastDiscovery, VisitedAreas},
     player::Player,
     save::{PlutonianDate, RespawnClock, Weekday},
     world::AreaId,
@@ -15,6 +15,7 @@ const RULE: Color = Color::srgb(0.21, 0.35, 0.41);
 const BEACON: Color = Color::srgb(0.99, 0.77, 0.39);
 const HATCH: Color = Color::srgb(0.87, 0.64, 0.94);
 const ESCARPMENT: Color = Color::srgb(0.34, 0.53, 0.61);
+const BORDER: Color = Color::srgb(0.55, 0.89, 0.72);
 const ESCARPMENT_WIDTH_PX: f32 = 2.0;
 pub(super) const PIN: Color = Color::srgb(0.88, 0.96, 1.0);
 const INACTIVE_WEEKDAY_TEXT: Color = Color::srgb(0.62, 0.72, 0.78);
@@ -22,6 +23,9 @@ const CHART_INSET_PX: Vec2 = Vec2::new(30.0, 22.0);
 const LABEL_WIDTH_PX: f32 = 128.0;
 const LABEL_GAP_PX: f32 = 12.0;
 const LABEL_HEIGHT_PX: f32 = 18.0;
+const BORDER_GLYPH_PX: f32 = 9.0;
+const BORDER_MARK_PX: Vec2 = Vec2::new(LABEL_WIDTH_PX, LABEL_HEIGHT_PX + BORDER_GLYPH_PX);
+const INTERIOR_INDENT_PX: f32 = 10.0;
 
 #[derive(Component)]
 pub struct DateText;
@@ -29,33 +33,32 @@ pub struct DateText;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeekdayChip(pub Weekday);
 
-/// The drawing surface of one Area's chart.
+/// The map's drawing surface, holding the Area whose sheet it shows.
 #[derive(Component, Clone, Copy)]
 pub struct MapSheet(pub AreaId);
 
-/// The titled panel around a [`MapSheet`].
-#[derive(Component, Clone, Copy)]
-pub(super) struct SheetPanel(AreaId);
+/// A control that turns the map to an Area's sheet:
+/// an entry in the sheet list, or a border mark on the sheet itself.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SheetLink(pub AreaId);
 
-#[derive(Clone, Copy)]
-enum SheetWidth {
-    Fill,
-    Fixed(f32),
-}
-
-fn is_charted(areas: &Areas, area: AreaId) -> bool {
-    areas
-        .get(area)
-        .is_some_and(|definition| definition.map_sheet)
-}
-
+/// Names the sheet on show.
 #[derive(Component)]
-pub(super) struct InteriorPins;
+pub(super) struct SheetTitle;
+
+/// The known sheets, each with its discovered interiors beneath it.
+#[derive(Component)]
+pub struct SheetList;
+
+/// The map key's border row, shown once there is a border mark to explain
+/// so that a new game's key does not hint at other sheets.
+#[derive(Component)]
+pub(super) struct BorderKey;
 
 #[derive(Component)]
 pub(super) struct LastDiscoveredText;
 
-pub(super) fn spawn(page: &mut ChildSpawnerCommands, areas: &Areas) {
+pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
     page.spawn((
         Node {
             min_width: px(0),
@@ -68,23 +71,7 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands, areas: &Areas) {
     ))
     .with_children(|panel| {
         spawn_calendar(panel);
-        panel
-            .spawn(Node {
-                flex_grow: 1.0,
-                min_height: px(0),
-                column_gap: px(1),
-                ..default()
-            })
-            .with_children(|row| {
-                for area in areas.ids().filter(|&area| is_charted(areas, area)) {
-                    let width = if area == AreaId::default() {
-                        SheetWidth::Fill
-                    } else {
-                        SheetWidth::Fixed(270.0)
-                    };
-                    spawn_sheet(row, area, areas.hud_label(area), width);
-                }
-            });
+        spawn_sheet(panel);
         panel.spawn((
             LastDiscoveredText,
             Text::default(),
@@ -107,6 +94,15 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands, areas: &Areas) {
             ] {
                 spawn_key_row(sidebar, glyph, label);
             }
+            sidebar
+                .spawn((
+                    BorderKey,
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ))
+                .with_children(|row| spawn_key_row(row, Glyph::Border, "Way through"));
             sidebar.spawn((
                 Node {
                     height: px(1),
@@ -116,48 +112,96 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands, areas: &Areas) {
                 },
                 BackgroundColor(RULE),
             ));
-            sidebar.spawn((Text::new("INTERIOR"), text_style(14.0)));
-            sidebar.spawn((InteriorPins, menu_ui::column()));
+            sidebar.spawn((Text::new("SHEET"), text_style(14.0)));
+            sidebar.spawn((SheetList, menu_ui::column()));
         });
 }
 
-fn spawn_sheet(row: &mut ChildSpawnerCommands, area: AreaId, title: &str, width: SheetWidth) {
-    let node = match width {
-        SheetWidth::Fill => Node {
-            flex_grow: 1.0,
-            min_width: px(0),
-            ..menu_ui::column()
-        },
-        SheetWidth::Fixed(width) => Node {
-            width: px(width),
-            flex_shrink: 0.0,
-            ..menu_ui::column()
-        },
-    };
-    row.spawn((SheetPanel(area), node)).with_children(|panel| {
-        panel
-            .spawn((
-                Node {
-                    padding: UiRect::axes(px(12), px(6)),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-                BackgroundColor(menu_ui::BUTTON),
-            ))
-            .with_children(|header| {
-                header.spawn((Text::new(title), text_style(14.0)));
-                header.spawn((Text::new("N"), text_style(14.0)));
-            });
-        panel.spawn((
-            MapSheet(area),
+fn spawn_sheet(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((
             Node {
-                flex_grow: 1.0,
-                min_height: px(0),
-                overflow: Overflow::clip(),
+                padding: UiRect::axes(px(12), px(6)),
+                justify_content: JustifyContent::SpaceBetween,
                 ..default()
             },
-        ));
-    });
+            BackgroundColor(menu_ui::BUTTON),
+        ))
+        .with_children(|header| {
+            header.spawn((SheetTitle, Text::default(), text_style(14.0)));
+            header.spawn((Text::new("N"), text_style(14.0)));
+        });
+    panel.spawn((
+        MapSheet(AreaId::default()),
+        Node {
+            flex_grow: 1.0,
+            min_height: px(0),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    ));
+}
+
+/// Turn to the sheet for the player's surroundings each time the map opens.
+/// The choice then stays with the player until the map closes.
+pub(super) fn open_sheet(
+    menu: Res<PlayerMenu>,
+    areas: Option<Res<Areas>>,
+    player: Query<(&Player, &VisitedAreas)>,
+    mut sheet: Single<&mut MapSheet>,
+    mut was_open: Local<bool>,
+) {
+    // The menu also counts as changed when it is asked to close,
+    // so its change tick cannot stand in for opening.
+    if !menu.is_on(MenuTab::Map) {
+        *was_open = false;
+        return;
+    }
+    let (Some(areas), Ok((player, visited))) = (areas, player.single()) else {
+        return;
+    };
+    if !std::mem::replace(&mut *was_open, true) {
+        sheet.0 = opening_sheet(&areas, visited, player.area);
+    }
+}
+
+fn opening_sheet(areas: &Areas, visited: &VisitedAreas, area: AreaId) -> AreaId {
+    let sheet = if areas.has_map_sheet(area) {
+        area
+    } else {
+        areas.outdoor_area(area)
+    };
+    if visited.contains(sheet) {
+        sheet
+    } else {
+        // An interior reached without passing through the Area above it
+        // must not reveal that Area.
+        AreaId::default()
+    }
+}
+
+fn turn_to_sheet(
+    click: On<PointerClick>,
+    menu: Res<PlayerMenu>,
+    links: Query<&SheetLink>,
+    mut sheet: Single<&mut MapSheet>,
+) {
+    if menu.accepts(MenuTab::Map)
+        && click.button == PointerButton::Primary
+        && let Ok(link) = links.get(click.entity)
+    {
+        sheet.0 = link.0;
+    }
+}
+
+fn known_borders<'a>(
+    areas: &'a Areas,
+    visited: &'a VisitedAreas,
+    area: AreaId,
+) -> impl Iterator<Item = SheetBorder> + 'a {
+    areas
+        .sheet_borders(area)
+        .filter(|border| visited.contains(border.neighbor))
 }
 
 fn spawn_calendar(panel: &mut ChildSpawnerCommands) {
@@ -255,10 +299,25 @@ pub(super) fn refresh(
     clock: Res<RespawnClock>,
     areas: Res<Areas>,
     locations: Option<Res<Locations>>,
-    player: Query<(Ref<DiscoveredLocations>, Ref<LastDiscovery>), With<Player>>,
-    sheets: Query<(Entity, &MapSheet, &ComputedNode)>,
-    mut panels: Query<(&SheetPanel, &mut Node)>,
-    interior: Single<Entity, With<InteriorPins>>,
+    player: Query<
+        (
+            Ref<DiscoveredLocations>,
+            Ref<LastDiscovery>,
+            Ref<VisitedAreas>,
+        ),
+        With<Player>,
+    >,
+    sheet: Single<(Entity, Ref<MapSheet>, &ComputedNode)>,
+    list: Single<Entity, With<SheetList>>,
+    mut border_key: Single<&mut Node, With<BorderKey>>,
+    mut title: Single<
+        &mut Text,
+        (
+            With<SheetTitle>,
+            Without<DateText>,
+            Without<LastDiscoveredText>,
+        ),
+    >,
     mut date_text: Single<&mut Text, (With<DateText>, Without<LastDiscoveredText>)>,
     mut weekdays: Query<(
         &WeekdayChip,
@@ -268,7 +327,7 @@ pub(super) fn refresh(
     )>,
     mut labels: Query<&mut TextColor>,
     mut last_text: Single<&mut Text, (With<LastDiscoveredText>, Without<DateText>)>,
-    mut drawn_sizes: Local<EntityHashMap<Vec2>>,
+    mut drawn_size: Local<Vec2>,
     mut commands: Commands,
 ) {
     if menu.is_changed() || clock.is_changed() {
@@ -277,39 +336,43 @@ pub(super) fn refresh(
     let Some(locations) = locations else {
         return;
     };
-    let Ok((discovered, last)) = player.single() else {
+    let Ok((discovered, last, visited)) = player.single() else {
         return;
     };
-    let changed = menu.is_changed() || locations.is_changed() || discovered.is_changed();
-    for (entity, sheet, computed) in &sheets {
-        let size = computed.size() * computed.inverse_scale_factor();
-        if !size.cmpgt(Vec2::ZERO).all() {
-            // A sheet in a hidden panel has no size and misses changes, so it
-            // must be redrawn when it comes back, even at its old size.
-            drawn_sizes.remove(&entity);
-        } else if changed || drawn_sizes.get(&entity) != Some(&size) {
-            drawn_sizes.insert(entity, size);
-            commands
-                .entity(entity)
-                .despawn_children()
-                .with_children(|marks| draw_sheet(marks, sheet.0, size, &locations, &discovered));
-        }
+    let (sheet_entity, sheet, computed) = *sheet;
+    let changed = menu.is_changed()
+        || locations.is_changed()
+        || discovered.is_changed()
+        || visited.is_changed()
+        || sheet.is_changed();
+    let size = computed.size() * computed.inverse_scale_factor();
+    if size.cmpgt(Vec2::ZERO).all() && (changed || *drawn_size != size) {
+        *drawn_size = size;
+        commands
+            .entity(sheet_entity)
+            .despawn_children()
+            .with_children(|marks| {
+                let projection = Projection::new(&locations, sheet.0, size);
+                draw_sheet(marks, sheet.0, &projection, &locations, &discovered);
+                for border in known_borders(&areas, &visited, sheet.0) {
+                    draw_border(marks, &projection, border, areas.hud_label(border.neighbor));
+                }
+            });
     }
     if changed {
-        // An outlying Area gets its panel with its first discovery, so the map
-        // never gives away a place the player has not found.
-        for (panel, mut node) in &mut panels {
-            let found = panel.0 == AreaId::default()
-                || known_locations(&locations, &discovered).any(|known| known.area == panel.0);
-            let display = if found { Display::Flex } else { Display::None };
-            if node.display != display {
-                node.display = display;
-            }
-        }
+        title.set_if_neq(Text::new(areas.hud_label(sheet.0)));
+        let has_borders = areas.ids().any(|area| {
+            areas.has_map_sheet(area)
+                && visited.contains(area)
+                && known_borders(&areas, &visited, area).next().is_some()
+        });
+        menu_ui::set_display(&mut border_key, has_borders);
         commands
-            .entity(*interior)
+            .entity(*list)
             .despawn_children()
-            .with_children(|panel| spawn_interiors(panel, &areas, &locations, &discovered));
+            .with_children(|list| {
+                spawn_sheet_list(list, &areas, &locations, &discovered, &visited, sheet.0);
+            });
     }
     if changed || last.is_changed() {
         let label = last
@@ -374,6 +437,7 @@ enum Glyph {
     Hatch,
     Escarpment,
     Pin,
+    Border,
 }
 
 impl Glyph {
@@ -388,6 +452,7 @@ impl Glyph {
                 0.0,
             ),
             Self::Pin => (Vec2::splat(6.0), PIN, Color::NONE, 3.0),
+            Self::Border => (Vec2::splat(BORDER_GLYPH_PX), BORDER, Color::NONE, 0.0),
         };
         parent.spawn((
             self,
@@ -441,11 +506,11 @@ fn spawn_key_row(parent: &mut ChildSpawnerCommands, glyph: Glyph, label: &str) {
 fn draw_sheet(
     sheet: &mut ChildSpawnerCommands,
     area: AreaId,
-    size: Vec2,
+    projection: &Projection,
     locations: &Locations,
     discovered: &DiscoveredLocations,
 ) {
-    let projection = Projection::new(locations, area, size);
+    let size = projection.size;
     for landmark in locations.landmarks.iter().filter(|mark| mark.area == area) {
         match &landmark.kind {
             LandmarkKind::Beacon(point) => Glyph::Beacon.mark(sheet, projection.project(*point)),
@@ -489,21 +554,97 @@ fn draw_sheet(
     }
 }
 
-fn spawn_interiors(
-    panel: &mut ChildSpawnerCommands,
+/// Draw a clickable mark naming the neighbor, with its name on the side
+/// nearer the sheet's edge to keep clear of the places inside.
+fn draw_border(
+    sheet: &mut ChildSpawnerCommands,
+    projection: &Projection,
+    border: SheetBorder,
+    neighbor: &str,
+) {
+    let point = projection.project(border.position);
+    let above = point.y < projection.size.y / 2.0;
+    let glyph_y = if above {
+        BORDER_MARK_PX.y - BORDER_GLYPH_PX / 2.0
+    } else {
+        BORDER_GLYPH_PX / 2.0
+    };
+    // The border does not widen the projection, which would leave a gap for
+    // an undiscovered neighbor. Keep a mark beyond the edge on the sheet.
+    let top_left = (point - Vec2::new(BORDER_MARK_PX.x / 2.0, glyph_y))
+        .min(projection.size - BORDER_MARK_PX)
+        .max(Vec2::ZERO);
+    let label_y = if above { 0.0 } else { BORDER_GLYPH_PX };
+    sheet
+        .spawn((
+            SheetLink(border.neighbor),
+            absolute(top_left, BORDER_MARK_PX),
+        ))
+        .observe(turn_to_sheet)
+        .with_children(|mark| {
+            Glyph::Border.mark(mark, Vec2::new(BORDER_MARK_PX.x / 2.0, glyph_y));
+            mark.spawn((
+                Text::new(neighbor),
+                styled_text(14.0, BORDER),
+                TextLayout::justify(Justify::Center),
+                absolute(
+                    Vec2::new(0.0, label_y),
+                    Vec2::new(BORDER_MARK_PX.x, LABEL_HEIGHT_PX),
+                ),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+fn spawn_sheet_list(
+    list: &mut ChildSpawnerCommands,
     areas: &Areas,
     locations: &Locations,
     discovered: &DiscoveredLocations,
+    visited: &VisitedAreas,
+    shown: AreaId,
 ) {
-    let mut entries = known_locations(locations, discovered)
-        .filter(|location| !is_charted(areas, location.area))
-        .peekable();
-    if entries.peek().is_none() {
-        panel.spawn((Text::new("No discoveries"), text_style(14.0)));
+    for outdoor in areas
+        .ids()
+        .filter(|&area| areas.is_outdoor(area) && visited.contains(area))
+    {
+        spawn_sheet_link(list, areas, outdoor, shown);
+        list.spawn(Node {
+            padding: UiRect::left(px(INTERIOR_INDENT_PX)),
+            ..menu_ui::column()
+        })
+        .with_children(|interiors| {
+            for interior in areas
+                .ids()
+                .filter(|&area| !areas.is_outdoor(area) && areas.outdoor_area(area) == outdoor)
+            {
+                if !areas.has_map_sheet(interior) {
+                    for location in known_locations(locations, discovered)
+                        .filter(|location| location.area == interior)
+                    {
+                        spawn_key_row(interiors, Glyph::Pin, &location.name);
+                    }
+                } else if visited.contains(interior) {
+                    spawn_sheet_link(interiors, areas, interior, shown);
+                }
+            }
+        });
     }
-    for location in entries {
-        spawn_key_row(panel, Glyph::Pin, &location.name);
-    }
+}
+
+fn spawn_sheet_link(list: &mut ChildSpawnerCommands, areas: &Areas, area: AreaId, shown: AreaId) {
+    list.spawn((SheetLink(area), menu_ui::button()))
+        .insert(BackgroundColor(if area == shown {
+            menu_ui::SELECTED
+        } else {
+            menu_ui::BUTTON
+        }))
+        .observe(turn_to_sheet)
+        .with_child((
+            Text::new(areas.hud_label(area)),
+            text_style(14.0),
+            Pickable::IGNORE,
+        ));
 }
 
 fn known_locations<'a>(
@@ -519,7 +660,14 @@ fn known_locations<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plutonian_game::camera::orbit_forward;
+    use plutonian_game::{
+        camera::orbit_forward,
+        content::{AreaTransition, ContentId, TransitionEnd, test_areas},
+        interaction::pointer_click,
+    };
+
+    const SHEET_SIZE: Vec2 = Vec2::new(500.0, 400.0);
+    const TEST_AREA: AreaId = AreaId::new("test_area");
 
     fn catalog() -> Locations {
         ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
@@ -539,169 +687,360 @@ mod tests {
     }
 
     #[test]
-    fn landmarks_are_charted_and_discovery_puts_pins_on_their_own_sheet() {
+    fn places_in_another_area_never_shift_a_sheet() {
         let mut locations = catalog();
-        let surface = locations
-            .locations
-            .iter()
-            .find(|location| location.id.as_str() == "inn")
-            .expect("the inn is a discoverable surface location")
-            .clone();
-        let relay = locations
+        let place = [9.0, 2.0, 14.0];
+        let project = |locations: &Locations| {
+            Projection::new(locations, AreaId::NivalisBasin, SHEET_SIZE).project(place)
+        };
+        let before = project(&locations);
+        locations
             .locations
             .iter_mut()
             .find(|location| location.area == AreaId::OldRelay)
-            .expect("Relay location");
-        // Interior coordinates must not affect the surface scale even after discovery.
-        relay.position = [900.0, 0.0, -500.0];
-        let relay = relay.clone();
-        let abbey = locations
-            .locations
-            .iter()
-            .find(|location| location.area == AreaId::ClaraAbbey)
-            .expect("an outlying location")
-            .clone();
-        let size = Vec2::new(500.0, 400.0);
-        let before =
-            Projection::new(&locations, AreaId::NivalisBasin, size).project(surface.position);
-        locations
-            .locations
-            .retain(|location| location.id != relay.id);
-        assert_eq!(
-            Projection::new(&locations, AreaId::NivalisBasin, size).project(surface.position),
-            before
-        );
-        locations.locations.push(relay.clone());
+            .expect("Relay location")
+            .position = [900.0, 0.0, -500.0];
+        assert_eq!(project(&locations), before);
+    }
 
+    /// The map page on its own, with a player and a laid-out sheet.
+    fn map_app(areas: Areas) -> App {
         let mut app = App::new();
-        app.insert_resource(locations)
-            .insert_resource(plutonian_game::content::test_areas())
+        app.insert_resource(catalog())
+            .insert_resource(areas)
             .init_resource::<PlayerMenu>()
             .init_resource::<RespawnClock>()
-            .add_systems(Update, refresh);
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
-        let player = world.spawn(Player::default()).id();
-        let [sheet, high_ice] = [AreaId::NivalisBasin, AreaId::ClaraAbbey].map(|area| {
-            let computed = ComputedNode {
-                size,
-                inverse_scale_factor: 1.0,
-                ..default()
-            };
-            world.spawn((MapSheet(area), computed)).id()
+            .add_systems(Startup, |mut commands: Commands| {
+                commands.spawn(Node::default()).with_children(spawn);
+                commands.spawn(Player::default());
+            })
+            .add_systems(
+                Update,
+                (
+                    open_sheet,
+                    refresh.run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Map)),
+                )
+                    .chain(),
+            );
+        app.update();
+        let sheet = the::<MapSheet>(app.world_mut());
+        app.world_mut().entity_mut(sheet).insert(ComputedNode {
+            size: SHEET_SIZE,
+            inverse_scale_factor: 1.0,
+            ..default()
         });
-        let panel = world
-            .spawn((SheetPanel(AreaId::ClaraAbbey), Node::default()))
-            .id();
-        let interior = world.spawn(InteriorPins).id();
-        let anchor = world.spawn((LastDiscoveredText, Text::default())).id();
-        spawn_calendar_fixture(world);
+        app
+    }
+
+    /// Stand the player in `area` and open the map there afresh.
+    fn open_in(app: &mut App, area: AreaId) {
+        app.world_mut().resource_mut::<PlayerMenu>().hide();
         app.update();
         let world = app.world_mut();
-        assert_sheet(world, AreaId::NivalisBasin, sheet, &[]);
-        assert_eq!(panel_display(world, panel), Display::None);
-        assert_eq!(text_in(world, interior), ["No discoveries"]);
-        // Layout gives everything inside a hidden panel no size.
-        resize(world, high_ice, Vec2::ZERO);
+        let player = the::<Player>(world);
+        world.get_mut::<Player>(player).expect("player").area = area;
+        world
+            .get_mut::<VisitedAreas>(player)
+            .expect("player owns visited Areas")
+            .0
+            .insert(area);
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
+        app.update();
+    }
 
-        let mut discovery = world
+    fn discover(app: &mut App, id: ContentId) {
+        let world = app.world_mut();
+        let player = the::<Player>(world);
+        world
             .get_mut::<DiscoveredLocations>(player)
-            .expect("player owns discovered places");
-        discovery.0.extend([surface.id, relay.id, abbey.id]);
+            .expect("player owns discovered places")
+            .0
+            .insert(id);
+        world.entity_mut(player).insert(LastDiscovery(Some(id)));
+        app.update();
+    }
+
+    fn the<T: Component>(world: &mut World) -> Entity {
         world
-            .entity_mut(player)
-            .insert(LastDiscovery(Some(relay.id)));
-        app.update();
-        // The panel only regains its old size on the next layout pass.
-        resize(app.world_mut(), high_ice, size);
-        app.update();
+            .query_filtered::<Entity, With<T>>()
+            .single(world)
+            .expect("exactly one entity of this kind")
+    }
+
+    fn shown(app: &mut App) -> AreaId {
+        let sheet = the::<MapSheet>(app.world_mut());
+        app.world().get::<MapSheet>(sheet).expect("sheet").0
+    }
+
+    /// The sheets `Root` links to: the list's entries or the sheet's borders.
+    fn links<Root: Component>(app: &mut App) -> Vec<(AreaId, Entity)> {
         let world = app.world_mut();
-        assert_sheet(world, AreaId::NivalisBasin, sheet, &[&surface.name]);
-        assert_sheet(world, AreaId::ClaraAbbey, high_ice, &[&abbey.name]);
-        assert_eq!(panel_display(world, panel), Display::Flex);
-        assert_eq!(text_in(world, interior), [relay.name.as_str()]);
-        assert_eq!(glyphs_in(world, interior, Glyph::Pin), 1);
-        assert_eq!(
-            world.get::<Text>(anchor).expect("anchor").0,
-            format!("Last discovered: {}", relay.name)
-        );
-        world.entity_mut(player).insert(LastDiscovery::default());
-        app.update();
-        assert!(app.world().get::<Text>(anchor).expect("anchor").is_empty());
-        assert_eq!(text_in(app.world_mut(), interior), [relay.name.as_str()]);
-    }
-
-    fn resize(world: &mut World, sheet: Entity, size: Vec2) {
-        world
-            .get_mut::<ComputedNode>(sheet)
-            .expect("sheet layout")
-            .size = size;
-    }
-
-    fn panel_display(world: &World, panel: Entity) -> Display {
-        world.get::<Node>(panel).expect("sheet panel").display
-    }
-
-    fn assert_sheet(world: &mut World, area: AreaId, sheet: Entity, extra_names: &[&str]) {
-        let locations = world.resource::<Locations>();
-        let initially_discovered = DiscoveredLocations::default();
-        let mut expected: Vec<_> = known_locations(locations, &initially_discovered)
-            .filter(|start| start.area == area)
-            .map(|start| start.name.clone())
-            .collect();
-        expected.extend(extra_names.iter().map(|name| (*name).to_owned()));
-        let mut marks = [0; 3];
-        for landmark in locations.landmarks.iter().filter(|mark| mark.area == area) {
-            match &landmark.kind {
-                LandmarkKind::Beacon(_) => marks[0] += 1,
-                LandmarkKind::Hatch(_) => marks[1] += 1,
-                LandmarkKind::Escarpment(points) => marks[2] += points.len() - 1,
-            }
-        }
-        assert_eq!(text_in(world, sheet), expected);
-        for (glyph, count) in [Glyph::Beacon, Glyph::Hatch, Glyph::Escarpment]
+        let root = the::<Root>(world);
+        descendants(world, root)
             .into_iter()
-            .zip(marks)
-        {
-            assert_eq!(glyphs_in(world, sheet, glyph), count, "{glyph:?}");
-        }
-        assert_eq!(glyphs_in(world, sheet, Glyph::Pin), expected.len());
-        assert_eq!(
-            world.get::<Children>(sheet).expect("sheet marks").len(),
-            marks.into_iter().sum::<usize>() + 2 * expected.len(),
-            "only the mapped landmarks, discovered pins, and their labels are drawn"
-        );
+            .filter_map(|entity| Some((world.get::<SheetLink>(entity)?.0, entity)))
+            .collect()
     }
 
-    fn text_in(world: &mut World, root: Entity) -> Vec<String> {
+    fn linked<Root: Component>(app: &mut App) -> Vec<AreaId> {
+        links::<Root>(app)
+            .into_iter()
+            .map(|(area, _)| area)
+            .collect()
+    }
+
+    fn click<Root: Component>(app: &mut App, area: AreaId) {
+        let (_, link) = links::<Root>(app)
+            .into_iter()
+            .find(|&(target, _)| target == area)
+            .unwrap_or_else(|| panic!("a link to {area}"));
+        app.world_mut().trigger(pointer_click(link));
+        app.update();
+    }
+
+    fn descendants(world: &mut World, root: Entity) -> Vec<Entity> {
         world
             .query::<&Children>()
             .query(world)
             .iter_descendants::<Children>(root)
+            .collect()
+    }
+
+    fn text_in<Root: Component>(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let root = the::<Root>(world);
+        descendants(world, root)
+            .into_iter()
             .filter_map(|entity| world.get::<Text>(entity).map(|text| text.0.clone()))
             .collect()
     }
 
-    fn glyphs_in(world: &mut World, root: Entity, glyph: Glyph) -> usize {
-        world
-            .query::<&Children>()
-            .query(world)
-            .iter_descendants::<Children>(root)
-            .filter(|&entity| world.get::<Glyph>(entity) == Some(&glyph))
-            .count()
+    fn border_key_display(app: &mut App) -> Display {
+        let key = the::<BorderKey>(app.world_mut());
+        app.world().get::<Node>(key).expect("key row").display
     }
 
-    fn spawn_calendar_fixture(world: &mut World) {
-        world.spawn((DateText, Text::default()));
-        for &weekday in Weekday::VARIANTS {
-            world
-                .spawn((
-                    WeekdayChip(weekday),
-                    BackgroundColor(menu_ui::IDLE),
-                    BorderColor::all(menu_ui::MENU_IDLE_BORDER),
-                ))
-                .with_child((Text::new(weekday.name()), TextColor(INACTIVE_WEEKDAY_TEXT)));
+    /// The shipped Areas plus one outdoor neighbor of Nivalis Basin,
+    /// joined through definitions alone.
+    fn areas_with_a_test_neighbor() -> Areas {
+        let mut areas = test_areas();
+        let mut definition = areas.expect(AreaId::ClaraAbbey).clone();
+        definition.id = TEST_AREA;
+        definition.hud_label = "TEST AREA".to_owned();
+        areas.areas.push(definition);
+        let end = |area, portal: &str| TransitionEnd {
+            area,
+            portal: portal.to_owned(),
+            // Beyond every charted point, so the marks must be kept in view.
+            landing: [9_000.0, 0.0, 0.0],
+            yaw: 0.0,
+        };
+        areas.transitions.push(AreaTransition {
+            id: ContentId::new("test_border"),
+            ends: vec![
+                end(AreaId::NivalisBasin, "test_out"),
+                end(TEST_AREA, "test_back"),
+            ],
+        });
+        areas.validate().expect("test Area validates");
+        areas
+    }
+
+    #[test]
+    fn a_new_game_shows_the_starting_sheet_and_no_sign_of_another() {
+        let areas = test_areas();
+        let mut app = map_app(areas.clone());
+        open_in(&mut app, AreaId::default());
+        assert_eq!(shown(&mut app), AreaId::default());
+        assert_eq!(linked::<SheetList>(&mut app), [AreaId::default()]);
+        assert_eq!(linked::<MapSheet>(&mut app), []);
+        assert_eq!(border_key_display(&mut app), Display::None);
+        let world = app.world_mut();
+        let texts: Vec<_> = world.query::<&Text>().iter(world).cloned().collect();
+        for area in areas.ids().filter(|&area| area != AreaId::default()) {
+            let label = areas.hud_label(area);
+            assert!(
+                texts.iter().all(|text| text.0 != label),
+                "{label} is hidden"
+            );
         }
+    }
+
+    #[test]
+    fn entering_an_area_charts_it_and_links_both_sheets() {
+        // The test Area is there to show that a definition is all it takes.
+        for neighbor in [AreaId::ClaraAbbey, TEST_AREA] {
+            let mut app = map_app(areas_with_a_test_neighbor());
+            open_in(&mut app, neighbor);
+            assert_eq!(shown(&mut app), neighbor, "opens where the player is");
+            assert_eq!(
+                linked::<SheetList>(&mut app),
+                [AreaId::NivalisBasin, neighbor]
+            );
+            assert_eq!(border_key_display(&mut app), Display::Flex);
+            let areas = app.world().resource::<Areas>().clone();
+            assert_eq!(
+                text_in::<MapSheet>(&mut app),
+                [areas.hud_label(AreaId::NivalisBasin)],
+                "no place is named before it is discovered"
+            );
+
+            // Border marks turn the sheet both ways, and so does the list.
+            click::<MapSheet>(&mut app, AreaId::NivalisBasin);
+            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+            assert_eq!(linked::<MapSheet>(&mut app), [neighbor]);
+            let (_, mark) = links::<MapSheet>(&mut app)[0];
+            let node = app.world().get::<Node>(mark).expect("mark layout");
+            for (start, length, limit) in [
+                (node.left, node.width, SHEET_SIZE.x),
+                (node.top, node.height, SHEET_SIZE.y),
+            ] {
+                let (Val::Px(start), Val::Px(length)) = (start, length) else {
+                    panic!("marks are placed in pixels");
+                };
+                assert!(start >= 0.0 && start + length <= limit, "mark is in view");
+            }
+            click::<MapSheet>(&mut app, neighbor);
+            assert_eq!(shown(&mut app), neighbor);
+            click::<SheetList>(&mut app, AreaId::NivalisBasin);
+            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+
+            // Closing keeps the choice for that frame; reopening starts over.
+            app.world_mut().resource_mut::<PlayerMenu>().request_close();
+            app.update();
+            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+            open_in(&mut app, neighbor);
+            assert_eq!(shown(&mut app), neighbor);
+        }
+    }
+
+    #[test]
+    fn interiors_open_and_are_listed_under_the_outdoor_area_that_holds_them() {
+        let mut areas = test_areas();
+        areas
+            .areas
+            .iter_mut()
+            .find(|area| area.id == AreaId::WormNest)
+            .expect("shipped interior")
+            .map_sheet = true;
+        // An interior within an interior still belongs to the outdoor Area.
+        areas
+            .areas
+            .iter_mut()
+            .find(|area| area.id == AreaId::InnCellar)
+            .expect("shipped interior")
+            .entrance_area = Some(AreaId::OldRelay);
+        areas.validate().expect("test interiors validate");
+        let mut app = map_app(areas.clone());
+        for (area, sheet) in [
+            (AreaId::OldRelay, AreaId::NivalisBasin),
+            (AreaId::InnCellar, AreaId::NivalisBasin),
+            (AreaId::WormNest, AreaId::WormNest),
+        ] {
+            open_in(&mut app, area);
+            assert_eq!(shown(&mut app), sheet, "opening inside {area}");
+        }
+        // A charted interior links to the sheet it opens from, both ways.
+        assert_eq!(linked::<MapSheet>(&mut app), [AreaId::NivalisBasin]);
+
+        let relay = catalog()
+            .locations
+            .into_iter()
+            .find(|location| location.area == AreaId::OldRelay)
+            .expect("Relay location");
+        let nivalis = areas.hud_label(AreaId::NivalisBasin);
+        let nest = areas.hud_label(AreaId::WormNest);
+        assert_eq!(text_in::<SheetList>(&mut app), [nivalis, nest]);
+        discover(&mut app, relay.id);
+        assert_eq!(
+            text_in::<SheetList>(&mut app),
+            [nivalis, relay.name.as_str(), nest]
+        );
+    }
+
+    #[test]
+    fn an_interior_does_not_reveal_an_outdoor_area_the_player_never_entered() {
+        let mut areas = test_areas();
+        areas
+            .areas
+            .iter_mut()
+            .find(|area| area.id == AreaId::OldRelay)
+            .expect("shipped interior")
+            .entrance_area = Some(AreaId::ClaraAbbey);
+        let mut app = map_app(areas);
+        open_in(&mut app, AreaId::OldRelay);
+        assert_eq!(shown(&mut app), AreaId::default());
+        assert_eq!(linked::<SheetList>(&mut app), [AreaId::default()]);
+    }
+
+    #[test]
+    fn landmarks_are_charted_and_discoveries_name_places_on_their_own_sheet() {
+        let mut app = map_app(test_areas());
+        let locations = catalog();
+        let place = |area, starts_known: bool| {
+            locations
+                .locations
+                .iter()
+                .find(|location| {
+                    location.area == area
+                        && DiscoveredLocations::default().0.contains(&location.id) == starts_known
+                })
+                .expect("shipped location")
+        };
+        let start = place(AreaId::NivalisBasin, true);
+        let inn = place(AreaId::NivalisBasin, false);
+        let abbey = place(AreaId::ClaraAbbey, false);
+        open_in(&mut app, AreaId::NivalisBasin);
+        assert_eq!(text_in::<MapSheet>(&mut app), [start.name.as_str()]);
+        assert_landmarks(&mut app, AreaId::NivalisBasin);
+
+        discover(&mut app, inn.id);
+        discover(&mut app, abbey.id);
+        let mut names = text_in::<MapSheet>(&mut app);
+        names.sort();
+        let mut expected = [start.name.clone(), inn.name.clone()];
+        expected.sort();
+        assert_eq!(names, expected);
+        let last = the::<LastDiscoveredText>(app.world_mut());
+        assert_eq!(
+            app.world().get::<Text>(last).expect("anchor").0,
+            format!("Last discovered: {}", abbey.name)
+        );
+
+        open_in(&mut app, AreaId::ClaraAbbey);
+        assert!(text_in::<MapSheet>(&mut app).contains(&abbey.name));
+        assert!(!text_in::<MapSheet>(&mut app).contains(&inn.name));
+        assert_landmarks(&mut app, AreaId::ClaraAbbey);
+
+        let player = the::<Player>(app.world_mut());
+        app.world_mut()
+            .entity_mut(player)
+            .insert(LastDiscovery::default());
+        app.update();
+        assert!(app.world().get::<Text>(last).expect("anchor").is_empty());
+    }
+
+    fn assert_landmarks(app: &mut App, area: AreaId) {
+        let mut expected = [0; 3];
+        for landmark in &app.world().resource::<Locations>().landmarks {
+            if landmark.area == area {
+                match &landmark.kind {
+                    LandmarkKind::Beacon(_) => expected[0] += 1,
+                    LandmarkKind::Hatch(_) => expected[1] += 1,
+                    LandmarkKind::Escarpment(points) => expected[2] += points.len() - 1,
+                }
+            }
+        }
+        let world = app.world_mut();
+        let sheet = the::<MapSheet>(world);
+        let marks = descendants(world, sheet);
+        let drawn = [Glyph::Beacon, Glyph::Hatch, Glyph::Escarpment].map(|glyph| {
+            marks
+                .iter()
+                .filter(|&&entity| world.get::<Glyph>(entity) == Some(&glyph))
+                .count()
+        });
+        assert_eq!(drawn, expected, "beacons, hatches and escarpment lines");
     }
 
     #[test]

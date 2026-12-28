@@ -16,7 +16,7 @@ The monastery region is a **separate Area** under [active Area residency](area-r
 entered through a discrete pass beyond the Crossing Inn rather than extending Nivalis Basin terrain indefinitely.
 Keeping the region its own Area bounds Nivalis Basin navigation and rendering cost,
 avoids merge contention with work on `art/listening_flats.blend` (see [The Waystone Road](waystone-road.md)),
-and gives the high ice its own lighting mood and dedicated panel on the [map tab](locations.md).
+and gives the high ice its own lighting mood and [map sheet](locations.md#sheets).
 
 Leaving the Crossing Inn through the pass carries the player onto higher, quieter ice
 where no Survey waystones stand.
@@ -200,7 +200,7 @@ Quest behavior follows [quests.md](quests.md):
 
 - Narrative overview and world lore live in [Story](Story.md) and [Lore](Lore.md).
 - Area loading, teardown, and return settlement follow [area-residency.md](area-residency.md).
-- Map panels, compass pins, and Regions follow [locations.md](locations.md).
+- Map sheets, compass pins, and Regions follow [locations.md](locations.md).
 - Roster silhouettes and review captures follow [plutonian-appearance.md](plutonian-appearance.md).
 - Dialogue authoring, Charm gating, and quest rules follow [dialogue.md](dialogue.md) and [quests.md](quests.md).
 - Authoring catalogs live under `data/locations/`, `data/npcs/`, `data/quests/`, `data/dialogue/`, and `data/world/`.

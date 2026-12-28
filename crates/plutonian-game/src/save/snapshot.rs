@@ -35,6 +35,7 @@ pub struct Snapshot {
     pub recipes: crate::crafting::KnownRecipes,
     pub(crate) meal: Meal,
     pub discovered_locations: DiscoveredLocations,
+    pub visited_areas: VisitedAreas,
     pub collected_pickups: BTreeSet<ContentId>,
     pub(super) npcs: BTreeMap<NpcId, SavedNpc>,
     pub(super) merchants: BTreeMap<ShopId, SavedMerchant>,
@@ -265,6 +266,9 @@ impl Snapshot {
         }
         for &area in self.world.last_kill_days.keys() {
             areas.require(area, "Saved world field last_kill_days")?;
+        }
+        for &area in &self.visited_areas.0 {
+            areas.require(area, "Saved field visited_areas")?;
         }
         if let Some(id) = self
             .world

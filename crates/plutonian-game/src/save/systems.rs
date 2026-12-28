@@ -255,7 +255,7 @@ fn assemble_bed_snapshot(
         &crate::lantern::LanternState,
     ),
     known_recipes: &crate::crafting::KnownRecipes,
-    discovered_locations: &DiscoveredLocations,
+    (discovered_locations, visited_areas): (&DiscoveredLocations, &VisitedAreas),
     progression: SavedProgress,
     scrip: Scrip,
     (hostility, shop_unlocks, next_clock, due, collected, placements, npcs, live): (
@@ -338,6 +338,7 @@ fn assemble_bed_snapshot(
         // Bed checkpoints describe the morning after sleep.
         meal: Meal::default(),
         discovered_locations: discovered_locations.clone(),
+        visited_areas: visited_areas.clone(),
         pickups: merged_pickups,
         encounters: merged_encounters,
         corpse_loot: merged_loot,
@@ -395,7 +396,7 @@ pub(crate) fn save_at_bed(
             ),
             &crate::crafting::KnownRecipes,
             &mut Meal,
-            &DiscoveredLocations,
+            (&DiscoveredLocations, &VisitedAreas),
             &mut LastDiscovery,
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
@@ -477,7 +478,7 @@ pub(crate) fn save_at_bed(
         (known_powers, equipped_consumable, lantern),
         known_recipes,
         player_meal,
-        discovered_locations,
+        exploration,
         mut last_discovery,
     )) = player.single_mut()
     else {
@@ -541,7 +542,7 @@ pub(crate) fn save_at_bed(
         known_powers,
         (equipped_consumable, lantern),
         known_recipes,
-        discovered_locations,
+        exploration,
         progression,
         *scrip,
         (

@@ -761,7 +761,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 63,
+  "format_version": 64,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -1033,6 +1033,10 @@
   },
   "recipes": [],
   "scrip": 35,
+  "visited_areas": [
+    "nivalis_basin",
+    "old_relay"
+  ],
   "waystones": {},
   "weapon_rack": {
     "loaded": [

@@ -8,7 +8,9 @@ use super::{
 pub(crate) use super::ids::catalog_id;
 pub use crate::world_rules::{NpcRouteKind, WorldBehavior, WorldRuleId, WorldRules};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
-pub use areas::{AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas};
+pub use areas::{
+    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
+};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;

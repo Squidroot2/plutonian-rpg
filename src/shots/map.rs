@@ -1,12 +1,17 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, checkpoint::CheckpointLoader, fail};
 use crate::{
     content::{LocationId, Locations},
-    experience::{DiscoveredLocations, LastDiscovery},
+    experience::{DiscoveredLocations, LastDiscovery, VisitedAreas},
+    interaction::pointer_click,
     player::Player,
     player_menu::{MenuTab, PlayerMenu},
     save::{PlutonianDate, RespawnClock},
     smoke::compact_capture::{CompactCapture, CompactSize},
-    ui::menu_ui::PlayerMenuScreen,
+    ui::{
+        map_ui::{MapSheet, SheetLink},
+        menu_ui::PlayerMenuScreen,
+    },
+    world::AreaId,
 };
 use bevy::{
     app::AppExit, asset::io::file::FileAssetReader, prelude::*,
@@ -32,6 +37,10 @@ pub(super) enum View {
     Fresh,
     PartlyExplored,
     PartlyExploredCompact,
+    TwoSheets,
+    TwoSheetsCompact,
+    NeighborSheet,
+    NeighborSheetCompact,
     RelayLoaded,
     RelayLoadedCompact,
 }
@@ -42,34 +51,59 @@ impl View {
             Self::Fresh => "map-fresh.png",
             Self::PartlyExplored => "map-partly-explored.png",
             Self::PartlyExploredCompact => "map-partly-explored-compact.png",
+            Self::TwoSheets => "map-two-sheets.png",
+            Self::TwoSheetsCompact => "map-two-sheets-compact.png",
+            Self::NeighborSheet => "map-neighbor-sheet.png",
+            Self::NeighborSheetCompact => "map-neighbor-sheet-compact.png",
             Self::RelayLoaded => "map-relay-loaded.png",
             Self::RelayLoadedCompact => "map-relay-loaded-compact.png",
         }
     }
 
     fn is_compact(self) -> bool {
-        matches!(self, Self::PartlyExploredCompact | Self::RelayLoadedCompact)
+        matches!(
+            self,
+            Self::PartlyExploredCompact
+                | Self::TwoSheetsCompact
+                | Self::NeighborSheetCompact
+                | Self::RelayLoadedCompact
+        )
     }
 
     fn expected_day(self) -> u32 {
         match self {
-            Self::PartlyExplored | Self::PartlyExploredCompact => PARTLY_EXPLORED_DAY,
             Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => 0,
+            _ => PARTLY_EXPLORED_DAY,
         }
     }
 
     fn discoveries(self) -> &'static [LocationId] {
         match self {
             Self::Fresh => &[NIVALIS],
-            Self::PartlyExplored | Self::PartlyExploredCompact => &[NIVALIS, HUSHCAP_CAVERNS],
             Self::RelayLoaded | Self::RelayLoadedCompact => &[NIVALIS, OLD_RELAY],
+            _ => &[NIVALIS, HUSHCAP_CAVERNS],
+        }
+    }
+
+    fn sheet(self) -> AreaId {
+        match self {
+            Self::NeighborSheet | Self::NeighborSheetCompact => AreaId::ClaraAbbey,
+            _ => AreaId::NivalisBasin,
+        }
+    }
+
+    /// The discoveries named on the page: none lie on the neighbor's sheet.
+    fn named(self) -> &'static [LocationId] {
+        match self.sheet() {
+            AreaId::NivalisBasin => self.discoveries(),
+            _ => &[],
         }
     }
 
     fn latest(self) -> Option<LocationId> {
         match self {
-            Self::PartlyExplored | Self::PartlyExploredCompact => Some(HUSHCAP_CAVERNS),
             Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => None,
+            _ => Some(HUSHCAP_CAVERNS),
         }
     }
 
@@ -89,8 +123,7 @@ impl View {
             return false;
         }
         if !locations.locations.iter().all(|location| {
-            visible_text().any(|text| text == location.name)
-                == self.discoveries().contains(&location.id)
+            visible_text().any(|text| text == location.name) == self.named().contains(&location.id)
         }) {
             return false;
         }
@@ -105,7 +138,16 @@ impl View {
 
 pub(super) fn drive(
     mut step: ResMut<ShotStep>,
-    player: Single<(Entity, &DiscoveredLocations, &LastDiscovery), With<Player>>,
+    mut player: Single<
+        (
+            Entity,
+            &DiscoveredLocations,
+            &LastDiscovery,
+            &mut VisitedAreas,
+        ),
+        With<Player>,
+    >,
+    (sheet, links): (Single<&MapSheet>, Query<(Entity, &SheetLink)>),
     (mut menu, mut menu_screen, mut clock, mut keys): (
         ResMut<PlayerMenu>,
         Query<(&mut Node, &ComputedNode), With<PlayerMenuScreen>>,
@@ -124,7 +166,8 @@ pub(super) fn drive(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (entity, discovered, last) = *player;
+    let (entity, discovered, last, visited) = &mut *player;
+    let entity = *entity;
     match *step {
         ShotStep::WaitPlaying => {
             keys.release(KeyCode::Enter);
@@ -139,6 +182,7 @@ pub(super) fn drive(
             if menu.is_on(MenuTab::Map)
                 && clock.day() == view.expected_day()
                 && last.0 == view.latest()
+                && sheet.0 == view.sheet()
                 && discovered.0.len() == view.discoveries().len()
                 && view
                     .discoveries()
@@ -186,6 +230,26 @@ pub(super) fn drive(
                 *step = ShotStep::SettleMap(View::PartlyExploredCompact, SETTLE_FRAMES);
             }
             View::PartlyExploredCompact => {
+                restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
+                visited.0.insert(AreaId::ClaraAbbey);
+                *step = ShotStep::SettleMap(View::TwoSheets, SETTLE_FRAMES);
+            }
+            View::TwoSheets => {
+                *step = ShotStep::SettleMap(View::TwoSheetsCompact, SETTLE_FRAMES);
+            }
+            View::TwoSheetsCompact => {
+                restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
+                let (link, _) = links
+                    .iter()
+                    .find(|(_, link)| link.0 == AreaId::ClaraAbbey)
+                    .expect("a known neighbor is linked from the map");
+                commands.trigger(pointer_click(link));
+                *step = ShotStep::SettleMap(View::NeighborSheet, SETTLE_FRAMES);
+            }
+            View::NeighborSheet => {
+                *step = ShotStep::SettleMap(View::NeighborSheetCompact, SETTLE_FRAMES);
+            }
+            View::NeighborSheetCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 match loader.load() {
                     Ok(()) => *step = ShotStep::OpenMap(View::RelayLoaded),

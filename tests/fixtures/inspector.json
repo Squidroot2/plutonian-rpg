@@ -422,7 +422,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 63,
+  "format_version": 64,
   "inventory": {
     "entries": [
       {
@@ -937,6 +937,10 @@
     "methane_pouch"
   ],
   "scrip": 125,
+  "visited_areas": [
+    "nivalis_basin",
+    "old_relay"
+  ],
   "waystones": {
     "waystone_past_cave": "Lit",
     "waystone_west_bend": "Empty"

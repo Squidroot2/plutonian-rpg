@@ -13,7 +13,7 @@ fn bed_save_preserves_the_chosen_background() {
 }
 
 #[test]
-fn discovered_locations_survive_bed_save_and_reload() {
+fn discovered_locations_and_visited_areas_survive_bed_save_and_reload() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     let nest = ContentId::new("worm_nest");
@@ -23,8 +23,14 @@ fn discovered_locations_survive_bed_save_and_reload() {
     );
     world.actor_data_mut::<DiscoveredLocations>().0.insert(nest);
     world.actor_data_mut::<LastDiscovery>().0 = Some(nest);
+    let mut visited = world.actor_data::<VisitedAreas>().clone();
+    visited.enter(AreaId::ClaraAbbey);
+    *world.actor_data_mut::<VisitedAreas>() = visited.clone();
     interact_with(&mut world, bed);
     assert_eq!(world.actor_data::<LastDiscovery>().0, None);
+    world
+        .actor_data_mut::<VisitedAreas>()
+        .enter(AreaId::OldRelay);
     world
         .actor_data_mut::<DiscoveredLocations>()
         .0
@@ -34,6 +40,7 @@ fn discovered_locations_survive_bed_save_and_reload() {
         saved.discovered_locations.0,
         BTreeSet::from([ContentId::new("nivalis"), nest])
     );
+    assert_eq!(saved.visited_areas, visited);
 }
 
 #[test]

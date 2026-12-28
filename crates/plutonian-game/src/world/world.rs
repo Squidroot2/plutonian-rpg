@@ -271,6 +271,11 @@ fn spawn_world(
         .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
             save.discovered_locations.clone()
         });
+    let mut visited_areas = run
+        .checkpoint()
+        .map_or_else(crate::experience::VisitedAreas::default, |save| {
+            save.visited_areas.clone()
+        });
     let known_recipes = run.checkpoint().map_or_else(
         || {
             starting
@@ -282,6 +287,7 @@ fn spawn_world(
         |save| save.recipes.clone(),
     );
     let origin = layout.session_origin(&run);
+    visited_areas.enter(origin.area);
     spawn_player(
         &mut commands,
         &gltfs,
@@ -312,7 +318,7 @@ fn spawn_world(
             known_recipes,
             checkpoint.map(|save| save.lantern).unwrap_or_default(),
         ),
-        discovered_locations,
+        (discovered_locations, visited_areas),
         background,
         checkpoint.map(|save| save.order_rank).unwrap_or_default(),
         checkpoint.map_or_else(|| new_appearance.0.clone(), |save| save.appearance.clone()),
@@ -426,7 +432,10 @@ fn spawn_player(
         crate::crafting::KnownRecipes,
         crate::lantern::LanternState,
     ),
-    discovered_locations: crate::experience::DiscoveredLocations,
+    exploration: (
+        crate::experience::DiscoveredLocations,
+        crate::experience::VisitedAreas,
+    ),
     background: Option<BackgroundId>,
     order_rank: crate::order::OrderRank,
     look: crate::player::PlayerAppearance,
@@ -460,7 +469,7 @@ fn spawn_player(
         scrip,
         loadout,
         (known_powers, equipped_consumable, known_recipes, lantern),
-        discovered_locations,
+        exploration,
     ));
     player.insert((
         StatusProfile::new(

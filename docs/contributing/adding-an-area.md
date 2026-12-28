@@ -39,6 +39,8 @@ with `AreaId` constants the catalog must supply.
    Only a mouth with unique behavior (a seal, a lock) joins the `DungeonTarget`
    hooks, which validation then checks against the catalog.
    Validation also rejects an outdoor Area with no transition.
+   When both Areas have a map sheet, the transition also puts a border mark on each,
+   placed where the way back lands.
 4. Ship the terrain as the catalog scenes.
    Area-specific fixtures (beds, gates, lights, encounters with their own
    spawn logic) keep their Rust observers keyed to the new `AreaId` constant,

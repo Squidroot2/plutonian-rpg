@@ -22,10 +22,10 @@ turning the inn into a true frontier crossroads hub with the auditor at its cent
 The region is a **separate Area** under [active Area residency](area-residency.md),
 entered through a discrete transfer from the Crossing Inn's perimeter:
 
-- **Own Area, lighting mood, and map panel:**
+- **Own Area, lighting mood, and map sheet:**
   keeping the region its own Area bounds Nivalis Basin navigation and rendering,
   gives the fractured high-ice terrain and thawed pitch vents their own lighting mood,
-  and adds a dedicated panel on the [map tab](locations.md).
+  and adds its own [map sheet](locations.md#sheets).
 - **Landmarks and Regions:**
   wayfinding relies on visible landmarks and HUD Regions rather than quest markers —
   the glow of the Trapper's camp ahead along the approach ridge,
@@ -172,7 +172,7 @@ Quest handling follows [quests.md](quests.md):
 - Narrative overview and setting background live in [Story](Story.md) and [Lore](Lore.md).
 - Bombs, placed traps, and new world material loops live in [Consumables](consumables.md) and [Crafting](crafting.md).
 - Preceding chapters and Clan combat rules live in [The Methane Mine](methane-mine.md) and [The Clan](clan.md).
-- Area residency, map panels, discovery, renewal, and save rules follow [area-residency.md](area-residency.md),
+- Area residency, map sheets, discovery, renewal, and save rules follow [area-residency.md](area-residency.md),
   [locations.md](locations.md), [respawning.md](respawning.md), [quests.md](quests.md), and [saves.md](saves.md).
 - Authored data lives under `data/locations/`, `data/npcs/`, `data/enemies/`, `data/items/`,
   `data/recipes/`, `data/quests/`, `data/dialogue/`, and `data/world/`.

@@ -551,12 +551,18 @@ fn probe_landing(world: &mut World, instance: Entity, probe: Vec3) -> Option<Vec
 }
 
 fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
-    let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
-    let (mut player, mut dodge, mut pose) = players
+    let mut players = world.query::<(
+        &mut Player,
+        &mut Dodge,
+        &mut Transform,
+        &mut crate::experience::VisitedAreas,
+    )>();
+    let (mut player, mut dodge, mut pose, mut visited) = players
         .single_mut(world)
         .expect("transfer keeps the player resident");
     player.respawn(&mut dodge, &mut pose, position);
     player.area = arrival.area;
+    visited.enter(arrival.area);
     player.grounded = true;
     player.area_entry_pose = Some(*pose);
     discard_outgoing_statuses(world);

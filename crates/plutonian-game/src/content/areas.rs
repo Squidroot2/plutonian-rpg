@@ -134,6 +134,14 @@ pub struct AreaTransition {
     pub ends: Vec<TransitionEnd>,
 }
 
+/// Where a way through leaves one Area's map sheet for another's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SheetBorder {
+    pub neighbor: AreaId,
+    /// World position on this side of the border.
+    pub position: [f32; 3],
+}
+
 #[derive(Asset, TypePath, Resource, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Areas {
@@ -173,6 +181,36 @@ impl Areas {
     pub fn is_outdoor(&self, area: AreaId) -> bool {
         self.get(area)
             .is_none_or(|definition| definition.kind == AreaKind::Outdoor)
+    }
+
+    pub fn has_map_sheet(&self, area: AreaId) -> bool {
+        self.get(area)
+            .is_some_and(|definition| definition.map_sheet)
+    }
+
+    /// The outdoor Area at the end of `area`'s entrance chain,
+    /// which is `area` itself when it is outdoors.
+    pub fn outdoor_area(&self, area: AreaId) -> AreaId {
+        let mut current = area;
+        while let Some(entrance) = self.expect(current).entrance_area {
+            current = entrance;
+        }
+        current
+    }
+
+    /// The ways from `area` to neighbors that have their own map sheet.
+    /// Mouth fixtures live in Rust, so each border sits where the way back
+    /// lands, a few steps from the mouth.
+    pub fn sheet_borders(&self, area: AreaId) -> impl Iterator<Item = SheetBorder> + '_ {
+        self.transitions
+            .iter()
+            .filter(move |transition| transition.ends.iter().any(|end| end.area == area))
+            .flat_map(|transition| &transition.ends)
+            .filter(move |end| end.area != area && self.has_map_sheet(end.area))
+            .map(|far_end| SheetBorder {
+                neighbor: far_end.area,
+                position: far_end.landing,
+            })
     }
 
     /// Fallback HUD label for `area`.

@@ -20,8 +20,12 @@ use crate::{
     navigation::AgentSize,
     npc_flight::FleeState,
     player::{PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
-    save::{CLARA_ABBEY_BED, RespawnClock, SaveSlot, checkpoint_origin},
-    ui::compass::CompassPin,
+    player_menu::{MenuTab, PlayerMenu},
+    save::{CLARA_ABBEY_BED, RespawnClock, STARTING_TENT_BED, SaveSlot, checkpoint_origin},
+    ui::{
+        compass::CompassPin,
+        map_ui::{MapSheet, SheetLink, SheetList},
+    },
     world::{AreaInstance, AreaMember},
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName, input::ButtonState};
@@ -283,6 +287,70 @@ fn reload(app: &mut App) {
         *world.resource::<State<GameState>>().get() == GameState::Playing
             && world.actor_data::<Player>().grounded
     });
+}
+
+/// Open the map and read the sheet on show, the sheets listed,
+/// and the neighbors marked on the sheet.
+fn read_map(app: &mut App) -> (AreaId, Vec<AreaId>, Vec<AreaId>) {
+    let world = app.world_mut();
+    // Headless apps run no UI layout, so give the sheet room to draw.
+    world
+        .query_filtered::<&mut ComputedNode, With<MapSheet>>()
+        .single_mut(world)
+        .expect("one map sheet")
+        .set_if_neq(ComputedNode {
+            size: Vec2::new(640.0, 400.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+    world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
+    app.update();
+    let world = app.world_mut();
+    let (sheet, shown) = world
+        .query::<(Entity, &MapSheet)>()
+        .single(world)
+        .map(|(entity, sheet)| (entity, sheet.0))
+        .expect("one map sheet");
+    let list = world
+        .query_filtered::<Entity, With<SheetList>>()
+        .single(world)
+        .expect("one sheet list");
+    let [listed, marked] = [list, sheet].map(|root| {
+        descendants(world, root)
+            .into_iter()
+            .filter_map(|entity| world.get::<SheetLink>(entity).map(|link| link.0))
+            .collect()
+    });
+    world.resource_mut::<PlayerMenu>().hide();
+    app.update();
+    (shown, listed, marked)
+}
+
+#[test]
+fn entering_the_high_ice_charts_it_until_an_earlier_checkpoint_loads() {
+    let mut app = playing_game();
+    let nivalis_only = (AreaId::NivalisBasin, vec![AreaId::NivalisBasin], vec![]);
+    assert_eq!(read_map(&mut app), nivalis_only);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        STARTING_TENT_BED.as_str(),
+        SleepMenuChoice::SleepAndSave,
+    );
+    enter_high_ice(&mut app);
+    let both = vec![AreaId::NivalisBasin, AreaId::ClaraAbbey];
+    assert_eq!(
+        read_map(&mut app),
+        (AreaId::ClaraAbbey, both.clone(), vec![AreaId::NivalisBasin])
+    );
+    leave_high_ice(&mut app);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert_eq!(
+        read_map(&mut app),
+        (AreaId::NivalisBasin, both, vec![AreaId::ClaraAbbey])
+    );
+    reload(&mut app);
+    assert_eq!(read_map(&mut app), nivalis_only);
 }
 
 fn assert_beside_guest_bed(app: &App) {
