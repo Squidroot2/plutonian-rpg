@@ -1908,6 +1908,7 @@ enum PetVellikCase {
     MovingCaravan,
     NonTameRig,
     TooFar,
+    RootOutOfReachContactInReach,
     FlankBehindNose,
     Obstructed,
     MenuOpen,
@@ -1961,6 +1962,13 @@ fn setup_pet_vellik_case(case: PetVellikCase) -> (App, Entity) {
             0.0,
             0.905,
             PET_VELLIK.contact_point_m.z + INTERACT_RANGE + 0.5,
+        ),
+        // The root is beyond prompt reach of the player origin, but the
+        // contact point on the Vellik's head is inside it (#1170).
+        PetVellikCase::RootOutOfReachContactInReach => Vec3::new(
+            0.0,
+            0.905,
+            PET_VELLIK.contact_point_m.z + INTERACT_RANGE - 0.32,
         ),
         PetVellikCase::FlankBehindNose => Vec3::new(VELLIK_COLLIDER_SIZE.x * 0.5 + 0.5, 0.905, 0.8),
         _ => Vec3::new(0.0, 0.905, PET_VELLIK.stance_offset_m.z),
@@ -2032,6 +2040,7 @@ fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
         PetVellikCase::MovingCaravan,
         PetVellikCase::NonTameRig,
         PetVellikCase::TooFar,
+        PetVellikCase::RootOutOfReachContactInReach,
         PetVellikCase::FlankBehindNose,
         PetVellikCase::Obstructed,
         PetVellikCase::MenuOpen,
@@ -2057,6 +2066,13 @@ fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
                 );
                 press_interact(&mut app);
                 assert!(!app.world().actor_data::<Petting>().is_active());
+            }
+            PetVellikCase::RootOutOfReachContactInReach => {
+                assert_eq!(
+                    nearby,
+                    Some((vellik, InteractionTarget::PetVellik)),
+                    "the contact point in reach offers petting even when the root is not"
+                );
             }
             PetVellikCase::CloserPickupWins => {
                 assert!(matches!(nearby, Some((_, InteractionTarget::Pickup(_)))));
@@ -2111,4 +2127,267 @@ fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
             }
         }
     }
+}
+
+fn single_threaded_interaction_app() -> App {
+    use bevy::ecs::schedule::SingleThreadedExecutor;
+
+    let mut app = interaction_app_with(|_| {});
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+    finish_app(&mut app, 3);
+    app
+}
+
+#[test]
+#[ignore = "measurement harness for #1170 comparing interaction candidate work; run with --features workload-counters -- --ignored --nocapture"]
+fn measure_interaction_candidate_work() {
+    use crate::workload::{Counter, record, take};
+    use std::time::Instant;
+    use strum::VariantArray as _;
+
+    let mut app = single_threaded_interaction_app();
+    let world = app.world_mut();
+    let mut x = 50.0_f32;
+    for _ in 0..300 {
+        world.spawn((
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Transform::from_xyz(x, 0.0, -50.0),
+        ));
+        world.spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Transform::from_xyz(x, 0.27, 50.0),
+        ));
+        x += 10.0;
+    }
+    let near = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Transform::from_xyz(0.0, 0.27, -2.0),
+        ))
+        .id();
+    world.flush();
+    record(true);
+    for _ in 0..10 {
+        app.update();
+    }
+    record(false);
+    let counts = take();
+    let get = |counter: Counter| {
+        counts[Counter::VARIANTS
+            .iter()
+            .position(|known| *known == counter)
+            .expect("counter exists")]
+    };
+    eprintln!(
+        "interaction candidates/frame={} eligibility checks/frame={} line probes/frame={}",
+        get(Counter::InteractionCandidates) / 10,
+        get(Counter::InteractionEligibilityChecks) / 10,
+        get(Counter::LineProbes) / 10
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(entity, _)| entity),
+        Some(near),
+        "the near pickup stays selected among distant candidates"
+    );
+    let start = Instant::now();
+    for _ in 0..200 {
+        app.update();
+    }
+    eprintln!("interaction update per frame={:?}", start.elapsed() / 200);
+}
+
+#[cfg(feature = "workload-counters")]
+#[test]
+fn distant_candidates_skip_eligibility_checks() {
+    use crate::workload::{Counter, record, take};
+    use bevy::ecs::system::RunSystemOnce as _;
+    use strum::VariantArray as _;
+
+    let mut app = single_threaded_interaction_app();
+    let world = app.world_mut();
+    let mut x = 50.0_f32;
+    for _ in 0..120 {
+        world.spawn((
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Transform::from_xyz(x, 0.0, -50.0),
+        ));
+        world.spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Transform::from_xyz(x, 0.27, 50.0),
+        ));
+        x += 10.0;
+    }
+    let speaker = world
+        .spawn((
+            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 1.0),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ))
+        .id();
+    world.flush();
+    record(true);
+    app.world_mut()
+        .run_system_once(find_target)
+        .expect("targeting runs");
+    record(false);
+    let counts = take();
+    let get = |counter: Counter| {
+        counts[Counter::VARIANTS
+            .iter()
+            .position(|known| *known == counter)
+            .expect("counter exists")]
+    };
+    assert_eq!(
+        get(Counter::InteractionCandidates),
+        241,
+        "every candidate is still visited by the distance pre-check"
+    );
+    assert_eq!(
+        get(Counter::InteractionEligibilityChecks),
+        1,
+        "only the near speaker reaches catalog eligibility"
+    );
+    assert_eq!(get(Counter::LineProbes), 1);
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((speaker, InteractionTarget::Talk))
+    );
+}
+
+#[test]
+fn targeting_keeps_offset_and_transformed_child_points() {
+    use crate::crossing::RepairableWaystone;
+
+    let mut app = test_app();
+    let settle = |app: &mut App| {
+        for _ in 0..3 {
+            app.update();
+        }
+    };
+
+    // The pickup point sits 0.18 m above its translation: at this
+    // placement the point is in reach while the translation is not, so
+    // the pre-check must use the offset point. Moving out of reach and
+    // back, then collecting, exercises approach, removal and execution.
+    let pickup = app
+        .world_mut()
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Transform::from_xyz(0.0, 0.27, -2.999),
+        ))
+        .id();
+    settle(&mut app);
+    assert!(
+        matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Pickup(_))) if e == pickup),
+        "offset pickup point in reach must be selected"
+    );
+    app.world_mut()
+        .get_mut::<Transform>(pickup)
+        .expect("pickup position")
+        .translation
+        .z = -3.2;
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Nearby>().0, None);
+    app.world_mut()
+        .get_mut::<Transform>(pickup)
+        .expect("pickup position")
+        .translation
+        .z = -2.999;
+    settle(&mut app);
+    assert!(
+        matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Pickup(_))) if e == pickup),
+        "returning into reach must reselect the pickup"
+    );
+    let before = app.world().actor_data::<Inventory>().count(ItemKind::Scrap);
+    press_interact(&mut app);
+    assert_eq!(
+        app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
+        before + 1,
+        "executing the selected pickup collects it"
+    );
+    assert!(app.world().get_entity(pickup).is_err());
+
+    // A waystone is a scene child: its local translation is far away
+    // while its global glass point is in reach, and moving the parent
+    // moves the offered point with it.
+    let parent = app
+        .world_mut()
+        .spawn(Transform::from_xyz(100.0, 0.0, -2.0))
+        .id();
+    let waystone = app
+        .world_mut()
+        .spawn((
+            RepairableWaystone(ContentId::new("waystone_west_bend")),
+            ChildOf(parent),
+            Transform::from_xyz(-100.0, 0.45, 0.0),
+        ))
+        .id();
+    settle(&mut app);
+    assert!(
+        matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Waystone(_))) if e == waystone),
+        "global waystone point in reach must be selected"
+    );
+    app.world_mut()
+        .get_mut::<Transform>(parent)
+        .expect("parent position")
+        .translation
+        .x = 120.0;
+    settle(&mut app);
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        None,
+        "moving the parent out of reach removes the waystone prompt"
+    );
+    app.world_mut()
+        .get_mut::<Transform>(parent)
+        .expect("parent position")
+        .translation
+        .x = 100.0;
+    settle(&mut app);
+    assert!(
+        matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Waystone(_))) if e == waystone),
+        "moving the parent back restores the waystone prompt"
+    );
+    app.world_mut().despawn(parent);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Nearby>().0, None);
+
+    // Non-global branches keep their local point for transformed
+    // children, exactly as `interaction` computes it today.
+    let parent = app
+        .world_mut()
+        .spawn(Transform::from_xyz(50.0, 0.0, 50.0))
+        .id();
+    let child_pickup = app
+        .world_mut()
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            ChildOf(parent),
+            Transform::from_xyz(0.0, 0.27, -2.0),
+        ))
+        .id();
+    settle(&mut app);
+    assert!(
+        matches!(app.world().resource::<Nearby>().0, Some((e, InteractionTarget::Pickup(_))) if e == child_pickup),
+        "child pickup keeps its local interaction point"
+    );
+    app.world_mut().despawn(parent);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Nearby>().0, None);
 }
