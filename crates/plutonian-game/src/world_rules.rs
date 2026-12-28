@@ -361,7 +361,7 @@ mod tests {
         npc_route::NpcRoute,
         quest::{QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
-        world::Area,
+        world::AreaId,
     };
 
     fn parse(rules: &str) -> WorldRules {
@@ -621,7 +621,7 @@ mod tests {
         // and the journal must survive untouched; a reconciler that
         // restarts eligible routes resets to the first leg and fails here.
         let progressed =
-            NpcRoute::starting_at(Area::NivalisBasin, ilo_rounds().stops().to_vec(), 2);
+            NpcRoute::starting_at(AreaId::NivalisBasin, ilo_rounds().stops().to_vec(), 2);
         app.world_mut().entity_mut(ilo).insert(progressed);
         let settled = journal_revision(&app);
         replace_catalog(&mut app, "fixture_ilo_rounds", COMPLETED_WAYSTONE);

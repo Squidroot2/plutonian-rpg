@@ -2158,7 +2158,7 @@ mod tests {
                     &mut OrderRank,
                 )>| {
                     let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                    let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+                    let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
                     dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
                     let revision = journal.revision();
                     let mut context = topics_context(
@@ -2282,7 +2282,7 @@ mod tests {
                     &mut OrderRank,
                 )>| {
                     let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                    let speaker = Speaker::new(NpcId::Tovan, Area::NivalisBasin, 0.0);
+                    let speaker = Speaker::new(NpcId::Tovan, AreaId::NivalisBasin, 0.0);
                     let offered = profile.first_eligible_topic(
                         &DialogueContextRef {
                             journal: &journal,

@@ -279,6 +279,7 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: crate::content::test_skills(),
+                areas: &crate::content::test_areas(),
             },
         ),
         "checkpoint loads: {:?}",
