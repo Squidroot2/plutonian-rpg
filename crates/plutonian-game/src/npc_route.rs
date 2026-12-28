@@ -716,7 +716,7 @@ mod tests {
         let walker = spawn_walker(
             &mut app,
             Vec3::new(-2.0, 0.0, 0.0),
-            NpcRoute::starting_at(Area::Surface, stops, 1),
+            NpcRoute::starting_at(Area::NivalisBasin, stops, 1),
         );
         // A stationary player standing on the walker's leg, at (1, 0).
         app.world_mut().spawn((
