@@ -20,7 +20,8 @@ use crate::{
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     quest::{
         AUDITOR_MEETING, FactId, INN_DEBRIEF, LEARN_TO_COOK, QuestAction, QuestJournal,
-        QuestStatus, REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING, test_relay_journal,
+        QuestStatus, REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING, test_facts,
+        test_relay_journal,
     },
     save::{ActiveBed, RespawnClock},
     world::AreaId,
@@ -994,6 +995,7 @@ fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {
 }
 
 fn complete_crafting_prerequisite(app: &mut App) {
+    let facts = test_facts();
     let mut journal = test_relay_journal();
     journal.record(QuestAction::CaravanArrived);
     for fact in [
@@ -1001,7 +1003,9 @@ fn complete_crafting_prerequisite(app: &mut App) {
         "showed_tovan_mycelium",
         "accepted_tovan_crafting",
     ] {
-        journal.record_fact(FactId::new(fact));
+        journal
+            .record_declared_fact(&facts, FactId::new(fact))
+            .expect("shipped fact");
     }
     let (item, quantity) = journal
         .entries()
@@ -1012,7 +1016,9 @@ fn complete_crafting_prerequisite(app: &mut App) {
     let world = app.world_mut();
     world.trigger(Crafted { item, quantity });
     let mut journal = world.resource_mut::<QuestJournal>();
-    journal.record_fact(FactId::new("reported_tovan_crafting"));
+    journal
+        .record_declared_fact(&facts, FactId::new("reported_tovan_crafting"))
+        .expect("shipped fact");
     assert!(journal.is_complete(TOVANS_CRAFTING));
     journal.take_completion_xp();
 }

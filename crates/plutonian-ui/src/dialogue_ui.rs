@@ -1712,7 +1712,12 @@ mod tests {
         ] {
             journal.record(action);
         }
-        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                FactId::new("accepted_tovan_mycelium"),
+            )
+            .expect("shipped fact");
         assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
         world.spawn((
             Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),

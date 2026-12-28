@@ -20,6 +20,7 @@ pub(crate) use caravan::{spawn_npc_placements, tovan_merchant};
 
 use crate::{
     GameState,
+    content::NpcPlacement,
     dialogue::NoticeId,
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -43,9 +44,6 @@ pub const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
 pub const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
-/// The camp stop on Ilo's rounds, and the way he faces there.
-pub const ILO_POST: Vec3 = Vec3::new(-109.2, -1.46, 161.2);
-pub(crate) const ILO_FACING: Vec3 = Vec3::new(0.45, 0.0, -0.89);
 /// Seconds Ilo pauses at camp and at each nearby waystone on his rounds.
 pub const ILO_ROUNDS_PAUSE_SECONDS: f32 = 20.0;
 /// Road-side standing point beside the lit waystone north of Ilo's camp (`(-106.6, 132.5)`).
@@ -55,11 +53,16 @@ pub const ILO_SOUTH_WAYSTONE_STOP: Vec2 = Vec2::new(-79.4, 180.4);
 
 /// Ilo's repeating route after the road is lit: camp, the north waystone,
 /// and the first-basin waystone south of camp, staying well clear of the cave.
-pub fn ilo_rounds() -> NpcRoute {
+/// The camp stop is wherever `camp` places him.
+pub fn ilo_rounds(camp: &NpcPlacement) -> NpcRoute {
     NpcRoute::starting_at(
         AreaId::NivalisBasin,
         vec![
-            RouteStop::new(ILO_POST.xz(), ILO_FACING, ILO_ROUNDS_PAUSE_SECONDS),
+            RouteStop::new(
+                Vec3::from(camp.position).xz(),
+                Vec3::new(camp.facing_xz[0], 0.0, camp.facing_xz[1]),
+                ILO_ROUNDS_PAUSE_SECONDS,
+            ),
             RouteStop::new(
                 ILO_NORTH_WAYSTONE_STOP,
                 Vec3::NEG_X,

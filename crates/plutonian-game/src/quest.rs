@@ -1523,8 +1523,20 @@ impl QuestJournal {
         self.apply_trigger(Condition::Event(event), new_history);
     }
 
+    /// Remember a fact from outside the crate, refusing one `facts` does not
+    /// declare: a journal holding it could be saved but never loaded.
+    pub fn record_declared_fact(
+        &mut self,
+        facts: &FactCatalog,
+        fact: FactId,
+    ) -> Result<(), String> {
+        facts.require(fact)?;
+        self.record_fact(fact);
+        Ok(())
+    }
+
     /// Remember a declared fact. Quests waiting on it settle at once.
-    pub fn record_fact(&mut self, fact: FactId) {
+    pub(crate) fn record_fact(&mut self, fact: FactId) {
         if self.facts.insert(fact) {
             self.settle(None);
             self.bump_revision();
@@ -1688,6 +1700,11 @@ impl QuestJournal {
         changed |= self.sync_tracking(&started_before);
         changed
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_facts() -> FactCatalog {
+    crate::content::composition::shipped()
 }
 
 #[cfg(any(test, feature = "test-support"))]

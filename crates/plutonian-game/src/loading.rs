@@ -746,6 +746,7 @@ fn check(
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     commands.insert_resource(world_rules.clone());
+    commands.insert_resource(facts.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
 }

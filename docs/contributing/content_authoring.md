@@ -126,11 +126,21 @@ a topic is offered while every condition in its `when` holds.
 
 ### 5. A change in the world
 
-Add a rule to the [world rule catalog](../../data/world/catalog.world.ron),
-such as the one that opens the auditor-room door.
-One rule owns each thing it changes,
-so validation rejects a second rule for the same door or route;
-combine conditions with `Any` or `All` instead.
+The [world rule catalog](../../data/world/catalog.world.ron) can change two things:
+whether the auditor-room door is open,
+and whether Ilo walks their rounds (`IloRounds` accepts only Ilo).
+Each already has a rule, and one rule owns each thing it changes,
+so validation rejects a second rule for the same door or route.
+To add a condition, edit the owning rule and combine conditions with `Any` or `All`.
+For example, this also opens the door once your quest is complete:
+
+```ron
+(
+    id: "auditor_door_open_at_inn",
+    when: Any([Occurred(AuditorAtInn), QuestCompleted("your_quest_id")]),
+    applies: AuditorDoorOpen,
+),
+```
 
 ## Cross-references and conditions
 
@@ -203,6 +213,7 @@ It loads every catalog the way the game does
 and names the file, entry and field of a broken reference.
 It cannot tell whether the player can reach a speaker or finish a quest,
 so play the path you added,
-or cover it with a test like `data_only_merchant_and_consequential_encounter_lifecycle`
+or cover it with a test like `data_only_merchant_quest_and_world_change_lifecycle`
 in [the merchant tests](../../crates/plutonian-game/src/save/tests/merchants.rs),
-which adds a placed merchant from data and restores a save.
+which adds a placed merchant, a quest and a door condition from data,
+then restores a save.

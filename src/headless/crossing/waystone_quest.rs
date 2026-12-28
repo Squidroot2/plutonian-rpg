@@ -4,9 +4,10 @@ use crate::{
     combat::{CombatState, Dead, Hit},
     content::{
         ContentId, ItemKind, Items, NpcId, PlacedPickup, Placements, RecipeStation, test_items,
+        test_placements,
     },
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
-    crossing::{ILO_POST, REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
+    crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
@@ -33,9 +34,9 @@ fn cot_approach() -> Vec3 {
 
 fn ilo_approach() -> Vec3 {
     Vec3::new(
-        ILO_POST.x + 1.2,
+        ilo_post().x + 1.2,
         FLATS_FLOOR + PLAYER_GROUND_OFFSET,
-        ILO_POST.z - 1.2,
+        ilo_post().z - 1.2,
     )
 }
 
@@ -660,4 +661,10 @@ fn waystone_quest_full_backpack_and_ilo_death_before_during_and_after() {
             }
         }
     }
+}
+
+fn ilo_post() -> Vec3 {
+    test_placements()
+        .npc_post(NpcId::Ilo)
+        .expect("Ilo is placed")
 }

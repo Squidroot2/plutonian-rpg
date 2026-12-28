@@ -18,7 +18,8 @@ referencing an existing civilian NPC in `data/npcs/catalog.npc.ron` with matchin
 position, facing direction, and optional `interaction_height_m`.
 The caravan members, Nemi and the auditor are spawned by their own mechanics and cannot be placed.
 The innkeeper and Ilo must keep a placement, because the inn hunt and the waystone road need them.
-Ilo's rounds return to a camp stop defined in code, so moving him means moving that stop too.
+Ilo's rounds use their placement as the camp stop, so moving it moves that stop.
+The two waystone stops are defined in code.
 No placement needs a Region label.
 
 ## Verification

@@ -286,7 +286,7 @@ impl Placements {
     }
 
     #[cfg(test)]
-    pub(super) fn encounters_mut(&mut self) -> &mut Vec<PlacedEncounter> {
+    pub(crate) fn encounters_mut(&mut self) -> &mut Vec<PlacedEncounter> {
         &mut self.encounters
     }
 
@@ -342,11 +342,18 @@ impl Placements {
         self.npc_placements.iter()
     }
 
+    pub fn npc_placement(&self, npc: NpcId) -> Option<&NpcPlacement> {
+        self.npc_placements().find(|entry| entry.npc == npc)
+    }
+
     /// Where the placed NPC stands.
     pub fn npc_post(&self, npc: NpcId) -> Option<Vec3> {
-        self.npc_placements()
-            .find(|entry| entry.npc == npc)
-            .map(|entry| entry.position.into())
+        self.npc_placement(npc).map(|entry| entry.position.into())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn npc_placements_mut(&mut self) -> &mut Vec<NpcPlacement> {
+        &mut self.npc_placements
     }
 
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {

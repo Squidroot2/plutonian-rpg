@@ -79,19 +79,17 @@ pub(crate) fn variant_placements(items: &Items, enemies: &Enemies) -> Placements
 fn placements_without_a_person_a_mechanic_needs_are_rejected() {
     let items = variant_items();
     let enemies = variant_enemies(&items);
-    for npc in ["innkeeper", "ilo"] {
-        let needle = format!("npc: {npc:?}");
-        assert!(PLACED_CONTENT.contains(&needle), "fixture places {npc}");
-        let file: Vec<&str> = PLACED_CONTENT
-            .lines()
-            .filter(|line| !line.contains(&needle))
-            .collect();
-        let placements: Placements =
-            ron::from_str(&file.join("\n")).expect("trimmed placements parse");
+    for npc in [NpcId::Innkeeper, NpcId::Ilo] {
+        let mut placements: Placements =
+            ron::from_str(PLACED_CONTENT).expect("fixture placements parse");
+        let placed = placements.npc_placements_mut();
+        let before = placed.len();
+        placed.retain(|entry| entry.npc != npc);
+        assert_eq!(placed.len(), before - 1, "fixture places {npc}");
         let error = placements
             .validate(&items, &enemies, &test_npcs())
             .expect_err("a needed placement is missing");
-        assert!(error.contains(npc), "{error}");
+        assert!(error.contains(&npc.to_string()), "{error}");
     }
 }
 

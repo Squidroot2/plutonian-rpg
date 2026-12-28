@@ -9,9 +9,11 @@ use super::{
 use crate::{
     GameState,
     combat::Dead,
-    content::{ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs},
+    content::{
+        ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs, test_placements,
+    },
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
-    crossing::{ILO_COUNT_BOOK_POS, ILO_POST},
+    crossing::ILO_COUNT_BOOK_POS,
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     dungeon::{DungeonTarget, ShippedMouth},
     experience::{DiscoveredLocations, Experience, test_support::earned},
@@ -248,9 +250,9 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     place_player(
         &mut app,
         Vec3::new(
-            ILO_POST.x + 1.2,
+            ilo_post().x + 1.2,
             FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
-            ILO_POST.z - 1.2,
+            ilo_post().z - 1.2,
         ),
     );
     assert_eq!(
@@ -392,4 +394,10 @@ fn ilo_camp_bench_crafts_a_recipe() {
         "Ilo's bench must craft {}",
         recipe.id
     );
+}
+
+fn ilo_post() -> Vec3 {
+    test_placements()
+        .npc_post(NpcId::Ilo)
+        .expect("Ilo is placed")
 }
