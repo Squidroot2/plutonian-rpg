@@ -25,13 +25,12 @@ const ROOMY_DISTANCE_M: f32 = 4.0;
 const MIN_DISTANCE_M: f32 = 2.2;
 /// Level first, then raised to look over counters and low walls.
 const PITCHES_RAD: [f32; 2] = [0.2, 0.55];
-/// Top of a standing speaker above the body centre their transform marks.
-const HEAD_ABOVE_CENTRE_M: f32 = 1.5;
 /// How far above the middle of the view the head sits, per metre of distance.
-/// Looking that far under it keeps the speaker clear of the lower-screen panel.
-const HEAD_RISE_PER_M: f32 = 0.27;
+/// Looking that far under it keeps the speaker clear of the lower-screen panel,
+/// and leaves room above for ears and the compass.
+const HEAD_RISE_PER_M: f32 = 0.24;
 /// The shot orbits the upper chest, which clears counters the waist would not.
-const PIVOT_ABOVE_CENTRE_M: f32 = 0.5;
+const PIVOT_BELOW_HEAD_M: f32 = 0.6;
 /// Swings off the speaker-to-player line, most preferred first.
 /// Each leaves the player beside the speaker rather than in front.
 const SWINGS_RAD: [f32; 3] = [1.15, 1.55, 2.0];
@@ -104,30 +103,30 @@ impl ConversationFraming {
 }
 
 /// The camera yaw at one swing off the speaker-to-player line.
-fn shot_yaw(centre: Vec3, player: Vec3, swing: f32) -> f32 {
-    let back = player - centre;
+fn shot_yaw(head: Vec3, player: Vec3, swing: f32) -> f32 {
+    let back = player - head;
     back.x.atan2(back.z) + swing
 }
 
 /// The speaker's shot from `distance` away, looking further down the body
 /// from afar than from close so the head stays in the same place on screen.
-fn shot_rig(centre: Vec3, yaw: f32, pitch: f32, distance: f32) -> Rig {
+fn shot_rig(head: Vec3, yaw: f32, pitch: f32, distance: f32) -> Rig {
     Rig {
-        pivot: centre + Vec3::Y * PIVOT_ABOVE_CENTRE_M,
+        pivot: head - Vec3::Y * PIVOT_BELOW_HEAD_M,
         yaw,
         pitch,
         distance,
-        look_drop: PIVOT_ABOVE_CENTRE_M - HEAD_ABOVE_CENTRE_M + HEAD_RISE_PER_M * distance,
+        look_drop: HEAD_RISE_PER_M * distance - PIVOT_BELOW_HEAD_M,
     }
 }
 
 /// Candidate angles, most preferred first.
 /// Each swing takes the side nearer the current yaw first
 /// so the camera travels no further than it has to.
-fn angles(centre: Vec3, player: Vec3, current_yaw: f32) -> impl Iterator<Item = Angle> {
+fn angles(head: Vec3, player: Vec3, current_yaw: f32) -> impl Iterator<Item = Angle> {
     PITCHES_RAD.into_iter().flat_map(move |pitch| {
         SWINGS_RAD.into_iter().flat_map(move |swing| {
-            let turn = |swing| angle_between(current_yaw, shot_yaw(centre, player, swing)).abs();
+            let turn = |swing| angle_between(current_yaw, shot_yaw(head, player, swing)).abs();
             let near = if turn(swing) <= turn(-swing) {
                 swing
             } else {
@@ -146,7 +145,7 @@ pub(super) fn frame_conversation(
     journal: Res<QuestJournal>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform), With<Player>>,
-    speakers: Query<&Transform, With<Speaker>>,
+    speakers: Query<(&Transform, &Collider), With<Speaker>>,
 ) {
     let Ok((player, transform)) = player.single() else {
         return;
@@ -177,14 +176,18 @@ pub(super) fn frame_conversation(
         }
         return;
     };
-    let centre = speakers
-        .get(speaker)
-        .ok()
-        .map(|transform| transform.translation);
+    // The top of the speaker's body, wherever their origin is and however tall they are.
+    let head = speakers.get(speaker).ok().map(|(transform, collider)| {
+        let top = collider
+            .aabb(transform.translation, transform.rotation, 0.0)
+            .max
+            .y;
+        transform.translation.with_y(top)
+    });
     // The shot at this angle, as far back as the surroundings allow.
-    let fit = |centre: Vec3, angle: Angle| {
-        let yaw = shot_yaw(centre, position, angle.swing);
-        let full = shot_rig(centre, yaw, angle.pitch, DISTANCE_M);
+    let fit = |head: Vec3, angle: Angle| {
+        let yaw = shot_yaw(head, position, angle.swing);
+        let full = shot_rig(head, yaw, angle.pitch, DISTANCE_M);
         let distance = spatial
             .cast_shape(
                 &Collider::sphere(CAMERA_PROBE_RADIUS_M),
@@ -195,7 +198,7 @@ pub(super) fn frame_conversation(
                 &SpatialQueryFilter::from_excluded_entities([player, speaker]),
             )
             .map_or(DISTANCE_M, |hit| hit.distance);
-        (distance >= MIN_DISTANCE_M).then(|| shot_rig(centre, yaw, angle.pitch, distance))
+        (distance >= MIN_DISTANCE_M).then(|| shot_rig(head, yaw, angle.pitch, distance))
     };
     if framing
         .shot
@@ -204,13 +207,11 @@ pub(super) fn frame_conversation(
     {
         // The overlook arrival composes its own shot before speaking.
         let arrival = profile == NpcId::Auditor && journal.expects(QuestAction::SpokeToAuditor);
-        let angle = centre.filter(|_| !arrival).and_then(|centre| {
-            let candidates = || angles(centre, position, orbit.yaw);
+        let angle = head.filter(|_| !arrival).and_then(|head| {
+            let candidates = || angles(head, position, orbit.yaw);
             candidates()
-                .find(|angle| {
-                    fit(centre, *angle).is_some_and(|rig| rig.distance >= ROOMY_DISTANCE_M)
-                })
-                .or_else(|| candidates().find(|angle| fit(centre, *angle).is_some()))
+                .find(|angle| fit(head, *angle).is_some_and(|rig| rig.distance >= ROOMY_DISTANCE_M))
+                .or_else(|| candidates().find(|angle| fit(head, *angle).is_some()))
         });
         framing.shot = Some(Shot { speaker, angle });
     }
@@ -218,8 +219,8 @@ pub(super) fn frame_conversation(
         .shot
         .as_ref()
         .and_then(|shot| shot.angle)
-        .zip(centre)
-        .and_then(|(angle, centre)| fit(centre, angle));
+        .zip(head)
+        .and_then(|(angle, head)| fit(head, angle));
     // An obstructed or missing speaker gives the view back for good,
     // rather than swinging to and fro as things move.
     if framed.is_none()
@@ -241,6 +242,7 @@ mod tests {
     use std::time::Duration;
 
     const STEP_S: f32 = 0.05;
+    const SPEAKER_HEIGHT_M: f32 = 2.0;
 
     fn framing_app() -> (App, Entity) {
         let mut app = App::new();
@@ -271,9 +273,9 @@ mod tests {
         let speaker = world
             .spawn((
                 Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
-                Transform::from_xyz(0.0, 1.0, -2.0),
+                Transform::from_xyz(0.0, 0.0, -2.0),
                 RigidBody::Static,
-                Collider::capsule(0.4, 1.0),
+                crate::crossing::villager_collider(SPEAKER_HEIGHT_M),
             ))
             .id();
         (app, speaker)
@@ -317,20 +319,20 @@ mod tests {
                 < framed.translation.distance(own.translation),
             "the camera eases rather than cuts"
         );
-        let focus = Vec3::new(0.0, 1.35, -2.0);
-        assert!(
-            framed.forward().angle_between(focus - framed.translation) < 0.3,
-            "the speaker is near the middle of the view"
-        );
-        assert!(
-            framed
-                .rotation
-                .inverse()
-                .mul_vec3(focus - framed.translation)
-                .y
-                > 0.0,
-            "the speaker sits above centre, clear of the panel"
-        );
+        // Both the chest and the top of the head of a feet-origin speaker.
+        for height in [1.3, SPEAKER_HEIGHT_M] {
+            let point = Vec3::new(0.0, height, -2.0);
+            let seen = framed.compute_affine().inverse().transform_point3(point);
+            let half_fov = PerspectiveProjection::default().fov / 2.0;
+            assert!(
+                seen.y > 0.0,
+                "the speaker sits above centre, clear of the panel"
+            );
+            assert!(
+                seen.y / -seen.z < half_fov.tan() * 0.8,
+                "the head is not cut off by the top of the view"
+            );
+        }
         assert_eq!(app.world().resource::<Orbit>().yaw, orbit);
 
         app.world_mut().resource_mut::<Dialogue>().clear();
