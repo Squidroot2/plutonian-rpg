@@ -444,11 +444,53 @@ impl fmt::Display for CatalogDiagnostic {
 
 impl std::error::Error for CatalogDiagnostic {}
 
-pub fn catalog_relative_path<T: Catalog>() -> &'static str {
-    T::PATH
-        .strip_prefix("data://")
-        .expect("catalog uses the data asset source")
+pub const fn catalog_relative_path<T: Catalog>() -> &'static str {
+    let bytes = T::PATH.as_bytes();
+    let prefix = b"data://";
+    if bytes.len() < prefix.len() {
+        panic!("catalog uses the data asset source");
+    }
+    let mut index = 0;
+    while index < prefix.len() {
+        if bytes[index] != prefix[index] {
+            panic!("catalog uses the data asset source");
+        }
+        index += 1;
+    }
+    let (_, relative) = bytes.split_at(prefix.len());
+    match std::str::from_utf8(relative) {
+        Ok(path) => path,
+        Err(_) => panic!("catalog uses the data asset source"),
+    }
 }
+
+/// Data-root-relative catalog paths in the order
+/// [`load_catalogs_with_report`] validates and reports them under
+/// [`CatalogSelection::ALL`].
+///
+/// This is the single source of truth for that order: each entry is derived
+/// from its catalog type's path, and the `plutonian-validate` CLI test
+/// `reports_catalogs_in_order_and_stops_at_the_first_failure` pins this list
+/// against the `Validated ...` lines the loader reports, so adding a
+/// catalog to the loader without updating this list (or vice versa) fails
+/// that test. Selections other than `ALL` report the corresponding
+/// subsequence.
+pub const VALIDATED_CATALOG_PATHS: &[&str] = &[
+    catalog_relative_path::<Items>(),
+    catalog_relative_path::<Shops>(),
+    catalog_relative_path::<Enemies>(),
+    catalog_relative_path::<Placements>(),
+    catalog_relative_path::<Npcs>(),
+    catalog_relative_path::<Powers>(),
+    catalog_relative_path::<Recipes>(),
+    catalog_relative_path::<Locations>(),
+    catalog_relative_path::<Backgrounds>(),
+    catalog_relative_path::<Skills>(),
+    catalog_relative_path::<Statuses>(),
+    <DialogueCatalog as ModularCatalog>::PATH,
+    <QuestCatalog as ModularCatalog>::PATH,
+    <FactCatalog as ModularCatalog>::PATH,
+];
 
 fn load_asset_catalog<T: Catalog>(
     root: &std::path::Path,
@@ -476,6 +518,8 @@ fn load_modular_catalog<T: ModularCatalog>(
 /// with each catalog's relative path as it passes validation and `on_diagnostic`
 /// with each warning as it is found. Loading stops at the first error and no
 /// partial catalogs are returned; warnings never interrupt loading.
+/// Under [`CatalogSelection::ALL`] the reported paths, in order, are
+/// [`VALIDATED_CATALOG_PATHS`].
 ///
 /// No shipped rule emits a warning yet: the callback is the reporting contract
 /// later progression checks will use, exercised today by a controlled test
