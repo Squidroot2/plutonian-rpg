@@ -394,6 +394,20 @@ fn full_catalog_selection_includes_optional_catalogs() {
 }
 
 #[test]
+fn validated_catalog_paths_match_the_reported_load_order() {
+    let mut reported = Vec::new();
+    load_catalogs_with_report(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .expect("shipped data root validates");
+    let reported: Vec<&str> = reported.iter().map(String::as_str).collect();
+    assert_eq!(reported, VALIDATED_CATALOG_PATHS);
+}
+
+#[test]
 fn boot_and_tool_validation_identify_invalid_guard_posts() {
     let temp = TempDataRoot::copy_shipped("guard-posts");
     let placement_path = temp.path().join(catalog_relative_path::<Placements>());
