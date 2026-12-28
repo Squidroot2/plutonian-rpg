@@ -281,7 +281,7 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
     }
 }
 
-fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
+pub(super) fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
     let profile = world
         .resource::<DialogueCatalog>()
         .profile(npc)
@@ -812,14 +812,27 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
         profile.topic(id).is_some(),
         "a checked topic ID must exist in {npc:?}'s profile"
     );
+    offered_topics(world, npc).iter().any(|topic| topic == id)
+}
+
+/// The topic IDs `npc` lists for the player right now, in authored order.
+pub(super) fn offered_topics(world: &World, npc: NpcId) -> Vec<String> {
+    let profile = world
+        .resource::<DialogueCatalog>()
+        .profile(npc)
+        .expect("NPC profile must be loaded");
     let empty_skills = crate::skills::SkillRanks::default();
     let skills = world
         .get::<crate::skills::SkillRanks>(world.player_entity())
         .unwrap_or(&empty_skills);
     let can_trade = match world.resource::<Dialogue>().screen() {
-        Some(dialogue::Screen::Conversation { speaker, .. }) => {
-            world.get::<crate::trading::Merchant>(*speaker).is_some()
-        }
+        Some(dialogue::Screen::Conversation { speaker, .. }) => world
+            .get::<crate::trading::Merchant>(*speaker)
+            .is_some_and(|merchant| {
+                world
+                    .get_resource::<ShopUnlocks>()
+                    .is_some_and(|unlocks| unlocks.is_unlocked(merchant.id()))
+            }),
         _ => false,
     };
     let guards_hostile = world
@@ -838,7 +851,8 @@ fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
     };
     profile
         .available_topics(&context)
-        .any(|topic| topic.id == id)
+        .map(|topic| topic.id.clone())
+        .collect()
 }
 
 fn shows_topic(app: &mut App, id: &str) -> bool {
