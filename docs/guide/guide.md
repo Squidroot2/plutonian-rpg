@@ -46,7 +46,8 @@ Press **Tab** (or direct tab shortcuts) to open the player menu: **Quest**, **In
 The world keeps running while the menu is open.
 
 - **Map and compass:** North is up, matching the HUD compass.
-  The map shows one area at a time and opens on the one you are in.
+  The map shows one area at a time and opens on the one you are in,
+  or on the outdoor area above when you are inside an interior without a map of its own.
   Landmarks appear as soon as you enter an area, and places are named as you discover them.
   Choose another area you have visited from the list,
   or click a border mark to turn to the area it leads to.

@@ -273,7 +273,7 @@ fn unknown_area_references_reject_checkpoint_resolution() {
     );
 
     // An unknown renewal key rejects the same way.
-    let mut retired_renewal = snapshot;
+    let mut retired_renewal = snapshot.clone();
     retired_renewal
         .world
         .last_kill_days
@@ -283,6 +283,19 @@ fn unknown_area_references_reject_checkpoint_resolution() {
         .expect_err("renewal key for an unknown Area rejects the checkpoint");
     assert!(
         error.contains("Saved world field last_kill_days") && error.contains("retired_area"),
+        "{error}"
+    );
+
+    // So does a visited Area, which would otherwise chart a missing sheet.
+    let mut retired_visit = snapshot;
+    retired_visit
+        .visited_areas
+        .enter(AreaId::new("retired_area"));
+    let error = retired_visit
+        .apply_catalogs(catalogs())
+        .expect_err("a visited unknown Area rejects the checkpoint");
+    assert!(
+        error.contains("Saved field visited_areas") && error.contains("retired_area"),
         "{error}"
     );
 }

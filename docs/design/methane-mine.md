@@ -30,7 +30,7 @@ The mine workings are a **separate interior Area** under [active Area residency]
 entered from the exterior approach on the ice.
 Keeping the workings their own Area bounds exterior navigation and rendering,
 gives the shafts their own industrial darkness and lighting mood,
-and grants the mine its own panel on the [map tab](locations.md).
+and grants the mine its own [map sheet](locations.md#sheets).
 The mine registers as a discoverable Location under [locations.md](locations.md),
 awarding one-time discovery XP and revealing its map pin and compass heading once found.
 
@@ -230,7 +230,7 @@ Quest handling follows [quests.md](quests.md):
 
 - Narrative overview and setting background live in [Story](Story.md) and [Lore](Lore.md).
 - The preceding chapter and Clan combat rules live in [Clara Abbey](monastery.md) and [The Clan](clan.md).
-- Area residency, map panels, and discovery rules follow [area-residency.md](area-residency.md) and [locations.md](locations.md).
+- Area residency, map sheets, and discovery rules follow [area-residency.md](area-residency.md) and [locations.md](locations.md).
 - Charm gating, quest progression, renewal, and save rules follow [dialogue.md](dialogue.md),
   [quests.md](quests.md), [respawning.md](respawning.md), and [saves.md](saves.md).
 - Humanoid appearance and allied/hostile combat foundations follow [plutonian-appearance.md](plutonian-appearance.md)

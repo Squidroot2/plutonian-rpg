@@ -24,7 +24,7 @@ and transitions into its own interior **Area** under [active Area residency](are
   and gives returning travelers a reason to roam beyond the marked roads.
 - **Independent interior Areas:**
   giving each hideout its own interior Area bounds Nivalis Basin rendering and navigation,
-  gives each site its own lighting mood and panel on the [map tab](locations.md),
+  gives each site its own lighting mood and [map sheet](locations.md#sheets),
   and grants each dungeon its own quiet-days renewal clock (`RESPAWN_DAYS`)
   so clearing one hideout never resets or delays renewal in the others.
 - **Discoverable Locations:**
@@ -138,6 +138,6 @@ Introducing the new interior Areas and `QuestAction` variants carries a relative
 - The Methane Mine liberation and foreman dialogue live in [The Methane Mine](methane-mine.md).
 - Renewal clocks, level falloff, and quest early-credit rules follow [respawning.md](respawning.md),
   [experience.md](experience.md), and [quests.md](quests.md).
-- Area residency, map panels, and discovery rules follow [area-residency.md](area-residency.md) and [locations.md](locations.md).
+- Area residency, map sheets, and discovery rules follow [area-residency.md](area-residency.md) and [locations.md](locations.md).
 - Authored catalogs live under `data/locations/`, `data/enemies/`, `data/world/`,
   `data/quests/`, and `data/dialogue/`.

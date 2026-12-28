@@ -12,7 +12,7 @@ moment-to-moment orientation comes from the permanent HUD compass and visible wo
 World geography separates four distinct concepts:
 
 - **Landmark** (*What visible or structural feature can I orient by on the map?*):
-  a charted navigational reference visible on the map from the start
+  a navigational reference charted on its Area's [sheet](#sheets) as soon as that sheet is known
   (such as the beacon, the Relay hatch, or the escarpments),
   with no discovery flag or XP.
 - **Location** (*Where have I been?*):
@@ -39,7 +39,7 @@ World geography separates four distinct concepts:
 Two pairs illustrate why these roles stay separate:
 
 - **The Relay hatch versus the Old Relay:**
-  the hatch in Nivalis is a Landmark charted from the start;
+  the hatch in Nivalis is a Landmark, charted from the start because its sheet is;
   the Old Relay interior is a separate Area and a discoverable Location that pays XP on entry.
 - **The Listening Flats versus the overlook:**
   the Listening Flats is a broad Region of Nivalis Basin shown on the HUD;
