@@ -1,0 +1,16 @@
+// Persistent world state driven by validated conditions.
+// One rule owns each behavior slot; merge conditions with Any/All instead
+// of adding a second writer. See "Ongoing world state" in
+// docs/design/content-authoring.md.
+[
+    (
+        id: "ilo_rounds_after_waystone_repair",
+        when: QuestCompleted("waystone_repair"),
+        applies: NpcRoute(npc: "ilo", route: IloRounds),
+    ),
+    (
+        id: "auditor_door_open_at_inn",
+        when: Occurred(AuditorAtInn),
+        applies: AuditorDoorOpen,
+    ),
+]

@@ -305,3 +305,62 @@ and miss a later reconstruction when that event no longer fires.
 The route owner starts the patrol once eligible, preserves progress on repeated checks
 and stops it on death.
 Loading an earlier checkpoint restores the earlier eligibility without undoing or replaying a transaction by hand.
+
+The shipped rules live in [`catalog.world.ron`](../../data/world/catalog.world.ron).
+Each rule names a shared predicate and one existing behavior.
+Ilo's rounds are the `NpcRoute` rule for Ilo,
+active while `waystone_repair` is completed.
+The auditor-room door at the Crossing Inn is the `AuditorDoorOpen` fixture rule,
+active once the auditor is recorded at the inn.
+Spawns start routes absent and doors closed;
+the owner reconciles both on journal changes and on reconstruction,
+so a restored checkpoint gets the state its journal describes.
+
+One rule owns each behavior slot.
+Validation rejects a second rule for the same slot,
+naming both rules,
+even when their conditions might not overlap.
+Merge such conditions with `Any` or `All` in the owning rule instead.
+Route behavior carries an ownership marker on the actor naming the rule that currently owns its slot,
+so reconciliation stops only routes a rule started
+and never restarts a route another mechanic owns.
+Replacing the catalog takes over marked routes by slot:
+a renamed rule refreshes the marker in place and keeps route progress,
+while a rule whose predicate stops holding removes its route.
+Reconciliation stays with each behavior's feature,
+with its own queries and scheduling:
+route rules reconcile in the world-rules system,
+and the door reconciles in Crossing's arrival chain,
+after the placement that records its predicate's fact,
+so the door moves on the same tick that fact lands.
+
+To extend the pattern:
+
+- **Fixtures.**
+  Add a behavior variant naming the fixture's slot
+  and apply its desired state (position, visibility, light) in the owning feature's reconciler,
+  with that feature's own queries and scheduling,
+  starting from the neutral state at spawn.
+  The auditor door is the example:
+  its spawn is closed and Crossing's door reconciler moves it.
+- **Shop stock.**
+  Keep the `Merchant` as the stock owner.
+  A rule would reconcile which stock lines are offered,
+  adding authored lines the predicate makes eligible
+  and withdrawing them when it stops holding,
+  while purchases, prices and purse changes stay transactions in trade code.
+  Dialogue predicates already gate topics the same way.
+- **Encounter availability.**
+  Apply the rule at reconstruction:
+  the encounter spawner consults the predicate before placing a gated encounter,
+  so Area re-entry and checkpoint restores agree,
+  and a journal change alone never despawns or duplicates a live encounter mid-Area.
+  Renewal eligibility is the spawner's to reconcile on the same occasions.
+
+A new behavior is Rust work:
+a variant, its slot, and its application.
+Authors then select it in RON alone,
+as the fixture rules in the engine tests do for a door predicate the shipped catalog does not use.
+New route shapes are likewise Rust variants:
+a rule names the route,
+never its stops or movement steps.

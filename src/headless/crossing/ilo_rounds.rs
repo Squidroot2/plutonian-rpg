@@ -8,17 +8,18 @@ use super::{
 use crate::dungeon::ShippedMouth;
 use crate::{
     combat::{Dead, Hit},
-    content::NpcId,
+    content::{NpcId, WorldRules},
     crossing::{
         ILO_NORTH_WAYSTONE_STOP, ILO_POST, ILO_ROUNDS_PAUSE_SECONDS, ILO_SOUTH_WAYSTONE_STOP,
     },
     dialogue::{Dialogue, Screen},
+    experience::{Experience, test_support::earned},
     headless_harness::{
         SleepMenuChoice, load_session, place_player, sleep_through_menu, step_until, tap_key,
     },
     npc_flight::FleeState,
     npc_route::NpcRoute,
-    player::{NpcGait, PLAYER_GROUND_OFFSET, Player},
+    player::{CharacterProgress, NpcGait, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
     save::{ILO_CAMP_BED, checkpoint_origin},
     terrain::walkable_height,
@@ -52,6 +53,13 @@ fn cot_approach() -> Vec3 {
     checkpoint_origin(ILO_CAMP_BED)
         .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
+}
+
+fn player_xp(app: &App) -> u64 {
+    earned(
+        app.world().actor_data::<Experience>(),
+        app.world().actor_data::<CharacterProgress>(),
+    )
 }
 
 fn complete_waystone_quest(app: &mut App) {
@@ -139,7 +147,59 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     );
     assert_eq!(app.world().get::<NpcGait>(ilo), Some(&NpcGait::Idle));
 
-    complete_waystone_quest(&mut app);
+    // Lighting the road satisfies the repair objective but does not start
+    // the rounds: they follow the report that completes the quest.
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal.record(QuestAction::AcceptedWaystoneRepair);
+        journal.record(QuestAction::LitRoadWaystones);
+    }
+    hold_seconds(&mut app, 2.0);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::LitRoadWaystones)
+    );
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_complete(WAYSTONE_REPAIR),
+        "the road is lit but unreported"
+    );
+    assert!(
+        app.world().get::<NpcRoute>(ilo).is_none(),
+        "Ilo must not walk before he hears the report"
+    );
+    assert!(
+        ilo_position(app.world(), ilo).distance(start) < 0.05,
+        "Ilo stays at camp while the report is outstanding"
+    );
+
+    // Checkpoint the lit-but-unreported state for the rollback at the end.
+    sleep_through_menu(
+        &mut app,
+        cot_approach(),
+        "pre-report cot save",
+        SleepMenuChoice::SleepAndSave,
+    );
+    load_session(&mut app);
+    let ilo = find_ilo(app.world_mut());
+    assert!(app.world().get::<NpcRoute>(ilo).is_none());
+
+    let xp_before_report = player_xp(&app);
+    let report_reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(WAYSTONE_REPAIR)
+        .expect("waystone_repair is catalogued");
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::ReportedWaystoneRepair);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(WAYSTONE_REPAIR)
+    );
 
     // Stop 1: north waystone.
     wait_for_stop_pause(
@@ -149,7 +209,51 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         ILO_NORTH_WAYSTONE_STOP,
         "camp -> north waystone",
     );
+    assert_eq!(
+        player_xp(&app),
+        xp_before_report + report_reward,
+        "the report pays its completion XP once"
+    );
     let pause_start = app.world().resource::<Time<Fixed>>().elapsed_secs();
+    // Force a re-evaluation pass while paused by reinserting an equivalent
+    // catalog: advancing time alone never changes a reconciler input, so
+    // without this the checks below could pass on a paused route the
+    // reconciler never revisited. The pass must neither restart the route
+    // nor record journal facts; the pause simply runs down.
+    let revision = app.world().resource::<QuestJournal>().revision();
+    let pause_before = app
+        .world()
+        .get::<NpcRoute>(ilo)
+        .expect("Ilo has his route")
+        .pause_remaining()
+        .expect("paused at the north waystone");
+    let rules = app.world().resource::<WorldRules>().clone();
+    app.world_mut().insert_resource(rules);
+    app.update();
+    assert_eq!(
+        app.world().resource::<QuestJournal>().revision(),
+        revision,
+        "forced re-evaluation records nothing"
+    );
+    let route = app.world().get::<NpcRoute>(ilo).expect("Ilo has his route");
+    assert_eq!(
+        route.current_stop(),
+        1,
+        "re-evaluation keeps the paused stop"
+    );
+    assert!(
+        route.pause_remaining().expect("still paused") < pause_before,
+        "re-evaluation does not restart the pause"
+    );
+    hold_seconds(&mut app, 1.0);
+    assert_eq!(app.world().resource::<QuestJournal>().revision(), revision);
+    let route = app.world().get::<NpcRoute>(ilo).expect("Ilo has his route");
+    assert_eq!(route.current_stop(), 1);
+    let pause_after = route.pause_remaining().expect("still paused");
+    assert!(
+        pause_after < pause_before - 0.5 && pause_after > pause_before - 1.5,
+        "the pause runs down instead of restarting: {pause_before} -> {pause_after}"
+    );
     step_until(&mut app, WALK_BUDGET, |world| {
         let route = world.get::<NpcRoute>(ilo).expect("route");
         route.current_stop() == 2 && !route.is_paused()
@@ -173,6 +277,36 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     // is owned by `generic_npc_repeats_route_and_pauses_at_each_stop`; this
     // test pins Ilo's stops and pause timing.
     wait_for_stop_pause(&mut app, ilo, 0, ILO_POST.xz(), "south waystone -> camp");
+
+    // Roll back to the lit-but-unreported checkpoint: the rebuilt Ilo has
+    // no route and the completion XP is back to its pre-report value.
+    // Reporting again starts the rounds and pays the reward exactly once
+    // in the restored timeline — reconstruction replays neither.
+    load_session(&mut app);
+    let ilo = find_ilo(app.world_mut());
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_complete(WAYSTONE_REPAIR),
+        "rollback restores the unreported quest"
+    );
+    assert!(app.world().get::<NpcRoute>(ilo).is_none());
+    assert_eq!(player_xp(&app), xp_before_report);
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::ReportedWaystoneRepair);
+    wait_for_stop_pause(
+        &mut app,
+        ilo,
+        1,
+        ILO_NORTH_WAYSTONE_STOP,
+        "camp -> north waystone after rollback",
+    );
+    assert_eq!(
+        player_xp(&app),
+        xp_before_report + report_reward,
+        "re-reporting after rollback pays the reward once, never twice"
+    );
 }
 
 #[test]

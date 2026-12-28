@@ -20,16 +20,14 @@ pub(crate) use caravan::{spawn_npc_placements, tovan_merchant};
 
 use crate::{
     GameState,
-    combat::Dead,
-    content::NpcId,
     dialogue::NoticeId,
-    enemy::GroundMovement,
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
-    npc_route::{self, NpcRoute, RouteStop},
-    quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
+    npc_route::{NpcRoute, RouteStop},
+    quest::{QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
     world::{AreaId, SessionEntity, SpawnAreaContent},
+    world_rules::WorldRules,
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -93,7 +91,7 @@ const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);
 const DOOR_CENTER: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
 
 #[derive(Component)]
-struct AuditorDoor;
+pub(crate) struct AuditorDoor;
 
 #[derive(Component)]
 pub struct InnAuditorStation;
@@ -226,12 +224,6 @@ impl Plugin for CrossingPlugin {
             )
             .add_systems(FixedUpdate, village::movement_systems())
             .add_systems(
-                FixedUpdate,
-                sync_ilo_route
-                    .before(npc_route::walk_routes)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .add_systems(
                 Update,
                 caravan::animate
                     .after(crate::player::advance_petting)
@@ -264,7 +256,7 @@ fn spawn_crossing(
         Vec3::ZERO,
     );
 
-    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials, &journal);
+    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials);
     spawn_ilo_camp_fixtures(&mut commands);
 
     let model = models
@@ -313,23 +305,43 @@ fn spawn_crossing(
     }
 }
 
-fn auditor_door_position(journal: &QuestJournal) -> Vec3 {
-    if journal.has_occurred(QuestAction::AuditorAtInn) {
-        DOOR_CENTER + Vec3::X * DOOR_SIZE.x
-    } else {
-        DOOR_CENTER
-    }
+/// The auditor-room door's closed position. World rules reconcile the
+/// door to its desired position; spawns always start here.
+pub(crate) fn auditor_door_closed() -> Vec3 {
+    DOOR_CENTER
 }
 
-fn sync_auditor_door(
+/// The shifted position the auditor-room door takes while it stands open.
+pub(crate) fn auditor_door_open() -> Vec3 {
+    DOOR_CENTER + Vec3::X * DOOR_SIZE.x
+}
+
+/// Crossing's own world-rule reconciler for the auditor-room door.
+///
+/// Runs in the caravan arrival chain after `place_auditor`, the system
+/// that records `AuditorAtInn`, so the door reaches its desired position
+/// on the same fixed tick the fact lands. With no door assignment in the
+/// catalog the desired state is the neutral closed position spawns use.
+pub(crate) fn sync_auditor_door(
     journal: Res<QuestJournal>,
+    rules: Option<Res<WorldRules>>,
+    added_doors: Query<(), Added<AuditorDoor>>,
     mut doors: Query<&mut Transform, With<AuditorDoor>>,
 ) {
-    if journal.is_changed()
-        && let Ok(mut door) = doors.single_mut()
-        && door.translation != auditor_door_position(&journal)
-    {
-        door.translation = auditor_door_position(&journal);
+    let Some(rules) = rules else {
+        return;
+    };
+    if !journal.is_changed() && !rules.is_changed() && added_doors.is_empty() {
+        return;
+    }
+    let desired = match rules.auditor_door_rule() {
+        Some(rule) if rule.holds(&journal) => auditor_door_open(),
+        _ => auditor_door_closed(),
+    };
+    for mut door in &mut doors {
+        if door.translation != desired {
+            door.translation = desired;
+        }
     }
 }
 
@@ -337,7 +349,6 @@ fn spawn_inn_fixtures(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    journal: &QuestJournal,
 ) {
     let alloy = materials.add(Color::linear_rgb(0.19, 0.15, 0.12));
     let facing = materials.add(Color::linear_rgb(0.15, 0.22, 0.29));
@@ -351,7 +362,7 @@ fn spawn_inn_fixtures(
             Collider::cuboid(DOOR_SIZE.x, DOOR_SIZE.y, DOOR_SIZE.z),
             Mesh3d(meshes.add(Cuboid::from_size(DOOR_SIZE))),
             MeshMaterial3d(alloy),
-            Transform::from_translation(auditor_door_position(journal)),
+            Transform::from_translation(auditor_door_closed()),
         ))
         .with_children(|door| {
             let panel = meshes.add(Cuboid::new(0.96, 2.44, 0.06));
@@ -420,50 +431,5 @@ fn lift_gate(
     {
         gate.elapsed = (gate.elapsed + time.delta_secs()).min(GATE_TRAVEL_SECONDS);
         pose.translation.y = gate.height();
-    }
-}
-
-/// Start Ilo's rounds once the waystone repair quest completes, and clear his
-/// route if he dies so a corpse never moves.
-fn sync_ilo_route(
-    journal: Res<QuestJournal>,
-    added_speakers: Query<(), Added<NpcId>>,
-    new_deaths: Query<(), (With<NpcId>, Added<Dead>)>,
-    speakers: Query<(
-        Entity,
-        &NpcId,
-        Has<NpcRoute>,
-        Has<GroundMovement>,
-        Has<Dead>,
-    )>,
-    mut commands: Commands,
-) {
-    if !journal.is_changed() && added_speakers.is_empty() && new_deaths.is_empty() {
-        return;
-    }
-    let lit = journal.is_complete(WAYSTONE_REPAIR);
-    for (entity, &id, has_route, has_movement, dead) in &speakers {
-        if id != NpcId::Ilo {
-            continue;
-        }
-        if dead {
-            if has_route {
-                commands
-                    .entity(entity)
-                    .remove::<NpcRoute>()
-                    .queue(|mut entity: EntityWorldMut| {
-                        if let Some(mut movement) = entity.get_mut::<GroundMovement>() {
-                            movement.destination = None;
-                            movement.face_target = None;
-                            movement.moving = false;
-                        }
-                    });
-            }
-        } else if lit && !has_route {
-            if !has_movement {
-                commands.entity(entity).insert(village::travel());
-            }
-            commands.entity(entity).insert(ilo_rounds());
-        }
     }
 }

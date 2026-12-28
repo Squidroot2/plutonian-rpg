@@ -685,6 +685,10 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
         auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
         "sleeping mid-walk moves the auditor to the inn station"
     );
+    // The door reconciler runs after the placement that recorded
+    // AuditorAtInn in the same arrival chain, so the doorway is already
+    // open on the tick the auditor arrives, not one fixed tick later.
+    assert_auditor_access(&mut app, true);
     assert!(
         app.world()
             .get::<crate::crossing::village::Homebound>(auditor)

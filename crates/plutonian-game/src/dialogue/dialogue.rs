@@ -901,7 +901,16 @@ fn handle_topics(
                 {
                     let reply = match &topic.reply {
                         Reply::Text(text) => text.clone(),
-                        Reply::Outcomes(outcomes) => rules::resolve(outcomes, context).text.clone(),
+                        Reply::Outcomes(outcomes) => match rules::resolve(outcomes, context) {
+                            Some(outcome) => outcome.text.clone(),
+                            // The selection went stale or its effects cannot all
+                            // apply: withhold the success reply and refresh the
+                            // choices instead of trying another outcome.
+                            None => {
+                                dialogue.set_page(speaker, profile_id, Page::Topics);
+                                return;
+                            }
+                        },
                         Reply::Trade => {
                             dialogue.selected_topic = Some(id);
                             dialogue.request_close();
@@ -950,7 +959,9 @@ pub fn test_catalog() -> DialogueCatalog {
 }
 
 /// Choose a topic in `catalog` as its open conversation would.
-/// Returns the ID of the outcome it reached, or `None` when the topic is not offered.
+/// Returns the ID of the outcome it reached, or `None` when the topic is not
+/// offered or its selected outcome's effects cannot all apply (in which case
+/// nothing changed).
 #[cfg(test)]
 pub(crate) fn choose_topic(
     catalog: &DialogueCatalog,
@@ -968,11 +979,13 @@ pub(crate) fn choose_topic(
     let Reply::Outcomes(outcomes) = &topic.reply else {
         panic!("{} must resolve through outcomes", topic.id);
     };
-    Some(rules::resolve(outcomes, context).id.clone())
+    rules::resolve(outcomes, context).map(|outcome| outcome.id.clone())
 }
 
 /// Choose a shipped topic as its open conversation would.
-/// Returns the ID of the outcome it reached, or `None` when the topic is not offered.
+/// Returns the ID of the outcome it reached, or `None` when the topic is not
+/// offered or its selected outcome's effects cannot all apply (in which case
+/// nothing changed).
 #[cfg(any(test, feature = "test-support"))]
 pub fn choose_shipped_topic(
     context: &mut DialogueContextMut<'_>,
@@ -990,7 +1003,7 @@ pub fn choose_shipped_topic(
     let Reply::Outcomes(outcomes) = &topic.reply else {
         panic!("{} must resolve through outcomes", topic.id);
     };
-    Some(rules::resolve(outcomes, context).id.clone())
+    rules::resolve(outcomes, context).map(|outcome| outcome.id.clone())
 }
 
 #[cfg(test)]
@@ -1292,7 +1305,10 @@ mod tests {
                         guards_hostile: false,
                     };
                     let is_mystic = rules::all_hold(&mystic, &context.as_read_only());
-                    let outcome = rules::resolve(&outcomes, &mut context).id.clone();
+                    let outcome = rules::resolve(&outcomes, &mut context)
+                        .expect("the selected outcome applies")
+                        .id
+                        .clone();
                     (outcome, is_mystic)
                 })
             })
@@ -1513,7 +1529,10 @@ mod tests {
                         guards_hostile: false,
                         charm: PriceMultiplier::default(),
                     };
-                    rules::resolve(&outcomes, &mut context).id.clone()
+                    rules::resolve(&outcomes, &mut context)
+                        .expect("the selected outcome applies")
+                        .id
+                        .clone()
                 },
             )
             .expect("system runs");
@@ -1659,6 +1678,713 @@ mod tests {
             let inventory = world.get::<Inventory>(player).expect("player inventory");
             assert_eq!(inventory.count(ItemKind::Battery), u32::from(!lose_item));
         }
+    }
+
+    /// Build the mutable dialogue context the conversation handler runs on.
+    fn topics_context<'a>(
+        journal: Mut<'a, QuestJournal>,
+        inventory: Mut<'a, Inventory>,
+        scrip: Mut<'a, Scrip>,
+        known_recipes: Mut<'a, KnownRecipes>,
+        items: &'a Items,
+        skills: &'a SkillRanks,
+        known_powers: &'a KnownPowers,
+        order_rank: Mut<'a, OrderRank>,
+        shop_unlocks: Mut<'a, ShopUnlocks>,
+        charm: PriceMultiplier,
+    ) -> DialogueContextMut<'a> {
+        DialogueContextMut {
+            journal,
+            inventory,
+            scrip,
+            known_recipes,
+            items,
+            skills,
+            known_powers,
+            order_rank,
+            shop_unlocks,
+            background: None,
+            can_trade: false,
+            guards_hostile: false,
+            charm,
+        }
+    }
+
+    /// Accept `topic` in the open conversation at the placeholder speaker.
+    fn click_topic(
+        dialogue: Mut<'_, Dialogue>,
+        profile_id: NpcId,
+        profile: &Profile,
+        context: &mut DialogueContextMut<'_>,
+        charm: u8,
+        topic: &str,
+    ) {
+        handle_topics(
+            dialogue,
+            (Entity::PLACEHOLDER, profile_id),
+            profile,
+            context,
+            charm,
+            &ButtonInput::default(),
+            &Keybinds::default(),
+            Some(Choice::Topic(topic.into())),
+            false,
+            &mut ActiveMerchant::default(),
+            &mut NextState::default(),
+        );
+    }
+
+    fn on_topics(dialogue: &Dialogue) -> bool {
+        matches!(
+            dialogue.screen(),
+            Some(Screen::Conversation {
+                page: Page::Topics,
+                ..
+            })
+        )
+    }
+
+    /// Run `resolve` over `outcomes` against the player entity in `world`.
+    fn resolve_in(
+        world: &mut World,
+        player: Entity,
+        outcomes: &[rules::Outcome],
+        charm: PriceMultiplier,
+    ) -> Option<String> {
+        let skills = SkillRanks::default();
+        let known_powers = KnownPowers::default();
+        let items = crate::content::test_items();
+        world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
+            world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+                let (inventory, scrip, known_recipes, order_rank) = world
+                    .query::<(
+                        &mut Inventory,
+                        &mut Scrip,
+                        &mut KnownRecipes,
+                        &mut OrderRank,
+                    )>()
+                    .get_mut(world, player)
+                    .expect("the player carries the dialogue state");
+                let mut context = DialogueContextMut {
+                    journal,
+                    inventory,
+                    scrip,
+                    known_recipes,
+                    items,
+                    skills: &skills,
+                    known_powers: &known_powers,
+                    order_rank,
+                    background: None,
+                    charm,
+                    shop_unlocks,
+                    can_trade: false,
+                    guards_hostile: false,
+                };
+                rules::resolve(outcomes, &mut context).map(|outcome| outcome.id.clone())
+            })
+        })
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct DialogueSnapshot {
+        journal_revision: u64,
+        queued_xp: u64,
+        inventory: Inventory,
+        scrip: u64,
+        recipes: KnownRecipes,
+        shops: ShopUnlocks,
+        rank: OrderRank,
+    }
+
+    fn snapshot(world: &World, player: Entity) -> DialogueSnapshot {
+        let journal = world.resource::<QuestJournal>();
+        DialogueSnapshot {
+            journal_revision: journal.revision(),
+            queued_xp: journal.pending_completion_xp(),
+            inventory: world
+                .get::<Inventory>(player)
+                .expect("player inventory")
+                .clone(),
+            scrip: world.get::<Scrip>(player).expect("player scrip").get(),
+            recipes: world
+                .get::<KnownRecipes>(player)
+                .expect("player recipes")
+                .clone(),
+            shops: world.resource::<ShopUnlocks>().clone(),
+            rank: *world.get::<OrderRank>(player).expect("player rank"),
+        }
+    }
+
+    fn dialogue_world(inventory: Inventory) -> (World, Entity) {
+        let mut world = World::new();
+        world.insert_resource(crate::quest::test_journal());
+        world.init_resource::<ShopUnlocks>();
+        let player = world
+            .spawn((
+                inventory,
+                Scrip::default(),
+                KnownRecipes::default(),
+                OrderRank::None,
+            ))
+            .id();
+        (world, player)
+    }
+
+    fn reset_dialogue_player(world: &mut World, player: Entity, inventory: Inventory) {
+        world.insert_resource(crate::quest::test_journal());
+        world.insert_resource(ShopUnlocks::default());
+        world.entity_mut(player).insert((
+            inventory,
+            Scrip::default(),
+            KnownRecipes::default(),
+            OrderRank::None,
+        ));
+    }
+
+    fn authored_outcomes(authored: &str) -> Vec<rules::Outcome> {
+        let outcomes: Vec<rules::Outcome> =
+            ron::from_str(authored).expect("fixture outcomes parse");
+        rules::validate_outcomes(&outcomes, &[]).expect("fixture outcomes are safe");
+        rules::validate_outcome_references(&outcomes, shipped_references())
+            .expect("fixture outcomes name catalogued content");
+        outcomes
+    }
+
+    /// A selected outcome commits every effect together in authored order:
+    /// taking, topping up with `EnsureItem`, adding with `GiveItem`, selling
+    /// at the Charm-adjusted price, and the journal, recipe, shop and rank
+    /// changes. Selection is fixed first, so its own effects cannot re-pick it.
+    #[test]
+    fn selected_outcome_commits_every_effect_together_in_order() {
+        use crate::quest::QuestAction;
+        use crate::trading::item_prices;
+
+        let items = crate::content::test_items();
+        let charm = PriceMultiplier::default();
+        let outcomes = authored_outcomes(
+            r#"[
+                (
+                    id: "exchange",
+                    when: [
+                        HasItem(item: "scrap", count: 1),
+                        HasItem(item: "worm_meat", count: 1),
+                        CanCarry(item: "battery", count: 3),
+                        CanCarry(item: "heal_manual", count: 1),
+                    ],
+                    effects: [
+                        TakeItem(item: "scrap", count: 1),
+                        EnsureItem(item: "battery", count: 3),
+                        GiveItem(item: "heal_manual", count: 1),
+                        SellItem(item: "worm_meat", count: 1),
+                        LearnRecipe("healing_potion"),
+                        UnlockShop("tovan"),
+                        Record(TalkedToNemi),
+                        SetOrderRank(novice),
+                    ],
+                    text: "Done.",
+                ),
+                (id: "fallback", text: "No."),
+            ]"#,
+        );
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Scrap, 2, items));
+        assert!(inventory.add(ItemKind::Battery, 2, items));
+        assert!(inventory.add(ItemKind::WormMeat, 1, items));
+        let (mut world, player) = dialogue_world(inventory);
+
+        assert_eq!(
+            resolve_in(&mut world, player, &outcomes, charm).as_deref(),
+            Some("exchange")
+        );
+        let inventory = world.get::<Inventory>(player).expect("player inventory");
+        assert_eq!(inventory.count(ItemKind::Scrap), 1, "the take commits");
+        assert_eq!(
+            inventory.count(ItemKind::Battery),
+            3,
+            "EnsureItem tops up rather than adding a full count"
+        );
+        assert_eq!(
+            inventory.count(ItemKind::HealManual),
+            1,
+            "GiveItem adds its full count"
+        );
+        assert_eq!(inventory.count(ItemKind::WormMeat), 0, "the sale commits");
+        assert_eq!(
+            world.get::<Scrip>(player).expect("player scrip").get(),
+            item_prices(items, ItemKind::WormMeat, charm)
+                .expect("worm meat is tradable")
+                .sell
+        );
+        assert!(
+            world
+                .get::<KnownRecipes>(player)
+                .expect("player recipes")
+                .knows(ContentId::new("healing_potion"))
+        );
+        assert!(
+            world
+                .resource::<ShopUnlocks>()
+                .is_unlocked(crate::content::ShopId::new("tovan"))
+        );
+        assert_eq!(world.get::<OrderRank>(player), Some(&OrderRank::Novice));
+        assert!(
+            world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::TalkedToNemi)
+        );
+
+        // Ensuring a count already carried adds nothing, even with no entry
+        // key left for a new stack.
+        let topped_up = authored_outcomes(
+            r#"[
+                (
+                    id: "topped",
+                    when: [CanCarry(item: "battery", count: 3)],
+                    effects: [
+                        EnsureItem(item: "battery", count: 3),
+                        Record(TalkedToNemi),
+                    ],
+                    text: "Topped.",
+                ),
+                (id: "fallback", text: "No."),
+            ]"#,
+        );
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Battery, 3, items));
+        inventory.next_key = u32::MAX;
+        reset_dialogue_player(&mut world, player, inventory);
+        assert_eq!(
+            resolve_in(&mut world, player, &topped_up, charm).as_deref(),
+            Some("topped")
+        );
+        let inventory = world.get::<Inventory>(player).expect("player inventory");
+        assert_eq!(inventory.count(ItemKind::Battery), 3);
+        assert_eq!(inventory.next_key, u32::MAX);
+
+        // The choice is made before effects run: taking the last scrap cannot
+        // re-pick the fallback outcome for this selection.
+        let first_match = authored_outcomes(
+            r#"[
+                (
+                    id: "first",
+                    when: [HasItem(item: "scrap", count: 1)],
+                    effects: [TakeItem(item: "scrap", count: 1)],
+                    text: "First.",
+                ),
+                (id: "second", text: "Second."),
+            ]"#,
+        );
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Scrap, 1, items));
+        reset_dialogue_player(&mut world, player, inventory);
+        assert_eq!(
+            resolve_in(&mut world, player, &first_match, charm).as_deref(),
+            Some("first")
+        );
+        assert_eq!(
+            world
+                .get::<Inventory>(player)
+                .expect("player inventory")
+                .count(ItemKind::Scrap),
+            0
+        );
+    }
+
+    /// When a later effect cannot fit after earlier effects in the same
+    /// outcome, nothing commits: no partial sale, take, gift, recipe, shop,
+    /// rank or journal change, no fallback outcome, and no panic. Restoring
+    /// capacity let the same selection succeed exactly once.
+    #[test]
+    fn un_fittable_later_effect_refuses_the_whole_outcome_without_changes() {
+        use crate::quest::QuestAction;
+
+        let items = crate::content::test_items();
+        let outcomes = authored_outcomes(
+            r#"[
+                (
+                    id: "exchange",
+                    when: [
+                        HasItem(item: "worm_meat", count: 1),
+                        HasItem(item: "scrap", count: 1),
+                        CanCarry(item: "heal_manual", count: 1),
+                        CanCarry(item: "crystal_bolt_manual", count: 1),
+                    ],
+                    effects: [
+                        SellItem(item: "worm_meat", count: 1),
+                        TakeItem(item: "scrap", count: 1),
+                        GiveItem(item: "heal_manual", count: 1),
+                        GiveItem(item: "crystal_bolt_manual", count: 1),
+                        LearnRecipe("healing_potion"),
+                        UnlockShop("tovan"),
+                        Record(TalkedToNemi),
+                        SetOrderRank(novice),
+                    ],
+                    text: "Done.",
+                ),
+                (
+                    id: "fallback",
+                    effects: [SetOrderRank(master)],
+                    text: "No.",
+                ),
+            ]"#,
+        );
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::WormMeat, 1, items));
+        assert!(inventory.add(ItemKind::Scrap, 1, items));
+        // Room for one new entry key: each gift can carry alone, never both.
+        inventory.next_key = u32::MAX - 1;
+        let (mut world, player) = dialogue_world(inventory);
+        let before = snapshot(&world, player);
+
+        assert_eq!(
+            resolve_in(&mut world, player, &outcomes, PriceMultiplier::default()),
+            None,
+            "the selected outcome refuses as a whole"
+        );
+        assert_eq!(
+            snapshot(&world, player),
+            before,
+            "no partial inventory, scrip, recipe, shop, rank, journal or XP changes"
+        );
+        assert!(
+            !world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::TalkedToNemi)
+        );
+
+        let mut inventory = world.get_mut::<Inventory>(player).expect("backpack");
+        inventory.next_key = 3;
+        assert_eq!(
+            resolve_in(&mut world, player, &outcomes, PriceMultiplier::default()).as_deref(),
+            Some("exchange")
+        );
+        let inventory = world.get::<Inventory>(player).expect("player inventory");
+        assert_eq!(inventory.count(ItemKind::WormMeat), 0);
+        assert_eq!(inventory.count(ItemKind::Scrap), 0);
+        assert_eq!(inventory.count(ItemKind::HealManual), 1);
+        assert_eq!(inventory.count(ItemKind::CrystalBoltManual), 1);
+        assert!(world.get::<Scrip>(player).expect("player scrip").get() > 0);
+        assert_eq!(world.get::<OrderRank>(player), Some(&OrderRank::Novice));
+    }
+
+    /// Changing inventory after a choice is displayed re-checks eligibility
+    /// on acceptance: a stale topic and an un-fittable outcome both refresh
+    /// the topic list with no reply and no changes, while an authored
+    /// fallback refusal still replies.
+    #[test]
+    fn stale_selection_refreshes_topics_without_a_success_reply() {
+        use crate::quest::QuestAction;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let profile: Profile = ron::from_str(
+            r#"(
+                id: "nemi",
+                name: "Nemi",
+                topics: [
+                    (
+                        id: "offer",
+                        label: "Offer a battery",
+                        when: [HasItem(item: "battery", count: 1)],
+                        reply: Outcomes([(
+                            id: "accepted",
+                            effects: [
+                                TakeItem(item: "battery", count: 1),
+                                Record(TalkedToNemi),
+                            ],
+                            text: "Accepted.",
+                        )]),
+                    ),
+                    (
+                        id: "trade_scrap",
+                        label: "Trade scrap",
+                        reply: Outcomes([
+                            (
+                                id: "sold",
+                                when: [
+                                    HasItem(item: "scrap", count: 1),
+                                    CanCarry(item: "heal_manual", count: 1),
+                                    CanCarry(item: "crystal_bolt_manual", count: 1),
+                                ],
+                                effects: [
+                                    SellItem(item: "scrap", count: 1),
+                                    GiveItem(item: "heal_manual", count: 1),
+                                    GiveItem(item: "crystal_bolt_manual", count: 1),
+                                    Record(TalkedToNemi),
+                                ],
+                                text: "Sold.",
+                            ),
+                            (id: "missing", text: "Bring scrap."),
+                        ]),
+                    ),
+                ],
+            )"#,
+        )
+        .expect("profile parses");
+        profile
+            .validate_content()
+            .expect("fixture guards are valid");
+
+        let mut world = World::new();
+        let items = crate::content::test_items().clone();
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Battery, 1, &items));
+        assert!(inventory.add(ItemKind::Scrap, 1, &items));
+        world.insert_resource(crate::quest::test_journal());
+        world.insert_resource(items);
+        world.init_resource::<Dialogue>();
+        world.init_resource::<ShopUnlocks>();
+        let player = world
+            .spawn((
+                inventory,
+                KnownRecipes::default(),
+                Scrip(0),
+                SkillRanks::default(),
+                <KnownPowers>::default(),
+                OrderRank::None,
+            ))
+            .id();
+        world
+            .run_system_once(
+                move |mut dialogue: ResMut<Dialogue>,
+                      mut journal: ResMut<QuestJournal>,
+                      items: Res<Items>,
+                      mut shop_unlocks: ResMut<ShopUnlocks>,
+                      mut player: Single<(
+                    &mut Inventory,
+                    &mut KnownRecipes,
+                    &mut Scrip,
+                    &SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
+                )>| {
+                    let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
+                    let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+                    dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
+                    let revision = journal.revision();
+                    let mut context = topics_context(
+                        journal.reborrow(),
+                        inventory.reborrow(),
+                        scrip.reborrow(),
+                        recipes.reborrow(),
+                        &items,
+                        skills,
+                        powers,
+                        rank.reborrow(),
+                        shop_unlocks.reborrow(),
+                        PriceMultiplier::default(),
+                    );
+
+                    macro_rules! choose {
+                        ($choice:expr) => {
+                            click_topic(
+                                dialogue.reborrow(),
+                                NpcId::Nemi,
+                                &profile,
+                                &mut context,
+                                1,
+                                $choice,
+                            )
+                        };
+                    }
+
+                    // The displayed offer went stale: no reply, no effects.
+                    assert!(context.inventory.remove(ItemKind::Battery, 1));
+                    choose!("offer");
+                    assert!(on_topics(&dialogue));
+                    assert_eq!(dialogue.text(), None);
+                    assert!(!dialogue.closing);
+                    assert_eq!(context.journal.revision(), revision);
+                    assert!(!context.journal.has_occurred(QuestAction::TalkedToNemi));
+
+                    // The selected outcome cannot fit whole: still topics only.
+                    context.inventory.next_key = u32::MAX - 1;
+                    choose!("trade_scrap");
+                    assert!(on_topics(&dialogue));
+                    assert_eq!(dialogue.text(), None);
+                    assert_eq!(context.inventory.count(ItemKind::Scrap), 1);
+                    assert_eq!(context.inventory.count(ItemKind::HealManual), 0);
+                    assert_eq!(context.inventory.next_key, u32::MAX - 1);
+                    assert_eq!(context.scrip.get(), 0);
+                    assert_eq!(context.journal.revision(), revision);
+
+                    // The authored refusal applies once the scrap is gone.
+                    context.inventory.next_key = 3;
+                    assert!(context.inventory.remove(ItemKind::Scrap, 1));
+                    choose!("trade_scrap");
+                    assert_eq!(
+                        dialogue.text(),
+                        Some(profile.outcome_text("trade_scrap", "missing"))
+                    );
+                    assert_eq!(context.journal.revision(), revision);
+                    assert_eq!(context.scrip.get(), 0);
+                },
+            )
+            .expect("dialogue system runs");
+        let inventory = world.get::<Inventory>(player).expect("player inventory");
+        assert_eq!(inventory.count(ItemKind::Battery), 0);
+        assert_eq!(inventory.count(ItemKind::Scrap), 0);
+    }
+
+    /// Tovan's sale runs from selection through the reply page: the fallback
+    /// refusal while short of five samples, then goods, Charm-adjusted
+    /// payout, shop unlock and journal completion together, and a retry
+    /// that cannot pay twice.
+    #[test]
+    fn tovan_sale_through_the_reply_pays_once() {
+        use crate::quest::{MYCELIUM_GOAL, QuestAction, TOVANS_MYCELIUM, test_relay_journal};
+        use crate::trading::item_prices;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile(NpcId::Tovan)
+            .expect("shipped Tovan profile")
+            .clone();
+        let mut journal = test_relay_journal();
+        journal.record(QuestAction::CaravanArrived);
+        journal.record(QuestAction::AcceptedTovanMycelium);
+        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+
+        let charm = PriceMultiplier::for_rank(50);
+        let expected_payout = item_prices(crate::content::test_items(), ItemKind::Mycelium, charm)
+            .expect("mycelium is tradable")
+            .sell
+            * u64::from(MYCELIUM_GOAL);
+
+        let mut world = World::new();
+        let items = crate::content::test_items().clone();
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Mycelium, MYCELIUM_GOAL - 1, &items));
+        world.insert_resource(journal);
+        world.insert_resource(items);
+        world.init_resource::<Dialogue>();
+        world.init_resource::<ShopUnlocks>();
+        world.spawn((
+            inventory,
+            KnownRecipes::default(),
+            Scrip(0),
+            SkillRanks::default(),
+            <KnownPowers>::default(),
+            OrderRank::None,
+        ));
+        world
+            .run_system_once(
+                move |mut dialogue: ResMut<Dialogue>,
+                      mut journal: ResMut<QuestJournal>,
+                      items: Res<Items>,
+                      mut shop_unlocks: ResMut<ShopUnlocks>,
+                      mut player: Single<(
+                    &mut Inventory,
+                    &mut KnownRecipes,
+                    &mut Scrip,
+                    &SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
+                )>| {
+                    let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
+                    let speaker = Speaker::new(NpcId::Tovan, Area::NivalisBasin, 0.0);
+                    let offered = profile.first_eligible_topic(
+                        &DialogueContextRef {
+                            journal: &journal,
+                            inventory,
+                            items: &items,
+                            skills,
+                            known_powers: powers,
+                            order_rank: **rank,
+                            background: None,
+                            can_trade: false,
+                            guards_hostile: false,
+                        },
+                        50,
+                    );
+                    assert_eq!(
+                        offered.map(|topic| topic.id.as_str()),
+                        Some("show_mycelium")
+                    );
+                    dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, offered);
+                    let revision = journal.revision();
+                    let mut context = topics_context(
+                        journal.reborrow(),
+                        inventory.reborrow(),
+                        scrip.reborrow(),
+                        recipes.reborrow(),
+                        &items,
+                        skills,
+                        powers,
+                        rank.reborrow(),
+                        shop_unlocks.reborrow(),
+                        charm,
+                    );
+
+                    click_topic(
+                        dialogue.reborrow(),
+                        NpcId::Tovan,
+                        &profile,
+                        &mut context,
+                        50,
+                        "show_mycelium",
+                    );
+                    assert_eq!(
+                        dialogue.text(),
+                        Some(profile.outcome_text("show_mycelium", "samples_needed"))
+                    );
+                    assert_eq!(
+                        context.inventory.count(ItemKind::Mycelium),
+                        MYCELIUM_GOAL - 1
+                    );
+                    assert_eq!(context.scrip.get(), 0);
+                    assert!(
+                        !context
+                            .shop_unlocks
+                            .is_unlocked(crate::content::ShopId::new("tovan"))
+                    );
+                    assert_eq!(context.journal.revision(), revision);
+                    dialogue.set_page(Entity::PLACEHOLDER, NpcId::Tovan, Page::Topics);
+
+                    assert!(context.inventory.add(ItemKind::Mycelium, 1, &items));
+                    click_topic(
+                        dialogue.reborrow(),
+                        NpcId::Tovan,
+                        &profile,
+                        &mut context,
+                        50,
+                        "show_mycelium",
+                    );
+                    assert_eq!(
+                        dialogue.text(),
+                        Some(profile.outcome_text("show_mycelium", "samples_examined"))
+                    );
+                    assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
+                    assert_eq!(context.scrip.get(), expected_payout);
+                    assert!(
+                        context
+                            .shop_unlocks
+                            .is_unlocked(crate::content::ShopId::new("tovan"))
+                    );
+                    assert!(context.journal.is_complete(TOVANS_MYCELIUM));
+                    let reward = context
+                        .journal
+                        .completion_reward(TOVANS_MYCELIUM)
+                        .expect("mycelium quest reward");
+                    assert_eq!(context.journal.pending_completion_xp(), reward);
+                    dialogue.set_page(Entity::PLACEHOLDER, NpcId::Tovan, Page::Topics);
+
+                    // The topic closes with the quest: no second payment.
+                    click_topic(
+                        dialogue.reborrow(),
+                        NpcId::Tovan,
+                        &profile,
+                        &mut context,
+                        50,
+                        "show_mycelium",
+                    );
+                    assert!(on_topics(&dialogue));
+                    assert_eq!(dialogue.text(), None);
+                    assert_eq!(context.scrip.get(), expected_payout);
+                    assert_eq!(context.journal.pending_completion_xp(), reward);
+                },
+            )
+            .expect("dialogue system runs");
     }
 
     #[test]
