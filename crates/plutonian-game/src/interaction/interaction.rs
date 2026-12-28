@@ -5,7 +5,7 @@ use crate::{
     blocking::BlockStance,
     combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
-    content::{BackgroundId, CollectedPickups, NpcId, PlacedPickup, RecipeStation},
+    content::{BackgroundId, CollectedPickups, ContentId, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     crossing::{
@@ -15,7 +15,7 @@ use crate::{
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
     },
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, UseDungeonTarget},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     inventory::{Inventory, ItemKind, Pickup},
@@ -33,7 +33,7 @@ use crate::{
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, AreaInstance, AreaMember},
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
 use bevy::camera::NormalizedRenderTarget;
@@ -54,6 +54,7 @@ pub enum InteractionTarget {
     Talk,
     Pickup(Pickup),
     Dungeon(DungeonTarget),
+    Portal(ContentId),
     Corpse,
     Chest(ChestId),
     WeaponRack,
@@ -69,7 +70,7 @@ pub enum InteractionTarget {
 /// A readable world object (ledger, plaque, or book) that opens a catalog notice.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadableNotice {
-    pub area: Area,
+    pub area: AreaId,
     pub label: &'static str,
     pub notice: NoticeId,
 }
@@ -84,7 +85,7 @@ pub struct ReadableNotice {
 /// hides the inspection again.
 #[derive(Component, Clone, Copy)]
 pub struct SkillInspect {
-    pub area: Area,
+    pub area: AreaId,
     pub height: f32,
     pub label: &'static str,
     pub requires: HasSkill,
@@ -100,18 +101,18 @@ impl SkillInspect {
             .map_err(|error| format!("skill inspect {}: {error}", self.label))
     }
 
-    fn offered(self, area: Area, skills: &SkillRanks) -> bool {
+    fn offered(self, area: AreaId, skills: &SkillRanks) -> bool {
         self.area == area && self.requires.matches(skills)
     }
 }
 #[derive(Component)]
 pub struct CorpseLoot {
     pub stacks: Vec<Pickup>,
-    pub area: Area,
+    pub area: AreaId,
 }
 
 impl CorpseLoot {
-    pub fn empty(area: Area) -> Self {
+    pub fn empty(area: AreaId) -> Self {
         Self {
             stacks: Vec::new(),
             area,
@@ -123,7 +124,7 @@ impl CorpseLoot {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn new(item: ItemKind, area: Area) -> Self {
+    pub fn new(item: ItemKind, area: AreaId) -> Self {
         Self {
             stacks: vec![Pickup { item, quantity: 1 }],
             area,
@@ -280,6 +281,7 @@ pub(crate) struct Candidate {
     pickup: Option<&'static Pickup>,
     placement: Option<&'static PlacedPickup>,
     dungeon: Option<&'static DungeonTarget>,
+    portal: Option<&'static PortalMouth>,
     corpse: Option<&'static CorpseLoot>,
     dead: Has<Dead>,
     speaker: Option<&'static Speaker>,
@@ -339,7 +341,7 @@ impl CandidateItem<'_, '_> {
 
     fn interaction(
         &self,
-        area: Area,
+        area: AreaId,
         caravan_parked: bool,
         player_pos: Vec3,
         quest: &QuestJournal,
@@ -367,7 +369,7 @@ impl CandidateItem<'_, '_> {
             return Some((InteractionTarget::Talk, speaker.point(self.transform)));
         }
         if self.pettable {
-            if area != Area::NivalisBasin || !caravan_parked {
+            if area != AreaId::NivalisBasin || !caravan_parked {
                 return None;
             }
             let world = self.global_transform?;
@@ -401,17 +403,15 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Pickup(pickup), PICKUP_INTERACTION_OFFSET)
         } else if let Some(&dungeon) = self.dungeon {
             let height = match dungeon {
-                DungeonTarget::Hatch
-                | DungeonTarget::Exit
-                | DungeonTarget::WormNestEntrance
-                | DungeonTarget::WormNestExit
-                | DungeonTarget::InnCellarEntrance
-                | DungeonTarget::InnCellarExit
-                | DungeonTarget::ClaraPassEntrance
-                | DungeonTarget::ClaraPassExit => HATCH_INTERACTION_OFFSET,
+                DungeonTarget::Hatch | DungeonTarget::InnCellarEntrance => HATCH_INTERACTION_OFFSET,
                 _ => 0.0,
             };
             (InteractionTarget::Dungeon(dungeon), height)
+        } else if let Some(mouth) = self.portal {
+            (
+                InteractionTarget::Portal(mouth.key),
+                HATCH_INTERACTION_OFFSET,
+            )
         } else if self
             .corpse
             .is_some_and(|loot| self.dead && !loot.is_empty())
@@ -442,7 +442,7 @@ impl CandidateItem<'_, '_> {
         Some((interaction, self.transform.translation + Vec3::Y * height))
     }
 
-    fn belongs_to(&self, area: Area, instances: &Query<&AreaInstance>) -> bool {
+    fn belongs_to(&self, area: AreaId, instances: &Query<&AreaInstance>) -> bool {
         self.owner.map_or_else(
             // Isolated systems can run without a world instance.
             || instances.is_empty(),
@@ -466,6 +466,7 @@ pub(crate) fn find_target(
             With<Speaker>,
             With<Pickup>,
             With<DungeonTarget>,
+            With<PortalMouth>,
             With<CorpseLoot>,
             With<ChestId>,
             With<WeaponRack>,
@@ -711,7 +712,7 @@ fn try_start_petting(
         || drink.is_some_and(DrinkCycle::is_drinking)
         || aiming
         || ranged.is_some_and(|ranged| ranged.active());
-    if !player.grounded || player.area != Area::NivalisBasin || !can_move || busy {
+    if !player.grounded || player.area != AreaId::NivalisBasin || !can_move || busy {
         return;
     }
     let Some((stance, facing, corner)) = resolve_pet_stance(
@@ -748,6 +749,13 @@ type LessonFacts<'w, 's> = Single<
     ),
     With<Player>,
 >;
+
+fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: WaystoneState) {
+    commands.trigger(RepairWaystone {
+        waystone: entity,
+        from,
+    });
+}
 
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
@@ -880,12 +888,11 @@ fn interact(
                     finish_pickup(&mut commands, entity);
                 }
             }
-            InteractionTarget::Dungeon(_) => commands.trigger(UseDungeonTarget(entity)),
+            InteractionTarget::Dungeon(_) | InteractionTarget::Portal(_) => {
+                commands.trigger(UseDungeonTarget(entity))
+            }
             InteractionTarget::Waystone(from) if interact_pressed => {
-                commands.trigger(RepairWaystone {
-                    waystone: entity,
-                    from,
-                });
+                trigger_waystone_repair(&mut commands, entity, from)
             }
             InteractionTarget::Corpse
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>

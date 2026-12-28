@@ -6,7 +6,7 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN},
+    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, ShippedMouth},
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -24,7 +24,7 @@ use crate::{
     ui::loot_ui::LootAction,
     ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -41,7 +41,10 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         Some((_, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
     ));
     tap_key(&mut app, KeyCode::KeyE, "e");
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     assert_notice(app.world(), NoticeId::OldRelaySealedHatch);
     assert!(
         app.world()
@@ -59,9 +62,9 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         journal.record(action);
     }
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, Area::OldRelay);
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let relay_landing = app.world().actor_data::<Transform>().translation;
-    assert_eq!(app.world().actor_data::<Player>().area, Area::OldRelay);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
     assert!((relay_landing.y - (ORIGIN.y + 0.9)).abs() < 0.1);
     assert_eq!(
         gate_passage(&mut app),
@@ -435,9 +438,12 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
-    super::use_dungeon(app, DungeonTarget::Exit);
-    super::wait_for_transfer(app, Area::NivalisBasin);
-    assert_eq!(app.world().actor_data::<Player>().area, Area::NivalisBasin);
+    super::use_portal(app, ShippedMouth::EXIT);
+    super::wait_for_transfer(app, AreaId::NivalisBasin);
+    assert_eq!(
+        app.world().actor_data::<Player>().area,
+        AreaId::NivalisBasin
+    );
     assert!(
         (app.world()
             .actor_data::<Transform>()
@@ -472,8 +478,8 @@ fn leave_and_revisit_relay(app: &mut App) {
     tap_key(app, KeyCode::Escape, "");
 
     super::use_dungeon(app, DungeonTarget::Hatch);
-    super::wait_for_transfer(app, Area::OldRelay);
-    assert_eq!(app.world().actor_data::<Player>().area, Area::OldRelay);
+    super::wait_for_transfer(app, AreaId::OldRelay);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
     assert_eq!(gate_passage(app), None);
     for (id, item) in [(ROACH, ItemKind::RoachMeat), (HUSHCAP, ItemKind::Mycelium)] {
         let entity = encounter(app.world_mut(), id);
@@ -486,15 +492,28 @@ fn leave_and_revisit_relay(app: &mut App) {
         );
         assert!(app.world().actor_data::<Inventory>().count(item) > 0);
     }
-    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    super::wait_for_transfer(app, Area::NivalisBasin);
+    // A fall outside the map returns to where the player entered the
+    // Old Relay, without a transfer.
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(app, 200, |world| {
+        world.actor_data::<Player>().area == AreaId::OldRelay
+            && world.actor_data::<Player>().grounded
+            && !world.resource::<crate::world::transfer::Transfer>().busy()
+            && world
+                .actor_data::<Transform>()
+                .translation
+                .xz()
+                .distance((ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET).xz())
+                < 0.15
+    });
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
     assert!(
         app.world()
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance(WorldLayout::Campaign.start().xz())
-            < 0.1
+            .distance((ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET).xz())
+            < 0.15
     );
     assert!(
         app.world()
@@ -1127,6 +1146,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         0,
         &mut run,
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

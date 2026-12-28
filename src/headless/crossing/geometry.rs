@@ -497,7 +497,7 @@ fn colony_anchors(world: &World) -> Vec<(ContentId, Vec3)> {
         .resource::<Placements>()
         .encounters()
         .filter(|entry| {
-            entry.area == crate::world::Area::NivalisBasin && entry.enemy.as_str() == "sawjaw"
+            entry.area == crate::world::AreaId::NivalisBasin && entry.enemy.as_str() == "sawjaw"
         })
         .map(|entry| (entry.id, Vec3::from_array(entry.position)))
         .collect()
@@ -636,7 +636,7 @@ fn check_colony_holds(
     let anchors: Vec<_> = placements
         .encounters()
         .filter(|entry| {
-            entry.area == crate::world::Area::NivalisBasin && entry.enemy.as_str() == "sawjaw"
+            entry.area == crate::world::AreaId::NivalisBasin && entry.enemy.as_str() == "sawjaw"
         })
         .map(|entry| {
             let chamber_id = entry
@@ -842,15 +842,15 @@ fn bat_cave_mouth_wakes_alone_and_drops_catalog_loot() {
 
 #[test]
 fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
-    use super::super::{power_relay, use_dungeon, wait_for_transfer};
+    use super::super::{power_relay, use_dungeon, use_portal, wait_for_transfer};
     use crate::{
         GameState,
         combat::{Dead, Health},
-        dungeon::DungeonTarget,
+        dungeon::{DungeonTarget, ShippedMouth},
         headless_harness::save_at_checkpoint_bed,
         player::Player,
         save::RESPAWN_DAYS,
-        world::{Area, WorldLayout},
+        world::{AreaId, WorldLayout},
     };
 
     let mut app = crate::headless::playing_game();
@@ -888,9 +888,9 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     power_relay(app.world_mut());
     for _ in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
-        wait_for_transfer(&mut app, Area::OldRelay);
-        use_dungeon(&mut app, DungeonTarget::Exit);
-        wait_for_transfer(&mut app, Area::NivalisBasin);
+        wait_for_transfer(&mut app, AreaId::OldRelay);
+        use_portal(&mut app, ShippedMouth::EXIT);
+        wait_for_transfer(&mut app, AreaId::NivalisBasin);
         assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
     }
 

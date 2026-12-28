@@ -1026,7 +1026,7 @@ mod tests {
     /// standing beside them) far from every location, so each idle frame
     /// runs `award_experience`'s discovery syncs with nothing to record.
     fn topics_app() -> (App, Entity) {
-        use plutonian_game::{dialogue::Speaker, experience::ExperiencePlugin, world::Area};
+        use plutonian_game::{dialogue::Speaker, experience::ExperiencePlugin, world::AreaId};
 
         let locations = shipped_locations();
         let far = far_from_all_locations(&locations);
@@ -1046,10 +1046,10 @@ mod tests {
         world
             .entity_mut(player)
             .insert(Transform::from_translation(far));
-        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
         let speaker_entity = world
             .spawn((
-                Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0),
+                Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0),
                 Transform::from_translation(far + Vec3::new(0.0, 0.0, -2.0)),
             ))
             .id();
@@ -1147,7 +1147,7 @@ mod tests {
     #[test]
     fn hover_selects_topic_without_overriding_later_keyboard_selection() {
         use bevy::ecs::system::RunSystemOnce;
-        use plutonian_game::{dialogue::Speaker, world::Area};
+        use plutonian_game::{dialogue::Speaker, world::AreaId};
 
         let catalog = test_catalog();
         let profile = catalog
@@ -1178,7 +1178,7 @@ mod tests {
 
         let mut world = World::new();
         world.insert_resource(State::new(GameState::Playing));
-        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
         world.insert_resource(dialogue);
@@ -1427,7 +1427,7 @@ mod tests {
 
     #[test]
     fn fresh_topics_pages_reset_the_scroll_offset() {
-        use plutonian_game::{dialogue::Speaker, world::Area};
+        use plutonian_game::{dialogue::Speaker, world::AreaId};
 
         let topics = (0..30)
             .map(|index| {
@@ -1448,7 +1448,7 @@ mod tests {
             .profile(NpcId::Nemi)
             .expect("the traveller profile must exist")
             .clone();
-        let speaker = Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.0);
+        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
         let mut dialogue = Dialogue::default();
         dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, None);
         app.world_mut().insert_resource(dialogue);
@@ -1574,7 +1574,7 @@ mod tests {
     use plutonian_game::quest::{FactId, QuestAction, TOVANS_MYCELIUM};
     use plutonian_game::storage::ChestId;
     use plutonian_game::trading::{Scrip, item_prices};
-    use plutonian_game::world::Area;
+    use plutonian_game::world::AreaId;
 
     #[test]
     fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above() {
@@ -1596,7 +1596,7 @@ mod tests {
         *world.actor_data_mut::<AttributeRanks>() =
             AttributeRanks::default().with_rank(AttributeId::Charm, 5);
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 
@@ -1715,7 +1715,7 @@ mod tests {
         journal.record_fact(FactId::new("accepted_tovan_mycelium"));
         assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
         (app, ContentId::new(ALPHA))
@@ -1981,7 +1981,7 @@ mod tests {
         plutonian_game::test_app::finish_app(&mut app, 3);
         let alpha = ContentId::new(ALPHA);
         let site = SkillInspect {
-            area: Area::NivalisBasin,
+            area: AreaId::NivalisBasin,
             height: 0.0,
             label: "Inspect the crate",
             requires: HasSkill {
@@ -2079,13 +2079,13 @@ mod tests {
         app.world_mut()
             .get_mut::<SkillInspect>(chest)
             .expect("the inspection site")
-            .area = Area::OldRelay;
+            .area = AreaId::OldRelay;
         settle(&mut app);
         assert_eq!(nearby(&app), default);
         app.world_mut()
             .get_mut::<SkillInspect>(chest)
             .expect("the inspection site")
-            .area = Area::NivalisBasin;
+            .area = AreaId::NivalisBasin;
         settle(&mut app);
         assert_eq!(nearby(&app), inspect);
 
@@ -2167,7 +2167,7 @@ mod tests {
         let world = app.world_mut();
         world.insert_resource(catalog);
         world.spawn((
-            Speaker::new(NpcId::Nemi, Area::NivalisBasin, 0.35),
+            Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),
         ));
 

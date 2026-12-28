@@ -99,12 +99,13 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         Some(&snapshot),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
+        &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
-        Area::WormNest,
+        AreaId::WormNest,
     );
-    assert!(records.is_absent(Area::NivalisBasin));
-    assert!(!records.is_absent(Area::WormNest));
-    let surface = records.state(Area::NivalisBasin);
+    assert!(records.is_absent(AreaId::NivalisBasin));
+    assert!(!records.is_absent(AreaId::WormNest));
+    let surface = records.state(AreaId::NivalisBasin);
     assert!(surface.npcs[&NpcId::Nemi].actor.dead);
     let merchant = surface.merchants[&merchant_id].clone();
     assert_eq!(merchant.purse(), 77);
@@ -140,6 +141,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
             0,
             &mut run,
             SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -214,6 +216,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         1,
         &mut run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -283,6 +286,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
         0,
         &mut RunSave::default(),
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -333,6 +337,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         bad,
         &mut run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -350,6 +355,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         0,
         &mut run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

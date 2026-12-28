@@ -74,6 +74,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     snapshot.corpse_loot.insert(live_disposable, scrap);
     snapshot
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -95,6 +96,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         .insert(crate::content::NpcId::new("retired_person"), record);
     let error = stranger
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -316,7 +318,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     let day = world.resource::<RespawnClock>().day;
     *world.resource_mut::<RespawnClock>() = RespawnClock {
         day: day + RESPAWN_DAYS - 1,
-        nivalis_basin_last_kill: Some(day),
+        last_kill_days: BTreeMap::from([(AreaId::NivalisBasin, day)]),
         ..default()
     };
     interact_with(&mut world, bed);
@@ -325,7 +327,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
             .resource::<Messages<RenewArea>>()
             .get_cursor()
             .read(world.resource::<Messages<RenewArea>>())
-            .any(|renewal| renewal.0 == Area::NivalisBasin)
+            .any(|renewal| renewal.0 == AreaId::NivalisBasin)
     );
     let resave = world
         .resource::<RunSave>()

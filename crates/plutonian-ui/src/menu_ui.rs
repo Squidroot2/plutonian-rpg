@@ -233,7 +233,11 @@ fn tab_label(tab: MenuTab) -> &'static str {
     }
 }
 
-fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
+fn setup(
+    mut commands: Commands,
+    bindings: Option<Res<Keybinds>>,
+    areas: Option<Res<plutonian_game::content::Areas>>,
+) {
     let default_bindings = Keybinds::default();
     let bindings = bindings.as_deref().unwrap_or(&default_bindings);
     commands
@@ -304,7 +308,11 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
                                 MenuTab::Equipment => inventory_ui::spawn_equipment(page),
                                 MenuTab::Character => character_ui::spawn_character(page, bindings),
                                 MenuTab::Powers => powers_ui::spawn(page),
-                                MenuTab::Map => map_ui::spawn(page),
+                                MenuTab::Map => {
+                                    if let Some(areas) = areas.as_deref() {
+                                        map_ui::spawn(page, areas);
+                                    }
+                                }
                             });
                         }
                     });

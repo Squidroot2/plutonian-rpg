@@ -1,7 +1,7 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     player::{Dodge, Player},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -108,7 +108,7 @@ fn place_shot(drive: &mut PowerCavernShotDrive, filter: &SpatialQueryFilter, ind
         dodge,
         transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         spot,
         target,
         pitch,

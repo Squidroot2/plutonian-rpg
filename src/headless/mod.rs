@@ -34,14 +34,14 @@ use crate::{
     GameState,
     combat::{Dead, Health, Hit},
     content::Locations,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
     equipment::Equipment,
     experience::Experience,
     inventory::{Inventory, ItemKind},
     player::{CharacterProgress, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, QuestStatus},
     save::{EncounterId, RunSave, SaveAtBed},
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;

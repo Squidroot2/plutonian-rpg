@@ -5,12 +5,8 @@
 //! Permanent infestation placements live in `data/world/catalog.placement.ron`
 //! under [`crate::content::EncounterGroup::InnInfestation`].
 
-use crate::{
-    dungeon::DungeonTarget,
-    loading::{GameAssets, spawn_static_scenes},
-    world::SpawnAreaContent,
-};
-use bevy::{gltf::Gltf, prelude::*};
+use crate::{dungeon::DungeonTarget, loading::GameAssets, world::SpawnAreaContent};
+use bevy::prelude::*;
 
 /// Visual scene for the Crossing Inn cellar interior.
 pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
@@ -59,20 +55,6 @@ pub const MIXED_SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(4.5, LOWER_FLOOR_Y_LOCAL,
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -33.5);
 
-const INTERIOR_LANDING_PROBE_HEIGHT_M: f32 = 2.4;
-const SURFACE_RETURN_PROBE_HEIGHT_M: f32 = 2.6;
-
-/// Probe origin above the cellar hatch landing floor, below the vestibule ceiling.
-pub(crate) fn interior_landing_probe() -> Vec3 {
-    ORIGIN + HATCH_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT_M
-}
-
-/// Probe origin above the safe storeroom return landing north of the hatch,
-/// below the storeroom ceiling.
-pub(crate) fn surface_return_probe() -> Vec3 {
-    crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT_M
-}
-
 /// Spawn the surface cellar hatch target inside the inn's east storeroom.
 pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     commands.spawn((
@@ -91,28 +73,23 @@ impl Plugin for InnCellarPlugin {
     }
 }
 
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::Area::InnCellar {
+fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+    if event.area != crate::world::AreaId::InnCellar {
         return;
     }
-    let Some(scenes) = &assets.inn_cellar else {
+    if assets
+        .area_scenes(crate::world::AreaId::InnCellar)
+        .is_none()
+    {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("Inn cellar visuals", "Inn cellar collision"),
-        ORIGIN,
-    );
+    }
     commands.spawn((
         crate::world::SessionEntity,
-        DungeonTarget::InnCellarExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::INN_CELLAR_EXIT,
+            crate::dialogue::NoticeId::InnCellarHatchObstructed,
+            "Climb to the storeroom",
+        ),
         Name::new("Inn cellar return hatch"),
         Transform::from_translation(ORIGIN + HATCH_EXIT_LOCAL),
     ));

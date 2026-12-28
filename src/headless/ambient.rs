@@ -97,21 +97,21 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
     power_relay(app.world_mut());
     for (entrance, exit, area, local) in [
         (
-            DungeonTarget::Hatch,
-            DungeonTarget::Exit,
-            Area::OldRelay,
+            ShippedMouth::HATCH,
+            ShippedMouth::EXIT,
+            AreaId::OldRelay,
             "dust",
         ),
         (
-            DungeonTarget::WormNestEntrance,
-            DungeonTarget::WormNestExit,
-            Area::WormNest,
+            ShippedMouth::WORM_NEST_ENTRANCE,
+            ShippedMouth::WORM_NEST_EXIT,
+            AreaId::WormNest,
             "growth",
         ),
     ] {
         let mut first_visit = None;
         for _ in 0..3 {
-            use_dungeon(&mut app, entrance);
+            use_mouth(&mut app, entrance);
             wait_for_transfer(&mut app, area);
             let inside = effects(app.world_mut());
             assert_eq!(
@@ -119,8 +119,8 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
                 [local],
                 "{area:?} keeps only its own effects"
             );
-            use_dungeon(&mut app, exit);
-            wait_for_transfer(&mut app, Area::NivalisBasin);
+            use_mouth(&mut app, exit);
+            wait_for_transfer(&mut app, AreaId::NivalisBasin);
             assert_eq!(effects(app.world_mut()), surface);
             app.update();
             let materials = app.world().resource::<Assets<StandardMaterial>>().len();

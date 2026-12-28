@@ -15,6 +15,29 @@ pub(super) fn use_dungeon(app: &mut App, target: DungeonTarget) {
     world.trigger(UseDungeonTarget(entity));
 }
 
+pub(super) fn portal_entity(world: &mut World, expected: ShippedMouth) -> Entity {
+    world
+        .query::<(Entity, &PortalMouth)>()
+        .iter(world)
+        .find_map(|(entity, mouth)| (mouth.key.as_str() == expected.key).then_some(entity))
+        .expect("portal mouth must exist in the resident Area")
+}
+
+pub(super) fn use_portal(app: &mut App, mouth: ShippedMouth) {
+    let world = app.world_mut();
+    let entity = portal_entity(world, mouth);
+    world.trigger(UseDungeonTarget(entity));
+}
+
+/// Activate a shipped mouth by its table entry: hook fixtures keep their
+/// `DungeonTarget` path, ordinary mouths go through `PortalMouth`.
+pub(super) fn use_mouth(app: &mut App, mouth: ShippedMouth) {
+    match mouth.hook {
+        Some(target) => use_dungeon(app, target),
+        None => use_portal(app, mouth),
+    }
+}
+
 pub(super) fn power_relay(world: &mut World) {
     let mut journal = world.resource_mut::<QuestJournal>();
     for action in [
@@ -26,12 +49,12 @@ pub(super) fn power_relay(world: &mut World) {
     }
 }
 
-pub(super) fn wait_for_transfer(app: &mut App, area: Area) {
+pub(super) fn wait_for_transfer(app: &mut App, area: AreaId) {
     crate::headless_harness::wait_for_playable_area(app, area);
     assert_resident(app.world_mut(), area);
 }
 
-pub(super) fn assert_resident(world: &mut World, area: Area) {
+pub(super) fn assert_resident(world: &mut World, area: AreaId) {
     let (instance, active) = world
         .query::<(Entity, &AreaInstance)>()
         .single(world)

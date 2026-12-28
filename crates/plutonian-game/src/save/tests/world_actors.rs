@@ -142,6 +142,7 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
         0,
         &mut run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -204,6 +205,7 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
             0,
             &mut run,
             SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items,
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),

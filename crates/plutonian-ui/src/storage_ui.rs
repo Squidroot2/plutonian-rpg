@@ -24,7 +24,7 @@ use plutonian_game::{
     inventory::{Inventory, InventoryKey, ItemKind},
     player::{Player, PlayerRead, PlayerWrite},
     storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
-    world::Area,
+    world::AreaId,
 };
 
 pub struct StorageUiPlugin;
@@ -375,7 +375,7 @@ fn open(
         let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
         let delta = position.translation - origin;
         let distance = delta.length();
-        (player.area == Area::NivalisBasin
+        (player.area == AreaId::NivalisBasin
             && distance < INTERACT_RANGE
             && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
         .then_some(())

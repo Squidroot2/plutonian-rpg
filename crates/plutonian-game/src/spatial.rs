@@ -411,7 +411,7 @@ mod tests {
         combat::Dead,
         save::{SessionReset, reset_session},
         test_app::{add_session_reset_resources, base_app, finish_app},
-        world::{Area, AreaInstance, AreaMember},
+        world::{AreaId, AreaInstance, AreaMember},
     };
     use avian3d::prelude::*;
     use bevy::ecs::entity::EntityHashSet;
@@ -646,7 +646,7 @@ mod tests {
     struct InteractionStub;
 
     #[derive(Resource)]
-    struct ActiveArea(Area);
+    struct ActiveArea(AreaId);
 
     #[derive(Resource, Default)]
     struct FixedActorIndex(SpatialGrid<()>);
@@ -727,7 +727,7 @@ mod tests {
     fn lifecycle_test_app() -> App {
         let mut app = base_app(Duration::from_millis(20));
         add_session_reset_resources(&mut app);
-        app.insert_resource(ActiveArea(Area::NivalisBasin))
+        app.insert_resource(ActiveArea(AreaId::NivalisBasin))
             .init_resource::<FixedActorIndex>()
             .init_resource::<PostUpdateInteractionIndex>()
             .add_systems(
@@ -763,7 +763,7 @@ mod tests {
         let local = SpatialBounds::around(Vec3::ZERO, Vec3::splat(6.0));
         let surface = app
             .world_mut()
-            .spawn(AreaInstance::awaiting_navigation(Area::NivalisBasin))
+            .spawn(AreaInstance::awaiting_navigation(AreaId::NivalisBasin))
             .id();
 
         // Spawn: living actors (one stays alive across transfer), colliderless
@@ -874,7 +874,7 @@ mod tests {
 
         let nest = app
             .world_mut()
-            .spawn(AreaInstance::awaiting_navigation(Area::WormNest))
+            .spawn(AreaInstance::awaiting_navigation(AreaId::WormNest))
             .id();
         let nest_actor = app
             .world_mut()
@@ -885,7 +885,7 @@ mod tests {
                 Transform::from_xyz(0.0, 0.5, 1.0),
             ))
             .id();
-        app.world_mut().resource_mut::<ActiveArea>().0 = Area::WormNest;
+        app.world_mut().resource_mut::<ActiveArea>().0 = AreaId::WormNest;
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);

@@ -16,7 +16,7 @@ use crate::{
     quest::{QuestAction, QuestJournal},
     terrain::ground_heading,
     weapon::{WeaponAttack, WeaponStance},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -398,7 +398,7 @@ fn show(drive: &mut RosterShotDrive, roster: &Roster, index: usize) {
         dodge,
         transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         spot,
         target,
         PITCH_RADIANS,

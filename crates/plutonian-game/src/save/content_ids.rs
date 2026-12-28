@@ -356,11 +356,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .map(|id| id.key().to_owned())
                 .collect(),
             day: snapshot.world.day,
-            nivalis_basin_last_kill: snapshot.world.nivalis_basin_last_kill,
-            relay_last_kill: snapshot.world.relay_last_kill,
-            worm_nest_last_kill: snapshot.world.worm_nest_last_kill,
-            inn_cellar_last_kill: snapshot.world.inn_cellar_last_kill,
-            clara_abbey_last_kill: snapshot.world.clara_abbey_last_kill,
+            last_kill_days: snapshot.world.last_kill_days.clone(),
             auditor_meeting_day: snapshot.world.auditor_meeting_day,
         },
         scrip: snapshot.scrip,
@@ -574,11 +570,7 @@ fn parse_world(world: SavedWorld<String>) -> io::Result<SavedWorld> {
             .map(|id| ShopId::parse(&id).map_err(invalid_save))
             .collect::<io::Result<_>>()?,
         day: world.day,
-        nivalis_basin_last_kill: world.nivalis_basin_last_kill,
-        relay_last_kill: world.relay_last_kill,
-        worm_nest_last_kill: world.worm_nest_last_kill,
-        inn_cellar_last_kill: world.inn_cellar_last_kill,
-        clara_abbey_last_kill: world.clara_abbey_last_kill,
+        last_kill_days: world.last_kill_days,
         auditor_meeting_day: world.auditor_meeting_day,
     })
 }

@@ -40,7 +40,7 @@ use crate::{
         StatusQuantityEvaluation,
     },
     weapon::WeaponAttack,
-    world::Area,
+    world::AreaId,
 };
 
 /// An actor's learned Powers and, for the player, the selected active Power.
@@ -108,7 +108,7 @@ impl KnownPowers {
 #[require(CastCycle, Transform, Stamina)]
 pub struct PowerCaster {
     /// The Area that holds the caster, and therefore owns its projectiles.
-    pub area: Area,
+    pub area: AreaId,
 }
 
 /// The components a [`PowerCaster`] needs to cast `known` Powers:
@@ -118,7 +118,7 @@ pub struct PowerCaster {
 /// A caster that knows a status-granting Power also needs `ActorStatuses`
 /// and a `StatusProfile` with the `Casting` capability;
 /// without them the cast is refused.
-pub fn caster_components(ranks: AttributeRanks, known: KnownPowers, area: Area) -> impl Bundle {
+pub fn caster_components(ranks: AttributeRanks, known: KnownPowers, area: AreaId) -> impl Bundle {
     let (uumma, strength) = ranks.effects().focus_components();
     (
         ranks.actor_components(),
@@ -2557,7 +2557,7 @@ mod tests {
         let caster = app
             .world_mut()
             .spawn((
-                caster_components(ranks, known, Area::NivalisBasin),
+                caster_components(ranks, known, AreaId::NivalisBasin),
                 Transform::from_translation(position),
             ))
             .id();

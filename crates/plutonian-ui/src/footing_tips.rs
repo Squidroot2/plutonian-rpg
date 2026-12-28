@@ -17,7 +17,7 @@ use plutonian_game::{
     player::{Player, Stamina},
     quest::{FIND_YOUR_FOOTING, QuestJournal},
     world::{
-        Area, WorldLayout,
+        AreaId, WorldLayout,
         training_ground::{
             BEACON_PRACTICE_ZONE, DUMMY_PRACTICE_ZONE, NARROW_CROSSING, SurfaceRect, WIDE_CROSSING,
         },
@@ -240,7 +240,7 @@ pub(super) fn sync_footing_tips(
         return;
     };
     let in_context =
-        layout.as_deref() == Some(&WorldLayout::Campaign) && player.area == Area::NivalisBasin;
+        layout.as_deref() == Some(&WorldLayout::Campaign) && player.area == AreaId::NivalisBasin;
     if !in_context {
         *zone_entry = None;
         if tips.can_withdraw(tip.id) {
@@ -532,7 +532,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player")
-            .area = Area::OldRelay;
+            .area = AreaId::OldRelay;
         let mut withdrew = false;
         for _ in 0..ticks_for(TIP_MIN_VISIBLE_SECONDS) {
             app.update();
@@ -548,7 +548,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player")
-            .area = Area::NivalisBasin;
+            .area = AreaId::NivalisBasin;
         app.update();
         assert_eq!(visible_tip(&app), None, "inside the re-arm cooldown");
         // Wait out the re-arm cooldown on condition, with the budget

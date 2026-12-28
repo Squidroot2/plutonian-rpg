@@ -768,7 +768,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 60,
+  "format_version": 61,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -1043,15 +1043,13 @@
   },
   "world": {
     "auditor_meeting_day": null,
-    "clara_abbey_last_kill": null,
+    "last_kill_days": {
+      "nivalis_basin": 0
+    },
     "day": 1,
     "hostile_groups": {},
-    "inn_cellar_last_kill": null,
-    "relay_last_kill": null,
-    "nivalis_basin_last_kill": 0,
     "unlocked_shops": [
       "tovan"
-    ],
-    "worm_nest_last_kill": null
+    ]
   }
 }

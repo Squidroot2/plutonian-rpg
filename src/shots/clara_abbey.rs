@@ -4,12 +4,12 @@ use crate::{
     clara_abbey::{
         CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_LANDING_LOCAL, PASS_MOUTH,
     },
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
     experience::ExperienceNotice,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
     ui::level_up::LevelBanner,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -132,7 +132,7 @@ pub(super) struct ClaraAbbeyShotDrive<'w, 's> {
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -151,7 +151,7 @@ pub(super) struct ClaraAbbeyShotDrive<'w, 's> {
 pub(super) fn drive(mut drive: ClaraAbbeyShotDrive) {
     if *drive.step == ShotStep::WaitPlaying {
         drive.keys.release(KeyCode::Enter);
-        place(&mut drive, Area::NivalisBasin, Vec3::ZERO, &SURFACE_SHOT);
+        place(&mut drive, AreaId::NivalisBasin, Vec3::ZERO, &SURFACE_SHOT);
         *drive.step = ShotStep::ClaraAbbey(Step::SettlePass(SETTLE_FRAMES));
         return;
     }
@@ -167,13 +167,13 @@ pub(super) fn drive(mut drive: ClaraAbbeyShotDrive) {
                 .targets
                 .iter()
                 .find_map(|(entity, target)| {
-                    (*target == DungeonTarget::ClaraPassEntrance).then_some(entity)
+                    (target.key.as_str() == ShippedMouth::CLARA_PASS_ENTRANCE.key).then_some(entity)
                 })
                 .expect("Nivalis Basin has the pass behind the inn");
             drive.commands.trigger(UseDungeonTarget(pass));
             Step::WaitTransfer
         }
-        Step::WaitTransfer if drive.player.1.area == Area::ClaraAbbey => stage(&mut drive, 0),
+        Step::WaitTransfer if drive.player.1.area == AreaId::ClaraAbbey => stage(&mut drive, 0),
         Step::Settle { index, remaining } if remaining > 0 => Step::Settle {
             index,
             remaining: remaining - 1,
@@ -209,14 +209,14 @@ fn shoot(drive: &mut ClaraAbbeyShotDrive, file: &str) -> Entity {
 }
 
 fn stage(drive: &mut ClaraAbbeyShotDrive, index: usize) -> Step {
-    place(drive, Area::ClaraAbbey, ORIGIN, &HIGH_ICE_SHOTS[index]);
+    place(drive, AreaId::ClaraAbbey, ORIGIN, &HIGH_ICE_SHOTS[index]);
     Step::Settle {
         index,
         remaining: SETTLE_FRAMES,
     }
 }
 
-fn place(drive: &mut ClaraAbbeyShotDrive, area: Area, origin: Vec3, shot: &Shot) {
+fn place(drive: &mut ClaraAbbeyShotDrive, area: AreaId, origin: Vec3, shot: &Shot) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(

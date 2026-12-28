@@ -488,7 +488,7 @@ fn bearing_to(yaw: f32, offset: Vec3) -> Option<Bearing> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plutonian_game::world::Area;
+    use plutonian_game::world::AreaId;
 
     #[test]
     fn camera_facing_centers_the_matching_mark_across_north() {
@@ -559,13 +559,13 @@ mod tests {
         let surface = locations
             .locations
             .iter()
-            .find(|location| location.area == Area::NivalisBasin)
+            .find(|location| location.area == AreaId::NivalisBasin)
             .expect("a surface location")
             .clone();
         let interior = locations
             .locations
             .iter()
-            .find(|location| location.area == Area::OldRelay)
+            .find(|location| location.area == AreaId::OldRelay)
             .expect("an interior location")
             .clone();
         let discovered = DiscoveredLocations([surface.id, interior.id].into());
@@ -609,7 +609,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player")
-            .area = Area::OldRelay;
+            .area = AreaId::OldRelay;
         place(&mut app, Vec3::from_array(interior.position) + toward(0.));
         assert_eq!(
             pins(&mut app)

@@ -134,7 +134,10 @@ A definition holds:
 - whether it has a map sheet, which an outdoor Area always does.
 
 A transition is one record in the same catalog that names both of its ends.
-Each end gives an Area, a mouth, a landing and an arrival heading.
+Each end gives the Area the player stands in, the mouth there,
+and the landing probe and arrival heading in the other end's Area.
+An ordinary mouth is a catalog key carried by a `PortalMouth` fixture;
+only mouths with unique behavior join the Rust portal hooks.
 Writing both ends together means a border cannot lead out without leading back.
 
 Other catalogs keep their own content and refer to an Area by key:

@@ -31,7 +31,9 @@ Changes apply immediately and persist in your config file.
 | Escape | Cancel popups, close menus or dialogue, or pause / resume |
 
 The pause menu provides Resume, Load Game, Settings, Quit to Start, and Quit to desktop.
-Emergency fall recovery returns you to the outpost without losing current progress.
+Emergency fall recovery returns you to where you entered the current Area
+(a transition landing, a checkpoint bed, or the start of a new run)
+without losing current progress.
 
 ## Developer console
 

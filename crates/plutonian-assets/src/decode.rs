@@ -1,5 +1,5 @@
 use crate::asset_check::{Animation, Bounds, Model, MorphTarget, Node, Property, Track, Transform};
-use bevy::math::Vec3;
+use bevy::math::{Mat4, Quat, Vec3};
 use gltf::{
     Accessor, Gltf, Semantic,
     accessor::{DataType, Dimensions, Iter},
@@ -57,7 +57,15 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
         .animations()
         .map(|clip| read_animation(clip, data, &mut decode_failures))
         .collect();
-    let nodes = gltf
+    let mesh_triangles: Vec<Vec<[Vec3; 3]>> = gltf
+        .meshes()
+        .map(|mesh| {
+            mesh.primitives()
+                .flat_map(|primitive| primitive_triangles(&primitive, data).into_iter().flatten())
+                .collect()
+        })
+        .collect();
+    let nodes: Vec<Node> = gltf
         .nodes()
         .map(|node| Node {
             name: node.name().map(str::to_owned),
@@ -77,7 +85,36 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
             },
         })
         .collect();
+    let world_triangles = {
+        let mut triangles = Vec::new();
+        if let Some(scene) = gltf.scenes().next() {
+            let mut visited = vec![false; nodes.len()];
+            let mut pending: Vec<(usize, Mat4)> = scene
+                .nodes()
+                .map(|node| (node.index(), Mat4::IDENTITY))
+                .collect();
+            while let Some((index, parent)) = pending.pop() {
+                if visited[index] {
+                    continue;
+                }
+                visited[index] = true;
+                let node = &nodes[index];
+                let world = parent * local_matrix(&node.transform);
+                if let Some(mesh_index) = node.mesh
+                    && let Some(mesh) = mesh_triangles.get(mesh_index)
+                {
+                    triangles.extend(
+                        mesh.iter()
+                            .map(|triangle| triangle.map(|v| world.transform_point3(v))),
+                    );
+                }
+                pending.extend(node.children.iter().map(|&child| (child, world)));
+            }
+        }
+        triangles
+    };
     Ok(Model {
+        world_triangles,
         scenes: gltf
             .scenes()
             .map(|scene| scene.nodes().map(|node| node.index()).collect())
@@ -379,4 +416,63 @@ fn read_timeline<'data>(
 
 fn pad([x, y, z]: [f32; 3]) -> [f32; 4] {
     [x, y, z, 0.0]
+}
+
+fn local_matrix(transform: &Transform) -> Mat4 {
+    match transform {
+        Transform::Matrix(matrix) => Mat4::from_cols_array_2d(matrix),
+        Transform::Trs {
+            translation,
+            rotation,
+            scale,
+        } => Mat4::from_scale_rotation_translation(
+            Vec3::from_array(*scale),
+            Quat::from_array(*rotation),
+            Vec3::from_array(*translation),
+        ),
+    }
+}
+
+/// Local-space triangles of one primitive, or none when unreadable or not
+/// drawn as triangles.
+fn primitive_triangles<'data>(
+    primitive: &gltf::Primitive<'_>,
+    data: impl Clone + Fn(buffer::Buffer<'_>) -> Option<&'data [u8]>,
+) -> Option<Vec<[Vec3; 3]>> {
+    use gltf::mesh::Mode;
+    if primitive.mode() != Mode::Triangles {
+        return None;
+    }
+    let accessor = primitive.get(&Semantic::Positions)?;
+    if !readable(&accessor, Dimensions::Vec3) || accessor.data_type() != DataType::F32 {
+        return None;
+    }
+    let positions: Vec<Vec3> = primitive
+        .reader(data.clone())
+        .read_positions()?
+        .map(Vec3::from_array)
+        .collect();
+    if positions.iter().any(|p| !p.is_finite()) {
+        return None;
+    }
+    let indices: Vec<u32> = match primitive.reader(data).read_indices() {
+        Some(read) => read.into_u32().collect(),
+        None => (0..u32::try_from(positions.len()).unwrap_or(u32::MAX)).collect(),
+    };
+    let mut triangles = Vec::with_capacity(indices.len() / 3);
+    let mut index = 0;
+    while index + 2 < indices.len() {
+        let by_index = |index: u32| usize::try_from(index).ok().and_then(|i| positions.get(i));
+        let (Some(&va), Some(&vb), Some(&vc)) = (
+            by_index(indices[index]),
+            by_index(indices[index + 1]),
+            by_index(indices[index + 2]),
+        ) else {
+            index += 3;
+            continue;
+        };
+        triangles.push([va, vb, vc]);
+        index += 3;
+    }
+    Some(triangles)
 }

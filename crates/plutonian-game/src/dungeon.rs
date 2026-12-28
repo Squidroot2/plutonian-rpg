@@ -1,20 +1,20 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{ContentId, Skills},
+    content::{Areas, ContentId, Skills},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     player::Player,
     quest::{QuestAction, QuestJournal},
     skills::HasSkill,
     world::{
-        Area, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
+        AreaId, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
         transfer::{Arrival, Transfer},
     },
 };
 use avian3d::prelude::*;
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub const ORIGIN: Vec3 = Vec3::new(0.0, -10.0, -8.0);
@@ -26,7 +26,6 @@ const GATE_OPEN_SECONDS: f32 = 0.6;
 const HATCH_GROUND_PROBE_HEIGHT: f32 = 3.0;
 const HATCH_GROUND_PROBE_RANGE: f32 = 6.0;
 pub const RELAY_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 2.6, -2.65);
-const SURFACE_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 3.0, 2.1);
 pub const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
@@ -35,7 +34,7 @@ const GATE_LIFT: f32 = 3.9;
 /// itself. The clue names no reward and records no quest progress, and
 /// the hatch's own inspect/enter route stays available afterwards.
 pub const HATCH_INSPECT: SkillInspect = SkillInspect {
-    area: Area::NivalisBasin,
+    area: AreaId::NivalisBasin,
     height: HATCH_INTERACTION_OFFSET,
     label: "Inspect hatch markings",
     requires: HasSkill {
@@ -50,30 +49,151 @@ pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
     HATCH_INSPECT.validate(catalog)
 }
 
+/// One shipped transition mouth: its catalog key and the Area its fixture
+/// stands in. Spawning sites, interaction hooks and catalog validation all
+/// read this table, so a key or owning Area cannot drift between the
+/// fixture and its transition end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShippedMouth {
+    pub key: &'static str,
+    pub area: AreaId,
+    /// The hook fixture for mouths with unique Rust behavior, if any.
+    /// Ordinary mouths spawn a generic `PortalMouth` instead.
+    pub hook: Option<DungeonTarget>,
+}
+
+impl ShippedMouth {
+    pub const HATCH: Self = Self {
+        key: "hatch",
+        area: AreaId::NivalisBasin,
+        hook: Some(DungeonTarget::Hatch),
+    };
+    pub const EXIT: Self = Self {
+        key: "exit",
+        area: AreaId::OldRelay,
+        hook: None,
+    };
+    pub const WORM_NEST_ENTRANCE: Self = Self {
+        key: "worm_nest_entrance",
+        area: AreaId::NivalisBasin,
+        hook: None,
+    };
+    pub const WORM_NEST_EXIT: Self = Self {
+        key: "worm_nest_exit",
+        area: AreaId::WormNest,
+        hook: None,
+    };
+    pub const INN_CELLAR_ENTRANCE: Self = Self {
+        key: "inn_cellar_entrance",
+        area: AreaId::NivalisBasin,
+        hook: Some(DungeonTarget::InnCellarEntrance),
+    };
+    pub const INN_CELLAR_EXIT: Self = Self {
+        key: "inn_cellar_exit",
+        area: AreaId::InnCellar,
+        hook: None,
+    };
+    pub const CLARA_PASS_ENTRANCE: Self = Self {
+        key: "clara_pass_entrance",
+        area: AreaId::NivalisBasin,
+        hook: None,
+    };
+    pub const CLARA_PASS_EXIT: Self = Self {
+        key: "clara_pass_exit",
+        area: AreaId::ClaraAbbey,
+        hook: None,
+    };
+
+    /// Every shipped mouth, in catalog transition order.
+    pub const ALL: [Self; 8] = [
+        Self::HATCH,
+        Self::EXIT,
+        Self::WORM_NEST_ENTRANCE,
+        Self::WORM_NEST_EXIT,
+        Self::INN_CELLAR_ENTRANCE,
+        Self::INN_CELLAR_EXIT,
+        Self::CLARA_PASS_ENTRANCE,
+        Self::CLARA_PASS_EXIT,
+    ];
+}
+
+/// Check every shipped mouth fixture against the Area catalog in both
+/// directions, naming the Area and portal key on any mismatch: every
+/// fixture must resolve to a transition end in its Area, and every
+/// catalog transition end must have a fixture.
+pub(crate) fn validate_transition_portals(
+    areas: &Areas,
+    fixtures: &[ShippedMouth],
+) -> Result<(), String> {
+    for fixture in fixtures {
+        if areas.transition_from(fixture.area, fixture.key).is_none() {
+            return Err(format!(
+                "Portal {:?} in Area {} has no transition in the Area catalog",
+                fixture.key, fixture.area
+            ));
+        }
+    }
+    for transition in &areas.transitions {
+        for end in &transition.ends {
+            if !fixtures
+                .iter()
+                .any(|fixture| fixture.area == end.area && fixture.key == end.portal)
+            {
+                return Err(format!(
+                    "Transition {}: portal {:?} in Area {} has no fixture",
+                    transition.id, end.portal, end.area
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Portal fixtures with unique Rust behavior. Ordinary mouths use
+/// [`PortalMouth`] with a [`ShippedMouth`] key instead of a variant here.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DungeonTarget {
     Hatch,
-    Exit,
+    InnCellarEntrance,
     Switch,
     SurveyLog,
-    WormNestEntrance,
-    WormNestExit,
-    InnCellarEntrance,
-    InnCellarExit,
-    ClaraPassEntrance,
-    ClaraPassExit,
 }
 impl DungeonTarget {
-    pub(crate) fn area(self) -> Area {
+    /// The portal key the Area catalog's transitions name this mouth by.
+    pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Hatch
-            | Self::WormNestEntrance
-            | Self::InnCellarEntrance
-            | Self::ClaraPassEntrance => Area::NivalisBasin,
-            Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
-            Self::WormNestExit => Area::WormNest,
-            Self::InnCellarExit => Area::InnCellar,
-            Self::ClaraPassExit => Area::ClaraAbbey,
+            Self::Hatch => ShippedMouth::HATCH.key,
+            Self::InnCellarEntrance => ShippedMouth::INN_CELLAR_ENTRANCE.key,
+            Self::Switch => "switch",
+            Self::SurveyLog => "survey_log",
+        }
+    }
+
+    pub(crate) fn area(self) -> AreaId {
+        match self {
+            Self::Hatch | Self::InnCellarEntrance => AreaId::NivalisBasin,
+            Self::Switch | Self::SurveyLog => AreaId::OldRelay,
+        }
+    }
+}
+
+/// An ordinary transition mouth with no unique Rust behavior: the
+/// catalog key names its transition end, `notice` is shown when the
+/// landing is obstructed, and `label` is the prompt the player reads.
+/// Spawn one per catalog portal end from its [`ShippedMouth`] entry.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct PortalMouth {
+    pub key: ContentId,
+    pub notice: NoticeId,
+    pub label: &'static str,
+}
+
+impl PortalMouth {
+    pub fn new(mouth: ShippedMouth, notice: NoticeId, label: &'static str) -> Self {
+        Self {
+            key: ContentId::new(mouth.key),
+            notice,
+            label,
         }
     }
 }
@@ -173,12 +293,11 @@ fn spawn_relay(
     event: On<SpawnAreaContent>,
     progress: Res<DungeonProgress>,
     assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
-    if event.area == Area::NivalisBasin && assets.outpost.is_some() {
+    if event.area == AreaId::NivalisBasin && assets.area_scenes(AreaId::NivalisBasin).is_some() {
         spawn_relay_fixtures(
             &mut commands,
             &mut meshes,
@@ -187,19 +306,12 @@ fn spawn_relay(
             event.area,
         );
     }
-    if event.area != Area::OldRelay {
+    if event.area != AreaId::OldRelay {
         return;
     }
-    let Some(relay) = &assets.relay else {
+    if assets.area_scenes(AreaId::OldRelay).is_none() {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        relay,
-        ("Old Relay visuals", "Old Relay collision"),
-        ORIGIN,
-    );
+    }
     spawn_relay_fixtures(
         &mut commands,
         &mut meshes,
@@ -215,7 +327,7 @@ fn spawn_relay_fixtures(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     gate: GateState,
-    requested: Area,
+    requested: AreaId,
 ) {
     let alloy = materials.add(StandardMaterial {
         base_color: Color::srgb(0.14, 0.23, 0.28),
@@ -234,31 +346,47 @@ fn spawn_relay_fixtures(
         ..default()
     });
 
-    for (target, name, anchor) in [
-        (DungeonTarget::Hatch, "Old Relay hatch", HATCH),
+    for (hook, mouth, name, anchor) in [
         (
-            DungeonTarget::Exit,
+            true,
+            PortalMouth::new(
+                ShippedMouth::HATCH,
+                NoticeId::OldRelayHatchObstructed,
+                "Enter the Old Relay",
+            ),
+            "Old Relay hatch",
+            HATCH,
+        ),
+        (
+            false,
+            PortalMouth::new(
+                ShippedMouth::EXIT,
+                NoticeId::OldRelayHatchObstructed,
+                "Return to Nivalis",
+            ),
             "Nivalis return hatch",
             ORIGIN + EXIT_LOCAL,
         ),
     ] {
-        let area = if target == DungeonTarget::Hatch {
-            Area::NivalisBasin
+        let area = if hook {
+            AreaId::NivalisBasin
         } else {
-            Area::OldRelay
+            AreaId::OldRelay
         };
         if area != requested {
             continue;
         }
         let mut fixture = commands.spawn((
             SessionEntity,
-            target,
             Name::new(name),
             Transform::from_translation(anchor),
             Visibility::default(),
         ));
-        if target == DungeonTarget::Hatch {
+        if hook {
+            fixture.insert(DungeonTarget::Hatch);
             fixture.insert(HATCH_INSPECT);
+        } else {
+            fixture.insert(mouth);
         }
         fixture.with_children(|hatch| {
             let lid = meshes.add(Cylinder::new(1.02, 0.14));
@@ -280,7 +408,7 @@ fn spawn_relay_fixtures(
         });
     }
 
-    if requested == Area::NivalisBasin {
+    if requested == AreaId::NivalisBasin {
         return;
     }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
@@ -356,21 +484,27 @@ fn ground_surface_targets(
     scope: Res<crate::world::GroundingArea>,
     colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
-    mut targets: Query<(&crate::world::AreaMember, &DungeonTarget, &mut Transform)>,
+    mut targets: Query<(
+        &crate::world::AreaMember,
+        Option<&DungeonTarget>,
+        Option<&PortalMouth>,
+        &mut Transform,
+    )>,
 ) {
     let filter =
         SpatialQueryFilter::from_excluded_entities(scope.exclude_other_colliders(colliders.iter()));
-    for (owner, &target, mut transform) in &mut targets {
+    for (owner, target, mouth, mut transform) in &mut targets {
         if !scope.owns(owner) {
             continue;
         }
-        if !matches!(
-            target,
-            DungeonTarget::Hatch
-                | DungeonTarget::WormNestEntrance
-                | DungeonTarget::InnCellarEntrance
-                | DungeonTarget::ClaraPassEntrance
-        ) {
+        // Surface mouths ground to the terrain under them; interior
+        // fixtures (`Switch`, `SurveyLog`) keep their authored heights.
+        let grounded_mouth = mouth.is_some()
+            || matches!(
+                target,
+                Some(DungeonTarget::Hatch | DungeonTarget::InnCellarEntrance)
+            );
+        if !grounded_mouth {
             continue;
         }
         let origin = transform.translation + Vec3::Y * HATCH_GROUND_PROBE_HEIGHT;
@@ -390,54 +524,56 @@ fn use_target(
     mut dialogue: ResMut<Dialogue>,
     catalog: Res<DialogueCatalog>,
     player: Query<(&Player, &crate::inventory::Inventory), Without<Dead>>,
-    targets: Query<(&DungeonTarget, &AreaMember)>,
-    areas: Query<&AreaInstance>,
+    targets: Query<(Option<&DungeonTarget>, Option<&PortalMouth>, &AreaMember)>,
+    instances: Query<&AreaInstance>,
+    area_catalog: Res<Areas>,
     mut transfer: ResMut<Transfer>,
 ) {
     if *state.get() != GameState::Playing || transfer.busy() {
         return;
     }
-    let (Ok((player, inventory)), Ok((&target, owner))) = (player.single(), targets.get(event.0))
+    let (Ok((player, inventory)), Ok((target, mouth, owner))) =
+        (player.single(), targets.get(event.0))
     else {
         return;
     };
-    if player.area != target.area()
-        || !areas
+    // Hook fixtures (`DungeonTarget`) stand in a fixed Area; ordinary
+    // mouths (`PortalMouth`) belong to the Area instance that owns them.
+    if target.is_some_and(|target| player.area != target.area())
+        || !instances
             .get(owner.0)
             .is_ok_and(|area| area.area == player.area && area.ready())
     {
         return;
     }
-    let (area, probe, yaw, notice) = match target {
+    // Prerequisites and obstructed-landing notices are unique behavior
+    // and stay in Rust; the destination, landing probe and arrival
+    // heading come from the Area catalog's transition record.
+    let Some(target) = target else {
+        let Some(mouth) = mouth else {
+            return;
+        };
+        let Some((end, area)) = area_catalog.transition_from(player.area, mouth.key.as_str())
+        else {
+            return;
+        };
+        transfer.request(Arrival {
+            area,
+            probe: Vec3::from_array(end.landing),
+            yaw: Some(end.yaw),
+            notice: mouth.notice,
+            portal: mouth.key,
+        });
+        return;
+    };
+    let target = *target;
+    let notice = match target {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
             dialogue.show_notice(&catalog, NoticeId::OldRelaySealedHatch);
             return;
         }
-        DungeonTarget::Hatch => (
-            Area::OldRelay,
-            ORIGIN + RELAY_LANDING_OFFSET,
-            0.0,
-            NoticeId::OldRelayHatchObstructed,
-        ),
-        DungeonTarget::Exit => (
-            Area::NivalisBasin,
-            HATCH + SURFACE_LANDING_OFFSET,
-            std::f32::consts::PI,
-            NoticeId::OldRelayHatchObstructed,
-        ),
-        DungeonTarget::WormNestEntrance => (
-            Area::WormNest,
-            crate::worm_nest::interior_landing_probe(),
-            0.0,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-        ),
-        DungeonTarget::WormNestExit => (
-            Area::NivalisBasin,
-            crate::worm_nest::surface_return_probe(),
-            -std::f32::consts::FRAC_PI_2,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-        ),
+        DungeonTarget::Hatch => NoticeId::OldRelayHatchObstructed,
         // The hatch gate is key possession alone: either issuance path
         // (keeper handover or corpse loot) leaves the single key in the
         // bag, and no quest state is consulted, so the hatch opens even
@@ -448,30 +584,7 @@ fn use_target(
             dialogue.show_notice(&catalog, crate::dialogue::NoticeId::InnCellarLockedHatch);
             return;
         }
-        DungeonTarget::InnCellarEntrance => (
-            Area::InnCellar,
-            crate::inn_cellar::interior_landing_probe(),
-            0.0,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-        ),
-        DungeonTarget::InnCellarExit => (
-            Area::NivalisBasin,
-            crate::inn_cellar::surface_return_probe(),
-            0.0,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-        ),
-        DungeonTarget::ClaraPassEntrance => (
-            Area::ClaraAbbey,
-            crate::clara_abbey::interior_landing_probe(),
-            std::f32::consts::PI,
-            NoticeId::ClaraPassObstructed,
-        ),
-        DungeonTarget::ClaraPassExit => (
-            Area::NivalisBasin,
-            crate::clara_abbey::surface_return_probe(),
-            0.0,
-            NoticeId::ClaraPassObstructed,
-        ),
+        DungeonTarget::InnCellarEntrance => crate::dialogue::NoticeId::InnCellarHatchObstructed,
         DungeonTarget::Switch => {
             if progress.gate_open() {
                 dialogue.show_notice(&catalog, NoticeId::OldRelayArchiveGateOpen);
@@ -488,12 +601,15 @@ fn use_target(
             return;
         }
     };
+    let Some((end, area)) = area_catalog.transition_from(player.area, target.key()) else {
+        return;
+    };
     transfer.request(Arrival {
         area,
-        probe,
-        yaw: Some(yaw),
+        probe: Vec3::from_array(end.landing),
+        yaw: Some(end.yaw),
         notice,
-        portal: Some(target),
+        portal: ContentId::new(target.key()),
     });
 }
 
@@ -521,6 +637,49 @@ fn raise_gate(
 
 #[cfg(test)]
 mod tests {
+    fn shipped_areas() -> Areas {
+        ron::from_str(include_str!("../../../data/areas/catalog.area.ron"))
+            .expect("shipped Area catalog parses")
+    }
+
+    #[test]
+    fn misspelled_shipped_mouth_key_fails_validation_naming_area_and_key() {
+        let mut areas = shipped_areas();
+        let transition = areas
+            .transitions
+            .iter_mut()
+            .find(|transition| transition.id.as_str() == "clara_pass")
+            .expect("clara pass transition");
+        let exit = transition
+            .ends
+            .iter_mut()
+            .find(|end| end.portal == "clara_pass_exit")
+            .expect("clara exit end");
+        exit.portal = "clara_pass_exitt".to_owned();
+        let error = validate_transition_portals(&areas, &ShippedMouth::ALL)
+            .expect_err("a misspelled mouth key rejects the catalog");
+        assert!(
+            error.contains("clara_abbey") && error.contains("clara_pass_exit"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn transition_end_without_fixture_fails_validation_naming_area_and_key() {
+        let areas = shipped_areas();
+        let fixtures: Vec<ShippedMouth> = ShippedMouth::ALL
+            .iter()
+            .copied()
+            .filter(|mouth| *mouth != ShippedMouth::CLARA_PASS_EXIT)
+            .collect();
+        let error = validate_transition_portals(&areas, &fixtures)
+            .expect_err("a transition end with no fixture rejects the catalog");
+        assert!(
+            error.contains("clara_abbey") && error.contains("clara_pass_exit"),
+            "{error}"
+        );
+    }
+
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use std::time::Duration;

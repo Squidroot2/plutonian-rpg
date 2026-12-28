@@ -20,7 +20,7 @@ use crate::{
     save::RespawnClock,
     test_app::finish_app,
     trading::{ActiveMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -58,7 +58,7 @@ impl Story {
             .map(|(npc, x)| {
                 let mut speaker = app.world_mut().spawn((
                     npc,
-                    Speaker::new(npc, Area::NivalisBasin, 1.0),
+                    Speaker::new(npc, AreaId::NivalisBasin, 1.0),
                     Transform::from_xyz(x, 0.0, -1.0),
                 ));
                 if npc == NpcId::Tovan {

@@ -12,7 +12,7 @@ use bevy::{
 };
 use plutonian_rpg::runtime::{
     body_build,
-    content::BodyBuild,
+    content::{BARE_MARKING_FIT, BodyBuild, marking_fit},
     loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
     storage::{RACK_POSITION, rack_display_transform},
 };
@@ -89,6 +89,7 @@ impl LoadQueue {
                                 model: gear.model.clone(),
                                 pose: None,
                                 build: BodyBuild::Neutral,
+                                fit: None,
                                 mounts: Vec::new(),
                                 node_rotations: BTreeMap::new(),
                             },
@@ -138,6 +139,7 @@ struct Scene {
     model: Handle<Gltf>,
     pose: Option<Pose>,
     build: BodyBuild,
+    fit: Option<String>,
     mounts: Vec<Attachment>,
     node_rotations: BTreeMap<String, [f32; 3]>,
 }
@@ -154,6 +156,7 @@ impl Scene {
             model: server.load(path),
             pose,
             build: BodyBuild::Neutral,
+            fit: None,
             mounts: Vec::new(),
             node_rotations: BTreeMap::new(),
         }
@@ -184,14 +187,17 @@ impl Scene {
 
     fn attach_effects(&mut self, server: &AssetServer, effects: Vec<Effect>) -> Result<(), String> {
         for effect in effects {
+            let transform = effect.transform()?;
+            let mut scene = Self::load(
+                server,
+                model_path(&effect.model)?,
+                effect.pose.map(Pose::from),
+            );
+            scene.fit = effect.fit;
             self.mounts.push(Attachment {
-                transform: effect.transform()?,
+                transform,
                 socket: effect.socket,
-                scene: Self::load(
-                    server,
-                    model_path(&effect.model)?,
-                    effect.pose.map(Pose::from),
-                ),
+                scene,
             });
         }
         Ok(())
@@ -334,6 +340,15 @@ fn attach_and_pose(
     if let Err(error) = apply_node_rotations(&scene, descendants(), &names, &mut transforms) {
         fail(&mut exit, error);
         return;
+    }
+    let worn = scene.fit.as_deref().unwrap_or(BARE_MARKING_FIT);
+    for entity in descendants() {
+        if names
+            .get(entity)
+            .is_ok_and(|name| marking_fit(name).is_some_and(|fit| fit != worn))
+        {
+            commands.entity(entity).insert(Visibility::Hidden);
+        }
     }
     for attachment in std::mem::take(&mut scene.mounts) {
         let Some(socket) = descendants().find(|entity| {
@@ -548,6 +563,7 @@ mod tests {
                     model: vellik.clone(),
                     pose: None,
                     build: BodyBuild::Neutral,
+                    fit: None,
                     mounts: Vec::new(),
                     node_rotations: BTreeMap::from([("Vellik Crown".to_owned(), [15.0, 0.0, 0.0])]),
                 }
@@ -641,6 +657,7 @@ mod tests {
                         model: character.clone(),
                         pose: Some(pose),
                         build: BodyBuild::Neutral,
+                        fit: None,
                         mounts: Vec::new(),
                         node_rotations: BTreeMap::new(),
                     }

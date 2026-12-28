@@ -6,22 +6,16 @@
 //! (`+Z`), so the whole Area continues the way the player was already walking.
 
 use crate::{
-    dungeon::DungeonTarget,
-    loading::{GameAssets, spawn_static_scenes},
+    loading::GameAssets,
     save::{CLARA_ABBEY_BED, CheckpointBed},
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
-use std::ops::RangeInclusive;
 
 /// Visual scene for the pass, ridge, abbey, Fellow's trail, and hunting camp.
 pub const CLARA_ABBEY_MODEL: &str = "models/clara_abbey.glb";
-/// Simplified static collision companion paired with [`CLARA_ABBEY_MODEL`].
-pub(crate) const CLARA_ABBEY_COLLISION_MODEL: &str = "models/clara_abbey_collision.glb";
 /// Visual scene for the pass mouth behind the Crossing Inn, in world coordinates.
 pub const CLARA_PASS_MODEL: &str = "models/clara_pass.glb";
-/// Simplified static collision companion paired with [`CLARA_PASS_MODEL`].
-pub(crate) const CLARA_PASS_COLLISION_MODEL: &str = "models/clara_pass_collision.glb";
 
 /// Foot of the cleft in the Nivalis Basin pass, south of the Crossing Inn.
 pub const PASS_MOUTH: Vec3 = Vec3::new(-110.0, -1.46, 529.2);
@@ -47,22 +41,6 @@ pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 const GUEST_BED_ARRIVAL_OFFSET: Vec3 = Vec3::new(-1.3, 0.6, -0.4);
 /// The horizon follows the middle of the walkable ground.
 const SKY_CENTER_LOCAL: Vec3 = Vec3::new(20.0, 0.0, 120.0);
-const LANDING_PROBE_HEIGHT_M: f32 = 3.0;
-
-/// World `x` a player can reach here, with margin for a fall off the cliffs.
-pub(crate) const RECOVERY_X: RangeInclusive<f32> = ORIGIN.x - 40.0..=ORIGIN.x + 85.0;
-/// World `z` a player can reach here, with the same margin.
-pub(crate) const RECOVERY_Z: RangeInclusive<f32> = ORIGIN.z - 20.0..=ORIGIN.z + 270.0;
-
-/// Probe origin above the arrival landing.
-pub(crate) fn interior_landing_probe() -> Vec3 {
-    ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * LANDING_PROBE_HEIGHT_M
-}
-
-/// Probe origin above the Nivalis Basin landing outside the pass.
-pub(crate) fn surface_return_probe() -> Vec3 {
-    PASS_RETURN + Vec3::Y * LANDING_PROBE_HEIGHT_M
-}
 
 /// Where a checkpoint at the guest bed returns the player.
 pub(crate) fn guest_bed_arrival() -> Vec3 {
@@ -81,25 +59,21 @@ impl Plugin for ClaraAbbeyPlugin {
 fn spawn_surface_pass(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
-    if event.area != Area::NivalisBasin {
+    if event.area != AreaId::NivalisBasin {
         return;
     }
-    let Some(scenes) = &assets.clara_pass else {
+    if assets.area_scenes(AreaId::NivalisBasin).is_none() {
         return;
-    };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("Clara pass visuals", "Clara pass collision"),
-        Vec3::ZERO,
-    );
+    }
     commands.spawn((
         SessionEntity,
-        DungeonTarget::ClaraPassEntrance,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::CLARA_PASS_ENTRANCE,
+            crate::dialogue::NoticeId::ClaraPassObstructed,
+            "Take the high pass",
+        ),
         Name::new("Clara pass"),
         Transform::from_translation(PASS_MOUTH),
     ));
@@ -113,24 +87,24 @@ fn spawn_high_ice(
     layout: Res<WorldLayout>,
     mut commands: Commands,
 ) {
-    if event.area != Area::ClaraAbbey || *layout != WorldLayout::Campaign {
+    if event.area != AreaId::ClaraAbbey || *layout != WorldLayout::Campaign {
         return;
     }
-    let (Some(scenes), Some(outpost)) = (&assets.clara_abbey, &assets.abbey_sky) else {
+    let (Some(_scenes), Some(outpost)) = (
+        assets.area_scenes(AreaId::ClaraAbbey),
+        assets.backdrop(AreaId::ClaraAbbey),
+    ) else {
         return;
     };
-    spawn_static_scenes(
-        &mut commands,
-        &models,
-        scenes,
-        ("Clara Abbey visuals", "Clara Abbey collision"),
-        ORIGIN,
-    );
     sky.spawn(&mut commands, &models, outpost, ORIGIN + SKY_CENTER_LOCAL);
     crate::world::spawn_sky_lights(&mut commands);
     commands.spawn((
         SessionEntity,
-        DungeonTarget::ClaraPassExit,
+        crate::dungeon::PortalMouth::new(
+            crate::dungeon::ShippedMouth::CLARA_PASS_EXIT,
+            crate::dialogue::NoticeId::ClaraPassObstructed,
+            "Return to the Flats",
+        ),
         Name::new("Clara pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));

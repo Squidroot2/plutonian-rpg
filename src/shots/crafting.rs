@@ -10,7 +10,7 @@ use crate::{
     skills::{SkillModifiers, SkillRanks},
     smoke::inventory::click,
     ui::crafting_ui::{CraftControl, RecipeCounts},
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -193,7 +193,7 @@ fn place(drive: &mut Drive, visit: Visit) {
         &mut dodge,
         &mut transform,
         &mut drive.orbit,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         probe,
         target,
         0.2,

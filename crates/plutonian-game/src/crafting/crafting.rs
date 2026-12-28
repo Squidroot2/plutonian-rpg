@@ -12,7 +12,7 @@ use crate::{
     inventory::Inventory,
     player::Player,
     skills::{SkillModifiers, SkillRanks},
-    world::{Area, AreaInstance, AreaMember},
+    world::{AreaId, AreaInstance, AreaMember},
 };
 
 #[allow(
@@ -58,7 +58,7 @@ pub struct StationAccess<'w, 's> {
 }
 
 impl StationAccess<'_, '_> {
-    pub fn reachable(&self, player: Entity, area: Area, position: Vec3) -> Option<RecipeStation> {
+    pub fn reachable(&self, player: Entity, area: AreaId, position: Vec3) -> Option<RecipeStation> {
         let station = self.active.0?;
         let (&kind, transform, member) = self.stations.get(station).ok()?;
         if self.instances.get(member.0).ok()?.area != area {
@@ -306,7 +306,7 @@ mod tests {
     #[derive(Resource, Default)]
     struct Crafts(Vec<(ItemKind, u32)>);
 
-    fn activate_station(world: &mut World, kind: RecipeStation, area: Area) -> Entity {
+    fn activate_station(world: &mut World, kind: RecipeStation, area: AreaId) -> Entity {
         let station = spawn_crafting_station(world, kind, area, Vec3::new(0.0, 0.75, -2.0));
         world.resource_mut::<ActiveCraftingStation>().0 = Some(station);
         station
@@ -326,7 +326,7 @@ mod tests {
                 crafts.0.push((event.item, event.quantity));
             });
         let player = spawn_player(&mut app);
-        let station = activate_station(app.world_mut(), recipe.station, Area::default());
+        let station = activate_station(app.world_mut(), recipe.station, AreaId::default());
         finish_app(&mut app, 2);
         for ingredient in &recipe.ingredients {
             assert!(
@@ -504,7 +504,7 @@ mod tests {
         spawn_player(&mut app);
         let world = app.world_mut();
         // A station authored in another outdoor Area works there too.
-        let area = Area::ClaraAbbey;
+        let area = AreaId::ClaraAbbey;
         world.actor_data_mut::<Player>().area = area;
         activate_station(world, RecipeStation::CookingPot, area);
         finish_app(&mut app, 2);
@@ -619,7 +619,7 @@ mod tests {
         activate_station(
             app.world_mut(),
             RecipeStation::CraftingStation,
-            Area::default(),
+            AreaId::default(),
         );
         finish_app(&mut app, 2);
         app.world_mut()

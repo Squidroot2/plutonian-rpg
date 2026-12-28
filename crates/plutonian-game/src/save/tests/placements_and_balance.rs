@@ -18,6 +18,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     let mut added = read_save(&dir.path()).expect("checkpoint predates the placement");
     added
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: &items,
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -47,7 +48,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     let dropped = world
         .spawn((
             pickup.stack,
-            PickupArea(Area::NivalisBasin),
+            PickupArea(AreaId::NivalisBasin),
             Transform::from_xyz(5.0, 1.0, 4.0),
         ))
         .id();
@@ -65,7 +66,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         Transform::default(),
         Health::new(0.0),
         Dead,
-        CorpseLoot::empty(Area::NivalisBasin),
+        CorpseLoot::empty(AreaId::NivalisBasin),
         ExperienceReward::new(82),
     ));
     interact_with(&mut world, bed);
@@ -83,6 +84,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     assert!(
         saved
             .apply_catalogs(SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -101,6 +103,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     let mut saved = read_save(&dir.path()).expect("checkpoint after removing the dropped pickup");
     saved
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -154,6 +157,7 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
     );
     saved
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: &items,
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

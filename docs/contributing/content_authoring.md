@@ -18,6 +18,7 @@ Every catalog is [RON](https://github.com/ron-rs/ron) under `data/`.
 | Facts | `data/facts/catalog.fact.ron` | Yes |
 | NPC, encounter and pickup placements | `data/world/catalog.placement.ron` | No |
 | World rules | `data/world/catalog.world.ron` | Yes |
+| Areas and transitions | `data/areas/catalog.area.ron` | No |
 
 A catalog that splits either holds its entries directly
 or lists its modules, which sit in the same folder:
@@ -92,7 +93,7 @@ Stand the person somewhere with an entry in `npc_placements` in the placement ca
 The innkeeper and The Order are placed this way:
 
 ```ron
-(id: "inn_counter", npc: "innkeeper", area: NivalisBasin, position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
+(id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
 ```
 
 For an enemy, add another instance of an existing archetype to `encounters`

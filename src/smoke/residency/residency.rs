@@ -20,14 +20,14 @@ use crate::{
     camera::Orbit,
     combat::Health,
     content::SaveCatalogResources,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player},
     save::{RunSave, SaveSlot},
     smoke::{SmokeInputPlugin, directional_shadows_env_override},
     terrain::walkable_height,
-    world::{Area, DirectionalShadowPreference, SmokeRun, transfer::Transfer},
+    world::{AreaId, DirectionalShadowPreference, SmokeRun, transfer::Transfer},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -55,22 +55,22 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-const INTERIORS: [(Area, DungeonTarget, DungeonTarget); 4] = [
-    (Area::OldRelay, DungeonTarget::Hatch, DungeonTarget::Exit),
+const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 4] = [
+    (AreaId::OldRelay, ShippedMouth::HATCH, ShippedMouth::EXIT),
     (
-        Area::WormNest,
-        DungeonTarget::WormNestEntrance,
-        DungeonTarget::WormNestExit,
+        AreaId::WormNest,
+        ShippedMouth::WORM_NEST_ENTRANCE,
+        ShippedMouth::WORM_NEST_EXIT,
     ),
     (
-        Area::InnCellar,
-        DungeonTarget::InnCellarEntrance,
-        DungeonTarget::InnCellarExit,
+        AreaId::InnCellar,
+        ShippedMouth::INN_CELLAR_ENTRANCE,
+        ShippedMouth::INN_CELLAR_EXIT,
     ),
     (
-        Area::ClaraAbbey,
-        DungeonTarget::ClaraPassEntrance,
-        DungeonTarget::ClaraPassExit,
+        AreaId::ClaraAbbey,
+        ShippedMouth::CLARA_PASS_ENTRANCE,
+        ShippedMouth::CLARA_PASS_EXIT,
     ),
 ];
 
@@ -91,8 +91,8 @@ enum Step {
     Tour,
     Travel {
         round: u16,
-        destination: Area,
-        target: DungeonTarget,
+        destination: AreaId,
+        target: ShippedMouth,
     },
     Exit,
 }
@@ -108,7 +108,7 @@ fn plan(scenario: Scenario, rounds: u16, checkpoint: bool, settle: Duration) -> 
     if scenario != Scenario::Startup {
         for round in 1..=rounds {
             for (area, enter, leave) in INTERIORS {
-                for (destination, target) in [(area, enter), (Area::NivalisBasin, leave)] {
+                for (destination, target) in [(area, enter), (AreaId::NivalisBasin, leave)] {
                     steps.extend([
                         Step::Travel {
                             round,
@@ -324,7 +324,15 @@ struct Actors<'w, 's> {
             &'static mut Health,
         ),
     >,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static DungeonTarget>,
+            Option<&'static PortalMouth>,
+        ),
+    >,
     spatial: SpatialQuery<'w, 's>,
     orbit: ResMut<'w, Orbit>,
 }
@@ -437,7 +445,11 @@ fn drive(
                 let entity = actors
                     .targets
                     .iter()
-                    .find_map(|(entity, portal)| (*portal == target).then_some(entity))
+                    .find_map(|(entity, hook, mouth)| {
+                        (hook.is_some_and(|t| Some(*t) == target.hook)
+                            || mouth.is_some_and(|m| m.key.as_str() == target.key))
+                        .then_some(entity)
+                    })
                     .expect("every planned portal exists in the current Area");
                 commands.trigger(UseDungeonTarget(entity));
                 state.requested = true;

@@ -369,10 +369,11 @@ fn mote_mesh(count: u16) -> Mesh {
 fn spawn_wind(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
+    areas: Res<crate::content::Areas>,
     assets: Option<Res<AmbientAssets>>,
     mut commands: Commands,
 ) {
-    if !event.area.under_open_sky() || *layout != WorldLayout::Campaign {
+    if !areas.is_outdoor(event.area) || *layout != WorldLayout::Campaign {
         return;
     }
     let Some(ice) = assets

@@ -5,12 +5,12 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     config::DirectionalShadowQuality,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
     ui::{RegionText, transfer_overlay::TransferOverlay},
     world::{
-        Area, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
+        AreaId, DirectionalShadowPreference, SurfaceKeyLight, cascade_eq, cascade_for_quality,
         directional_shadow_flags,
     },
     worm_nest::SURFACE_RETURN_LEDGE,
@@ -85,12 +85,12 @@ impl BenchPhase {
         }
     }
 
-    const fn portal(self) -> Option<(DungeonTarget, Area)> {
+    const fn portal(self) -> Option<(ShippedMouth, AreaId)> {
         match self {
             Self::FirstEntry | Self::WarmEntry => {
-                Some((DungeonTarget::WormNestEntrance, Area::WormNest))
+                Some((ShippedMouth::WORM_NEST_ENTRANCE, AreaId::WormNest))
             }
-            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, Area::NivalisBasin)),
+            Self::SurfaceReturn => Some((ShippedMouth::WORM_NEST_EXIT, AreaId::NivalisBasin)),
             _ => None,
         }
     }
@@ -128,7 +128,7 @@ pub(super) fn drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     spatial: SpatialQuery,
     game: Res<State<GameState>>,
-    targets: Query<(Entity, &DungeonTarget)>,
+    targets: Query<(Entity, Option<&DungeonTarget>, Option<&PortalMouth>)>,
     overlay: Query<&BackgroundColor, With<TransferOverlay>>,
     hud: Query<&Text, With<RegionText>>,
     camera: Query<&Transform, With<FollowCamera>>,
@@ -233,9 +233,9 @@ fn drive_transfer(
     game: GameState,
     player: &Player,
     position: Vec3,
-    target: DungeonTarget,
-    destination: Area,
-    targets: &Query<(Entity, &DungeonTarget)>,
+    target: ShippedMouth,
+    destination: AreaId,
+    targets: &Query<(Entity, Option<&DungeonTarget>, Option<&PortalMouth>)>,
     overlay: &Query<&BackgroundColor, With<TransferOverlay>>,
     hud: &Query<&Text, With<RegionText>>,
     camera: &Query<&Transform, With<FollowCamera>>,
@@ -246,7 +246,11 @@ fn drive_transfer(
     let Some(started) = state.transfer_started else {
         let entity = targets
             .iter()
-            .find_map(|(entity, portal)| (*portal == target).then_some(entity))
+            .find_map(|(entity, hook, mouth)| {
+                (hook.is_some_and(|t| Some(*t) == target.hook)
+                    || mouth.is_some_and(|m| m.key.as_str() == target.key))
+                .then_some(entity)
+            })
             .expect("the benchmark starts each transfer in its source Area");
         commands.trigger(UseDungeonTarget(entity));
         state.transfer_started = Some(now);
@@ -268,7 +272,7 @@ fn drive_transfer(
         state.saw_fade,
         "destination build must be covered by the fade"
     );
-    let label = if destination == Area::NivalisBasin {
+    let label = if destination == AreaId::NivalisBasin {
         "WORM NEST"
     } else {
         "THE WORM NEST"

@@ -3,7 +3,7 @@ use crate::{
     enemy::{self, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
     navigation::AgentSize,
-    world::Area,
+    world::AreaId,
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
@@ -28,7 +28,7 @@ pub(crate) fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let entity = enemy::spawn_ground_melee(

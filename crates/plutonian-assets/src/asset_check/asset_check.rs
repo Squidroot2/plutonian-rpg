@@ -2,8 +2,12 @@ use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::{Mat4, Vec3};
 use plutonian_game::runtime::{
-    content::{GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole},
+    content::{
+        BARE_MARKING_FIT, Catalog, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
+        MARKING_MATERIAL, MarkingStyle, SurfaceRole, marking_fit,
+    },
     enemy::{ENEMY_MODELS, EnemyModel},
+    equipment::EquipmentSlot,
     loading::CHARACTER_MODEL,
 };
 use std::{
@@ -81,6 +85,9 @@ pub struct Model {
     pub has_external_images: bool,
     pub has_external_buffers: bool,
     pub animations: Vec<Animation>,
+    /// Every scene triangle in world space (scene 0 pose), for geometry
+    /// probes such as transition landing checks.
+    pub world_triangles: Vec<[Vec3; 3]>,
     pub decode_failures: Vec<String>,
 }
 
@@ -125,7 +132,19 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
     }
-    areas::check(&paths, &models, &mut failures);
+    let areas_path = Path::new("data")
+        .join(plutonian_game::runtime::content::Areas::PATH.trim_start_matches("data://"));
+    let areas = match plutonian_game::runtime::content::read_ron::<
+        plutonian_game::runtime::content::Areas,
+    >(root.join(&areas_path))
+    {
+        Ok(areas) => Some(areas),
+        Err(error) => {
+            failures.add(areas_path.display(), error);
+            None
+        }
+    };
+    areas::check(&paths, &models, areas.as_ref(), &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
@@ -139,6 +158,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
         }
     }
     if let Some(items) = &items {
+        check_marking_fits(items, &models, &mut failures);
         inventory::check_pickups(items, &models, &mut failures);
         if let Some(gear) = &gear {
             gear.check_consistency(items, &mut failures);
@@ -232,6 +252,36 @@ fn check_markings(character: &Model, models: &BTreeMap<String, Model>, failures:
             min.cmpge(MARKING_MIN_M).all() && max.cmple(MARKING_MAX_M).all(),
             path,
             format!("identity mount on spine exceeds torso envelope (bounds {min:?} to {max:?})"),
+        );
+    }
+}
+
+/// A marking with fits must have one for the bare body and one for every body
+/// item, or it would vanish when that item is worn.
+fn check_marking_fits(items: &Items, models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let garments: Vec<ItemKind> = items
+        .ids()
+        .filter(|&id| items[id].fits_slot(EquipmentSlot::Body))
+        .collect();
+    let expected: BTreeSet<&str> = garments
+        .iter()
+        .map(ItemKind::as_str)
+        .chain([BARE_MARKING_FIT])
+        .collect();
+    for &style in MarkingStyle::ALL {
+        let path = style.model_path();
+        let Some(model) = models.get(path) else {
+            continue;
+        };
+        let fits: BTreeSet<&str> = model
+            .nodes
+            .iter()
+            .filter_map(|node| marking_fit(node.name.as_deref()?))
+            .collect();
+        failures.require(
+            fits.is_empty() || fits == expected,
+            path,
+            format!("fits must match the body items {expected:?} (found {fits:?})"),
         );
     }
 }
@@ -554,6 +604,7 @@ mod tests {
             visual_offset: bevy::math::Vec3::ZERO,
         }];
         let model = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![],
             morph_targets: vec![],
@@ -606,6 +657,7 @@ mod tests {
         let identity = [0.0, 0.0, 0.0, 1.0];
         let rotated = [0.0, 0.5, 0.0, 0.866_025_4];
         let model = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
             morph_targets: vec![],
@@ -669,6 +721,7 @@ mod tests {
     fn surface_roles_must_resolve_against_the_character_export() {
         fn model_with(materials: Vec<String>) -> Model {
             Model {
+                world_triangles: Vec::new(),
                 scenes: vec![vec![]],
                 meshes: vec![],
                 morph_targets: vec![],
@@ -723,6 +776,7 @@ mod tests {
     #[test]
     fn head_growths_require_tintable_material_and_head_frame_placement() {
         let character = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
             morph_targets: vec![],
@@ -744,6 +798,7 @@ mod tests {
             decode_failures: vec![],
         };
         let growth_with = |materials: Vec<String>, min: [f32; 3], max: [f32; 3]| Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![vec![Bounds { min, max }]],
             morph_targets: vec![],

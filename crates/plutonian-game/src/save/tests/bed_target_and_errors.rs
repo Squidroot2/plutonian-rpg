@@ -49,7 +49,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
             item: ItemKind::Battery,
             quantity: 1,
         },
-        PickupArea(Area::NivalisBasin),
+        PickupArea(AreaId::NivalisBasin),
         Transform::from_translation(dropped_at),
     ));
     interact_with(&mut world, bed);
@@ -61,6 +61,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         0,
         &mut restarted,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -78,7 +79,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     );
     assert_eq!(save.chests.get(ChestId::Lamp).count(ItemKind::Battery), 1);
     assert_eq!(save.pickups[0].position, dropped_at.to_array());
-    assert_eq!(save.pickups[0].area, Area::NivalisBasin);
+    assert_eq!(save.pickups[0].area, AreaId::NivalisBasin);
     assert_eq!(save.pickups[0].stack.quantity, 1);
     assert!(
         save.encounters
@@ -234,4 +235,57 @@ fn save_with_unsupported_version_or_truncated_payload_is_unavailable() {
         let slot = SaveSlot::open(Some(dir.0.clone()));
         assert!(slot.entries[0].name.is_none());
     }
+}
+
+#[test]
+fn unknown_area_references_reject_checkpoint_resolution() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let snapshot = read_save(&dir.path()).expect("read valid bed save");
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
+    let catalogs = || SaveCatalogs {
+        areas: &areas,
+        items: test_items(),
+        shops: crate::content::test_shops(),
+        npcs: &npcs,
+        placements: crate::content::test_placements(),
+        powers: crate::content::test_powers(),
+        recipes: crate::content::test_recipes(),
+        skills: crate::content::test_skills(),
+    };
+
+    // A loose pickup in a retired Area rejects instead of being seeded
+    // and silently dropped by the next bed save.
+    let mut retired_pickup = snapshot.clone();
+    retired_pickup.pickups.push(SavedPickup {
+        stack: Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1,
+        },
+        area: AreaId::new("retired_area"),
+        position: [0.0, 0.0, 0.0],
+    });
+    let error = retired_pickup
+        .apply_catalogs(catalogs())
+        .expect_err("pickup in an unknown Area rejects the checkpoint");
+    assert!(
+        error.contains("Saved pickup field area") && error.contains("retired_area"),
+        "{error}"
+    );
+
+    // An unknown renewal key rejects the same way.
+    let mut retired_renewal = snapshot;
+    retired_renewal
+        .world
+        .last_kill_days
+        .insert(AreaId::new("retired_area"), 0);
+    let error = retired_renewal
+        .apply_catalogs(catalogs())
+        .expect_err("renewal key for an unknown Area rejects the checkpoint");
+    assert!(
+        error.contains("Saved world field last_kill_days") && error.contains("retired_area"),
+        "{error}"
+    );
 }

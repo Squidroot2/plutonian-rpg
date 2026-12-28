@@ -23,7 +23,7 @@ use crate::{
     skills::{SkillContext, SkillModifiers},
     terrain::ground_heading,
     weapon::{Hand, WeaponStance},
-    world::{Area, SessionEntity},
+    world::{AreaId, SessionEntity},
 };
 
 pub use handling::{ChamberAction, ChamberTarget, HandleChamber};
@@ -742,7 +742,7 @@ pub fn spawn_power_projectile(
     commands: &mut Commands,
     scene: Option<&Handle<WorldAsset>>,
     source: Entity,
-    area: Area,
+    area: AreaId,
     origin: Vec3,
     aim: Dir3,
     shot: PowerShot,
@@ -958,7 +958,7 @@ pub mod test_support {
             )
             .expect("test ranged weapon equips");
         let mut player = Player::default();
-        player.area = Area::NivalisBasin;
+        player.area = AreaId::NivalisBasin;
         player.grounded = true;
         // The rank-derived bundle carries the Marksmanship-scaled multiplier.
         let bundle = ranks.actor_components();
@@ -1035,7 +1035,7 @@ pub mod test_support {
             "the second pistol routes to the off hand"
         );
         let mut player = Player::default();
-        player.area = Area::NivalisBasin;
+        player.area = AreaId::NivalisBasin;
         player.grounded = true;
         // The rank-derived bundle carries the Marksmanship-scaled multiplier.
         let bundle = ranks.actor_components();
@@ -1202,7 +1202,7 @@ pub(crate) mod tests {
                 .expect("test off-hand weapon equips");
         }
         let mut player = Player::default();
-        player.area = Area::NivalisBasin;
+        player.area = AreaId::NivalisBasin;
         player.grounded = true;
         // The rank-derived bundle carries the Marksmanship-scaled multiplier.
         let bundle = ranks.actor_components();
@@ -2191,7 +2191,7 @@ pub(crate) mod tests {
             )
             .expect("first pistol equips loaded");
         let mut player_bundle = Player::default();
-        player_bundle.area = Area::NivalisBasin;
+        player_bundle.area = AreaId::NivalisBasin;
         player_bundle.grounded = true;
         let player = app
             .world_mut()

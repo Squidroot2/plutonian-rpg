@@ -6,7 +6,7 @@ use crate::{
     enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
     navigation::AgentSize,
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::Collider;
 use bevy::{
@@ -106,7 +106,7 @@ fn spawn_nest_lights(
     layout: Res<WorldLayout>,
     mut commands: Commands,
 ) {
-    if event.area != crate::world::Area::NivalisBasin {
+    if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
     if *layout != WorldLayout::Campaign {
@@ -282,7 +282,7 @@ pub fn spawn(
     visuals: &EnemyVisuals,
     definition: &EnemyDefinition,
     home: Transform,
-    area: Area,
+    area: AreaId,
     class: enemy::EncounterClass,
 ) -> Entity {
     let body = Collider::compound(vec![
@@ -449,7 +449,7 @@ mod tests {
                 &visuals,
                 definition,
                 Transform::default(),
-                Area::NivalisBasin,
+                AreaId::NivalisBasin,
                 enemy::EncounterClass::Disposable,
             );
             world.flush();

@@ -80,6 +80,16 @@ impl GrowthStyle {
 /// every body marking.
 pub const MARKING_MATERIAL: &str = "Identity marking";
 
+/// The fit a draped marking shows while no body item is worn.
+pub const BARE_MARKING_FIT: &str = "bare";
+
+/// The fit a marking's node holds, if it holds one. A marking that hangs
+/// close to the body carries one node per body garment, named after the item
+/// key, and only the one matching the wearer's kit shows.
+pub fn marking_fit(node: &str) -> Option<&str> {
+    node.strip_prefix("Fit ")
+}
+
 /// Stable semantic key for a reusable piece of identifying dress on the
 /// shared `spine` bone, worn over body armour. It tells people apart when
 /// a helmet hides their growth, and has no slot, stats or loot.

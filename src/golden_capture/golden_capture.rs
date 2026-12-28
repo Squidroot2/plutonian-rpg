@@ -23,7 +23,7 @@ use crate::{
     quest::{QuestAction, QuestJournal},
     save::{EncounterId, RespawnClock, RunSave, SaveNotice, SaveSlot},
     ui::loot_ui::LootAction,
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
     worm_nest::{
         INTERIOR_EXIT_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
     },
@@ -184,7 +184,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     // Descend, sight the Broodmother, and defeat her while leaving her corpse unlooted.
     place_player(&mut app, SURFACE_ENTRANCE + Vec3::Y * PLAYER_GROUND_OFFSET);
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::WormNest);
+    wait_for_playable_area(&mut app, AreaId::WormNest);
 
     place_player(
         &mut app,
@@ -217,7 +217,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::NivalisBasin);
+    wait_for_playable_area(&mut app, AreaId::NivalisBasin);
 
     place_player(&mut app, WorldLayout::Campaign.start());
     // Exiting the Worm Nest lands on the surface return ledge inside the burrow

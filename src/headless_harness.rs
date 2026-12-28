@@ -10,7 +10,7 @@ use crate::{
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     save::{CheckpointBed, EncounterId, RespawnClock, STARTING_TENT_BED, SaveAtBed, SaveNotice},
     ui::sleep_allocation::{AllocationControl, SleepAllocation},
-    world::{Area, transfer::Transfer},
+    world::{AreaId, transfer::Transfer},
 };
 use bevy::prelude::*;
 
@@ -143,7 +143,7 @@ pub(crate) fn load_session(app: &mut App) {
 /// The bounds are generous because a cold Area may first have to generate
 /// its navigation meshes while sibling tests saturate the runner,
 /// which takes far longer than the transfer itself.
-pub(crate) fn wait_for_playable_area(app: &mut App, area: Area) {
+pub(crate) fn wait_for_playable_area(app: &mut App, area: AreaId) {
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     step_until(app, 100_000, |world| {
         assert!(

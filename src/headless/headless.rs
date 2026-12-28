@@ -10,7 +10,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
     content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
-    dungeon::{DungeonProgress, DungeonTarget},
+    dungeon::{DungeonProgress, DungeonTarget, ShippedMouth},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OUTPOST_GROUP},
@@ -27,7 +27,7 @@ use crate::{
     save::{EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage, WeaponRackStorage},
     trading::Scrip,
-    world::{Area, WorldLayout},
+    world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -772,14 +772,14 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let relay_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
     super::power_relay(app.world_mut());
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, Area::OldRelay);
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let relay = encounter(app.world_mut(), relay_id);
     app.world_mut()
         .get_mut::<Health>(relay)
         .expect("roach health")
         .set_current(1.0);
-    super::use_dungeon(&mut app, DungeonTarget::Exit);
-    super::wait_for_transfer(&mut app, Area::NivalisBasin);
+    super::use_portal(&mut app, ShippedMouth::EXIT);
+    super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
     let worm = encounter(world, worm_id);
@@ -863,9 +863,9 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         contact: None,
     });
     app.update();
-    super::assert_resident(app.world_mut(), Area::NivalisBasin);
+    super::assert_resident(app.world_mut(), AreaId::NivalisBasin);
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, Area::OldRelay);
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let restored = encounter(app.world_mut(), relay_id);
     assert_ne!(restored, relay);
     let health = app.world().get::<Health>(restored).expect("roach health");
@@ -1165,17 +1165,22 @@ fn assert_authored_pickups_grounded(world: &mut World) {
         );
     }
     world
-        .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
-            for (placement, _, position) in &placed {
-                assert_pickup_grounded(&spatial, &locations, *placement, *position);
-            }
-        })
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  locations: Res<Locations>,
+                  areas: Res<crate::content::Areas>| {
+                for (placement, _, position) in &placed {
+                    assert_pickup_grounded(&spatial, &locations, &areas, *placement, *position);
+                }
+            },
+        )
         .expect("the authored pickup grounding probe must run");
 }
 
 pub(super) fn assert_pickup_grounded(
     spatial: &SpatialQuery,
     locations: &Locations,
+    areas: &crate::content::Areas,
     placement: PlacedPickup,
     position: Vec3,
 ) {
@@ -1219,7 +1224,7 @@ pub(super) fn assert_pickup_grounded(
         "{id} must sit on walkable terrain: walkable height {walkable:?} at grounded height {}",
         position.y
     );
-    assert_pickup_on_area_ground(id, placement.area, position, locations);
+    assert_pickup_on_area_ground(id, placement.area, position, locations, areas);
 }
 
 /// The grounded position must match the terrain its area is built from
@@ -1231,29 +1236,32 @@ pub(super) fn assert_pickup_grounded(
 /// so the resting and walkable checks in the caller are its area check.
 fn assert_pickup_on_area_ground(
     id: crate::content::ContentId,
-    area: Area,
+    area: AreaId,
     position: Vec3,
     locations: &Locations,
+    areas: &crate::content::Areas,
 ) {
     // A grounded pickup outside a known floor band rests on a wall, roof, or fin.
     const FLOOR_TOLERANCE_M: f32 = 1.0;
 
-    match area {
-        Area::OldRelay => assert!(
+    if area == AreaId::OldRelay {
+        assert!(
             (crate::dungeon::ORIGIN.y - FLOOR_TOLERANCE_M
                 ..=crate::dungeon::ORIGIN.y + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest on the Old Relay floor: grounded height {}",
             position.y
-        ),
-        Area::WormNest => assert!(
+        );
+    } else if area == AreaId::WormNest {
+        assert!(
             (crate::worm_nest::ORIGIN.y - FLOOR_TOLERANCE_M
                 ..=crate::worm_nest::ORIGIN.y + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest on the Worm Nest floor: grounded height {}",
             position.y
-        ),
-        Area::InnCellar => assert!(
+        );
+    } else if area == AreaId::InnCellar {
+        assert!(
             (crate::inn_cellar::ORIGIN.y + crate::inn_cellar::LOWER_FLOOR_Y_LOCAL
                 - FLOOR_TOLERANCE_M
                 ..=crate::inn_cellar::ORIGIN.y
@@ -1262,8 +1270,9 @@ fn assert_pickup_on_area_ground(
                 .contains(&position.y),
             "{id} must rest on an Inn Cellar floor: grounded height {}",
             position.y
-        ),
-        Area::ClaraAbbey => assert!(
+        );
+    } else if area == AreaId::ClaraAbbey {
+        assert!(
             (crate::clara_abbey::ORIGIN.y - FLOOR_TOLERANCE_M
                 ..=crate::clara_abbey::ORIGIN.y
                     + crate::clara_abbey::HALL_LOCAL.y
@@ -1271,18 +1280,17 @@ fn assert_pickup_on_area_ground(
                 .contains(&position.y),
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
-        ),
-        Area::NivalisBasin => {
-            // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
-            if locations.hud_label(Area::NivalisBasin, position) == "HUSHCAP CAVERNS" {
-                assert!(
-                    (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
-                        ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
-                        .contains(&position.y),
-                    "{id} must rest on the cavern floor: grounded height {}",
-                    position.y
-                );
-            }
+        );
+    } else if area == AreaId::NivalisBasin {
+        // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
+        if locations.hud_label(areas, AreaId::NivalisBasin, position) == "HUSHCAP CAVERNS" {
+            assert!(
+                (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
+                    ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
+                    .contains(&position.y),
+                "{id} must rest on the cavern floor: grounded height {}",
+                position.y
+            );
         }
     }
 }
@@ -1299,39 +1307,45 @@ fn area_ground_accepts_each_known_floor() {
     let locations = shipped_locations();
     assert_pickup_on_area_ground(
         id,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + clearance, 110.0),
         &locations,
+        &crate::content::test_areas(),
     );
     assert_pickup_on_area_ground(
         id,
-        Area::OldRelay,
+        AreaId::OldRelay,
         crate::dungeon::ORIGIN + Vec3::new(0.0, clearance, -20.0),
         &locations,
+        &crate::content::test_areas(),
     );
     assert_pickup_on_area_ground(
         id,
-        Area::WormNest,
+        AreaId::WormNest,
         crate::worm_nest::ORIGIN + Vec3::new(0.0, clearance, -18.0),
         &locations,
+        &crate::content::test_areas(),
     );
     assert_pickup_on_area_ground(
         id,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(0.0, -1.9, 60.0),
         &locations,
+        &crate::content::test_areas(),
     );
     assert_pickup_on_area_ground(
         id,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(-54.0, 0.02, -66.0),
         &locations,
+        &crate::content::test_areas(),
     );
     assert_pickup_on_area_ground(
         id,
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(10.5, -0.29, -4.8),
         &locations,
+        &crate::content::test_areas(),
     );
 }
 
@@ -1341,9 +1355,10 @@ fn area_ground_rejects_a_cavern_roof() {
     let locations = shipped_locations();
     assert_pickup_on_area_ground(
         crate::content::ContentId::new("area_ground_probe"),
-        Area::NivalisBasin,
+        AreaId::NivalisBasin,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + 3.0, 110.0),
         &locations,
+        &crate::content::test_areas(),
     );
 }
 
@@ -1353,9 +1368,10 @@ fn area_ground_rejects_an_old_relay_roof() {
     let locations = shipped_locations();
     assert_pickup_on_area_ground(
         crate::content::ContentId::new("area_ground_probe"),
-        Area::OldRelay,
+        AreaId::OldRelay,
         crate::dungeon::ORIGIN + Vec3::new(0.0, 3.0, -20.0),
         &locations,
+        &crate::content::test_areas(),
     );
 }
 
@@ -1395,7 +1411,7 @@ fn bed_save_death_and_reload_restore_the_world() {
         *world.resource::<NextState<GameState>>(),
         NextState::Unchanged
     ));
-    assert_eq!(world.actor_data::<Player>().area, Area::NivalisBasin);
+    assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     assert!(world.get::<Dead>(world.player_entity()).is_none());
     let bed = tent_bed(world);
     world.write_message(SaveAtBed::new(bed));
@@ -1488,9 +1504,9 @@ fn bed_save_death_and_reload_restore_the_world() {
             .any(|name| matches!(name.as_str(), "Level-up overlay" | "Level-up burst")),
         "the restored player should have no level-up effects"
     );
-    super::assert_resident(app.world_mut(), Area::NivalisBasin);
+    super::assert_resident(app.world_mut(), AreaId::NivalisBasin);
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
-    super::wait_for_transfer(&mut app, Area::OldRelay);
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_reloaded_relay(app.world_mut());
     assert_eq!(
         super::relay::gate_passage(&mut app),
@@ -1506,7 +1522,7 @@ fn prepare_saved_state(app: &mut App) {
     assert!(rack.deposit(ItemKind::Trident, false));
     super::power_relay(world);
     super::use_dungeon(app, DungeonTarget::Hatch);
-    super::wait_for_transfer(app, Area::OldRelay);
+    super::wait_for_transfer(app, AreaId::OldRelay);
     super::use_dungeon(app, DungeonTarget::Switch);
     step_until(app, 100, |world| {
         world.resource::<DungeonProgress>().gate_open()
@@ -1536,8 +1552,8 @@ fn prepare_saved_state(app: &mut App) {
             .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
-    super::use_dungeon(app, DungeonTarget::Exit);
-    super::wait_for_transfer(app, Area::NivalisBasin);
+    super::use_portal(app, ShippedMouth::EXIT);
+    super::wait_for_transfer(app, AreaId::NivalisBasin);
     outpost::place_player(app, WorldLayout::Campaign.start());
     let world = app.world_mut();
     world.set_player_data((

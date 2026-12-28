@@ -19,12 +19,15 @@ use crate::{
     inventory::Inventory,
     ranged::RangedCycle,
     weapon::{WeaponAttack, WeaponStance},
-    world::Area,
+    world::AreaId,
 };
 use bevy::prelude::*;
 
+pub use super::movement::PLAYER_COLLIDER_LENGTH;
 use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
 pub use super::movement::PLUTONIAN_COLLIDER_RADIUS_M;
+#[cfg(any(test, feature = "test-support"))]
+pub use super::movement::WALK_SPEED;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub use super::movement::{
@@ -32,11 +35,7 @@ pub use super::movement::{
     TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, input,
 };
 use super::movement::{FootstepCadence, footsteps};
-pub(crate) use super::movement::{
-    PLAYER_COLLIDER_LENGTH, SPRINT_STAMINA_PER_SECOND, face_camera, movement,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use super::movement::{WALK_SPEED, in_recovery_bounds};
+pub(crate) use super::movement::{SPRINT_STAMINA_PER_SECOND, face_camera, movement};
 pub use animation::{
     ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PROFILE_CLIPS, SWORD_SLASH_CLIPS,
     WEAPON_ARM_BONES, directional_walk_clips, profile_clips,
@@ -204,9 +203,11 @@ pub struct NewAppearance(pub PlayerAppearance);
     Equipment
 )]
 pub struct Player {
-    pub area: Area,
-    /// Safe departure pose for rolling back a failed transfer after a fall.
-    pub(crate) fall_recovery_ground: Option<Transform>,
+    pub area: AreaId,
+    /// Where the player last entered the current Area: a transfer
+    /// landing, a checkpoint bed, or the start of a new run. Falling
+    /// outside the map returns the player here, keeping live progress.
+    pub(crate) area_entry_pose: Option<Transform>,
     pub velocity: Vec3,
     pub grounded: bool,
     pub pace: Pace,
@@ -256,9 +257,9 @@ impl PlayerWorldExt for World {
 }
 
 impl Player {
+    /// Reset motion at `start`. Callers that cross Areas set `area` and
+    /// `area_entry_pose` themselves; this never changes either.
     pub fn respawn(&mut self, dodge: &mut Dodge, transform: &mut Transform, start: Vec3) {
-        self.area = Area::default();
-        self.fall_recovery_ground = None;
         transform.translation = start;
         self.velocity = Vec3::ZERO;
         self.jumping = false;
