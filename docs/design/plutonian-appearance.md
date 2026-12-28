@@ -44,6 +44,9 @@ A profile layers four independent visual traits:
   and removing the helmet restores it automatically.
 - **Markings**: identifying dress such as bands, stripes, collars, or wraps
   mounted outside body armour so they remain visible even under helmets and plate.
+  The shoulder band and centre stripe are cloth that hangs close to the body,
+  so each has a fit for the bare cloak and for every body garment,
+  and shows the one made for what is worn.
   Both growths and markings carry a faint self-illumination below eye-light brightness
   so their outlines survive Pluto's dark terrain even when hue is lost.
 - **Role tints**: cloned per-role material tints applied from the original source material

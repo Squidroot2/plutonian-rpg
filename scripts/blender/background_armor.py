@@ -44,6 +44,15 @@ BONES = {
 
 NAMES = tuple(BONES.keys())
 
+# Every body garment, mounted on the spine: the player's field and reinforced
+# armour plus the background pieces above. This is the one list the marking
+# fits and the body-build clearance check both derive from.
+BODY_GARMENTS = (
+    'field_armor',
+    'reinforced_armor',
+    *(name for name, bone in BONES.items() if bone == 'spine'),
+)
+
 
 def frustum_shell(
     name,

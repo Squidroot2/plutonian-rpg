@@ -2,8 +2,12 @@ use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::{Mat4, Vec3};
 use plutonian_game::runtime::{
-    content::{GROWTH_FACET_MATERIAL, GrowthStyle, MARKING_MATERIAL, MarkingStyle, SurfaceRole},
+    content::{
+        BARE_MARKING_FIT, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, MARKING_MATERIAL,
+        MarkingStyle, SurfaceRole, marking_fit,
+    },
     enemy::{ENEMY_MODELS, EnemyModel},
+    equipment::EquipmentSlot,
     loading::CHARACTER_MODEL,
 };
 use std::{
@@ -139,6 +143,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
         }
     }
     if let Some(items) = &items {
+        check_marking_fits(items, &models, &mut failures);
         inventory::check_pickups(items, &models, &mut failures);
         if let Some(gear) = &gear {
             gear.check_consistency(items, &mut failures);
@@ -232,6 +237,36 @@ fn check_markings(character: &Model, models: &BTreeMap<String, Model>, failures:
             min.cmpge(MARKING_MIN_M).all() && max.cmple(MARKING_MAX_M).all(),
             path,
             format!("identity mount on spine exceeds torso envelope (bounds {min:?} to {max:?})"),
+        );
+    }
+}
+
+/// A marking with fits must have one for the bare body and one for every body
+/// item, or it would vanish when that item is worn.
+fn check_marking_fits(items: &Items, models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let garments: Vec<ItemKind> = items
+        .ids()
+        .filter(|&id| items[id].fits_slot(EquipmentSlot::Body))
+        .collect();
+    let expected: BTreeSet<&str> = garments
+        .iter()
+        .map(ItemKind::as_str)
+        .chain([BARE_MARKING_FIT])
+        .collect();
+    for &style in MarkingStyle::ALL {
+        let path = style.model_path();
+        let Some(model) = models.get(path) else {
+            continue;
+        };
+        let fits: BTreeSet<&str> = model
+            .nodes
+            .iter()
+            .filter_map(|node| marking_fit(node.name.as_deref()?))
+            .collect();
+        failures.require(
+            fits.is_empty() || fits == expected,
+            path,
+            format!("fits must match the body items {expected:?} (found {fits:?})"),
         );
     }
 }

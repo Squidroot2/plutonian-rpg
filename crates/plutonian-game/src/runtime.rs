@@ -15,9 +15,10 @@ pub mod clara_abbey {
 }
 pub mod content {
     pub use crate::content::{
-        BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection, DiagnosticSeverity,
-        GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, LoadedCatalogs, MARKING_MATERIAL,
-        MarkingStyle, SurfaceRole, is_model_path, load_catalogs_with_report, positive,
+        BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,
+        DiagnosticSeverity, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, LoadedCatalogs,
+        MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path, load_catalogs_with_report,
+        marking_fit, positive,
     };
 }
 pub mod crossing {
