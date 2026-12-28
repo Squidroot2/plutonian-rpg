@@ -402,6 +402,93 @@ impl QuestDefinition {
                 ));
             }
         }
+
+        self.validate_objective_graph()?;
+        Ok(())
+    }
+
+    fn validate_objective_graph(&self) -> Result<(), String> {
+        // Structural reachability over the objective graph. Conditions are
+        // treated as potentially true; predicate satisfiability and external
+        // event producers are out of scope for this check.
+        let mut forward: Vec<Vec<usize>> = vec![Vec::new(); self.objectives.len()];
+        let mut backward: Vec<Vec<usize>> = vec![Vec::new(); self.objectives.len()];
+        for (index, objective) in self.objectives.iter().enumerate() {
+            for transition in &objective.transitions {
+                if let Destination::Objective(target) = &transition.to {
+                    let target = self
+                        .objective_index(target)
+                        .expect("validated transition target");
+                    forward[index].push(target);
+                    backward[target].push(index);
+                }
+            }
+        }
+        let mut entered = BTreeSet::new();
+        let mut stack = vec![
+            self.objective_index(&self.first_objective)
+                .expect("validated first objective"),
+        ];
+        while let Some(index) = stack.pop() {
+            if entered.insert(index) {
+                stack.extend(forward[index].iter().copied());
+            }
+        }
+        // An objective that can be credited early needs no activation path:
+        // settling marks it completed before it becomes active.
+        let disconnected: BTreeSet<&str> = self
+            .objectives
+            .iter()
+            .enumerate()
+            .filter(|(index, objective)| {
+                !entered.contains(index)
+                    && !objective
+                        .transitions
+                        .iter()
+                        .any(|transition| transition.credit_early)
+            })
+            .map(|(_, objective)| objective.id.as_str())
+            .collect();
+        if !disconnected.is_empty() {
+            return Err(format!(
+                "Quest {} has disconnected objectives with no activation or credit path: {}",
+                self.id,
+                disconnected.iter().copied().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        // Interrupts fail the quest from any active objective, so a quest
+        // with interrupts always has a legal exit.
+        if self.interrupts.is_empty() {
+            let mut can_exit = BTreeSet::new();
+            let mut stack: Vec<usize> = self
+                .objectives
+                .iter()
+                .enumerate()
+                .filter(|(_, objective)| {
+                    objective.transitions.iter().any(|transition| {
+                        matches!(transition.to, Destination::Complete | Destination::Fail(_))
+                    })
+                })
+                .map(|(index, _)| index)
+                .collect();
+            while let Some(index) = stack.pop() {
+                if can_exit.insert(index) {
+                    stack.extend(backward[index].iter().copied());
+                }
+            }
+            let trapped: BTreeSet<&str> = entered
+                .iter()
+                .filter(|index| !can_exit.contains(index))
+                .map(|&index| self.objectives[index].id.as_str())
+                .collect();
+            if !trapped.is_empty() {
+                return Err(format!(
+                    "Quest {} has objectives with no possible exit to completion or failure: {}",
+                    self.id,
+                    trapped.iter().copied().collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -3563,6 +3650,325 @@ mod tests {
                 .expect_err("a failure transition cannot grant early credit")
                 .contains("credit_early")
         );
+    }
+
+    fn graph_transition(when: Condition, to: Destination) -> Transition {
+        Transition {
+            when,
+            to,
+            credit: true,
+            credit_early: false,
+        }
+    }
+
+    fn graph_objective(id: &str, transitions: Vec<Transition>) -> Objective {
+        Objective {
+            id: id.into(),
+            title: "Step".into(),
+            directions: "Directions".into(),
+            transitions,
+        }
+    }
+
+    fn graph_quest(first: &str, objectives: Vec<Objective>) -> QuestDefinition {
+        QuestDefinition {
+            source: SourcePath::default(),
+            id: QuestId::new("graph_fixture"),
+            title: "Graph Fixture".into(),
+            summary: "Summary".into(),
+            completion: "Done".into(),
+            completion_xp: 10,
+            outpost_only: false,
+            requires_beacon: false,
+            depends_on: Vec::new(),
+            critical: false,
+            starts_when: vec![Condition::SessionStart],
+            first_objective: first.into(),
+            interrupts: Vec::new(),
+            objectives,
+        }
+    }
+
+    fn graph_error(quest: &QuestDefinition) -> String {
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect_err("structurally invalid quest")
+    }
+
+    #[test]
+    fn disconnected_objectives_and_entered_traps_are_rejected_structurally() {
+        // An isolated objective has no activation or credit path.
+        let quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Complete,
+                    )],
+                ),
+                graph_objective(
+                    "orphan",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::RecoveredCore),
+                        Destination::Complete,
+                    )],
+                ),
+            ],
+        );
+        let error = graph_error(&quest);
+        assert!(error.contains("graph_fixture"), "{error}");
+        assert!(error.contains("orphan"), "{error}");
+        assert!(error.contains("disconnected"), "{error}");
+        assert!(error.contains("no activation or credit"), "{error}");
+        assert!(!error.contains("no possible exit"), "{error}");
+
+        // A disconnected pair is named together, still as missing entry.
+        let quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Complete,
+                    )],
+                ),
+                graph_objective(
+                    "pair_a",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::RecoveredCore),
+                        Destination::Objective("pair_b".into()),
+                    )],
+                ),
+                graph_objective(
+                    "pair_b",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::ReturnedCore),
+                        Destination::Objective("pair_a".into()),
+                    )],
+                ),
+            ],
+        );
+        let error = graph_error(&quest);
+        assert!(
+            error.contains("pair_a") && error.contains("pair_b"),
+            "{error}"
+        );
+        assert!(error.contains("disconnected"), "{error}");
+        assert!(!error.contains("no possible exit"), "{error}");
+
+        // An entered fresh-action loop with no terminal or interrupt exit is
+        // a trap: the diagnostic says missing exit, not missing entry.
+        let quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Objective("loop_a".into()),
+                    )],
+                ),
+                graph_objective(
+                    "loop_a",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::RecoveredCore),
+                        Destination::Objective("loop_b".into()),
+                    )],
+                ),
+                graph_objective(
+                    "loop_b",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::ReturnedCore),
+                        Destination::Objective("loop_a".into()),
+                    )],
+                ),
+            ],
+        );
+        let error = graph_error(&quest);
+        assert!(
+            error.contains("loop_a") && error.contains("loop_b"),
+            "{error}"
+        );
+        assert!(error.contains("no possible exit"), "{error}");
+        assert!(!error.contains("disconnected"), "{error}");
+    }
+
+    #[test]
+    fn branching_looping_and_interrupted_quests_keep_legal_exits() {
+        // Failure and completion branches both count as exits.
+        let quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![
+                        graph_transition(
+                            Condition::Action(QuestAction::TalkedToNemi),
+                            Destination::Objective("mid".into()),
+                        ),
+                        graph_transition(
+                            Condition::Action(QuestAction::InspectedSealedHatch),
+                            Destination::Fail("Gave up".into()),
+                        ),
+                    ],
+                ),
+                graph_objective(
+                    "mid",
+                    vec![
+                        graph_transition(
+                            Condition::Action(QuestAction::RecoveredCore),
+                            Destination::Complete,
+                        ),
+                        graph_transition(
+                            Condition::Action(QuestAction::ReturnedCore),
+                            Destination::Fail("Spoiled".into()),
+                        ),
+                    ],
+                ),
+            ],
+        );
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect("branching failure and completion validate");
+
+        // A fresh-event loop with an event exit is not a trap.
+        let quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Objective("loop".into()),
+                    )],
+                ),
+                graph_objective(
+                    "loop",
+                    vec![
+                        graph_transition(
+                            Condition::Action(QuestAction::RecoveredCore),
+                            Destination::Objective("step".into()),
+                        ),
+                        graph_transition(
+                            Condition::Event(QuestEvent::Greeted(NpcId::Nemi)),
+                            Destination::Objective("finish".into()),
+                        ),
+                    ],
+                ),
+                graph_objective(
+                    "finish",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::ReturnedCore),
+                        Destination::Complete,
+                    )],
+                ),
+            ],
+        );
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect("loop with a fresh-event exit validates");
+
+        // A quest-level interrupt is an exit from every objective.
+        let mut quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Objective("loop".into()),
+                    )],
+                ),
+                graph_objective(
+                    "loop",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::RecoveredCore),
+                        Destination::Objective("loop".into()),
+                    )],
+                ),
+            ],
+        );
+        quest.interrupts = vec![Interrupt {
+            on: QuestAction::AttackedNemi,
+            reason: "Attacked Nemi".into(),
+        }];
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect("an interrupt exit keeps the loop legal");
+    }
+
+    #[test]
+    fn early_credit_fixture_validates_and_settle_credits_before_activation() {
+        let id = QuestId::new("graph_early_credit");
+        let recover = graph_objective(
+            "recover",
+            vec![
+                graph_transition(
+                    Condition::Action(QuestAction::RecoveredCore),
+                    Destination::Objective("finish".into()),
+                ),
+                Transition {
+                    when: Condition::Occurred(QuestAction::RecoveredCore),
+                    to: Destination::Objective("finish".into()),
+                    credit: true,
+                    credit_early: true,
+                },
+            ],
+        );
+        let mut quest = graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Objective("recover".into()),
+                    )],
+                ),
+                recover,
+                graph_objective(
+                    "finish",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::ReturnedCore),
+                        Destination::Complete,
+                    )],
+                ),
+            ],
+        );
+        quest.id = id;
+        quest
+            .validate(&BTreeSet::from([id]))
+            .expect("early-credit fixture validates structurally");
+
+        // The same analysis agrees with gameplay: settling credits the
+        // future objective before activation, then advances through it.
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest);
+        catalog.validate().expect("fixture catalog validates");
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
+        journal.record(QuestAction::RecoveredCore);
+        let progress = &journal.progress[&id];
+        assert_eq!(
+            progress.outcome,
+            QuestOutcome::Active(0),
+            "still on the first objective"
+        );
+        assert!(
+            progress.completed.contains(&1),
+            "recover credited early: {:?}",
+            progress.completed
+        );
+        journal.record(QuestAction::TalkedToNemi);
+        assert_eq!(
+            journal.progress[&id].outcome,
+            QuestOutcome::Active(2),
+            "settling advances through the credited objective"
+        );
+        journal.record(QuestAction::ReturnedCore);
+        assert!(journal.is_complete(id));
     }
 
     fn quest_with_dependency(
