@@ -57,6 +57,11 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
 - **Equipment and pickups**: store worn equipment in its attachment frame (`spine` for body armor, `head` for helmets, `spear_grip` / `musket_grip` / wrist sockets for weapons, matching holster sockets on `spine` for stowed gear).
   `--export` writes the bone-local `_worn.glb` and centers a base-origin pickup export from the same source.
   Recheck fit after changing the character rig.
+- **Marking fits**: `marking_shoulder_band` and `marking_centre_stripe` hold one `Fit <item>` node per body item, plus `Fit bare`,
+  draped by `markings.py` over the shipped garment sources.
+  After adding or reshaping a body garment, list it in `BODY_GARMENTS` or `background_armor.BONES` and rebuild with `-- --markings`;
+  `plutonian-assets` fails when a body item has no fit.
+  In a preview recipe, set `fit: "<item>"` on the marking's effect to match the garment staged with it.
 - **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/plutonian_appearance.rs`.
   Leave keys at zero, never animate them, and keep feet, hands, cuffs, and the head unshaped.
   After editing a build or body armor, verify landmarks and armor clearance read-only:

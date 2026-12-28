@@ -33,8 +33,9 @@ pub use placements::{
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
-    AppearanceChoices, AppearancePiece, BodyBuild, GROWTH_FACET_MATERIAL, GrowthStyle,
-    MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL, SurfaceRole,
+    AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
+    GrowthStyle, MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL,
+    SurfaceRole, marking_fit,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;

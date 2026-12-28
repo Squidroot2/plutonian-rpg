@@ -271,6 +271,8 @@ pub(super) struct Effect {
     direction: Option<[f32; 3]>,
     scale: Option<f32>,
     pub pose: Option<ClipSample>,
+    /// The body item a draped marking is fitted to. Defaults to the bare fit.
+    pub fit: Option<String>,
 }
 
 impl Effect {
