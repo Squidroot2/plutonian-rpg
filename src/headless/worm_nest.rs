@@ -3414,7 +3414,7 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         world
             .query::<&AreaInstance>()
             .iter(world)
-            .any(|inst| inst.area == Area::Surface && AreaInstance::ready(inst))
+            .any(|inst| inst.area == Area::NivalisBasin && AreaInstance::ready(inst))
     });
     let worm_speed = app
         .world()
@@ -3464,7 +3464,7 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
         .world_mut()
         .run_system_once(move |navigation: crate::navigation::Navigation| {
             navigation.find_path(
-                Area::Surface,
+                Area::NivalisBasin,
                 crate::navigation::AgentSize::Large,
                 rim_ground,
                 home_ground,
