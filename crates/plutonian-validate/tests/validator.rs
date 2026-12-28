@@ -1,34 +1,34 @@
+use plutonian_game::content::{
+    Enemies, Npcs, Placements, VALIDATED_CATALOG_PATHS, catalog_relative_path,
+    test_support::TempDataRoot,
+};
 use std::{fs, path::Path, process::Command};
+
+/// The placements catalog path and its index in the shared validation
+/// order, derived from `VALIDATED_CATALOG_PATHS` so a new catalog cannot
+/// leave these tests with a stale copy of the order (or of the prefix
+/// reported before placements).
+fn placements_and_index() -> (&'static str, usize) {
+    let placements = catalog_relative_path::<Placements>();
+    let index = VALIDATED_CATALOG_PATHS
+        .iter()
+        .position(|path| *path == placements)
+        .expect("placements catalog is in the validation order");
+    (placements, index)
+}
 
 #[test]
 fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
-    let root =
-        std::env::temp_dir().join(format!("plutonian-validate-report-{}", std::process::id()));
-    copy_data(&root);
+    let temp = TempDataRoot::copy_shipped("validate-report");
+    let root = temp.path();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
             .arg("--data-root")
-            .arg(&root)
+            .arg(root)
             .output()
             .expect("run validator")
     };
-    let catalogs = [
-        "areas/catalog.area.ron",
-        "items/catalog.item.ron",
-        "shops/catalog.shop.ron",
-        "enemies/catalog.enemy.ron",
-        "world/catalog.placement.ron",
-        "npcs/catalog.npc.ron",
-        "powers/catalog.power.ron",
-        "recipes/catalog.recipe.ron",
-        "locations/catalog.location.ron",
-        "backgrounds/catalog.background.ron",
-        "skills/catalog.skill.ron",
-        "statuses/catalog.status.ron",
-        "dialogue/catalog.dialogue.ron",
-        "quests/catalog.quest.ron",
-        "facts/catalog.fact.ron",
-    ];
+    let (placements, placements_index) = placements_and_index();
     let output = run();
     assert!(
         output.status.success(),
@@ -37,29 +37,25 @@ fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
     );
     let reported = String::from_utf8(output.stdout).expect("UTF-8 report");
     assert!(
-        reported
-            .lines()
-            .eq(catalogs.iter().map(|path| format!("Validated {path}")))
+        reported.lines().eq(VALIDATED_CATALOG_PATHS
+            .iter()
+            .map(|path| format!("Validated {path}")))
     );
 
-    fs::write(root.join("world/catalog.placement.ron"), "(").expect("write malformed catalog");
+    fs::write(root.join(placements), "(").expect("write malformed catalog");
     let output = run();
     assert!(!output.status.success());
     let partial = String::from_utf8(output.stdout).expect("UTF-8 partial report");
-    assert!(partial.lines().eq(reported.lines().take(4)));
-    assert!(String::from_utf8_lossy(&output.stderr).starts_with("world/catalog.placement.ron: "));
-    fs::remove_dir_all(root).expect("remove validator fixture");
+    assert!(partial.lines().eq(reported.lines().take(placements_index)));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with(&format!("{placements}: ")));
 }
 
 #[test]
 fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
-    let root = std::env::temp_dir().join(format!(
-        "plutonian-validate-{}-{}",
-        std::process::id(),
-        std::thread::current().name().unwrap_or("test")
-    ));
-    copy_data(&root);
-    let enemies = root.join("enemies/catalog.enemy.ron");
+    let temp = TempDataRoot::copy_shipped("validate-loot");
+    let root = temp.path();
+    let enemies_path = catalog_relative_path::<Enemies>();
+    let enemies = root.join(enemies_path);
     let content = fs::read_to_string(&enemies).expect("read fixture enemies");
     let original = "(item: \"worm_meat\", min: 1, max: 1, chance: 1.0)";
     for (entry, item) in [
@@ -89,33 +85,26 @@ fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
         fs::write(&enemies, broken).expect("write broken enemy fixture");
         let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
             .arg("--data-root")
-            .arg(&root)
+            .arg(root)
             .output()
             .expect("run validator");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{entry}");
-        for expected in [
-            "enemies/catalog.enemy.ron",
-            "ice_worm",
-            "loot entry 0",
-            item,
-        ] {
+        for expected in [enemies_path, "ice_worm", "loot entry 0", item] {
             assert!(stderr.contains(expected), "{entry}: {stderr}");
         }
     }
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
 fn reports_a_broken_module_of_a_custom_data_root_by_path() {
-    let root =
-        std::env::temp_dir().join(format!("plutonian-validate-modules-{}", std::process::id()));
-    copy_data(&root);
+    let temp = TempDataRoot::copy_shipped("validate-modules");
+    let root = temp.path();
     let module = root.join("quests/waystone_road.quest.ron");
     fs::remove_file(&module).expect("remove shipped module");
     let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
         .arg("--data-root")
-        .arg(&root)
+        .arg(root)
         .output()
         .expect("run validator");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -126,14 +115,12 @@ fn reports_a_broken_module_of_a_custom_data_root_by_path() {
     ] {
         assert!(stderr.contains(expected), "{stderr}");
     }
-    fs::remove_dir_all(root).expect("remove validator fixture");
 }
 
 #[test]
 fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
-    let root =
-        std::env::temp_dir().join(format!("plutonian-validate-warning-{}", std::process::id()));
-    copy_data(&root);
+    let temp = TempDataRoot::copy_shipped("validate-warning");
+    let root = temp.path();
     let run = |root: &Path| {
         Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
             .arg("--data-root")
@@ -142,8 +129,9 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
             .output()
             .expect("run validator")
     };
+    let (placements, placements_index) = placements_and_index();
 
-    let first = run(&root);
+    let first = run(root);
     assert!(
         first.status.success(),
         "{}",
@@ -155,19 +143,19 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
         ["warning: controlled test diagnostic"]
     );
     let stdout = String::from_utf8_lossy(&first.stdout);
-    assert!(
-        stdout.ends_with("Validated facts/catalog.fact.ron\n"),
-        "{stdout}"
-    );
+    let last = VALIDATED_CATALOG_PATHS
+        .last()
+        .expect("validation order is not empty");
+    assert!(stdout.ends_with(&format!("Validated {last}\n")), "{stdout}");
 
     // Stable output: an identical run reports byte-identical streams.
-    let second = run(&root);
+    let second = run(root);
     assert_eq!(second.stdout, first.stdout);
     assert_eq!(second.stderr, first.stderr);
 
     // A warning followed by an error still fails at the first error.
-    fs::write(root.join("world/catalog.placement.ron"), "(").expect("write malformed catalog");
-    let output = run(&root);
+    fs::write(root.join(placements), "(").expect("write malformed catalog");
+    let output = run(root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut lines = stderr.lines();
@@ -175,30 +163,25 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
     assert!(
         lines
             .next()
-            .is_some_and(|line| line.starts_with("world/catalog.placement.ron: ")),
+            .is_some_and(|line| line.starts_with(&format!("{placements}: "))),
         "{stderr}"
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(
-        stdout.lines().collect::<Vec<_>>(),
-        [
-            "Validated areas/catalog.area.ron",
-            "Validated items/catalog.item.ron",
-            "Validated shops/catalog.shop.ron",
-            "Validated enemies/catalog.enemy.ron"
-        ]
+    assert!(
+        stdout
+            .lines()
+            .eq(VALIDATED_CATALOG_PATHS[..placements_index]
+                .iter()
+                .map(|path| format!("Validated {path}")))
     );
-    fs::remove_dir_all(root).expect("remove validator fixture");
 }
 
 #[test]
 fn unknown_npc_loadout_item_names_record_field_and_value() {
-    let root = std::env::temp_dir().join(format!(
-        "plutonian-validate-npc-loadout-{}",
-        std::process::id()
-    ));
-    copy_data(&root);
-    let npcs = root.join("npcs/catalog.npc.ron");
+    let temp = TempDataRoot::copy_shipped("validate-npc-loadout");
+    let root = temp.path();
+    let npcs_path = catalog_relative_path::<Npcs>();
+    let npcs = root.join(npcs_path);
     let content = fs::read_to_string(&npcs).expect("read fixture npcs");
     let broken = content.replacen(
         r#"(slot: MainHand, item: "guard_polearm")"#,
@@ -209,13 +192,13 @@ fn unknown_npc_loadout_item_names_record_field_and_value() {
     fs::write(&npcs, broken).expect("write broken npc fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
         .arg("--data-root")
-        .arg(&root)
+        .arg(root)
         .output()
         .expect("run validator");
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     for expected in [
-        "npcs/catalog.npc.ron",
+        npcs_path,
         "sella",
         "field equipment[",
         "].item",
@@ -223,17 +206,14 @@ fn unknown_npc_loadout_item_names_record_field_and_value() {
     ] {
         assert!(stderr.contains(expected), "{stderr}");
     }
-    fs::remove_dir_all(root).expect("remove validator fixture");
 }
 
 #[test]
 fn unknown_placement_enemy_names_record_field_and_value() {
-    let root = std::env::temp_dir().join(format!(
-        "plutonian-validate-placement-enemy-{}",
-        std::process::id()
-    ));
-    copy_data(&root);
-    let placements = root.join("world/catalog.placement.ron");
+    let temp = TempDataRoot::copy_shipped("validate-placement-enemy");
+    let root = temp.path();
+    let placements_path = catalog_relative_path::<Placements>();
+    let placements = root.join(placements_path);
     let content = fs::read_to_string(&placements).expect("read fixture placements");
     let broken = content.replacen(
         r#"(id: "relay_roach", enemy: "relay_roach""#,
@@ -247,50 +227,17 @@ fn unknown_placement_enemy_names_record_field_and_value() {
     fs::write(&placements, broken).expect("write broken placement fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
         .arg("--data-root")
-        .arg(&root)
+        .arg(root)
         .output()
         .expect("run validator");
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     for expected in [
-        "world/catalog.placement.ron",
+        placements_path,
         "relay_roach",
         "field enemy",
         "missing_enemy",
     ] {
         assert!(stderr.contains(expected), "{stderr}");
-    }
-    fs::remove_dir_all(root).expect("remove validator fixture");
-}
-
-fn copy_data(root: &Path) {
-    // Copy the catalogs the validator needs for a fully valid root.
-    for directory in [
-        "areas",
-        "items",
-        "shops",
-        "enemies",
-        "npcs",
-        "world",
-        "powers",
-        "recipes",
-        "locations",
-        "backgrounds",
-        "skills",
-        "statuses",
-        "dialogue",
-        "quests",
-        "facts",
-    ] {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../data")
-            .join(directory);
-        let destination = root.join(directory);
-        fs::create_dir_all(&destination).expect("create fixture directory");
-        for entry in fs::read_dir(source).expect("read shipped catalog directory") {
-            let entry = entry.expect("read catalog entry");
-            fs::copy(entry.path(), destination.join(entry.file_name()))
-                .expect("copy catalog fixture");
-        }
     }
 }

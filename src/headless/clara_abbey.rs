@@ -315,13 +315,15 @@ fn the_guest_bed_saves_on_arrival_and_recovers_the_player_in_the_abbey() {
     assert!(slot.load_into(
         0,
         &mut app.world_mut().resource_mut::<RunSave>(),
-        crate::content::test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        crate::content::SaveCatalogs {
+            items: crate::content::test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
 
     reload(&mut app);

@@ -180,13 +180,15 @@ fn assert_threshold_bed_save_survives_title_load(
     assert!(slot.load_into(
         0,
         &mut loaded_run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        placements,
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements,
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     let loaded_snapshot = loaded_run
         .checkpoint()

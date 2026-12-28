@@ -17,15 +17,15 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     interact_with(&mut world, bed);
     let mut added = read_save(&dir.path()).expect("checkpoint predates the placement");
     added
-        .apply_catalogs(
-            &items,
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            &placements,
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: &items,
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: &placements,
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("new placements permit old saves");
     assert!(
         !added.encounters.contains_key(&encounter),
@@ -82,15 +82,15 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     assert!(!saved.corpse_loot.contains_key(&encounter));
     assert!(
         saved
-            .apply_catalogs(
-                test_items(),
-                crate::content::test_shops(),
-                &crate::content::test_npcs(),
-                &placements,
-                crate::content::test_powers(),
-                crate::content::test_recipes(),
-                crate::content::test_skills(),
-            )
+            .apply_catalogs(SaveCatalogs {
+                items: test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: &placements,
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },)
             .expect_err("dropped variants need their item definition")
             .contains("relay_pike")
     );
@@ -100,15 +100,15 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
 
     let mut saved = read_save(&dir.path()).expect("checkpoint after removing the dropped pickup");
     saved
-        .apply_catalogs(
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("removed placements do not invalidate the checkpoint");
     assert!(!saved.encounters.contains_key(&encounter));
     assert!(saved.collected_pickups.contains(&pickup.id));
@@ -153,15 +153,15 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
         50
     );
     saved
-        .apply_catalogs(
-            &items,
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: &items,
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("gear can go into the bag");
     assert!(saved.equipment.get(EquipmentSlot::Body).is_none());
     assert_eq!(saved.inventory.count(ItemKind::FieldArmor), 1);

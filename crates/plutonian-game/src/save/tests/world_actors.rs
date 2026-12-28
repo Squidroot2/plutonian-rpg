@@ -141,13 +141,15 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
     assert!(slot.load_into(
         0,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        test_placements(),
-        test_powers(),
-        test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: test_placements(),
+            powers: test_powers(),
+            recipes: test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     let saved = run.checkpoint().expect("loaded checkpoint");
     assert_eq!(saved.inventory, expected_bag);
@@ -201,13 +203,15 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
         assert!(!slot.load_into(
             0,
             &mut run,
-            items,
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            test_placements(),
-            test_powers(),
-            test_recipes(),
-            crate::content::test_skills(),
+            SaveCatalogs {
+                items,
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: test_placements(),
+                powers: test_powers(),
+                recipes: test_recipes(),
+                skills: crate::content::test_skills(),
+            },
         ));
         assert!(slot.error().is_some_and(|message| message.contains(error)));
         assert!(run.checkpoint().is_none());

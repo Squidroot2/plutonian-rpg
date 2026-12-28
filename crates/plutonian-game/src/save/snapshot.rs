@@ -245,16 +245,16 @@ impl Snapshot {
                 .all(|merchant| merchant.is_valid(self.world.day))
     }
 
-    pub(super) fn apply_catalogs(
-        &mut self,
-        items: &Items,
-        shops: &Shops,
-        npcs: &Npcs,
-        placements: &Placements,
-        powers: &Powers,
-        recipes: &Recipes,
-        skills: &Skills,
-    ) -> Result<(), String> {
+    pub(super) fn apply_catalogs(&mut self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
+        let SaveCatalogs {
+            items,
+            shops,
+            npcs,
+            placements,
+            powers,
+            recipes,
+            skills,
+        } = catalogs;
         if let Some(id) = self
             .world
             .unlocked_shops

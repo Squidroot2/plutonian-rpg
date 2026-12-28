@@ -431,19 +431,19 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
     let backgrounds = test_backgrounds();
     let assert_rejected = |catalog: &str, npcs: &Npcs, entry: &str, reason: &str| {
         let placements: Placements = ron::from_str(catalog).expect("invalid entries still parse");
-        let boot_error = validate_catalogs(
-            &test_areas(),
+        let boot_error = validate_catalogs(ValidationCatalogs {
+            areas: &test_areas(),
             items,
-            test_shops(),
+            shops: test_shops(),
             enemies,
-            &placements,
+            placements: &placements,
             npcs,
-            test_powers(),
-            test_recipes(),
-            &backgrounds,
-            test_skills(),
-            test_statuses(),
-        )
+            powers: test_powers(),
+            recipes: test_recipes(),
+            backgrounds: &backgrounds,
+            skills: test_skills(),
+            statuses: test_statuses(),
+        })
         .expect_err("boot rejects an invalid guard post")
         .to_string();
         std::fs::write(&placement_path, catalog).expect("test placement catalog writes");
@@ -583,19 +583,19 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
     invalid
         .links
         .retain(|link| link.from != stranded && link.to != stranded);
-    let boot_error = validate_catalogs(
-        &test_areas(),
-        test_items(),
-        test_shops(),
-        test_enemies(),
-        test_placements(),
-        &test_npcs(),
-        test_powers(),
-        test_recipes(),
-        &test_backgrounds(),
-        &invalid,
-        test_statuses(),
-    )
+    let boot_error = validate_catalogs(ValidationCatalogs {
+        areas: &test_areas(),
+        items: test_items(),
+        shops: test_shops(),
+        enemies: test_enemies(),
+        placements: test_placements(),
+        npcs: &test_npcs(),
+        powers: test_powers(),
+        recipes: test_recipes(),
+        backgrounds: &test_backgrounds(),
+        skills: &invalid,
+        statuses: test_statuses(),
+    })
     .expect_err("boot rejects a skill graph with an unreachable perk")
     .to_string();
     assert!(boot_error.contains(&stranded.to_string()), "{boot_error}");
@@ -914,19 +914,19 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
 
 fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
     let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
-    let boot_error = validate_catalogs(
-        &test_areas(),
-        test_items(),
-        test_shops(),
-        test_enemies(),
-        &placements,
-        &test_npcs(),
-        test_powers(),
-        test_recipes(),
-        &test_backgrounds(),
-        test_skills(),
-        test_statuses(),
-    )
+    let boot_error = validate_catalogs(ValidationCatalogs {
+        areas: &test_areas(),
+        items: test_items(),
+        shops: test_shops(),
+        enemies: test_enemies(),
+        placements: &placements,
+        npcs: &test_npcs(),
+        powers: test_powers(),
+        recipes: test_recipes(),
+        backgrounds: &test_backgrounds(),
+        skills: test_skills(),
+        statuses: test_statuses(),
+    })
     .expect_err("boot validation must reject invalid inn infestation placement")
     .to_string();
     for needle in expected {
@@ -1140,19 +1140,19 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
     for (name, mutate, expected) in cases {
         let mut placements = test_placements().clone();
         mutate(&mut placements);
-        let error = validate_catalogs(
-            &test_areas(),
-            test_items(),
-            test_shops(),
-            test_enemies(),
-            &placements,
-            &test_npcs(),
-            test_powers(),
-            test_recipes(),
-            &test_backgrounds(),
-            test_skills(),
-            test_statuses(),
-        )
+        let error = validate_catalogs(ValidationCatalogs {
+            areas: &test_areas(),
+            items: test_items(),
+            shops: test_shops(),
+            enemies: test_enemies(),
+            placements: &placements,
+            npcs: &test_npcs(),
+            powers: test_powers(),
+            recipes: test_recipes(),
+            backgrounds: &test_backgrounds(),
+            skills: test_skills(),
+            statuses: test_statuses(),
+        })
         .expect_err(&format!("{name}: validation must fail"))
         .to_string();
         assert!(

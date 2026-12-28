@@ -44,7 +44,7 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit, PowerHit},
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
-        Powers, Recipes, ShopId, Shops, Skills,
+        SaveCatalogs, ShopId, Skills,
     },
     crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueClick},
