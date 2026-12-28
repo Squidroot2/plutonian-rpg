@@ -1299,13 +1299,15 @@ pub(crate) fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, S
             slot.load_into(
                 0,
                 &mut run,
-                test_items(),
-                crate::content::test_shops(),
-                &crate::content::test_npcs(),
-                test_placements(),
-                test_powers(),
-                test_recipes(),
-                crate::content::test_skills(),
+                SaveCatalogs {
+                    items: test_items(),
+                    shops: crate::content::test_shops(),
+                    npcs: &crate::content::test_npcs(),
+                    placements: test_placements(),
+                    powers: test_powers(),
+                    recipes: test_recipes(),
+                    skills: crate::content::test_skills(),
+                },
             ),
             "{label} must load: {:?}",
             slot.error()

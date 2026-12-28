@@ -30,18 +30,18 @@ fn status_catalog_loads_at_boot_and_validates_in_boot_and_tool_paths() {
 
     let mut invalid = test_statuses().clone();
     invalid.statuses[0].group = ContentId::new("missing_group");
-    let boot_error = validate_catalogs(
-        test_items(),
-        plutonian_game::content::test_shops(),
-        test_enemies(),
-        test_placements(),
-        &test_npcs(),
-        test_powers(),
-        test_recipes(),
-        &test_backgrounds(),
-        test_skills(),
-        &invalid,
-    )
+    let boot_error = validate_catalogs(crate::content::ValidationCatalogs {
+        items: test_items(),
+        shops: plutonian_game::content::test_shops(),
+        enemies: test_enemies(),
+        placements: test_placements(),
+        npcs: &test_npcs(),
+        powers: test_powers(),
+        recipes: test_recipes(),
+        backgrounds: &test_backgrounds(),
+        skills: test_skills(),
+        statuses: &invalid,
+    })
     .expect_err("boot validation rejects a status referencing a missing group")
     .to_string();
     assert!(boot_error.contains("missing_group"), "{boot_error}");

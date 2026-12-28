@@ -404,13 +404,15 @@ fn assert_restored_session(app: &mut App, case: BedHitCase, expected_reason: &st
             slot.load_into(
                 index,
                 &mut run,
-                world.resource::<Items>(),
-                world.resource::<crate::content::Shops>(),
-                world.resource::<crate::content::Npcs>(),
-                world.resource::<Placements>(),
-                world.resource::<Powers>(),
-                world.resource::<Recipes>(),
-                world.resource::<Skills>(),
+                crate::content::SaveCatalogs {
+                    items: world.resource::<Items>(),
+                    shops: world.resource::<crate::content::Shops>(),
+                    npcs: world.resource::<crate::content::Npcs>(),
+                    placements: world.resource::<Placements>(),
+                    powers: world.resource::<Powers>(),
+                    recipes: world.resource::<Recipes>(),
+                    skills: world.resource::<Skills>(),
+                },
             ),
             "written .save file loads from disk through SaveSlot"
         );

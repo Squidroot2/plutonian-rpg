@@ -116,13 +116,15 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
     assert!(!slot.load_into(
         index,
         &mut run,
-        test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        crate::content::test_skills(),
+        SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        },
     ));
     assert!(slot.error().expect("load error").contains("removed_recipe"));
     let known = &run.checkpoint().expect("old checkpoint retained").recipes;
@@ -181,15 +183,15 @@ fn known_and_active_powers_survive_save_round_trip() {
     interact_with(&mut world, bed);
     let mut saved = read_save(&dir.path()).expect("reload save with powers");
     saved
-        .apply_catalogs(
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
-        )
+        .apply_catalogs(SaveCatalogs {
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
         .expect("validate saved powers");
     let restored = saved.player_powers();
     assert!(restored.knows(heal));
@@ -231,13 +233,15 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
         let loaded = slot.load_into(
             index,
             run,
-            test_items(),
-            crate::content::test_shops(),
-            &crate::content::test_npcs(),
-            crate::content::test_placements(),
-            crate::content::test_powers(),
-            crate::content::test_recipes(),
-            crate::content::test_skills(),
+            SaveCatalogs {
+                items: test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: crate::content::test_placements(),
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },
         );
         (loaded, slot)
     };

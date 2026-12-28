@@ -1126,13 +1126,15 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
     assert!(slot.load_into(
         0,
         &mut run,
-        crate::content::test_items(),
-        crate::content::test_shops(),
-        &crate::content::test_npcs(),
-        crate::content::test_placements(),
-        crate::content::test_powers(),
-        crate::content::test_recipes(),
-        &skills,
+        crate::content::SaveCatalogs {
+            items: crate::content::test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: &skills,
+        },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;
     crate::headless_harness::load_session(&mut app);

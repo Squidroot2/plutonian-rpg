@@ -65,6 +65,7 @@ use crate::{
 };
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
+    ecs::system::SystemParam,
     prelude::*,
 };
 use serde::{Deserialize, Deserializer, de::Error as _};
@@ -268,13 +269,6 @@ pub struct LoadedCatalogs {
     pub(crate) locations: Option<Locations>,
     pub backgrounds: Backgrounds,
     pub(crate) skills: Option<Skills>,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Loaded and validated by the shared loader; read in tests and consumed by runtime status application in #900"
-        )
-    )]
     pub(crate) statuses: Option<Statuses>,
     #[cfg_attr(
         not(test),
@@ -285,6 +279,100 @@ pub struct LoadedCatalogs {
     )]
     pub(crate) dialogue: Option<DialogueCatalog>,
     pub quests: Option<QuestCatalog>,
+}
+
+/// The catalogs a checkpoint restore validates against, borrowed rather
+/// than owned so runtime callers pass the catalog resources directly.
+#[derive(Clone, Copy)]
+pub struct SaveCatalogs<'a> {
+    pub items: &'a Items,
+    pub shops: &'a Shops,
+    pub npcs: &'a Npcs,
+    pub placements: &'a Placements,
+    pub powers: &'a Powers,
+    pub recipes: &'a Recipes,
+    pub skills: &'a Skills,
+}
+
+/// The catalogs whole-set validation checks against each other, borrowed
+/// rather than owned so boot and tool callers pass catalogs by reference.
+#[derive(Clone, Copy)]
+pub struct ValidationCatalogs<'a> {
+    pub items: &'a Items,
+    pub shops: &'a Shops,
+    pub enemies: &'a Enemies,
+    pub placements: &'a Placements,
+    pub npcs: &'a Npcs,
+    pub powers: &'a Powers,
+    pub recipes: &'a Recipes,
+    pub backgrounds: &'a Backgrounds,
+    pub skills: &'a Skills,
+    pub statuses: &'a Statuses,
+}
+
+impl LoadedCatalogs {
+    /// Bundle the catalogs a checkpoint restore needs.
+    /// Returns `None` when the selection that loaded these catalogs did
+    /// not include the skill graph.
+    pub fn save_catalogs(&self) -> Option<SaveCatalogs<'_>> {
+        let skills = self.skills.as_ref()?;
+        Some(SaveCatalogs {
+            items: &self.items,
+            shops: &self.shops,
+            npcs: &self.npcs,
+            placements: &self.placements,
+            powers: &self.powers,
+            recipes: &self.recipes,
+            skills,
+        })
+    }
+
+    /// Bundle the catalogs whole-set validation checks.
+    /// Returns `None` when the selection that loaded these catalogs did
+    /// not include the skill graph or the status catalog.
+    pub fn validation_catalogs(&self) -> Option<ValidationCatalogs<'_>> {
+        let skills = self.skills.as_ref()?;
+        let statuses = self.statuses.as_ref()?;
+        Some(ValidationCatalogs {
+            items: &self.items,
+            shops: &self.shops,
+            enemies: &self.enemies,
+            placements: &self.placements,
+            npcs: &self.npcs,
+            powers: &self.powers,
+            recipes: &self.recipes,
+            backgrounds: &self.backgrounds,
+            skills,
+            statuses,
+        })
+    }
+}
+
+/// The save catalogs as Bevy resources, for systems that restore a
+/// checkpoint without naming every catalog resource themselves.
+#[derive(SystemParam)]
+pub struct SaveCatalogResources<'w> {
+    items: Res<'w, Items>,
+    shops: Res<'w, Shops>,
+    npcs: Res<'w, Npcs>,
+    placements: Res<'w, Placements>,
+    powers: Res<'w, Powers>,
+    recipes: Res<'w, Recipes>,
+    skills: Res<'w, Skills>,
+}
+
+impl SaveCatalogResources<'_> {
+    pub fn save_catalogs(&self) -> SaveCatalogs<'_> {
+        SaveCatalogs {
+            items: &self.items,
+            shops: &self.shops,
+            npcs: &self.npcs,
+            placements: &self.placements,
+            powers: &self.powers,
+            recipes: &self.recipes,
+            skills: &self.skills,
+        }
+    }
 }
 
 /// How serious a catalog finding is.
@@ -558,18 +646,19 @@ pub fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io:
     })
 }
 
-pub fn validate_catalogs(
-    items: &Items,
-    shops: &Shops,
-    enemies: &Enemies,
-    placements: &Placements,
-    npcs: &Npcs,
-    powers: &Powers,
-    recipes: &Recipes,
-    backgrounds: &Backgrounds,
-    skills: &Skills,
-    statuses: &Statuses,
-) -> Result<(), CatalogDiagnostic> {
+pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), CatalogDiagnostic> {
+    let ValidationCatalogs {
+        items,
+        shops,
+        enemies,
+        placements,
+        npcs,
+        powers,
+        recipes,
+        backgrounds,
+        skills,
+        statuses,
+    } = catalogs;
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     let error = CatalogDiagnostic::error;
     items.validate().map_err(error)?;
@@ -678,7 +767,7 @@ fn prepare_catalogs(
     else {
         return;
     };
-    if let Err(error) = validate_catalogs(
+    if let Err(error) = validate_catalogs(ValidationCatalogs {
         items,
         shops,
         enemies,
@@ -689,7 +778,7 @@ fn prepare_catalogs(
         backgrounds,
         skills,
         statuses,
-    )
+    })
     .and_then(|()| locations.validate().map_err(CatalogDiagnostic::error))
     {
         status.error = Some(error.to_string());
