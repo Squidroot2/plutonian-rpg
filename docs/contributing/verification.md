@@ -15,6 +15,8 @@ cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diag
 cargo run --locked -p plutonian-validate                            # Gameplay catalog validation
 cargo run --locked -p plutonian-save -- schema                      # Save schema check
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
+cargo run --locked --features headless --bin plutonian-navmesh -- build  # Generate prebuilt .nav files under assets/navmesh/
+cargo run --locked --features headless --bin plutonian-navmesh -- verify # Verify prebuilt .nav files load with zero generation
 cargo run --locked --bin plutonian-sim                              # Headless combat/travel balance report (`--help` for flags)
 ruff check scripts/                                                 # Python lint, including Blender scripts
 ruff format --check scripts/                                        # Python formatting, including Blender scripts
@@ -224,6 +226,13 @@ python scripts/package_game.py
 python scripts/package_game.py --verify-only
 ```
 
-`package_game.py` builds the release binary, packages tracked runtime assets and generated music into a versioned archive plus `.sha256` under `target/dist/`, verifies checksums and files, and launches the extracted binary from an unrelated temp directory until title readiness (90 s timeout).
+`package_game.py` builds the release game and `plutonian-navmesh` binaries,
+generates prebuilt navigation meshes for every Area under `target/navmesh/`
+and verifies they load with zero generation,
+packages tracked runtime assets, generated music, and `assets/navmesh/*.nav`
+into a versioned archive plus `.sha256` under `target/dist/`,
+verifies checksums, files, and extracted `assets/navmesh/` with an empty isolated player cache,
+and launches the extracted binary from an unrelated temp directory until title readiness (90 s timeout).
+Packaging fails if any Area's navigation mesh is missing, stale, or corrupt.
 Use `--verify-only` to re-verify without rebuilding.
 For releasing and sharing those archives, see [releasing.md](releasing.md) and [playtest-builds.md](../guide/playtest-builds.md).

@@ -60,10 +60,17 @@ using a terrain- and width-checked flank waypoint.
 Mesh generation runs off the main thread,
 and [loading and transfers](area-residency.md) hold their covering screen
 until the Area's meshes are ready so play never begins without navigation.
+Release packages ship prebuilt navigation meshes under `assets/navmesh/`,
+generated ahead of time with the game's own generator
+by `plutonian-navmesh` during packaging rather than committed to git.
 Because terrain is static during play,
-built meshes are cached both in memory for the session
-and on disk across launches, keyed by terrain fingerprint and settings.
-Any missing, mismatched, or corrupt cache file simply triggers regeneration.
+built meshes are cached in memory for the session
+and keyed by a fingerprint of terrain, settings, and generator versions.
+At runtime, lookup checks shipped prebuilt meshes first,
+then the player's on-disk cache,
+and finally falls back to runtime generation (writing only to the player cache).
+Development runs keep runtime generation when no shipped mesh is present,
+and any missing, mismatched, or corrupt file simply falls through to the next source.
 
 ## Implementation
 
@@ -71,3 +78,5 @@ Any missing, mismatched, or corrupt cache file simply triggers regeneration.
 caching, queries, and path following,
 keeping the underlying mesh and query libraries encapsulated behind one module.
 Shared step and slope limits live in [`crates/plutonian-game/src/terrain.rs`](../../crates/plutonian-game/src/terrain.rs).
+[`src/navmesh.rs`](../../src/navmesh.rs) drives ahead-of-time generation and verification
+through `plutonian-navmesh` for release packaging.
