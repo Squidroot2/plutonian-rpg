@@ -214,6 +214,7 @@ fn read_save_file(directory: &Path, path: &Path) -> (RunSave, Option<u32>) {
             index,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: crate::content::test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -363,6 +364,7 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
         0,
         &mut world.resource_mut::<RunSave>(),
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -542,7 +544,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     let records = app.world().resource::<LiveAreaRecords>();
     assert!(
         !records.is_absent(AreaId::WormNest),
-        "startup AreaId is resident"
+        "startup Area is resident"
     );
     assert!(
         records.is_absent(AreaId::NivalisBasin),
@@ -555,7 +557,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
         .count();
     assert_eq!(
         checkpoint_beds, 0,
-        "no save point is exposed in the test AreaId"
+        "no save point is exposed in the test Area"
     );
 
     let player = app.world().player_entity();
@@ -576,7 +578,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: None,
+            portal: crate::content::ContentId::new("test_transfer"),
         });
     step_until(&mut app, 2000, |world| {
         world.actor_data::<Player>().area == AreaId::NivalisBasin
@@ -801,7 +803,7 @@ fn transfer_to_area(app: &mut App, area: AreaId, probe: Vec3) {
             probe,
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: None,
+            portal: crate::content::ContentId::new("test_transfer"),
         });
     wait_for_playable_area(app, area);
 }
@@ -863,6 +865,7 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
             index,
             &mut run,
             crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: crate::content::test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -1323,6 +1326,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
         0,
         &mut app.world_mut().resource_mut::<RunSave>(),
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

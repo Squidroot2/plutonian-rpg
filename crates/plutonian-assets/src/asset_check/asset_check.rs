@@ -83,6 +83,9 @@ pub struct Model {
     pub has_external_images: bool,
     pub has_external_buffers: bool,
     pub animations: Vec<Animation>,
+    /// Every scene triangle in world space (scene 0 pose), for geometry
+    /// probes such as transition landing checks.
+    pub world_triangles: Vec<[Vec3; 3]>,
     pub decode_failures: Vec<String>,
 }
 
@@ -568,6 +571,7 @@ mod tests {
             visual_offset: bevy::math::Vec3::ZERO,
         }];
         let model = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![],
             morph_targets: vec![],
@@ -620,6 +624,7 @@ mod tests {
         let identity = [0.0, 0.0, 0.0, 1.0];
         let rotated = [0.0, 0.5, 0.0, 0.866_025_4];
         let model = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
             morph_targets: vec![],
@@ -683,6 +688,7 @@ mod tests {
     fn surface_roles_must_resolve_against_the_character_export() {
         fn model_with(materials: Vec<String>) -> Model {
             Model {
+                world_triangles: Vec::new(),
                 scenes: vec![vec![]],
                 meshes: vec![],
                 morph_targets: vec![],
@@ -737,6 +743,7 @@ mod tests {
     #[test]
     fn head_growths_require_tintable_material_and_head_frame_placement() {
         let character = Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
             morph_targets: vec![],
@@ -758,6 +765,7 @@ mod tests {
             decode_failures: vec![],
         };
         let growth_with = |materials: Vec<String>, min: [f32; 3], max: [f32; 3]| Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![vec![Bounds { min, max }]],
             morph_targets: vec![],

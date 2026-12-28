@@ -239,17 +239,17 @@ fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     let keeper = npc(app.world_mut(), NpcId::Nemi);
     assert!(
         !flee_state(app.world(), keeper).can_talk(),
-        "AreaId re-entry must preserve flight in progress"
+        "Area re-entry must preserve flight in progress"
     );
     let restored = position(app.world(), keeper);
     assert!(
         restored.distance(fled_to) < MAX_STRIDE_M,
-        "AreaId re-entry restored at {restored}, fled to {fled_to}"
+        "Area re-entry restored at {restored}, fled to {fled_to}"
     );
     assert_eq!(
         flee_state(app.world(), keeper).snapshot().home(),
         saved_flight.home(),
-        "AreaId re-entry must not displace the captured home"
+        "Area re-entry must not displace the captured home"
     );
 
     // Checkpoint restore under its existing rules preserves the same

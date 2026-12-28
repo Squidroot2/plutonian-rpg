@@ -19,7 +19,7 @@ pub(super) fn prepare_area(app: &mut App, area: AreaId) {
         .resource_mut::<GameAssets>()
         .request_area(&areas, area, &server);
     step_until(app, 10_000, |world| {
-        crate::world::transfer::assets_ready(world, area).expect("valid AreaId assets")
+        crate::world::transfer::assets_ready(world, area).expect("valid Area assets")
     });
 }
 
@@ -61,7 +61,7 @@ fn instance(world: &mut World, area: AreaId) -> Entity {
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
         .find_map(|(entity, instance)| (instance.area == area).then_some(entity))
-        .expect("the requested AreaId is built")
+        .expect("the requested Area is built")
 }
 
 fn wait_for_area(app: &mut App, instance: Entity) {
@@ -104,7 +104,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     let loose = spawn_loose_stack(world);
     assert_eq!(world.get::<AreaMember>(loose), Some(&AreaMember(relay)));
     let transient = world
-        .spawn((Name::new("Temporary AreaId effect"), SessionEntity))
+        .spawn((Name::new("Temporary Area effect"), SessionEntity))
         .id();
     own_in_area(&mut world.commands(), transient, AreaId::OldRelay);
     world.flush();
@@ -690,7 +690,7 @@ fn assert_meal_pools_checkpoint(world: &World, player: Entity, seeded: &SeededTr
             .checkpoint()
             .map(|snapshot| std::ptr::from_ref(snapshot).addr()),
         seeded.checkpoint_addr,
-        "AreaId transfer must not modify the saved checkpoint"
+        "Area transfer must not modify the saved checkpoint"
     );
 }
 
@@ -759,7 +759,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
             probe: Vec3::new(999.0, 999.0, 999.0),
             yaw: None,
             notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
-            portal: Some(DungeonTarget::Hatch),
+            portal: crate::content::ContentId::new("hatch"),
         });
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let rebuilt_surface = instance(app.world_mut(), AreaId::NivalisBasin);

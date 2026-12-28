@@ -6,7 +6,7 @@ pub(super) fn dungeon_entity(world: &mut World, expected: DungeonTarget) -> Enti
         .query::<(Entity, &DungeonTarget)>()
         .iter(world)
         .find_map(|(entity, target)| (*target == expected).then_some(entity))
-        .expect("target must exist in the resident AreaId")
+        .expect("target must exist in the resident Area")
 }
 
 pub(super) fn use_dungeon(app: &mut App, target: DungeonTarget) {
@@ -35,7 +35,7 @@ pub(super) fn assert_resident(world: &mut World, area: AreaId) {
     let (instance, active) = world
         .query::<(Entity, &AreaInstance)>()
         .single(world)
-        .expect("play has exactly one built AreaId");
+        .expect("play has exactly one built Area");
     assert_eq!(active.area, area);
     assert!(active.ready());
     assert!(

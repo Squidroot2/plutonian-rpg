@@ -1173,8 +1173,14 @@ fn refresh_experience_notice(
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct PromptCatalogs<'w> {
+    areas: Option<Res<'w, plutonian_game::content::Areas>>,
+    items: Option<Res<'w, Items>>,
+}
+
 fn refresh_prompt(
-    items: Option<Res<Items>>,
+    catalogs: PromptCatalogs,
     state: Res<State<GameState>>,
     status: Res<LoadStatus>,
     quest: Res<QuestJournal>,
@@ -1187,7 +1193,7 @@ fn refresh_prompt(
         Query<&SkillInspect>,
         Query<&ReadableNotice>,
     ),
-    inventory: Query<&plutonian_game::inventory::Inventory, With<Player>>,
+    inventory: Query<(&Player, &plutonian_game::inventory::Inventory), With<Player>>,
     bindings: Res<Keybinds>,
     log: Res<PlayerMenu>,
     notice: Res<SaveNotice>,
@@ -1198,7 +1204,7 @@ fn refresh_prompt(
     let journal_changed = *seen_journal != Some(quest.revision());
     let has_cellar_key = inventory
         .single()
-        .is_ok_and(|bag| bag.count(plutonian_game::content::ItemKind::CellarKey) > 0);
+        .is_ok_and(|(_, bag)| bag.count(plutonian_game::content::ItemKind::CellarKey) > 0);
     let key_changed = *seen_cellar_key != has_cellar_key;
     if !(state.is_changed()
         || status.is_changed()
@@ -1251,7 +1257,7 @@ fn refresh_prompt(
                     InteractionTarget::Pickup(pickup) => {
                         format!(
                             "Pick up {} x{}",
-                            items.as_ref().map_or_else(
+                            catalogs.items.as_ref().map_or_else(
                                 || pickup.item.as_str(),
                                 |items| items[pickup.item].name()
                             ),
@@ -1295,6 +1301,21 @@ fn refresh_prompt(
                         DungeonTarget::Switch => "Operate maintenance switch".into(),
                         DungeonTarget::SurveyLog => "Read the survey log".into(),
                     },
+                    InteractionTarget::Portal(key) => {
+                        let destination = catalogs.areas.as_deref().and_then(|areas| {
+                            inventory
+                                .single()
+                                .ok()
+                                .and_then(|(player, _)| {
+                                    areas.transition_from(player.area, key.as_str())
+                                })
+                                .map(|(_, destination)| areas.hud_label(destination))
+                        });
+                        match destination {
+                            Some(label) => format!("Head to {}", label.to_lowercase()),
+                            None => "Take the passage".into(),
+                        }
+                    }
                 };
                 format!("[{key}] {action}")
             })

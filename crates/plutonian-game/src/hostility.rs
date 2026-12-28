@@ -257,7 +257,7 @@ pub(crate) mod tests {
 
         let due = [area];
         hostility.renew(|candidate| due.contains(&candidate));
-        assert!(hostility.is_hostile(basin_patrol), "its AreaId is not due");
+        assert!(hostility.is_hostile(basin_patrol), "its Area is not due");
         assert!(!hostility.is_hostile(disposable));
         assert!(hostility.is_hostile(consequential));
     }

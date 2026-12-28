@@ -181,6 +181,7 @@ fn assert_threshold_bed_save_survives_title_load(
         0,
         &mut loaded_run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

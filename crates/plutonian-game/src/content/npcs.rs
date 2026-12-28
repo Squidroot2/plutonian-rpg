@@ -1203,7 +1203,7 @@ mod tests {
                     .expect("restored Ilo flight")
                     .snapshot(),
                 saved_flight,
-                "{label}: AreaId re-entry must preserve flight in progress"
+                "{label}: Area re-entry must preserve flight in progress"
             );
 
             // Clear the first hit's effects so the second hit must produce them again.

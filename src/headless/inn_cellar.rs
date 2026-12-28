@@ -639,7 +639,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
     climb_out_of_inn_cellar(&mut app);
     assert!(
         app.world().get_entity(kept_entity).is_err(),
-        "the cellar pickup must leave with its AreaId"
+        "the cellar pickup must leave with its Area"
     );
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
 
@@ -1087,6 +1087,7 @@ fn verify_full_clear_renewal_and_disk_reload(
         0,
         &mut run,
         crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: crate::content::test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

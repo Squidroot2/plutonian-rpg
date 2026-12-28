@@ -6,10 +6,10 @@ use crate::{
     appearance::AppearanceModels,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit, PowerHit},
-    content::NpcId,
+    content::{ContentId, NpcId},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, DialogueClick, NoticeId},
-    dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
+    dungeon::LANDING_CAMERA_PITCH,
     interaction::{ActiveChest, ActiveRack, LootTarget, Nearby},
     loading::GameAssets,
     player::{Dodge, MovementInput, PLAYER_GROUND_OFFSET, Player},
@@ -72,7 +72,8 @@ pub struct Arrival {
     pub probe: Vec3,
     pub yaw: Option<f32>,
     pub notice: NoticeId,
-    pub portal: Option<DungeonTarget>,
+    /// Catalog portal key of the mouth used, for entry hooks.
+    pub portal: ContentId,
 }
 
 #[derive(Clone, Copy)]
@@ -277,13 +278,7 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         .ok()?;
     let departure = Departure {
         area: player.area,
-        pose: if arrival.portal.is_none() {
-            player
-                .area_entry_pose
-                .expect("entry away from the starting AreaId seeds a grounded recovery pose")
-        } else {
-            *pose
-        },
+        pose: *pose,
     };
     let source = find_instance(world, departure.area)?;
     if departure.area == arrival.area || !world.get::<AreaInstance>(source)?.ready() {
@@ -479,15 +474,9 @@ impl Transaction {
             .resource_mut::<GameAssets>()
             .retain_areas(&[self.departure.area]);
         let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
-        let (mut player, mut dodge, mut pose) = players
+        let (_player, _dodge, mut pose) = players
             .single_mut(world)
             .expect("departure keeps the player resident");
-        if self.arrival.portal.is_none() {
-            player.respawn(&mut dodge, &mut pose, self.departure.pose.translation);
-            player.area = self.departure.area;
-            player.area_entry_pose = Some(self.departure.pose);
-            player.grounded = true;
-        }
         *pose = self.departure.pose;
         if let Some(source) = find_instance(world, self.departure.area) {
             self.rollback_statuses.restore(world, source);
@@ -578,13 +567,13 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
     }
     crate::camera::reset_temporal_history_in_world(world);
     let mut journal = world.resource_mut::<QuestJournal>();
-    match arrival.portal {
-        Some(DungeonTarget::Hatch) => journal.record(QuestAction::EnteredRelay),
-        Some(DungeonTarget::Exit) => journal.offer_cavern_report(),
-        Some(DungeonTarget::WormNestEntrance) => journal.record(QuestAction::EnteredWormNest),
-        // The inn cellar records no entry action and discovers nothing:
-        // the crossing inn remains the single Nivalis Basin discovery.
-        Some(DungeonTarget::InnCellarEntrance | DungeonTarget::InnCellarExit) => {}
+    // Entry hooks keyed by catalog portal key. The inn cellar records
+    // no entry action and discovers nothing: the crossing inn remains
+    // the single Nivalis Basin discovery.
+    match arrival.portal.as_str() {
+        "hatch" => journal.record(QuestAction::EnteredRelay),
+        "exit" => journal.offer_cavern_report(),
+        "worm_nest_entrance" => journal.record(QuestAction::EnteredWormNest),
         _ => {}
     }
 }

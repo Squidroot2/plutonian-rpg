@@ -289,6 +289,7 @@ pub struct LoadedCatalogs {
 /// than owned so runtime callers pass the catalog resources directly.
 #[derive(Clone, Copy)]
 pub struct SaveCatalogs<'a> {
+    pub areas: &'a Areas,
     pub items: &'a Items,
     pub shops: &'a Shops,
     pub npcs: &'a Npcs,
@@ -322,6 +323,7 @@ impl LoadedCatalogs {
     pub fn save_catalogs(&self) -> Option<SaveCatalogs<'_>> {
         let skills = self.skills.as_ref()?;
         Some(SaveCatalogs {
+            areas: &self.areas,
             items: &self.items,
             shops: &self.shops,
             npcs: &self.npcs,
@@ -358,6 +360,7 @@ impl LoadedCatalogs {
 /// checkpoint without naming every catalog resource themselves.
 #[derive(SystemParam)]
 pub struct SaveCatalogResources<'w> {
+    areas: Res<'w, Areas>,
     items: Res<'w, Items>,
     shops: Res<'w, Shops>,
     npcs: Res<'w, Npcs>,
@@ -370,6 +373,7 @@ pub struct SaveCatalogResources<'w> {
 impl SaveCatalogResources<'_> {
     pub fn save_catalogs(&self) -> SaveCatalogs<'_> {
         SaveCatalogs {
+            areas: &self.areas,
             items: &self.items,
             shops: &self.shops,
             npcs: &self.npcs,
@@ -690,9 +694,19 @@ pub fn load_catalogs(
 /// skill graph used to check saved perk ranks.
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
-) -> io::Result<(Items, Shops, Npcs, Placements, Powers, Recipes, Skills)> {
+) -> io::Result<(
+    Areas,
+    Items,
+    Shops,
+    Npcs,
+    Placements,
+    Powers,
+    Recipes,
+    Skills,
+)> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
     Ok((
+        catalogs.areas,
         catalogs.items,
         catalogs.shops,
         catalogs.npcs,

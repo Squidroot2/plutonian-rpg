@@ -117,6 +117,7 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         index,
         &mut run,
         SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -184,6 +185,7 @@ fn known_and_active_powers_survive_save_round_trip() {
     let mut saved = read_save(&dir.path()).expect("reload save with powers");
     saved
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -234,6 +236,7 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
             index,
             run,
             SaveCatalogs {
+                areas: &crate::content::test_areas(),
                 items: test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),

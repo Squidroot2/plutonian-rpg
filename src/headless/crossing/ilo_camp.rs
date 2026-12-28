@@ -285,7 +285,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,
-        "Ilo must stay dead after AreaId round trip"
+        "Ilo must stay dead after Area round trip"
     );
 
     // The cot stays open after Ilo dies, and reloading keeps Ilo dead.
@@ -313,7 +313,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,
-        "Ilo must stay dead across AreaId changes after reload"
+        "Ilo must stay dead across Area changes after reload"
     );
 }
 

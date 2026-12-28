@@ -73,6 +73,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     let mut reloaded = read_save(&dir.path()).expect("reload day-5 save");
     reloaded
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items,
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -177,6 +178,7 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
         .insert(ItemKind::Battery, 1);
     let error = snapshot
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -292,7 +294,7 @@ fn spawn_fixture_actors(world: &mut World, npc: NpcId, encounter: EncounterId) -
     world.flush();
     assert!(
         world.query::<&NpcId>().iter(world).all(|&id| id != npc),
-        "npc placement must not spawn in another AreaId"
+        "npc placement must not spawn in another Area"
     );
 
     world.trigger(SpawnAreaContent {
@@ -468,18 +470,12 @@ fn data_only_merchant_and_consequential_encounter_lifecycle() {
 
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
     let mut run = RunSave::default();
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
     assert!(!slot.load_into(
         0,
         &mut run,
-        SaveCatalogs {
-            items: test_items(),
-            shops: crate::content::test_shops(),
-            npcs: &crate::content::test_npcs(),
-            placements: crate::content::test_placements(),
-            powers: crate::content::test_powers(),
-            recipes: crate::content::test_recipes(),
-            skills: crate::content::test_skills(),
-        },
+        test_save_catalogs(&areas, &npcs, crate::content::test_skills()),
     ));
     assert!(
         slot.error()

@@ -74,6 +74,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     snapshot.corpse_loot.insert(live_disposable, scrap);
     snapshot
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),
@@ -95,6 +96,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         .insert(crate::content::NpcId::new("retired_person"), record);
     let error = stranger
         .apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
             items: test_items(),
             shops: crate::content::test_shops(),
             npcs: &crate::content::test_npcs(),

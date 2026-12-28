@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(
             queue.poll(key, third, AreaId::OldRelay, None),
             PollResult::Missing,
-            "result from another AreaId must be discarded"
+            "result from another Area must be discarded"
         );
 
         let fourth = queue.submit(key, req(PathPriority::Combat, 12.0));

@@ -5,7 +5,7 @@ use crate::{
     blocking::BlockStance,
     combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
-    content::{BackgroundId, CollectedPickups, NpcId, PlacedPickup, RecipeStation},
+    content::{BackgroundId, CollectedPickups, ContentId, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     crossing::{
@@ -15,7 +15,7 @@ use crate::{
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
     },
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, UseDungeonTarget},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     inventory::{Inventory, ItemKind, Pickup},
@@ -54,6 +54,7 @@ pub enum InteractionTarget {
     Talk,
     Pickup(Pickup),
     Dungeon(DungeonTarget),
+    Portal(ContentId),
     Corpse,
     Chest(ChestId),
     WeaponRack,
@@ -280,6 +281,7 @@ pub(crate) struct Candidate {
     pickup: Option<&'static Pickup>,
     placement: Option<&'static PlacedPickup>,
     dungeon: Option<&'static DungeonTarget>,
+    portal: Option<&'static PortalMouth>,
     corpse: Option<&'static CorpseLoot>,
     dead: Has<Dead>,
     speaker: Option<&'static Speaker>,
@@ -412,6 +414,11 @@ impl CandidateItem<'_, '_> {
                 _ => 0.0,
             };
             (InteractionTarget::Dungeon(dungeon), height)
+        } else if let Some(mouth) = self.portal {
+            (
+                InteractionTarget::Portal(mouth.key),
+                HATCH_INTERACTION_OFFSET,
+            )
         } else if self
             .corpse
             .is_some_and(|loot| self.dead && !loot.is_empty())
@@ -466,6 +473,7 @@ pub(crate) fn find_target(
             With<Speaker>,
             With<Pickup>,
             With<DungeonTarget>,
+            With<PortalMouth>,
             With<CorpseLoot>,
             With<ChestId>,
             With<WeaponRack>,
@@ -749,6 +757,13 @@ type LessonFacts<'w, 's> = Single<
     With<Player>,
 >;
 
+fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: WaystoneState) {
+    commands.trigger(RepairWaystone {
+        waystone: entity,
+        from,
+    });
+}
+
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     bindings: Res<Keybinds>,
@@ -880,12 +895,11 @@ fn interact(
                     finish_pickup(&mut commands, entity);
                 }
             }
-            InteractionTarget::Dungeon(_) => commands.trigger(UseDungeonTarget(entity)),
+            InteractionTarget::Dungeon(_) | InteractionTarget::Portal(_) => {
+                commands.trigger(UseDungeonTarget(entity))
+            }
             InteractionTarget::Waystone(from) if interact_pressed => {
-                commands.trigger(RepairWaystone {
-                    waystone: entity,
-                    from,
-                });
+                trigger_waystone_repair(&mut commands, entity, from)
             }
             InteractionTarget::Corpse
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>

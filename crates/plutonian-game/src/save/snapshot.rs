@@ -247,6 +247,7 @@ impl Snapshot {
 
     pub(super) fn apply_catalogs(&mut self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
         let SaveCatalogs {
+            areas,
             items,
             shops,
             npcs,
@@ -255,6 +256,16 @@ impl Snapshot {
             recipes,
             skills,
         } = catalogs;
+        // Area keys name catalog Areas, never positions or labels: an
+        // unknown key (a retired Area) rejects the checkpoint here,
+        // during resolution, instead of seeding records that the next
+        // bed save would silently drop.
+        for pickup in &self.pickups {
+            areas.require(pickup.area, "Saved pickup field area")?;
+        }
+        for &area in self.world.last_kill_days.keys() {
+            areas.require(area, "Saved world field last_kill_days")?;
+        }
         if let Some(id) = self
             .world
             .unlocked_shops

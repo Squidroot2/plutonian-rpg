@@ -1,9 +1,5 @@
-use super::{
-    Failures, Model, Node,
-    expectations::*,
-    geometry::{primitive_bounds, world_bounds},
-};
-use bevy::math::{Vec2, Vec3};
+use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
+use bevy::math::Vec3;
 use plutonian_game::runtime::content::{AreaId, Areas};
 use plutonian_game::runtime::{
     crossing::{
@@ -62,8 +58,14 @@ pub(super) fn check(
 /// the player to stand there. Bounds are per-mesh AABBs offset by the
 /// Area's scene origin, matching centers rather than exact shapes.
 fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
+    // Mirrors the runtime landing probe (transfer): cast down from the
+    // catalog probe within this range, keep walkable hits, then require
+    // the player capsule to stand clear of the destination collision.
     const PROBE_RANGE_M: f32 = 6.0;
-    const STAND_HEIGHT_M: f32 = 1.8;
+    const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
+    use plutonian_game::runtime::player::{
+        PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
+    };
     for transition in &areas.transitions {
         for end in &transition.ends {
             let Some(destination) = transition.ends.iter().find(|other| other.area != end.area)
@@ -86,75 +88,196 @@ fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
             if destination.area == AreaId::NivalisBasin {
                 collision_paths.push("models/listening_flats_collision.glb");
             }
-            let mut boxes: Vec<(Vec3, Vec3)> = Vec::new();
+            let mut triangles: Vec<[Vec3; 3]> = Vec::new();
             for collision in collision_paths {
                 let Some(model) = models.get(collision) else {
                     continue;
                 };
-                let Ok(primitives) = primitive_bounds(model) else {
-                    continue;
-                };
-                for (world, bounds) in primitives {
-                    let mut min = Vec3::splat(f32::INFINITY);
-                    let mut max = Vec3::splat(f32::NEG_INFINITY);
-                    for x in [bounds.min[0], bounds.max[0]] {
-                        for y in [bounds.min[1], bounds.max[1]] {
-                            for z in [bounds.min[2], bounds.max[2]] {
-                                let point = world.transform_point3(Vec3::new(x, y, z)) + origin;
-                                min = min.min(point);
-                                max = max.max(point);
-                            }
-                        }
-                    }
-                    boxes.push((min, max));
-                }
+                triangles.extend(
+                    model
+                        .world_triangles
+                        .iter()
+                        .map(|triangle| triangle.map(|v| v + origin)),
+                );
             }
-            let contains_xz = |min: Vec3, max: Vec3| {
-                landing.x >= min.x && landing.x <= max.x && landing.z >= min.z && landing.z <= max.z
-            };
-            // Ground exists when some collider under the probe intersects
-            // the probe's downward range. Merged terrain meshes span
-            // large height ranges, so this is a bounds intersection test,
-            // not a raycast.
-            let grounded = boxes.iter().any(|(min, max)| {
-                contains_xz(*min, *max) && min.y <= landing.y && max.y >= landing.y - PROBE_RANGE_M
-            });
-            if !grounded {
+            let Some(ground_top) = walkable_support(&triangles, landing, PROBE_RANGE_M) else {
                 failures.add(
                     transition.id,
                     format!(
-                        "landing in Area {} from {} portal {:?} has no ground beneath {landing}",
+                        "landing in Area {} from {} portal {:?} has no walkable ground beneath {landing} within {PROBE_RANGE_M} m (normal.y > {MIN_WALKABLE_NORMAL_Y})",
                         destination.area, end.area, end.portal
                     ),
                 );
                 continue;
-            }
-            let ground_top = boxes
-                .iter()
-                .filter(|(min, max)| contains_xz(*min, *max) && max.y <= landing.y + f32::EPSILON)
-                .map(|(_, max)| max.y)
-                .reduce(f32::max)
-                .unwrap_or(landing.y);
-            let standing = Vec2::new(landing.x, landing.z);
-            let blocked = boxes.iter().any(|(min, max)| {
-                standing.x > min.x + 0.3
-                    && standing.x < max.x - 0.3
-                    && standing.y > min.z + 0.3
-                    && standing.y < max.z - 0.3
-                    && min.y > ground_top + 0.1
-                    && min.y < ground_top + STAND_HEIGHT_M
+            };
+            let center = Vec3::new(landing.x, ground_top + PLAYER_GROUND_OFFSET, landing.z);
+            let half = PLAYER_COLLIDER_LENGTH / 2.0;
+            let capsule = [center - Vec3::Y * half, center + Vec3::Y * half];
+            let blocked = triangles.iter().any(|triangle| {
+                segment_triangle_distance(capsule[0], capsule[1], *triangle)
+                    < PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
             });
             if blocked {
                 failures.add(
                     transition.id,
                     format!(
-                        "landing in Area {} from {} portal {:?} at {landing} has no room to stand",
+                        "landing in Area {} from {} portal {:?} at {landing} has no room to stand (player capsule intersects collision)",
                         destination.area, end.area, end.portal
                     ),
                 );
             }
         }
     }
+}
+
+/// Highest walkable support at or below `landing` within `range`: a
+/// downward raycast keeping hits whose face normal is walkable, matching
+/// `terrain::walkable_height`. `None` when the ray passes through a hole
+/// or only reaches steep or distant geometry.
+fn walkable_support(triangles: &[[Vec3; 3]], landing: Vec3, range: f32) -> Option<f32> {
+    const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
+    let mut best: Option<f32> = None;
+    for triangle in triangles {
+        let normal = (triangle[1] - triangle[0]).cross(triangle[2] - triangle[0]);
+        let length = normal.length();
+        if length < 1e-9 || normal.y / length <= MIN_WALKABLE_NORMAL_Y {
+            continue;
+        }
+        if let Some(t) = ray_triangle(landing, Vec3::NEG_Y, *triangle)
+            && t <= range
+        {
+            let y = landing.y - t;
+            best = Some(best.map_or(y, |current| current.max(y)));
+        }
+    }
+    best
+}
+
+/// Distance from segment `a`-`b` to a triangle: zero when they intersect,
+/// otherwise the closest approach between the segment and the triangle's
+/// interior or edges.
+fn segment_triangle_distance(a: Vec3, b: Vec3, triangle: [Vec3; 3]) -> f32 {
+    if ray_triangle(a, b - a, triangle).is_some_and(|t| t <= 1.0) {
+        return 0.0;
+    }
+    let mut distance =
+        point_triangle_distance(a, triangle).min(point_triangle_distance(b, triangle));
+    for i in 0..3 {
+        distance = distance.min(segment_segment_distance(
+            a,
+            b,
+            triangle[i],
+            triangle[(i + 1) % 3],
+        ));
+    }
+    distance
+}
+
+fn ray_triangle(origin: Vec3, dir: Vec3, triangle: [Vec3; 3]) -> Option<f32> {
+    let e1 = triangle[1] - triangle[0];
+    let e2 = triangle[2] - triangle[0];
+    let p = dir.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let tv = origin - triangle[0];
+    let u = tv.dot(p) * inv_det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = tv.cross(e1);
+    let v = dir.dot(q) * inv_det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(q) * inv_det;
+    (t >= 0.0).then_some(t)
+}
+
+fn point_triangle_distance(point: Vec3, triangle: [Vec3; 3]) -> f32 {
+    point.distance(closest_point_on_triangle(point, triangle))
+}
+
+fn closest_point_on_triangle(point: Vec3, triangle: [Vec3; 3]) -> Vec3 {
+    let [a, b, c] = triangle;
+    let ab = b - a;
+    let ac = c - a;
+    let ap = point - a;
+    let d1 = ab.dot(ap);
+    let d2 = ac.dot(ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = point - b;
+    let d3 = ab.dot(bp);
+    let d4 = ac.dot(bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return a + ab * v;
+    }
+    let cp = point - c;
+    let d5 = ab.dot(cp);
+    let d6 = ac.dot(cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return a + ac * w;
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return b + (c - b) * w;
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let v = vb * denom;
+    let w = vc * denom;
+    a + ab * v + ac * w
+}
+
+fn segment_segment_distance(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> f32 {
+    let d1 = q1 - p1;
+    let d2 = q2 - p2;
+    let r = p1 - p2;
+    let a = d1.dot(d1);
+    let e = d2.dot(d2);
+    let f = d2.dot(r);
+    let (s, t) = if a <= 1e-9 && e <= 1e-9 {
+        (0.0, 0.0)
+    } else if a <= 1e-9 {
+        (0.0, (f / e).clamp(0.0, 1.0))
+    } else {
+        let c = d1.dot(r);
+        if e <= 1e-9 {
+            ((-(c / a)).clamp(0.0, 1.0), 0.0)
+        } else {
+            let b = d1.dot(d2);
+            let denom = a * e - b * b;
+            let mut s = if denom > 1e-9 {
+                ((f * b - c * e) / denom).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let mut t = (b * s + f) / e;
+            if t < 0.0 {
+                t = 0.0;
+                s = (-(c / a)).clamp(0.0, 1.0);
+            } else if t > 1.0 {
+                t = 1.0;
+                s = ((b - c) / a).clamp(0.0, 1.0);
+            }
+            (s, t)
+        }
+    };
+    (p1 + d1 * s).distance(p2 + d2 * t)
 }
 
 fn check_pair(
@@ -402,4 +525,114 @@ fn require_moving_part(path: &str, name: &str, node: Option<&Node>, failures: &m
         path,
         format!("expected {name:?} with children"),
     );
+}
+
+#[cfg(test)]
+mod landing_tests {
+    use super::*;
+    use bevy::math::Vec2;
+
+    fn quad(y: f32, half: f32) -> Vec<[Vec3; 3]> {
+        let a = Vec3::new(-half, y, -half);
+        let b = Vec3::new(-half, y, half);
+        let c = Vec3::new(half, y, half);
+        let d = Vec3::new(half, y, -half);
+        vec![[a, b, c], [a, c, d]]
+    }
+
+    fn floor_with_hole() -> Vec<[Vec3; 3]> {
+        // Four strips around a 1.2 m square hole at the origin, plus a
+        // lower floor far below the probe range.
+        let mut triangles = quad(-10.0, 4.0);
+        for (min, max) in [
+            (Vec2::new(-4.0, -4.0), Vec2::new(4.0, -0.6)),
+            (Vec2::new(-4.0, 0.6), Vec2::new(4.0, 4.0)),
+            (Vec2::new(-4.0, -0.6), Vec2::new(-0.6, 0.6)),
+            (Vec2::new(0.6, -0.6), Vec2::new(4.0, 0.6)),
+        ] {
+            let a = Vec3::new(min.x, 0.0, min.y);
+            let b = Vec3::new(min.x, 0.0, max.y);
+            let c = Vec3::new(max.x, 0.0, max.y);
+            let d = Vec3::new(max.x, 0.0, min.y);
+            triangles.extend([[a, b, c], [a, c, d]]);
+        }
+        triangles
+    }
+
+    #[test]
+    fn support_finds_floor_and_misses_holes() {
+        let landing = Vec3::new(0.0, 3.0, 0.0);
+        let solid = quad(0.0, 4.0);
+        let support = walkable_support(&solid, landing, 6.0).expect("solid floor supports");
+        assert!(
+            support.abs() < 1e-4,
+            "support at floor height, got {support}"
+        );
+
+        let holed = floor_with_hole();
+        assert_eq!(
+            walkable_support(&holed, landing, 6.0),
+            None,
+            "a hole in the floor mesh leaves no walkable support within probe range"
+        );
+        let beside = walkable_support(&holed, Vec3::new(2.0, 3.0, 0.0), 6.0)
+            .expect("solid strips beside the hole still support a landing");
+        assert!(beside.abs() < 1e-4, "support at floor height, got {beside}");
+    }
+
+    #[test]
+    fn capsule_clearance_rejects_floor_level_wall_and_low_ceiling() {
+        use plutonian_game::runtime::player::{
+            PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
+        };
+        let landing = Vec3::new(0.0, 3.0, 0.0);
+        let mut with_wall = quad(0.0, 4.0);
+        // Wall standing on the floor straight through the landing point.
+        let w0 = Vec3::new(-4.0, 0.0, 0.0);
+        let w1 = Vec3::new(-4.0, 2.0, 0.0);
+        let w2 = Vec3::new(4.0, 2.0, 0.0);
+        let w3 = Vec3::new(4.0, 0.0, 0.0);
+        with_wall.extend([[w0, w1, w2], [w0, w2, w3]]);
+        let center_y = PLAYER_GROUND_OFFSET;
+        let half = PLAYER_COLLIDER_LENGTH / 2.0;
+        let capsule = [
+            Vec3::new(0.0, center_y - half, 0.0),
+            Vec3::new(0.0, center_y + half, 0.0),
+        ];
+        assert!(
+            with_wall.iter().any(|triangle| {
+                segment_triangle_distance(capsule[0], capsule[1], *triangle)
+                    < PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
+            }),
+            "a floor-level wall through the landing blocks the player capsule"
+        );
+
+        // The same wall beside the landing clears it.
+        let mut beside = quad(0.0, 4.0);
+        let b0 = Vec3::new(1.5, 0.0, -4.0);
+        let b1 = Vec3::new(1.5, 2.0, -4.0);
+        let b2 = Vec3::new(1.5, 2.0, 4.0);
+        let b3 = Vec3::new(1.5, 0.0, 4.0);
+        beside.extend([[b0, b1, b2], [b0, b2, b3]]);
+        assert!(
+            beside.iter().all(|triangle| {
+                segment_triangle_distance(capsule[0], capsule[1], *triangle)
+                    >= PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
+            }),
+            "a wall beside the landing does not block the capsule"
+        );
+
+        // A ceiling below standing height blocks it too.
+        let mut low_ceiling = quad(0.0, 4.0);
+        let ceiling = quad(PLAYER_GROUND_OFFSET + half + 0.1, 4.0);
+        low_ceiling.extend(ceiling);
+        assert!(
+            low_ceiling.iter().any(|triangle| {
+                segment_triangle_distance(capsule[0], capsule[1], *triangle)
+                    < PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
+            }),
+            "a ceiling under standing height blocks the capsule"
+        );
+        let _ = landing;
+    }
 }

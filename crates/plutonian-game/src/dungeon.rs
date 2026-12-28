@@ -52,38 +52,36 @@ pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
 /// Check every catalog transition against the portal fixtures Rust
 /// spawns, naming the transition and portal on any mismatch.
 pub(crate) fn validate_transition_portals(areas: &Areas) -> Result<(), String> {
-    for transition in &areas.transitions {
-        for end in &transition.ends {
-            let Some(target) = DungeonTarget::from_key(&end.portal) else {
-                return Err(format!(
-                    "Transition {}: unknown portal {:?} in AreaId {}",
-                    transition.id, end.portal, end.area
-                ));
-            };
-            if !DungeonTarget::PORTALS.contains(&target) {
-                return Err(format!(
-                    "Transition {}: portal {:?} in AreaId {} is not a border mouth",
-                    transition.id, end.portal, end.area
-                ));
-            }
-            if target.area() != end.area {
-                return Err(format!(
-                    "Transition {}: portal {:?} stands in AreaId {} not {}",
-                    transition.id,
-                    end.portal,
-                    target.area(),
-                    end.area
-                ));
-            }
+    // Ordinary mouths are catalog keys only: a new border needs a
+    // transition record and a `PortalMouth` fixture, no Rust enum edit.
+    // The portals below are hooks with unique behavior in Rust, so the
+    // catalog must keep resolving them on the side the hook stands.
+    const HOOK_PORTALS: [(&str, AreaId, &str); 2] = [
+        ("hatch", AreaId::NivalisBasin, "the sealed hatch"),
+        (
+            "inn_cellar_entrance",
+            AreaId::NivalisBasin,
+            "the locked cellar hatch",
+        ),
+    ];
+    for (key, area, hook) in HOOK_PORTALS {
+        if areas.transition_from(area, key).is_none() {
+            return Err(format!(
+                "Portal {key:?} in Area {area} required by {hook} has no transition in the Area catalog"
+            ));
         }
     }
-    for target in DungeonTarget::PORTALS {
-        if areas.transition_from(target.area(), target.key()).is_none() {
-            return Err(format!(
-                "Portal {:?} in Area {} has no transition in the Area catalog",
-                target.key(),
-                target.area()
-            ));
+    for transition in &areas.transitions {
+        for end in &transition.ends {
+            if let Some((_, hook_area, hook)) =
+                HOOK_PORTALS.iter().find(|(key, _, _)| *key == end.portal)
+                && hook_area != &end.area
+            {
+                return Err(format!(
+                    "Transition {}: portal {:?} for {hook} stands in Area {} not {}",
+                    transition.id, end.portal, hook_area, end.area
+                ));
+            }
         }
     }
     Ok(())
@@ -119,35 +117,6 @@ impl DungeonTarget {
         }
     }
 
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        Some(match key {
-            "hatch" => Self::Hatch,
-            "exit" => Self::Exit,
-            "switch" => Self::Switch,
-            "survey_log" => Self::SurveyLog,
-            "worm_nest_entrance" => Self::WormNestEntrance,
-            "worm_nest_exit" => Self::WormNestExit,
-            "inn_cellar_entrance" => Self::InnCellarEntrance,
-            "inn_cellar_exit" => Self::InnCellarExit,
-            "clara_pass_entrance" => Self::ClaraPassEntrance,
-            "clara_pass_exit" => Self::ClaraPassExit,
-            _ => return None,
-        })
-    }
-
-    /// The mouths that cross between Areas, as opposed to fixtures used
-    /// in place (`Switch`, `SurveyLog`).
-    const PORTALS: [Self; 8] = [
-        Self::Hatch,
-        Self::Exit,
-        Self::WormNestEntrance,
-        Self::WormNestExit,
-        Self::InnCellarEntrance,
-        Self::InnCellarExit,
-        Self::ClaraPassEntrance,
-        Self::ClaraPassExit,
-    ];
-
     pub(crate) fn area(self) -> AreaId {
         match self {
             Self::Hatch
@@ -160,6 +129,16 @@ impl DungeonTarget {
             Self::ClaraPassExit => AreaId::ClaraAbbey,
         }
     }
+}
+
+/// An ordinary transition mouth with no unique Rust behavior: the
+/// catalog key names its transition end, and `notice` is shown when the
+/// landing is obstructed. Spawn one per catalog portal end instead of
+/// adding a `DungeonTarget` variant.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct PortalMouth {
+    pub key: ContentId,
+    pub notice: NoticeId,
 }
 
 #[derive(Event)]
@@ -466,7 +445,7 @@ fn use_target(
     mut dialogue: ResMut<Dialogue>,
     catalog: Res<DialogueCatalog>,
     player: Query<(&Player, &crate::inventory::Inventory), Without<Dead>>,
-    targets: Query<(&DungeonTarget, &AreaMember)>,
+    targets: Query<(Option<&DungeonTarget>, Option<&PortalMouth>, &AreaMember)>,
     instances: Query<&AreaInstance>,
     area_catalog: Res<Areas>,
     mut transfer: ResMut<Transfer>,
@@ -474,11 +453,14 @@ fn use_target(
     if *state.get() != GameState::Playing || transfer.busy() {
         return;
     }
-    let (Ok((player, inventory)), Ok((&target, owner))) = (player.single(), targets.get(event.0))
+    let (Ok((player, inventory)), Ok((target, mouth, owner))) =
+        (player.single(), targets.get(event.0))
     else {
         return;
     };
-    if player.area != target.area()
+    // Hook fixtures (`DungeonTarget`) stand in a fixed Area; ordinary
+    // mouths (`PortalMouth`) belong to the Area instance that owns them.
+    if target.is_some_and(|target| player.area != target.area())
         || !instances
             .get(owner.0)
             .is_ok_and(|area| area.area == player.area && area.ready())
@@ -488,6 +470,24 @@ fn use_target(
     // Prerequisites and obstructed-landing notices are unique behavior
     // and stay in Rust; the destination, landing probe and arrival
     // heading come from the Area catalog's transition record.
+    let Some(target) = target else {
+        let Some(mouth) = mouth else {
+            return;
+        };
+        let Some((end, area)) = area_catalog.transition_from(player.area, mouth.key.as_str())
+        else {
+            return;
+        };
+        transfer.request(Arrival {
+            area,
+            probe: Vec3::from_array(end.landing),
+            yaw: Some(end.yaw),
+            notice: mouth.notice,
+            portal: mouth.key,
+        });
+        return;
+    };
+    let target = *target;
     let notice = match target {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
@@ -538,7 +538,7 @@ fn use_target(
         probe: Vec3::from_array(end.landing),
         yaw: Some(end.yaw),
         notice,
-        portal: Some(target),
+        portal: ContentId::new(target.key()),
     });
 }
 

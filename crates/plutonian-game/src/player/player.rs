@@ -23,6 +23,7 @@ use crate::{
 };
 use bevy::prelude::*;
 
+pub use super::movement::PLAYER_COLLIDER_LENGTH;
 use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
 pub use super::movement::PLUTONIAN_COLLIDER_RADIUS_M;
 #[cfg(any(test, feature = "test-support"))]
@@ -34,9 +35,7 @@ pub use super::movement::{
     TuningEdit, TuningField, TuningTrial, WALK_STAMINA_RECOVERY_FACTOR, input,
 };
 use super::movement::{FootstepCadence, footsteps};
-pub(crate) use super::movement::{
-    PLAYER_COLLIDER_LENGTH, SPRINT_STAMINA_PER_SECOND, face_camera, movement,
-};
+pub(crate) use super::movement::{SPRINT_STAMINA_PER_SECOND, face_camera, movement};
 pub use animation::{
     ACTOR_DEATH_CLIP, CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PROFILE_CLIPS, SWORD_SLASH_CLIPS,
     WEAPON_ARM_BONES, directional_walk_clips, profile_clips,

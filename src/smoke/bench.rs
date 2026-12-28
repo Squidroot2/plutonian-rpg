@@ -247,7 +247,7 @@ fn drive_transfer(
         let entity = targets
             .iter()
             .find_map(|(entity, portal)| (*portal == target).then_some(entity))
-            .expect("the benchmark starts each transfer in its source AreaId");
+            .expect("the benchmark starts each transfer in its source Area");
         commands.trigger(UseDungeonTarget(entity));
         state.transfer_started = Some(now);
         return;

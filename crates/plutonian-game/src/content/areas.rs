@@ -152,13 +152,12 @@ impl Areas {
         self.areas.iter().find(|definition| definition.id == area)
     }
 
-    /// The definition for `area`, or the default Area's definition when the
-    /// catalog has no entry (test apps that never loaded one).
+    /// The definition for `area`. Panics naming the missing key when the
+    /// catalog has no entry: silently substituting another Area would
+    /// hide a broken reference behind the wrong label or lighting.
     pub fn expect(&self, area: AreaId) -> &AreaDefinition {
-        self.get(area).unwrap_or_else(|| {
-            self.get(AreaId::default())
-                .expect("default Area is defined")
-        })
+        self.get(area)
+            .unwrap_or_else(|| panic!("Area catalog has no definition for Area {area}"))
     }
 
     pub fn ids(&self) -> impl Iterator<Item = AreaId> + '_ {
@@ -406,6 +405,8 @@ mod tests {
     fn shipped_areas_validate_and_resolve_transitions_both_ways() {
         let areas = shipped();
         areas.validate().expect("shipped Areas validate");
+        crate::dungeon::validate_transition_portals(&areas)
+            .expect("shipped portals pass the boot validation path");
         for (id, _) in HOOKS {
             assert!(areas.contains(id), "{id} hook supplied");
         }
@@ -413,14 +414,26 @@ mod tests {
             .transition_from(AreaId::NivalisBasin, "hatch")
             .expect("hatch leaves Nivalis Basin");
         assert_eq!(destination, AreaId::OldRelay);
-        assert_eq!(end.landing, [0.0, -7.4, -10.65]);
+        assert!(Vec3::from_array(end.landing).is_finite());
         let (_, back) = areas
             .transition_from(AreaId::OldRelay, "exit")
             .expect("exit leaves the Old Relay");
         assert_eq!(back, AreaId::NivalisBasin);
         assert!(areas.is_outdoor(AreaId::ClaraAbbey));
         assert!(!areas.is_outdoor(AreaId::WormNest));
-        assert_eq!(areas.hud_label(AreaId::InnCellar), "THE INN CELLAR");
+        // The HUD fallback comes from the catalog definition itself.
+        let mut relabeled = areas.clone();
+        relabeled
+            .areas
+            .iter_mut()
+            .find(|definition| definition.id == AreaId::InnCellar)
+            .expect("inn cellar definition")
+            .hud_label = "RELABELED CELLAR".to_owned();
+        assert_eq!(relabeled.hud_label(AreaId::InnCellar), "RELABELED CELLAR");
+        assert_ne!(
+            relabeled.hud_label(AreaId::InnCellar),
+            areas.hud_label(AreaId::OldRelay)
+        );
     }
 
     #[test]
@@ -502,6 +515,11 @@ mod tests {
             ],
         });
         areas.validate().expect("test Area validates");
+        // The extra Area runs through the same portal validation as
+        // shipped content: ordinary catalog keys need no Rust fixture
+        // enum entry, only the hook portals must resolve on their side.
+        crate::dungeon::validate_transition_portals(&areas)
+            .expect("test Area passes the boot validation path");
         let test_area = AreaId::new("test_area");
         assert!(areas.is_outdoor(test_area));
         assert_eq!(areas.hud_label(test_area), "TEST AREA");

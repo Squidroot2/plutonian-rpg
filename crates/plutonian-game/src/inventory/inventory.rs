@@ -1109,7 +1109,7 @@ mod tests {
         assert_eq!(
             found,
             vec![(stack, AreaId::WormNest, Vec3::new(1.0, 2.0, 3.0))],
-            "only the requested AreaId's identical stack spawns, with its ownership"
+            "only the requested Area's identical stack spawns, with its ownership"
         );
         assert_eq!(saved[0].area, AreaId::NivalisBasin);
     }

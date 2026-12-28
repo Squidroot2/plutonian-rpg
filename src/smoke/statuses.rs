@@ -894,7 +894,7 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
         StatusesCheck::AssertClearedAfterTransfer { base_cost } => {
             assert!(
                 ctx.player.7.is_empty(),
-                "successful AreaId transfer must discard stale statuses"
+                "successful Area transfer must discard stale statuses"
             );
             assert!(ctx.status_hud.displayed().is_empty());
             let hud = ctx.power_hud.displayed().expect("Power HUD visible");
@@ -904,7 +904,7 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
         }
         StatusesCheck::WaitTransferCapture { capture: shot } if ctx.captures.get(shot).is_err() => {
             println!(
-                "STATUSES SMOKE PASS: grant, refresh, discount affordability, reservation, dodge release, retry payment, cooldown, Nemi slow/recovery, and clearing on sleep, reload, and AreaId transfer verified in {:.2}s",
+                "STATUSES SMOKE PASS: grant, refresh, discount affordability, reservation, dodge release, retry payment, cooldown, Nemi slow/recovery, and clearing on sleep, reload, and Area transfer verified in {:.2}s",
                 ctx.run.0.elapsed().as_secs_f32()
             );
             ctx.exit.write(AppExit::Success);

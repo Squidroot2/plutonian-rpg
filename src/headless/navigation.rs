@@ -215,7 +215,7 @@ fn leaving_and_re_entering_an_area_reuses_its_mesh() {
         wait_for_transfer(&mut app, AreaId::OldRelay);
         use_dungeon(&mut app, DungeonTarget::Exit);
         wait_for_transfer(&mut app, AreaId::NivalisBasin);
-        assert_eq!(generations(&app), 2, "visit {visit}: one mesh per AreaId");
+        assert_eq!(generations(&app), 2, "visit {visit}: one mesh per Area");
     }
     crate::headless_harness::load_session(&mut app);
     assert_eq!(generations(&app), 2, "a reload generates nothing");
@@ -699,7 +699,7 @@ fn transfer_invalidates_pending_path_requests() {
     assert_eq!(
         queue.pending_len(),
         0,
-        "AreaId transfer must clear pending requests"
+        "Area transfer must clear pending requests"
     );
     assert!(
         queue.stats().invalidated > before,

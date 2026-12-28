@@ -358,7 +358,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
     );
     assert!(
         world.get_entity(fresh_surface).is_ok(),
-        "the other AreaId is untouched"
+        "the other Area is untouched"
     );
     assert!(
         world.get_entity(fresh_authored).is_ok(),
@@ -402,7 +402,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
     assert_eq!(
         loose.len(),
         2,
-        "one remaining stack per AreaId, no duplicates"
+        "one remaining stack per Area, no duplicates"
     );
     assert!(loose.contains(&(shared_stack, AreaId::NivalisBasin, shared.to_array())));
     assert!(loose.contains(&(shared_stack, AreaId::WormNest, shared.to_array())));

@@ -405,6 +405,7 @@ fn assert_restored_session(app: &mut App, case: BedHitCase, expected_reason: &st
                 index,
                 &mut run,
                 crate::content::SaveCatalogs {
+                    areas: &crate::content::test_areas(),
                     items: world.resource::<Items>(),
                     shops: world.resource::<crate::content::Shops>(),
                     npcs: world.resource::<crate::content::Npcs>(),

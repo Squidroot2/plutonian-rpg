@@ -558,6 +558,7 @@ mod tests {
             animations.push(pet);
         }
         Model {
+            world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
             morph_targets: vec![],

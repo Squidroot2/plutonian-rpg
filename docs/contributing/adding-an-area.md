@@ -33,8 +33,11 @@ with `AreaId` constants the catalog must supply.
    the `landing` probe in the destination Area,
    and the arrival `yaw`.
    The mouth fixture itself (its position, prerequisites and notices)
-   stays in Rust: register its key with the other portal fixtures
-   so catalog validation can check the two sides agree.
+   stays in Rust.
+   An ordinary mouth spawns a `PortalMouth` fixture carrying its catalog key and
+   obstructed-landing notice, with no other Rust change.
+   Only a mouth with unique behavior (a seal, a lock) joins the `DungeonTarget`
+   hooks, which validation then checks against the catalog.
    Validation also rejects an outdoor Area with no transition.
 4. Ship the terrain as the catalog scenes.
    Area-specific fixtures (beds, gates, lights, encounters with their own

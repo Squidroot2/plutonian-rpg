@@ -16,6 +16,25 @@ pub(crate) use crate::{
 };
 pub(crate) use bevy::ecs::system::RunSystemOnce;
 
+/// The shipped test catalogs bundled for checkpoint resolution, with the
+/// skill graph overridable for rejection fixtures.
+pub(crate) fn test_save_catalogs<'a>(
+    areas: &'a crate::content::Areas,
+    npcs: &'a crate::content::Npcs,
+    skills: &'a crate::content::Skills,
+) -> SaveCatalogs<'a> {
+    SaveCatalogs {
+        areas,
+        items: test_items(),
+        shops: crate::content::test_shops(),
+        npcs,
+        placements: test_placements(),
+        powers: test_powers(),
+        recipes: test_recipes(),
+        skills,
+    }
+}
+
 pub(crate) fn find_encounter(world: &mut World, id: EncounterId) -> Entity {
     world
         .query::<(Entity, &EncounterId)>()
@@ -1301,6 +1320,7 @@ pub(crate) fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, S
                 0,
                 &mut run,
                 SaveCatalogs {
+                    areas: &crate::content::test_areas(),
                     items: test_items(),
                     shops: crate::content::test_shops(),
                     npcs: &crate::content::test_npcs(),

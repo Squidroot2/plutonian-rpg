@@ -438,7 +438,7 @@ fn drive(
                     .targets
                     .iter()
                     .find_map(|(entity, portal)| (*portal == target).then_some(entity))
-                    .expect("every planned portal exists in the current AreaId");
+                    .expect("every planned portal exists in the current Area");
                 commands.trigger(UseDungeonTarget(entity));
                 state.requested = true;
                 state.step_started = Instant::now();

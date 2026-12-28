@@ -1044,7 +1044,7 @@ mod tests {
                 .get::<crate::world::AreaMember>(shot)
                 .map(|member| member.0),
             Some(instance),
-            "the shot must be owned by the Spitter's AreaId instance"
+            "the shot must be owned by the Spitter's Area instance"
         );
         // Leaving the area tears the instance down, shots included.
         crate::world::remove_area(app.world_mut(), instance);

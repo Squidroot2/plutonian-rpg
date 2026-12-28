@@ -634,7 +634,7 @@ fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
     assert_eq!(
         app.world().resource::<Nearby>().0,
         Some((tent_bed, InteractionTarget::Bed)),
-        "only the bed resolving to the player's AreaId is offered"
+        "only the bed resolving to the player's Area is offered"
     );
 }
 
