@@ -22,7 +22,7 @@ const WALK_SPEED_MPS: f32 = 1.95;
 const ARRIVAL_RADIUS_M: f32 = 0.16;
 const ACTOR_PROBE_Y: f32 = 0.6;
 const ACTOR_PROBE_RANGE_M: f32 = 3.0;
-const SPEAKER_HEIGHT_M: f32 = 0.95;
+pub(crate) const SPEAKER_HEIGHT_M: f32 = 0.95;
 
 pub(super) struct Residence {
     home: Vec2,

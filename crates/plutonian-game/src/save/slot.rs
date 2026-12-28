@@ -102,6 +102,7 @@ impl SaveSlot {
         index: usize,
         run: &mut RunSave,
         items: &Items,
+        shops: &Shops,
         npcs: &Npcs,
         placements: &Placements,
         powers: &Powers,
@@ -116,7 +117,7 @@ impl SaveSlot {
         }
         let path = entry.path.clone();
         let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(items, npcs, placements, powers, recipes, skills)
+            save.apply_catalogs(items, shops, npcs, placements, powers, recipes, skills)
                 .map_err(invalid_save)?;
             Ok(save)
         });

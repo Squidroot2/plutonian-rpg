@@ -290,9 +290,9 @@ impl<I> SavedNpc<I> {
     schemars::JsonSchema,
 )]
 #[schemars(deny_unknown_fields)]
-pub(super) struct SavedWorld {
+pub(super) struct SavedWorld<S: Ord = ShopId> {
     pub(super) hostile_groups: Hostility,
-    pub(super) tovan_shop_unlocked: bool,
+    pub(super) unlocked_shops: BTreeSet<S>,
     pub(super) day: u32,
     pub(super) nivalis_basin_last_kill: Option<u32>,
     pub(super) relay_last_kill: Option<u32>,

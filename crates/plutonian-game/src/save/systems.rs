@@ -350,7 +350,7 @@ fn assemble_bed_snapshot(
                 rested.renew(|area| due.contains(&area));
                 rested
             },
-            tovan_shop_unlocked: shop_unlocks.tovan,
+            unlocked_shops: shop_unlocks.unlocked().collect(),
             day: next_clock.day,
             nivalis_basin_last_kill: next_clock.nivalis_basin_last_kill,
             relay_last_kill: next_clock.relay_last_kill,
@@ -666,7 +666,7 @@ fn merged_merchants(
     live: &LiveAreaRecords,
     merchants: &Query<&mut Merchant>,
     day: u32,
-) -> BTreeMap<ContentId, SavedMerchant> {
+) -> BTreeMap<ShopId, SavedMerchant> {
     let mut merged = live.absent_merchants(day);
     merged.extend(
         merchants
@@ -1056,7 +1056,7 @@ pub(super) fn restore_actors(
     let Some(save) = run.checkpoint() else {
         return;
     };
-    shop_unlocks.tovan = save.world.tovan_shop_unlocked;
+    shop_unlocks.replace(save.world.unlocked_shops.clone());
     if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
         if let Some(saved) = save.npcs.get(&NpcId::Nemi) {
             saved.restore(
@@ -1071,8 +1071,8 @@ pub(super) fn restore_actors(
     for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
         &mut stationed_speakers
     {
-        if (matches!(id, NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo)
-            || npcs.area(id) == Area::ClaraAbbey)
+        if npcs.persists_in_checkpoint(id)
+            && !NpcId::CARAVAN.contains(&id)
             && let Some(saved) = save.npcs.get(&id)
             && saved.authored_post(id).is_none()
         {

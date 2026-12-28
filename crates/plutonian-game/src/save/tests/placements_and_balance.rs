@@ -19,6 +19,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     added
         .apply_catalogs(
             &items,
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             &placements,
             crate::content::test_powers(),
@@ -83,6 +84,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         saved
             .apply_catalogs(
                 test_items(),
+                crate::content::test_shops(),
                 &crate::content::test_npcs(),
                 &placements,
                 crate::content::test_powers(),
@@ -100,6 +102,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     saved
         .apply_catalogs(
             test_items(),
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -152,6 +155,7 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
     saved
         .apply_catalogs(
             &items,
+            crate::content::test_shops(),
             &crate::content::test_npcs(),
             crate::content::test_placements(),
             crate::content::test_powers(),
@@ -202,7 +206,7 @@ fn frontier_materials_stack_weigh_trade_and_persist_across_checkpoints() {
         .get::<PriceMultiplier>(player)
         .expect("player charm multiplier");
     let stock: BTreeMap<_, _> = materials.into_iter().map(|kind| (kind, 4)).collect();
-    let merchant_id = ContentId::new("tovan");
+    let merchant_id = ShopId::new("tovan");
     let mut merchant = Merchant::new(merchant_id, stock, 500);
     let mut bag = Inventory::default();
     let mut scrip = Scrip(500);

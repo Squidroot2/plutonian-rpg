@@ -61,6 +61,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         0,
         &mut restarted,
         test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),

@@ -1,5 +1,5 @@
 //! Currency, Charm-scaled item prices, and finite-stock merchant trading.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use az::CheckedAs;
 use bevy::prelude::*;
@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::{
     attributes::PriceMultiplier,
     combat::Dead,
-    content::{ContentId, Items},
+    content::{Items, ShopId},
     inventory::{Inventory, ItemKind},
     player::Player,
     save::RespawnClock,
@@ -124,7 +124,7 @@ impl SavedMerchant {
 /// Finite merchant stock, purse, and six-day restock cycle owned by a trader entity.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Merchant {
-    id: ContentId,
+    id: ShopId,
     stock: BTreeMap<ItemKind, u32>,
     base_stock: BTreeMap<ItemKind, u32>,
     purse: u64,
@@ -133,7 +133,7 @@ pub struct Merchant {
 }
 
 impl Merchant {
-    pub fn new(id: ContentId, stock: BTreeMap<ItemKind, u32>, purse: u64) -> Self {
+    pub fn new(id: ShopId, stock: BTreeMap<ItemKind, u32>, purse: u64) -> Self {
         let mut stock = stock;
         stock.retain(|_, quantity| *quantity > 0);
         Self {
@@ -150,13 +150,13 @@ impl Merchant {
     /// The snapshot stores no restock baseline,
     /// so the saved stock and purse become the baseline;
     /// a resident spawn instead keeps its catalog baseline via `apply_saved`.
-    pub(crate) fn from_saved(id: ContentId, saved: &SavedMerchant) -> Self {
+    pub(crate) fn from_saved(id: ShopId, saved: &SavedMerchant) -> Self {
         let mut merchant = Self::new(id, saved.stock.clone(), saved.purse);
         merchant.apply_saved(saved);
         merchant
     }
 
-    pub fn id(&self) -> ContentId {
+    pub fn id(&self) -> ShopId {
         self.id
     }
 
@@ -335,28 +335,25 @@ impl Merchant {
 #[derive(Resource, Default)]
 pub struct ActiveMerchant(pub Option<Entity>);
 
-/// A shop that starts closed and can be permanently unlocked.
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ShopId {
-    Tovan,
-}
-
 /// World flags tracking which merchant shops have been permanently unlocked.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ShopUnlocks {
-    pub tovan: bool,
-}
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShopUnlocks(BTreeSet<ShopId>);
 
 impl ShopUnlocks {
-    pub fn is_unlocked(&self, merchant_id: ContentId) -> bool {
-        merchant_id == ContentId::new("tovan") && self.tovan
+    pub fn is_unlocked(&self, shop: ShopId) -> bool {
+        self.0.contains(&shop)
     }
 
-    pub(crate) fn unlock(&mut self, shop: ShopId) {
-        match shop {
-            ShopId::Tovan => self.tovan = true,
-        }
+    pub fn unlock(&mut self, shop: ShopId) {
+        self.0.insert(shop);
+    }
+
+    pub fn unlocked(&self) -> impl Iterator<Item = ShopId> + '_ {
+        self.0.iter().copied()
+    }
+
+    pub(crate) fn replace(&mut self, unlocked: BTreeSet<ShopId>) {
+        self.0 = unlocked;
     }
 }
 
@@ -451,7 +448,7 @@ mod tests {
 
     fn test_merchant() -> Merchant {
         Merchant::new(
-            ContentId::new("test_merchant"),
+            ShopId::new("test_merchant"),
             BTreeMap::from([
                 (ItemKind::MethanePouch, 4),
                 (ItemKind::Scrap, 6),
@@ -519,7 +516,7 @@ mod tests {
         let charm = PriceMultiplier::default();
         let quantity = 2;
         let mut merchant = Merchant::new(
-            ContentId::new("test_merchant"),
+            ShopId::new("test_merchant"),
             BTreeMap::from([(item, quantity)]),
             0,
         );
@@ -695,11 +692,8 @@ mod tests {
         assert_eq!(bag.count(ItemKind::IlosLantern), 1);
 
         // Merchant refuses purchase his purse cannot cover without mutating bag or scrip.
-        let mut poor_merchant = Merchant::new(
-            ContentId::new("poor"),
-            BTreeMap::new(),
-            meat_prices.sell - 1,
-        );
+        let mut poor_merchant =
+            Merchant::new(ShopId::new("poor"), BTreeMap::new(), meat_prices.sell - 1);
         let scrip_snapshot = scrip;
         assert_eq!(
             poor_merchant.sell(ItemKind::WormMeat, 1, items, charm, 0, &mut bag, &mut scrip),

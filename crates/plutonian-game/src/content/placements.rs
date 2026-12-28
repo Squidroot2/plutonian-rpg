@@ -23,6 +23,8 @@ pub struct Placements {
     #[serde(default)]
     guard_posts: Vec<GuardPostPlacement>,
     #[serde(default)]
+    npc_placements: Vec<NpcPlacement>,
+    #[serde(default)]
     sawjaw_chambers: Vec<SawjawChamber>,
 }
 
@@ -232,6 +234,26 @@ impl GuardPostPlacement {
     }
 }
 
+fn default_speaker_height() -> f32 {
+    crate::crossing::village::SPEAKER_HEIGHT_M
+}
+
+/// Authored world placement for a civilian (and optionally merchant) NPC.
+///
+/// The NPC's role, area, loadout, appearance, hit behaviors, and optional shop
+/// come from the NPC and shop catalogs; this record supplies only placement.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NpcPlacement {
+    pub id: ContentId,
+    pub npc: NpcId,
+    pub area: Area,
+    pub position: [f32; 3],
+    pub facing_xz: [f32; 2],
+    #[serde(default = "default_speaker_height")]
+    pub interaction_height_m: f32,
+}
+
 /// Covers the frame in which a sleeping area's bodies are replaced.
 #[derive(Component)]
 pub(crate) struct SleepMask;
@@ -318,6 +340,10 @@ impl Placements {
         self.guard_posts.iter()
     }
 
+    pub fn npc_placements(&self) -> impl Iterator<Item = &NpcPlacement> {
+        self.npc_placements.iter()
+    }
+
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
         self.guard_posts()
             .find(|entry| entry.id == post.key())
@@ -356,6 +382,7 @@ impl Placements {
         self.stock(items)
             .and_then(|_| self.validate_sawjaw_chambers())
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
+            .and_then(|()| self.validate_npc_placements(npcs))
             .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
     }
@@ -504,6 +531,60 @@ impl Placements {
             return Err(format!(
                 "NPC {npc} field role is guard but no guard post names it"
             ));
+        }
+        Ok(())
+    }
+
+    fn validate_npc_placements(&self, npcs: &Npcs) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        let mut placed_npcs = BTreeSet::new();
+        for entry in &self.npc_placements {
+            let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate NPC placement ID {id}"));
+            }
+            let npc = entry.npc;
+            if !npcs.contains(npc) {
+                return Err(format!(
+                    "NPC placement {id} field npc names unknown NPC {npc}"
+                ));
+            }
+            if npcs.role(npc) != NpcRole::Civilian {
+                return Err(format!(
+                    "NPC placement {id} field npc must name a civilian, found {npc}"
+                ));
+            }
+            if npcs.area(npc) != entry.area {
+                return Err(format!(
+                    "NPC placement {id} field area {:?} does not match NPC {npc} area {:?}",
+                    entry.area,
+                    npcs.area(npc)
+                ));
+            }
+            if NpcId::CARAVAN.contains(&npc)
+                || matches!(
+                    npc,
+                    NpcId::Nemi | NpcId::Auditor | NpcId::Innkeeper | NpcId::Ilo
+                )
+                || npcs.area(npc) == Area::ClaraAbbey
+            {
+                return Err(format!(
+                    "NPC placement {id} field npc {npc} is already spawned by a dedicated mechanic"
+                ));
+            }
+            if !placed_npcs.insert(npc) {
+                return Err(format!("NPC placement {id} repeats NPC {npc}"));
+            }
+            let facing = Vec2::from_array(entry.facing_xz);
+            if !Vec3::from_array(entry.position).is_finite()
+                || !facing.is_finite()
+                || facing == Vec2::ZERO
+                || !entry.interaction_height_m.is_finite()
+            {
+                return Err(format!(
+                    "NPC placement {id} requires a finite position, nonzero finite facing, and finite interaction height"
+                ));
+            }
         }
         Ok(())
     }
@@ -719,7 +800,7 @@ pub(crate) fn renew_encounters(
     }
 }
 
-pub(super) fn spawn_encounters(
+pub(crate) fn spawn_encounters(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
     placements: Res<Placements>,

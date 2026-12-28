@@ -178,6 +178,7 @@ pub(super) fn load_newest_save(app: &mut App) {
         0,
         &mut run,
         crate::content::test_items(),
+        crate::content::test_shops(),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
         crate::content::test_powers(),

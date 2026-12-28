@@ -717,7 +717,11 @@ fn trade_with_tovan(app: &mut App) {
         let journal = world.resource::<QuestJournal>();
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
         assert!(world.actor_data::<Inventory>().count(ItemKind::Mycelium) > 0);
-        assert!(!world.resource::<ShopUnlocks>().tovan);
+        assert!(
+            !world
+                .resource::<ShopUnlocks>()
+                .is_unlocked(plutonian_game::content::ShopId::new("tovan"))
+        );
     }
     tap_key(app, KeyCode::Enter, ""); // Back to topics.
     tap_key(app, KeyCode::Enter, ""); // Show the samples.
@@ -728,7 +732,11 @@ fn trade_with_tovan(app: &mut App) {
             .is_complete(TOVANS_MYCELIUM)
     );
     assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Mycelium), 0);
-    assert!(world.resource::<ShopUnlocks>().tovan);
+    assert!(
+        world
+            .resource::<ShopUnlocks>()
+            .is_unlocked(plutonian_game::content::ShopId::new("tovan"))
+    );
     tap_key(app, KeyCode::Enter, "");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
@@ -878,5 +886,9 @@ fn assert_restored_crossing(world: &mut World) {
     assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
     assert_eq!(journal.cavern_defeat_count(), ELIGIBLE.len());
     assert!(journal.is_complete(TOVANS_MYCELIUM));
-    assert!(world.resource::<ShopUnlocks>().tovan);
+    assert!(
+        world
+            .resource::<ShopUnlocks>()
+            .is_unlocked(plutonian_game::content::ShopId::new("tovan"))
+    );
 }

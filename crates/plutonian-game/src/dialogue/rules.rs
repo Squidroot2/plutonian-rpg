@@ -7,11 +7,11 @@
 
 use super::{DialogueContextMut, DialogueContextRef};
 use crate::{
-    content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, Skills},
+    content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, ShopId, Shops, Skills},
     inventory::{Inventory, ItemKind},
     order::OrderRank,
     quest::{FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestPredicate},
-    trading::{ShopId, item_prices},
+    trading::item_prices,
 };
 use bevy::prelude::DetectChangesMut;
 use serde::Deserialize;
@@ -107,6 +107,7 @@ pub(super) struct Outcome {
 #[derive(Clone, Copy)]
 pub(crate) struct DialogueReferences<'a> {
     pub(crate) npcs: &'a Npcs,
+    pub(crate) shops: &'a Shops,
     pub(crate) items: &'a Items,
     pub(crate) recipes: &'a Recipes,
     pub(crate) skills: &'a Skills,
@@ -351,6 +352,11 @@ impl Effect {
             Self::SellItem { item, .. } if references.items[*item].base_value().is_none() => {
                 Err(format!("sells {item}, which has no trade value"))
             }
+            Self::UnlockShop(shop) => references
+                .shops
+                .require(*shop)
+                .map(drop)
+                .map_err(|error| format!("effect UnlockShop: {error}")),
             _ => Ok(()),
         }
     }
