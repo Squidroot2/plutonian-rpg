@@ -10,13 +10,16 @@
 //! one person's tint from recolouring a neighbour or the player.
 //!
 //! A profile may also name a crystalline head growth, hidden while a helmet
-//! is worn, and a body marking, worn over any armour. Each is one rigid
-//! child of an animated bone. Neither is equipment, so they have no slot,
+//! is worn, and a body marking, worn over any armour and showing the fit
+//! made for it. Each is one rigid child of an animated bone. Neither is equipment, so they have no slot,
 //! stats, loot, or saved state.
 use crate::{
     body_build,
     combat::CombatSystems,
-    content::{AppearancePiece, GrowthStyle, PlutonianAppearance, SurfaceRole},
+    content::{
+        AppearancePiece, BARE_MARKING_FIT, GrowthStyle, PlutonianAppearance, SurfaceRole,
+        marking_fit,
+    },
     equipment::{
         Equipment, EquipmentSlot, HEAD_BONE, SPINE_BONE, WornEquipment, equipment_bones, sync_worn,
     },
@@ -182,17 +185,48 @@ fn refresh_appearances(
     }
 }
 
-/// The same tint rule for a mounted piece, whose scene is ready on its own.
-fn bind_piece_tint(
+/// The same tint rule for a mounted piece, whose scene is ready on its own,
+/// and the fit for whatever its actor already wears.
+fn bind_piece(
     ready: On<WorldInstanceReady>,
     pieces: Query<&MountedPiece>,
-    appearances: Query<&PlutonianAppearance>,
+    visuals: Query<(&PlutonianAppearance, &ChildOf)>,
+    actors: Query<&Equipment>,
     mut tints: SceneTints,
+    mut fits: MarkingFits,
 ) {
     if let Ok(mounted) = pieces.get(ready.entity)
-        && let Ok(appearance) = appearances.get(mounted.visual)
+        && let Ok((appearance, actor)) = visuals.get(mounted.visual)
     {
         tints.apply(ready.entity, appearance);
+        fits.show(ready.entity, actors.get(actor.parent()).ok());
+    }
+}
+
+#[derive(SystemParam)]
+struct MarkingFits<'w, 's> {
+    hierarchy: Query<'w, 's, &'static Children>,
+    nodes: Query<'w, 's, (&'static Name, &'static mut Visibility), Without<MountedPiece>>,
+}
+
+impl MarkingFits<'_, '_> {
+    /// Show only the fit made for the body item in `kit`. A piece without
+    /// fits, or one whose scene is still loading, has nothing to switch.
+    fn show(&mut self, piece: Entity, kit: Option<&Equipment>) {
+        let body = kit.and_then(|kit| kit.get(EquipmentSlot::Body));
+        let worn = body.as_ref().map_or(BARE_MARKING_FIT, ItemKind::as_str);
+        for node in self.hierarchy.iter_descendants(piece) {
+            let Ok((name, mut visibility)) = self.nodes.get_mut(node) else {
+                continue;
+            };
+            if let Some(fit) = marking_fit(name) {
+                visibility.set_if_neq(if fit == worn {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+            }
+        }
     }
 }
 
@@ -277,7 +311,7 @@ fn bind_piece_mounts(
     commands.run_system_cached(sync_pieces);
 }
 
-/// Reconcile each mounted piece with its profile and its actor's helmet,
+/// Reconcile each mounted piece with its profile and its actor's kit,
 /// when the mount is new, either of those changes, or its piece is still
 /// waiting on its model.
 /// A change only triggers it: the result comes from current state, so late
@@ -290,6 +324,7 @@ fn sync_pieces(
     actors: Query<Ref<Equipment>>,
     mut mounts: Query<(Entity, &mut PieceMount)>,
     pieces: Query<(&MountedPiece, &Visibility)>,
+    mut fits: MarkingFits,
 ) {
     for (bone, mut mount) in &mut mounts {
         let Ok((appearance, actor)) = visuals.get(mount.visual) else {
@@ -304,7 +339,9 @@ fn sync_pieces(
             visual: mount.visual,
             piece,
         });
-        let helmet = equipment.and_then(|kit| kit.get(EquipmentSlot::Helmet));
+        let helmet = equipment
+            .as_ref()
+            .and_then(|kit| kit.get(EquipmentSlot::Helmet));
         let visibility = desired.map_or(Visibility::Inherited, |mounted| {
             piece_visibility(mounted.piece, helmet)
         });
@@ -316,6 +353,7 @@ fn sync_pieces(
                 if shown != visibility {
                     commands.entity(entity).insert(visibility);
                 }
+                fits.show(entity, equipment.as_deref());
                 continue;
             }
             commands.entity(entity).despawn();
@@ -341,7 +379,7 @@ fn sync_pieces(
                     ChildOf(bone),
                 ))
                 .observe(scene_ready)
-                .observe(bind_piece_tint)
+                .observe(bind_piece)
                 .id()
         });
         if mount.mounted != spawned {

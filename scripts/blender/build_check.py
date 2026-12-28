@@ -28,11 +28,9 @@ import builds
 
 ROOT = Path(__file__).resolve().parents[2]
 CLIPS = ('Idle', 'Walk', 'Run', 'SpearRun', 'SpearThrust', 'SwordMainSlash', 'PlutonianDeath')
-TORSO_ARMOR = (
-    'field_armor',
-    'reinforced_armor',
-    *(name for name, bone in background_armor.BONES.items() if bone == 'spine'),
-)
+# Shared with the marking fits in markings.py, so a new body garment is
+# clearance-checked and fitted from the one list in background_armor.py.
+TORSO_ARMOR = background_armor.BODY_GARMENTS
 LANDMARK_TOLERANCE_M = 1e-5
 # The faceted shells already sit within a few millimetres of the mantle.
 FIT_TOLERANCE_M = 0.004
