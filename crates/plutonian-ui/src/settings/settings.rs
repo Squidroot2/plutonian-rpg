@@ -3149,7 +3149,7 @@ mod tests {
         // While off, a new quest starts untracked but can be checked
         // manually, and unchecking a quest sticks for now.
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(plutonian_game::quest::QuestAction::DiscoveredWormNest);
+        journal.sync_discovered_locations([plutonian_game::content::ContentId::new("worm_nest")]);
         assert!(journal.status(QuestId::new("worm_nest")).is_some());
         assert!(!journal.is_tracked(QuestId::new("worm_nest")));
         assert!(journal.track_quest(QuestId::new("worm_nest")));
@@ -3174,7 +3174,7 @@ mod tests {
         assert!(!journal.is_tracked(plutonian_game::quest::LAST_LIGHT));
 
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(plutonian_game::quest::QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([plutonian_game::content::ContentId::new("overlook")]);
         assert!(
             journal.is_tracked(QuestId::new("auditor_meeting")),
             "only subsequent starts auto-track"
@@ -4335,10 +4335,11 @@ mod tests {
             .resource_mut::<QuestJournal>()
             .record_declared_fact(&facts, FactId::new("returned_beacon_core"))
             .expect("shipped fact");
-        expected_journal.record(QuestAction::DiscoveredWormNest);
+        expected_journal
+            .sync_discovered_locations([plutonian_game::content::ContentId::new("worm_nest")]);
         app.world_mut()
             .resource_mut::<QuestJournal>()
-            .record(QuestAction::DiscoveredWormNest);
+            .sync_discovered_locations([plutonian_game::content::ContentId::new("worm_nest")]);
         let expected_xp = expected_journal.pending_completion_xp();
         assert!(expected_xp > 0);
         let journal = app.world().resource::<QuestJournal>();

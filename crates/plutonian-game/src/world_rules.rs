@@ -19,7 +19,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        NpcId, Npcs, Placements, catalog_id,
+        Locations, NpcId, Npcs, Placements, catalog_id,
         composition::{ModularCatalog, SourcePath, register_modular},
     },
     crossing::{ilo_rounds, village},
@@ -235,14 +235,17 @@ impl WorldRules {
         quests: &QuestCatalog,
         npcs: &Npcs,
         facts: &FactCatalog,
+        locations: &Locations,
     ) -> Result<(), String> {
         for rule in &self.0 {
-            rule.when.validate(quests, npcs, facts).map_err(|error| {
-                format!(
-                    "{}: World rule {} field when: {error}",
-                    rule.source, rule.id
-                )
-            })?;
+            rule.when
+                .validate(quests, npcs, facts, locations)
+                .map_err(|error| {
+                    format!(
+                        "{}: World rule {} field when: {error}",
+                        rule.source, rule.id
+                    )
+                })?;
             if let WorldBehavior::NpcRoute { npc, .. } = rule.applies
                 && !npcs.contains(npc)
             {
@@ -358,7 +361,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::Dead,
-        content::{composition, test_npcs, test_placements},
+        content::{composition, test_locations, test_npcs, test_placements},
         crossing::{
             AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, sync_auditor_door,
         },
@@ -384,6 +387,7 @@ mod tests {
                 &composition::shipped(),
                 &test_npcs(),
                 &composition::shipped(),
+                test_locations(),
             )
             .expect("shipped world rules reference shipped catalogs");
         let ilo = rules
@@ -483,6 +487,7 @@ mod tests {
                     &composition::shipped(),
                     &test_npcs(),
                     &composition::shipped(),
+                    test_locations(),
                 )
                 .expect_err("a rule with a dangling reference must be rejected");
             for needle in needles {

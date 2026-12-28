@@ -284,14 +284,17 @@ fn award_experience(
                 discoveries.push(location.name.clone());
             }
         }
-        // The syncs record only on first discovery, and `record` bumps
+        // The sync mirrors only newly discovered locations, and bumps
         // the journal revision exactly then, so journal-gated refreshes
         // (quest log, dialogue) rerun only on a genuine discovery.
-        // Bypassing change detection keeps idle frames from marking
-        // the journal's change tick as well.
-        let journal = journal.bypass_change_detection();
-        crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
-        crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout);
+        // Gating on the component's change tick (initial spawn and
+        // external writes included) keeps idle frames from retrying
+        // every insertion, and bypassing change detection keeps them
+        // from marking the journal's change tick as well.
+        if discovered.is_changed() {
+            let journal = journal.bypass_change_detection();
+            journal.sync_discovered_locations(discovered.0.iter().copied());
+        }
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {
@@ -518,8 +521,8 @@ mod tests {
         assert!(
             app.world()
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::DiscoveredWormNest),
-            "the discovery sync must record through the bypass"
+                .is_location_discovered(crate::worm_nest::LOCATION_ID),
+            "the discovery sync must mirror through the bypass"
         );
         app.update();
         assert_eq!(

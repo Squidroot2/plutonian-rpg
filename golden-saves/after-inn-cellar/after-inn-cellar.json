@@ -916,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 65,
+  "format_version": 66,
   "inventory": {
     "entries": [
       {
@@ -975,10 +975,8 @@
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "DiscoveredOverlook",
       "RestedAtBed",
       "SpokeToAuditor",
-      "DiscoveredInn",
       "AuditorAtInn",
       "ReceivedCellarKey"
     ],

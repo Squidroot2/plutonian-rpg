@@ -177,7 +177,7 @@
                 (
                     id: "footsteps_ahead",
                     label: "What keeps pace with people on the Flats?",
-                    when: [Occurred(DiscoveredOverlook)],
+                    when: [LocationDiscovered("overlook")],
                     reply: Text("A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home."),
                 ),
                 (

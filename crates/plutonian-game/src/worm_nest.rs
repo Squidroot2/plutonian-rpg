@@ -3,13 +3,12 @@ use crate::{
     broodmother::{self, Broodmother},
     combat::{ActorDefeated, CombatSystems, Dead},
     content::LocationId,
-    experience::DiscoveredLocations,
     interaction::unobstructed,
     loading::GameAssets,
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{self, QuestAction, QuestJournal},
     save::EncounterId,
-    world::{SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
@@ -88,20 +87,6 @@ pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
         Name::new("Worm Nest entrance"),
         Transform::from_translation(SURFACE_ENTRANCE),
     ));
-}
-
-/// Activates the Worm Nest quest whenever `worm_nest` is in `discovered` during Outpost sessions.
-pub(crate) fn sync_discovery_quest(
-    journal: &mut QuestJournal,
-    discovered: &DiscoveredLocations,
-    layout: WorldLayout,
-) {
-    if layout == WorldLayout::Campaign
-        && discovered.0.contains(&LOCATION_ID)
-        && !journal.has_occurred(QuestAction::DiscoveredWormNest)
-    {
-        journal.record(QuestAction::DiscoveredWormNest);
-    }
 }
 
 pub struct WormNestPlugin;

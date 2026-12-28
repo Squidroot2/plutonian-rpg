@@ -901,8 +901,8 @@ mod tests {
     /// The Worm Nest all stay active at once.
     fn four_active_journal() -> QuestJournal {
         let mut journal = test_journal();
+        journal.sync_discovered_locations([plutonian_game::content::ContentId::new("worm_nest")]);
         for action in [
-            QuestAction::DiscoveredWormNest,
             QuestAction::AttackedNemi,
             QuestAction::RecoveredCore,
             QuestAction::InstalledCore,

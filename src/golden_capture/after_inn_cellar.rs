@@ -156,7 +156,7 @@ fn debrief_at_the_inn(app: &mut App) -> Result<(), String> {
     place_player(app, inn + Vec3::Y * PLAYER_GROUND_OFFSET);
     step_until(app, 100, |world| {
         let journal = world.resource::<QuestJournal>();
-        journal.has_occurred(QuestAction::DiscoveredInn)
+        journal.is_location_discovered(crate::content::ContentId::new("inn"))
             && journal.has_occurred(QuestAction::AuditorAtInn)
     });
     talk(

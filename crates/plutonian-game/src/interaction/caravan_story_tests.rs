@@ -272,7 +272,10 @@ impl Story {
         assert!(self.knows(BRAISED_WORM_RECIPE));
         self.craft(ItemKind::BraisedWorm, 1);
         assert!(!self.offered(NpcId::Orla).contains(&"report_cooking".into()));
-        self.record(QuestAction::AteBraisedWorm);
+        self.app
+            .world_mut()
+            .resource_mut::<QuestJournal>()
+            .record_consumption(ItemKind::BraisedWorm);
         self.restore();
         assert_eq!(self.objective(LEARN_TO_COOK), Some("report_cooking"));
         self.say(NpcId::Orla, "report_cooking", "cooking_reported");

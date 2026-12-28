@@ -12,7 +12,7 @@ use crate::{
     npc_flight::FleeState,
     player::{NpcGait, Player},
     player_menu::PlayerMenu,
-    quest::{AUDITOR_MEETING, QuestAction, QuestJournal, QuestStatus},
+    quest::{AUDITOR_MEETING, QuestJournal, QuestStatus},
     terrain::{ground_heading, walkable_height},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -246,7 +246,7 @@ fn encounter(
     match scene.as_mut() {
         Encounter::Waiting => {
             if active
-                && journal.has_occurred(QuestAction::DiscoveredOverlook)
+                && journal.is_location_discovered(crate::crossing::OVERLOOK_LOCATION_ID)
                 && sees_light(&spatial, camera, eye, light.translation, player)
             {
                 *scene = Encounter::Learning(Imitation::new(position.x));

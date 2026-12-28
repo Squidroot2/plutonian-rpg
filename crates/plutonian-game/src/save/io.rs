@@ -99,7 +99,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join(crate::paths::desktop_roots().1);
-    let (areas, items, shops, npcs, placements, powers, recipes, skills) =
+    let (areas, items, shops, npcs, placements, powers, recipes, skills, locations) =
         content::read_save_catalogs(&data)?;
     validate_fixture_placements(&snapshot, &placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
@@ -120,7 +120,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
     let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;
     quests
-        .validate_references(&npcs, &facts, &items, &placements)
+        .validate_references(&npcs, &facts, &items, &placements, &locations)
         .map_err(invalid_save)?;
     QuestJournal::from_snapshot(
         quests,

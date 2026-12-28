@@ -364,7 +364,7 @@ mod tests {
             summary: "Gamma summary.",
             completion: "Gamma complete.",
             completion_xp: 10,
-            starts_when: [Action(DiscoveredWormNest)],
+            starts_when: [LocationDiscovered("worm_nest")],
             first_objective: "g_only",
             objectives: [
                 (id: "g_only", title: "Gamma only step", directions: "Gamma directions.",
@@ -377,7 +377,7 @@ mod tests {
             summary: "Delta summary.",
             completion: "Delta complete.",
             completion_xp: 10,
-            starts_when: [Action(DiscoveredOverlook)],
+            starts_when: [LocationDiscovered("overlook")],
             first_objective: "d_only",
             objectives: [
                 (id: "d_only", title: "Delta only step", directions: "Delta directions.",
@@ -422,6 +422,15 @@ mod tests {
         app.update();
     }
 
+    /// Discover a Location through the bypass, like `record`.
+    fn discover(app: &mut App, location: &str) {
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .sync_discovered_locations([plutonian_game::content::ContentId::new(location)]);
+        app.update();
+    }
+
     fn assert_displayed(app: &mut App, pairs: &[(&str, &str)]) {
         assert_eq!(
             displayed_pairs(app.world_mut()),
@@ -462,10 +471,10 @@ mod tests {
         let (mut app, _) = hud_app(synthetic_journal(true));
         assert_displayed(&mut app, &[BETA_PAIR, ALPHA_FIRST_PAIR]);
 
-        record(&mut app, QuestAction::DiscoveredWormNest);
+        discover(&mut app, "worm_nest");
         assert_displayed(&mut app, &[GAMMA_PAIR, BETA_PAIR, ALPHA_FIRST_PAIR]);
 
-        record(&mut app, QuestAction::DiscoveredOverlook);
+        discover(&mut app, "overlook");
         assert_displayed(&mut app, &[DELTA_PAIR, GAMMA_PAIR, BETA_PAIR]);
 
         // Completing a tracked quest removes its pair.

@@ -5,7 +5,9 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
-    content::{ContentId, ItemKind, Items, NpcId, Npcs, Placements, catalog_id},
+    content::{
+        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, catalog_id,
+    },
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
@@ -92,15 +94,11 @@ pub enum QuestAction {
     ReadSurveyLog,
     ReturnedThroughRelayHatch,
     CaravanArrived,
-    DiscoveredWormNest,
     EnteredWormNest,
     SightedBroodmother,
     DefeatedBroodmother,
-    AteBraisedWorm,
-    DiscoveredOverlook,
     RestedAtBed,
     SpokeToAuditor,
-    DiscoveredInn,
     AuditorAtInn,
     ReceivedCellarKey,
     RanToBeacon,
@@ -146,9 +144,14 @@ enum Condition {
     Event(QuestEvent),
     Remembered(QuestEvent),
     HasFact(FactId),
+    LocationDiscovered(LocationId),
     QuestCompleted(QuestId),
     QuestFailed(QuestId),
     Predicate(QuestPredicate),
+    /// A fresh consumption of this edible item, recorded only after
+    /// eating succeeds. Like `Crafted`, it counts only while its
+    /// objective is current and is never remembered or replayed.
+    Ate(ItemKind),
     Crafted {
         item: ItemKind,
         quantity: u32,
@@ -199,6 +202,7 @@ impl Condition {
             Self::Occurred(action) => QuestPredicate::Occurred(action),
             Self::Remembered(event) => QuestPredicate::Remembered(event),
             Self::HasFact(fact) => QuestPredicate::HasFact(fact),
+            Self::LocationDiscovered(location) => QuestPredicate::LocationDiscovered(location),
             Self::QuestCompleted(id) => QuestPredicate::QuestCompleted(id),
             Self::QuestFailed(id) => QuestPredicate::QuestFailed(id),
             _ => return None,
@@ -428,6 +432,13 @@ impl QuestDefinition {
         if self
             .starts_when
             .iter()
+            .any(|condition| matches!(condition, Condition::Ate(_)))
+        {
+            return Err(format!("Quest {} uses Ate as an activation rule", self.id));
+        }
+        if self
+            .starts_when
+            .iter()
             .any(|condition| matches!(condition, Condition::Defeated { .. }))
         {
             return Err(format!(
@@ -646,6 +657,7 @@ impl QuestCatalog {
         facts: &FactCatalog,
         items: &Items,
         placements: &Placements,
+        locations: &Locations,
     ) -> Result<(), String> {
         let encounter_ids: BTreeSet<ContentId> =
             placements.encounters().map(|entry| entry.id).collect();
@@ -688,8 +700,17 @@ impl QuestCatalog {
             for (field, condition) in quest.conditions() {
                 let result = match *condition {
                     Condition::Event(event) => event.validate(npcs),
+                    Condition::Ate(item) => items.require(item).and_then(|_| {
+                        if items[item].food_effects().is_some() {
+                            Ok(())
+                        } else {
+                            Err(format!("names {item}, which cannot be eaten"))
+                        }
+                    }),
                     _ => condition
-                        .with_predicate(|predicate| predicate.validate(self, npcs, facts))
+                        .with_predicate(|predicate| {
+                            predicate.validate(self, npcs, facts, locations)
+                        })
                         .unwrap_or(Ok(())),
                 };
                 result.map_err(|error| {
@@ -930,6 +951,13 @@ pub struct QuestJournal {
     remembered: BTreeSet<QuestEvent>,
     facts: BTreeSet<FactId>,
     dead_npcs: BTreeSet<NpcId>,
+    /// Discovered Locations mirrored from the location discovery
+    /// owner (`DiscoveredLocations`). Runtime-only on purpose:
+    /// checkpoints carry the discovered set beside the journal, and
+    /// restoring re-derives this mirror from it (see
+    /// [`Self::sync_discovered_locations`]) instead of saving a
+    /// second copy.
+    discovered_locations: BTreeSet<LocationId>,
     /// Whether the outpost guards currently stand hostile, mirrored from
     /// the outpost's alarm in [`Hostility`]. Runtime-only on purpose:
     /// checkpoints carry the flag in the saved world state beside the
@@ -969,6 +997,7 @@ impl Default for QuestJournal {
             remembered: BTreeSet::new(),
             facts: BTreeSet::new(),
             dead_npcs: BTreeSet::new(),
+            discovered_locations: BTreeSet::new(),
             guard_hostile: false,
             pending_completion_xp: 0,
             defeat_credit: BTreeMap::new(),
@@ -1604,6 +1633,12 @@ impl QuestJournal {
         self.dead_npcs.contains(&npc)
     }
 
+    /// Whether this Location's discovery is mirrored into the
+    /// journal, from live discovery or a restored checkpoint.
+    pub fn is_location_discovered(&self, location: LocationId) -> bool {
+        self.discovered_locations.contains(&location)
+    }
+
     /// Stage a completed *Something in the Stores* hand-in for
     /// fixtures that need the inn bed open. The hunt itself is
     /// covered elsewhere; this accepts, defeats every named placement,
@@ -1848,6 +1883,26 @@ impl QuestJournal {
         }
     }
 
+    /// Mirror the discovery owner's discovered Locations into the
+    /// journal. Newly mirrored discoveries settle at once, so
+    /// earlier discoveries advance quests on load — including
+    /// quests introduced after the discovery — exactly once, with
+    /// no repeated completion XP or notices for settled progress.
+    /// Non-Campaign layouts record no discoveries, as before.
+    pub fn sync_discovered_locations(&mut self, discovered: impl IntoIterator<Item = LocationId>) {
+        if self.layout != WorldLayout::Campaign {
+            return;
+        }
+        let mut changed = false;
+        for location in discovered {
+            changed |= self.discovered_locations.insert(location);
+        }
+        if changed {
+            self.settle(None);
+            self.bump_revision();
+        }
+    }
+
     pub fn record(&mut self, action: QuestAction) {
         let new_history = self.occurred.insert(action);
         self.apply_trigger(Condition::Action(action), new_history);
@@ -1877,6 +1932,14 @@ impl QuestJournal {
             self.settle(None);
             self.bump_revision();
         }
+    }
+
+    /// Record a fresh consumption of an edible item. The food owner
+    /// calls this only after eating succeeds; nothing is remembered,
+    /// so eating before an objective, a refused attempt, and
+    /// reloading never advance a quest waiting on `Ate`.
+    pub(crate) fn record_consumption(&mut self, item: ItemKind) {
+        self.apply_trigger(Condition::Ate(item), false);
     }
 
     fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
@@ -2394,15 +2457,11 @@ mod tests {
             ReadSurveyLog,
             ReturnedThroughRelayHatch,
             CaravanArrived,
-            DiscoveredWormNest,
             EnteredWormNest,
             SightedBroodmother,
             DefeatedBroodmother,
-            AteBraisedWorm,
-            DiscoveredOverlook,
             RestedAtBed,
             SpokeToAuditor,
-            DiscoveredInn,
             AuditorAtInn,
             ReceivedCellarKey,
             RanToBeacon,
@@ -2415,8 +2474,8 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            28, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27,
+            24, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2541,7 +2600,7 @@ mod tests {
     fn overlook_discovery_starts_the_auditor_meeting_with_or_without_the_walk() {
         let mut without_walk = test_journal();
         assert_eq!(without_walk.status(AUDITOR_MEETING), None);
-        without_walk.record(QuestAction::DiscoveredOverlook);
+        without_walk.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(
             without_walk.status(AUDITOR_MEETING),
             Some(QuestStatus::Active)
@@ -2552,7 +2611,7 @@ mod tests {
         let mut with_walk = test_journal();
         with_walk.record(QuestAction::CaravanArrived);
         with_walk.record_fact(FactId::new("accepted_isera_walk"));
-        with_walk.record(QuestAction::DiscoveredOverlook);
+        with_walk.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(with_walk.status(AUDITOR_MEETING), Some(QuestStatus::Active));
         assert!(with_walk.expects(QuestAction::SpokeToAuditor));
         assert_eq!(with_walk.status(SECOND_LIGHT), Some(QuestStatus::Active));
@@ -2561,7 +2620,7 @@ mod tests {
     #[test]
     fn speaking_to_the_auditor_completes_the_meeting_and_pays_once() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([ContentId::new("overlook")]);
         journal.take_completion_xp();
         journal.record(QuestAction::SpokeToAuditor);
         assert!(journal.is_complete(AUDITOR_MEETING));
@@ -2579,12 +2638,12 @@ mod tests {
     #[test]
     fn the_meeting_starts_the_inn_debrief_at_finding_the_inn() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(journal.status(INN_DEBRIEF), None);
         journal.record(QuestAction::SpokeToAuditor);
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
         assert!(!journal.expects_fact(FactId::new("debriefed_auditor")));
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert!(
             !journal.expects_fact(FactId::new("debriefed_auditor")),
             "finding the inn alone does not open the debrief before the day boundary"
@@ -2596,8 +2655,8 @@ mod tests {
     #[test]
     fn an_inn_found_before_the_meeting_settles_the_first_debrief_objective_on_start() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredInn);
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
+        journal.sync_discovered_locations([ContentId::new("overlook")]);
         journal.record(QuestAction::SpokeToAuditor);
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
         assert!(
@@ -2617,9 +2676,9 @@ mod tests {
     #[test]
     fn debriefing_the_auditor_completes_the_inn_debrief_and_pays_once() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([ContentId::new("overlook")]);
         journal.record(QuestAction::SpokeToAuditor);
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         journal.record(QuestAction::AuditorAtInn);
         journal.take_completion_xp();
         journal.record_fact(FactId::new("debriefed_auditor"));
@@ -2639,12 +2698,12 @@ mod tests {
     fn auditors_death_fails_an_active_debrief_and_hides_an_unstarted_one_without_doom() {
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
-        untaken.record(QuestAction::DiscoveredOverlook);
+        untaken.sync_discovered_locations([ContentId::new("overlook")]);
         untaken.record(QuestAction::SpokeToAuditor);
         assert_eq!(untaken.status(INN_DEBRIEF), None);
 
         let mut active = test_journal();
-        active.record(QuestAction::DiscoveredOverlook);
+        active.sync_discovered_locations([ContentId::new("overlook")]);
         active.record(QuestAction::SpokeToAuditor);
         assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Active));
         active.take_completion_xp();
@@ -2657,11 +2716,11 @@ mod tests {
     fn auditors_death_hides_an_unstarted_meeting_and_fails_an_active_one_without_doom() {
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
-        untaken.record(QuestAction::DiscoveredOverlook);
+        untaken.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(untaken.status(AUDITOR_MEETING), None);
 
         let mut active = test_journal();
-        active.record(QuestAction::DiscoveredOverlook);
+        active.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Active));
         assert!(!active.record_npc_death(NpcId::Auditor, "Auditor"));
         assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Failed));
@@ -2671,7 +2730,7 @@ mod tests {
     #[test]
     fn pre_quest_discovery_settles_the_walk_objective_on_acceptance() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([ContentId::new("overlook")]);
         journal.record(QuestAction::CaravanArrived);
         assert_eq!(journal.status(SECOND_LIGHT), None);
 
@@ -2833,6 +2892,7 @@ mod tests {
                 &facts,
                 crate::content::test_items(),
                 crate::content::test_placements(),
+                crate::content::test_locations(),
             )
             .expect("fixture references resolve");
 
@@ -2868,7 +2928,11 @@ mod tests {
         let invalid = QuestPredicate::Not(Box::new(QuestPredicate::Any(vec![
             QuestPredicate::HasFact(FactId::new("unknown_fact")),
         ])));
-        assert!(invalid.validate(&catalog, &npcs, &facts).is_err());
+        assert!(
+            invalid
+                .validate(&catalog, &npcs, &facts, crate::content::test_locations())
+                .is_err()
+        );
         journal.record_event(greeting);
         journal.record_fact(fact);
         journal.record(QuestAction::CaravanArrived);
@@ -3273,6 +3337,162 @@ mod tests {
         );
     }
 
+    /// A discovery made before a quest existed settles that quest
+    /// when the discovered set is synced on load, exactly once:
+    /// later syncs of the same discovery neither restart it nor
+    /// repay its completion XP.
+    #[test]
+    fn earlier_discoveries_settle_on_sync_without_repaying_xp() {
+        let quest = defeat_fixture_quest(
+            "after_discovery",
+            r#"LocationDiscovered("inn")"#,
+            r#"(id: "prep", title: "Prep", directions: "Go.",
+                transitions: [(when: LocationDiscovered("inn"), to: Complete)])"#,
+        );
+        let id = quest.id;
+
+        // The discovery predates the quest: a journal without the
+        // quest mirrors it, then a restored journal carrying the
+        // quest settles from the same discovery on sync.
+        let mut discovered_first = test_journal();
+        discovered_first.sync_discovered_locations([ContentId::new("inn")]);
+        let saved = discovered_first.snapshot();
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest.clone());
+        catalog.validate().expect("fixture catalog validates");
+        let mut journal = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
+            .expect("snapshot restores into the extended catalog");
+        assert_eq!(journal.status(id), None);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
+        assert!(journal.is_complete(id));
+        assert_eq!(journal.take_completion_xp(), 10);
+
+        // Syncing the same discovery again after another restore
+        // does not restart the quest or repay it.
+        let mut journal =
+            restore_test_journal_from(catalog, WorldLayout::Campaign, &journal.snapshot())
+                .expect("completed snapshot restores");
+        journal.sync_discovered_locations([ContentId::new("inn")]);
+        assert!(journal.is_complete(id));
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    /// Eating advances only the objective waiting on that exact
+    /// item, only while it is current: eating early, eating another
+    /// item, and reloading neither advance nor replay it.
+    #[test]
+    fn eating_only_advances_its_objective_freshly_and_once() {
+        let quest = defeat_fixture_quest(
+            "eat_fixture",
+            "SessionStart",
+            r#"(id: "prep", title: "Prep", directions: "Go.",
+                transitions: [(when: Action(EnteredRelay), to: Objective("eat"))]),
+               (id: "eat", title: "Eat", directions: "Go.",
+                transitions: [(when: Ate("braised_worm"), to: Objective("report"))]),
+               (id: "report", title: "Report", directions: "Go.",
+                transitions: [(when: Action(RanToBeacon), to: Complete)])"#,
+        );
+        let id = quest.id;
+        let mut journal = fixture_journal(vec![quest]);
+        assert_eq!(journal.current_objective(id), Some("prep"));
+
+        journal.record_consumption(ItemKind::BraisedWorm);
+        assert_eq!(
+            journal.current_objective(id),
+            Some("prep"),
+            "eating before the objective does not advance it"
+        );
+
+        journal.record(QuestAction::EnteredRelay);
+        assert_eq!(journal.current_objective(id), Some("eat"));
+        let mut journal = restore_test_journal_from(
+            journal.catalog.clone(),
+            WorldLayout::Campaign,
+            &journal.snapshot(),
+        )
+        .expect("eat-objective snapshot restores");
+        assert_eq!(
+            journal.current_objective(id),
+            Some("eat"),
+            "restoring does not replay an earlier meal"
+        );
+
+        journal.record_consumption(ItemKind::Tuber);
+        assert_eq!(journal.current_objective(id), Some("eat"));
+        journal.record_consumption(ItemKind::BraisedWorm);
+        assert_eq!(journal.current_objective(id), Some("report"));
+        journal.record_consumption(ItemKind::BraisedWorm);
+        assert_eq!(
+            journal.current_objective(id),
+            Some("report"),
+            "a second meal does not advance past the report step"
+        );
+
+        journal.record(QuestAction::RanToBeacon);
+        assert!(journal.is_complete(id));
+        assert_eq!(journal.take_completion_xp(), 10);
+        journal.record_consumption(ItemKind::BraisedWorm);
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn location_and_food_references_fail_validation_by_name() {
+        let cases: Vec<(&str, QuestDefinition, &[&str])> = vec![
+            (
+                "unknown location",
+                defeat_fixture_quest(
+                    "bad_location",
+                    r#"LocationDiscovered("nowhere")"#,
+                    r#"(id: "prep", title: "Prep", directions: "Go.",
+                        transitions: [(when: Action(RanToBeacon), to: Complete)])"#,
+                ),
+                &["bad_location", "nowhere"],
+            ),
+            (
+                "unknown item",
+                defeat_fixture_quest(
+                    "bad_item",
+                    "SessionStart",
+                    r#"(id: "prep", title: "Prep", directions: "Go.",
+                        transitions: [(when: Ate("missing_item"), to: Complete)])"#,
+                ),
+                &["bad_item", "missing_item"],
+            ),
+            (
+                "inedible item",
+                defeat_fixture_quest(
+                    "inedible_item",
+                    "SessionStart",
+                    r#"(id: "prep", title: "Prep", directions: "Go.",
+                        transitions: [(when: Ate("battery"), to: Complete)])"#,
+                ),
+                &["inedible_item", "battery", "cannot be eaten"],
+            ),
+        ];
+        for (label, quest, needles) in cases {
+            let id = quest.id;
+            let mut catalog = test_journal().catalog;
+            catalog.0.push(quest);
+            catalog.validate().expect("fixture catalog shape validates");
+            let error = catalog
+                .validate_references(
+                    &crate::content::test_npcs(),
+                    &crate::content::composition::shipped(),
+                    crate::content::test_items(),
+                    crate::content::test_placements(),
+                    crate::content::test_locations(),
+                )
+                .expect_err("a dangling location or food reference must fail validation");
+            assert_eq!(catalog.0.last().expect("fixture quest").id, id);
+            for needle in needles {
+                assert!(
+                    error.contains(needle),
+                    "{label}: expected {needle:?} in: {error}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn defeat_windows_gate_credit_by_when_the_kill_happens() {
         // One row per window, each with a fresh journal: `Always` counts
@@ -3532,6 +3752,7 @@ mod tests {
                 &crate::content::composition::shipped(),
                 crate::content::test_items(),
                 crate::content::test_placements(),
+                crate::content::test_locations(),
             )
             .expect_err("an unknown named placement must fail validation");
         for needle in [
@@ -3579,6 +3800,7 @@ mod tests {
                     &crate::content::composition::shipped(),
                     crate::content::test_items(),
                     crate::content::test_placements(),
+                    crate::content::test_locations(),
                 )
                 .expect_err("a Defeated predicate must name a defeat objective");
             for needle in [
@@ -4062,6 +4284,7 @@ mod tests {
                 &crate::content::composition::shipped(),
                 crate::content::test_items(),
                 crate::content::test_placements(),
+                crate::content::test_locations(),
             )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));
@@ -5032,7 +5255,7 @@ mod tests {
             WorldLayout::SmokeArena,
             true,
         );
-        arena.record(QuestAction::DiscoveredWormNest);
+        arena.sync_discovered_locations([ContentId::new("worm_nest")]);
         arena.record(QuestAction::EnteredWormNest);
         arena.record(QuestAction::SightedBroodmother);
         arena.record(QuestAction::DefeatedBroodmother);
@@ -5042,7 +5265,7 @@ mod tests {
         let mut journal = test_journal();
         assert_eq!(journal.status(WORM_NEST), None);
         // Out-of-order sighting before entry does not activate or skip Enter.
-        journal.record(QuestAction::DiscoveredWormNest);
+        journal.sync_discovered_locations([ContentId::new("worm_nest")]);
         assert_eq!(journal.status(WORM_NEST), Some(QuestStatus::Active));
         assert_eq!(
             journal.progress[&WORM_NEST].outcome,
@@ -5058,7 +5281,7 @@ mod tests {
         assert!(journal.progress[&WORM_NEST].completed.is_empty());
 
         let mut fresh = test_journal();
-        fresh.record(QuestAction::DiscoveredWormNest);
+        fresh.sync_discovered_locations([ContentId::new("worm_nest")]);
         assert_eq!(fresh.progress[&WORM_NEST].outcome, QuestOutcome::Active(0));
 
         fresh.record(QuestAction::EnteredWormNest);
@@ -5298,7 +5521,7 @@ mod tests {
             requires_beacon: false,
             depends_on: Vec::new(),
             critical: false,
-            starts_when: vec![Condition::Action(QuestAction::DiscoveredInn)],
+            starts_when: vec![Condition::LocationDiscovered(ContentId::new("inn"))],
             first_objective: "step".into(),
             interrupts: Vec::new(),
             objectives: vec![Objective {
@@ -5307,7 +5530,7 @@ mod tests {
                 directions: "Directions".into(),
                 carry_goal: None,
                 transitions: vec![Transition {
-                    when: Condition::Occurred(QuestAction::DiscoveredInn),
+                    when: Condition::LocationDiscovered(ContentId::new("inn")),
                     to,
                     credit: true,
                     credit_early: false,
@@ -5338,8 +5561,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5367,8 +5590,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5378,13 +5601,13 @@ mod tests {
                 ),
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                     QuestAction::RanToBeacon,
                     QuestAction::EnteredWormNest,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_delta"),
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                     QuestAction::SightedBroodmother,
                     QuestAction::JumpedNarrowFissure,
                 ),
@@ -5397,7 +5620,7 @@ mod tests {
         );
 
         let revision = journal.revision();
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             journal.status(QuestId::new("tracking_gamma")),
             Some(QuestStatus::Active)
@@ -5427,8 +5650,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5438,7 +5661,7 @@ mod tests {
                 ),
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                     QuestAction::RanToBeacon,
                     QuestAction::EnteredWormNest,
                 ),
@@ -5453,7 +5676,7 @@ mod tests {
             [LAST_LIGHT.key(), "tracking_alpha", "tracking_beta"]
         );
 
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             journal.status(QuestId::new("tracking_gamma")),
             Some(QuestStatus::Active)
@@ -5480,8 +5703,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5569,8 +5792,8 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_alpha"),
                 vec![Condition::SessionStart],
-                QuestAction::DiscoveredOverlook,
-                QuestAction::AteBraisedWorm,
+                QuestAction::CaravanArrived,
+                QuestAction::ReceivedCellarKey,
             )],
             false,
         );
@@ -5586,7 +5809,7 @@ mod tests {
             vec![
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                     QuestAction::RanToBeacon,
                     QuestAction::EnteredWormNest,
                 ),
@@ -5611,7 +5834,7 @@ mod tests {
             "the preference alone must not notify revision consumers"
         );
 
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             journal.status(QuestId::new("tracking_gamma")),
             Some(QuestStatus::Active)
@@ -5644,7 +5867,7 @@ mod tests {
             vec![tracking_quest(
                 QuestId::new("tracking_alpha"),
                 vec![Condition::SessionStart],
-                QuestAction::AteBraisedWorm,
+                QuestAction::ReceivedCellarKey,
                 QuestAction::DefeatedBroodmother,
             )],
             true,
@@ -5659,7 +5882,7 @@ mod tests {
             "the last light objective advanced"
         );
         assert_eq!(tracked_ids(&tracked), [LAST_LIGHT.key(), "tracking_alpha"]);
-        tracked.record(QuestAction::AteBraisedWorm);
+        tracked.record(QuestAction::ReceivedCellarKey);
         assert!(
             matches!(
                 tracked.progress[&QuestId::new("tracking_alpha")].outcome,
@@ -5676,13 +5899,13 @@ mod tests {
         let mut untracked = journal_with_tracking_quests(
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::Action(QuestAction::DiscoveredInn)],
+                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             )],
             false,
         );
-        untracked.record(QuestAction::DiscoveredInn);
+        untracked.sync_discovered_locations([ContentId::new("inn")]);
         untracked.record(QuestAction::RanToBeacon);
         assert!(
             matches!(
@@ -5705,7 +5928,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::ReceivedCellarKey,
                     QuestAction::DefeatedBroodmother,
                 ),
                 tracking_quest(
@@ -5716,7 +5939,7 @@ mod tests {
                 ),
                 tracking_quest(
                     QuestId::new("tracking_gamma"),
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                     QuestAction::RanToBeacon,
                     QuestAction::EnteredWormNest,
                 ),
@@ -5726,7 +5949,7 @@ mod tests {
         assert!(journal.track_quest(LAST_LIGHT));
         assert!(journal.track_quest(QuestId::new("tracking_alpha")));
         assert!(journal.track_quest(QuestId::new("tracking_beta")));
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             journal.status(QuestId::new("tracking_gamma")),
             Some(QuestStatus::Active)
@@ -5762,8 +5985,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5815,8 +6038,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5840,7 +6063,7 @@ mod tests {
             [LAST_LIGHT.key(), "tracking_alpha", "tracking_beta"]
         );
 
-        journal.record(QuestAction::DiscoveredInn);
+        journal.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             journal.status(QuestId::new("transient_complete")),
             Some(QuestStatus::Completed)
@@ -5918,8 +6141,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),
@@ -5957,7 +6180,7 @@ mod tests {
         let mut journal = journal_with_tracking_quests(
             vec![tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::Action(QuestAction::DiscoveredInn)],
+                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             )],
@@ -5983,7 +6206,7 @@ mod tests {
             "the preference is runtime state; the save does not carry it"
         );
 
-        restored.record(QuestAction::DiscoveredInn);
+        restored.sync_discovered_locations([ContentId::new("inn")]);
         assert_eq!(
             tracked_ids(&restored),
             ["tracking_gamma"],
@@ -5999,8 +6222,8 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_alpha"),
                     vec![Condition::SessionStart],
-                    QuestAction::DiscoveredOverlook,
-                    QuestAction::AteBraisedWorm,
+                    QuestAction::CaravanArrived,
+                    QuestAction::ReceivedCellarKey,
                 ),
                 tracking_quest(
                     QuestId::new("tracking_beta"),

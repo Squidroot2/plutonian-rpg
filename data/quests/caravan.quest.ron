@@ -119,7 +119,7 @@
                 id: "eat_braised_worm",
                 title: "Eat braised worm",
                 directions: "Select Braised Worm in your backpack and choose Eat. If you've already eaten today, sleep before trying again.",
-                transitions: [(when: Action(AteBraisedWorm), to: Objective("report_cooking"))],
+                transitions: [(when: Ate("braised_worm"), to: Objective("report_cooking"))],
             ),
             (
                 id: "report_cooking",
