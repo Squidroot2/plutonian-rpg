@@ -224,6 +224,7 @@ player, camera and the other enemy species probe without being counted.
 | `pursuit_candidates` | Bodies a pursuer looked at to decide whether to pass one. |
 | `route_candidates` | Blockers a civilian route looked at. |
 | `interaction_candidates` | Targets examined for the player's interaction prompt. |
+| `interaction_eligibility_checks` | Prompt candidates evaluated for eligibility after the distance pre-check. |
 | `ground_probes` | Downward rays looking for walkable ground. |
 | `line_probes` | Rays testing sight, a clear corridor or an unobstructed target. |
 | `movement_probes` | Collider sweeps and overlap tests that move a ground actor. |
