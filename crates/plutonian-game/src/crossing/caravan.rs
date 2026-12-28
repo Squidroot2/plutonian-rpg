@@ -1503,7 +1503,9 @@ mod tests {
                 )
                 .expect("inn cellar defeat requirement")
                 .placements;
-            context.journal.record(QuestAction::AcceptedInnInfestation);
+            context
+                .journal
+                .record_fact(crate::quest::FactId::new("accepted_inn_infestation"));
 
             // An incomplete report only redirects the player; the
             // storeroom comes first, then the rest of the cellar.

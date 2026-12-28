@@ -14,6 +14,10 @@ fn all_notice_entries() -> String {
         .join(", ")
 }
 
+/// A minimal valid inn bed refusal list, so a minimal dialogue fixture
+/// passes bed validation and reaches the check under test.
+const MINIMAL_BED_REFUSALS: &str = r#"bed_refusals: [(id: "available", outcome: Available)]"#;
+
 const BASIN_ROACH: &str = r#"
     (
         id: "basin_roach",
@@ -745,7 +749,7 @@ fn dialogue_skill_requirements_fail_content_validation() {
             .collect::<Vec<_>>()
             .join(", ");
         let notices = all_notice_entries();
-        format!("(profiles: [{profiles}], notices: [{notices}])")
+        format!("(profiles: [{profiles}], notices: [{notices}], {MINIMAL_BED_REFUSALS})")
     };
     let cases: [(String, u8); 3] = [
         ("missing_perk".to_owned(), 1),
@@ -799,7 +803,7 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     let notices = all_notice_entries();
     std::fs::write(
         temp.path().join("dialogue/catalog.dialogue.ron"),
-        format!("(profiles: [{profiles}], notices: [{notices}])"),
+        format!("(profiles: [{profiles}], notices: [{notices}], {MINIMAL_BED_REFUSALS})"),
     )
     .expect("dialogue catalog writes");
     // Authored as RON text because the CLI path reads files, not parsed data.

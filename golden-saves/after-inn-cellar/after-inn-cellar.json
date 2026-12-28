@@ -916,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 64,
+  "format_version": 65,
   "inventory": {
     "entries": [
       {
@@ -960,9 +960,12 @@
   },
     "facts": [
       "accepted_greet_caravan",
+      "accepted_inn_infestation",
+      "asked_about_infestation",
       "debriefed_auditor",
       "reported_archive_hushcap",
       "reported_cavern_hushcaps",
+      "reported_inn_infestation",
       "returned_beacon_core"
     ],
     "occurred": [
@@ -977,10 +980,7 @@
       "SpokeToAuditor",
       "DiscoveredInn",
       "AuditorAtInn",
-      "ReceivedCellarKey",
-      "AskedAboutInfestation",
-      "AcceptedInnInfestation",
-      "ReportedInnInfestation"
+      "ReceivedCellarKey"
     ],
     "progress": {
       "auditor_meeting": {

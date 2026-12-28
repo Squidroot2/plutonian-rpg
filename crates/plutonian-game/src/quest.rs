@@ -103,9 +103,6 @@ pub enum QuestAction {
     DiscoveredInn,
     AuditorAtInn,
     ReceivedCellarKey,
-    AskedAboutInfestation,
-    AcceptedInnInfestation,
-    ReportedInnInfestation,
     RanToBeacon,
     SprintedToDummy,
     DodgedBesideDummy,
@@ -1613,7 +1610,8 @@ impl QuestJournal {
     /// and reports, in order.
     #[cfg(any(test, feature = "test-support"))]
     pub fn complete_inn_infestation(&mut self) {
-        self.record(QuestAction::AcceptedInnInfestation);
+        self.record_fact(FactId::new("asked_about_infestation"));
+        self.record_fact(FactId::new("accepted_inn_infestation"));
         for objective in [
             INN_INFESTATION_STOREROOM_OBJECTIVE,
             INN_INFESTATION_CELLAR_OBJECTIVE,
@@ -1627,7 +1625,7 @@ impl QuestJournal {
                 self.record_defeat(placement);
             }
         }
-        self.record(QuestAction::ReportedInnInfestation);
+        self.record_fact(FactId::new("reported_inn_infestation"));
         assert!(
             self.is_complete(INN_INFESTATION),
             "the staged hand-in completes the infestation quest"
@@ -1773,7 +1771,6 @@ impl QuestJournal {
         }
         let reason = format!("{name} died.");
         let mut doom = false;
-        let mut changed = false;
         for quest in &self.catalog.0 {
             if !quest.depends_on_npc(npc) {
                 continue;
@@ -1781,7 +1778,6 @@ impl QuestJournal {
             match self.progress.get_mut(&quest.id) {
                 Some(progress) if matches!(progress.outcome, QuestOutcome::Active(_)) => {
                     progress.fail(&reason);
-                    changed = true;
                     if quest.critical {
                         doom = true;
                     }
@@ -1794,9 +1790,10 @@ impl QuestJournal {
                 Some(_) => {}
             }
         }
-        if changed {
-            self.settle(None);
-        }
+        // Settle even when no dependent quest failed: a quest waiting
+        // on a death predicate advances at the death, not at the next
+        // unrelated trigger.
+        self.settle(None);
         // The new dead NPC can hide unstarted quests even when none failed.
         self.bump_revision();
         doom
@@ -1844,6 +1841,9 @@ impl QuestJournal {
             changed |= self.dead_npcs.insert(npc);
         }
         if changed {
+            // As in `record_npc_death`, a newly recorded death settles
+            // quests waiting on a death predicate at once.
+            self.settle(None);
             self.bump_revision();
         }
     }
@@ -2405,9 +2405,6 @@ mod tests {
             DiscoveredInn,
             AuditorAtInn,
             ReceivedCellarKey,
-            AskedAboutInfestation,
-            AcceptedInnInfestation,
-            ReportedInnInfestation,
             RanToBeacon,
             SprintedToDummy,
             DodgedBesideDummy,
@@ -2418,8 +2415,8 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            31, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30,
+            28, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -3082,12 +3079,12 @@ mod tests {
         assert_eq!(journal.status(INN_INFESTATION), None);
 
         // Acceptance settles straight past the already-cleared storeroom.
-        journal.record(QuestAction::AskedAboutInfestation);
-        journal.record(QuestAction::AcceptedInnInfestation);
+        journal.record_fact(FactId::new("asked_about_infestation"));
+        journal.record_fact(FactId::new("accepted_inn_infestation"));
         assert_eq!(journal.status(INN_INFESTATION), Some(QuestStatus::Active));
         assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(1));
         assert_eq!(inn_progress(&journal).completed, [0]);
-        assert!(!journal.expects(QuestAction::ReportedInnInfestation));
+        assert!(!journal.expects_fact(FactId::new("reported_inn_infestation")));
         assert_eq!(journal.take_completion_xp(), 0);
 
         // Cellar defeats count in any order; one short is not a clear,
@@ -3111,16 +3108,16 @@ mod tests {
         journal.record_defeat(*cellar.last().expect("cellar roster"));
         assert!(journal.defeat_satisfied(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE));
         assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(2));
-        assert!(journal.expects(QuestAction::ReportedInnInfestation));
+        assert!(journal.expects_fact(FactId::new("reported_inn_infestation")));
         assert_eq!(journal.take_completion_xp(), 0);
 
-        journal.record(QuestAction::ReportedInnInfestation);
+        journal.record_fact(FactId::new("reported_inn_infestation"));
         assert!(journal.is_complete(INN_INFESTATION));
         let reward = journal
             .completion_reward(INN_INFESTATION)
             .expect("inn infestation reward");
         assert_eq!(journal.take_completion_xp(), reward);
-        journal.record(QuestAction::ReportedInnInfestation);
+        journal.record_fact(FactId::new("reported_inn_infestation"));
         assert_eq!(
             journal.take_completion_xp(),
             0,
@@ -3137,27 +3134,29 @@ mod tests {
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
         assert_eq!(untaken.status(INN_INFESTATION), None);
-        assert!(!untaken.can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation));
+        assert!(
+            !untaken.can_start_on_fact(INN_INFESTATION, FactId::new("accepted_inn_infestation"))
+        );
 
         let mut active = test_journal();
-        active.record(QuestAction::AcceptedInnInfestation);
+        active.record_fact(FactId::new("accepted_inn_infestation"));
         active.record_defeat(storeroom);
         assert!(!active.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
         assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
         for id in &cellar {
             active.record_defeat(*id);
         }
-        active.record(QuestAction::ReportedInnInfestation);
+        active.record_fact(FactId::new("reported_inn_infestation"));
         assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
         assert_eq!(active.take_completion_xp(), 0);
 
         let mut cleared = test_journal();
-        cleared.record(QuestAction::AcceptedInnInfestation);
+        cleared.record_fact(FactId::new("accepted_inn_infestation"));
         cleared.record_defeat(storeroom);
         for id in &cellar {
             cleared.record_defeat(*id);
         }
-        assert!(cleared.expects(QuestAction::ReportedInnInfestation));
+        assert!(cleared.expects_fact(FactId::new("reported_inn_infestation")));
         cleared.record_npc_death(NpcId::Innkeeper, "Innkeeper");
         assert_eq!(
             cleared.status(INN_INFESTATION),
@@ -3167,12 +3166,12 @@ mod tests {
         assert_eq!(cleared.take_completion_xp(), 0);
 
         let mut completed = test_journal();
-        completed.record(QuestAction::AcceptedInnInfestation);
+        completed.record_fact(FactId::new("accepted_inn_infestation"));
         completed.record_defeat(storeroom);
         for id in &cellar {
             completed.record_defeat(*id);
         }
-        completed.record(QuestAction::ReportedInnInfestation);
+        completed.record_fact(FactId::new("reported_inn_infestation"));
         let reward = completed
             .completion_reward(INN_INFESTATION)
             .expect("inn infestation reward");
@@ -3187,7 +3186,7 @@ mod tests {
         let mut journal = test_journal();
         let storeroom = inn_storeroom(&journal);
         let cellar = inn_cellar(&journal);
-        journal.record(QuestAction::AcceptedInnInfestation);
+        journal.record_fact(FactId::new("accepted_inn_infestation"));
         journal.record_defeat(storeroom);
         journal.record_defeat(cellar[0]);
 
@@ -3198,8 +3197,8 @@ mod tests {
         for id in cellar.iter().skip(1) {
             restored.record_defeat(*id);
         }
-        assert!(restored.expects(QuestAction::ReportedInnInfestation));
-        restored.record(QuestAction::ReportedInnInfestation);
+        assert!(restored.expects_fact(FactId::new("reported_inn_infestation")));
+        restored.record_fact(FactId::new("reported_inn_infestation"));
         assert!(restored.is_complete(INN_INFESTATION));
 
         let mut restored = restore_test_journal(&restored.snapshot());
@@ -3209,7 +3208,7 @@ mod tests {
         // A journal restored without the credit reconciles `Always`
         // requirements from the surviving encounter records.
         let mut bare = test_journal();
-        bare.record(QuestAction::AcceptedInnInfestation);
+        bare.record_fact(FactId::new("accepted_inn_infestation"));
         let mut reconciled = restore_test_journal(&bare.snapshot());
         assert_eq!(inn_defeats(&reconciled), 0);
         let defeated: BTreeSet<ContentId> = [storeroom, cellar[0]].into_iter().collect();
@@ -3242,6 +3241,36 @@ mod tests {
         catalog.0.extend(quests);
         catalog.validate().expect("fixture catalog validates");
         QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
+    }
+
+    /// A quest waiting on a death predicate settles at the death
+    /// itself, even when the dead NPC is nobody's dependency and no
+    /// dependent quest fails to trigger the settle.
+    #[test]
+    fn a_death_predicate_settles_at_the_death_without_a_dependent_failure() {
+        let quest = defeat_fixture_quest(
+            "after_death",
+            "SessionStart",
+            r#"(id: "prep", title: "Aftermath", directions: "Wait.",
+                transitions: [(when: Predicate(NpcDead("orla")), to: Complete)])"#,
+        );
+        let id = quest.id;
+
+        let mut journal = fixture_journal(vec![quest.clone()]);
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        journal.record_npc_death(NpcId::Orla, "Orla");
+        assert!(
+            journal.is_complete(id),
+            "the death advances the waiting quest at once"
+        );
+        assert_eq!(journal.take_completion_xp(), 10);
+
+        let mut journal = fixture_journal(vec![quest]);
+        journal.sync_dead_npcs([NpcId::Orla]);
+        assert!(
+            journal.is_complete(id),
+            "a synced death settles like a recorded one"
+        );
     }
 
     #[test]

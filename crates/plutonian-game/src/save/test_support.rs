@@ -94,6 +94,10 @@ pub fn bed_world_with_placements(
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
     world.insert_resource(crate::content::test_npcs());
+    // The shipped dialogue catalog carries the inn bed's authored
+    // refusals, so bed enforcement here reads the same decision the
+    // game enforces instead of a fixture-only policy.
+    world.insert_resource(crate::dialogue::test_catalog());
     world.insert_resource(crate::content::test_skills().clone());
     world.init_resource::<DungeonProgress>();
     world.init_resource::<WaystoneRepairs>();

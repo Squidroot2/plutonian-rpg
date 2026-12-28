@@ -19,4 +19,7 @@
     (id: "mentioned_ilos_lantern", description: "The player told Ilo they found his lantern in the cave."),
     (id: "accepted_waystone_repair", description: "The player took up Ilo's waystone repair."),
     (id: "reported_waystone_repair", description: "The player told Ilo every dead waystone on the road is lit."),
+    (id: "asked_about_infestation", description: "The player heard the innkeeper's briefing on what moves in the stores and cellar."),
+    (id: "accepted_inn_infestation", description: "The player took up the innkeeper's hunt in the stores and cellar."),
+    (id: "reported_inn_infestation", description: "The player told the innkeeper the stores and the cellar are clear."),
 ]

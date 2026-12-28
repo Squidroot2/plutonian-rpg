@@ -13,7 +13,6 @@ These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| Inn hunt: `AskedAboutInfestation`, `AcceptedInnInfestation`, `ReportedInnInfestation`, and the bed's refusal notices | Facts, with authored refusal conditions reading the hunt's defeat requirements |
 | Discoveries: `DiscoveredInn`, `DiscoveredOverlook`, `DiscoveredWormNest` | A condition on a discovered [Location](../design/locations.md) |
 | `AteBraisedWorm` | A condition naming the item used |
 | `ReceivedCellarKey` | An item transfer effect, so the key is not special-cased on the keeper, the corpse and the console |
@@ -27,7 +26,7 @@ These need a small mechanic first.
 | --- | --- |
 | Actions a mechanic confirms: the beacon core, relay hatch and gate, broodmother, waystones, drill movement, caravan arrival, resting | Each is the output of a bespoke mechanic with its own restoration rules |
 | `HitQuestAction` | Deliberately closed, so a hit reaction cannot write arbitrary journal state |
-| `NoticeId` | Every notice is raised by a specific line of code; the text is already data |
+| `NoticeId` | The closed set of notice texts stays typed in Rust; the inn bed's choice among its notices is authored data (see [Authoring content](content_authoring.md)) |
 | Caravan convoy: villager seats, paths and homes, and the auditor's walk-in | One-off set piece; a second convoy would justify a catalog |
 | `NpcId` constants and the NPC catalog's required hooks | Validation that each mechanic has the person it needs |
 | Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |

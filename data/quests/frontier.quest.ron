@@ -112,7 +112,7 @@
         summary: "The innkeeper knows exactly what is nesting in the east storeroom and the cellar below it, and warns that no traveler should stay the night while it lasts. Clear the storeroom and every roach in the cellar, then report back.",
         outpost_only: true,
         depends_on: ["innkeeper"],
-        starts_when: [Action(AcceptedInnInfestation)],
+        starts_when: [HasFact("accepted_inn_infestation")],
         first_objective: "clear_storeroom",
         objectives: [
             (
@@ -131,7 +131,7 @@
                 id: "report_keeper",
                 title: "Return to the innkeeper",
                 directions: "Climb back up through the storeroom hatch and tell the innkeeper at the counter that the stores and the cellar are clear.",
-                transitions: [(when: Action(ReportedInnInfestation), to: Complete)],
+                transitions: [(when: HasFact("reported_inn_infestation"), to: Complete)],
             ),
         ],
         completion: "Every roach in the storeroom and the cellar is dead, and the innkeeper has heard it from you. The open guest room is yours from now on, free of charge, whenever you need it.",
