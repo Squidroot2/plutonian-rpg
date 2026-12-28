@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{menu_ui, model_stage};
 use bevy::prelude::*;
-use plutonian_game::{GameState, content::SurfaceRole, controls::Control, controls::Keybinds};
+use plutonian_game::{GameState, content::SurfaceRole};
 use strum::VariantArray;
 
 const HEADING_SIZE_VMIN: f32 = 4.2;
@@ -63,7 +63,6 @@ pub(super) fn render(
     mut commands: Commands,
     creation: Res<CharacterCreation>,
     screens: Query<Entity, Or<(With<CreationScreen>, With<creation_preview::CreationStage>)>>,
-    bindings: Res<Keybinds>,
     images: Option<ResMut<Assets<Image>>>,
 ) {
     if !creation.is_open() {
@@ -114,58 +113,56 @@ pub(super) fn render(
                     spawn_preview(body, image);
                     spawn_panel(body);
                 });
-            screen.spawn((
-                Text::new(hint(&bindings)),
-                TextFont::from_font_size(FontSize::VMin(HINT_SIZE_VMIN)),
-                TextColor(DISABLED_TEXT),
-                TextLayout::justify(Justify::Center),
-            ));
         });
 }
 
-fn hint(bindings: &Keybinds) -> String {
-    let label = |control| menu_ui::binding_label(bindings, control);
-    format!(
-        "{}/{} choose · {}/{} change · {} select · drag the preview to turn",
-        label(Control::MenuUp),
-        label(Control::MenuDown),
-        label(Control::MenuLeft),
-        label(Control::MenuRight),
-        label(Control::MenuAction),
-    )
-}
-
 fn spawn_preview(body: &mut ChildSpawnerCommands, image: Handle<Image>) {
-    body.spawn((
-        creation_preview::PreviewFrame,
-        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-        Node {
-            height: vh(PREVIEW_HEIGHT_VH),
-            max_width: vw(PREVIEW_MAX_WIDTH_VW),
-            aspect_ratio: Some(creation_preview::aspect_ratio()),
-            flex_shrink: 0.0,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border: UiRect::all(px(1)),
-            border_radius: BorderRadius::all(px(4)),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-        BorderColor::all(menu_ui::MENU_IDLE_BORDER),
-    ))
-    .observe(creation_preview::drag_turn)
-    .with_child((
-        creation_preview::PreviewStatus,
-        Text::default(),
-        TextFont::from_font_size(FontSize::VMin(TEXT_SIZE_VMIN)),
-        TextColor(TEXT),
-        TextLayout::justify(Justify::Center),
-        Node {
-            max_width: percent(86),
-            ..default()
-        },
-        Pickable::IGNORE,
-    ));
+    body.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: vmin(1.0),
+        flex_shrink: 0.0,
+        ..default()
+    })
+    .with_children(|column| {
+        column
+            .spawn((
+                creation_preview::PreviewFrame,
+                ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+                Node {
+                    height: vh(PREVIEW_HEIGHT_VH),
+                    max_width: vw(PREVIEW_MAX_WIDTH_VW),
+                    aspect_ratio: Some(creation_preview::aspect_ratio()),
+                    flex_shrink: 0.0,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(px(1)),
+                    border_radius: BorderRadius::all(px(4)),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+            ))
+            .observe(creation_preview::drag_turn)
+            .with_child((
+                creation_preview::PreviewStatus,
+                Text::default(),
+                TextFont::from_font_size(FontSize::VMin(TEXT_SIZE_VMIN)),
+                TextColor(TEXT),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    max_width: percent(86),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+        column.spawn((
+            Text::new("Drag the preview to turn"),
+            TextFont::from_font_size(FontSize::VMin(HINT_SIZE_VMIN)),
+            TextColor(DISABLED_TEXT),
+            Pickable::IGNORE,
+        ));
+    });
 }
 
 fn spawn_panel(body: &mut ChildSpawnerCommands) {
