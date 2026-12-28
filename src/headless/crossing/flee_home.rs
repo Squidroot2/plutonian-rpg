@@ -226,11 +226,11 @@ fn nemi_returns_to_his_post_from_behind_a_building_and_still_refuses() {
     // Area exit and re-entry during flight restores the feet pose and
     // the captured home exactly, with no vertical drift.
     let world = app.world_mut();
-    let surface = instance_of(world, Area::Surface);
-    capture_area_records(world, Area::Surface);
-    remove_area(world, surface);
-    let rebuilt =
-        build_area(world, Area::Surface, LiveRestoreMode::Reentry).expect("Surface can rebuild");
+    let basin = instance_of(world, Area::NivalisBasin);
+    capture_area_records(world, Area::NivalisBasin);
+    remove_area(world, basin);
+    let rebuilt = build_area(world, Area::NivalisBasin, LiveRestoreMode::Reentry)
+        .expect("Nivalis Basin can rebuild");
     step_until(&mut app, SETTLE_BUDGET, |world| {
         world
             .get::<AreaInstance>(rebuilt)
