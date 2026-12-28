@@ -530,14 +530,6 @@ fn load(
 /// auto-tracks: the preference is applied only after the load-time
 /// discovery syncs settle, so quests started by reconciling an existing
 /// save join untracked and only future activations honor it.
-/// Every death a checkpoint records: civilian NPC records plus the
-/// guards behind its defeated guard encounters.
-fn checkpoint_dead_npcs(save: &crate::save::Snapshot, placements: &Placements) -> Vec<NpcId> {
-    save.dead_npcs()
-        .chain(save.dead_guard_npcs(placements))
-        .collect()
-}
-
 fn journal_for_run(
     catalog: QuestCatalog,
     layout: WorldLayout,
@@ -712,8 +704,7 @@ fn check(
     let auto_track =
         auto_track_new_quests.map_or(crate::config::DEFAULT_AUTO_TRACK_NEW_QUESTS, |pref| pref.0);
     let checkpoint = run.checkpoint();
-    let dead_npcs =
-        checkpoint.map_or_else(Vec::new, |save| checkpoint_dead_npcs(save, &placements));
+    let dead_npcs = checkpoint.map_or_else(Vec::new, |save| save.all_dead_npcs(&placements));
     let checkpoint = checkpoint.map(|save| (&save.journal, &save.discovered_locations));
     let journal = match journal_for_run(
         catalog.clone(),
