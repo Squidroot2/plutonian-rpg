@@ -456,9 +456,13 @@ impl QuestDefinition {
                 disconnected.iter().copied().collect::<Vec<_>>().join(", ")
             ));
         }
-        // Interrupts fail the quest from any active objective, so a quest
-        // with interrupts always has a legal exit.
-        if self.interrupts.is_empty() {
+        // Interrupts, a depended-on NPC's death, and (for Find Your
+        // Footing) raised guard hostility fail the quest from any active
+        // objective, so such quests always have a legal exit.
+        let universally_exitable = !self.interrupts.is_empty()
+            || !self.depends_on.is_empty()
+            || self.id == FIND_YOUR_FOOTING;
+        if !universally_exitable {
             let mut can_exit = BTreeSet::new();
             let mut stack: Vec<usize> = self
                 .objectives
@@ -3689,6 +3693,45 @@ mod tests {
         }
     }
 
+    /// A quest whose objectives only loop, with no terminal transition.
+    fn graph_loop_quest() -> QuestDefinition {
+        graph_quest(
+            "step",
+            vec![
+                graph_objective(
+                    "step",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::TalkedToNemi),
+                        Destination::Objective("loop".into()),
+                    )],
+                ),
+                graph_objective(
+                    "loop",
+                    vec![graph_transition(
+                        Condition::Action(QuestAction::RecoveredCore),
+                        Destination::Objective("loop".into()),
+                    )],
+                ),
+            ],
+        )
+    }
+
+    fn quest_in(journal: &QuestJournal, id: QuestId) -> &QuestDefinition {
+        journal
+            .catalog
+            .0
+            .iter()
+            .find(|quest| quest.id == id)
+            .expect("fixture quest")
+    }
+
+    fn active_objective_id(journal: &QuestJournal, id: QuestId) -> &str {
+        match &journal.progress[&id].outcome {
+            QuestOutcome::Active(index) => quest_in(journal, id).objectives[*index].id.as_str(),
+            outcome => panic!("fixture quest should be active, got {outcome:?}"),
+        }
+    }
+
     fn graph_error(quest: &QuestDefinition) -> String {
         quest
             .validate(&BTreeSet::from([quest.id]))
@@ -3797,7 +3840,7 @@ mod tests {
     }
 
     #[test]
-    fn branching_looping_and_interrupted_quests_keep_legal_exits() {
+    fn branching_looping_and_universally_exitable_quests_keep_legal_exits() {
         // Failure and completion branches both count as exits.
         let quest = graph_quest(
             "step",
@@ -3872,25 +3915,7 @@ mod tests {
             .expect("loop with a fresh-event exit validates");
 
         // A quest-level interrupt is an exit from every objective.
-        let mut quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
-                        Destination::Objective("loop".into()),
-                    )],
-                ),
-                graph_objective(
-                    "loop",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::RecoveredCore),
-                        Destination::Objective("loop".into()),
-                    )],
-                ),
-            ],
-        );
+        let mut quest = graph_loop_quest();
         quest.interrupts = vec![Interrupt {
             on: QuestAction::AttackedNemi,
             reason: "Attacked Nemi".into(),
@@ -3898,6 +3923,20 @@ mod tests {
         quest
             .validate(&BTreeSet::from([quest.id]))
             .expect("an interrupt exit keeps the loop legal");
+
+        // So is a depended-on NPC's death.
+        let mut quest = graph_loop_quest();
+        quest.depends_on = vec![NpcId::Tovan];
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect("a depended-on NPC's death keeps the loop legal");
+
+        // And raised guard hostility, for Find Your Footing alone.
+        let mut quest = graph_loop_quest();
+        quest.id = FIND_YOUR_FOOTING;
+        quest
+            .validate(&BTreeSet::from([quest.id]))
+            .expect("guard hostility keeps the drill's loop legal");
     }
 
     #[test]
@@ -3950,21 +3989,18 @@ mod tests {
         catalog.validate().expect("fixture catalog validates");
         let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         journal.record(QuestAction::RecoveredCore);
-        let progress = &journal.progress[&id];
-        assert_eq!(
-            progress.outcome,
-            QuestOutcome::Active(0),
-            "still on the first objective"
-        );
-        assert!(
-            progress.completed.contains(&1),
-            "recover credited early: {:?}",
-            progress.completed
-        );
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        assert_eq!(active_objective_id(&journal, id), "step");
+        let credited: Vec<&str> = journal.progress[&id]
+            .completed
+            .iter()
+            .map(|&index| quest_in(&journal, id).objectives[index].id.as_str())
+            .collect();
+        assert_eq!(credited, ["recover"], "recover credited before activation");
         journal.record(QuestAction::TalkedToNemi);
         assert_eq!(
-            journal.progress[&id].outcome,
-            QuestOutcome::Active(2),
+            active_objective_id(&journal, id),
+            "finish",
             "settling advances through the credited objective"
         );
         journal.record(QuestAction::ReturnedCore);
