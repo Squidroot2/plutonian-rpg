@@ -1964,20 +1964,7 @@ impl QuestJournal {
         self.guard_hostile = hostile;
         let mut failed = false;
         if hostile {
-            // `catalog` and `progress` are separate fields, so the
-            // declared reasons borrow straight from the catalog
-            // while progress entries are failed in place.
-            for quest in &self.catalog.0 {
-                let Some(reason) = quest.guard_hostility.as_deref() else {
-                    continue;
-                };
-                if let Some(progress) = self.progress.get_mut(&quest.id)
-                    && matches!(progress.outcome, QuestOutcome::Active(_))
-                {
-                    progress.fail(reason);
-                    failed = true;
-                }
-            }
+            failed = self.fail_active_declared_quests();
         }
         if failed {
             self.settle(None);
@@ -1991,6 +1978,56 @@ impl QuestJournal {
             self.settle(None);
         }
         self.bump_revision();
+    }
+
+    /// Fail every active quest declaring a guard-hostility policy with
+    /// its authored reason. Returns whether any quest failed.
+    /// `catalog` and `progress` are separate fields, so the declared
+    /// reasons borrow straight from the catalog while progress entries
+    /// are failed in place.
+    fn fail_active_declared_quests(&mut self) -> bool {
+        let mut failed = false;
+        for quest in &self.catalog.0 {
+            let Some(reason) = quest.guard_hostility.as_deref() else {
+                continue;
+            };
+            if let Some(progress) = self.progress.get_mut(&quest.id)
+                && matches!(progress.outcome, QuestOutcome::Active(_))
+            {
+                progress.fail(reason);
+                failed = true;
+            }
+        }
+        failed
+    }
+
+    /// Seed a restored journal's checkpoint hostility and deaths
+    /// together, settling only once both are recorded.
+    ///
+    /// Seeding either alone settles: hostility first could start a
+    /// quest whose dependency is already dead in the checkpoint, and
+    /// deaths first could start a hostility-declaring quest from its
+    /// saved acceptance fact only for the restored alarm to fail it.
+    /// With both recorded before the single settle, neither hazard
+    /// exists, and a hostile checkpoint still fails any declared
+    /// quest the save holds active.
+    pub(crate) fn seed_hostility_and_dead_npcs(
+        &mut self,
+        hostile: bool,
+        dead: impl IntoIterator<Item = NpcId>,
+    ) {
+        self.guard_hostile = hostile;
+        let mut changed = false;
+        for npc in dead {
+            changed |= self.dead_npcs.insert(npc);
+        }
+        if hostile {
+            changed |= self.fail_active_declared_quests();
+        }
+        if changed {
+            self.settle(None);
+            self.bump_revision();
+        }
     }
 
     /// Record NPCs that are already dead when restoring a saved session without firing doom notices.
@@ -4212,8 +4249,12 @@ mod tests {
             Some(QuestStatus::Failed),
             "the declared active quest fails"
         );
+        let authored_reason = declared
+            .guard_hostility
+            .as_deref()
+            .expect("the fixture declares its reason");
         assert!(
-            matches!(&journal.progress[&declared_id].outcome, QuestOutcome::Failed(r) if r == "The guards turned hostile."),
+            matches!(&journal.progress[&declared_id].outcome, QuestOutcome::Failed(r) if r.as_str() == authored_reason),
             "the authored reason is recorded"
         );
         assert_eq!(
@@ -4275,6 +4316,84 @@ mod tests {
             Some(QuestStatus::Active)
         );
         assert!(!friendly_again.guard_hostile());
+    }
+
+    /// Seeding checkpoint hostility and deaths settles only once both
+    /// are recorded: the hostility failure of the declared quest must
+    /// not settle-start a dependent quest whose dependency is already
+    /// dead in the same checkpoint.
+    #[test]
+    fn seeding_hostility_and_deaths_together_never_starts_a_dead_dependent() {
+        let declared: QuestDefinition = ron::from_str(
+            r#"(
+            id: "hostile_seed_fixture", title: "Fixture", summary: "s", completion: "c",
+            completion_xp: 10,
+            guard_hostility: Some("The guards turned hostile."),
+            starts_when: [HasFact("accepted_hostile_seed")],
+            first_objective: "step",
+            objectives: [(id: "step", title: "Step", directions: "Go.",
+                transitions: [(when: Action(RanToBeacon), to: Complete)])],
+        )"#,
+        )
+        .expect("fixture quest parses");
+        let dependent: QuestDefinition = ron::from_str(
+            r#"(
+            id: "dead_dependent_fixture", title: "Fixture", summary: "s", completion: "c",
+            completion_xp: 10,
+            depends_on: ["orla"],
+            starts_when: [HasFact("accepted_hostile_seed")],
+            first_objective: "step",
+            objectives: [(id: "step", title: "Step", directions: "Go.",
+                transitions: [(when: Action(RanToBeacon), to: Complete)])],
+        )"#,
+        )
+        .expect("fixture quest parses");
+        let declared_id = declared.id;
+        let dependent_id = dependent.id;
+
+        // A save taken while the declared quest was active, before the
+        // dependent quest existed in the catalog: its start fact is
+        // recorded but it has not started.
+        let mut staged = fixture_journal(vec![declared.clone()]);
+        staged.record_fact(FactId::new("accepted_hostile_seed"));
+        assert_eq!(staged.status(declared_id), Some(QuestStatus::Active));
+        let saved = staged.snapshot();
+        let fixture_facts: FactCatalog =
+            ron::from_str(r#"[(id: "accepted_hostile_seed", description: "x")]"#)
+                .expect("fixture facts parse");
+        let catalog = fixture_journal(vec![declared.clone(), dependent.clone()]).catalog;
+        let restore = || {
+            QuestJournal::from_snapshot(
+                catalog.clone(),
+                WorldLayout::Campaign,
+                &saved,
+                &crate::content::test_npcs(),
+                &fixture_facts,
+            )
+            .expect("fixture checkpoint restores")
+        };
+
+        // Hostile checkpoint, Orla dead: the declared quest fails and
+        // the single settle must not start the dependent quest.
+        let mut seeded = restore();
+        seeded.seed_hostility_and_dead_npcs(true, [NpcId::Orla]);
+        assert_eq!(seeded.status(declared_id), Some(QuestStatus::Failed));
+        assert_eq!(
+            seeded.status(dependent_id),
+            None,
+            "the dead dependency blocks the dependent start in the same settle"
+        );
+
+        // Sensitivity control: without the death seeded, the same
+        // settle does start the dependent quest.
+        let mut unseeded = restore();
+        unseeded.seed_hostility_and_dead_npcs(true, std::iter::empty());
+        assert_eq!(unseeded.status(declared_id), Some(QuestStatus::Failed));
+        assert_eq!(
+            unseeded.status(dependent_id),
+            Some(QuestStatus::Active),
+            "the start fact alone would have started it"
+        );
     }
 
     #[test]
