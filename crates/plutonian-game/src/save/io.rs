@@ -74,8 +74,7 @@ pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
 /// Validate a current-version fixture against the shipped catalogs before writing it atomically.
 pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     use crate::{
-        content::{self, composition::compose_from_root},
-        quest::{FactCatalog, QuestCatalog},
+        content::{self, CatalogSelection},
         world::WorldLayout,
     };
 
@@ -99,35 +98,25 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join(crate::paths::desktop_roots().1);
-    let (areas, items, shops, npcs, placements, powers, recipes, skills, locations) =
-        content::read_save_catalogs(&data)?;
-    validate_fixture_placements(&snapshot, &placements)?;
+    let catalogs =
+        content::load_catalogs(&data, CatalogSelection::FIXTURE).map_err(io::Error::other)?;
+    validate_fixture_placements(&snapshot, &catalogs.placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
     // written save still describes the state provided by the fixture.
     snapshot
         .clone()
-        .apply_catalogs(SaveCatalogs {
-            areas: &areas,
-            items: &items,
-            shops: &shops,
-            npcs: &npcs,
-            placements: &placements,
-            powers: &powers,
-            recipes: &recipes,
-            skills: &skills,
-        })
-        .map_err(invalid_save)?;
-    let quests: QuestCatalog = compose_from_root(&data).map_err(invalid_save)?;
-    let facts: FactCatalog = compose_from_root(&data).map_err(invalid_save)?;
-    quests
-        .validate_references(&npcs, &facts, &items, &placements, &locations, &powers)
+        .apply_catalogs(
+            catalogs
+                .save_catalogs()
+                .expect("the fixture selection loads the skill graph"),
+        )
         .map_err(invalid_save)?;
     QuestJournal::from_snapshot(
-        quests,
+        catalogs.quests.expect("the fixture selection loads quests"),
         WorldLayout::Campaign,
         &snapshot.journal,
-        &npcs,
-        &facts,
+        &catalogs.npcs,
+        &catalogs.facts.expect("the fixture selection loads facts"),
     )
     .map_err(invalid_save)?;
     if inspection_data(&snapshot)? != json {

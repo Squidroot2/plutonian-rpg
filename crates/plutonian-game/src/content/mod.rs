@@ -26,6 +26,8 @@ mod statuses;
 pub mod test_support;
 #[cfg(test)]
 pub(crate) mod tests;
+mod validation;
 pub use content::*;
 #[cfg(test)]
 pub(crate) use placements::spawn_encounters as spawn_encounters_for_test;
+pub use validation::*;
