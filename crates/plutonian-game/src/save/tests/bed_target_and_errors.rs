@@ -218,7 +218,7 @@ fn save_with_unsupported_version_or_truncated_payload_is_unavailable() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut bytes = fs::read(&file).expect("read bed save");
-    bytes[4..6].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
+    bytes[4..8].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
     fs::write(&file, bytes).expect("write previous-version bed save header");
     let error = read_save(&file).err().expect("previous version rejected");
     assert_eq!(error.to_string(), "Invalid or unsupported save header");

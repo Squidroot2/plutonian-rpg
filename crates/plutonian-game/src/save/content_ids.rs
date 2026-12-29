@@ -1,71 +1,19 @@
-use super::*;
+use super::{
+    sections::{
+        Checkpoint, StoredActors, StoredCheckpoint, StoredGear, StoredPlayer, StoredWorld,
+        WireAppearance,
+    },
+    *,
+};
 use crate::{
     content::{AppearanceChoices, BodyBuild, GrowthStyle, MarkingStyle, SurfaceRole},
     inventory::InventoryEntry,
     player::PlayerAppearance,
 };
 
-// The save wire format stores item and encounter IDs as strings so authored
-// IDs stay stable across code changes. `WireSnapshot` mirrors the runtime
-// `Snapshot` field-for-field, with string IDs in place of the runtime ID
-// types; collected pickups travel alongside it as a string set in
-// `encode`/`decode`.
-#[derive(
-    Clone,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[schemars(deny_unknown_fields)]
-pub(super) struct WireSnapshot {
-    player_name: String,
-    checkpoint_bed: String,
-    background: Option<BackgroundId>,
-    appearance: WireAppearance,
-    order_rank: OrderRank,
-    journal: SavedJournal,
-    inventory: Inventory<String>,
-    equipment: Equipment<String>,
-    chests: ChestStorage<String>,
-    weapon_rack: WeaponRackStorage<String>,
-    dungeons: BTreeMap<String, DungeonProgress>,
-    waystones: BTreeMap<String, WaystoneState>,
-    pickups: Vec<SavedPickup<String>>,
-    encounters: BTreeMap<String, SavedEncounter>,
-    corpse_loot: BTreeMap<String, SavedCorpseLoot<String>>,
-    progression: SavedProgress<String>,
-    experience: SavedExperience<String, String>,
-    scrip: Scrip,
-    world: SavedWorld<String, String>,
-    powers: KnownPowers<String>,
-    equipped_consumable: Option<String>,
-    lantern: crate::lantern::LanternState,
-    recipes: BTreeSet<String>,
-    meal: Meal,
-    discovered_locations: BTreeSet<String>,
-    visited_areas: BTreeSet<AreaId>,
-    merchants: BTreeMap<String, SavedMerchant<String>>,
-}
-
-/// The player's look under its semantic keys.
-#[derive(
-    Clone,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(deny_unknown_fields)]
-struct WireAppearance {
-    scale: f32,
-    build: String,
-    growth: Option<String>,
-    marking: Option<String>,
-    tints: BTreeMap<String, [f32; 3]>,
-}
+// The stored checkpoint keeps item, encounter, and other authored IDs as
+// strings so they stay stable across code changes. This module converts
+// between the flat runtime `Snapshot` and the four stored sections.
 
 fn wire_appearance(appearance: &PlayerAppearance) -> WireAppearance {
     let choices = appearance.profile().choices();
@@ -235,9 +183,7 @@ fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
     })
 }
 
-/// The NPC records travel beside the wire snapshot in the binary save,
-/// so they convert between runtime and string item IDs here as well.
-pub(super) fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, SavedNpc<String>> {
+fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, SavedNpc<String>> {
     npcs.iter()
         .map(|(&id, npc)| {
             (
@@ -252,9 +198,7 @@ pub(super) fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, Sa
         .collect()
 }
 
-pub(super) fn parse_npcs(
-    npcs: BTreeMap<String, SavedNpc<String>>,
-) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
+fn parse_npcs(npcs: BTreeMap<String, SavedNpc<String>>) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
     npcs.into_iter()
         .map(|(key, npc)| {
             let id = NpcId::parse(&key).map_err(invalid_save)?;
@@ -271,14 +215,52 @@ pub(super) fn parse_npcs(
         .collect()
 }
 
-pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
-    WireSnapshot {
+pub(super) fn to_stored(snapshot: &Snapshot) -> StoredCheckpoint {
+    Checkpoint {
+        player: store_player(snapshot),
+        gear: store_gear(snapshot),
+        actors: store_actors(snapshot),
+        world: store_world(snapshot),
+    }
+}
+
+fn store_player(snapshot: &Snapshot) -> StoredPlayer {
+    StoredPlayer {
         player_name: snapshot.player_name.clone(),
         checkpoint_bed: snapshot.checkpoint_bed.as_str().to_owned(),
         background: snapshot.background,
-        order_rank: snapshot.order_rank,
         appearance: wire_appearance(&snapshot.appearance),
+        order_rank: snapshot.order_rank,
         journal: snapshot.journal.clone(),
+        progression: snapshot.progression.to_wire(),
+        powers: KnownPowers {
+            known: snapshot
+                .powers
+                .known
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
+            active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
+        },
+        recipes: snapshot
+            .recipes
+            .0
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+        meal: snapshot.meal,
+        discovered_locations: snapshot
+            .discovered_locations
+            .0
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+        visited_areas: snapshot.visited_areas.0.clone(),
+    }
+}
+
+fn store_gear(snapshot: &Snapshot) -> StoredGear {
+    StoredGear {
         inventory: string_inventory(&snapshot.inventory),
         equipment: Equipment {
             slots: snapshot
@@ -301,6 +283,46 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             slots: snapshot.weapon_rack.slots.map(|slot| slot.map(string_item)),
             loaded: snapshot.weapon_rack.loaded,
         },
+        scrip: snapshot.scrip,
+        equipped_consumable: snapshot.equipped_consumable.map(string_item),
+        lantern: snapshot.lantern,
+    }
+}
+
+fn store_actors(snapshot: &Snapshot) -> StoredActors {
+    StoredActors {
+        encounters: snapshot
+            .encounters
+            .iter()
+            .map(|(&id, actor)| (string_encounter(id), actor.clone()))
+            .collect(),
+        corpse_loot: snapshot
+            .corpse_loot
+            .iter()
+            .map(|(&id, loot)| (string_encounter(id), wire_corpse_loot(loot)))
+            .collect(),
+        npcs: wire_npcs(&snapshot.npcs),
+        experience: SavedExperience {
+            player: snapshot.experience.player,
+            npc_contributions: snapshot
+                .experience
+                .npc_contributions
+                .iter()
+                .map(|id| id.key().to_owned())
+                .collect(),
+            encounter_contributions: snapshot
+                .experience
+                .encounter_contributions
+                .iter()
+                .copied()
+                .map(string_encounter)
+                .collect(),
+        },
+    }
+}
+
+fn store_world(snapshot: &Snapshot) -> StoredWorld {
+    StoredWorld {
         dungeons: snapshot
             .dungeons
             .iter()
@@ -324,60 +346,11 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 position: pickup.position,
             })
             .collect(),
-        encounters: snapshot
-            .encounters
-            .iter()
-            .map(|(&id, actor)| (string_encounter(id), actor.clone()))
-            .collect(),
-        corpse_loot: snapshot
-            .corpse_loot
-            .iter()
-            .map(|(&id, loot)| (string_encounter(id), wire_corpse_loot(loot)))
-            .collect(),
-        progression: snapshot.progression.to_wire(),
-        experience: SavedExperience {
-            player: snapshot.experience.player,
-            npc_contributions: snapshot
-                .experience
-                .npc_contributions
-                .iter()
-                .map(|id| id.key().to_owned())
-                .collect(),
-            encounter_contributions: snapshot
-                .experience
-                .encounter_contributions
-                .iter()
-                .copied()
-                .map(string_encounter)
-                .collect(),
-        },
-        world: wire_world(&snapshot.world),
-        scrip: snapshot.scrip,
-        powers: KnownPowers {
-            known: snapshot
-                .powers
-                .known
-                .iter()
-                .map(|id| id.as_str().to_owned())
-                .collect(),
-            active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
-        },
-        equipped_consumable: snapshot.equipped_consumable.map(string_item),
-        lantern: snapshot.lantern,
-        recipes: snapshot
-            .recipes
-            .0
+        collected_pickups: snapshot
+            .collected_pickups
             .iter()
             .map(|id| id.as_str().to_owned())
             .collect(),
-        meal: snapshot.meal,
-        discovered_locations: snapshot
-            .discovered_locations
-            .0
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        visited_areas: snapshot.visited_areas.0.clone(),
         merchants: snapshot
             .merchants
             .iter()
@@ -396,49 +369,72 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 )
             })
             .collect(),
+        world: wire_world(&snapshot.world),
     }
 }
 
-pub(super) fn encode(snapshot: &Snapshot) -> Vec<u8> {
-    let wire = wire_snapshot(snapshot);
-    let pickups: BTreeSet<_> = snapshot
-        .collected_pickups
-        .iter()
-        .map(|id| id.as_str())
-        .collect();
-    bitcode::encode(&(wire, pickups))
-}
-
-pub(super) fn decode(bytes: &[u8]) -> io::Result<Snapshot> {
-    let (wire, collected): (WireSnapshot, BTreeSet<String>) =
-        bitcode::decode(bytes).map_err(invalid_save)?;
-    into_snapshot(wire, collected)
-}
-
-pub(super) fn into_snapshot(
-    wire: WireSnapshot,
-    collected: BTreeSet<String>,
-) -> io::Result<Snapshot> {
-    let journal = wire.journal;
+pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
+    let Checkpoint {
+        player:
+            StoredPlayer {
+                player_name,
+                checkpoint_bed,
+                background,
+                appearance,
+                order_rank,
+                journal,
+                progression,
+                powers,
+                recipes,
+                meal,
+                discovered_locations,
+                visited_areas,
+            },
+        gear:
+            StoredGear {
+                inventory,
+                equipment,
+                chests,
+                weapon_rack,
+                scrip,
+                equipped_consumable,
+                lantern,
+            },
+        actors:
+            StoredActors {
+                encounters,
+                corpse_loot,
+                npcs,
+                experience,
+            },
+        world:
+            StoredWorld {
+                dungeons,
+                waystones,
+                pickups,
+                collected_pickups,
+                merchants,
+                world,
+            },
+    } = stored;
     Ok(Snapshot {
-        player_name: wire.player_name,
-        checkpoint_bed: parse_checkpoint_bed(&wire.checkpoint_bed)?,
-        background: wire.background,
-        order_rank: wire.order_rank,
-        appearance: parse_appearance(&wire.appearance)?,
+        player_name,
+        checkpoint_bed: parse_checkpoint_bed(&checkpoint_bed)?,
+        background,
+        order_rank,
+        appearance: parse_appearance(&appearance)?,
         journal,
-        inventory: parse_inventory(wire.inventory)?,
+        inventory: parse_inventory(inventory)?,
         equipment: Equipment {
-            slots: wire
-                .equipment
+            slots: equipment
                 .slots
                 .into_iter()
                 .map(|(slot, id)| Ok((slot, parse_item(&id)?)))
                 .collect::<io::Result<_>>()?,
-            loaded: wire.equipment.loaded,
+            loaded: equipment.loaded,
         },
         chests: ChestStorage(
-            wire.chests
+            chests
                 .0
                 .into_iter()
                 .map(|(chest, inventory)| Ok((chest, parse_inventory(inventory)?)))
@@ -446,25 +442,23 @@ pub(super) fn into_snapshot(
         ),
         weapon_rack: WeaponRackStorage {
             slots: [
-                wire.weapon_rack.slots[0]
+                weapon_rack.slots[0]
                     .as_deref()
                     .map(parse_item)
                     .transpose()?,
-                wire.weapon_rack.slots[1]
+                weapon_rack.slots[1]
                     .as_deref()
                     .map(parse_item)
                     .transpose()?,
             ],
-            loaded: wire.weapon_rack.loaded,
+            loaded: weapon_rack.loaded,
         },
-        dungeons: wire
-            .dungeons
+        dungeons: dungeons
             .into_iter()
             .map(|(id, progress)| Ok((ContentId::parse(&id).map_err(invalid_save)?, progress)))
             .collect::<io::Result<_>>()?,
-        waystones: parse_waystones(wire.waystones)?,
-        pickups: wire
-            .pickups
+        waystones: parse_waystones(waystones)?,
+        pickups: pickups
             .into_iter()
             .map(|pickup| {
                 Ok(SavedPickup {
@@ -477,56 +471,48 @@ pub(super) fn into_snapshot(
                 })
             })
             .collect::<io::Result<_>>()?,
-        encounters: wire
-            .encounters
+        encounters: encounters
             .into_iter()
             .map(|(id, actor)| Ok((parse_encounter(&id)?, actor)))
             .collect::<io::Result<_>>()?,
-        corpse_loot: wire
-            .corpse_loot
+        corpse_loot: corpse_loot
             .into_iter()
             .map(|(id, loot)| Ok((parse_encounter(&id)?, parse_corpse_loot(loot)?)))
             .collect::<io::Result<_>>()?,
-        progression: SavedProgress::from_wire(wire.progression).map_err(invalid_save)?,
+        progression: SavedProgress::from_wire(progression).map_err(invalid_save)?,
         experience: SavedExperience {
-            player: wire.experience.player,
-            npc_contributions: wire
-                .experience
+            player: experience.player,
+            npc_contributions: experience
                 .npc_contributions
                 .into_iter()
                 .map(|id| NpcId::parse(&id).map_err(invalid_save))
                 .collect::<io::Result<_>>()?,
-            encounter_contributions: wire
-                .experience
+            encounter_contributions: experience
                 .encounter_contributions
                 .into_iter()
                 .map(|id| parse_encounter(&id))
                 .collect::<io::Result<_>>()?,
         },
-        world: parse_world(wire.world)?,
-        scrip: wire.scrip,
-        powers: parse_powers(wire.powers)?,
-        equipped_consumable: wire
-            .equipped_consumable
-            .as_deref()
-            .map(parse_item)
-            .transpose()?,
-        lantern: wire.lantern,
-        recipes: parse_recipes(wire.recipes)?,
-        meal: wire.meal,
+        world: parse_world(world)?,
+        scrip,
+        powers: parse_powers(powers)?,
+        equipped_consumable: equipped_consumable.as_deref().map(parse_item).transpose()?,
+        lantern,
+        recipes: parse_recipes(recipes)?,
+        meal,
         discovered_locations: DiscoveredLocations(
-            wire.discovered_locations
+            discovered_locations
                 .into_iter()
                 .map(|id| ContentId::parse(&id).map_err(invalid_save))
                 .collect::<io::Result<_>>()?,
         ),
-        visited_areas: VisitedAreas(wire.visited_areas),
-        merchants: parse_merchants(wire.merchants)?,
-        collected_pickups: collected
+        visited_areas: VisitedAreas(visited_areas),
+        merchants: parse_merchants(merchants)?,
+        collected_pickups: collected_pickups
             .into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))
             .collect::<io::Result<_>>()?,
-        npcs: BTreeMap::new(),
+        npcs: parse_npcs(npcs)?,
     })
 }
 

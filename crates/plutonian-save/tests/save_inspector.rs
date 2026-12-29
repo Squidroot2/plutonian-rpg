@@ -169,7 +169,7 @@ fn explicit_and_default_directories_select_the_newest_save() {
         .expect("make bad save newest");
     let bad = inspect(&[&saves], false, None);
     assert!(!bad.status.success());
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("Invalid or unsupported save header"));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("Save file is truncated"));
 }
 
 #[cfg(windows)]
@@ -210,6 +210,7 @@ fn invalid_and_missing_saves_fail_without_panicking() {
         assert!(error.starts_with("Could not inspect save: "), "{error}");
         assert!(
             error.contains("Invalid")
+                || error.contains("truncated")
                 || error.contains("EOF")
                 || error.contains("large")
                 || error.contains("decode")

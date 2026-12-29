@@ -1,0 +1,13 @@
+//! The stored checkpoint: the one record that is bitcode-encoded into a save
+//! and flattened into the inspector's JSON.
+mod actors;
+mod checkpoint;
+mod gear;
+mod player;
+mod world;
+
+pub(super) use actors::StoredActors;
+pub(super) use checkpoint::{Checkpoint, StoredCheckpoint};
+pub(super) use gear::StoredGear;
+pub(super) use player::{StoredPlayer, WireAppearance};
+pub(super) use world::StoredWorld;

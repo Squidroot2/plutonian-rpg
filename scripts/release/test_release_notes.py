@@ -27,7 +27,7 @@ REPO = 'Squidroot2/plutonian-rpg'
 def _save_rs(version: int) -> str:
     lo = version & 0xFF
     hi = (version >> 8) & 0xFF
-    return f'pub(super) const HEADER: &[u8; 6] = b"PLUT\\x{lo:02x}\\x{hi:02x}";\n'
+    return f'pub(super) const HEADER: &[u8; 8] = b"PLUT\\x{lo:02x}\\x{hi:02x}\\x00\\x00";\n'
 
 
 def _cargo_toml(version: str) -> str:

@@ -1,4 +1,4 @@
-use super::*;
+use super::{sections::StoredCheckpoint, *};
 
 pub(super) fn next_save_path(directory: &Path, name: &str, seconds: u64) -> PathBuf {
     let stem = format!("{name}-{seconds}");
@@ -15,53 +15,69 @@ pub fn data_path() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_DATA_HOME", ".local/share")
 }
 
-pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
-    let max_save_bytes = u64::try_from(MAX_SAVE_BYTES).expect("save limit fits in u64");
-    let mut file = File::open(path)?.take(max_save_bytes + 1);
-    let mut data = Vec::new();
-    file.read_to_end(&mut data)?;
-    if data.len() > MAX_SAVE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Save file is too large",
-        ));
+/// An opened save whose header has been read and checked against the file.
+/// Listing stops here; only [`SaveFile::decode`] touches the payload.
+pub(super) struct SaveFile {
+    pub(super) header: FileHeader,
+    file: File,
+    #[cfg(any(test, feature = "test-support"))]
+    path: PathBuf,
+}
+
+impl SaveFile {
+    pub(super) fn open(path: &Path) -> io::Result<Self> {
+        let mut file = File::open(path)?;
+        let file_len = file.metadata()?.len();
+        let header = FileHeader::read(&mut file, file_len)?;
+        Ok(Self {
+            header,
+            file,
+            #[cfg(any(test, feature = "test-support"))]
+            path: path.to_owned(),
+        })
     }
-    let Some(payload) = data.strip_prefix(HEADER) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid or unsupported save header",
-        ));
-    };
-    let (base, npcs): (Vec<u8>, BTreeMap<String, SavedNpc<String>>) =
-        bitcode::decode(payload).map_err(invalid_save)?;
-    let mut snapshot = content_ids::decode(&base)?;
-    snapshot.npcs = content_ids::parse_npcs(npcs)?;
-    snapshot
-        .is_valid()
-        .then_some(snapshot)
-        .ok_or_else(|| invalid_save("Invalid save contents"))
+
+    /// Decode the payload once, check it against the preview,
+    /// and validate its structure.
+    pub(super) fn decode(self) -> io::Result<Snapshot> {
+        let limit = u64::try_from(self.header.payload_len).map_err(invalid_save)?;
+        let mut payload = Vec::with_capacity(self.header.payload_len);
+        self.file.take(limit + 1).read_to_end(&mut payload)?;
+        if payload.len() != self.header.payload_len {
+            return Err(invalid_save("Save file length does not match its header"));
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        super::test_support::record_decode(&self.path);
+        let stored: StoredCheckpoint = bitcode::decode(&payload).map_err(invalid_save)?;
+        if stored.player.player_name != self.header.name
+            || stored.world.world.day != self.header.day
+        {
+            return Err(invalid_save("Save header does not match its contents"));
+        }
+        let snapshot = content_ids::from_stored(stored)?;
+        snapshot
+            .is_valid()
+            .then_some(snapshot)
+            .ok_or_else(|| invalid_save("Invalid save contents"))
+    }
+}
+
+pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
+    SaveFile::open(path)?.decode()
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct InspectorDocument {
-    format_version: u16,
+    format_version: u32,
     #[serde(flatten)]
-    snapshot: content_ids::WireSnapshot,
-    collected_pickups: BTreeSet<String>,
-    npcs: BTreeMap<String, SavedNpc<String>>,
+    checkpoint: StoredCheckpoint,
 }
 
 fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
     let document = InspectorDocument {
         format_version: SAVE_FORMAT_VERSION,
-        snapshot: content_ids::wire_snapshot(snapshot),
-        collected_pickups: snapshot
-            .collected_pickups
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        npcs: content_ids::wire_npcs(&snapshot.npcs),
+        checkpoint: content_ids::to_stored(snapshot),
     };
     serde_json::to_value(document).map_err(io::Error::other)
 }
@@ -90,8 +106,7 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         )));
     }
     let document: InspectorDocument = serde_json::from_slice(&source).map_err(invalid_save)?;
-    let mut snapshot = content_ids::into_snapshot(document.snapshot, document.collected_pickups)?;
-    snapshot.npcs = content_ids::parse_npcs(document.npcs)?;
+    let snapshot = content_ids::from_stored(document.checkpoint)?;
     if !snapshot.is_valid() {
         return Err(invalid_save("Invalid save contents"));
     }
@@ -182,19 +197,21 @@ pub(super) fn invalid_save(error: impl std::fmt::Display) -> io::Error {
 
 pub(super) fn write_save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {
     if !snapshot.is_valid() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid save contents",
-        ));
+        return Err(invalid_save("Invalid save contents"));
     }
-    let npcs = content_ids::wire_npcs(&snapshot.npcs);
-    let bytes = bitcode::encode(&(content_ids::encode(snapshot), npcs));
-    if HEADER.len() + bytes.len() > MAX_SAVE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Save file is too large",
-        ));
+    write_checkpoint(path, &content_ids::to_stored(snapshot))
+}
+
+/// Encode and atomically write a stored checkpoint without validating it.
+/// Outside [`write_save`], only tests building invalid files call this.
+pub(super) fn write_checkpoint(path: &Path, stored: &StoredCheckpoint) -> io::Result<()> {
+    let payload = bitcode::encode(stored);
+    let header = FileHeader {
+        name: stored.player.player_name.clone(),
+        day: stored.world.world.day,
+        payload_len: payload.len(),
     }
+    .encode()?;
     let parent = path
         .parent()
         .expect("save path must have a parent directory");
@@ -205,8 +222,8 @@ pub(super) fn write_save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {
         .create_new(true)
         .open(&temp)?;
     let result = file
-        .write_all(HEADER)
-        .and_then(|()| file.write_all(&bytes))
+        .write_all(&header)
+        .and_then(|()| file.write_all(&payload))
         .and_then(|()| file.sync_all());
     drop(file);
     let result = result.and_then(|()| fs::rename(&temp, path));

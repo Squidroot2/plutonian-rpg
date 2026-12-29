@@ -23,7 +23,7 @@ pub struct SaveEntry {
     pub path: PathBuf,
     pub name: Option<String>,
     /// Zero-based morning stored in the checkpoint (`SavedWorld::day`),
-    /// retained from the same decode as `name`; `None` when unreadable.
+    /// read from the file header with `name`; `None` when unreadable.
     pub day: Option<u32>,
     pub modified: Option<SystemTime>,
 }
@@ -72,14 +72,14 @@ impl SaveSlot {
             if path.extension().is_none_or(|ext| ext != "save") || !path.is_file() {
                 continue;
             }
-            let decoded = read_save(&path).ok();
+            let preview = SaveFile::open(&path).ok().map(|save| save.header);
             self.entries.push(SaveEntry {
-                day: decoded.as_ref().map(|save| save.world.day),
+                day: preview.as_ref().map(|header| header.day),
                 modified: file
                     .metadata()
                     .ok()
                     .and_then(|metadata| metadata.modified().ok()),
-                name: decoded.map(|save| save.player_name),
+                name: preview.map(|header| header.name),
                 path,
             });
         }
@@ -97,6 +97,9 @@ impl SaveSlot {
         self.error.as_deref()
     }
 
+    /// Load the listed save at `index` as the run's checkpoint.
+    /// A failure reports through [`SaveSlot::error`]
+    /// and leaves the active save and checkpoint as they were.
     pub fn load_into(
         &mut self,
         index: usize,
@@ -106,15 +109,9 @@ impl SaveSlot {
         let Some(entry) = self.entries.get(index) else {
             return false;
         };
-        if entry.name.is_none() {
-            return false;
-        }
         let path = entry.path.clone();
-        let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(catalogs).map_err(invalid_save)?;
-            Ok(save)
-        });
-        match result {
+        let preview = entry.name.as_deref().zip(entry.day);
+        match load_selected(&path, preview, catalogs) {
             Ok(save) => {
                 self.active = Some(path);
                 self.error = None;
@@ -122,10 +119,15 @@ impl SaveSlot {
                 true
             }
             Err(error) => {
-                self.reject(error);
+                self.report(error);
                 false
             }
         }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn active_path(&self) -> Option<&Path> {
+        self.active.as_deref()
     }
 
     pub fn delete(&mut self, index: usize) -> io::Result<()> {
@@ -146,9 +148,15 @@ impl SaveSlot {
         self.error = None;
     }
 
+    /// Report that the run loaded from the active save cannot continue,
+    /// so no file stays active.
     pub fn reject(&mut self, error: impl std::fmt::Display) {
-        warn!("Could not load save: {error}");
         self.active = None;
+        self.report(error);
+    }
+
+    fn report(&mut self, error: impl std::fmt::Display) {
+        warn!("Could not load save: {error}");
         self.error = Some(format!("Could not load the save file. {error}"));
     }
 
@@ -169,4 +177,33 @@ impl SaveSlot {
         run.0 = Some(snapshot);
         Ok(())
     }
+}
+
+/// Reopen one listed save, check that it still matches its preview,
+/// and apply every load check to it.
+fn load_selected(
+    path: &Path,
+    preview: Option<(&str, u32)>,
+    catalogs: SaveCatalogs<'_>,
+) -> io::Result<Snapshot> {
+    let (name, day) = preview
+        .ok_or_else(|| invalid_save("This save is unreadable. Delete it or choose another."))?;
+    let stale = |reason: String| {
+        invalid_save(format!(
+            "{reason}. Close this list and choose Load Game again to refresh it."
+        ))
+    };
+    let save = SaveFile::open(path).map_err(|error| {
+        stale(if error.kind() == io::ErrorKind::NotFound {
+            "The save file is missing".into()
+        } else {
+            error.to_string()
+        })
+    })?;
+    if save.header.name != name || save.header.day != day {
+        return Err(stale("The save changed since it was listed".into()));
+    }
+    let mut snapshot = save.decode()?;
+    snapshot.apply_catalogs(catalogs).map_err(invalid_save)?;
+    Ok(snapshot)
 }

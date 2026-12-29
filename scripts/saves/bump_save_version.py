@@ -21,17 +21,20 @@ def golden_fixtures() -> list[Path]:
 
 
 def parse_header_version(save_rs_text: str) -> int:
+    """Read the little-endian version following `PLUT` in `HEADER`.
+
+    Release preparation also parses earlier tags, whose version is two bytes, not four.
+    """
     match = re.search(
-        r'const HEADER:\s*&\[u8;\s*6\]\s*=\s*b"PLUT\\x([0-9a-fA-F]{2})\\x([0-9a-fA-F]{2})";',
+        r'const HEADER:\s*&\[u8;\s*([68])\]\s*=\s*b"PLUT((?:\\x[0-9a-fA-F]{2})+)";',
         save_rs_text,
     )
-    if not match:
+    version = bytes.fromhex(match.group(2).replace('\\x', '')) if match else b''
+    if not match or len(version) != int(match.group(1)) - len('PLUT'):
         raise RuntimeError(
             'Could not parse HEADER version from crates/plutonian-game/src/save/save.rs'
         )
-    lo = int(match.group(1), 16)
-    hi = int(match.group(2), 16)
-    return lo | (hi << 8)
+    return int.from_bytes(version, 'little')
 
 
 def rewrite_format_version(path: Path, version: int) -> bool:
