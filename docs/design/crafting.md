@@ -69,7 +69,7 @@ so every expedition yields distinct, competing ingredients without inflating the
   alongside its role in waystone batteries.
 
 World material outcrops (such as tholin vents, frost crystal seams, and methane seams)
-renew alongside their owning Area under [respawning.md](respawning.md)
+regrow on their own gathered-day cooldowns under [respawning.md](respawning.md)
 so field crafting remains sustainable even if individual merchants die.
 
 ## Remedies and the Heal Power

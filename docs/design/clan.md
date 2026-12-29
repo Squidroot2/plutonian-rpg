@@ -106,8 +106,9 @@ Defeated Clan Plutonians follow the independent-entry drop model in [loot-tables
 and reward **thematic supplies rather than free endgame gear**:
 
 - Corpses drop modest scrip, practical consumables and Uumma-related ingredients
-  (such as potions, methane ice, or reagents),
-  and occasional readable Clan hunting notes or dispatches.
+  (such as potions, methane ice, or reagents);
+  until scrip rolls land (#1316),
+  the shipped Clan tables carry that share as tradable supplies.
 - High-tier Clan robes, weapons, and Power manuals stay out of ordinary camp loot tables
   so early encounters never bypass equipment crafting or The Order's progression,
   while consequential corpses remain worth looting before moving on.
@@ -119,7 +120,8 @@ and reward **thematic supplies rather than free endgame gear**:
   and `crates/plutonian-game/src/powers.rs`.
 - Shared pursuit, readability, and renewal rules live in [enemies.md](enemies.md),
   [respawning.md](respawning.md), and [loot-tables.md](loot-tables.md).
-- Camp-scoped hostility uses the defending groups in `crates/plutonian-game/src/hostility.rs`.
+- Camp-scoped hostility groups are defined in `crates/plutonian-game/src/clan.rs`
+  and registered in `crates/plutonian-game/src/hostility.rs`.
 - Humanoid appearance and guard combat reference implementations live in
   [plutonian-appearance.md](plutonian-appearance.md) and `crates/plutonian-game/src/guard.rs`.
 - Authoring catalogs live in `data/powers/catalog.power.ron`, `data/enemies/catalog.enemy.ron`,

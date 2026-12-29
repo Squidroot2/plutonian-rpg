@@ -174,6 +174,16 @@ pub(super) fn validate_fixture_placements(
     {
         return Err(invalid_save(format!("Unknown collected pickup ID {id}")));
     }
+    // Loading prunes cooldowns for placements that no longer renew; the
+    // authoring tool rejects them instead of silently dropping state the
+    // fixture asked to persist.
+    for id in snapshot.world.gathered_pickup_days.keys() {
+        if !placements.pickup(*id).is_some_and(|entry| entry.renews) {
+            return Err(invalid_save(format!(
+                "Gathered cooldown for unknown or non-renewing pickup {id}"
+            )));
+        }
+    }
     Ok(())
 }
 

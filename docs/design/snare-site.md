@@ -77,7 +77,8 @@ His camp sits on a sheltered ledge along the approach and serves as a self-suffi
   providing a second renewable frontier source of **centiworm chitin** for Jaw Traps
   alongside local bomb and trap ingredients,
   and giving the player a nearby hunting ground to test bombs and traps before marching on the snare site.
-  All burrow creatures and material outcrops renew together on the burrow's independent quiet-days clock (`RESPAWN_DAYS`)
+  Burrow creatures renew on the burrow's independent quiet-days clock (`RESPAWN_DAYS`),
+  while material outcrops regrow `RESPAWN_DAYS` after each is gathered, with no kills needed,
   so the player can always gather and craft a **Methane Bomb**
   without depending on Tovan's shop or any NPC staying alive.
 

@@ -1,5 +1,5 @@
 use super::{
-    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RespawnClock, RunSave,
+    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RenewPickup, RespawnClock, RunSave,
     STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, save_at_bed,
 };
 use crate::{
@@ -87,6 +87,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<Messages<SaveAtBed>>();
     world.init_resource::<Messages<SleepWithoutSaving>>();
     world.init_resource::<Messages<RenewArea>>();
+    world.init_resource::<Messages<RenewPickup>>();
     world.init_resource::<RespawnClock>();
 
     world.insert_resource(placements.stock(test_items()).expect("starter stock"));
@@ -125,17 +126,25 @@ pub fn bed_world_with_placements(
     let enemies = test_enemies();
     let authored = placements.encounters().map(|entry| {
         let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
+        let health = if definition.archetype().is_clan() {
+            let (ranks, ..) = definition
+                .clan_loadout(test_items())
+                .expect("fixture clan loadout builds");
+            ranks.effects().health
+        } else {
+            f64::from(definition.body().health)
+        };
         (
             Added(entry.id),
             entry.area,
             entry.class(),
             Transform::from_translation(entry.position.into()),
-            definition.body().health,
+            health,
             definition
-                .body()
-                .loot
+                .loot_table()
                 .first()
                 .map_or(ItemKind::Scrap, |entry| entry.item),
+            entry.defense_group(),
         )
     });
     let guards = placements.guard_posts().map(|entry| {
@@ -144,20 +153,24 @@ pub fn bed_world_with_placements(
             AreaId::NivalisBasin,
             entry.class(),
             entry.home(),
-            140,
+            140.0,
             ItemKind::Scrap,
+            None,
         )
     });
-    for (id, area, class, home, health, item) in authored.chain(guards) {
+    for (id, area, class, home, health, item, group) in authored.chain(guards) {
         let mut entity = world.spawn((
             id,
             class,
             home,
-            Health::new(f64::from(health)),
+            Health::new(health),
             CorpseLoot::new(item, area),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ));
+        if let Some(group) = group {
+            entity.insert(group);
+        }
         if id == Added(ContentId::new("relay_roach")) {
             entity.insert(Dead);
             entity

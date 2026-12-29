@@ -58,6 +58,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         PlacedPickup {
             id: pickup.id,
             area: pickup.area,
+            renews: pickup.renews,
         },
     ));
     world.spawn((
