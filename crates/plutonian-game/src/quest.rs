@@ -6,12 +6,15 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{
-        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, catalog_id,
+        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, Powers,
+        catalog_id,
     },
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
+    inventory::PowerLearned,
+    powers::PowerCast,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
@@ -176,6 +179,12 @@ enum Condition {
     /// eating succeeds. Like `Crafted`, it counts only while its
     /// objective is current and is never remembered or replayed.
     Ate(ItemKind),
+    /// Studying a manual for this Power succeeded while this objective
+    /// was current. Never remembered; early credit uses a dialogue fact.
+    LearnedPower(ContentId),
+    /// The player completed casting this Power while this objective
+    /// was current. Never remembered.
+    CastPower(ContentId),
     Crafted {
         item: ItemKind,
         quantity: u32,
@@ -449,32 +458,21 @@ impl QuestDefinition {
                 self.id
             ));
         }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Crafted { .. }))
-        {
-            return Err(format!(
-                "Quest {} uses Crafted as an activation rule",
-                self.id
-            ));
-        }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Ate(_)))
-        {
-            return Err(format!("Quest {} uses Ate as an activation rule", self.id));
-        }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Defeated { .. }))
-        {
-            return Err(format!(
-                "Quest {} uses Defeated as an activation rule",
-                self.id
-            ));
+        for condition in &self.starts_when {
+            let disallowed = match condition {
+                Condition::Crafted { .. } => Some("Crafted"),
+                Condition::Ate(_) => Some("Ate"),
+                Condition::LearnedPower(_) => Some("LearnedPower"),
+                Condition::CastPower(_) => Some("CastPower"),
+                Condition::Defeated { .. } => Some("Defeated"),
+                _ => None,
+            };
+            if let Some(name) = disallowed {
+                return Err(format!(
+                    "Quest {} uses {name} as an activation rule",
+                    self.id
+                ));
+            }
         }
         let mut objectives = BTreeSet::new();
         for objective in &self.objectives {
@@ -698,6 +696,7 @@ impl QuestCatalog {
         items: &Items,
         placements: &Placements,
         locations: &Locations,
+        powers: &Powers,
     ) -> Result<(), String> {
         let encounter_ids: BTreeSet<ContentId> =
             placements.encounters().map(|entry| entry.id).collect();
@@ -747,6 +746,9 @@ impl QuestCatalog {
                             Err(format!("names {item}, which cannot be eaten"))
                         }
                     }),
+                    Condition::LearnedPower(power) | Condition::CastPower(power) => {
+                        powers.get(power).map(|_| ())
+                    }
                     _ => condition
                         .with_predicate(|predicate| {
                             predicate.validate(self, npcs, facts, locations)
@@ -926,6 +928,55 @@ pub enum QuestStatus {
     Failed,
 }
 
+/// Which lifecycle change produced a [`QuestTransition`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestTransitionKind {
+    Started,
+    Completed,
+    Failed,
+}
+
+/// A structured quest status change emitted by [`QuestJournal`] with the
+/// quest's authoritative catalog title.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct QuestTransition {
+    pub quest_id: QuestId,
+    pub title: String,
+    pub kind: QuestTransitionKind,
+}
+
+/// System set that drains pending [`QuestTransition`] entries from
+/// [`QuestJournal`] into Bevy messages during `GameState::Playing`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct QuestTransitionSystems;
+
+fn outcome_transition_kind(outcome: &QuestOutcome) -> Option<QuestTransitionKind> {
+    match outcome {
+        QuestOutcome::Active(_) => None,
+        QuestOutcome::Completed => Some(QuestTransitionKind::Completed),
+        QuestOutcome::Failed(_) => Some(QuestTransitionKind::Failed),
+    }
+}
+
+/// Queue a transition for `quest`. If the same quest already has a pending
+/// entry (for example, starting and immediately completing within one outcome),
+/// update its kind in place so players see only the settled status.
+fn queue_transition(
+    pending: &mut Vec<QuestTransition>,
+    quest: &QuestDefinition,
+    kind: QuestTransitionKind,
+) {
+    if let Some(existing) = pending.iter_mut().find(|entry| entry.quest_id == quest.id) {
+        existing.kind = kind;
+    } else {
+        pending.push(QuestTransition {
+            quest_id: quest.id,
+            title: quest.title.clone(),
+            kind,
+        });
+    }
+}
+
 #[derive(Clone)]
 pub struct QuestProgress {
     pub outcome: QuestOutcome,
@@ -1017,6 +1068,10 @@ pub struct QuestJournal {
     /// [`Self::sync_guard_hostility`]) instead of saving a second copy.
     guard_hostile: bool,
     pending_completion_xp: u64,
+    /// Transient status transitions queued for [`emit_quest_transitions`],
+    /// never serialized. Initial `SessionStart` and load-time reconciliations
+    /// clear this queue so players only see transitions triggered in play.
+    pending_transitions: Vec<QuestTransition>,
     /// Earned defeat credit per authored requirement: (quest, objective)
     /// to the distinct placements credited toward its `Defeated`
     /// condition. Sparse: an entry exists only while it holds credit.
@@ -1053,6 +1108,7 @@ impl Default for QuestJournal {
             discovered_locations: BTreeSet::new(),
             guard_hostile: false,
             pending_completion_xp: 0,
+            pending_transitions: Vec::new(),
             defeat_credit: BTreeMap::new(),
             tracked: Vec::new(),
             auto_track: true,
@@ -1159,6 +1215,7 @@ impl QuestJournal {
             ..default()
         };
         journal.settle(Some(Condition::SessionStart));
+        journal.clear_pending_transitions();
         journal
     }
 
@@ -1395,6 +1452,7 @@ impl QuestJournal {
         // record above may have bumped it: loading refreshes journal-driven
         // UI through state changes, so a restored journal starts initial.
         journal.revision = INITIAL_REVISION;
+        journal.clear_pending_transitions();
         Ok(journal)
     }
 
@@ -1902,6 +1960,20 @@ impl QuestJournal {
         self.pending_completion_xp
     }
 
+    /// Drain pending quest transitions. Never bumps the journal revision.
+    pub fn take_transitions(&mut self) -> Vec<QuestTransition> {
+        std::mem::take(&mut self.pending_transitions)
+    }
+
+    /// Transitions queued by status changes that have not been emitted yet.
+    pub fn pending_transitions(&self) -> &[QuestTransition] {
+        &self.pending_transitions
+    }
+
+    pub(crate) fn clear_pending_transitions(&mut self) {
+        self.pending_transitions.clear();
+    }
+
     /// Record an NPC death and fail any active quests that depend on them.
     /// Returns `true` when a critical quest's thread was broken and the doom notice should fire.
     pub(crate) fn record_npc_death(&mut self, npc: NpcId, name: &str) -> bool {
@@ -1917,6 +1989,11 @@ impl QuestJournal {
             match self.progress.get_mut(&quest.id) {
                 Some(progress) if matches!(progress.outcome, QuestOutcome::Active(_)) => {
                     progress.fail(&reason);
+                    queue_transition(
+                        &mut self.pending_transitions,
+                        quest,
+                        QuestTransitionKind::Failed,
+                    );
                     if quest.critical {
                         doom = true;
                     }
@@ -1995,6 +2072,11 @@ impl QuestJournal {
                 && matches!(progress.outcome, QuestOutcome::Active(_))
             {
                 progress.fail(reason);
+                queue_transition(
+                    &mut self.pending_transitions,
+                    quest,
+                    QuestTransitionKind::Failed,
+                );
                 failed = true;
             }
         }
@@ -2103,6 +2185,18 @@ impl QuestJournal {
         self.apply_trigger(Condition::Ate(item), false);
     }
 
+    /// Record studying a manual for `power`. Nothing is remembered;
+    /// early credit when a Power is already known uses a dialogue fact.
+    pub(crate) fn record_learned_power(&mut self, power: ContentId) {
+        self.apply_trigger(Condition::LearnedPower(power), false);
+    }
+
+    /// Record a completed player cast of `power`. Nothing is remembered,
+    /// so casting before the practice objective does not pre-credit it.
+    pub(crate) fn record_cast_power(&mut self, power: ContentId) {
+        self.apply_trigger(Condition::CastPower(power), false);
+    }
+
     fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
         let mut entered = Vec::new();
         for quest in &self.catalog.0 {
@@ -2119,6 +2213,11 @@ impl QuestJournal {
                     .find(|interrupt| interrupt.on == action)
             {
                 progress.fail(&interrupt.reason);
+                queue_transition(
+                    &mut self.pending_transitions,
+                    quest,
+                    QuestTransitionKind::Failed,
+                );
                 changed = true;
             } else if let Some(transition) = quest.objectives[index]
                 .transitions
@@ -2126,6 +2225,9 @@ impl QuestJournal {
                 .find(|transition| transition.when == condition)
             {
                 self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                if let Some(kind) = outcome_transition_kind(&progress.outcome) {
+                    queue_transition(&mut self.pending_transitions, quest, kind);
+                }
                 if let QuestOutcome::Active(entered_index) = progress.outcome {
                     entered.push((quest.id, entered_index));
                 }
@@ -2165,6 +2267,9 @@ impl QuestJournal {
                 changed |= progress.crafted != crafted_before;
                 if progress.crafted >= goal_quantity {
                     self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                    if let Some(kind) = outcome_transition_kind(&progress.outcome) {
+                        queue_transition(&mut self.pending_transitions, quest, kind);
+                    }
                     if let QuestOutcome::Active(entered_index) = progress.outcome {
                         entered.push((quest.id, entered_index));
                     }
@@ -2270,12 +2375,20 @@ impl QuestJournal {
                         crafted: 0,
                     },
                 );
+                queue_transition(
+                    &mut self.pending_transitions,
+                    quest,
+                    QuestTransitionKind::Started,
+                );
             }
             for (quest, transition) in advances {
                 changed = true;
                 let earned = {
                     let progress = self.progress.get_mut(&quest.id).expect("active quest");
                     let earned = progress.advance(quest, transition);
+                    if let Some(kind) = outcome_transition_kind(&progress.outcome) {
+                        queue_transition(&mut self.pending_transitions, quest, kind);
+                    }
                     if let QuestOutcome::Active(entered_index) = progress.outcome {
                         entered.push((quest, entered_index));
                     }
@@ -2383,14 +2496,23 @@ impl Plugin for QuestPlugin {
         register_modular::<QuestCatalog>(app)
             .init_resource::<QuestJournal>()
             .add_message::<ConfirmedHit>()
+            .add_message::<QuestTransition>()
             .add_observer(spawn_lens)
             .add_observer(credit_crafted_output)
+            .add_observer(record_power_learned)
+            .add_observer(record_power_cast)
             .add_systems(
                 OnTransition {
                     exited: GameState::Loading,
                     entered: GameState::Playing,
                 },
-                (sync_dead_npcs, sync_defeat_history, effects).chain(),
+                (
+                    sync_dead_npcs,
+                    sync_defeat_history,
+                    clear_restore_transitions,
+                    effects,
+                )
+                    .chain(),
             )
             .add_systems(
                 Update,
@@ -2415,13 +2537,49 @@ impl Plugin for QuestPlugin {
                     effects
                         .run_if(in_state(GameState::Playing))
                         .after(crate::interaction::InteractionSystems),
+                    emit_quest_transitions
+                        .in_set(QuestTransitionSystems)
+                        .after(crate::interaction::InteractionSystems)
+                        .after(CombatSystems::React)
+                        .after(react_to_guard_hostility)
+                        .after(crate::experience::ExperienceUpdates)
+                        .after(crate::save::BedSaveSet)
+                        .run_if(in_state(GameState::Playing)),
                 ),
             );
     }
 }
 
+fn clear_restore_transitions(mut journal: ResMut<QuestJournal>) {
+    if !journal.pending_transitions().is_empty() {
+        journal
+            .bypass_change_detection()
+            .clear_pending_transitions();
+    }
+}
+
+fn emit_quest_transitions(
+    mut journal: ResMut<QuestJournal>,
+    mut writer: MessageWriter<QuestTransition>,
+) {
+    if journal.pending_transitions().is_empty() {
+        return;
+    }
+    for transition in journal.bypass_change_detection().take_transitions() {
+        writer.write(transition);
+    }
+}
+
 fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) {
     journal.record_craft(event.item, event.quantity);
+}
+
+fn record_power_learned(event: On<PowerLearned>, mut journal: ResMut<QuestJournal>) {
+    journal.record_learned_power(event.power);
+}
+
+fn record_power_cast(event: On<PowerCast>, mut journal: ResMut<QuestJournal>) {
+    journal.record_cast_power(event.power);
 }
 
 /// Credit each confirmed defeat of a placed encounter to every authored
@@ -3076,6 +3234,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect("fixture references resolve");
 
@@ -3664,6 +3823,7 @@ mod tests {
                     crate::content::test_items(),
                     crate::content::test_placements(),
                     crate::content::test_locations(),
+                    crate::content::test_powers(),
                 )
                 .expect_err("a dangling location or food reference must fail validation");
             assert_eq!(catalog.0.last().expect("fixture quest").id, id);
@@ -3936,6 +4096,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect_err("an unknown named placement must fail validation");
         for needle in [
@@ -3984,6 +4145,7 @@ mod tests {
                     crate::content::test_items(),
                     crate::content::test_placements(),
                     crate::content::test_locations(),
+                    crate::content::test_powers(),
                 )
                 .expect_err("a Defeated predicate must name a defeat objective");
             for needle in [
@@ -4692,6 +4854,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));
@@ -6717,5 +6880,143 @@ mod tests {
         for (quest, _) in journal.entries() {
             assert_eq!(reordered.status(quest.id), journal.status(quest.id));
         }
+    }
+
+    #[test]
+    fn quest_transitions_fire_once_per_status_change_and_stay_silent_on_restore() {
+        let title_of = |journal: &QuestJournal, id: QuestId| -> String {
+            journal
+                .catalog
+                .get(id)
+                .expect("shipped quest exists")
+                .title
+                .clone()
+        };
+        let entry =
+            |journal: &QuestJournal, id: QuestId, kind: QuestTransitionKind| QuestTransition {
+                quest_id: id,
+                title: title_of(journal, id),
+                kind,
+            };
+
+        // SessionStart quests must not emit transitions on a fresh journal.
+        let mut journal = test_journal();
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
+        assert!(journal.pending_transitions().is_empty());
+
+        // Objective progress without a status change emits nothing.
+        let rev_before = journal.revision();
+        journal.record_fact(TALKED_TO_NEMI);
+        assert!(journal.revision() > rev_before);
+        assert!(journal.pending_transitions().is_empty());
+
+        // Starting a quest queues Started with the catalog title; draining never bumps revision.
+        journal.record_fact(FactId::new("accepted_find_your_footing"));
+        let expected_start = vec![entry(
+            &journal,
+            FIND_YOUR_FOOTING,
+            QuestTransitionKind::Started,
+        )];
+        let rev_before_take = journal.revision();
+        assert_eq!(journal.take_transitions(), expected_start);
+        assert_eq!(journal.revision(), rev_before_take);
+        assert!(journal.pending_transitions().is_empty());
+
+        // Completing a quest with chained starts preserves the causal order.
+        journal.record(QuestAction::RecoveredCore);
+        assert!(journal.pending_transitions().is_empty());
+        journal.record_fact(FactId::new("returned_beacon_core"));
+        assert_eq!(
+            journal.take_transitions(),
+            vec![
+                entry(&journal, LAST_LIGHT, QuestTransitionKind::Completed),
+                entry(&journal, OLD_RELAY, QuestTransitionKind::Started),
+                entry(
+                    &journal,
+                    REST_BEFORE_THE_RELAY,
+                    QuestTransitionKind::Started,
+                ),
+            ]
+        );
+
+        // Starting and completing in one outcome collapses to Completed.
+        let mut collapsed = test_journal();
+        collapsed.record(QuestAction::LitRoadWaystones);
+        collapsed.record_fact(FactId::new("accepted_waystone_repair"));
+        assert_eq!(collapsed.status(WAYSTONE_REPAIR), Some(QuestStatus::Active));
+        assert_eq!(
+            collapsed.take_transitions(),
+            vec![entry(
+                &collapsed,
+                WAYSTONE_REPAIR,
+                QuestTransitionKind::Started
+            )]
+        );
+        // Simulate one dialogue outcome recording both facts before draining.
+        let mut same_outcome = test_journal();
+        same_outcome.record(QuestAction::LitRoadWaystones);
+        same_outcome
+            .facts
+            .insert(FactId::new("accepted_waystone_repair"));
+        same_outcome
+            .facts
+            .insert(FactId::new("reported_waystone_repair"));
+        same_outcome.settle(None);
+        assert_eq!(
+            same_outcome.take_transitions(),
+            vec![entry(
+                &same_outcome,
+                WAYSTONE_REPAIR,
+                QuestTransitionKind::Completed,
+            )]
+        );
+
+        // Guard hostility fails an active declared quest once.
+        journal.sync_guard_hostility(true);
+        assert_eq!(
+            journal.take_transitions(),
+            vec![entry(
+                &journal,
+                FIND_YOUR_FOOTING,
+                QuestTransitionKind::Failed,
+            )]
+        );
+        journal.sync_guard_hostility(true);
+        assert!(journal.pending_transitions().is_empty());
+
+        // NPC death fails dependent active quests once.
+        journal.record_fact(FactId::new("accepted_orla_cooking"));
+        let _ = journal.take_transitions();
+        journal.record_npc_death(NpcId::Orla, "Orla");
+        assert_eq!(
+            journal.take_transitions(),
+            vec![entry(&journal, LEARN_TO_COOK, QuestTransitionKind::Failed)]
+        );
+        journal.record_npc_death(NpcId::Orla, "Orla");
+        assert!(journal.pending_transitions().is_empty());
+
+        // Interrupt fails an active quest and queues any quest it starts.
+        let mut interrupted = test_journal();
+        interrupted.record(QuestAction::AttackedNemi);
+        assert_eq!(
+            interrupted.take_transitions(),
+            vec![
+                entry(&interrupted, LAST_LIGHT, QuestTransitionKind::Failed),
+                entry(&interrupted, RELIGHT_BEACON, QuestTransitionKind::Started),
+            ]
+        );
+
+        // Restoring from a snapshot stays silent even when restore reconciles progress.
+        let mut saved_source = test_journal();
+        saved_source.record_fact(TALKED_TO_NEMI);
+        saved_source.record(QuestAction::RecoveredCore);
+        saved_source.record_fact(FactId::new("returned_beacon_core"));
+        saved_source.record(QuestAction::EnteredRelay);
+        saved_source.record(QuestAction::OpenedArchiveGate);
+        saved_source.record(QuestAction::ReadSurveyLog);
+        saved_source.record(QuestAction::ReturnedThroughRelayHatch);
+        let saved = saved_source.snapshot();
+        let restored = restore_test_journal(&saved);
+        assert!(restored.pending_transitions().is_empty());
     }
 }

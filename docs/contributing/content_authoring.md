@@ -149,6 +149,9 @@ Tovan's profile in the [caravan conversations](../../data/dialogue/caravan.dialo
 offers quests, buys the samples, opens the shop and trades.
 A greeting needs no registration:
 a topic is offered while every condition in its `when` holds.
+Do not hardcode `QUEST STARTED /`, `QUEST COMPLETE /`, `QUEST FAILED /`, or `RECIPE LEARNED /` banners in dialogue openings, replies, refusals, or notices;
+the HUD generates quest and recipe banners automatically from `QuestJournal` and recipe unlock transitions,
+and catalog validation rejects hardcoded banners.
 
 ### 5. A change in the world
 
@@ -228,11 +231,14 @@ Quests advance on:
 | `Remembered(Greeted("npc"))` | The player has greeted them before. |
 | `Crafted(item: "key", quantity: 3)` | Items crafted while this is the current objective. |
 | `Ate("key")` | That edible item is eaten while this is the current objective. |
+| `LearnedPower("power")` | Studying a manual for that Power succeeds while this is the current objective. |
+| `CastPower("power")` | The player completes casting that Power while this is the current objective. |
 | `Defeated(placements: ["key"], count: 2, window: FromQuestStart)` | Distinct named encounter placements defeated; `count` may be omitted to require every placement. |
 | `Action(Name)`, `Occurred(Name)` | A built-in gameplay action, now or earlier. |
 | `SessionStart` | A new game begins. |
 
-`Event`, `Action` and `Ate` only count while the quest is waiting for them.
+`Event`, `Action`, `Ate`, `LearnedPower`, and `CastPower` only count while the quest is waiting for them and are never remembered.
+Validation rejects `LearnedPower` and `CastPower` in `starts_when` or with `credit_early: true`.
 To give credit for something done early, add a transition on the remembered form
 (`HasFact`, `LocationDiscovered`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
 `Always` or `FromQuestStart`) with `credit_early: true`,
