@@ -54,11 +54,17 @@ def support_groups():
 
 def ground_outpost(check_only=False):
     bpy.context.view_layer.update()
-    shelf = bpy.data.objects['Ice shelf']
-    tree = BVHTree.FromPolygons(
-        [shelf.matrix_world @ v.co for v in shelf.data.vertices],
-        [list(p.vertices) for p in shelf.data.polygons],
-    )
+    grounds = [bpy.data.objects['Ice shelf']]
+    mountain = bpy.data.objects.get('Beacon trail solid High ice')
+    if mountain is not None:
+        grounds.append(mountain)
+    vertices = []
+    polygons = []
+    for surface in grounds:
+        offset = len(vertices)
+        vertices.extend(surface.matrix_world @ v.co for v in surface.data.vertices)
+        polygons.extend([offset + i for i in p.vertices] for p in surface.data.polygons)
+    tree = BVHTree.FromPolygons(vertices, polygons)
     changes = {}
     gaps = []
     for anchor, objects in support_groups():
@@ -77,10 +83,10 @@ def ground_outpost(check_only=False):
                 )
             continue
         delta = ground - EMBED - bottom
+        if abs(delta) < 0.0005:
+            continue
         for obj in objects:
-            matrix = obj.matrix_world.copy()
-            matrix.translation.z += delta
-            obj.matrix_world = matrix
+            obj.location.z += delta
             changes[obj.name] = delta
     bpy.context.view_layer.update()
     if check_only:

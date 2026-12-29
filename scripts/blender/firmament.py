@@ -3,6 +3,7 @@
 import math
 from itertools import pairwise
 
+import beacon_trail
 import bmesh
 import bpy
 import numpy as np
@@ -54,7 +55,6 @@ WAGON_TRACKS = (
 )
 OVERLOOK_CLIMB = [(-115, -100), (-118, -72)]
 COURTYARD = (0, 2)
-CAVERN_MOUTH = (0, 104)
 COURTYARD_ROUTES = [
     [(-30, -24), (-20, -16), (-4, -10), (4, -6), COURTYARD],
     [(6, 3), COURTYARD, (-5, 14), (-8, 16.5), (-24, 16.5)],
@@ -478,18 +478,11 @@ def ice_sheet(floor_name, landform_names, track_names, *, routes, texels, extens
 
 
 def outpost_ice():
-    # The waystones flank the trail in pairs, so follow the middle of each pair.
-    rows = {}
-    for obj in bpy.context.scene.objects:
-        if obj.name.split('.')[0] == 'Waystone':
-            x, y, _ = obj.matrix_world.translation
-            rows.setdefault(round(y), []).append(x)
-    trail = [(sum(xs) / len(xs), y) for y, xs in sorted(rows.items())]
     ice_sheet(
         'Ice shelf',
         [],
         ['Trail rise'],
-        routes=[[COURTYARD, *trail, CAVERN_MOUTH], *COURTYARD_ROUTES],
+        routes=[[COURTYARD, *beacon_trail.SHELF_ROUTE_BLENDER], *COURTYARD_ROUTES],
         texels=(1536, 1024),
         extension_names=[worm_nest.OUTER_SHELF],
     )

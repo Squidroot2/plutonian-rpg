@@ -46,6 +46,8 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Perimeter solid Gate east jamb",
             "Perimeter solid Gate west jamb",
             "Worm nest solid descent burrow",
+            "Beacon trail solid High ice",
+            "Beacon trail solid crags",
             "Training solid fissure walls",
             "Training solid fissure floor",
             "Training solid fissure ramp",

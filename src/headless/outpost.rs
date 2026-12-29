@@ -282,18 +282,31 @@ fn power_core_cavern_route_reaches_the_plinth_and_the_east_side_blocks() {
         .run_system_once(check_cavern_east_side)
         .expect("the shipped cavern east side must be ready to probe");
 
-    // The central route from the south trail reaches the plinth front, west
-    // of the cavern worm's perch, and the core can be taken there.
-    place_player(&mut app, Vec3::new(0.0, 1.6, -96.0));
+    // Sprint from Nivalis's northern shelf across the curving northeast mountain
+    // trail, through the summit cavern entrance (west of the cavern worm's
+    // perch), to the plinth front, and collect the beacon core.
+    place_player(&mut app, Vec3::new(0.0, 1.0, -47.0));
     queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
     queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
     for waypoint in [
-        Vec2::new(-1.5, -104.0),
-        Vec2::new(-1.5, -112.0),
-        Vec2::new(-0.5, -118.0),
-        Vec2::new(0.0, -120.2),
+        Vec2::new(8.0, -58.0),
+        Vec2::new(22.0, -65.0),
+        Vec2::new(36.0, -70.0),
+        Vec2::new(48.0, -72.0),
+        Vec2::new(66.0, -77.0),
+        Vec2::new(88.0, -88.0),
+        Vec2::new(110.0, -104.0),
+        Vec2::new(124.0, -128.0),
+        Vec2::new(122.0, -152.0),
+        Vec2::new(118.0, -172.0),
+        Vec2::new(132.0, -190.0),
+        Vec2::new(146.0, -203.0),
+        Vec2::new(144.5, -211.0),
+        Vec2::new(144.5, -219.0),
+        Vec2::new(145.5, -225.0),
+        Vec2::new(146.0, -227.2),
     ] {
-        sprint_to_waypoint(&mut app, waypoint, 0.45, 0.0);
+        sprint_to_waypoint(&mut app, waypoint, 0.55, 0.0);
     }
     queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
     queue_key(&mut app, KeyCode::KeyW, "w", Released);
@@ -311,8 +324,8 @@ fn power_core_cavern_route_reaches_the_plinth_and_the_east_side_blocks() {
 ///
 /// Each probe starts the player capsule west of the obstacle and slides it
 /// east for a full second; the stop bands document the authored faces at
-/// the probe lines (apron face near x=5.0 at its centre z=-116.2, east wall
-/// inner face near x=6.7 at z=-115, capsule radius off each), wide enough
+/// the probe lines (apron face near x=151.0 at its centre z=-223.2, east wall
+/// inner face near x=152.7 at z=-222, capsule radius off each), wide enough
 /// for the slanted faces and capsule shape without pinning them exactly.
 /// The apron band extends past first contact because the capsule slides up
 /// the sloped face during the sweep; with the apron missing it would travel
@@ -326,20 +339,23 @@ fn check_cavern_east_side(
     capsule: Single<&Collider, With<Player>>,
     mover: MoveAndSlide,
 ) {
-    const APRON_STOP_MIN_X_M: f32 = 4.3;
-    const APRON_STOP_MAX_X_M: f32 = 5.3;
-    const WALL_STOP_MIN_X_M: f32 = 6.0;
-    const WALL_STOP_MAX_X_M: f32 = 6.7;
+    const CAVERN_OFFSET_X_M: f32 = 146.0;
+    const CAVERN_OFFSET_Z_M: f32 = -107.0;
+    const CAVERN_PROBE_Y_M: f32 = 17.5;
+    const APRON_STOP_MIN_X_M: f32 = CAVERN_OFFSET_X_M + 4.3;
+    const APRON_STOP_MAX_X_M: f32 = CAVERN_OFFSET_X_M + 5.3;
+    const WALL_STOP_MIN_X_M: f32 = CAVERN_OFFSET_X_M + 6.0;
+    const WALL_STOP_MAX_X_M: f32 = CAVERN_OFFSET_X_M + 6.7;
     for (prefix, start_z, min_x, max_x) in [
         (
             "Cavern apron",
-            -116.2,
+            -116.2 + CAVERN_OFFSET_Z_M,
             APRON_STOP_MIN_X_M,
             APRON_STOP_MAX_X_M,
         ),
         (
             "Cavern wall east",
-            -115.0,
+            -115.0 + CAVERN_OFFSET_Z_M,
             WALL_STOP_MIN_X_M,
             WALL_STOP_MAX_X_M,
         ),
@@ -356,7 +372,7 @@ fn check_cavern_east_side(
             }));
         let output = mover.move_and_slide(
             *capsule,
-            Vec3::new(3.4, 1.7, start_z),
+            Vec3::new(CAVERN_OFFSET_X_M + 3.4, CAVERN_PROBE_Y_M, start_z),
             Quat::IDENTITY,
             Vec3::X * 5.0,
             Duration::from_secs(1),
@@ -594,21 +610,44 @@ fn check_worm_sites<const N: usize>(
                 .is_empty(),
             "{key} overlaps an obstacle"
         );
-        let lane = Vec3::new(0.0, origin.y, pose.translation.z + 2.0);
+        let lane_x = if key == "cavern_worm" { 146.0 } else { 0.0 };
+        let lane = Vec3::new(lane_x, origin.y, pose.translation.z + 2.0);
         assert!(
             spatial
                 .cast_ray(lane, Dir3::NEG_Z, 4.0, true, &SpatialQueryFilter::default())
                 .is_none(),
             "{key} must leave the central route clear"
         );
-        // Waystone pairs run along Blender y=17..=92 (Bevy z=-y) with center x=sin(y*0.08)*4
-        // and pillars at center +/- 4 m.
-        let min_corridor_distance = (170_i16..=920)
-            .map(|tenths| {
-                let y = f32::from(tenths) * 0.1;
-                let center_x = (y * 0.08).sin() * 4.0;
-                let corridor_x = pose.translation.x.clamp(center_x - 4.0, center_x + 4.0);
-                pose.translation.xz().distance(Vec2::new(corridor_x, -y))
+        // Paired waystones follow the curving northeast shelf and mountain centerline
+        // from Nivalis's north exit to the last pair at the High Cut (132, -190),
+        // flanked by +/-4.0 m on the shelf and +/-3.5 m on the mountain climb.
+        const CORRIDOR: [(Vec2, f32); 14] = [
+            (Vec2::new(0.0, -17.0), 4.0),
+            (Vec2::new(-1.0, -32.0), 4.0),
+            (Vec2::new(-0.5, -47.0), 4.0),
+            (Vec2::new(8.0, -58.0), 4.0),
+            (Vec2::new(22.0, -65.0), 4.0),
+            (Vec2::new(36.0, -70.0), 4.0),
+            (Vec2::new(48.0, -72.0), 3.5),
+            (Vec2::new(66.0, -77.0), 3.5),
+            (Vec2::new(88.0, -88.0), 3.5),
+            (Vec2::new(110.0, -104.0), 3.5),
+            (Vec2::new(124.0, -128.0), 3.5),
+            (Vec2::new(122.0, -152.0), 3.5),
+            (Vec2::new(118.0, -172.0), 3.5),
+            (Vec2::new(132.0, -190.0), 3.5),
+        ];
+        let worm_xz = pose.translation.xz();
+        let min_corridor_distance = CORRIDOR
+            .windows(2)
+            .map(|leg| {
+                let (a, wa) = leg[0];
+                let (b, wb) = leg[1];
+                let ab = b - a;
+                let t = ((worm_xz - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let center = a.lerp(b, t);
+                let half_width = wa + (wb - wa) * t;
+                (worm_xz.distance(center) - half_width).max(0.0)
             })
             .fold(f32::INFINITY, f32::min);
         assert!(

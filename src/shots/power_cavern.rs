@@ -10,19 +10,20 @@ use bevy::{
 };
 
 /// The south-entrance approach and the plinth framing inside the power-core
-/// cavern, in Bevy coordinates (the plinth rests at z=-122).
+/// cavern on the northeast mountain plateau, in Bevy coordinates (the plinth
+/// rests at (146, 16.5, -229)).
 const SHOTS: [(&str, Vec3, Vec3, f32, f32); 2] = [
     (
         "power-cavern-entrance.png",
-        Vec3::new(2.0, 2.0, -96.0),
-        Vec3::new(0.0, 2.2, -122.0),
+        Vec3::new(148.0, 18.0, -203.0),
+        Vec3::new(146.0, 18.0, -229.0),
         0.18,
         7.0,
     ),
     (
         "power-cavern-plinth.png",
-        Vec3::new(0.8, 2.0, -113.0),
-        Vec3::new(0.0, 2.3, -122.0),
+        Vec3::new(146.8, 18.0, -220.0),
+        Vec3::new(146.0, 18.1, -229.0),
         0.18,
         4.2,
     ),
