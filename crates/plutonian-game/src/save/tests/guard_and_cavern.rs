@@ -121,7 +121,7 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
                 .expect("failed drill")
                 .1
                 .outcome,
-            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+            QuestOutcome::Failed(reason) if reason.as_str() == "The guards turned hostile, and Orren called off the drill."
         ),
         "the saved failure stays failed on every later load"
     );

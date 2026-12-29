@@ -7,9 +7,8 @@ pub(crate) use crate::{
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{
-        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON, FactId,
-        LAST_LIGHT, QuestAction, QuestOutcome, QuestStatus, REST_BEFORE_THE_RELAY,
-        restore_test_journal, test_journal, test_relay_journal,
+        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FactId, LAST_LIGHT, QuestAction, QuestOutcome,
+        QuestStatus, REST_BEFORE_THE_RELAY, restore_test_journal, test_journal, test_relay_journal,
     },
     storage::ChestId,
     world::WorldLayout,

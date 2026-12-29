@@ -63,9 +63,7 @@ pub const INN_INFESTATION_CELLAR_OBJECTIVE: &str = "clear_cellar";
 pub const FIND_YOUR_FOOTING: QuestId = QuestId::new("find_your_footing");
 #[cfg(any(test, feature = "test-support"))]
 pub const WAYSTONE_REPAIR: QuestId = QuestId::new("waystone_repair");
-/// In-world reason recorded when guard hostility ends Orren's drill.
-pub(crate) const FIND_YOUR_FOOTING_HOSTILE_REASON: &str =
-    "The guards turned hostile, and Orren called off the drill.";
+
 #[cfg(any(test, feature = "test-support"))]
 pub const MYCELIUM_GOAL: u32 = 5;
 /// The player has spoken with Nemi about the beacon (or taken his
@@ -363,6 +361,12 @@ pub struct QuestDefinition {
     depends_on: Vec<NpcId>,
     #[serde(default)]
     critical: bool,
+    /// Opt-in guard-hostility policy: while the shared guard alarm
+    /// stands the quest cannot start, and raising the alarm fails
+    /// an active quest with this authored reason. Quests without
+    /// the declaration are unaffected either way.
+    #[serde(default)]
+    guard_hostility: Option<String>,
     starts_when: Vec<Condition>,
     first_objective: String,
     #[serde(default)]
@@ -575,6 +579,16 @@ impl QuestDefinition {
             }
         }
 
+        if self
+            .guard_hostility
+            .as_ref()
+            .is_some_and(|reason| reason.trim().is_empty())
+        {
+            return Err(format!(
+                "Quest {} field guard_hostility has a blank failure reason",
+                self.id
+            ));
+        }
         self.validate_objective_graph()?;
         Ok(())
     }
@@ -628,12 +642,12 @@ impl QuestDefinition {
                 disconnected.iter().copied().collect::<Vec<_>>().join(", ")
             ));
         }
-        // Interrupts, a depended-on NPC's death, and (for Find Your
-        // Footing) raised guard hostility fail the quest from any active
+        // Interrupts, a depended-on NPC's death, and a declared
+        // guard-hostility policy fail the quest from any active
         // objective, so such quests always have a legal exit.
         let universally_exitable = !self.interrupts.is_empty()
             || !self.depends_on.is_empty()
-            || self.id == FIND_YOUR_FOOTING;
+            || self.guard_hostility.is_some();
         if !universally_exitable {
             let mut can_exit = BTreeSet::new();
             let mut stack: Vec<usize> = self
@@ -1670,9 +1684,9 @@ impl QuestJournal {
     fn meets_start_prerequisites(&self, quest: &QuestDefinition) -> bool {
         (!quest.requires_beacon || self.beacon_powered())
             && !quest.has_dead_dependency(&self.dead_npcs)
-            // Orren cannot offer his drill while the guards are hostile.
-            // No other quest is gated by the alarm.
-            && (quest.id != FIND_YOUR_FOOTING || !self.guard_hostile)
+            // A quest declaring guard hostility cannot start while
+            // the alarm stands; clearing it restores eligibility.
+            && (quest.guard_hostility.is_none() || !self.guard_hostile)
     }
 
     pub fn has_occurred(&self, action: QuestAction) -> bool {
@@ -1929,29 +1943,54 @@ impl QuestJournal {
 
     /// Mirror the shared guard alarm into the journal.
     ///
-    /// Raising the alarm fails an active *Find Your Footing* at once,
-    /// with the failure reason recorded in the journal, removes it from
-    /// tracking, and pays no completion XP; a completed drill and every
-    /// other quest are untouched, and no doom notice fires. The same
-    /// call restores the flag from a checkpoint's saved world state, so
-    /// a hostile checkpoint keeps the drill unofferable and a friendly
-    /// checkpoint restored in its place starts from a friendly journal.
-    /// Clearing the flag never resurrects a failed drill: rollback
-    /// replaces the whole journal with the checkpoint's own.
+    /// Raising the alarm fails every active quest that declares a
+    /// guard-hostility policy at once, with its authored reason
+    /// recorded in the journal, removes it from tracking, and pays
+    /// no completion XP; completed quests and quests without the
+    /// declaration are untouched, and no doom notice fires. The
+    /// same call restores the flag from a checkpoint's saved world
+    /// state, so a hostile checkpoint keeps declared quests
+    /// unofferable and a friendly checkpoint restored in its place
+    /// starts from a friendly journal. Clearing the flag restores
+    /// start eligibility for untaken quests but never resurrects a
+    /// failed one: rollback replaces the whole journal with the
+    /// checkpoint's own.
     pub fn sync_guard_hostility(&mut self, hostile: bool) {
         if self.guard_hostile == hostile {
             return;
         }
         self.guard_hostile = hostile;
         let mut failed = false;
-        if hostile
-            && let Some(progress) = self.progress.get_mut(&FIND_YOUR_FOOTING)
-            && matches!(progress.outcome, QuestOutcome::Active(_))
-        {
-            progress.fail(FIND_YOUR_FOOTING_HOSTILE_REASON);
-            failed = true;
+        if hostile {
+            let declared: Vec<(QuestId, String)> = self
+                .catalog
+                .0
+                .iter()
+                .filter_map(|quest| {
+                    quest
+                        .guard_hostility
+                        .as_ref()
+                        .map(|reason| (quest.id, reason.clone()))
+                })
+                .collect();
+            for (id, reason) in declared {
+                if let Some(progress) = self.progress.get_mut(&id)
+                    && matches!(progress.outcome, QuestOutcome::Active(_))
+                {
+                    progress.fail(&reason);
+                    failed = true;
+                }
+            }
         }
         if failed {
+            self.settle(None);
+        }
+        if !hostile {
+            // Clearing the alarm restores start eligibility at once:
+            // settle so any quest whose start was recorded while
+            // hostile (or that simply becomes eligible now) starts
+            // without waiting for an unrelated trigger. Failed
+            // quests stay failed; settle never resurrects them.
             self.settle(None);
         }
         self.bump_revision();
@@ -4072,7 +4111,7 @@ mod tests {
                 "hostility at step {steps_done} fails the drill"
             );
             assert!(
-                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r == FIND_YOUR_FOOTING_HOSTILE_REASON),
+                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r == "The guards turned hostile, and Orren called off the drill."),
                 "the failure reason is recorded in the journal"
             );
             assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
@@ -4096,6 +4135,142 @@ mod tests {
             journal.sync_guard_hostility(true);
             assert_eq!(journal.revision(), revision);
         }
+    }
+
+    /// A second quest opts in through data alone: the declaration
+    /// blocks starts while the alarm stands, clearing restores
+    /// eligibility (even for a start recorded while blocked),
+    /// raising it fails only declared active quests with the
+    /// authored reason, completed quests stand, and quests
+    /// without the declaration are unaffected throughout,
+    /// including across restore and rollback.
+    #[test]
+    fn guard_hostility_declaration_drives_start_blocking_and_active_failure() {
+        let declared: QuestDefinition = ron::from_str(
+            r#"(
+            id: "hostile_fixture", title: "Fixture", summary: "s", completion: "c",
+            completion_xp: 10,
+            guard_hostility: Some("The guards turned hostile."),
+            starts_when: [HasFact("accepted_hostile_fixture")],
+            first_objective: "step",
+            objectives: [(id: "step", title: "Step", directions: "Go.",
+                transitions: [(when: Action(RanToBeacon), to: Complete)])],
+        )"#,
+        )
+        .expect("fixture quest parses");
+        let plain: QuestDefinition = ron::from_str(
+            r#"(
+            id: "plain_fixture", title: "Fixture", summary: "s", completion: "c",
+            completion_xp: 10,
+            starts_when: [HasFact("accepted_plain_fixture")],
+            first_objective: "step",
+            objectives: [(id: "step", title: "Step", directions: "Go.",
+                transitions: [(when: Action(RanToBeacon), to: Complete)])],
+        )"#,
+        )
+        .expect("fixture quest parses");
+        let declared_id = declared.id;
+        let plain_id = plain.id;
+        let accepted_declared = FactId::new("accepted_hostile_fixture");
+        let accepted_plain = FactId::new("accepted_plain_fixture");
+
+        // Blocked acceptance while hostile; a quest without the
+        // declaration starts anyway. Clearing the alarm restores
+        // eligibility even though the start fact was recorded
+        // while blocked.
+        let mut journal = fixture_journal(vec![declared.clone(), plain.clone()]);
+        journal.sync_guard_hostility(true);
+        assert!(
+            !journal.can_start_on_fact(declared_id, accepted_declared),
+            "hostility blocks the declared quest's offer"
+        );
+        assert!(journal.can_start_on_fact(plain_id, accepted_plain));
+        journal.record_fact(accepted_plain);
+        assert_eq!(
+            journal.status(plain_id),
+            Some(QuestStatus::Active),
+            "undeclared quests are unaffected by hostility"
+        );
+        journal.record_fact(accepted_declared);
+        assert_eq!(journal.status(declared_id), None, "the start is blocked");
+        journal.sync_guard_hostility(false);
+        assert_eq!(
+            journal.status(declared_id),
+            Some(QuestStatus::Active),
+            "clearing restores eligibility without a new acceptance"
+        );
+
+        // Hostility while active fails only the declared quest,
+        // with its authored reason; repeating the alarm is a no-op.
+        journal.sync_guard_hostility(true);
+        assert_eq!(
+            journal.status(declared_id),
+            Some(QuestStatus::Failed),
+            "the declared active quest fails"
+        );
+        assert!(
+            matches!(&journal.progress[&declared_id].outcome, QuestOutcome::Failed(r) if r == "The guards turned hostile."),
+            "the authored reason is recorded"
+        );
+        assert_eq!(
+            journal.status(plain_id),
+            Some(QuestStatus::Active),
+            "the undeclared active quest is untouched"
+        );
+        journal.sync_guard_hostility(false);
+        assert_eq!(
+            journal.status(declared_id),
+            Some(QuestStatus::Failed),
+            "clearing never resurrects a failed quest"
+        );
+
+        // Hostility after completion leaves the completed quest.
+        let mut journal = fixture_journal(vec![declared.clone()]);
+        journal.record_fact(accepted_declared);
+        journal.record(QuestAction::RanToBeacon);
+        assert!(journal.is_complete(declared_id));
+        assert_eq!(journal.take_completion_xp(), 10);
+        journal.sync_guard_hostility(true);
+        assert!(journal.is_complete(declared_id));
+
+        // Restore both ways: a friendly checkpoint taken before the
+        // failure rolls back to the active drill, and seeding the
+        // hostile mirror from a checkpoint fails it again.
+        let mut journal = fixture_journal(vec![declared]);
+        journal.record_fact(accepted_declared);
+        let friendly = journal.snapshot();
+        journal.sync_guard_hostility(true);
+        assert_eq!(journal.status(declared_id), Some(QuestStatus::Failed));
+        let catalog = journal.catalog.clone();
+        let fixture_facts: FactCatalog = ron::from_str(
+            r#"[(id: "accepted_hostile_fixture", description: "x"), (id: "accepted_plain_fixture", description: "x")]"#,
+        )
+        .expect("fixture facts parse");
+        let restore = |saved: &SavedJournal| {
+            QuestJournal::from_snapshot(
+                catalog.clone(),
+                WorldLayout::Campaign,
+                saved,
+                &crate::content::test_npcs(),
+                &fixture_facts,
+            )
+            .expect("fixture checkpoint restores")
+        };
+        let mut rolled_back = restore(&friendly);
+        assert_eq!(rolled_back.status(declared_id), Some(QuestStatus::Active));
+        assert!(!rolled_back.guard_hostile());
+        rolled_back.sync_guard_hostility(true);
+        assert_eq!(
+            rolled_back.status(declared_id),
+            Some(QuestStatus::Failed),
+            "a hostile checkpoint fails the declared quest on seeding"
+        );
+        let friendly_again = restore(&friendly);
+        assert_eq!(
+            friendly_again.status(declared_id),
+            Some(QuestStatus::Active)
+        );
+        assert!(!friendly_again.guard_hostile());
     }
 
     #[test]
@@ -4881,6 +5056,7 @@ mod tests {
             requires_beacon: false,
             depends_on: Vec::new(),
             critical: false,
+            guard_hostility: None,
             starts_when: vec![Condition::SessionStart],
             first_objective: first.into(),
             interrupts: Vec::new(),
@@ -5126,12 +5302,12 @@ mod tests {
             .validate(&BTreeSet::from([quest.id]))
             .expect("a depended-on NPC's death keeps the loop legal");
 
-        // And raised guard hostility, for Find Your Footing alone.
+        // And raised guard hostility, for quests declaring it.
         let mut quest = graph_loop_quest();
-        quest.id = FIND_YOUR_FOOTING;
+        quest.guard_hostility = Some("The guards turned hostile.".into());
         quest
             .validate(&BTreeSet::from([quest.id]))
-            .expect("guard hostility keeps the drill's loop legal");
+            .expect("guard hostility keeps the declared loop legal");
     }
 
     #[test]
@@ -5218,6 +5394,7 @@ mod tests {
             requires_beacon: false,
             depends_on: vec![NpcId::Tovan],
             critical,
+            guard_hostility: None,
             starts_when,
             first_objective: "step".into(),
             interrupts: Vec::new(),
@@ -5582,6 +5759,7 @@ mod tests {
             requires_beacon: false,
             depends_on: Vec::new(),
             critical: false,
+            guard_hostility: None,
             starts_when,
             first_objective: "step".into(),
             interrupts: Vec::new(),
@@ -5628,6 +5806,7 @@ mod tests {
             requires_beacon: false,
             depends_on: Vec::new(),
             critical: false,
+            guard_hostility: None,
             starts_when: vec![Condition::LocationDiscovered(ContentId::new("inn"))],
             first_objective: "step".into(),
             interrupts: Vec::new(),
