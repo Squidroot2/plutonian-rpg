@@ -62,10 +62,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         .get(&NpcId::Innkeeper)
         .expect("absent innkeeper");
     assert!(innkeeper.actor.dead);
-    assert_eq!(
-        innkeeper.corpse_loot.scrip, 18,
-        "absent NPC corpse scrip survives"
-    );
+    assert_eq!(innkeeper.corpse_loot.scrip, 18);
     assert!(
         checkpoint
             .experience
@@ -91,15 +88,13 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
     assert!(checkpoint.encounters[&worm_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&worm_id],
-        SavedCorpseLoot {
-            stacks: vec![Pickup {
-                item: ItemKind::WormMeat,
-                quantity: 3,
-            }],
-            scrip: 14,
-        }
+        checkpoint.corpse_loot[&worm_id].stacks,
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 3,
+        }]
     );
+    assert_eq!(checkpoint.corpse_loot[&worm_id].scrip, 14);
     assert!(
         !checkpoint
             .encounters
@@ -153,6 +148,12 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
     assert_eq!(loaded.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(loaded.world.day, RESTOCK_DAYS);
+    assert_eq!(loaded.corpse_loot[&worm_id].scrip, 14);
+    let keeper = loaded
+        .npcs
+        .get(&NpcId::Innkeeper)
+        .expect("loaded innkeeper");
+    assert_eq!(keeper.corpse_loot.scrip, 18);
 }
 
 #[test]
