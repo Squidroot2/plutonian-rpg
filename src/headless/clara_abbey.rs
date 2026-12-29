@@ -1003,27 +1003,33 @@ fn inward_lesson_refuses_full_backpack_and_early_credits_known_power() {
 
 #[test]
 fn mystic_background_is_acknowledged_when_joining_without_skipping_lessons() {
-    // Plain join via Elder Brannoc.
-    let mut plain = playing_game();
-    enter_high_ice(&mut plain);
-    let plain_reply = talk_and_choose(&mut plain, NpcId::Brannoc, "join_order");
-    assert_eq!(plain.world().actor_data::<OrderRank>(), &OrderRank::Novice);
-    assert!(!offered_topics(&mut plain, NpcId::Brannoc).contains(&"join_order".to_owned()));
+    // Compare plain vs Mystic join replies from each NPC so the assertion
+    // genuinely fails if any `when: [Background(mystic)]` branch is dropped.
+    for npc in [NpcId::Aumer, NpcId::Ysolde, NpcId::Brannoc] {
+        let mut plain = playing_game();
+        enter_high_ice(&mut plain);
+        let plain_reply = talk_and_choose(&mut plain, npc, "join_order");
+        assert_eq!(plain.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+        assert!(!offered_topics(&mut plain, npc).contains(&"join_order".to_owned()));
 
-    // Mystic join via Master Aumer acknowledges the background and keeps Novice lessons.
-    let mut mystic = playing_game();
-    enter_high_ice(&mut mystic);
-    let player = mystic.world().player_entity();
-    mystic
-        .world_mut()
-        .entity_mut(player)
-        .insert(BackgroundId::Mystic);
-    let mystic_reply = talk_and_choose(&mut mystic, NpcId::Aumer, "join_order");
-    assert_eq!(mystic.world().actor_data::<OrderRank>(), &OrderRank::Novice);
-    assert_ne!(mystic_reply, plain_reply);
-    assert!(
-        offered_topics(&mut mystic, NpcId::Ysolde).contains(&"accept_crystalline_ward".to_owned())
-    );
+        let mut mystic = playing_game();
+        enter_high_ice(&mut mystic);
+        let player = mystic.world().player_entity();
+        mystic
+            .world_mut()
+            .entity_mut(player)
+            .insert(BackgroundId::Mystic);
+        let mystic_reply = talk_and_choose(&mut mystic, npc, "join_order");
+        assert_eq!(mystic.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+        assert_ne!(
+            mystic_reply, plain_reply,
+            "expected {npc:?} to acknowledge the Mystic background"
+        );
+        assert!(
+            offered_topics(&mut mystic, NpcId::Ysolde)
+                .contains(&"accept_crystalline_ward".to_owned())
+        );
+    }
 }
 
 #[test]
