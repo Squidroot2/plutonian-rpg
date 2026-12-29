@@ -423,7 +423,10 @@ pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
         .iter(world)
         .map(|(post, pose)| (*post, pose.translation))
         .collect();
-    assert_eq!(guards.len(), 2);
+    assert_eq!(
+        guards.len(),
+        <GuardPost as strum::VariantArray>::VARIANTS.len()
+    );
     let placements = world.resource::<Placements>();
     assert!(
         guards.iter().all(|&(post, position)| {
@@ -469,7 +472,10 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
             (entity, home)
         })
         .collect();
-    assert_eq!(guards.len(), 2);
+    assert_eq!(
+        guards.len(),
+        <GuardPost as strum::VariantArray>::VARIANTS.len()
+    );
 
     let keeper = WorldLayout::Campaign.keeper();
     place_player(&mut app, keeper + Vec3::new(0.0, 0.905, 1.65));
