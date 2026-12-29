@@ -111,6 +111,9 @@ impl SkillInspect {
 #[derive(Component)]
 pub struct CorpseLoot {
     pub stacks: Vec<Pickup>,
+    /// Uncollected scrip resting on the corpse, kept outside the
+    /// inventory like the player's balance but looted separately.
+    pub scrip: u64,
     pub area: AreaId,
 }
 
@@ -118,18 +121,20 @@ impl CorpseLoot {
     pub fn empty(area: AreaId) -> Self {
         Self {
             stacks: Vec::new(),
+            scrip: 0,
             area,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.stacks.is_empty()
+        self.stacks.is_empty() && self.scrip == 0
     }
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(item: ItemKind, area: AreaId) -> Self {
         Self {
             stacks: vec![Pickup { item, quantity: 1 }],
+            scrip: 0,
             area,
         }
     }
