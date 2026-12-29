@@ -18,7 +18,13 @@
                 (
                     id: "accept_footing_drill",
                     label: "Can you teach me to cross the ice safely?",
-                    when: [Not(GuardsHostile), CanStartOnFact(quest: "find_your_footing", fact: "accepted_find_your_footing")],
+                    when: [
+                        Not(GuardsHostile),
+                        Any([
+                            CanStartOnFact(quest: "find_your_footing", fact: "accepted_find_your_footing"),
+                            ExpectsFact("accepted_find_your_footing"),
+                        ]),
+                    ],
                     reply: Outcomes([
                         (
                             id: "footing_drill_accepted",
@@ -205,11 +211,11 @@
                 (
                     id: "out_of_practice",
                     label: "I'm a little out of practice",
-                    when: [Not(GuardsHostile), CanStartOnFact(quest: "find_your_footing", fact: "accepted_find_your_footing")],
+                    when: [Not(GuardsHostile), CanStartOnFact(quest: "find_your_footing", fact: "referred_to_orren")],
                     reply: Outcomes([
                         (
                             id: "out_of_practice_orren",
-                            effects: [RecordFact("talked_to_nemi"), RecordFact("accepted_find_your_footing")],
+                            effects: [RecordFact("talked_to_nemi"), RecordFact("referred_to_orren")],
                             text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.",
                         ),
                     ]),

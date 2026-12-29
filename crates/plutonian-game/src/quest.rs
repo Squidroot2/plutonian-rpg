@@ -4226,8 +4226,8 @@ mod tests {
             journal.record(action);
             assert_eq!(
                 footing_progress(&journal).completed.len(),
-                index + 1,
-                "step {action:?} credits exactly its own objective"
+                index + 2,
+                "step {action:?} credits exactly its own objective after speak_to_orren"
             );
             assert_eq!(journal.take_completion_xp(), 0);
         }
@@ -4610,7 +4610,7 @@ mod tests {
             restored.status(FIND_YOUR_FOOTING),
             Some(QuestStatus::Active)
         );
-        assert_eq!(footing_progress(&restored).completed, [0, 1, 2]);
+        assert_eq!(footing_progress(&restored).completed, [0, 1, 2, 3]);
         assert!(restored.expects(QuestAction::ReachedTrainingGround));
         assert!(restored.is_tracked(FIND_YOUR_FOOTING));
         assert_eq!(restored.take_completion_xp(), 0);
@@ -4642,7 +4642,7 @@ mod tests {
             rolled_back.status(FIND_YOUR_FOOTING),
             Some(QuestStatus::Active)
         );
-        assert_eq!(footing_progress(&rolled_back).completed, [0, 1, 2]);
+        assert_eq!(footing_progress(&rolled_back).completed, [0, 1, 2, 3]);
         assert!(rolled_back.is_tracked(FIND_YOUR_FOOTING));
 
         // A checkpoint saved after the failure restores the failure,
@@ -4677,7 +4677,7 @@ mod tests {
             .expect("footing quest in the shipped catalog");
         assert_eq!(quest.depends_on, [NpcId::Orren]);
         assert!(!quest.critical, "the drill is non-critical");
-        assert_eq!(quest.objectives.len(), FOOTING_STEPS.len() + 1);
+        assert_eq!(quest.objectives.len(), FOOTING_STEPS.len() + 2);
 
         let objective = |id: &str| {
             quest
@@ -4689,6 +4689,8 @@ mod tests {
         let has = |text: &str, needle: &str| text.to_lowercase().contains(needle);
         // Titles alone must say where to go, because the tracked HUD
         // shows only quest and objective titles.
+        assert!(has(&objective("speak_to_orren").title, "orren"));
+        assert!(has(&objective("speak_to_orren").title, "barracks"));
         assert!(has(&objective("run_to_beacon").title, "beacon"));
         assert!(has(
             &objective("sprint_to_dummy").title,
