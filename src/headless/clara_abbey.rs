@@ -29,16 +29,10 @@ use crate::{
     npc_flight::FleeState,
     order::OrderRank,
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
-    player_menu::{MenuTab, PlayerMenu},
     powers::{CastCycle, KnownPowers},
     quest::{QuestId, QuestJournal, QuestStatus},
-    save::{CLARA_ABBEY_BED, RespawnClock, STARTING_TENT_BED, SaveSlot, checkpoint_origin},
-    ui::{
-        compass::CompassPin,
-        map_ui::{MapSheet, SheetLink, SheetList},
-        sleep_allocation::{AllocationAction, AllocationControl},
-    },
-    world::{AreaInstance, AreaMember},
+    save::{CLARA_ABBEY_BED, checkpoint_origin},
+    ui::sleep_allocation::{AllocationAction, AllocationControl},
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName};
 
@@ -514,7 +508,7 @@ fn active_objective_id(app: &App, quest: QuestId) -> Option<&str> {
 #[test]
 fn inward_novice_ladder_plays_from_joining_through_mending_with_bed_focus_and_reloads() {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
 
     // Join as Novice via Elder Ysolde.
     assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
@@ -644,7 +638,7 @@ fn inward_novice_ladder_plays_from_joining_through_mending_with_bed_focus_and_re
 #[test]
 fn inward_lesson_refuses_full_backpack_and_early_credits_known_power() {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
     talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
 
     let ward = QuestId::new("inward_crystalline_ward");
@@ -680,13 +674,13 @@ fn mystic_background_is_acknowledged_when_joining_without_skipping_lessons() {
     // genuinely fails if any `when: [Background(mystic)]` branch is dropped.
     for npc in [NpcId::Aumer, NpcId::Ysolde, NpcId::Brannoc] {
         let mut plain = playing_game();
-        enter_high_ice(&mut plain);
+        CLARA.enter(&mut plain);
         let plain_reply = talk_and_choose(&mut plain, npc, "join_order");
         assert_eq!(plain.world().actor_data::<OrderRank>(), &OrderRank::Novice);
         assert!(!offered_topics(&mut plain, npc).contains(&"join_order".to_owned()));
 
         let mut mystic = playing_game();
-        enter_high_ice(&mut mystic);
+        CLARA.enter(&mut mystic);
         let player = mystic.world().player_entity();
         mystic
             .world_mut()
@@ -709,7 +703,7 @@ fn mystic_background_is_acknowledged_when_joining_without_skipping_lessons() {
 fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
  {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
     talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
 
     let ward = QuestId::new("inward_crystalline_ward");
