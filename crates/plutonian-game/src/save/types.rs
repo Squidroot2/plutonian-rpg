@@ -242,6 +242,45 @@ pub(super) struct SavedEncounter {
     pub(super) actor: SavedActor,
 }
 
+/// Remaining contents of one corpse: item stacks plus uncollected
+/// scrip. Empty only when both are gone, mirroring `CorpseLoot`.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedCorpseLoot<I = ItemKind> {
+    pub(super) stacks: Vec<Pickup<I>>,
+    pub(super) scrip: u64,
+}
+
+impl<I> Default for SavedCorpseLoot<I> {
+    fn default() -> Self {
+        Self {
+            stacks: Vec::new(),
+            scrip: 0,
+        }
+    }
+}
+
+impl<I> SavedCorpseLoot<I> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.stacks.is_empty() && self.scrip == 0
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.stacks.clear();
+        self.scrip = 0;
+    }
+}
+
 #[derive(
     Clone,
     bitcode::Encode,
@@ -254,10 +293,10 @@ pub(super) struct SavedEncounter {
 pub(crate) struct SavedNpc<I = ItemKind> {
     pub(super) actor: SavedActor,
     pub(super) flee: SavedFleeState,
-    /// Remaining corpse stacks for a dead NPC whose body still carries
+    /// Remaining corpse contents for a dead NPC whose body still carries
     /// loot (the innkeeper's cellar key until it is taken). Empty for
     /// living NPCs and for NPCs whose corpses carry nothing.
-    pub(super) corpse_loot: Vec<Pickup<I>>,
+    pub(super) corpse_loot: SavedCorpseLoot<I>,
 }
 
 impl<I> SavedNpc<I> {
@@ -359,7 +398,7 @@ mod tests {
                 dead,
             },
             flee,
-            corpse_loot: Vec::new(),
+            corpse_loot: SavedCorpseLoot::default(),
         }
     }
 

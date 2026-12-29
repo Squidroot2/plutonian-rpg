@@ -105,10 +105,8 @@ outpost villagers, and Gelida guards under [plutonian-appearance.md](plutonian-a
 Defeated Clan Plutonians follow the independent-entry drop model in [loot-tables.md](loot-tables.md)
 and reward **thematic supplies rather than free endgame gear**:
 
-- Corpses drop modest scrip, practical consumables and Uumma-related ingredients
-  (such as potions, methane ice, or reagents);
-  until scrip rolls land (#1316),
-  the shipped Clan tables carry that share as tradable supplies.
+- Corpses drop modest scrip alongside practical consumables and Uumma-related ingredients
+  (such as potions, methane ice, or reagents).
 - High-tier Clan robes, weapons, and Power manuals stay out of ordinary camp loot tables
   so early encounters never bypass equipment crafting or The Order's progression,
   while consequential corpses remain worth looting before moving on.

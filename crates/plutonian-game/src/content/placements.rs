@@ -709,10 +709,10 @@ impl Placements {
                 .get(entry.enemy)
                 .map_err(|error| format!("Encounter {id} field enemy: {error}"))?;
             if enemy.archetype() == EnemyArchetype::Hushcap
-                && !enemy
-                    .loot_table()
-                    .iter()
-                    .any(|entry| entry.item == crate::inventory::ItemKind::Mycelium)
+                && !enemy.loot_table().iter().any(|entry| {
+                    entry.reward
+                        == crate::enemy::LootReward::Item(crate::inventory::ItemKind::Mycelium)
+                })
             {
                 return Err(format!(
                     "Hushcap encounter {id} field enemy must drop Mycelium"

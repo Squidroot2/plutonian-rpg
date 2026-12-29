@@ -34,7 +34,7 @@ pub(super) struct WireSnapshot {
     waystones: BTreeMap<String, WaystoneState>,
     pickups: Vec<SavedPickup<String>>,
     encounters: BTreeMap<String, SavedEncounter>,
-    corpse_loot: BTreeMap<String, Vec<Pickup<String>>>,
+    corpse_loot: BTreeMap<String, SavedCorpseLoot<String>>,
     progression: SavedProgress<String>,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
@@ -121,6 +121,36 @@ fn string_encounter(id: EncounterId) -> String {
 
 fn parse_item(id: &str) -> io::Result<ItemKind> {
     ItemKind::parse(id).map_err(invalid_save)
+}
+
+fn wire_corpse_loot(loot: &SavedCorpseLoot) -> SavedCorpseLoot<String> {
+    SavedCorpseLoot {
+        stacks: loot
+            .stacks
+            .iter()
+            .map(|stack| Pickup {
+                item: string_item(stack.item),
+                quantity: stack.quantity,
+            })
+            .collect(),
+        scrip: loot.scrip,
+    }
+}
+
+fn parse_corpse_loot(loot: SavedCorpseLoot<String>) -> io::Result<SavedCorpseLoot> {
+    Ok(SavedCorpseLoot {
+        stacks: loot
+            .stacks
+            .into_iter()
+            .map(|stack| {
+                Ok(Pickup {
+                    item: parse_item(&stack.item)?,
+                    quantity: stack.quantity,
+                })
+            })
+            .collect::<io::Result<_>>()?,
+        scrip: loot.scrip,
+    })
 }
 
 fn parse_powers(powers: KnownPowers<String>) -> io::Result<KnownPowers> {
@@ -215,14 +245,7 @@ pub(super) fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, Sa
                 SavedNpc {
                     actor: npc.actor.clone(),
                     flee: npc.flee.clone(),
-                    corpse_loot: npc
-                        .corpse_loot
-                        .iter()
-                        .map(|stack| Pickup {
-                            item: string_item(stack.item),
-                            quantity: stack.quantity,
-                        })
-                        .collect(),
+                    corpse_loot: wire_corpse_loot(&npc.corpse_loot),
                 },
             )
         })
@@ -235,16 +258,7 @@ pub(super) fn parse_npcs(
     npcs.into_iter()
         .map(|(key, npc)| {
             let id = NpcId::parse(&key).map_err(invalid_save)?;
-            let corpse_loot = npc
-                .corpse_loot
-                .into_iter()
-                .map(|stack| {
-                    Ok(Pickup {
-                        item: parse_item(&stack.item)?,
-                        quantity: stack.quantity,
-                    })
-                })
-                .collect::<io::Result<_>>()?;
+            let corpse_loot = parse_corpse_loot(npc.corpse_loot)?;
             Ok((
                 id,
                 SavedNpc {
@@ -318,18 +332,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
         corpse_loot: snapshot
             .corpse_loot
             .iter()
-            .map(|(&id, stacks)| {
-                (
-                    string_encounter(id),
-                    stacks
-                        .iter()
-                        .map(|stack| Pickup {
-                            item: string_item(stack.item),
-                            quantity: stack.quantity,
-                        })
-                        .collect(),
-                )
-            })
+            .map(|(&id, loot)| (string_encounter(id), wire_corpse_loot(loot)))
             .collect(),
         progression: snapshot.progression.to_wire(),
         experience: SavedExperience {
@@ -482,20 +485,7 @@ pub(super) fn into_snapshot(
         corpse_loot: wire
             .corpse_loot
             .into_iter()
-            .map(|(id, stacks)| {
-                Ok((
-                    parse_encounter(&id)?,
-                    stacks
-                        .into_iter()
-                        .map(|stack| {
-                            Ok(Pickup {
-                                item: parse_item(&stack.item)?,
-                                quantity: stack.quantity,
-                            })
-                        })
-                        .collect::<io::Result<_>>()?,
-                ))
-            })
+            .map(|(id, loot)| Ok((parse_encounter(&id)?, parse_corpse_loot(loot)?)))
             .collect::<io::Result<_>>()?,
         progression: SavedProgress::from_wire(wire.progression).map_err(invalid_save)?,
         experience: SavedExperience {

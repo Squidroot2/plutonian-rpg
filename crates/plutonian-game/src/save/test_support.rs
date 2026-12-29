@@ -142,8 +142,12 @@ pub fn bed_world_with_placements(
             health,
             definition
                 .loot_table()
-                .first()
-                .map_or(ItemKind::Scrap, |entry| entry.item),
+                .iter()
+                .find_map(|entry| match entry.reward {
+                    crate::enemy::LootReward::Item(item) => Some(item),
+                    crate::enemy::LootReward::Scrip => None,
+                })
+                .unwrap_or(ItemKind::Scrap),
             entry.defense_group(),
         )
     });

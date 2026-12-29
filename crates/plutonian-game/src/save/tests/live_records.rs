@@ -39,6 +39,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
                         item: ItemKind::GulletMembrane,
                         quantity: 1,
                     }],
+                    scrip: 0,
                     area: AreaId::NivalisBasin,
                 },
                 ExperienceReward::new(45),
@@ -501,6 +502,7 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
         Dead,
         CorpseLoot {
             stacks: brood_loot.clone(),
+            scrip: 25,
             area: AreaId::WormNest,
         },
     ));
@@ -555,7 +557,13 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
         .expect("bed save succeeds")
         .clone();
     assert!(checkpoint.encounters[&broodmother_id].actor.dead);
-    assert_eq!(checkpoint.corpse_loot[&broodmother_id], brood_loot);
+    assert_eq!(
+        checkpoint.corpse_loot[&broodmother_id],
+        SavedCorpseLoot {
+            stacks: brood_loot.clone(),
+            scrip: 25,
+        }
+    );
     assert!(!checkpoint.encounters[&trail_id].actor.dead);
     assert!(
         checkpoint
@@ -577,7 +585,13 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     // rebuilds the absent actors on load.
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
     assert!(loaded.encounters[&broodmother_id].actor.dead);
-    assert_eq!(loaded.corpse_loot[&broodmother_id], brood_loot);
+    assert_eq!(
+        loaded.corpse_loot[&broodmother_id],
+        SavedCorpseLoot {
+            stacks: brood_loot.clone(),
+            scrip: 25,
+        }
+    );
     assert!(
         loaded
             .experience
@@ -598,6 +612,14 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
             .expect("broodmother loot")
             .stacks,
         brood_loot
+    );
+    assert_eq!(
+        fresh
+            .get::<CorpseLoot>(fresh_brood)
+            .expect("broodmother loot")
+            .scrip,
+        25,
+        "absent-area scrip survives the area change and checkpoint"
     );
     let fresh_trail = find_encounter(&mut fresh, trail_id);
     assert!(
@@ -761,10 +783,13 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
         .expect("consequential record survives renewal");
     assert_eq!(
         guard_record.corpse_loot,
-        vec![Pickup {
-            item: ItemKind::Scrap,
-            quantity: 1
-        }]
+        SavedCorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1
+            }],
+            scrip: 0,
+        }
     );
     let npc_record = state.npcs.get(&NpcId::Isera).expect("NPC record healed");
     assert_eq!(npc_record.actor.health, npc_record.actor.maximum);
