@@ -171,6 +171,8 @@ pub enum StatusTriggerEvent {
     ConfirmedHit,
     /// A landed hit from a Power that names this status as its on-hit effect.
     ConfirmedPowerHit,
+    /// A landed hit from a consumable (such as a thrown bomb) that names this status.
+    ConfirmedConsumableHit,
     ConfirmedCast,
 }
 
@@ -536,7 +538,10 @@ fn validate_event_conditions(
                 weapon_kind = Some(value);
             }
             StatusEventCondition::Power(id) => {
-                if trigger == StatusTriggerEvent::ConfirmedHit {
+                if !matches!(
+                    trigger,
+                    StatusTriggerEvent::ConfirmedCast | StatusTriggerEvent::ConfirmedPowerHit
+                ) {
                     return Err(format!(
                         "condition {condition:?} is only valid on ConfirmedCast or ConfirmedPowerHit triggers"
                     ));

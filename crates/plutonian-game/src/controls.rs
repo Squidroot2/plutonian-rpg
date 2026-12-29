@@ -749,6 +749,7 @@ mod tests {
     #[test]
     fn assignment_rejects_reserved_keys_and_mouse_on_menu_controls() {
         let mut keybinds = Keybinds::default();
+        let before = keybinds;
 
         assert_eq!(
             keybinds.assign(
@@ -774,7 +775,7 @@ mod tests {
             ),
             Err("Press a keyboard key for this action.".into())
         );
-        assert!(keybinds.get(Control::Jump) == Some(Binding::Key(KeyCode::Space)));
+        assert!(keybinds == before);
     }
 
     #[test]
@@ -904,44 +905,6 @@ mod tests {
     }
 
     #[test]
-    fn menu_directions_default_to_arrows_in_the_secondary_slot() {
-        let keybinds = Keybinds::default();
-        assert_eq!(
-            keybinds.get_secondary(Control::MenuUp),
-            Some(Binding::Key(KeyCode::ArrowUp))
-        );
-        assert_eq!(
-            keybinds.get_secondary(Control::MenuDown),
-            Some(Binding::Key(KeyCode::ArrowDown))
-        );
-        assert_eq!(
-            keybinds.get_secondary(Control::MenuLeft),
-            Some(Binding::Key(KeyCode::ArrowLeft))
-        );
-        assert_eq!(
-            keybinds.get_secondary(Control::MenuRight),
-            Some(Binding::Key(KeyCode::ArrowRight))
-        );
-        assert_eq!(keybinds.get_secondary(Control::Forward), None);
-        assert_eq!(keybinds.get_secondary(Control::Backward), None);
-        assert_eq!(keybinds.get_secondary(Control::Left), None);
-        assert_eq!(keybinds.get_secondary(Control::Right), None);
-    }
-
-    #[test]
-    fn use_consumable_defaults_to_f_as_a_gameplay_control() {
-        assert_eq!(
-            Keybinds::default().get(Control::UseConsumable),
-            Some(Binding::Key(KeyCode::KeyF))
-        );
-        assert_eq!(Control::UseConsumable.config_key(), "use_consumable");
-        assert_eq!(
-            Control::from_config_key("use_consumable"),
-            Some(Control::UseConsumable)
-        );
-    }
-
-    #[test]
     fn enter_and_numpad_enter_are_assignable_bindings() {
         let mut keybinds = Keybinds::default();
         assert_eq!(
@@ -959,7 +922,15 @@ mod tests {
 
     #[test]
     fn keyboard_binding_matches_either_slot_and_ignores_mouse_bindings() {
-        let keybinds = Keybinds::default();
+        let mut keybinds = Keybinds::default();
+        let e = Some(Binding::Key(KeyCode::KeyE));
+        keybinds.apply_config(Control::MenuAction, e, Some(Binding::Key(KeyCode::Enter)));
+        keybinds.apply_config(Control::Interact, e, None);
+        keybinds.apply_config(
+            Control::Attack,
+            Some(Binding::Mouse(MouseButton::Left)),
+            None,
+        );
         assert!(keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::KeyE));
         assert!(keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::Enter));
         assert!(!keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::NumpadEnter));

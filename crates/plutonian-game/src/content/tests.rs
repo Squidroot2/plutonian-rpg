@@ -1,7 +1,9 @@
+use super::composition::ModularCatalog;
 use super::items::ConsumableEffect;
 pub(crate) use super::test_support::variant_items;
 use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 use super::*;
+use crate::dialogue::DialogueCatalog;
 use strum::VariantArray;
 
 /// Every `NoticeId` variant as a RON notice entry, so a minimal dialogue
@@ -366,7 +368,7 @@ fn healing_potion_is_a_stacking_consumable() {
     );
     let strength = match potion.consumable_effect() {
         Some(ConsumableEffect::Heal { strength }) => strength,
-        None => panic!("healing_potion must be a consumable"),
+        other => panic!("healing_potion must be a healing consumable, got {other:?}"),
     };
     assert!(strength > 0, "heal strength is a positive catalog value");
     let duration_s = potion
@@ -473,6 +475,9 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                 pickups: [],
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
                     area: "nivalis_basin", position: (0.0, 0.0, 0.0)),
+                    (id: "clara_camp_leader", enemy: "clan_caster",
+                    area: "clara_abbey", position: (0.0, 0.0, 0.0), consequential: true,
+                    defense_group: Some("clan_hunting_camp"), speaker: Some("clara_camp_leader")),
                     {named_encounters}],
                 guard_posts: [{posts}],
                 npc_routes: [
@@ -641,6 +646,85 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
 }
 
 #[test]
+fn validated_callbacks_fire_only_after_the_complete_selected_request_succeeds() {
+    // A complete authored locations file whose second record names an
+    // unknown area: the failure is a cross-reference discovered after the
+    // locations file itself validates, so no buffered path may be reported.
+    let failing = TempDataRoot::copy_shipped("validated-callback-failure");
+    let locations_path = catalog_relative_path::<Locations>();
+    std::fs::write(
+        failing.path().join(locations_path),
+        r#"(
+            locations: [
+                (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
+                (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
+            ],
+            landmarks: [],
+            regions: [],
+        )"#,
+    )
+    .expect("write minimal locations catalog");
+    let mut reported: Vec<String> = Vec::new();
+    let error = load_catalogs_with_report(
+        failing.path(),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .err()
+    .expect("a location naming an unknown area must fail validation")
+    .to_string();
+    assert!(
+        reported.is_empty(),
+        "no catalog may be reported after a failure: {reported:?}"
+    );
+    for expected in [
+        locations_path,
+        "nowhere_port",
+        "field area",
+        "nonexistent_area",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+
+    // Complete success under ALL reports the full shared order exactly once.
+    let complete = TempDataRoot::copy_shipped("validated-callback-success");
+    let mut reported: Vec<String> = Vec::new();
+    load_catalogs_with_report(
+        complete.path(),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .expect("shipped catalogs load");
+    assert_eq!(reported, VALIDATED_CATALOG_PATHS);
+
+    // A subset selection reports the shared order filtered to its catalogs:
+    // SIM loads the mandatory catalogs plus locations, quests and facts.
+    let sim = TempDataRoot::copy_shipped("validated-callback-sim");
+    let mut reported: Vec<String> = Vec::new();
+    load_catalogs_with_report(
+        sim.path(),
+        CatalogSelection::SIM,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .expect("sim catalogs load");
+    let excluded = [
+        catalog_relative_path::<Skills>(),
+        catalog_relative_path::<Statuses>(),
+        <DialogueCatalog as ModularCatalog>::PATH,
+        <WorldRules as ModularCatalog>::PATH,
+    ];
+    let expected: Vec<String> = VALIDATED_CATALOG_PATHS
+        .iter()
+        .filter(|path| !excluded.contains(path))
+        .map(|path| (*path).to_owned())
+        .collect();
+    assert_eq!(reported, expected);
+}
+
+#[test]
 fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
     let mut invalid = test_skills().clone();
     let stranded = invalid
@@ -729,6 +813,7 @@ fn dialogue_skill_requirements_fail_content_validation() {
     let dialogue_with_requirement = |skill_id: &str, minimum_rank: u8| {
         let profiles = test_npcs()
             .ids()
+            .chain(test_placements().encounter_speakers())
             .map(|id| {
                 if id == NpcId::Nemi {
                     format!(
@@ -793,6 +878,7 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     // the code-authored inspection check instead of stopping at dialogue gates.
     let profiles = test_npcs()
         .ids()
+        .chain(test_placements().encounter_speakers())
         .map(|id| {
             format!(
                 r#"(id: "{}", name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,

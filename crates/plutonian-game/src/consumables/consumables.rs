@@ -5,11 +5,13 @@
 //! the bag stack and the heal land only on completion through an
 //! observer, and dodging cancels the drink freely.
 
+use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
 
 use crate::{
     GameState,
     attributes::{AttributeRanks, MovementCosts},
+    camera::FollowCamera,
     combat::{Dead, Health},
     content::{ConsumableEffect, Items},
     controls::{Control, Keybinds},
@@ -19,13 +21,15 @@ use crate::{
     player::{Dodge, MovementInput, Player, Stamina},
     player_menu::PlayerMenu,
     powers::CastCycle,
-    ranged::{Aiming, RangedCycle},
+    ranged::{Aiming, RangedCycle, crosshair_release},
     weapon::WeaponAttack,
 };
 
-/// The in-progress drink of the equipped consumable on the player.
+use super::bombs::{BOMB_AIM_PROBE_M, BombVisuals, spawn_thrown_bomb};
+
+/// The in-progress use of the equipped consumable on the player.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum DrinkCycle {
+pub enum DrinkCycle {
     #[default]
     Idle,
     Drinking {
@@ -36,7 +40,7 @@ pub(crate) enum DrinkCycle {
 }
 
 impl DrinkCycle {
-    pub(crate) fn is_drinking(&self) -> bool {
+    pub fn is_drinking(&self) -> bool {
         matches!(self, Self::Drinking { .. })
     }
 
@@ -49,6 +53,7 @@ pub struct ConsumablesPlugin;
 
 impl Plugin for ConsumablesPlugin {
     fn build(&self, app: &mut App) {
+        super::bombs::register(app);
         app.add_systems(
             PreUpdate,
             drink
@@ -62,7 +67,7 @@ impl Plugin for ConsumablesPlugin {
     }
 }
 
-/// Spends one item from the bag stack and applies its effect when a drink finishes.
+/// Spends one item from the bag stack and applies its effect when a use cycle finishes.
 #[derive(Event)]
 struct FinishDrink {
     drinker: Entity,
@@ -72,19 +77,58 @@ struct FinishDrink {
 fn finish_drink(
     trigger: On<FinishDrink>,
     items: Res<Items>,
-    mut actors: Query<(&mut Inventory, &mut Health), (With<Player>, Without<Dead>)>,
+    spatial: SpatialQuery,
+    cameras: Query<&Transform, With<FollowCamera>>,
+    visuals: Option<Res<BombVisuals>>,
+    mut actors: Query<
+        (&Player, &Transform, &mut Inventory, &mut Health),
+        (With<Player>, Without<Dead>),
+    >,
+    mut commands: Commands,
 ) {
     if items.require(trigger.item).is_err() {
         return;
     }
-    let Some(ConsumableEffect::Heal { strength }) = items[trigger.item].consumable_effect() else {
+    let Some(effect) = items[trigger.item].consumable_effect() else {
         return;
     };
-    let Ok((mut bag, mut health)) = actors.get_mut(trigger.drinker) else {
+    let Ok((player, transform, mut bag, mut health)) = actors.get_mut(trigger.drinker) else {
         return;
     };
-    if bag.remove(trigger.item, 1) {
-        health.recover(f64::from(strength));
+    if !bag.remove(trigger.item, 1) {
+        return;
+    }
+    match effect {
+        ConsumableEffect::Heal { strength } => {
+            health.recover(f64::from(strength));
+        }
+        ConsumableEffect::ThrownBomb {
+            damage,
+            blast_radius_m,
+            self_damage,
+            on_hit_status,
+        } => {
+            let (origin, aim) = crosshair_release(
+                &spatial,
+                &cameras,
+                trigger.drinker,
+                transform,
+                BOMB_AIM_PROBE_M,
+            );
+            spawn_thrown_bomb(
+                &mut commands,
+                visuals.as_deref(),
+                trigger.drinker,
+                trigger.item,
+                player.area,
+                origin,
+                aim,
+                damage,
+                blast_radius_m,
+                self_damage,
+                on_hit_status,
+            );
+        }
     }
 }
 
@@ -379,7 +423,7 @@ pub(crate) mod tests {
     fn potion_heal(app: &App) -> f64 {
         match app.world().resource::<Items>()[ItemKind::HealingPotion].consumable_effect() {
             Some(ConsumableEffect::Heal { strength }) => f64::from(strength),
-            None => panic!("the healing potion must carry a heal effect"),
+            _ => panic!("the healing potion must carry a heal effect"),
         }
     }
 

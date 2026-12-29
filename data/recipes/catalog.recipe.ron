@@ -49,4 +49,24 @@
         ],
         output: (item: "healing_potion", quantity: 1),
     ),
+    (
+        id: "methane_bomb",
+        station: CraftingStation,
+        ingredients: [
+            (item: "scrap", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+            (item: "tholin_resin", quantity: 1),
+        ],
+        output: (item: "methane_bomb", quantity: 1),
+    ),
+    (
+        id: "frost_bomb",
+        station: CraftingStation,
+        ingredients: [
+            (item: "frost_crystal", quantity: 1),
+            (item: "gullet_membrane", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+        ],
+        output: (item: "frost_bomb", quantity: 1),
+    ),
 ]

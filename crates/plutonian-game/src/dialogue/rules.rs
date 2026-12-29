@@ -113,6 +113,9 @@ pub(super) enum Effect {
     UnlockShop(ShopId),
     /// Set the player's confirmed standing in The Order.
     SetOrderRank(OrderRank),
+    /// Raise the permanent or renewal-scoped alarm for a registered
+    /// defending group (such as provoking a story Clan camp).
+    RaiseAlarm(ContentId),
 }
 
 /// One way a chosen topic can resolve.
@@ -140,6 +143,7 @@ pub(crate) struct DialogueReferences<'a> {
     pub(crate) quests: &'a QuestCatalog,
     pub(crate) facts: &'a FactCatalog,
     pub(crate) locations: &'a Locations,
+    pub(crate) placements: &'a crate::content::Placements,
 }
 
 pub(super) fn all_hold(conditions: &[Condition], context: &DialogueContextRef<'_>) -> bool {
@@ -397,7 +401,8 @@ impl Effect {
             | Self::RecordFact(_)
             | Self::LearnRecipe(_)
             | Self::UnlockShop(_)
-            | Self::SetOrderRank(_) => true,
+            | Self::SetOrderRank(_)
+            | Self::RaiseAlarm(_) => true,
         }
     }
 
@@ -474,6 +479,13 @@ impl Effect {
             Self::SetOrderRank(rank) => {
                 context.order_rank.set_if_neq(rank);
             }
+            Self::RaiseAlarm(group_id) => {
+                let group = crate::hostility::DefenseGroup::by_id(group_id)
+                    .expect("validated dialogue alarm names a registered defense group");
+                if let Some(alarms) = context.pending_alarms.as_deref_mut() {
+                    alarms.push(group);
+                }
+            }
         }
     }
 
@@ -490,7 +502,8 @@ impl Effect {
             | Self::RecordFact(_)
             | Self::LearnRecipe(_)
             | Self::UnlockShop(_)
-            | Self::SetOrderRank(_) => None,
+            | Self::SetOrderRank(_)
+            | Self::RaiseAlarm(_) => None,
         }
     }
 
@@ -570,6 +583,9 @@ impl Effect {
                 .require(*shop)
                 .map(drop)
                 .map_err(|error| format!("effect UnlockShop: {error}")),
+            Self::RaiseAlarm(group_id) => crate::hostility::DefenseGroup::by_id(*group_id)
+                .map(drop)
+                .ok_or_else(|| format!("effect RaiseAlarm: unknown defense group {group_id}")),
             _ => Ok(()),
         }
     }

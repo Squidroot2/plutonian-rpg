@@ -47,11 +47,13 @@ impl ItemKind {
     pub const HealManual: Self = Self(ContentId::new("heal_manual"));
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
     pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
+    pub const MethaneBomb: Self = Self(ContentId::new("methane_bomb"));
+    pub const FrostBomb: Self = Self(ContentId::new("frost_bomb"));
     pub const TholinResin: Self = Self(ContentId::new("tholin_resin"));
     pub const FrostCrystal: Self = Self(ContentId::new("frost_crystal"));
     pub const BasaltCord: Self = Self(ContentId::new("basalt_cord"));
 
-    const REQUIRED: [Self; 29] = [
+    const REQUIRED: [Self; 31] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -78,6 +80,8 @@ impl ItemKind {
         Self::HealManual,
         Self::CrystalBoltManual,
         Self::HealingPotion,
+        Self::MethaneBomb,
+        Self::FrostBomb,
         Self::TholinResin,
         Self::FrostCrystal,
         Self::BasaltCord,
@@ -207,6 +211,18 @@ impl Items {
         items
     }
 
+    /// A copy of this catalog with `id` priced for trade fixtures.
+    #[cfg(test)]
+    pub(crate) fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {
+        let mut items = self.clone();
+        items
+            .definitions
+            .get_mut(&id)
+            .expect("fixture item is catalogued")
+            .base_value = Some(base_value);
+        items
+    }
+
     pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
         for item in self.ids() {
             if let Some(power) = self[item].taught_power() {
@@ -216,6 +232,37 @@ impl Items {
                         super::catalog_relative_path::<Self>()
                     )
                 })?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_statuses(&self, statuses: &super::Statuses) -> Result<(), String> {
+        for item in self.ids() {
+            let Some(ConsumableEffect::ThrownBomb {
+                on_hit_status: Some(status_id),
+                ..
+            }) = self[item].consumable_effect()
+            else {
+                continue;
+            };
+            let Some(definition) = statuses.get(status_id) else {
+                return Err(format!(
+                    "{}: Consumable {item} references unknown status {status_id}",
+                    super::catalog_relative_path::<Self>()
+                ));
+            };
+            if definition.trigger != super::StatusTriggerEvent::ConfirmedConsumableHit {
+                return Err(format!(
+                    "{}: Consumable {item} status {status_id} must trigger on ConfirmedConsumableHit",
+                    super::catalog_relative_path::<Self>()
+                ));
+            }
+            if definition.recipient != super::StatusRecipient::TargetActor {
+                return Err(format!(
+                    "{}: Consumable {item} status {status_id} must target TargetActor",
+                    super::catalog_relative_path::<Self>()
+                ));
             }
         }
         Ok(())
@@ -328,10 +375,19 @@ enum ArmorSlot {
 /// What a consumable does when it is spent.
 /// Later consumables arrive as new variants here and new catalog entries,
 /// never as a second item system.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ConsumableEffect {
-    Heal { strength: u16 },
+    Heal {
+        strength: u16,
+    },
+    ThrownBomb {
+        damage: u16,
+        blast_radius_m: f32,
+        self_damage: u16,
+        #[serde(default)]
+        on_hit_status: Option<ContentId>,
+    },
 }
 
 impl ItemDefinition {
@@ -432,7 +488,7 @@ impl ItemDefinition {
     }
 
     /// Seconds to use this consumable, before Agility weapon-speed scaling.
-    pub(crate) fn use_duration_s(&self) -> Option<f32> {
+    pub fn use_duration_s(&self) -> Option<f32> {
         match self.kind {
             ItemType::Consumable { duration_s, .. } => Some(duration_s),
             _ => None,
@@ -587,10 +643,25 @@ impl ItemDefinition {
         {
             return Err("Food needs at least one positive, finite pool bonus");
         }
-        if let Some(ConsumableEffect::Heal { strength }) = self.consumable_effect()
-            && strength == 0
-        {
-            return Err("Consumable heal strength must be positive");
+        match self.consumable_effect() {
+            Some(ConsumableEffect::Heal { strength: 0 }) => {
+                return Err("Consumable heal strength must be positive");
+            }
+            Some(ConsumableEffect::ThrownBomb {
+                damage,
+                blast_radius_m,
+                self_damage,
+                ..
+            }) if damage == 0
+                || !super::positive(blast_radius_m)
+                || self_damage == 0
+                || self_damage > damage =>
+            {
+                return Err(
+                    "Thrown bomb requires positive damage, positive blast radius, and modest self-damage within damage",
+                );
+            }
+            _ => {}
         }
         if let Some(duration_s) = self.use_duration_s()
             && !super::positive(duration_s)

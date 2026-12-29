@@ -1,0 +1,48 @@
+name: Schedule shuffle
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  schedule-shuffle:
+    name: Schedule shuffle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg \
+            build-essential pkg-config libx11-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev
+
+      - name: Install Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run seeded schedule shuffle
+        run: |
+          set -eo pipefail
+          PLUTONIAN_SCHEDULE_SINGLE_THREADED=1 cargo test --locked -p plutonian-rpg --lib --features schedule-shuffle headless::schedule_shuffle:: -- --nocapture 2>&1 | tee "$RUNNER_TEMP/schedule-shuffle.log"
+          grep -Fq 'mode=single-threaded: PASS' "$RUNNER_TEMP/schedule-shuffle.log"

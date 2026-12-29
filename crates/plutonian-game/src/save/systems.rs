@@ -766,6 +766,7 @@ fn commit_sleep_effects(
     if let Some(log) = event_log.as_deref_mut() {
         log.clear();
     }
+    commands.trigger(crate::consumables::ClearTransientBombs);
     pools.apply(&ranks.effects());
     pools.health.restore();
     for mut health in living_npcs {
@@ -1057,6 +1058,7 @@ pub fn reset_session(world: &mut World) {
     world.insert_resource(crate::camera::ConversationFraming::default());
     world.resource_mut::<Messages<Hit>>().clear();
     world.resource_mut::<Messages<PowerHit>>().clear();
+    world.resource_mut::<Messages<ConsumableHit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
     if let Some(mut transitions) =
@@ -1133,6 +1135,7 @@ pub(super) fn restore_actors(
     if let Some(log) = event_log.as_deref_mut() {
         log.clear();
     }
+    commands.trigger(crate::consumables::ClearTransientBombs);
     let Some(save) = run.checkpoint() else {
         return;
     };
