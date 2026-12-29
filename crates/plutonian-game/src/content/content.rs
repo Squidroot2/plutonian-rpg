@@ -711,10 +711,16 @@ pub fn load_catalogs_with_report(
             .map_err(CatalogDiagnostic::error)?;
     }
 
-    for &path in VALIDATED_CATALOG_PATHS {
-        if validated.contains(&path) {
-            on_validated(path);
-        }
+    // Report in the shared order, failing loudly if a loaded catalog is
+    // missing from it instead of silently dropping that catalog.
+    validated.sort_by_key(|path| {
+        VALIDATED_CATALOG_PATHS
+            .iter()
+            .position(|candidate| candidate == path)
+            .expect("every loaded catalog is listed in VALIDATED_CATALOG_PATHS")
+    });
+    for path in validated {
+        on_validated(path);
     }
     Ok(LoadedCatalogs {
         areas,
