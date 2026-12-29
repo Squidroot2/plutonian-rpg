@@ -93,9 +93,8 @@ pub(crate) fn complete_last_light(world: &mut World) -> u64 {
         .completion_reward(LAST_LIGHT)
         .expect("last light reward");
     let mut journal = world.resource_mut::<QuestJournal>();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal.record_fact(crate::quest::TALKED_TO_NEMI);
+    journal.record(QuestAction::RecoveredCore);
     journal.record_fact(FactId::new("returned_beacon_core"));
     assert!(journal.beacon_powered());
     assert_eq!(

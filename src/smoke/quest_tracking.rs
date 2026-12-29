@@ -357,7 +357,7 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyDefault;
         }
         QuestTrackingCheck::VerifyDefault => {
-            assert!(ctx.journal.expects(QuestAction::TalkedToNemi));
+            assert!(ctx.journal.expects_fact(crate::quest::TALKED_TO_NEMI));
             assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT]);
             *ctx.phase = QuestTrackingCheck::PlaceAtNemi;
         }

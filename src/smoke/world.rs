@@ -72,7 +72,6 @@ const SURVEY_TOPIC: &str = "survey_records";
 /// the dialogue-only choices as facts at the matching points in the
 /// chain (see the fact matches in the chain loop below).
 const QUEST_CHAIN: &[QuestAction] = &[
-    QuestAction::TalkedToNemi,
     QuestAction::RecoveredCore,
     QuestAction::EnteredRelay,
     QuestAction::OpenedArchiveGate,
@@ -87,7 +86,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::EnteredWormNest,
     QuestAction::SightedBroodmother,
     QuestAction::DefeatedBroodmother,
-    QuestAction::SpokeToAuditor,
     QuestAction::AuditorAtInn,
 ];
 
@@ -287,13 +285,30 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                 .clone();
             ctx.baseline.ranks = Some((*ranks).clone());
             ctx.baseline.skills = Some(skills);
+            // The opening Nemi conversation is a dialogue milestone
+            // fact, recorded where its action stood at the chain head.
+            ctx.journal
+                .record_declared_fact(&ctx.facts, FactId::new("talked_to_nemi"))
+                .expect("shipped fact");
             for &action in QUEST_CHAIN {
+                if action == QuestAction::AuditorAtInn {
+                    // The overlook meeting completes before the inn
+                    // arrival in chain order: discover the overlook,
+                    // speak with the auditor, report the walk.
+                    ctx.journal
+                        .sync_discovered_locations([crate::content::ContentId::new("overlook")]);
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("spoke_to_auditor"))
+                        .expect("shipped fact");
+                    ctx.journal
+                        .record_declared_fact(&ctx.facts, FactId::new("reported_isera_walk"))
+                        .expect("shipped fact");
+                }
                 // Location discoveries are durable player state,
                 // synced into the journal at the point their actions
                 // stood in the chain.
                 let discovered = match action {
                     QuestAction::EnteredWormNest => Some("worm_nest"),
-                    QuestAction::SpokeToAuditor => Some("overlook"),
                     QuestAction::AuditorAtInn => Some("inn"),
                     _ => None,
                 };
@@ -309,7 +324,6 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                     QuestAction::ReturnedThroughRelayHatch => Some("reported_archive_hushcap"),
                     QuestAction::SprintJumpedWideFissure => Some("reported_find_your_footing"),
                     QuestAction::DefeatedBroodmother => Some("accepted_isera_walk"),
-                    QuestAction::SpokeToAuditor => Some("reported_isera_walk"),
                     QuestAction::AuditorAtInn => Some("debriefed_auditor"),
                     _ => None,
                 };

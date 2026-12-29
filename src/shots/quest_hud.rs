@@ -146,9 +146,10 @@ fn seed(drive: &mut Drive) {
     *drive.fps = FpsPosition::TopRight;
     let journal = drive.journal.bypass_change_detection();
     journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    journal.record(QuestAction::RecoveredCore);
     journal
         .record_declared_fact(&drive.facts, FactId::new("returned_beacon_core"))
         .expect("shipped fact");

@@ -159,8 +159,8 @@ fn initiate_opening_greeting(
     {
         return;
     }
-    if !journal.expects(QuestAction::TalkedToNemi) {
-        if journal.has_occurred(QuestAction::TalkedToNemi)
+    if !journal.expects_fact(crate::quest::TALKED_TO_NEMI) {
+        if journal.has_fact(crate::quest::TALKED_TO_NEMI)
             || journal.has_occurred(QuestAction::AttackedNemi)
         {
             greeting.done = true;

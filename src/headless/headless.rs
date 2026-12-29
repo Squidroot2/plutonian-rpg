@@ -683,7 +683,8 @@ fn assert_holstered_follows_spine_and_clears_running_arm(item: ItemKind, holster
     // Skip Nemi's opening greeting so sprinting out of the tent is uninterrupted.
     app.world_mut()
         .resource_mut::<QuestJournal>()
-        .record(QuestAction::TalkedToNemi);
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     let mut equipment = Equipment::default();
     equipment.slots.insert(EquipmentSlot::MainHand, item);

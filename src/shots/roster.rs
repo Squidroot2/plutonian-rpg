@@ -13,7 +13,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     loading::{GameAssets, PendingScene, scene_ready},
     player::{ActorVisual, Dodge, NpcGait, Player, PlayerAppearance, bind_actor_animation},
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
     terrain::ground_heading,
     weapon::{WeaponAttack, WeaponStance},
     world::AreaId,
@@ -255,7 +255,10 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
         drive.commands.entity(entity).insert(Visibility::Hidden);
     }
     // Nemi greets a new arrival who leaves the tent, over the first lineups.
-    drive.journal.record(QuestAction::TalkedToNemi);
+    drive
+        .journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
     if *drive.suite == ShotSuite::Outfits {
         return stage_outfits(drive, roster);
     }

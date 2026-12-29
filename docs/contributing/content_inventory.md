@@ -13,9 +13,8 @@ These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| `SpokeToAuditor`, `TalkedToNemi` | Facts, once the camera and Nemi readers have a data-facing hook |
 | Guard hostility blocking *Find Your Footing* | A quest prerequisite any quest can declare |
-| The required quest list and `QuestId` constants | Shrinks as the readers above move; keep only the quests a mechanic names |
+| The required quest list and `QuestId` constants | Shrinks as story-specific readers move to facts; keep only the quests a mechanic names |
 
 ## Keep in Rust
 
@@ -27,5 +26,6 @@ These need a small mechanic first.
 | Caravan convoy: villager seats, paths and homes, and the auditor's walk-in | One-off set piece; a second convoy would justify a catalog |
 | `NpcId` constants and the NPC catalog's required hooks | Validation that each mechanic has the person it needs |
 | Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |
+| The auditor arrival camera shot, Nemi's opening greeting and the beacon-core notices | Bespoke readers of fact expectation versus history (`ExpectsFact`/`HasFact` on `spoke_to_auditor` and `talked_to_nemi`): pending and recorded are different timing questions the catalog does not compose, while the facts themselves are authored data |
 | World rule behaviors and routes | A new behavior is a new way of moving or changing, which needs collision and restoration rules |
 | Nemi and guards cannot own shops | Their spawn paths attach no merchant; lift it when a story needs it |

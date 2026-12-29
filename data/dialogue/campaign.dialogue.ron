@@ -55,14 +55,14 @@
                     reply: Outcomes([
                         (
                             id: "early_core_stored",
-                            when: [Expects(TalkedToNemi), Occurred(RecoveredCore)],
-                            effects: [Record(TalkedToNemi)],
+                            when: [ExpectsFact("talked_to_nemi"), Occurred(RecoveredCore)],
+                            effects: [RecordFact("talked_to_nemi")],
                             text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. Bring the core to me when you have it with you.",
                         ),
                         (
                             id: "beacon_briefing",
-                            when: [Expects(TalkedToNemi)],
-                            effects: [Record(TalkedToNemi)],
+                            when: [ExpectsFact("talked_to_nemi")],
+                            effects: [RecordFact("talked_to_nemi")],
                             text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
                         ),
                         (
@@ -83,8 +83,8 @@
                     reply: Outcomes([
                         (
                             id: "early_core_returned",
-                            when: [Expects(TalkedToNemi)],
-                            effects: [Record(TalkedToNemi), TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
+                            when: [ExpectsFact("talked_to_nemi")],
+                            effects: [RecordFact("talked_to_nemi"), TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
                             text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
                         ),
                         (
@@ -209,7 +209,7 @@
                     reply: Outcomes([
                         (
                             id: "out_of_practice_orren",
-                            effects: [Record(TalkedToNemi), RecordFact("accepted_find_your_footing")],
+                            effects: [RecordFact("talked_to_nemi"), RecordFact("accepted_find_your_footing")],
                             text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
                         ),
                     ]),
@@ -224,11 +224,11 @@
                     id: "auditor_meeting",
                     label: "Who are you?",
                     opening: "That light out there. Which of you moved first?",
-                    when: [Expects(SpokeToAuditor)],
+                    when: [ExpectsFact("spoke_to_auditor")],
                     reply: Outcomes([
                         (
                             id: "auditor_met",
-                            effects: [Record(SpokeToAuditor)],
+                            effects: [RecordFact("spoke_to_auditor")],
                             text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK",
                         ),
                     ]),

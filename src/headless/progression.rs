@@ -838,10 +838,8 @@ pub(super) fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_
     record_level_gains(&mut app);
 
     let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
-    record_and_drain_quests(
-        &mut app,
-        &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
-    );
+    record_and_drain_fact(&mut app, "talked_to_nemi");
+    record_and_drain_quests(&mut app, &[QuestAction::RecoveredCore]);
     record_and_drain_fact(&mut app, "returned_beacon_core");
     record_and_drain_quests(
         &mut app,
@@ -1177,10 +1175,8 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
         SleepMenuChoice::SleepAndSave,
     );
     let prior_day = app.world().resource::<RespawnClock>().day();
-    record_and_drain_quests(
-        &mut app,
-        &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
-    );
+    record_and_drain_fact(&mut app, "talked_to_nemi");
+    record_and_drain_quests(&mut app, &[QuestAction::RecoveredCore]);
     record_and_drain_fact(&mut app, "returned_beacon_core");
     step_until(&mut app, 400, |world| {
         world
@@ -1458,10 +1454,8 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
         tap_key(&mut app, KeyCode::Escape, "");
 
         // Checkpoint 1: cross another level, edit the draft, then discard via Spend Later.
-        record_and_drain_quests(
-            &mut app,
-            &[QuestAction::TalkedToNemi, QuestAction::RecoveredCore],
-        );
+        record_and_drain_fact(&mut app, "talked_to_nemi");
+        record_and_drain_quests(&mut app, &[QuestAction::RecoveredCore]);
         record_and_drain_fact(&mut app, "returned_beacon_core");
         record_and_drain_quests(
             &mut app,

@@ -140,7 +140,13 @@ fn meet_the_auditor(app: &mut App) -> Result<(), String> {
         world.resource::<Dialogue>().selected_topic() == Some("auditor_meeting")
     });
     choose_selected_topic(app)?;
-    require_occurred(app, QuestAction::SpokeToAuditor)?;
+    if !app
+        .world()
+        .resource::<QuestJournal>()
+        .has_fact(crate::quest::SPOKE_TO_AUDITOR)
+    {
+        return Err("spoke_to_auditor fact was not recorded".into());
+    }
 
     // Plain sleep, so the inn bed save is the only save file.
     place_player(app, WorldLayout::Campaign.start());

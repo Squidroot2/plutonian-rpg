@@ -1204,7 +1204,8 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     // the Worm Nest, without a transfer and without rolling back progress.
     app.world_mut()
         .resource_mut::<QuestJournal>()
-        .record(QuestAction::TalkedToNemi);
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
     let worm = super::encounter(
         app.world_mut(),
         EncounterId::Added(ContentId::new("near_trail_worm")),
@@ -1265,7 +1266,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     assert!(
         world
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::TalkedToNemi)
+            .has_fact(crate::quest::TALKED_TO_NEMI)
     );
     // Live progress kept: the surface worm killed before descending is
     // still dead when the player returns without a reload.

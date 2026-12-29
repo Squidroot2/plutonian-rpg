@@ -54,9 +54,10 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     tap_key(&mut app, KeyCode::KeyE, "e");
 
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    journal.record(QuestAction::RecoveredCore);
     journal
         .record_declared_fact(
             &crate::quest::test_facts(),
@@ -190,9 +191,10 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
     let approach = Vec3::new(9.45, 0.08, -3.55);
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal
+            .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+            .expect("shipped fact");
+        journal.record(QuestAction::RecoveredCore);
         journal
             .record_declared_fact(
                 &crate::quest::test_facts(),

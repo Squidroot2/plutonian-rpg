@@ -422,7 +422,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 67,
+  "format_version": 68,
   "inventory": {
     "entries": [
       {
@@ -479,11 +479,11 @@
       "accepted_find_your_footing",
       "met_ilo",
       "reported_archive_hushcap",
-      "returned_beacon_core"
+      "returned_beacon_core",
+      "talked_to_nemi"
     ],
     "issued_unique_items": [],
     "occurred": [
-      "TalkedToNemi",
       "RecoveredCore",
       "InspectedSealedHatch",
       "EnteredRelay",

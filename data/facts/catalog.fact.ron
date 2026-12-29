@@ -1,5 +1,7 @@
 [
     (id: "met_ilo", description: "The player chose a dialogue topic in their conversation with Ilo."),
+    (id: "talked_to_nemi", description: "The player spoke with Nemi about the beacon (or took his drill referral) in their first real conversation."),
+    (id: "spoke_to_auditor", description: "The player gave the auditor at the overlook their account of the pacing light."),
     (id: "accepted_greet_caravan", description: "Nemi asked the player to welcome the caravan families home."),
     (id: "accepted_tovan_mycelium", description: "The player greeted Tovan, taking up the request for Mycelium."),
     (id: "showed_tovan_mycelium", description: "The player sold Tovan the Mycelium samples."),

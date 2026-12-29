@@ -949,7 +949,7 @@ fn recover_beacon_core(
     quest.record(QuestAction::RecoveredCore);
     Some(if quest.expects(QuestAction::InstalledCore) {
         NoticeId::BeaconCoreRecoveredSolo
-    } else if quest.expects(QuestAction::TalkedToNemi) {
+    } else if quest.expects_fact(crate::quest::TALKED_TO_NEMI) {
         NoticeId::BeaconCoreRecoveredBeforeMeeting
     } else {
         NoticeId::BeaconCoreRecoveredAfterMeeting

@@ -415,7 +415,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 67,
+  "format_version": 68,
   "inventory": {
     "entries": [
       {
@@ -452,11 +452,11 @@
     "defeat_credit": {},
     "facts": [
       "reported_archive_hushcap",
-      "returned_beacon_core"
+      "returned_beacon_core",
+      "talked_to_nemi"
     ],
     "issued_unique_items": [],
     "occurred": [
-      "TalkedToNemi",
       "RecoveredCore",
       "InspectedSealedHatch",
       "EnteredRelay",

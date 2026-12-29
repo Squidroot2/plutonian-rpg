@@ -69,7 +69,7 @@
                 id: "speak_with_traveler",
                 title: "Speak with the traveler",
                 directions: "Look out between the markers into the valley. Watch the light as you walk back and forth along the ridge.",
-                transitions: [(when: Action(SpokeToAuditor), to: Complete)],
+                transitions: [(when: HasFact("spoke_to_auditor"), to: Complete)],
             ),
         ],
         completion: "You met the Gelida Survey auditor keeping watch at the overlook. He took your account of the pacing light and is headed to Nivalis to speak with Nemi and the caravan.",
