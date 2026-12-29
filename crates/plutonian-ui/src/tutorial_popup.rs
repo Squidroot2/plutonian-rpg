@@ -68,11 +68,9 @@ pub fn format_tip_text(request: &TipRequest, bindings: &Keybinds) -> String {
         return format_rest_tip(label(Control::Interact));
     }
     match (request.priority, request.controls) {
-        (TipPriority::Recovery, []) => "Walk until stamina recovers.".into(),
-        (TipPriority::Recovery, [Control::Forward]) => match label(Control::Forward) {
-            Some(key) => format!("Hold {key} to walk until stamina recovers."),
-            None => "Walk until stamina recovers (Move forward unbound — set in Settings).".into(),
-        },
+        (TipPriority::Recovery, [] | [Control::Forward]) => {
+            "Stop moving to recover stamina\nWalk, not run to recover slowly".into()
+        }
         (_, [Control::ToggleRun]) => match label(Control::ToggleRun) {
             Some(key) => format!("Press {key} to toggle run."),
             None => "Toggle run is unbound — set in Settings.".into(),
@@ -489,7 +487,17 @@ mod tests {
         assert!(sprint_pos < jump_pos, "sprint must appear before jump");
         assert!(sprint_jump_text.contains("ground"));
         assert!(sprint_jump_text.contains("before takeoff"));
-        assert!(recovery_text.to_ascii_lowercase().contains("walk"));
+        assert_eq!(
+            recovery_text,
+            "Stop moving to recover stamina\nWalk, not run to recover slowly"
+        );
+        assert_eq!(
+            format_tip_text(
+                &tip(RECOVERY_TIP, TipPriority::Recovery, &[Control::Forward]),
+                &bindings
+            ),
+            "Stop moving to recover stamina\nWalk, not run to recover slowly"
+        );
         assert!(rest_text.contains(&interact_key), "got: {rest_text}");
         assert!(rest_text.contains("heal"), "got: {rest_text}");
         assert!(
@@ -561,7 +569,6 @@ mod tests {
                 TipPriority::Normal,
                 &[Control::Sprint, Control::Jump],
             ),
-            tip(RECOVERY_TIP, TipPriority::Recovery, &[Control::Forward]),
             tip(
                 super::super::sleep::REST_TIP_ID,
                 TipPriority::Normal,
@@ -718,7 +725,10 @@ mod tests {
         assert!(held_jump.contains(&jump_key));
         advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
         let (recovery_text, _) = displayed_popup(app.world_mut()).expect("recovery visible");
-        assert!(recovery_text.to_ascii_lowercase().contains("walk"));
+        assert_eq!(
+            recovery_text,
+            "Stop moving to recover stamina\nWalk, not run to recover slowly"
+        );
         app.world_mut()
             .resource_mut::<TutorialTips>()
             .retire(RECOVERY_TIP);
