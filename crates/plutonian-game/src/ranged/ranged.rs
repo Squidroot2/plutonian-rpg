@@ -836,6 +836,7 @@ fn advance_shots(
         (Without<Dead>, Without<RangedShot>),
     >,
     mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
+    allies: Query<(), (With<crate::allied::AlliedFighter>, Without<Dead>)>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut power_hits: MessageWriter<PowerHit>,
@@ -872,7 +873,7 @@ fn advance_shots(
             },
             &filter,
         ) {
-            if from_player || players.contains(hit.entity) {
+            if from_player || players.contains(hit.entity) || allies.contains(hit.entity) {
                 let hit = Hit {
                     source: shot.source,
                     target: hit.entity,

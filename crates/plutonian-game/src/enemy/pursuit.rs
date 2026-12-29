@@ -42,6 +42,14 @@ pub fn snapshot_crowd(
     mut crowd: ResMut<PursuitCrowd>,
     spatial: SpatialQuery,
     enemies: Query<(Entity, &Transform, &Collider), (With<Enemy>, Without<Dead>)>,
+    allies: Query<
+        (Entity, &Transform, &Collider),
+        (
+            With<crate::allied::AlliedFighter>,
+            Without<Enemy>,
+            Without<Dead>,
+        ),
+    >,
     player: Query<(Entity, &Transform), With<Player>>,
 ) {
     crowd.clear();
@@ -50,7 +58,7 @@ pub fn snapshot_crowd(
         crowd.sight.excluded_entities.insert(entity);
         target = Some(transform.translation);
     }
-    for (entity, transform, collider) in &enemies {
+    for (entity, transform, collider) in enemies.iter().chain(allies.iter()) {
         // Local X is lateral for every pursuer. Turning must not change passing clearance.
         let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
         let position = transform.translation;

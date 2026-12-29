@@ -13,9 +13,12 @@ use std::ops::RangeInclusive;
 
 use crate::{
     GameState,
+    allied::{AlliedFighter, TargetCandidate, select_best_target},
     appearance::bind_actor_appearance,
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier},
-    combat::{CombatSystems, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma},
+    combat::{
+        CombatSystems, ConfirmedHit, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma,
+    },
     content::{
         ActorCapability, ActorKind, AppearanceChoices, CLAN_CASTER_POWERS, ClanCasterConfig,
         ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, Placements,
@@ -107,6 +110,8 @@ pub struct ClanCasterAction {
     config: ClanCasterConfig,
     phase: CasterPhase,
     last_seen: Option<Vec3>,
+    target: Option<Entity>,
+    last_attacker: Option<Entity>,
     recovery: f32,
     was_casting: bool,
 }
@@ -143,6 +148,8 @@ pub struct ClanHunterAction {
     config: ClanHunterConfig,
     phase: HunterPhase,
     last_seen: Option<Vec3>,
+    target: Option<Entity>,
+    last_attacker: Option<Entity>,
     strike: StrikeState,
 }
 
@@ -204,6 +211,12 @@ impl Plugin for ClanPlugin {
                     .run_if(any_with_component::<ClanHunterAction>)
                     .after(InteractionSystems)
                     .in_set(CombatSystems::Detect)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                record_clan_attackers
+                    .in_set(CombatSystems::React)
                     .run_if(in_state(GameState::Playing)),
             );
     }
@@ -364,6 +377,8 @@ pub(crate) fn spawn_fighter(
                         config,
                         phase: CasterPhase::Waiting,
                         last_seen: None,
+                        target: None,
+                        last_attacker: None,
                         recovery: 0.0,
                         was_casting: false,
                     },
@@ -400,6 +415,8 @@ pub(crate) fn spawn_fighter(
                         config,
                         phase: HunterPhase::Waiting,
                         last_seen: None,
+                        target: None,
+                        last_attacker: None,
                         strike: StrikeState::default(),
                     },
                 ),
@@ -500,6 +517,101 @@ fn clan_appearance() -> PlutonianAppearance {
         .expect("clan appearance constants are in range")
 }
 
+fn record_clan_attackers(
+    mut hits: MessageReader<ConfirmedHit>,
+    players: Query<(), (With<Player>, Without<Dead>)>,
+    allies: Query<&AlliedFighter, Without<Dead>>,
+    mut hunters: Query<(&DefenseGroup, &mut ClanHunterAction), (With<ClanHunter>, Without<Dead>)>,
+    mut casters: Query<(&DefenseGroup, &mut ClanCasterAction), (With<ClanCaster>, Without<Dead>)>,
+) {
+    for hit in hits.read() {
+        let valid_attacker = |group: DefenseGroup| {
+            players.contains(hit.source)
+                || allies
+                    .get(hit.source)
+                    .is_ok_and(|ally| ally.faction != group.faction)
+        };
+        if let Ok((&group, mut action)) = hunters.get_mut(hit.target)
+            && valid_attacker(group)
+        {
+            action.last_attacker = Some(hit.source);
+        }
+        if let Ok((&group, mut action)) = casters.get_mut(hit.target)
+            && valid_attacker(group)
+        {
+            action.last_attacker = Some(hit.source);
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one focused helper with explicit ECS dependencies"
+)]
+fn gather_clan_targets(
+    spatial: &SpatialQuery,
+    crowd: &enemy::PursuitCrowd,
+    position: Vec3,
+    home: Vec3,
+    sight_m: f32,
+    leash_m: f32,
+    group: DefenseGroup,
+    group_hostile: bool,
+    returning: bool,
+    last_attacker: Option<Entity>,
+    player: Option<(Entity, &Transform)>,
+    shared_target_ground: Option<Vec3>,
+    player_sighting: enemy::TargetSighting,
+    allies: &Query<
+        (Entity, &Transform, &AlliedFighter),
+        (Without<Player>, Without<Enemy>, Without<Dead>),
+    >,
+) -> (Vec<TargetCandidate>, bool) {
+    let mut sighted = Vec::new();
+    if let Some((player_entity, player_pose)) = player
+        && (group_hostile || group.engage_on_sight)
+        && player_sighting.can_reacquire(returning)
+    {
+        sighted.push(TargetCandidate {
+            entity: player_entity,
+            position: player_pose.translation,
+            ground: shared_target_ground.expect("a living player is present when sighted"),
+        });
+    }
+    let ally_provoked = last_attacker.is_some_and(|attacker| {
+        allies
+            .get(attacker)
+            .is_ok_and(|(_, _, a)| a.faction != group.faction)
+    });
+    if group_hostile || group.engage_on_sight || ally_provoked {
+        for (ally_entity, ally_pose, ally) in allies {
+            if ally.faction == group.faction {
+                continue;
+            }
+            if !group_hostile && !group.engage_on_sight && last_attacker != Some(ally_entity) {
+                continue;
+            }
+            let sighting = enemy::sight_target(
+                spatial,
+                &crowd.sight,
+                position,
+                Some(ally_pose.translation),
+                home,
+                sight_m,
+                leash_m,
+            );
+            if sighting.can_reacquire(returning) {
+                sighted.push(TargetCandidate {
+                    entity: ally_entity,
+                    position: ally_pose.translation,
+                    ground: enemy::ground_under(spatial, &crowd.sight, ally_pose.translation),
+                });
+            }
+        }
+    }
+    (sighted, ally_provoked)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one focused system with explicit ECS dependencies"
@@ -513,6 +625,10 @@ fn plan_hunters(
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
+    allies: Query<
+        (Entity, &Transform, &AlliedFighter),
+        (Without<Player>, Without<Enemy>, Without<Dead>),
+    >,
     mut hunters: Query<
         (
             Entity,
@@ -526,16 +642,15 @@ fn plan_hunters(
             &CarryLimits,
             Option<&mut enemy::ReturnPath>,
         ),
-        (Without<Player>, Without<Dead>),
+        (Without<Player>, Without<AlliedFighter>, Without<Dead>),
     >,
     mut commands: Commands,
 ) {
-    let Ok((player, target)) = players.single() else {
-        return;
-    };
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
-    let shared_target_ground = enemy::target_ground(&crowd, &spatial, target.translation);
+    let player = players.single().ok();
+    let shared_target_ground =
+        player.map(|(_, target)| enemy::target_ground(&crowd, &spatial, target.translation));
     for (
         entity,
         group,
@@ -556,23 +671,42 @@ fn plan_hunters(
         );
         action.strike.ready = None;
         let position = pose.translation;
-        let sighting = enemy::sight_target(
+        let returning = matches!(action.phase, HunterPhase::Returning);
+        let player_sighting = enemy::sight_target(
             &spatial,
             &crowd.sight,
             position,
-            Some(target.translation),
+            player.map(|(_, target)| target.translation),
             action.home.translation,
             action.config.sight_m,
             action.config.leash_m,
         );
-        if !hostility.is_hostile(*group) {
-            if group.engage_on_sight
-                && sighting.can_reacquire(matches!(action.phase, HunterPhase::Returning))
+        let group_hostile = hostility.is_hostile(*group);
+        let (sighted, ally_provoked) = gather_clan_targets(
+            &spatial,
+            &crowd,
+            position,
+            action.home.translation,
+            action.config.sight_m,
+            action.config.leash_m,
+            *group,
+            group_hostile,
+            returning,
+            action.last_attacker,
+            player,
+            shared_target_ground,
+            player_sighting,
+            &allies,
+        );
+        if !group_hostile {
+            if group.engage_on_sight && player.is_some() && player_sighting.can_reacquire(returning)
             {
                 commands.trigger(RaiseAlarm(*group));
-            } else {
+            } else if sighted.is_empty() && !ally_provoked {
                 action.phase = HunterPhase::Waiting;
                 action.last_seen = None;
+                action.target = None;
+                action.last_attacker = None;
                 let home = action.home;
                 if position.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
                     movement.homeward = Some(home.translation);
@@ -582,8 +716,11 @@ fn plan_hunters(
                 continue;
             }
         }
-        if sighting.can_reacquire(matches!(action.phase, HunterPhase::Returning)) {
-            action.last_seen = Some(shared_target_ground);
+        if let Some(chosen) =
+            select_best_target(position, sighted, action.target, action.last_attacker)
+        {
+            action.target = Some(chosen.entity);
+            action.last_seen = Some(chosen.ground);
             action.phase = HunterPhase::Engaged;
             if attack.active() {
                 continue;
@@ -594,9 +731,9 @@ fn plan_hunters(
                 action.strike.next_hand,
                 &spatial,
                 entity,
-                player,
+                chosen.entity,
                 position,
-                target.translation,
+                chosen.position,
             ) {
                 pose.rotation = facing;
                 action.strike.ready = Some(hand);
@@ -604,8 +741,8 @@ fn plan_hunters(
                 movement.destination = Some(enemy::pursue_destination(
                     entity,
                     position,
-                    target.translation,
-                    shared_target_ground,
+                    chosen.position,
+                    chosen.ground,
                     delta,
                     &mut queue,
                     layout,
@@ -621,7 +758,7 @@ fn plan_hunters(
         search_hunter(
             entity,
             position,
-            sighting,
+            player_sighting,
             delta,
             &mut queue,
             layout,
@@ -694,6 +831,8 @@ fn search_hunter(
         }
         enemy::SearchOrHome::Home(disposition) => {
             action.last_seen = None;
+            action.target = None;
+            action.last_attacker = None;
             action.phase = match disposition {
                 enemy::HomeDisposition::AtHome => HunterPhase::Waiting,
                 enemy::HomeDisposition::Returning => HunterPhase::Returning,
@@ -707,7 +846,7 @@ fn strike_hunters(
     dialogue: Res<Dialogue>,
     time: Res<Time>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
+    living: Query<(), (Or<(With<Player>, With<AlliedFighter>)>, Without<Dead>)>,
     mut hunters: Query<
         (
             Entity,
@@ -722,11 +861,13 @@ fn strike_hunters(
     >,
     mut hits: MessageWriter<Hit>,
 ) {
-    let target = player.single().ok();
     for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut hunters {
-        let defending =
-            target.is_some() && !dialogue.is_open() && matches!(action.phase, HunterPhase::Engaged);
-        let Some((player, _)) = target.filter(|_| defending) else {
+        let target = action.target.filter(|t| {
+            !dialogue.is_open()
+                && matches!(action.phase, HunterPhase::Engaged)
+                && living.contains(*t)
+        });
+        let Some(target) = target else {
             attack.cancel();
             action.strike.ready = None;
             continue;
@@ -742,7 +883,7 @@ fn strike_hunters(
             &spatial,
             entity,
             pose,
-            player,
+            target,
             &mut hits,
         );
     }
@@ -760,6 +901,23 @@ fn firing_point(position: Vec3, target: Vec3, preferred_range: f32) -> Vec3 {
     Vec3::new(target.x, position.y, target.z) + direction * preferred_range
 }
 
+fn reset_caster_home(
+    action: &mut ClanCasterAction,
+    pose: &mut Transform,
+    movement: &mut GroundMovement,
+) {
+    action.phase = CasterPhase::Waiting;
+    action.last_seen = None;
+    action.target = None;
+    action.last_attacker = None;
+    action.recovery = 0.0;
+    if pose.translation.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
+        movement.homeward = Some(action.home.translation);
+    } else if pose.rotation != action.home.rotation {
+        pose.rotation = action.home.rotation;
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one focused system with explicit ECS dependencies"
@@ -773,6 +931,10 @@ fn plan_casters(
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
+    allies: Query<
+        (Entity, &Transform, &AlliedFighter),
+        (Without<Player>, Without<Enemy>, Without<Dead>),
+    >,
     mut casters: Query<
         (
             Entity,
@@ -785,15 +947,15 @@ fn plan_casters(
             &Uumma,
             Option<&mut enemy::ReturnPath>,
         ),
-        (Without<Player>, Without<Dead>),
+        (Without<Player>, Without<AlliedFighter>, Without<Dead>),
     >,
     mut commands: Commands,
 ) {
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
-    let target = players.single().ok();
+    let player = players.single().ok();
     let shared_target_ground =
-        target.map(|(_, pose)| enemy::target_ground(&crowd, &spatial, pose.translation));
+        player.map(|(_, pose)| enemy::target_ground(&crowd, &spatial, pose.translation));
     let heal_cost = powers
         .get(HEAL)
         .ok()
@@ -812,41 +974,43 @@ fn plan_casters(
             action.recovery = config.recovery_seconds;
         }
         action.was_casting = casting;
-        let Some((player_entity, player_pose)) = target else {
-            action.phase = CasterPhase::Waiting;
-            action.last_seen = None;
-            action.recovery = 0.0;
-            if position.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                movement.homeward = Some(action.home.translation);
-            } else {
-                pose.set_if_neq(pose.with_rotation(action.home.rotation));
-            }
-            continue;
-        };
-        let player_pos = player_pose.translation;
-        let sighting = enemy::sight_target(
+        let returning = matches!(action.phase, CasterPhase::Returning);
+        let player_sighting = enemy::sight_target(
             &spatial,
             &crowd.sight,
             position,
-            Some(player_pos),
+            player.map(|(_, p)| p.translation),
             action.home.translation,
             config.sight_m,
             config.leash_m,
         );
-        if !hostility.is_hostile(*group) {
-            if group.engage_on_sight
-                && sighting.can_reacquire(matches!(action.phase, CasterPhase::Returning))
+        let group_hostile = hostility.is_hostile(*group);
+        let (sighted, ally_provoked) = gather_clan_targets(
+            &spatial,
+            &crowd,
+            position,
+            action.home.translation,
+            config.sight_m,
+            config.leash_m,
+            *group,
+            group_hostile,
+            returning,
+            action.last_attacker,
+            player,
+            shared_target_ground,
+            player_sighting,
+            &allies,
+        );
+        if player.is_none() && sighted.is_empty() {
+            reset_caster_home(&mut action, &mut pose, &mut movement);
+            continue;
+        }
+        if !group_hostile {
+            if group.engage_on_sight && player.is_some() && player_sighting.can_reacquire(returning)
             {
                 commands.trigger(RaiseAlarm(*group));
-            } else {
-                action.phase = CasterPhase::Waiting;
-                action.last_seen = None;
-                action.recovery = 0.0;
-                if position.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                    movement.homeward = Some(action.home.translation);
-                } else {
-                    pose.set_if_neq(pose.with_rotation(action.home.rotation));
-                }
+            } else if sighted.is_empty() && !ally_provoked {
+                reset_caster_home(&mut action, &mut pose, &mut movement);
                 continue;
             }
         }
@@ -860,13 +1024,14 @@ fn plan_casters(
             action.recovery = (action.recovery - delta).max(0.0);
             continue;
         }
-        if sighting.can_reacquire(matches!(action.phase, CasterPhase::Returning)) {
-            action.last_seen = Some(
-                shared_target_ground.expect("a living player is present when the Caster sees them"),
-            );
+        if let Some(chosen) =
+            select_best_target(position, sighted, action.target, action.last_attacker)
+        {
+            action.target = Some(chosen.entity);
+            action.last_seen = Some(chosen.ground);
             action.phase = CasterPhase::Engaged;
-            let distance = (player_pos - position).with_y(0.0).length();
-            let heading = Dir3::new(player_pos - position).unwrap_or(Dir3::NEG_Z);
+            let distance = (chosen.position - position).with_y(0.0).length();
+            let heading = Dir3::new(chosen.position - position).unwrap_or(Dir3::NEG_Z);
             // Wounded with breathing room and the Uumma to pay: mend
             // instead of trading casts. The shared observer still
             // refuses silently if the pool falls short at payment time.
@@ -874,7 +1039,7 @@ fn plan_casters(
                 && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
                 && uumma.current() >= heal_cost
             {
-                pose.rotation = ground_heading(player_pos - position);
+                pose.rotation = ground_heading(chosen.position - position);
                 commands.trigger(RequestCast {
                     caster: entity,
                     power: HEAL,
@@ -884,16 +1049,16 @@ fn plan_casters(
             }
             // Hold the comfortable casting band: inside it with a clear
             // muzzle (or cornered there), commit to an aim-locked bolt.
-            let point = firing_point(position, player_pos, config.preferred_range_m);
+            let point = firing_point(position, chosen.position, config.preferred_range_m);
             let crowded = distance < config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M;
             let cornered = crowded && !movement.can_pass(&spatial, &crowd.sight, position, point);
             let in_band = distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M
                 && (!crowded || cornered);
             if in_band && uumma.current() >= bolt_cost {
                 let muzzle = power_release_point(position, heading);
-                let filter = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
-                if enemy::clear_path(&spatial, &filter, muzzle, player_pos) {
-                    pose.rotation = ground_heading(player_pos - position);
+                let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
+                if enemy::clear_path(&spatial, &filter, muzzle, chosen.position) {
+                    pose.rotation = ground_heading(chosen.position - position);
                     commands.trigger(RequestCast {
                         caster: entity,
                         power: CRYSTAL_BOLT,
@@ -906,7 +1071,7 @@ fn plan_casters(
                 entity,
                 position,
                 point,
-                shared_target_ground.expect("a living player is present"),
+                chosen.ground,
                 delta,
                 &mut queue,
                 layout,
@@ -921,7 +1086,7 @@ fn plan_casters(
         search_caster(
             entity,
             position,
-            sighting,
+            player_sighting,
             delta,
             &mut queue,
             layout,
@@ -995,6 +1160,8 @@ fn search_caster(
         }
         enemy::SearchOrHome::Home(disposition) => {
             action.last_seen = None;
+            action.target = None;
+            action.last_attacker = None;
             action.phase = match disposition {
                 enemy::HomeDisposition::AtHome => CasterPhase::Waiting,
                 enemy::HomeDisposition::Returning => CasterPhase::Returning,
