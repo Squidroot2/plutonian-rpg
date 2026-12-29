@@ -226,6 +226,7 @@ Dialogue topics and outcomes use `when` lists:
 | `LocationDiscovered("key")` | The player has discovered that location. |
 | `Defeated(quest: "key", objective: "key")` | That objective's defeat requirement is satisfied. |
 | `HasItem(item: "key", count: 3)`, `CanCarry(item: "key", count: 1)` | The backpack. |
+| `UniqueItemIssued("key")` | That item's single copy has been issued to the player (see the initial-holder items below). |
 | `CanTrade` | The speaker's shop is open. |
 | `Not(...)`, `Any([...])`, `All([...])` | Combinations. |
 
@@ -283,6 +284,7 @@ An outcome's `effects` apply in order and all together, or not at all.
 | `Emit(Greeted("npc"))` | Count as greeting them. |
 | `SellItem(item: "key", count: 3)` | Take the items and pay for them. |
 | `TakeItem`, `GiveItem`, `EnsureItem` | Move items without payment. |
+| `TransferUniqueItem(item: "key")` | Transfer that item's single copy from the speaker, recording its one-time issuance (see below). |
 | `UnlockShop("key")` | Open the shop for trade. |
 | `LearnRecipe("key")` | Teach a recipe. |
 
@@ -293,6 +295,76 @@ and recording a fact again changes nothing.
 A shop sells nothing until an outcome unlocks it.
 Give its owner a topic with `reply: Trade`,
 which is offered only once the shop is open.
+
+### Unique items with an initial holder
+
+An item that exists exactly once can name its starting holder in the item catalog:
+
+```ron
+(
+    id: "cellar_key",
+    initial_holder: Some("innkeeper"),
+    kind: QuestItem,
+),
+```
+
+The holder's NPC entry must carry exactly one copy,
+no other NPC may carry it,
+and the item must be a quest item.
+The holder must also spawn as a stationed speaker,
+the path that attaches corpse custody:
+Nemi's separate keeper spawn,
+the caravan villagers' convoy spawn,
+and the guards' encounter posts cannot hold one,
+and validation rejects them as holders.
+Validation rejects a missing or uncatalogued holder,
+a missing or doubled copy,
+and a copy carried by anyone else.
+A second such key needs only its item entry and that inventory stack;
+no Rust names it.
+
+Gameplay transfers the single copy to the player exactly once,
+atomically from whoever currently holds it:
+the holder's bag through a dialogue `TransferUniqueItem` effect,
+the holder's corpse stacks through looting,
+or either through the console's `give`.
+Every path runs the same checks:
+the item is uniquely transferable,
+its copy has not been issued yet,
+the current holder actually holds it,
+and the backpack can carry it.
+A failed transfer, including a full backpack,
+changes neither inventory, the issuance record, nor quest state,
+so making room and retrying succeeds once.
+Dialogue authors guard the effect with `CanCarry`
+and branch on `HasItem` for a player who already holds the issued copy.
+
+Issuance is recorded in the journal separately from holding the item:
+before issuance the copy sits with the holder (or the holder's corpse),
+afterwards with the player,
+and checkpoints keep exactly one copy accounted for.
+A checkpoint that records a carried-but-unissued copy,
+an issued copy left on a corpse or the ground,
+or two copies anywhere is rejected before live state is replaced.
+
+The unique quest items (the beacon core, the cellar key and Ilo's lantern)
+and every item with an initial holder
+also cannot be duplicated into a bag, dropped, sold or left as loose pickups:
+they have no trade value, so no shop or `SellItem` outcome can take them,
+and the backpack offers no drop move for them.
+Recipes likewise cannot mint or consume them:
+validation rejects a unique quest item as a recipe output
+and a transferable item as an ingredient,
+which keeps consumption policy separate from uniqueness custody.
+No destroy action exists for bag items,
+and a quest item is not a consumable, so there is no way to spend or destroy one.
+Chest storage is still carrying:
+custody counts the backpack and every chest together,
+so a stored copy is accounted for exactly once,
+but a door that needs a particular key reads only the backpack,
+so a stored key opens nothing until it is retrieved,
+while a carried key opens it
+even when the quest behind it was never accepted or has failed.
 
 ## Validation
 

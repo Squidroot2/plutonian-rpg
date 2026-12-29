@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId};
+use super::{Catalog, ContentId, NpcId};
 use crate::{
     attributes::MAX_RANK,
     equipment::{EquipmentSlot, Handedness, WeaponKind},
@@ -96,7 +96,8 @@ impl ItemKind {
     }
 
     /// Singular quest items exist at most once in any one inventory and
-    /// can neither be dropped, sold, stored, nor left as ordinary loot stacks.
+    /// can neither be dropped or sold, nor left as ordinary loot stacks.
+    /// Chest storage still counts as carrying the copy.
     pub const fn is_unique_quest_item(self) -> bool {
         matches!(self, Self::BeaconCore | Self::CellarKey | Self::IlosLantern)
     }
@@ -166,7 +167,10 @@ impl Items {
 
     pub(crate) fn validate_stack(&self, stack: Pickup) -> Result<(), String> {
         self.require(stack.item)?;
-        if stack.quantity == 0 || stack.item.is_unique_quest_item() {
+        if stack.quantity == 0
+            || stack.item.is_unique_quest_item()
+            || self[stack.item].is_unique_transferable()
+        {
             return Err(format!("Invalid ordinary item stack {}", stack.item));
         }
         Ok(())
@@ -183,6 +187,24 @@ impl Items {
                 .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
         }
         Ok(())
+    }
+
+    /// A copy of this catalog with one more uniquely transferable
+    /// item configured by cloning the cellar key's definition
+    /// under a new id and holder. Test fixtures mutate the parsed
+    /// catalog through this helper instead of editing catalog text.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_unique_item(&self, id: ItemKind, holder: NpcId, quest_item: bool) -> Self {
+        let mut items = self.clone();
+        let mut definition = items.definitions[&ItemKind::CellarKey].clone();
+        definition.id = id;
+        definition.initial_holder = Some(holder);
+        if !quest_item {
+            definition.kind = ItemType::Material;
+        }
+        items.ordered.push(id);
+        items.definitions.insert(id, definition);
+        items
     }
 
     pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
@@ -213,6 +235,11 @@ pub struct ItemDefinition {
     pickup_size_m: [f32; 3],
     #[serde(default)]
     base_value: Option<u32>,
+    /// The NPC who starts holding this item's single copy, when the
+    /// game transfers it to the player exactly once (cellar key):
+    /// a uniquely transferable quest item. `None` for every other item.
+    #[serde(default)]
+    initial_holder: Option<NpcId>,
     kind: ItemType,
 }
 
@@ -310,6 +337,21 @@ pub enum ConsumableEffect {
 impl ItemDefinition {
     pub fn is_quest_item(&self) -> bool {
         matches!(self.kind, ItemType::QuestItem)
+    }
+
+    /// The NPC holding this unique item's only copy at run start, when
+    /// gameplay transfers it to the player exactly once. The NPC
+    /// catalog must give that holder exactly that copy
+    /// (see `Npcs::validate`); custody rules in the save layer keep
+    /// the one copy accounted for from there.
+    pub fn initial_holder(&self) -> Option<NpcId> {
+        self.initial_holder
+    }
+
+    /// Whether gameplay can transfer this item's single copy from
+    /// its [`Self::initial_holder`] to the player exactly once.
+    pub fn is_unique_transferable(&self) -> bool {
+        self.initial_holder.is_some()
     }
 
     pub(crate) fn stacks(&self) -> bool {
@@ -535,14 +577,10 @@ impl ItemDefinition {
                 );
             }
         }
-        if self.id == ItemKind::BeaconCore && !matches!(self.kind, ItemType::QuestItem) {
-            return Err("The beacon core is a quest item");
-        }
-        if self.id == ItemKind::CellarKey && !matches!(self.kind, ItemType::QuestItem) {
-            return Err("The cellar key is a quest item");
-        }
-        if self.id == ItemKind::IlosLantern && !matches!(self.kind, ItemType::QuestItem) {
-            return Err("Ilo's lantern is a quest item");
+        if (self.id.is_unique_quest_item() || self.is_unique_transferable())
+            && !matches!(self.kind, ItemType::QuestItem)
+        {
+            return Err("A unique quest item must be a quest item");
         }
         if let Some(effects) = self.food_effects()
             && !effects.is_valid()

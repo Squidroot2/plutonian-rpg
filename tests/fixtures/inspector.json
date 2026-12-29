@@ -422,7 +422,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 66,
+  "format_version": 67,
   "inventory": {
     "entries": [
       {
@@ -481,6 +481,7 @@
       "reported_archive_hushcap",
       "returned_beacon_core"
     ],
+    "issued_unique_items": [],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",

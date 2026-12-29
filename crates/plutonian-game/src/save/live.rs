@@ -791,17 +791,43 @@ fn restore_npc_entity(
             loot.stacks.clear();
         }
     }
-    // As on checkpoint restore, a rebuilt dead keeper's fresh catalog
-    // bag must not hide a second cellar key beside the corpse stacks.
-    if actor.dead
-        && id == NpcId::Innkeeper
-        && let Some(mut bag) = world.get_mut::<Inventory>(entity)
-        && bag.count(crate::content::ItemKind::CellarKey) > 0
-    {
-        assert!(
-            bag.remove(crate::content::ItemKind::CellarKey, 1),
-            "the catalogued keeper carries the cellar key until it is issued"
-        );
+    // As on checkpoint restore, a rebuilt dead holder's fresh
+    // catalog bag must not hide a second copy of its unique item
+    // beside the corpse stacks: the bag copy goes whenever the item
+    // was already issued to the player or the saved corpse stacks
+    // already carry it, since the stacks are authoritative now.
+    if actor.dead {
+        let candidates: Vec<crate::content::ItemKind> = world
+            .get::<Inventory>(entity)
+            .map(|bag| {
+                bag.entries()
+                    .map(|entry| entry.item)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let journal = world.get_resource::<QuestJournal>();
+        let duplicates: Vec<crate::content::ItemKind> = candidates
+            .into_iter()
+            .filter(|&item| {
+                journal.is_some_and(|journal| journal.is_unique_item_issued(item))
+                    || record.corpse_loot.iter().any(|stack| stack.item == item)
+            })
+            .collect();
+        if !duplicates.is_empty()
+            && let Some(mut bag) = world.get_mut::<Inventory>(entity)
+        {
+            for item in duplicates {
+                // The whole rebuilt bag quantity goes: the saved
+                // corpse stacks are authoritative for every copy.
+                let quantity = bag.count(item);
+                assert!(
+                    bag.remove(item, quantity),
+                    "the catalogued holder carries {item} until it is issued"
+                );
+            }
+        }
     }
     settle_restored_resident(world, entity, id, record);
     if id == NpcId::Auditor

@@ -144,6 +144,21 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         keeper.corpse_loot = loot;
         keeper
     };
+    // Custody of the single copy is catalog-aware: structural
+    // decoding accepts the shape, `apply_catalogs` rejects the
+    // inconsistent checkpoints before live state is replaced.
+    let apply_catalogs = |snapshot: &mut Snapshot| {
+        snapshot.apply_catalogs(SaveCatalogs {
+            areas: &crate::content::test_areas(),
+            items: test_items(),
+            shops: crate::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: crate::content::test_placements(),
+            powers: crate::content::test_powers(),
+            recipes: crate::content::test_recipes(),
+            skills: crate::content::test_skills(),
+        })
+    };
 
     // A dead keeper holding the unlooted key is the one valid carrier.
     let mut unlooted = base.clone();
@@ -151,6 +166,17 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     assert!(unlooted.is_valid());
+    apply_catalogs(&mut unlooted).expect("the unlooted holder corpse keeps custody");
+
+    // A dead holder whose corpse does not carry the unissued copy
+    // strands the only key in a rebuilt catalog bag: reject it.
+    let mut stranded = base.clone();
+    stranded
+        .npcs
+        .insert(NpcId::Innkeeper, dead_keeper(Vec::new()));
+    let error = apply_catalogs(&mut stranded)
+        .expect_err("a dead holder must carry the unissued copy on the corpse");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // A living keeper carrying corpse loot is not a state the game writes.
     let mut living = base.clone();
@@ -162,7 +188,9 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // No other NPC's corpse may hold the key.
     let mut nemi_loot = base.clone();
     nemi_loot.npcs.insert(NpcId::Nemi, dead_keeper(vec![key]));
-    assert!(!nemi_loot.is_valid());
+    let error =
+        apply_catalogs(&mut nemi_loot).expect_err("only the holder's corpse may carry the key");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // Two copies anywhere in the snapshot cannot both be real.
     let mut duplicated = base.clone();
@@ -174,7 +202,8 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
-    assert!(!duplicated.is_valid());
+    let error = apply_catalogs(&mut duplicated).expect_err("two copies cannot both be real");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // The handed-over state: the player carries the key, the journal
     // records issuance, and the dead keeper's remaining corpse holds
@@ -193,19 +222,60 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         }]),
     );
     let mut journal = crate::quest::restore_test_journal(&handed_over.journal);
-    journal.record(QuestAction::ReceivedCellarKey);
+    journal.record_unique_item_issued(ItemKind::CellarKey);
     handed_over.journal = journal.snapshot();
     assert!(handed_over.is_valid(), "handover state must save");
+    apply_catalogs(&mut handed_over).expect("handover custody must load");
 
-    // A carried key without the issuance fact would rebuild a second
-    // copy beside the living keeper's catalog key.
+    // Storing the issued key in a chest is still carrying it:
+    // custody counts the backpack and every chest together (the
+    // hatch, reading the backpack alone, stays shut until the key
+    // is retrieved), and a second copy in either place is a
+    // duplicate.
+    let mut stored = handed_over.clone();
+    assert!(stored.inventory.remove(ItemKind::CellarKey, 1));
+    assert!(
+        stored
+            .chests
+            .get_mut(ChestId::Lamp)
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    apply_catalogs(&mut stored).expect("a stored issued key keeps custody");
+    let mut duplicated_chest = stored.clone();
+    assert!(
+        duplicated_chest
+            .inventory
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    let error = apply_catalogs(&mut duplicated_chest)
+        .expect_err("one copy across backpack and chests, never two");
+    assert!(error.contains("cellar_key"), "{error}");
+
+    // The lantern's owned flag likewise counts chest storage as
+    // carrying: owned with the copy only in a chest still saves.
+    let mut stored_lantern = handed_over.clone();
+    stored_lantern.lantern.owned = true;
+    assert!(stored_lantern.chests.get_mut(ChestId::Lamp).add(
+        ItemKind::IlosLantern,
+        1,
+        test_items()
+    ));
+    assert!(
+        stored_lantern.is_valid(),
+        "stored lantern keeps owned consistent"
+    );
+    apply_catalogs(&mut stored_lantern).expect("stored lantern loads");
+
+    // A carried key without the issuance record would rebuild a
+    // second copy beside the living keeper's catalog key.
     let mut carried_unissued = base.clone();
     assert!(
         carried_unissued
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
-    assert!(!carried_unissued.is_valid());
+    let error = apply_catalogs(&mut carried_unissued).expect_err("a carried key implies issuance");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // An issued key left on the corpse would duplicate on looting.
     let mut issued_on_corpse = base.clone();
@@ -213,9 +283,11 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.journal);
-    journal.record(QuestAction::ReceivedCellarKey);
+    journal.record_unique_item_issued(ItemKind::CellarKey);
     issued_on_corpse.journal = journal.snapshot();
-    assert!(!issued_on_corpse.is_valid());
+    let error =
+        apply_catalogs(&mut issued_on_corpse).expect_err("an issued key must sit with the player");
+    assert!(error.contains("cellar_key"), "{error}");
 
     // Encounter corpses never carry the key either.
     let mut encounter_loot = base.clone();
@@ -356,5 +428,30 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     assert_eq!(
         reloaded.get::<Visibility>(reloaded_guard),
         Some(&Visibility::Hidden)
+    );
+}
+
+/// The bed-save write path validates unique-item custody with the
+/// catalog before writing: a carried-but-unissued key would make
+/// an unloadable checkpoint, so the save fails instead of
+/// replacing the rollback checkpoint with it.
+#[test]
+fn bed_save_rejects_inconsistent_unique_custody() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    assert!(world.get_mut::<Inventory>(player).expect("player bag").add(
+        ItemKind::CellarKey,
+        1,
+        test_items()
+    ));
+    interact_with(&mut world, bed);
+    assert!(
+        world.resource::<RunSave>().checkpoint().is_none(),
+        "inconsistent custody must fail the save, not replace the checkpoint"
+    );
+    assert_eq!(
+        world.resource::<SaveNotice>().text,
+        Some("Could not save."),
+        "the failed save surfaces instead of reporting success"
     );
 }

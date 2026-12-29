@@ -6,12 +6,12 @@ use bevy::prelude::*;
 use plutonian_game::{
     GameState,
     combat::{Dead, LootedCorpseFade},
-    content::{ItemKind, Items},
+    content::Items,
     interaction::{CorpseLoot, INTERACT_HEIGHT, INTERACT_RANGE, LootTarget},
     inventory::Inventory,
     player::Player,
     player::PlayerWrite,
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
 };
 
 pub struct LootUiPlugin;
@@ -185,20 +185,53 @@ fn click(
             let Some(&stack) = loot.stacks.get(index) else {
                 return;
             };
-            if !inventory.add(stack.item, stack.quantity, &items) {
+            // A uniquely transferable item's stack moves through the
+            // gameplay transfer instead: the same issuance and
+            // ownership checks as the handover, removing the stack
+            // only on success. Ordinary stacks move directly.
+            let transferred = if items
+                .require(stack.item)
+                .is_ok_and(|()| items[stack.item].is_unique_transferable())
+            {
+                match &mut journal {
+                    Some(journal) => {
+                        plutonian_game::inventory::transfer_unique_item_from_corpse_stacks(
+                            stack.item,
+                            &items,
+                            journal,
+                            &mut loot.stacks,
+                            &mut inventory,
+                        )
+                    }
+                    // Without a journal there is no issuance
+                    // record to transfer against; leave the
+                    // stack where it lies.
+                    None => {
+                        if let Ok(mut notice) = notices.single_mut() {
+                            **notice = "That item cannot be taken right now.".into();
+                        }
+                        return;
+                    }
+                }
+            } else if inventory.add(stack.item, stack.quantity, &items) {
+                loot.stacks.remove(index);
+                Ok(())
+            } else {
+                Err(plutonian_game::inventory::UniqueTransferError::BagCannotHold)
+            };
+            if let Err(error) = transferred {
                 if let Ok(mut notice) = notices.single_mut() {
-                    **notice = "The backpack cannot hold this stack.".into();
+                    **notice = match error {
+                        plutonian_game::inventory::UniqueTransferError::BagCannotHold => {
+                            "The backpack cannot hold this stack.".into()
+                        }
+                        plutonian_game::inventory::UniqueTransferError::AlreadyIssued => {
+                            "That item has already been issued.".into()
+                        }
+                        error => format!("That item cannot be taken: {error}."),
+                    };
                 }
                 return;
-            }
-            loot.stacks.remove(index);
-            // Taking the keeper's cellar key from the corpse is the
-            // second issuance path; record it in the same journal fact
-            // the handover uses so no second key can ever be issued.
-            if stack.item == ItemKind::CellarKey
-                && let Some(journal) = &mut journal
-            {
-                journal.record(QuestAction::ReceivedCellarKey);
             }
             for (row_entity, mut row) in &mut rows {
                 if row.0 == index {
@@ -232,6 +265,7 @@ fn click(
 mod tests {
     use super::*;
     use plutonian_game::combat::Dead;
+    use plutonian_game::content::ItemKind;
     use plutonian_game::interaction::{CorpseLoot, InteractionTarget, Nearby};
     use plutonian_game::inventory::Pickup;
     use plutonian_game::player::PlayerWorldExt as _;

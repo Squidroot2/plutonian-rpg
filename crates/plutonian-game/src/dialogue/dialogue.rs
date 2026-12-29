@@ -381,14 +381,16 @@ impl DialogueCatalog {
         }
         for profile in &self.profiles {
             for topic in &profile.topics {
-                topic.validate_references(references).map_err(|error| {
-                    format!(
-                        "{}: Topic {}/{} {error}",
-                        profile.source,
-                        profile.id.key(),
-                        topic.id
-                    )
-                })?;
+                topic
+                    .validate_references(references, profile.id)
+                    .map_err(|error| {
+                        format!(
+                            "{}: Topic {}/{} {error}",
+                            profile.source,
+                            profile.id.key(),
+                            topic.id
+                        )
+                    })?;
             }
         }
         Ok(())
@@ -441,9 +443,14 @@ pub struct DialogueContextRef<'a> {
 }
 
 /// Borrows the live game state that dialogue effects change.
+/// `speaker_inventory` is the speaking NPC's own bag when it has
+/// one: the `TransferUniqueItem` effect moves the item's single
+/// copy out of it, so the handover is atomic with issuance.
+/// Every other effect leaves it untouched.
 pub struct DialogueContextMut<'a> {
     pub journal: Mut<'a, QuestJournal>,
     pub inventory: Mut<'a, Inventory>,
+    pub speaker_inventory: Option<&'a mut Inventory>,
     pub scrip: Mut<'a, Scrip>,
     pub known_recipes: Mut<'a, KnownRecipes>,
     pub items: &'a Items,
@@ -493,7 +500,11 @@ impl Topic {
         }
     }
 
-    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+    fn validate_references(
+        &self,
+        references: DialogueReferences<'_>,
+        speaker: NpcId,
+    ) -> Result<(), String> {
         if let Some(requirement) = self.requires_skill {
             requirement
                 .validate(references.skills)
@@ -501,7 +512,9 @@ impl Topic {
         }
         rules::validate_condition_references(&self.when, references)?;
         match &self.reply {
-            Reply::Outcomes(outcomes) => rules::validate_outcome_references(outcomes, references),
+            Reply::Outcomes(outcomes) => {
+                rules::validate_outcome_references(outcomes, references, speaker)
+            }
             Reply::Text(_) | Reply::Trade => Ok(()),
         }
     }
@@ -818,7 +831,15 @@ pub fn handle_input(
         ResMut<ShopUnlocks>,
         ResMut<ActiveMerchant>,
     ),
-    speakers: Query<(&Speaker, &Transform, Option<&Merchant>), Without<Dead>>,
+    mut speakers: Query<
+        (
+            &Speaker,
+            &Transform,
+            Option<&Merchant>,
+            Option<&mut Inventory>,
+        ),
+        Without<Dead>,
+    >,
     mut players: Query<
         (
             Entity,
@@ -834,7 +855,7 @@ pub fn handle_input(
             &mut OrderRank,
             Option<&BackgroundId>,
         ),
-        Without<Dead>,
+        (Without<Dead>, Without<Speaker>),
     >,
     spatial: SpatialQuery,
     hostility: Option<Res<crate::hostility::Hostility>>,
@@ -887,7 +908,7 @@ pub fn handle_input(
     };
     let Some((definition, charm_rank, merchant_id)) =
         catalog.profile(profile).and_then(|definition| {
-            let Ok((actor, transform, merchant)) = speakers.get(speaker) else {
+            let Ok((actor, transform, merchant, _)) = speakers.get(speaker) else {
                 return None;
             };
             let expected = match page {
@@ -924,9 +945,28 @@ pub fn handle_input(
         || hostility
             .as_deref()
             .is_some_and(|hostility| hostility.is_hostile(crate::guard::OUTPOST_GROUP));
+    // The speaker's own bag, for a handover effect to move the
+    // item's single copy out of. Fetched after the checks above
+    // have settled which speaker this conversation is with, and
+    // borrowed mutably only on a frame that actually chooses a
+    // topic: idle conversation frames must not deref-mutate the
+    // speaker's inventory and bump its change tick every frame.
+    // The `Mut` stays in a local so the context can borrow it for
+    // the whole conversation step.
+    let mut speaker_bag = speakers
+        .get_mut(speaker)
+        .ok()
+        .and_then(|(_, _, _, inventory)| inventory);
+    let chooses_topic = matches!(page, Page::Topics) && (clicked.is_some() || advance);
+    let speaker_inventory = if chooses_topic {
+        speaker_bag.as_deref_mut()
+    } else {
+        None
+    };
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,
+        speaker_inventory,
         scrip,
         known_recipes,
         items: &items,
@@ -1549,10 +1589,7 @@ mod tests {
                 ),
                 "can never hold",
             ),
-            (
-                topic("Not(Expects(ReceivedCellarKey))", plain),
-                "can never hold",
-            ),
+            (topic("Not(Expects(AttackedNemi))", plain), "can never hold"),
             (
                 topic(r#"HasItem(item: "no_such_item", count: 1)"#, plain),
                 "no_such_item",
@@ -1599,6 +1636,30 @@ mod tests {
         }
     }
 
+    /// Transfer effects validate against the speaking profile:
+    /// only the item's initial holder may perform the handover,
+    /// and a transferable copy moves through no other effect.
+    /// (`validate_with_topic` authors on Nemi's profile.)
+    #[test]
+    fn transfer_effects_validate_the_speaker_as_holder() {
+        for (effect, expected) in [
+            (
+                r#"TransferUniqueItem(item: "cellar_key")"#,
+                "held by innkeeper, not by speaker nemi",
+            ),
+            (
+                r#"GiveItem(item: "cellar_key", count: 1)"#,
+                "use TransferUniqueItem",
+            ),
+        ] {
+            let authored = format!(
+                r#"(id: "t", label: "Ask", when: [CanCarry(item: "cellar_key", count: 1)], reply: Outcomes([(id: "done", effects: [{effect}], text: "Done.")]))"#
+            );
+            let error = validate_with_topic(&authored).expect_err(effect);
+            assert!(error.contains(expected), "{effect}: {error}");
+        }
+    }
+
     /// The vocabulary Order lessons are authored with, resolved live:
     /// early credit for a known Power, rank and background gates,
     /// promotion, and a manual handover that a full backpack refuses.
@@ -1622,7 +1683,7 @@ mod tests {
         )
         .expect("lesson outcomes parse");
         rules::validate_outcomes(&outcomes, &[]).expect("lesson outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references())
+        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("lesson outcomes name catalogued content");
         let mystic: Vec<rules::Condition> =
             ron::from_str("[Background(mystic)]").expect("background condition parses");
@@ -1657,6 +1718,7 @@ mod tests {
                     let mut context = DialogueContextMut {
                         journal,
                         inventory,
+                        speaker_inventory: None,
                         scrip,
                         known_recipes,
                         items,
@@ -1715,6 +1777,122 @@ mod tests {
         // A higher rank still satisfies a lower gate.
         world.entity_mut(player).insert(OrderRank::Master);
         assert_eq!(run(&mut world, &unlearned, None).0, "ranked");
+    }
+
+    /// A transfer followed by a grant in one outcome is checked
+    /// against their combined capacity: with a single bag entry
+    /// key left, the transfer check reserves its entry in the
+    /// projection, the grant then cannot fit, and the whole
+    /// outcome is refused with both bags, issuance and quest
+    /// state unchanged. Making room lets the retry succeed once.
+    #[test]
+    fn transfer_and_grant_that_together_overflow_the_bag_apply_nothing() {
+        let outcomes: Vec<rules::Outcome> = ron::from_str(
+            r#"[(
+                id: "handover",
+                effects: [
+                    TransferUniqueItem(item: "cellar_key"),
+                    GiveItem(item: "battery", count: 1),
+                    RecordFact("asked_about_infestation"),
+                ],
+                text: "Done.",
+            )]"#,
+        )
+        .expect("handover outcomes parse");
+        let items = crate::content::test_items();
+        let mut world = World::new();
+        world.insert_resource(crate::quest::test_journal());
+        world.init_resource::<ShopUnlocks>();
+        let player = world
+            .spawn((
+                Inventory::<ItemKind>::default(),
+                Scrip::default(),
+                KnownRecipes::default(),
+                OrderRank::None,
+            ))
+            .id();
+        let mut keeper_bag = Inventory::default();
+        assert!(keeper_bag.add(ItemKind::CellarKey, 1, items));
+        let skills = SkillRanks::default();
+        let known = KnownPowers::default();
+        let run = |world: &mut World, keeper_bag: &mut Inventory| {
+            world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
+                world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+                    let (inventory, scrip, known_recipes, order_rank) = world
+                        .query::<(
+                            &mut Inventory,
+                            &mut Scrip,
+                            &mut KnownRecipes,
+                            &mut OrderRank,
+                        )>()
+                        .get_mut(world, player)
+                        .expect("the player carries the dialogue state");
+                    let mut context = DialogueContextMut {
+                        journal,
+                        inventory,
+                        speaker_inventory: Some(keeper_bag),
+                        scrip,
+                        known_recipes,
+                        items,
+                        skills: &skills,
+                        known_powers: &known,
+                        order_rank,
+                        background: None,
+                        charm: PriceMultiplier::default(),
+                        shop_unlocks,
+                        can_trade: false,
+                        guards_hostile: false,
+                    };
+                    rules::resolve(&outcomes, &mut context).map(|outcome| outcome.id.clone())
+                })
+            })
+        };
+
+        // One entry key left: the transfer would take it, leaving
+        // no entry for the grant.
+        world
+            .get_mut::<Inventory>(player)
+            .expect("backpack")
+            .next_key = u32::MAX - 1;
+        assert_eq!(
+            run(&mut world, &mut keeper_bag),
+            None,
+            "combined capacity refuses the whole outcome"
+        );
+        assert_eq!(
+            keeper_bag.count(ItemKind::CellarKey),
+            1,
+            "the holder keeps the key"
+        );
+        let bag = world.get::<Inventory>(player).expect("backpack");
+        assert_eq!(bag.count(ItemKind::CellarKey), 0, "nothing was granted");
+        assert_eq!(bag.count(ItemKind::Battery), 0, "nothing was granted");
+        let journal = world.resource::<QuestJournal>();
+        assert!(
+            !journal.is_unique_item_issued(ItemKind::CellarKey),
+            "issuance is unchanged"
+        );
+        assert!(
+            !journal.has_fact(FactId::new("asked_about_infestation")),
+            "quest state is unchanged"
+        );
+
+        world
+            .get_mut::<Inventory>(player)
+            .expect("backpack")
+            .next_key = 1;
+        assert_eq!(
+            run(&mut world, &mut keeper_bag).as_deref(),
+            Some("handover"),
+            "making room lets the retry succeed"
+        );
+        assert_eq!(keeper_bag.count(ItemKind::CellarKey), 0);
+        let bag = world.get::<Inventory>(player).expect("backpack");
+        assert_eq!(bag.count(ItemKind::CellarKey), 1);
+        assert_eq!(bag.count(ItemKind::Battery), 1);
+        let journal = world.resource::<QuestJournal>();
+        assert!(journal.is_unique_item_issued(ItemKind::CellarKey));
+        assert!(journal.has_fact(FactId::new("asked_about_infestation")));
     }
 
     #[test]
@@ -1882,6 +2060,7 @@ mod tests {
                     let mut context = DialogueContextMut {
                         journal: journal.reborrow(),
                         inventory: inventory.reborrow(),
+                        speaker_inventory: None,
                         items: &items,
                         known_recipes: known_recipes.reborrow(),
                         scrip: scrip.reborrow(),
@@ -2008,6 +2187,7 @@ mod tests {
                         let mut context = DialogueContextMut {
                             journal: journal.reborrow(),
                             inventory: inventory.reborrow(),
+                            speaker_inventory: None,
                             items: &items,
                             known_recipes: recipes.reborrow(),
                             scrip: scrip.reborrow(),
@@ -2061,6 +2241,7 @@ mod tests {
         DialogueContextMut {
             journal,
             inventory,
+            speaker_inventory: None,
             scrip,
             known_recipes,
             items,
@@ -2133,6 +2314,7 @@ mod tests {
                 let mut context = DialogueContextMut {
                     journal,
                     inventory,
+                    speaker_inventory: None,
                     scrip,
                     known_recipes,
                     items,
@@ -2210,7 +2392,7 @@ mod tests {
         let outcomes: Vec<rules::Outcome> =
             ron::from_str(authored).expect("fixture outcomes parse");
         rules::validate_outcomes(&outcomes, &[]).expect("fixture outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references())
+        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("fixture outcomes name catalogued content");
         outcomes
     }

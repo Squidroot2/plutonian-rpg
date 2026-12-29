@@ -13,7 +13,6 @@ These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| `ReceivedCellarKey` | An item transfer effect, so the key is not special-cased on the keeper, the corpse and the console |
 | `SpokeToAuditor`, `TalkedToNemi` | Facts, once the camera and Nemi readers have a data-facing hook |
 | Guard hostility blocking *Find Your Footing* | A quest prerequisite any quest can declare |
 | The required quest list and `QuestId` constants | Shrinks as the readers above move; keep only the quests a mechanic names |

@@ -1033,6 +1033,16 @@ fn reload_checkpoint(app: &mut App) {
 /// Choose a keeper topic against the live player and journal, and return
 /// the outcome it reached, or `None` when the keeper does not offer it.
 fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
+    // The keeper's bag is taken out for the synchronous dialogue
+    // call (no systems run meanwhile) and put back afterwards, so
+    // a handover moves the actual copy out of it.
+    let keeper = innkeeper(app.world_mut());
+    let mut keeper_inventory = std::mem::take(
+        &mut *app
+            .world_mut()
+            .get_mut::<Inventory>(keeper)
+            .expect("keeper bag"),
+    );
     let mut result = None;
     app.world_mut()
         .resource_scope(|world, journal: Mut<QuestJournal>| {
@@ -1052,6 +1062,7 @@ fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
                     let mut context = DialogueContextMut {
                         journal,
                         inventory,
+                        speaker_inventory: Some(&mut keeper_inventory),
                         scrip,
                         known_recipes,
                         items: &items,
@@ -1068,6 +1079,9 @@ fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
                 });
             });
         });
+    *app.world_mut()
+        .get_mut::<Inventory>(keeper)
+        .expect("keeper bag") = keeper_inventory;
     result
 }
 
@@ -1147,7 +1161,7 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReceivedCellarKey)
+            .is_unique_item_issued(ItemKind::CellarKey)
     );
     step_until(&mut app, 50, |world| {
         world
@@ -1224,6 +1238,51 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
     fs::remove_dir_all(directory).expect("remove test saves");
 }
 
+/// Dying after taking the key from the corpse rolls back to the
+/// checkpoint saved before the take: issuance, holding and door
+/// access (the hatch reads only the bag) all revert with it, the
+/// key waits in the corpse again, and taking it once more issues
+/// it once more.
+fn death_rollback_restores_the_unlooted_cellar_key(app: &mut App) {
+    let key = Pickup {
+        item: ItemKind::CellarKey,
+        quantity: 1,
+    };
+    let player = app.world().player_entity();
+    defeat(app, player);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(app);
+    let restored = innkeeper(app.world_mut());
+    assert_eq!(keeper_corpse_stacks(app.world(), restored), [key]);
+    assert_keeper_bag_keyless(app.world(), restored);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        0,
+        "death rollback returns door access to the checkpoint state"
+    );
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_unique_item_issued(ItemKind::CellarKey)
+    );
+    take_corpse_stack(app, restored, 0);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_unique_item_issued(ItemKind::CellarKey)
+    );
+}
+
 #[test]
 fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     let mut app = playing_game();
@@ -1269,7 +1328,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReceivedCellarKey)
+            .is_unique_item_issued(ItemKind::CellarKey)
     );
 
     // Travel away and back with Nivalis Basin absent; the unlooted key
@@ -1360,9 +1419,13 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ReceivedCellarKey)
+            .is_unique_item_issued(ItemKind::CellarKey)
     );
     assert!(keeper_corpse_stacks(app.world(), restored).is_empty());
+
+    // Dying rolls back to the checkpoint saved before the take,
+    // then taking the key once more issues it once more.
+    death_rollback_restores_the_unlooted_cellar_key(&mut app);
 
     // Saving after taking the key keeps exactly one copy, with the
     // player, after a checkpoint reload.
@@ -1417,7 +1480,7 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
         1
     );
     let journal = world.resource::<QuestJournal>();
-    assert!(journal.has_occurred(QuestAction::ReceivedCellarKey));
+    assert!(journal.is_unique_item_issued(ItemKind::CellarKey));
     assert_eq!(journal.status(INN_INFESTATION), None);
     assert!(!journal.can_start_on_fact(
         INN_INFESTATION,

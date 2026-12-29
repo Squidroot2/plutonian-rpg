@@ -271,14 +271,20 @@
                     label: "I'll clear the stores and the cellar.",
                     when: [HasFact("asked_about_infestation"), CanStartOnFact(quest: "inn_infestation", fact: "accepted_inn_infestation")],
                     reply: Outcomes([
-                        // ReceivedCellarKey withdraws the keeper's own copy, so exactly one key exists.
+                        // Already holding the issued key (however it reached the player),
+                        // acceptance starts the hunt without a second handover.
+                        (
+                            id: "infestation_already_has_key",
+                            when: [HasItem(item: "cellar_key", count: 1)],
+                            effects: [RecordFact("accepted_inn_infestation")],
+                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                        ),
+                        // Otherwise the handover transfers the keeper's single
+                        // copy atomically and records its issuance.
                         (
                             id: "infestation_accepted",
-                            when: [Any([
-                                HasItem(item: "cellar_key", count: 1),
-                                All([Not(Occurred(ReceivedCellarKey)), CanCarry(item: "cellar_key", count: 1)]),
-                            ])],
-                            effects: [EnsureItem(item: "cellar_key", count: 1), Record(ReceivedCellarKey), RecordFact("accepted_inn_infestation")],
+                            when: [All([Not(UniqueItemIssued("cellar_key")), CanCarry(item: "cellar_key", count: 1)])],
+                            effects: [TransferUniqueItem(item: "cellar_key"), RecordFact("accepted_inn_infestation")],
                             text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
                         ),
                         (

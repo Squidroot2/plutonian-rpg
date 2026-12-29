@@ -1094,6 +1094,7 @@ fn drive(
         | ArenaStep::Fall(..)
         | ArenaStep::Recover => check_beacon_quest(
             &bag,
+            &items,
             ui,
             step,
             core_checked,
@@ -1667,6 +1668,7 @@ fn click_journal_toggle(
 
 fn check_beacon_quest(
     inventory: &Inventory,
+    items: &Items,
     ui: Res<InventoryUiState>,
     mut step: ResMut<ArenaStep>,
     mut core_checked: Local<bool>,
@@ -1769,7 +1771,7 @@ fn check_beacon_quest(
         ArenaStep::CheckCore => {
             assert_eq!(ui.selected_item(), Some(ItemKind::BeaconCore));
             assert_eq!(
-                ui.amount(inventory),
+                ui.amount(items, inventory),
                 None,
                 "the core must be protected in inventory"
             );

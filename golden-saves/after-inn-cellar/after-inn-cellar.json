@@ -916,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 66,
+  "format_version": 67,
   "inventory": {
     "entries": [
       {
@@ -968,6 +968,9 @@
       "reported_inn_infestation",
       "returned_beacon_core"
     ],
+    "issued_unique_items": [
+      "cellar_key"
+    ],
     "occurred": [
       "TalkedToNemi",
       "RecoveredCore",
@@ -977,8 +980,7 @@
       "ReturnedThroughRelayHatch",
       "RestedAtBed",
       "SpokeToAuditor",
-      "AuditorAtInn",
-      "ReceivedCellarKey"
+      "AuditorAtInn"
     ],
     "progress": {
       "auditor_meeting": {

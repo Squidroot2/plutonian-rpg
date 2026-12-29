@@ -399,6 +399,7 @@
         weight_hg: 5,
         pickup_model: "models/scrap.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        initial_holder: Some("innkeeper"),
         kind: QuestItem,
     ),
     (

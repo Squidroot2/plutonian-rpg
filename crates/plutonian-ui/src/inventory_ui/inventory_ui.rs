@@ -63,9 +63,9 @@ impl InventoryUiState {
         self.selected.map(InventoryRow::item)
     }
 
-    pub fn amount(&self, inventory: &Inventory) -> Option<u32> {
+    pub fn amount(&self, items: &Items, inventory: &Inventory) -> Option<u32> {
         let row = self.selected?;
-        let available = row.available_to_drop(inventory);
+        let available = row.available_to_drop(items, inventory);
         if !row.bag_entry(inventory)?.is_stack() {
             return (available > 0).then_some(1);
         }
@@ -97,12 +97,12 @@ impl InventoryUiState {
         self.popup.is_some()
     }
 
-    pub(super) fn open_drop(&mut self, inventory: &Inventory) {
+    pub(super) fn open_drop(&mut self, items: &Items, inventory: &Inventory) {
         if !self.drop_open
             && !self.popup_is_open()
             && self
                 .selected
-                .is_some_and(|row| row.available_to_drop(inventory) > 0)
+                .is_some_and(|row| row.available_to_drop(items, inventory) > 0)
         {
             self.drop_open = true;
             self.quantity = "1".into();
@@ -125,14 +125,14 @@ impl InventoryUiState {
         .then_some(entry.key)
     }
 
-    fn step(&mut self, inventory: &Inventory, direction: i32) {
+    fn step(&mut self, items: &Items, inventory: &Inventory, direction: i32) {
         let Some(row) = self
             .selected
             .filter(|_| self.uses_quantity_picker(inventory))
         else {
             return;
         };
-        let max = row.available_to_drop(inventory);
+        let max = row.available_to_drop(items, inventory);
         if max == 0 {
             return;
         }
@@ -180,9 +180,11 @@ impl InventoryRow {
         }
     }
 
-    pub(super) fn available_to_drop(self, inventory: &Inventory) -> u32 {
+    pub(super) fn available_to_drop(self, items: &Items, inventory: &Inventory) -> u32 {
         self.bag_entry(inventory)
-            .filter(|entry| !entry.item.is_unique_quest_item())
+            .filter(|entry| {
+                !entry.item.is_unique_quest_item() && !items[entry.item].is_unique_transferable()
+            })
             .map_or(0, InventoryEntry::quantity)
     }
 }
@@ -970,7 +972,7 @@ fn action(
                 commands.trigger(EatFood(key));
             }
         }
-        InventoryAction::Drop => ui.open_drop(&inventory),
+        InventoryAction::Drop => ui.open_drop(&items, &inventory),
         InventoryAction::Actions if !equip.warning_is_open() => {
             if ui.open_popup() {
                 notice.0.clear();
@@ -980,10 +982,10 @@ fn action(
             ui.cancel_drop();
         }
         InventoryAction::ConfirmDrop => {
-            confirm_drop(&mut ui, &inventory, &mut commands);
+            confirm_drop(&mut ui, &items, &inventory, &mut commands);
         }
-        InventoryAction::Minus if ui.drop_is_open() => ui.step(&inventory, -1),
-        InventoryAction::Plus if ui.drop_is_open() => ui.step(&inventory, 1),
+        InventoryAction::Minus if ui.drop_is_open() => ui.step(&items, &inventory, -1),
+        InventoryAction::Plus if ui.drop_is_open() => ui.step(&items, &inventory, 1),
         InventoryAction::Quantity if ui.drop_is_open() && ui.uses_quantity_picker(&inventory) => {
             ui.editing = true;
             ui.replace = true;
@@ -1059,10 +1061,15 @@ impl EquipFeedback<'_, '_> {
     }
 }
 
-fn confirm_drop(ui: &mut InventoryUiState, inventory: &Inventory, commands: &mut Commands) {
+fn confirm_drop(
+    ui: &mut InventoryUiState,
+    items: &Items,
+    inventory: &Inventory,
+    commands: &mut Commands,
+) {
     if ui.drop_is_open()
         && let (Some(InventoryRow::Bag(_, key)), Some(quantity)) =
-            (ui.selected, ui.amount(inventory))
+            (ui.selected, ui.amount(items, inventory))
     {
         ui.cancel_drop();
         commands.trigger(DropRequest { key, quantity });
@@ -1146,6 +1153,7 @@ fn menu_action_confirms_drop(bindings: &Keybinds, event: &KeyboardInput, editing
 
 pub(super) fn edit_quantity(
     mut events: MessageReader<KeyboardInput>,
+    items: Res<Items>,
     mut ui: ResMut<InventoryUiState>,
     inventory: PlayerRead<Inventory>,
     menu: Res<PlayerMenu>,
@@ -1162,16 +1170,16 @@ pub(super) fn edit_quantity(
         return;
     }
     if bindings.just_pressed(Control::Drop, &keys) {
-        ui.open_drop(&inventory);
+        ui.open_drop(&items, &inventory);
         events.clear();
         return;
     }
     if ui.drop_is_open() && ui.uses_quantity_picker(&inventory) {
         if bindings.just_pressed(Control::MenuLeft, &keys) {
-            ui.step(&inventory, -1);
+            ui.step(&items, &inventory, -1);
         }
         if bindings.just_pressed(Control::MenuRight, &keys) {
-            ui.step(&inventory, 1);
+            ui.step(&items, &inventory, 1);
         }
     }
     for event in events.read() {
@@ -1180,8 +1188,8 @@ pub(super) fn edit_quantity(
         }
         let confirms = menu_action_confirms_drop(&bindings, event, ui.editing);
         match &event.logical_key {
-            Key::ArrowUp => ui.step(&inventory, 1),
-            Key::ArrowDown => ui.step(&inventory, -1),
+            Key::ArrowUp => ui.step(&items, &inventory, 1),
+            Key::ArrowDown => ui.step(&items, &inventory, -1),
             Key::Backspace if ui.editing => {
                 if ui.replace {
                     ui.quantity.clear();
@@ -1195,7 +1203,7 @@ pub(super) fn edit_quantity(
                 ui.replace = false;
             }
             _ if confirms => {
-                confirm_drop(&mut ui, &inventory, &mut commands);
+                confirm_drop(&mut ui, &items, &inventory, &mut commands);
             }
             _ if ui.editing => {
                 if let Some(text) = &event.text
@@ -1277,14 +1285,14 @@ pub(super) fn reconcile_selection(
     }) {
         ui.equip_slot = None;
     }
-    if ui.drop_is_open() && !selection_is_droppable(&ui, &inventory) {
+    if ui.drop_is_open() && !selection_is_droppable(&ui, &items, &inventory) {
         ui.cancel_drop();
     }
 }
 
-fn selection_is_droppable(ui: &InventoryUiState, inventory: &Inventory) -> bool {
+fn selection_is_droppable(ui: &InventoryUiState, items: &Items, inventory: &Inventory) -> bool {
     ui.selected
-        .is_some_and(|row| row.available_to_drop(inventory) > 0)
+        .is_some_and(|row| row.available_to_drop(items, inventory) > 0)
 }
 
 fn refresh_controls(
@@ -1309,7 +1317,7 @@ fn refresh_controls(
                 ranks.rank(AttributeId::Marksmanship),
             )
         });
-    let droppable = !ui.popup_is_open() && selection_is_droppable(&ui, &inventory);
+    let droppable = !ui.popup_is_open() && selection_is_droppable(&ui, &items, &inventory);
     let edible = ui.selected_food(&items, &inventory).is_some();
     for mut node in &mut nodes.p0() {
         set_display(&mut node, ui.drop_is_open());
@@ -1347,7 +1355,7 @@ fn refresh_controls(
                 false,
                 ui.selected.is_none() || ui.drop_is_open() || ui.popup_is_open(),
             ),
-            InventoryAction::ConfirmDrop => (true, false, ui.amount(&inventory).is_none()),
+            InventoryAction::ConfirmDrop => (true, false, ui.amount(&items, &inventory).is_none()),
             InventoryAction::Quantity => (ui.uses_quantity_picker(&inventory), ui.editing, false),
             InventoryAction::Minus | InventoryAction::Plus => {
                 (ui.uses_quantity_picker(&inventory), false, false)
@@ -1485,13 +1493,13 @@ fn refresh_labels(
                 Some(row) if ui.uses_quantity_picker(&inventory) => format!(
                     "Quantity to drop for {} (up to {})",
                     items[row.item()].name(),
-                    row.available_to_drop(&inventory)
+                    row.available_to_drop(&items, &inventory)
                 ),
                 Some(InventoryRow::Bag(item, _)) => format!("Drop one {}?", items[item].name()),
                 _ => String::new(),
             },
             PanelText::Notice(tab) if menu.is_on(tab) => {
-                if ui.drop_is_open() && ui.amount(&inventory).is_none() {
+                if ui.drop_is_open() && ui.amount(&items, &inventory).is_none() {
                     "Enter a quantity from 1 to the available count.".into()
                 } else {
                     notice.0.clone()
@@ -2170,24 +2178,24 @@ mod tests {
             selected: Some(bag_row(&inventory, ItemKind::FieldArmor)),
             ..default()
         };
-        ui.open_drop(&inventory);
+        ui.open_drop(test_items(), &inventory);
         assert!(ui.drop_is_open());
         assert!(!ui.uses_quantity_picker(&inventory));
         assert!(!ui.editing);
-        ui.step(&inventory, 1);
-        assert_eq!(ui.amount(&inventory), Some(1));
+        ui.step(test_items(), &inventory, 1);
+        assert_eq!(ui.amount(test_items(), &inventory), Some(1));
         assert!(ui.cancel_drop());
 
         ui.selected = Some(bag_row(&inventory, ItemKind::Battery));
-        ui.open_drop(&inventory);
+        ui.open_drop(test_items(), &inventory);
         assert!(ui.uses_quantity_picker(&inventory));
         for text in ["", "0", "3", "-1", "1.5", "4294967296"] {
             ui.quantity = text.into();
-            assert_eq!(ui.amount(&inventory), None);
+            assert_eq!(ui.amount(test_items(), &inventory), None);
         }
         ui.quantity = "1".into();
-        ui.step(&inventory, 1);
-        assert_eq!(ui.amount(&inventory), Some(2));
+        ui.step(test_items(), &inventory, 1);
+        assert_eq!(ui.amount(test_items(), &inventory), Some(2));
         assert!(ui.cancel_drop());
 
         for row in [
@@ -2195,9 +2203,9 @@ mod tests {
             bag_row(&inventory, ItemKind::BeaconCore),
         ] {
             ui.selected = Some(row);
-            ui.open_drop(&inventory);
+            ui.open_drop(test_items(), &inventory);
             assert!(!ui.drop_is_open());
-            assert_eq!(ui.amount(&inventory), None);
+            assert_eq!(ui.amount(test_items(), &inventory), None);
         }
     }
 

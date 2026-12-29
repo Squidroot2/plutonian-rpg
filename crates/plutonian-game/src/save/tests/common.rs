@@ -2286,6 +2286,16 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
         .expect("innkeeper health")
         .set_current(0.0);
     world.entity_mut(innkeeper).insert(Dead);
+    // Death resolution has moved the keeper's bag into lootable
+    // stacks, cellar key included: the realistic dead-holder state
+    // checkpoint custody requires.
+    world.entity_mut(innkeeper).insert(CorpseLoot {
+        stacks: vec![Pickup {
+            item: ItemKind::CellarKey,
+            quantity: 1,
+        }],
+        area: AreaId::NivalisBasin,
+    });
     let merchant_id = ShopId::new("tovan");
     let merchant = world
         .spawn(Merchant::new(

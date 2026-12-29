@@ -423,12 +423,13 @@ pub(crate) fn save_at_bed(
         ),
         (Without<Nemi>, Without<Player>),
     >,
-    (next, mut collected, placements, npcs, skills): (
+    (next, mut collected, placements, npcs, skills, items): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
         Res<Placements>,
         Res<Npcs>,
         Res<Skills>,
+        Res<Items>,
     ),
     (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks, catalog): (
         ResMut<QuestJournal>,
@@ -574,7 +575,15 @@ pub(crate) fn save_at_bed(
         ),
         *experience,
     );
-    let text = match slot.save(snapshot, &mut run) {
+    // Custody of uniquely transferable copies is catalog-aware, so
+    // the write path validates it here: a checkpoint that loading
+    // would reject must fail the save now, not replace the rollback
+    // checkpoint with an unloadable file.
+    let saved = snapshot
+        .validate_unique_custody(&items)
+        .map_err(std::io::Error::other)
+        .and_then(|()| slot.save(snapshot, &mut run));
+    let text = match saved {
         Ok(()) => {
             commit_sleep_effects(
                 &mut clock,
@@ -1098,16 +1107,33 @@ pub(super) fn restore_actors(
             if let Some(loot) = &mut loot {
                 if saved.actor.dead {
                     loot.stacks.clone_from(&saved.corpse_loot);
-                    // The fresh catalog loadout still carries its cellar
-                    // key; the saved corpse stacks are now authoritative,
-                    // so no second copy may ride in the dead keeper's bag.
-                    if let Some(bag) = &mut bag
-                        && bag.count(crate::content::ItemKind::CellarKey) > 0
-                    {
-                        assert!(
-                            bag.remove(crate::content::ItemKind::CellarKey, 1),
-                            "the catalogued keeper carries the cellar key until it is issued"
-                        );
+                    // The fresh catalog loadout still carries the
+                    // holder's unique item; the saved corpse stacks
+                    // are now authoritative, so no second copy may
+                    // ride in the dead holder's bag. The bag copy
+                    // goes whenever the item was already issued to
+                    // the player or the corpse stacks carry it.
+                    if let Some(bag) = &mut bag {
+                        let duplicates: Vec<ItemKind> = bag
+                            .entries()
+                            .map(|entry| entry.item)
+                            .filter(|&item| {
+                                journal.is_unique_item_issued(item)
+                                    || saved.corpse_loot.iter().any(|stack| stack.item == item)
+                            })
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect();
+                        for item in duplicates {
+                            // The whole rebuilt bag quantity goes:
+                            // the saved corpse stacks are
+                            // authoritative for every copy.
+                            let quantity = bag.count(item);
+                            assert!(
+                                bag.remove(item, quantity),
+                                "the catalogued holder carries {item} until it is issued"
+                            );
+                        }
                     }
                 } else {
                     loot.stacks.clear();

@@ -612,6 +612,10 @@ fn drop_items(
         notice.0 = "That item is no longer in the bag.".into();
         return;
     };
+    if item.is_unique_quest_item() || items[item].is_unique_transferable() {
+        notice.0 = "That item cannot be dropped.".into();
+        return;
+    }
     let placement = find_drop_position(&items, &spatial, entity, transform, item);
     let pickup = inventory.drop_entry(request.key, request.quantity, placement);
     if let Some(pickup) = pickup {

@@ -5,15 +5,34 @@ use plutonian_game::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK, MIN_RANK},
     camera::{SsaoPreference, SsaoSupport},
     combat::{Dead, Health},
-    content::{ItemKind, Items},
+    content::{ItemKind, Items, NpcId},
     food::Meal,
-    inventory::Inventory,
+    interaction::CorpseLoot,
+    inventory::{
+        Inventory, UniqueTransferError, transfer_unique_item_from_corpse_stacks,
+        transfer_unique_item_from_inventory,
+    },
     player::{
         MovementTuning, Player, Stamina, TuningEdit, TuningField, TuningTrial,
         WALK_STAMINA_RECOVERY_FACTOR,
     },
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
 };
+
+/// Every NPC who might currently hold a uniquely transferable
+/// item, living (bag) or dead (corpse stacks). The player is
+/// excluded so this query stays disjoint from the player query.
+type Holders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static NpcId,
+        &'static mut Inventory,
+        Option<&'static mut CorpseLoot>,
+        Option<&'static Dead>,
+    ),
+    Without<Player>,
+>;
 use strum::VariantArray;
 
 const COMMANDS: &[(&str, &str)] = &[
@@ -153,6 +172,7 @@ pub(super) fn execute(
         Without<Dead>,
     >,
     items: Res<Items>,
+    mut holders: Holders<'_, '_>,
     mut journal: ResMut<QuestJournal>,
     mut tuning: ResMut<MovementTuning>,
     mut watches: ResMut<Watches>,
@@ -192,7 +212,7 @@ pub(super) fn execute(
         }
         ("god", args) => switch(name, &mut health.god_mode, args),
         ("items", [] | [_]) => list_items(&items, args.first().copied().unwrap_or_default()),
-        ("give", [item]) => grant(item, &items, &mut bag, &mut journal),
+        ("give", [item]) => grant(item, &items, &mut bag, &mut journal, &mut holders),
         ("attribute", args) => attribute(args, ranks.reborrow()),
         ("movement", []) => hud::settings(&tuning, &player),
         (cmd, args) if cmd.starts_with("movement.") => {
@@ -220,18 +240,65 @@ fn list_items(items: &Items, filter: &str) -> String {
     }
 }
 
-fn grant(name: &str, items: &Items, bag: &mut Inventory, journal: &mut QuestJournal) -> String {
+fn grant(
+    name: &str,
+    items: &Items,
+    bag: &mut Inventory,
+    journal: &mut QuestJournal,
+    holders: &mut Holders<'_, '_>,
+) -> String {
     let Some(id) = items.ids().find(|id| id.as_str() == name) else {
         return format!("Unknown item: {name}. Use items to browse the catalog.");
     };
+    // A uniquely transferable item is never created from nothing:
+    // the grant requests the same one-time transfer from its
+    // current holder (living bag or corpse stacks) that dialogue
+    // and looting use, with the same checks.
+    if items[id].is_unique_transferable() {
+        return grant_unique(id, items, bag, journal, holders);
+    }
     if !bag.add(id, 1, items) {
         return format!("Cannot add more of {}", items[id].name());
     }
-    // Checkpoint validation requires issued keys to have a custody record.
-    if id == ItemKind::CellarKey {
-        journal.record(QuestAction::ReceivedCellarKey);
-    }
     format!("{}: Added 1   In bag {}", items[id].name(), bag.count(id))
+}
+
+fn grant_unique(
+    item: ItemKind,
+    items: &Items,
+    bag: &mut Inventory,
+    journal: &mut QuestJournal,
+    holders: &mut Holders<'_, '_>,
+) -> String {
+    let holder_id = items[item]
+        .initial_holder()
+        .expect("checked uniquely transferable");
+    let Some((_, mut holder_bag, mut corpse_loot, dead)) =
+        holders.iter_mut().find(|(npc, _, _, _)| **npc == holder_id)
+    else {
+        return format!(
+            "{}: its holder {holder_id} is not here to take it from.",
+            items[item].name()
+        );
+    };
+    let result = if dead.is_some() {
+        match corpse_loot.as_deref_mut() {
+            Some(loot) => {
+                transfer_unique_item_from_corpse_stacks(item, items, journal, &mut loot.stacks, bag)
+            }
+            None => Err(UniqueTransferError::HolderHasNoCopy),
+        }
+    } else {
+        transfer_unique_item_from_inventory(item, items, journal, &mut holder_bag, bag)
+    };
+    match result {
+        Ok(()) => format!(
+            "{}: Added 1   In bag {}",
+            items[item].name(),
+            bag.count(item)
+        ),
+        Err(error) => format!("{}: cannot grant ({error})", items[item].name()),
+    }
 }
 
 fn attribute(args: &[&str], mut ranks: Mut<'_, AttributeRanks>) -> String {
