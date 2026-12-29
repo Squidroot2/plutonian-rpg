@@ -23,7 +23,7 @@ import prepare_release  # noqa: E402
 def _save_rs(version: int) -> str:
     lo = version & 0xFF
     hi = (version >> 8) & 0xFF
-    return f'pub(super) const HEADER: &[u8; 6] = b"PLUT\\x{lo:02x}\\x{hi:02x}";\n'
+    return f'pub(super) const HEADER: &[u8; 8] = b"PLUT\\x{lo:02x}\\x{hi:02x}\\x00\\x00";\n'
 
 
 def _cargo_toml(version: str) -> str:
@@ -378,6 +378,8 @@ class VersionAndSavePolicyTests(unittest.TestCase):
     def test_reuses_bump_save_version_parser(self) -> None:
         self.assertEqual(policy.parse_save_header_version(_save_rs(0x30)), 0x30)
         self.assertEqual(policy.parse_save_header_version(_save_rs(0x0102)), 0x0102)
+        two_byte = r'const HEADER: &[u8; 6] = b"PLUT\x02\x01";'
+        self.assertEqual(policy.parse_save_header_version(two_byte), 0x0102)
         with self.assertRaises(policy.ReleasePolicyError):
             policy.parse_save_header_version('const HEADER: u8 = 1;')
 

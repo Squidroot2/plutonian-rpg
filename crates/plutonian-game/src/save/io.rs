@@ -69,7 +69,7 @@ pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct InspectorDocument {
-    format_version: u16,
+    format_version: u32,
     #[serde(flatten)]
     checkpoint: StoredCheckpoint,
 }

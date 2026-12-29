@@ -2,14 +2,14 @@
 use super::*;
 use std::ops::Range;
 
-// Byte offsets after the six `HEADER` bytes. Integers are little-endian.
-const CODEC: usize = 6;
-const NAME_LEN: usize = 7;
-const DAY: Range<usize> = 8..12;
-const STORED_LEN: Range<usize> = 12..16;
-const DECODED_LEN: Range<usize> = 16..20;
-const NAME: Range<usize> = 20..116;
-const RESERVED: Range<usize> = 116..FILE_HEADER_LEN;
+// Byte offsets after the eight `HEADER` bytes. Integers are little-endian.
+const CODEC: usize = 8;
+const NAME_LEN: usize = 9;
+const DAY: Range<usize> = 10..14;
+const STORED_LEN: Range<usize> = 14..18;
+const DECODED_LEN: Range<usize> = 18..22;
+const NAME: Range<usize> = 22..118;
+const RESERVED: Range<usize> = 118..FILE_HEADER_LEN;
 
 /// The only codec of this format version: uncompressed bitcode.
 const RAW_CODEC: u8 = 0;

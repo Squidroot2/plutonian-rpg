@@ -446,13 +446,23 @@ fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
         // (label, bytes when listed, bytes when chosen, expected error)
         let cases = [
             ("missing file", valid.clone(), None, "missing"),
-            ("changed preview", valid.clone(), Some(edited(8)), "changed"),
+            (
+                "changed preview",
+                valid.clone(),
+                Some(edited(10)),
+                "changed",
+            ),
             ("malformed body", garbled.clone(), Some(garbled), ""),
-            ("day mismatch", edited(8), Some(edited(8)), "does not match"),
+            (
+                "day mismatch",
+                edited(10),
+                Some(edited(10)),
+                "does not match",
+            ),
             (
                 "name mismatch",
-                edited(20),
-                Some(edited(20)),
+                edited(22),
+                Some(edited(22)),
                 "does not match",
             ),
             (

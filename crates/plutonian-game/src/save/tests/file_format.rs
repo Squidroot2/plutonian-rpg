@@ -34,8 +34,8 @@ fn set_payload_len(bytes: &mut [u8], len: usize) {
     let len = u32::try_from(len)
         .expect("test payload fits u32")
         .to_le_bytes();
-    bytes[12..16].copy_from_slice(&len);
-    bytes[16..20].copy_from_slice(&len);
+    bytes[14..18].copy_from_slice(&len);
+    bytes[18..22].copy_from_slice(&len);
 }
 
 #[test]
@@ -92,15 +92,15 @@ fn malformed_headers_list_as_unreadable_and_can_be_deleted() {
     let payload_len = valid.len() - FILE_HEADER_LEN;
     let cases: [(&str, &dyn Fn(&mut Vec<u8>)); 15] = [
         ("previous version", &|bytes| {
-            bytes[4..6].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
+            bytes[4..8].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
         }),
-        ("unsupported codec", &|bytes| bytes[6] = 1),
-        ("empty name", &|bytes| bytes[7] = 0),
-        ("name longer than its field", &|bytes| bytes[7] = 97),
-        ("invalid UTF-8 name", &|bytes| bytes[20] = 0xFF),
-        ("nonzero name padding", &|bytes| bytes[115] = 1),
+        ("unsupported codec", &|bytes| bytes[8] = 1),
+        ("empty name", &|bytes| bytes[9] = 0),
+        ("name longer than its field", &|bytes| bytes[9] = 97),
+        ("invalid UTF-8 name", &|bytes| bytes[22] = 0xFF),
+        ("nonzero name padding", &|bytes| bytes[117] = 1),
         ("nonzero reserved byte", &|bytes| bytes[127] = 1),
-        ("unequal raw lengths", &|bytes| bytes[16] ^= 1),
+        ("unequal raw lengths", &|bytes| bytes[18] ^= 1),
         ("length unlike the file", &|bytes| {
             set_payload_len(bytes, payload_len + 1);
         }),

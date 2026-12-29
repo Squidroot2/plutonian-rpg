@@ -25,10 +25,11 @@ pub(crate) use types::{
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x47\x00";
+pub(super) const HEADER: &[u8; 8] = b"PLUT\x47\x00\x00\x00";
 /// The whole file header, of which `HEADER` is the leading prefix.
 pub(super) const FILE_HEADER_LEN: usize = 128;
-pub const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
+pub const SAVE_FORMAT_VERSION: u32 =
+    u32::from_le_bytes([HEADER[4], HEADER[5], HEADER[6], HEADER[7]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
 pub(super) const OLD_RELAY: ContentId = ContentId::new("old_relay");
