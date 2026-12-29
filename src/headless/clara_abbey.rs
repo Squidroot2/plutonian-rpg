@@ -848,9 +848,55 @@ fn quest_objective<'a>(app: &'a App, quest_id: &str) -> Option<&'a str> {
         .current_objective(QuestId::new(quest_id))
 }
 
+#[derive(Resource, Default)]
+struct RecordedTransitions(Vec<crate::quest::QuestTransition>);
+
+fn record_transitions(
+    mut reader: MessageReader<crate::quest::QuestTransition>,
+    mut recorded: ResMut<RecordedTransitions>,
+) {
+    recorded.0.extend(reader.read().cloned());
+}
+
+fn save_reload_quietly(app: &mut App, label: &str) {
+    app.world_mut()
+        .resource_mut::<RecordedTransitions>()
+        .0
+        .clear();
+    save_and_reload_at_abbey(app);
+    assert!(
+        app.world().resource::<RecordedTransitions>().0.is_empty(),
+        "save/reload on {label} must not re-fire quest transitions"
+    );
+}
+
+fn assert_single_transition(
+    app: &App,
+    quest_id: &str,
+    title: &str,
+    kind: crate::quest::QuestTransitionKind,
+) {
+    assert_eq!(
+        app.world().resource::<RecordedTransitions>().0,
+        [crate::quest::QuestTransition {
+            quest_id: QuestId::new(quest_id),
+            title: title.to_owned(),
+            kind,
+        }]
+    );
+}
+
 #[test]
 fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus_and_reloads() {
+    use crate::quest::{QuestTransitionKind, QuestTransitionSystems};
+
     let mut app = playing_game();
+    app.init_resource::<RecordedTransitions>().add_systems(
+        Update,
+        record_transitions
+            .after(QuestTransitionSystems)
+            .run_if(in_state(GameState::Playing)),
+    );
     CLARA.enter(&mut app);
 
     // Join The Order as a Novice through Elder Brannoc.
@@ -916,13 +962,24 @@ fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus
             offered_topics(&mut app, NpcId::Brannoc).contains(&accept_topic.to_owned()),
             "expected topic {accept_topic:?} to be offered"
         );
+        app.world_mut()
+            .resource_mut::<RecordedTransitions>()
+            .0
+            .clear();
         talk_and_choose(&mut app, NpcId::Brannoc, accept_topic);
         assert_eq!(quest_status(&app, quest_id), Some(QuestStatus::Active));
         assert_eq!(quest_objective(&app, quest_id), Some(study_obj));
         assert_eq!(manual_count(&app, manual_id), 1);
+        let title = app
+            .world()
+            .resource::<QuestJournal>()
+            .entries()
+            .find(|(quest, _)| quest.id == QuestId::new(quest_id))
+            .map(|(quest, _)| quest.title.clone())
+            .expect("started lesson exists in journal");
+        assert_single_transition(&app, quest_id, &title, QuestTransitionKind::Started);
 
-        // Save/reload on the study objective.
-        save_and_reload_at_abbey(&mut app);
+        save_reload_quietly(&mut app, study_obj);
         assert_eq!(quest_objective(&app, quest_id), Some(study_obj));
 
         // Reading with insufficient permanent Focus refuses without consuming the manual.
@@ -955,21 +1012,23 @@ fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus
         );
         assert_eq!(quest_objective(&app, quest_id), Some(practice_obj));
 
-        // Save/reload on the practice objective.
-        save_and_reload_at_abbey(&mut app);
+        save_reload_quietly(&mut app, practice_obj);
         assert_eq!(quest_objective(&app, quest_id), Some(practice_obj));
 
         // Cast the learned outward Power once.
         cast_power_once(&mut app, power_id);
         assert_eq!(quest_objective(&app, quest_id), Some(report_obj));
 
-        // Save/reload on the report objective.
-        save_and_reload_at_abbey(&mut app);
+        save_reload_quietly(&mut app, report_obj);
         assert_eq!(quest_objective(&app, quest_id), Some(report_obj));
 
-        // Report back to Elder Brannoc.
+        app.world_mut()
+            .resource_mut::<RecordedTransitions>()
+            .0
+            .clear();
         talk_and_choose(&mut app, NpcId::Brannoc, report_topic);
         assert_eq!(quest_status(&app, quest_id), Some(QuestStatus::Completed));
+        assert_single_transition(&app, quest_id, &title, QuestTransitionKind::Completed);
     }
 }
 

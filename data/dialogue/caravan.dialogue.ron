@@ -27,7 +27,7 @@
                         (
                             id: "second_light_offered",
                             effects: [RecordFact("accepted_isera_walk")],
-                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT",
+                            text: "The road from the southwest gate runs southwest past the cairn of wagon bells to its far bend. There a tall cyan waystone marks the turn onto the overlook track to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.",
                         ),
                     ]),
                 ),
@@ -39,7 +39,7 @@
                         (
                             id: "second_light_reported",
                             effects: [RecordFact("reported_isera_walk")],
-                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the southwest road and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT",
+                            text: "You saw it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped looking for it. It paced my crossing too. Thank you for walking the southwest road and coming back to say so.",
                         ),
                     ]),
                 ),
@@ -79,7 +79,7 @@
                             id: "samples_examined",
                             when: [HasItem(item: "mycelium", count: 5)],
                             effects: [SellItem(item: "mycelium", count: 5), UnlockShop("tovan"), RecordFact("showed_tovan_mycelium")],
-                            text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP",
+                            text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.",
                         ),
                         (
                             id: "samples_needed",
@@ -96,7 +96,7 @@
                         (
                             id: "crafting_taught",
                             effects: [RecordFact("accepted_tovan_crafting"), LearnRecipe("healing_potion")],
-                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION",
+                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nRECIPE LEARNED / HEALING POTION",
                         ),
                     ]),
                 ),
@@ -108,7 +108,7 @@
                         (
                             id: "crafting_reported",
                             effects: [RecordFact("reported_tovan_crafting")],
-                            text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.\n\nQUEST COMPLETE / LEARN TO CRAFT",
+                            text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.",
                         ),
                     ]),
                 ),
@@ -164,7 +164,7 @@
                         (
                             id: "cooking_taught",
                             effects: [RecordFact("accepted_orla_cooking"), LearnRecipe("braised_worm")],
-                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM",
+                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nRECIPE LEARNED / BRAISED WORM",
                         ),
                     ]),
                 ),
@@ -176,7 +176,7 @@
                         (
                             id: "cooking_reported",
                             effects: [RecordFact("reported_orla_cooking")],
-                            text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK",
+                            text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.",
                         ),
                     ]),
                 ),

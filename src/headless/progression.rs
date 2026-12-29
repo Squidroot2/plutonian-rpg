@@ -1667,3 +1667,251 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
         ("Chara · Day 2".into(), vec![Weekday::Chara])
     );
 }
+
+#[derive(Resource, Default)]
+struct RecordedTransitions(Vec<crate::quest::QuestTransition>);
+
+fn record_transitions(
+    mut reader: MessageReader<crate::quest::QuestTransition>,
+    mut recorded: ResMut<RecordedTransitions>,
+) {
+    recorded.0.extend(reader.read().cloned());
+}
+
+fn quest_title(app: &App, id: crate::quest::QuestId) -> String {
+    app.world()
+        .resource::<QuestJournal>()
+        .entries()
+        .find(|(quest, _)| quest.id == id)
+        .map(|(quest, _)| quest.title.clone())
+        .expect("quest exists in journal")
+}
+
+fn open_nemi_and_select(app: &mut App, topic: &str) {
+    use crate::{
+        camera::Orbit,
+        content::NpcId,
+        dialogue::{Dialogue, Speaker},
+        interaction::{InteractionTarget, Nearby},
+        player::PLAYER_GROUND_OFFSET,
+    };
+    let (nemi, pose) = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Speaker, &Transform)>()
+            .iter(world)
+            .find(|(_, speaker, _)| speaker.profile == NpcId::Nemi)
+            .map(|(entity, _, transform)| (entity, *transform))
+            .expect("Nemi speaker is present")
+    };
+    let front = pose.translation + Vec3::new(2.0, PLAYER_GROUND_OFFSET, -0.5);
+    place_player(app, front);
+    app.world_mut().resource_mut::<Orbit>().yaw =
+        (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
+    for _ in 0..5 {
+        app.update();
+    }
+    if !app.world().resource::<Dialogue>().is_open() {
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((nemi, InteractionTarget::Talk))
+        );
+        tap_key(app, KeyCode::KeyE, "e");
+        app.update();
+    }
+    let mut selected = false;
+    for _ in 0..24 {
+        if app.world().resource::<Dialogue>().selected_topic() == Some(topic) {
+            tap_key(app, KeyCode::Enter, "");
+            app.update();
+            selected = true;
+            break;
+        }
+        tap_key(app, KeyCode::ArrowDown, "");
+        app.update();
+    }
+    assert!(selected, "expected Nemi topic {topic:?}");
+}
+
+fn wait_for_quest_banners_clear(app: &mut App) {
+    use crate::ui::quest_banner::{QuestBanner, QuestBannerQueue};
+    step_until(app, 600, |world| {
+        world
+            .query_filtered::<Entity, With<LevelBanner>>()
+            .iter(world)
+            .next()
+            .is_none()
+            && world
+                .query_filtered::<Entity, With<QuestBanner>>()
+                .iter(world)
+                .next()
+                .is_none()
+            && world.resource::<QuestBannerQueue>().is_empty()
+    });
+}
+
+fn assert_and_clear_transitions(
+    app: &mut App,
+    expected: &[(crate::quest::QuestId, crate::quest::QuestTransitionKind)],
+) {
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|&(quest_id, kind)| crate::quest::QuestTransition {
+            quest_id,
+            title: quest_title(app, quest_id),
+            kind,
+        })
+        .collect();
+    assert_eq!(app.world().resource::<RecordedTransitions>().0, expected);
+    app.world_mut()
+        .resource_mut::<RecordedTransitions>()
+        .0
+        .clear();
+}
+
+#[test]
+fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_reload() {
+    use crate::{
+        guard::OUTPOST_GROUP,
+        hostility::Hostility,
+        quest::{
+            FIND_YOUR_FOOTING, LAST_LIGHT, OLD_RELAY, QuestTransitionKind, QuestTransitionSystems,
+            WORM_NEST,
+        },
+        ui::quest_banner::{
+            BANNER_BELOW_LEVEL_TOP_PERCENT, QuestBanner, QuestBannerOverlay, QuestBannerQueue,
+        },
+    };
+
+    let mut app = playing_game();
+    let _temp_dir = TempSaveDir::of(&app);
+    app.init_resource::<RecordedTransitions>().add_systems(
+        Update,
+        record_transitions
+            .after(QuestTransitionSystems)
+            .run_if(in_state(GameState::Playing)),
+    );
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        app.world().resource::<RecordedTransitions>().0.is_empty(),
+        "SessionStart quests must not emit banners on a new game"
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<QuestBanner>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+
+    // 1. Dialogue-triggered start (Nemi's out_of_practice starts Find Your Footing).
+    open_nemi_and_select(&mut app, "out_of_practice");
+    assert_and_clear_transitions(
+        &mut app,
+        &[(FIND_YOUR_FOOTING, QuestTransitionKind::Started)],
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<QuestBanner>>()
+            .iter(app.world())
+            .count(),
+        1,
+        "dialogue-triggered start must display a QuestBanner over the conversation"
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
+
+    // 2. Non-dialogue start via discovering a location.
+    app.world_mut()
+        .actor_data_mut::<DiscoveredLocations>()
+        .0
+        .insert(ContentId::new("worm_nest"));
+    app.update();
+    assert_and_clear_transitions(&mut app, &[(WORM_NEST, QuestTransitionKind::Started)]);
+
+    // 3. Completion with chained starts and simultaneous LevelBanner shifts QuestBanner downward.
+    wait_for_quest_banners_clear(&mut app);
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::RecoveredCore);
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_declared_fact(
+            &crate::quest::test_facts(),
+            crate::quest::FactId::new("returned_beacon_core"),
+        )
+        .expect("shipped fact");
+    app.update();
+    assert_and_clear_transitions(
+        &mut app,
+        &[
+            (LAST_LIGHT, QuestTransitionKind::Completed),
+            (OLD_RELAY, QuestTransitionKind::Started),
+            (REST_BEFORE_THE_RELAY, QuestTransitionKind::Started),
+        ],
+    );
+    assert!(
+        app.world_mut()
+            .query_filtered::<Entity, With<LevelBanner>>()
+            .iter(app.world())
+            .next()
+            .is_some(),
+        "completing The Last Light at level 1 should open a LevelBanner"
+    );
+    let overlay_top = app
+        .world_mut()
+        .query_filtered::<&Node, With<QuestBannerOverlay>>()
+        .single(app.world())
+        .expect("one QuestBannerOverlay should be showing")
+        .top;
+    assert_eq!(
+        overlay_top,
+        percent(BANNER_BELOW_LEVEL_TOP_PERCENT),
+        "QuestBannerOverlay must shift below LevelBanner"
+    );
+
+    // 4. Completing Rest Before the Relay via sleep emits Completed upon waking to Playing.
+    wait_for_quest_banners_clear(&mut app);
+    sleep_through_menu(
+        &mut app,
+        TENT_BED_APPROACH,
+        STARTING_TENT_BED.as_str(),
+        SleepMenuChoice::SleepAndSave,
+    );
+    wait_for_playing(&mut app);
+    app.update();
+    assert_and_clear_transitions(
+        &mut app,
+        &[(REST_BEFORE_THE_RELAY, QuestTransitionKind::Completed)],
+    );
+
+    // 5. Non-dialogue failure via guard hostility.
+    app.world_mut()
+        .resource_mut::<Hostility>()
+        .raise(OUTPOST_GROUP);
+    app.update();
+    assert_and_clear_transitions(
+        &mut app,
+        &[(FIND_YOUR_FOOTING, QuestTransitionKind::Failed)],
+    );
+
+    // 6. Reloading the saved checkpoint emits no transitions and leaves no banner queued.
+    reload_latest_save_from_disk(&mut app);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert!(
+        app.world().resource::<RecordedTransitions>().0.is_empty(),
+        "reloading a checkpoint must not re-fire quest transitions"
+    );
+    assert!(app.world().resource::<QuestBannerQueue>().is_empty());
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<QuestBanner>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+}

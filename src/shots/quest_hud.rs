@@ -13,6 +13,7 @@ use crate::{
     },
     ui::{
         level_up::LevelBanner,
+        quest_banner::{QuestBanner, QuestBannerQueue},
         quest_hud::tracked_pairs,
         quest_ui::{QuestRow, QuestSelection},
         settings::FpsPosition,
@@ -48,6 +49,8 @@ pub(super) struct Drive<'w, 's> {
     facts: Res<'w, FactCatalog>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
+    quest_banners: Query<'w, 's, (), With<QuestBanner>>,
+    quest_banner_queue: Res<'w, QuestBannerQueue>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     menu: Res<'w, PlayerMenu>,
     selection: Res<'w, QuestSelection>,
@@ -78,7 +81,9 @@ pub(super) fn drive(mut drive: Drive) {
         ShotStep::QuestHud(Step::Settle(frames)) if frames > 0 => {
             *drive.step = ShotStep::QuestHud(Step::Settle(frames - 1));
         }
-        ShotStep::QuestHud(Step::Settle(_)) => {
+        ShotStep::QuestHud(Step::Settle(_))
+            if drive.quest_banners.is_empty() && drive.quest_banner_queue.is_empty() =>
+        {
             inspect(&drive);
             let entity = capture_to(&mut drive.commands, &drive.out.0, CAPTURE_FILE);
             *drive.step = ShotStep::QuestHud(Step::WaitCapture(entity));
@@ -87,7 +92,9 @@ pub(super) fn drive(mut drive: Drive) {
         ShotStep::QuestHud(Step::WaitCapture(entity))
             if !drive.captures.contains(entity)
                 && drive.notice.text.is_none()
-                && drive.banners.is_empty() =>
+                && drive.banners.is_empty()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty() =>
         {
             drive.keys.press(KeyCode::KeyL);
             *drive.step = ShotStep::QuestHud(Step::SelectRest);
