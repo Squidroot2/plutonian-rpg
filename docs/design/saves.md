@@ -57,7 +57,7 @@ scrip, dungeon state, world day and respawn timers, merchant state,
 loose pickups and collected authored pickups,
 repaired [waystones](waystone-road.md),
 Ilo's belt lantern state (owned, restored, ever lit, lit),
-defeated states and remaining corpse loot for consequential actors,
+defeated states and remaining corpse loot (stacks and scrip) for consequential actors,
 guard hostility, and pending contribution credit.
 
 Transient state — UI, input, dialogue, camera orbit, active status effects,

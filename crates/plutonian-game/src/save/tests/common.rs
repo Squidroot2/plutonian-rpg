@@ -62,6 +62,7 @@ pub(crate) fn stage_corpses(world: &mut World) -> (Entity, Entity) {
                     quantity: 1,
                 },
             ],
+            scrip: 30,
             area: AreaId::NivalisBasin,
         },
     ));
@@ -78,6 +79,7 @@ pub(crate) fn stage_corpses(world: &mut World) -> (Entity, Entity) {
                 item: ItemKind::WormMeat,
                 quantity: 3,
             }],
+            scrip: 12,
             area: AreaId::NivalisBasin,
         },
     ));
@@ -1148,9 +1150,14 @@ pub(crate) fn kill_encounter(world: &mut World, id: EncounterId, area: AreaId, l
         .get_mut::<Health>(entity)
         .expect("encounter health")
         .set_current(0.0);
-    world
-        .entity_mut(entity)
-        .insert((Dead, CorpseLoot { stacks: loot, area }));
+    world.entity_mut(entity).insert((
+        Dead,
+        CorpseLoot {
+            stacks: loot,
+            scrip: 0,
+            area,
+        },
+    ));
     world.resource_mut::<Messages<ActorDefeated>>().clear();
     world.write_message(ActorDefeated(entity));
     world
@@ -1185,8 +1192,12 @@ pub(crate) fn reload_with_placements(
         let item = definition
             .body()
             .loot
-            .first()
-            .map_or(ItemKind::Scrap, |loot| loot.item);
+            .iter()
+            .find_map(|loot| match loot.reward {
+                crate::enemy::LootReward::Item(item) => Some(item),
+                crate::enemy::LootReward::Scrip => None,
+            })
+            .unwrap_or(ItemKind::Scrap);
         fresh.spawn((
             crate::world::SessionEntity,
             EncounterId::Added(entry.id),
@@ -1513,6 +1524,7 @@ pub(crate) fn stage_live_encounters(
             Health::new(40.0),
             CorpseLoot {
                 stacks: moth_loot.clone(),
+                scrip: 0,
                 area: AreaId::WormNest,
             },
             contributed_reward(10),
@@ -1547,6 +1559,7 @@ pub(crate) fn stage_live_encounters(
             Health::new(40.0),
             CorpseLoot {
                 stacks: settled_loot.clone(),
+                scrip: 0,
                 area: AreaId::WormNest,
             },
             ExperienceReward::new(10),
@@ -2197,9 +2210,14 @@ pub(crate) fn stage_dead(world: &mut World, entity: Entity, area: AreaId, stacks
         .get_mut::<Health>(entity)
         .expect("staged health")
         .set_current(0.0);
-    world
-        .entity_mut(entity)
-        .insert((Dead, CorpseLoot { stacks, area }));
+    world.entity_mut(entity).insert((
+        Dead,
+        CorpseLoot {
+            stacks,
+            scrip: 0,
+            area,
+        },
+    ));
 }
 
 pub(crate) struct SurfaceStaging {
@@ -2293,6 +2311,7 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
             item: ItemKind::CellarKey,
             quantity: 1,
         }],
+        scrip: 18,
         area: AreaId::NivalisBasin,
     });
     let merchant_id = ShopId::new("tovan");
@@ -2340,6 +2359,10 @@ pub(crate) fn stage_surface_state(world: &mut World) -> SurfaceStaging {
             quantity: 3,
         }],
     );
+    world
+        .get_mut::<CorpseLoot>(worm)
+        .expect("staged worm corpse")
+        .scrip = 14;
     let relay = find_encounter(world, relay_victim);
     stage_dead(
         world,
