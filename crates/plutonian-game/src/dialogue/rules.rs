@@ -650,11 +650,30 @@ pub(super) fn validate_outcome_references(
     Ok(())
 }
 
+const HARDCODED_QUEST_BANNERS: [&str; 3] =
+    ["QUEST STARTED /", "QUEST COMPLETE /", "QUEST FAILED /"];
+
+/// Reject hand-authored quest status banner suffixes so banners come solely
+/// from `QuestJournal` transitions.
+pub(super) fn reject_hardcoded_quest_banner(text: &str) -> Result<(), String> {
+    let upper = text.to_ascii_uppercase();
+    if let Some(marker) = HARDCODED_QUEST_BANNERS
+        .iter()
+        .find(|&&marker| upper.contains(marker))
+    {
+        return Err(format!(
+            "hardcodes quest banner {marker:?}; quest status banners are generated from QuestJournal transitions"
+        ));
+    }
+    Ok(())
+}
+
 impl Outcome {
     fn validate(&self, offered_when: &[Condition]) -> Result<(), String> {
         if self.text.trim().is_empty() {
             return Err("has blank text".into());
         }
+        reject_hardcoded_quest_banner(&self.text)?;
         validate_conditions(&self.when)?;
         let mut moved = BTreeSet::new();
         for effect in &self.effects {

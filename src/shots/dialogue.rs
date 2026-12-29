@@ -16,6 +16,7 @@ use crate::{
     ui::{
         dialogue_ui::{ButtonChoice, ScrollPane},
         level_up::LevelBanner,
+        quest_banner::{QuestBanner, QuestBannerQueue},
     },
     world::{AreaId, WorldLayout},
 };
@@ -120,6 +121,8 @@ pub(super) struct Drive<'w, 's> {
     nearby: Res<'w, Nearby>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
+    quest_banners: Query<'w, 's, (), With<QuestBanner>>,
+    quest_banner_queue: Res<'w, QuestBannerQueue>,
     spatial: SpatialQuery<'w, 's>,
     player: Single<
         'w,
@@ -199,11 +202,11 @@ fn advance(
                 visit(drive, npc)?;
             }
             // Arriving somewhere new raises discovery overlays.
-            Ok(
-                step.frames >= MIN_FRAMES
-                    && drive.notice.text.is_none()
-                    && drive.banners.is_empty(),
-            )
+            Ok(step.frames >= MIN_FRAMES
+                && drive.notice.text.is_none()
+                && drive.banners.is_empty()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty())
         }
         Action::Open(npc) => {
             if let Some(profile) = speaking(&drive.dialogue) {

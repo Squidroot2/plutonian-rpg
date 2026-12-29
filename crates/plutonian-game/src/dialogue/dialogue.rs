@@ -183,6 +183,8 @@ fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
                 line.id.key()
             ));
         }
+        rules::reject_hardcoded_quest_banner(&line.text)
+            .map_err(|error| format!("{}: notices/{} {error}", line.source, line.id.key()))?;
     }
     for id in NoticeId::VARIANTS {
         if !sources.contains_key(id) {
@@ -497,7 +499,8 @@ impl Topic {
         rules::validate_conditions(&self.when)?;
         match &self.reply {
             Reply::Text(text) if text.trim().is_empty() => Err("needs a reply".into()),
-            Reply::Text(_) | Reply::Trade => Ok(()),
+            Reply::Text(text) => rules::reject_hardcoded_quest_banner(text),
+            Reply::Trade => Ok(()),
             Reply::Outcomes(outcomes) => rules::validate_outcomes(outcomes, &self.when),
         }
     }
@@ -562,6 +565,10 @@ impl Profile {
                 "Speaker {} needs a name and topics, and any refusal must have text",
                 self.id.key()
             ));
+        }
+        if let Some(refusal) = &self.refusal {
+            rules::reject_hardcoded_quest_banner(refusal)
+                .map_err(|error| format!("Speaker {} refusal {error}", self.id.key()))?;
         }
         let mut topics = BTreeSet::new();
         for topic in &self.topics {
@@ -3217,6 +3224,63 @@ mod tests {
                 speaker.key(),
                 id
             );
+        }
+    }
+
+    #[test]
+    fn rejects_hardcoded_quest_banners_in_dialogue_text() {
+        for (slot, sample, should_pass) in [
+            ("outcome", "Good work.\n\nQUEST STARTED / TEST", false),
+            ("outcome", "Well done.\n\nQUEST COMPLETE / TEST", false),
+            ("outcome", "Too late.\n\nquest failed / test", false),
+            ("outcome", "Notes saved.\n\nRECIPE LEARNED / BATTERY", true),
+            ("reply", "Keep moving.\n\nQUEST STARTED / TEST", false),
+            ("reply", "Done.\n\nQUEST COMPLETE / TEST", false),
+            ("refusal", "Not now.\n\nQUEST FAILED / TEST", false),
+            ("notice", "Alert.\n\nQUEST COMPLETE / TEST", false),
+            ("notice", "Clean text with no suffix.", true),
+        ] {
+            let mut catalog = test_catalog();
+            match slot {
+                "outcome" => {
+                    let topic = profile_mut(&mut catalog, NpcId::Nemi)
+                        .topics
+                        .iter_mut()
+                        .find(|topic| matches!(topic.reply, Reply::Outcomes(_)))
+                        .expect("outcome topic");
+                    if let Reply::Outcomes(outcomes) = &mut topic.reply {
+                        outcomes[0].text = sample.into();
+                    }
+                }
+                "reply" => {
+                    let topic = profile_mut(&mut catalog, NpcId::Nemi)
+                        .topics
+                        .iter_mut()
+                        .find(|topic| matches!(topic.reply, Reply::Text(_)))
+                        .expect("text reply topic");
+                    topic.reply = Reply::Text(sample.into());
+                }
+                "refusal" => {
+                    profile_mut(&mut catalog, NpcId::Nemi).refusal = Some(sample.into());
+                }
+                "notice" => {
+                    catalog.notices[0].text = sample.into();
+                }
+                _ => unreachable!("unexpected slot {slot}"),
+            }
+            let result = catalog.validate_content();
+            assert_eq!(
+                result.is_ok(),
+                should_pass,
+                "slot={slot} sample={sample:?} result={result:?}"
+            );
+            if !should_pass {
+                let error = result.expect_err("expected banner rejection");
+                assert!(
+                    error.contains("hardcodes quest banner"),
+                    "unexpected error for slot={slot} sample={sample:?}: {error}"
+                );
+            }
         }
     }
 }

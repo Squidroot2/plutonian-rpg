@@ -1059,6 +1059,11 @@ pub fn reset_session(world: &mut World) {
     world.resource_mut::<Messages<PowerHit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
+    if let Some(mut transitions) =
+        world.get_resource_mut::<Messages<crate::quest::QuestTransition>>()
+    {
+        transitions.clear();
+    }
 }
 
 pub(super) fn restore_actors(
