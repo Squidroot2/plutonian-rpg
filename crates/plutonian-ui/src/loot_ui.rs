@@ -527,11 +527,15 @@ mod tests {
             );
             assert!(has_action(&mut app, LootAction::Take(0)));
             assert!(has_action(&mut app, LootAction::TakeScrip));
+            let scrip_amount_text = REWARD_SCRIP.to_string();
             let has_scrip_label = app
                 .world_mut()
-                .query::<&Text>()
+                .query::<(&LootRow, &Children)>()
                 .iter(app.world())
-                .any(|text| text.0 == format!("{REWARD_SCRIP} scrip"));
+                .filter(|(row, _)| **row == LootRow::Scrip)
+                .flat_map(|(_, children)| children.iter())
+                .filter_map(|child| app.world().get::<Text>(child))
+                .any(|text| text.0.contains(&scrip_amount_text));
             assert!(has_scrip_label, "scrip row must display its amount");
 
             let (first, second) = if take_scrip_first {

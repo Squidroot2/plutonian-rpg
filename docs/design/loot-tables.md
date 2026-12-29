@@ -18,7 +18,7 @@ and guaranteed drops require no special-case flag.
 
 Loot is rolled **once, at death**, on the shared death path —
 regardless of whether the player, another NPC, or the environment landed the killing blow.
-Rolled stacks sit on the corpse and can be taken individually;
+Rolled stacks and scrip sit on the corpse and can be taken individually;
 a partially looted corpse remains interactive until emptied,
 at which point it fades out and despawns.
 
