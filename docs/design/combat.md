@@ -41,7 +41,7 @@ so mid-swing equipment or state changes cannot alter an attack already in flight
 
 ## Enemy attacks
 
-Ground melee enemies pursue within their engagement area, turn toward the player,
+Ground melee enemies pursue within their engagement area, turn toward their target,
 and deliver a bite at the end of a windup if the target remains in range,
 within a forward cone, and unobstructed.
 Rooted ranged enemies such as Hushcaps turn in place,

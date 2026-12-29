@@ -1,3 +1,4 @@
+pub mod allied;
 pub mod appearance;
 pub mod attributes;
 pub mod audio_mix;
