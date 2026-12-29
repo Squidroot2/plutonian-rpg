@@ -147,7 +147,7 @@ fn seed(drive: &mut Drive) {
     let journal = drive.journal.bypass_change_detection();
     journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
     journal
-        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .record_declared_fact(&drive.facts, crate::quest::TALKED_TO_NEMI)
         .expect("shipped fact");
     journal.record(QuestAction::RecoveredCore);
     journal
