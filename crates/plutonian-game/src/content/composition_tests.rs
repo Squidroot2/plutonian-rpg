@@ -11,7 +11,7 @@ const QUEST_STORY: &str = "quests/waystone_road.quest.ron";
 const DIALOGUE_STORY: &str = "dialogue/waystone_road.dialogue.ron";
 
 /// Load a catalog through the game's asset loader from `root`.
-fn load_in_game<T: ModularCatalog + Clone>(root: &Path) -> Result<T, String> {
+fn load_in_game<T: ModularCatalog + Asset + Clone>(root: &Path) -> Result<T, String> {
     let mut app = App::new();
     app.register_asset_source(
         "data",
@@ -152,18 +152,6 @@ fn broken_modules_fail_the_whole_catalog_and_name_their_files() {
             expected: &[QUEST_STORY, "listed in quests/catalog.quest.ron"],
         },
         Fault {
-            name: "malformed-module",
-            catalog: DialogueCatalog::PATH,
-            edits: &[(DIALOGUE_STORY, Some("(profiles: ["))],
-            expected: &["dialogue/waystone_road.dialogue.ron: 1:"],
-        },
-        Fault {
-            name: "nested-manifest",
-            catalog: QuestCatalog::PATH,
-            edits: &[(QUEST_STORY, Some(r#"Modules(["campaign.quest.ron"])"#))],
-            expected: &["quests/waystone_road.quest.ron: 1:"],
-        },
-        Fault {
             name: "invalid-definition",
             catalog: QuestCatalog::PATH,
             edits: &[(
@@ -180,39 +168,6 @@ fn broken_modules_fail_the_whole_catalog_and_name_their_files() {
                 "waystone_repair",
                 "gone",
             ],
-        },
-        Fault {
-            name: "misspelled-manifest",
-            catalog: QuestCatalog::PATH,
-            edits: &[(
-                QuestCatalog::PATH,
-                Some(r#"Module(["campaign.quest.ron"])"#),
-            )],
-            expected: &["quests/catalog.quest.ron: 1:", "Modules"],
-        },
-        Fault {
-            name: "empty-manifest",
-            catalog: QuestCatalog::PATH,
-            edits: &[(QuestCatalog::PATH, Some("Modules([])"))],
-            expected: &["quests/catalog.quest.ron: ", "no files"],
-        },
-        Fault {
-            name: "escaping-module",
-            catalog: QuestCatalog::PATH,
-            edits: &[(
-                QuestCatalog::PATH,
-                Some(r#"Modules(["../items/catalog.item.ron"])"#),
-            )],
-            expected: &["quests/catalog.quest.ron: ", "../items/catalog.item.ron"],
-        },
-        Fault {
-            name: "repeated-module",
-            catalog: QuestCatalog::PATH,
-            edits: &[(
-                QuestCatalog::PATH,
-                Some(r#"Modules(["campaign.quest.ron", "campaign.quest.ron"])"#),
-            )],
-            expected: &["quests/catalog.quest.ron: ", "listed twice"],
         },
     ];
     for fault in faults {

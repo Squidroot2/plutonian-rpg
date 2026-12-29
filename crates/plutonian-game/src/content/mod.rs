@@ -3,15 +3,14 @@
 //! Items, enemies, NPCs, and world placements are defined as RON assets and
 //! loaded together during boot. The catalogs are validated as a group before
 //! becoming resources; failures or timeouts send boot to the failed state.
-//! This module also defines the compact IDs shared by catalog references and
-//! save data.
+//! The compact IDs shared by catalog references and save data come from
+//! `plutonian-content`.
 mod appearance_swatches;
 mod areas;
 mod backgrounds;
 pub(crate) mod composition;
 mod content;
 mod enemies;
-mod ids;
 mod items;
 mod locations;
 mod npcs;

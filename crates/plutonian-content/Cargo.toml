@@ -1,0 +1,24 @@
+[package]
+name = "plutonian-content"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Engine marker derives only: parsing and diagnostics never depend on it.
+bevy = ["dep:bevy_asset", "dep:bevy_ecs", "dep:bevy_reflect"]
+# Temporary data roots and file helpers for tests.
+test-support = []
+
+[dependencies]
+bevy_asset = { version = "0.20", default-features = false, optional = true }
+bevy_ecs = { version = "0.20", default-features = false, optional = true }
+bevy_reflect = { version = "0.20", default-features = false, optional = true }
+bitcode = "0.6.9"
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }

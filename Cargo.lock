@@ -5244,6 +5244,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutonian-content"
+version = "0.1.0"
+dependencies = [
+ "bevy_asset",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bitcode",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "plutonian-game"
 version = "0.1.0"
 dependencies = [
@@ -5257,6 +5269,7 @@ dependencies = [
  "bitcode",
  "blake3",
  "landmass_rerecast",
+ "plutonian-content",
  "ron",
  "schemars",
  "serde",
