@@ -207,6 +207,18 @@ impl Items {
         items
     }
 
+    /// A copy of this catalog with `id` priced for trade fixtures.
+    #[cfg(test)]
+    pub(crate) fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {
+        let mut items = self.clone();
+        items
+            .definitions
+            .get_mut(&id)
+            .expect("fixture item is catalogued")
+            .base_value = Some(base_value);
+        items
+    }
+
     pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
         for item in self.ids() {
             if let Some(power) = self[item].taught_power() {

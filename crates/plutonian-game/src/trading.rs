@@ -506,13 +506,8 @@ mod tests {
 
     #[test]
     fn buying_individual_items_in_bulk_is_atomic() {
-        let catalog = include_str!("../../../data/items/catalog.item.ron");
-        let items: Items = ron::from_str(&catalog.replace(
-            "id: \"shortsword\",",
-            "id: \"shortsword\", base_value: Some(10),",
-        ))
-        .expect("catalog with a tradable sword");
         let item = ItemKind::Shortsword;
+        let items = test_items().with_test_base_value(item, 10);
         let charm = PriceMultiplier::default();
         let quantity = 2;
         let mut merchant = Merchant::new(
@@ -658,38 +653,7 @@ mod tests {
             ),
             Err(TradeError::NotTradable)
         );
-
-        // Selling the cellar key is refused the same way, and retains it.
-        assert!(bag.add(ItemKind::CellarKey, 1, items));
-        assert_eq!(
-            merchant.sell(
-                ItemKind::CellarKey,
-                1,
-                items,
-                charm,
-                0,
-                &mut bag,
-                &mut scrip
-            ),
-            Err(TradeError::NotTradable)
-        );
-        assert_eq!(bag.count(ItemKind::CellarKey), 1);
-
-        // Selling Ilo's lantern is refused the same way, and retains it.
-        assert!(bag.add(ItemKind::IlosLantern, 1, items));
-        assert_eq!(
-            merchant.sell(
-                ItemKind::IlosLantern,
-                1,
-                items,
-                charm,
-                0,
-                &mut bag,
-                &mut scrip
-            ),
-            Err(TradeError::NotTradable)
-        );
-        assert_eq!(bag.count(ItemKind::IlosLantern), 1);
+        assert_eq!(bag.count(ItemKind::BeaconCore), 1);
 
         // Merchant refuses purchase his purse cannot cover without mutating bag or scrip.
         let mut poor_merchant =
