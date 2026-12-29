@@ -20,7 +20,7 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind, Pickup},
     order::OrderRank,
-    player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     powers::KnownPowers,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
@@ -33,7 +33,10 @@ use crate::{
     ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
 };
-use crate::{guard::OUTPOST_GROUP, hostility::Hostility};
+use crate::{
+    guard::{GuardPost, OUTPOST_GROUP},
+    hostility::Hostility,
+};
 use bevy::{input::ButtonState, prelude::*};
 use std::{
     fs,
@@ -313,6 +316,246 @@ fn discover_inn(app: &mut App) {
     );
 }
 
+/// Save A, a failed night in another Area, then save B: each rebuild reads
+/// back exactly the corpse and XP its own checkpoint holds.
+#[test]
+fn failed_night_in_another_area_keeps_save_a_until_save_b_is_written() {
+    let mut app = playing_game();
+    let guards = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::guard::GuardPost>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for guard in guards {
+        defeat(&mut app, guard);
+    }
+    set_guard_corpse(&mut app, &CORPSE_AT_A);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let a_save = newest_save(&directory);
+    let a_bytes = fs::read(&a_save).expect("save A");
+    let a_morning = morning(&app);
+
+    set_guard_corpse(&mut app, &CORPSE_AT_B);
+    enter_quiet_worm_nest(&mut app);
+    let approach = spawn_interior_test_bed(app.world_mut());
+    let checkpoint_a = checkpoint_address(&app);
+    sleep_through_menu(
+        &mut app,
+        approach,
+        "interior test bed",
+        SleepMenuChoice::Sleep,
+    );
+    assert_eq!(checkpoint_address(&app), checkpoint_a);
+    assert_eq!(fs::read(&a_save).expect("save A"), a_bytes);
+    assert_eq!(save_file_count(&directory), 1);
+
+    fail_then_retry_interior_save(&mut app, &directory);
+    assert_eq!(fs::read(&a_save).expect("save A"), a_bytes);
+    let b_morning = morning(&app);
+    assert_eq!(b_morning.0, a_morning.0 + 2);
+
+    return_to_surface(&mut app);
+    assert_guard_corpse(&mut app, &CORPSE_AT_B);
+    assert_eq!(morning(&app), b_morning, "re-entry awards nothing");
+    set_guard_corpse(&mut app, &CORPSE_AFTER_B);
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    return_to_surface(&mut app);
+    assert_guard_corpse(&mut app, &CORPSE_AT_B);
+    assert_eq!(morning(&app), b_morning, "recovery awards nothing");
+
+    load_save_file(&mut app, &directory, &a_save);
+    assert_at_origin(&app, STARTING_TENT_BED);
+    assert_guard_corpse(&mut app, &CORPSE_AT_A);
+    assert_eq!(morning(&app), a_morning);
+    assert_eq!(fs::read(&a_save).expect("save A"), a_bytes);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+/// Stacks and scrip no death roll produces, so a reroll cannot pass unseen.
+struct CorpseState {
+    stacks: &'static [(ItemKind, u32)],
+    scrip: u64,
+}
+
+const CORPSE_AT_A: CorpseState = CorpseState {
+    stacks: &[(ItemKind::Scrap, 17), (ItemKind::RoachMeat, 13)],
+    scrip: 331,
+};
+const CORPSE_AT_B: CorpseState = CorpseState {
+    stacks: &[(ItemKind::Scrap, 11)],
+    scrip: 223,
+};
+const CORPSE_AFTER_B: CorpseState = CorpseState {
+    stacks: &[(ItemKind::Scrap, 5)],
+    scrip: 101,
+};
+
+impl CorpseState {
+    fn pickups(&self) -> Vec<Pickup> {
+        self.stacks
+            .iter()
+            .map(|&(item, quantity)| Pickup { item, quantity })
+            .collect()
+    }
+}
+
+fn set_guard_corpse(app: &mut App, state: &CorpseState) {
+    let guard = encounter(app.world_mut(), EncounterId::Guard(GuardPost::West));
+    let mut loot = app
+        .world_mut()
+        .get_mut::<CorpseLoot>(guard)
+        .expect("guard corpse");
+    loot.stacks = state.pickups();
+    loot.scrip = state.scrip;
+}
+
+fn assert_guard_corpse(app: &mut App, state: &CorpseState) {
+    app.update();
+    let guard = encounter(app.world_mut(), EncounterId::Guard(GuardPost::West));
+    assert!(app.world().get::<Dead>(guard).is_some());
+    let loot = app.world().get::<CorpseLoot>(guard).expect("guard corpse");
+    assert_eq!(loot.stacks, state.pickups());
+    assert_eq!(loot.scrip, state.scrip);
+}
+
+/// The day, XP and level a checkpoint boundary must neither lose nor repeat.
+fn morning(app: &App) -> (u32, Experience, CharacterProgress) {
+    let world = app.world();
+    (
+        world.resource::<RespawnClock>().day(),
+        *world.actor_data::<Experience>(),
+        *world.actor_data::<CharacterProgress>(),
+    )
+}
+
+fn checkpoint_address(app: &App) -> usize {
+    ptr::from_ref(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("active checkpoint"),
+    )
+    .addr()
+}
+
+fn save_file_count(directory: &Path) -> usize {
+    fs::read_dir(directory)
+        .expect("save directory")
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "save"))
+        .count()
+}
+
+/// Enter the Worm Nest through the cove burrow and clear the vestibule,
+/// so the landing stays quiet enough to rest.
+fn enter_quiet_worm_nest(app: &mut App) {
+    place_player(
+        app,
+        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Portal(ContentId::new(
+            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE.key,
+        )))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    wait_for_playable_area(app, AreaId::WormNest);
+    for id in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_vestibule_east_worm",
+    ] {
+        let worm = encounter(app.world_mut(), EncounterId::Added(ContentId::new(id)));
+        defeat_eventually(app, worm);
+    }
+}
+
+fn return_to_surface(app: &mut App) {
+    transfer_to_area(
+        app,
+        AreaId::NivalisBasin,
+        crate::worm_nest::surface_return_probe(),
+    );
+}
+
+/// A bed save that cannot write changes nothing, here or in the absent Area,
+/// and the retry writes save B.
+fn fail_then_retry_interior_save(app: &mut App, directory: &Path) {
+    let bed = app
+        .world_mut()
+        .query::<(Entity, &CheckpointBed)>()
+        .iter(app.world())
+        .find_map(|(entity, bed)| (bed.0 == TEST_WORM_NEST_BED).then_some(entity))
+        .expect("interior test bed");
+    let wounded = encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm")),
+    );
+    let mut health = app
+        .world_mut()
+        .get_mut::<Health>(wounded)
+        .expect("centiworm health");
+    let half = health.maximum() / 2.0;
+    health.set_current(half);
+    let before = morning(app);
+    let checkpoint = checkpoint_address(app);
+    let records = app.world().resource::<LiveAreaRecords>().clone();
+    assert!(records.is_absent(AreaId::NivalisBasin));
+    let previous = newest_save(directory);
+    let previous_bytes = fs::read(&previous).expect("previous save");
+
+    let slot = app
+        .world_mut()
+        .remove_resource::<SaveSlot>()
+        .expect("save slot");
+    app.world_mut().insert_resource(SaveSlot::open(None));
+    app.world_mut().write_message(SaveAtBed::new(bed));
+    app.update();
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Could not save.")
+    );
+    assert_eq!(morning(app), before);
+    assert_eq!(checkpoint_address(app), checkpoint);
+    assert_eq!(fs::read(&previous).expect("previous save"), previous_bytes);
+    assert_eq!(save_file_count(directory), 1);
+    assert_eq!(*app.world().resource::<LiveAreaRecords>(), records);
+    assert_eq!(
+        app.world()
+            .get::<Health>(wounded)
+            .expect("centiworm health")
+            .current(),
+        half
+    );
+
+    app.world_mut().insert_resource(slot);
+    app.world_mut().write_message(SaveAtBed::new(bed));
+    app.update();
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Game saved.")
+    );
+    assert_ne!(checkpoint_address(app), checkpoint);
+    assert_eq!(save_file_count(directory), 2);
+}
+
 #[test]
 fn tent_checkpoint_restores_full_health_without_god_mode() {
     let mut app = playing_game();
@@ -389,6 +632,8 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
         app.world().resource::<RunSave>().checkpoint().is_none(),
         "fresh run has no checkpoint"
     );
+    let scrip = app.world().actor_data::<Scrip>().0;
+    app.world_mut().actor_data_mut::<Scrip>().0 = scrip + 77;
     let player = app.world().player_entity();
     defeat(&mut app, player);
     step_until(&mut app, 50, |world| {
@@ -396,6 +641,11 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
     });
     reload_checkpoint(&mut app);
     let world = app.world();
+    assert!(
+        world.resource::<RunSave>().checkpoint().is_none(),
+        "recovery from a fresh run writes no checkpoint"
+    );
+    assert_eq!(world.actor_data::<Scrip>().0, scrip);
     assert_eq!(world.resource::<RespawnClock>().day(), 0);
     assert_eq!(world.actor_data::<Player>().area, AreaId::NivalisBasin);
     assert!(world.actor_data::<Player>().grounded);
