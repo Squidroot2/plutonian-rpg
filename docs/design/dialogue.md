@@ -34,7 +34,7 @@ Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian
 Conditions inspect quest state, recorded actions, remembered events, narrative facts,
 inventory, known Powers, Order rank, background,
 trade access, and outpost hostility.
-Effects emit quest events, record actions and facts, teach recipes, transfer or sell items, unlock shops, and set Order rank.
+Effects emit quest events, record actions and facts, teach recipes, transfer or sell items, unlock shops, set Order rank, and raise defending-group alarms.
 A topic evaluates its conditions before applying any effects,
 picking the first matching outcome from an ordered list,
 so a valid choice produces a reply only when its effects can all apply;

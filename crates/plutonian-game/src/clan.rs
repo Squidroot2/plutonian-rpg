@@ -209,6 +209,7 @@ impl Plugin for ClanPlugin {
             .add_systems(
                 Update,
                 sync_clan_speakers
+                    .before(InteractionSystems)
                     .run_if(any_with_component::<ClanSpeaker>)
                     .run_if(in_state(GameState::Playing)),
             );

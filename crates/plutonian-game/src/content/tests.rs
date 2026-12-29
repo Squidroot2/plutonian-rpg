@@ -797,6 +797,7 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     // the code-authored inspection check instead of stopping at dialogue gates.
     let profiles = test_npcs()
         .ids()
+        .chain(test_placements().encounter_speakers())
         .map(|id| {
             format!(
                 r#"(id: "{}", name: "Speaker", topics: [(id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps."))])"#,

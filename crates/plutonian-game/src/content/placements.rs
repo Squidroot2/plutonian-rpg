@@ -316,10 +316,15 @@ fn validate_encounter_speaker(
              can open a confrontation dialogue"
         ));
     }
-    if entry
-        .defense_group()
-        .is_some_and(|group| group.engage_on_sight)
-    {
+    if !entry.consequential {
+        return Err(format!(
+            "Encounter {id} field speaker {speaker}: only consequential story camps \
+             can attach a confrontation speaker"
+        ));
+    }
+    if entry.defense_group().is_some_and(|group| {
+        group.engage_on_sight || group.lifetime != crate::hostility::AlarmLifetime::Permanent
+    }) {
         return Err(format!(
             "Encounter {id} field speaker {speaker}: only non-aggro story camps \
              can attach a confrontation speaker"
@@ -1059,6 +1064,93 @@ mod tests {
             facing_xz,
             pause_seconds,
         }
+    }
+
+    #[test]
+    fn encounter_speaker_validation_rejects_invalid_configurations() {
+        let mut placements = test_placements().clone();
+        let valid_camp = |id: &str, speaker: &str| PlacedEncounter {
+            id: ContentId::new(id),
+            enemy: EnemyArchetype::ClanCaster.id(),
+            area: AreaId::ClaraAbbey,
+            position: [0.0, 0.0, 0.0],
+            yaw_degrees: 0.0,
+            consequential: true,
+            chamber: None,
+            defense_group: Some(crate::clan::HUNTING_CAMP_GROUP.id),
+            speaker: Some(NpcId::new(speaker)),
+        };
+        let cases = [
+            (
+                "non_clan",
+                PlacedEncounter {
+                    id: ContentId::new("test_speaker_worm"),
+                    enemy: EnemyArchetype::Worm.id(),
+                    area: AreaId::NivalisBasin,
+                    position: [0.0, 0.0, 0.0],
+                    yaw_degrees: 0.0,
+                    consequential: true,
+                    chamber: None,
+                    defense_group: None,
+                    speaker: Some(NpcId::new("test_worm_speaker")),
+                },
+                "only Clan encounters",
+            ),
+            (
+                "disposable_clan",
+                PlacedEncounter {
+                    consequential: false,
+                    ..valid_camp("test_speaker_disposable", "test_disposable_speaker")
+                },
+                "does not match this placement's Disposable classification",
+            ),
+            (
+                "engage_on_sight_patrol",
+                PlacedEncounter {
+                    area: AreaId::NivalisBasin,
+                    consequential: false,
+                    defense_group: Some(crate::clan::BASIN_PATROL_GROUP.id),
+                    ..valid_camp("test_speaker_patrol", "test_patrol_speaker")
+                },
+                "only consequential story camps",
+            ),
+            (
+                "npc_collision",
+                valid_camp("test_speaker_collision", NpcId::Nemi.key()),
+                "collides with an NPC catalog entry",
+            ),
+            (
+                "duplicate_speaker",
+                valid_camp("test_speaker_duplicate", "clara_camp_leader"),
+                "repeats speaker profile",
+            ),
+        ];
+        let items = crate::content::test_items();
+        let enemies = crate::content::test_enemies();
+        let npcs = crate::content::test_npcs();
+        for (name, entry, expected) in cases {
+            let mut candidate = placements.clone();
+            candidate.encounters_mut().push(entry);
+            let error = candidate
+                .validate(items, enemies, &npcs)
+                .expect_err(&format!("{name} must fail validation"));
+            assert!(
+                error.contains(expected),
+                "{name}: expected {expected:?} in {error:?}"
+            );
+        }
+        placements.encounters_mut().push(PlacedEncounter {
+            id: ContentId::new("test_speaker_aggro_consequential"),
+            enemy: EnemyArchetype::ClanCaster.id(),
+            area: AreaId::NivalisBasin,
+            position: [0.0, 0.0, 0.0],
+            yaw_degrees: 0.0,
+            consequential: true,
+            chamber: None,
+            defense_group: Some(crate::clan::BASIN_PATROL_GROUP.id),
+            speaker: Some(NpcId::new("test_aggro_speaker")),
+        });
+        assert!(placements.validate(items, enemies, &npcs).is_err());
     }
 
     #[test]

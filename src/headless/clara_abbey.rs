@@ -441,18 +441,14 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
     place_player(&mut app, front + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
     app.world_mut().resource_mut::<Orbit>().yaw =
         (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
-    for _ in 0..30 {
-        app.update();
-    }
+    step_until(&mut app, 60, |world| {
+        world.resource::<Nearby>().0 == Some((leader, InteractionTarget::Talk))
+    });
     assert!(
         !app.world()
             .resource::<Hostility>()
             .is_hostile(HUNTING_CAMP_GROUP),
         "approaching the camp must not trigger attack-on-sight"
-    );
-    assert_eq!(
-        app.world().resource::<Nearby>().0,
-        Some((leader, InteractionTarget::Talk))
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert!(app.world().resource::<Dialogue>().is_open());
@@ -480,9 +476,7 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
         "leader reply stays visible until dismissed"
     );
     tap_key(&mut app, KeyCode::Escape, "");
-    for _ in 0..5 {
-        app.update();
-    }
+    app.update();
     assert!(
         !matches!(
             app.world().resource::<Nearby>().0,
