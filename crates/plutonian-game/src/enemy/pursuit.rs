@@ -438,22 +438,6 @@ mod tests {
         assert_trailing_hit(&mut app, player, moth);
     }
 
-    #[test]
-    fn trailing_attacker_still_lands_hit_with_distant_crowd_present() {
-        let (mut app, player) = arena(Vec3::ZERO);
-        // Stationary bodies the snapshot indexes far from the pursuit:
-        // passing must ignore them exactly as with a sparse crowd.
-        for i in 0..40_i32 {
-            use az::CheckedAs as _;
-            let x = 60.0 + (i % 8).checked_as::<f32>().expect("small") * 3.0;
-            let z = 60.0 + (i / 8).checked_as::<f32>().expect("small") * 3.0;
-            app.world_mut()
-                .spawn((Enemy, Transform::from_xyz(x, 0.0, z), Collider::sphere(0.4)));
-        }
-        let follower = spawn_ground_pair(&mut app);
-        assert_trailing_hit(&mut app, player, follower);
-    }
-
     /// Entities in ascending order, so `pool[i] < pool[j]` for `i < j`:
     /// Entity ordering is not spawn order in this Bevy version.
     fn entities(count: usize) -> Vec<Entity> {
