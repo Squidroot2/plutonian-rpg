@@ -652,9 +652,10 @@ pub(super) fn validate_outcome_references(
 
 const HARDCODED_QUEST_BANNERS: [&str; 3] =
     ["QUEST STARTED /", "QUEST COMPLETE /", "QUEST FAILED /"];
+const HARDCODED_RECIPE_BANNER: &str = "RECIPE LEARNED /";
 
-/// Reject hand-authored quest status banner suffixes so banners come solely
-/// from `QuestJournal` transitions.
+/// Reject hand-authored quest or recipe status banner suffixes so banners come
+/// solely from structured transitions.
 pub(super) fn reject_hardcoded_quest_banner(text: &str) -> Result<(), String> {
     let upper = text.to_ascii_uppercase();
     if let Some(marker) = HARDCODED_QUEST_BANNERS
@@ -663,6 +664,11 @@ pub(super) fn reject_hardcoded_quest_banner(text: &str) -> Result<(), String> {
     {
         return Err(format!(
             "hardcodes quest banner {marker:?}; quest status banners are generated from QuestJournal transitions"
+        ));
+    }
+    if upper.contains(HARDCODED_RECIPE_BANNER) {
+        return Err(format!(
+            "hardcodes recipe banner {HARDCODED_RECIPE_BANNER:?}; recipe banners are generated from recipe unlock transitions"
         ));
     }
     Ok(())

@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 use plutonian_game::{
     GameState,
+    crafting::{RecipeLearned, RecipeTransitionSystems},
     quest::{QuestTransition, QuestTransitionKind, QuestTransitionSystems},
     save::SessionReset,
 };
@@ -25,17 +26,25 @@ const PANEL_COLOR: Color = Color::srgb(0.029, 0.043, 0.059);
 const STARTED_COLOR: Color = Color::srgb(0.45, 0.84, 0.94);
 const COMPLETED_COLOR: Color = Color::srgb(1.0, 0.79, 0.43);
 const FAILED_COLOR: Color = Color::srgb(0.94, 0.40, 0.38);
+const RECIPE_LEARNED_COLOR: Color = Color::srgb(0.55, 0.90, 0.62);
 const HEADING_PX: f32 = 22.0;
 const TITLE_PX: f32 = 20.0;
 
-/// FIFO queue of quest status transitions waiting for the transient banner slot.
+/// Which transition produced a transient status banner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BannerTransition {
+    Quest(QuestTransition),
+    Recipe(RecipeLearned),
+}
+
+/// FIFO queue of quest and recipe status transitions waiting for the transient banner slot.
 #[derive(Resource, Default)]
 pub struct QuestBannerQueue {
-    pending: VecDeque<QuestTransition>,
+    pending: VecDeque<BannerTransition>,
 }
 
 impl QuestBannerQueue {
-    pub fn pending(&self) -> &VecDeque<QuestTransition> {
+    pub fn pending(&self) -> &VecDeque<BannerTransition> {
         &self.pending
     }
 
@@ -48,10 +57,10 @@ impl QuestBannerQueue {
     }
 }
 
-/// Active transient quest status banner entity.
+/// Active transient quest or recipe status banner entity.
 #[derive(Component)]
 pub struct QuestBanner {
-    pub transition: QuestTransition,
+    pub transition: BannerTransition,
     elapsed: f32,
     duration: f32,
 }
@@ -65,6 +74,7 @@ pub struct QuestBannerPlugin;
 impl Plugin for QuestBannerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<QuestTransition>()
+            .add_message::<RecipeLearned>()
             .init_resource::<QuestBannerQueue>()
             .add_observer(reset_on_session_reset)
             .add_systems(
@@ -72,6 +82,7 @@ impl Plugin for QuestBannerPlugin {
                 (enqueue_transitions, update_banner)
                     .chain()
                     .after(QuestTransitionSystems)
+                    .after(RecipeTransitionSystems)
                     .run_if(in_state(GameState::Playing)),
             );
     }
@@ -85,11 +96,32 @@ pub fn banner_heading(kind: QuestTransitionKind) -> &'static str {
     }
 }
 
-fn accent_color(kind: QuestTransitionKind) -> Color {
-    match kind {
-        QuestTransitionKind::Started => STARTED_COLOR,
-        QuestTransitionKind::Completed => COMPLETED_COLOR,
-        QuestTransitionKind::Failed => FAILED_COLOR,
+pub fn recipe_banner_heading() -> &'static str {
+    "RECIPE LEARNED"
+}
+
+fn entry_heading(transition: &BannerTransition) -> &'static str {
+    match transition {
+        BannerTransition::Quest(quest) => banner_heading(quest.kind),
+        BannerTransition::Recipe(_) => recipe_banner_heading(),
+    }
+}
+
+fn entry_title(transition: &BannerTransition) -> &str {
+    match transition {
+        BannerTransition::Quest(quest) => &quest.title,
+        BannerTransition::Recipe(recipe) => &recipe.title,
+    }
+}
+
+fn entry_accent(transition: &BannerTransition) -> Color {
+    match transition {
+        BannerTransition::Quest(quest) => match quest.kind {
+            QuestTransitionKind::Started => STARTED_COLOR,
+            QuestTransitionKind::Completed => COMPLETED_COLOR,
+            QuestTransitionKind::Failed => FAILED_COLOR,
+        },
+        BannerTransition::Recipe(_) => RECIPE_LEARNED_COLOR,
     }
 }
 
@@ -125,10 +157,18 @@ fn reset_on_session_reset(
 
 fn enqueue_transitions(
     mut transitions: MessageReader<QuestTransition>,
+    mut recipes: MessageReader<RecipeLearned>,
     mut queue: ResMut<QuestBannerQueue>,
 ) {
     for transition in transitions.read() {
-        queue.pending.push_back(transition.clone());
+        queue
+            .pending
+            .push_back(BannerTransition::Quest(transition.clone()));
+    }
+    for recipe in recipes.read() {
+        queue
+            .pending
+            .push_back(BannerTransition::Recipe(recipe.clone()));
     }
 }
 
@@ -163,7 +203,7 @@ fn update_banner(
                 node.top = desired_top;
             }
         }
-        let accent = accent_color(banner.transition.kind);
+        let accent = entry_accent(&banner.transition);
         let enter = 1.0 - (1.0 - (banner.elapsed / BANNER_ENTER_SECONDS).min(1.0)).powi(3);
         let exit = (1.0 - (banner.duration - banner.elapsed) / BANNER_EXIT_SECONDS).max(0.0);
         let opacity = enter * (1.0 - exit);
@@ -192,13 +232,13 @@ fn update_banner(
 
 fn spawn_banner(
     commands: &mut Commands,
-    transition: QuestTransition,
+    transition: BannerTransition,
     level_banner_active: bool,
     duration: f32,
 ) {
-    let accent = accent_color(transition.kind);
-    let heading = banner_heading(transition.kind);
-    let title = transition.title.clone();
+    let accent = entry_accent(&transition);
+    let heading = entry_heading(&transition);
+    let title = entry_title(&transition).to_owned();
     commands
         .spawn((
             Name::new("Quest transition overlay"),
@@ -290,7 +330,7 @@ mod tests {
         app
     }
 
-    fn active_banner(world: &mut World) -> Option<(QuestTransition, Val, Vec<String>, bool)> {
+    fn active_banner(world: &mut World) -> Option<(BannerTransition, Val, Vec<String>, bool)> {
         let (overlay, children, banner, overlay_pickable, banner_pickable) = world
             .query::<(&ChildOf, &Children, &QuestBanner, &Pickable)>()
             .iter(world)
@@ -354,7 +394,7 @@ mod tests {
 
         let (shown, top, labels, ignores_pointer) =
             active_banner(app.world_mut()).expect("first queued banner shows immediately");
-        assert_eq!(shown, started);
+        assert_eq!(shown, BannerTransition::Quest(started.clone()));
         assert_eq!(top, percent(BANNER_TOP_PERCENT));
         assert_eq!(
             labels,
@@ -385,7 +425,7 @@ mod tests {
         }
         let (next_shown, _, next_labels, _) =
             active_banner(app.world_mut()).expect("second queued banner follows FIFO");
-        assert_eq!(next_shown, completed);
+        assert_eq!(next_shown, BannerTransition::Quest(completed));
         assert_eq!(
             next_labels,
             [banner_heading(QuestTransitionKind::Completed), "Beta Quest"]
@@ -406,11 +446,27 @@ mod tests {
         app.update();
         let (last_shown, _, last_labels, _) =
             active_banner(app.world_mut()).expect("failed transition displays");
-        assert_eq!(last_shown, failed);
+        assert_eq!(last_shown, BannerTransition::Quest(failed));
         assert_eq!(
             last_labels,
             [banner_heading(QuestTransitionKind::Failed), "Gamma Quest"]
         );
+        for _ in 0..ticks_for(BANNER_SECONDS) {
+            app.update();
+        }
+        assert!(active_banner(app.world_mut()).is_none());
+
+        // Recipe learned banner uses the same queue and clears cleanly.
+        let learned = RecipeLearned {
+            recipe_id: plutonian_game::content::ContentId::new("battery"),
+            title: "Battery".into(),
+        };
+        app.world_mut().write_message(learned.clone());
+        app.update();
+        let (recipe_shown, _, recipe_labels, _) =
+            active_banner(app.world_mut()).expect("recipe learned banner displays");
+        assert_eq!(recipe_shown, BannerTransition::Recipe(learned));
+        assert_eq!(recipe_labels, [recipe_banner_heading(), "Battery"]);
         for _ in 0..ticks_for(BANNER_SECONDS) {
             app.update();
         }

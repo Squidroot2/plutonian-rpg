@@ -149,9 +149,9 @@ Tovan's profile in the [caravan conversations](../../data/dialogue/caravan.dialo
 offers quests, buys the samples, opens the shop and trades.
 A greeting needs no registration:
 a topic is offered while every condition in its `when` holds.
-Do not hardcode `QUEST STARTED /`, `QUEST COMPLETE /`, or `QUEST FAILED /` banners in dialogue openings, replies, refusals, or notices;
-the HUD generates quest status banners automatically from `QuestJournal` transitions,
-and catalog validation rejects hardcoded quest banners.
+Do not hardcode `QUEST STARTED /`, `QUEST COMPLETE /`, `QUEST FAILED /`, or `RECIPE LEARNED /` banners in dialogue openings, replies, refusals, or notices;
+the HUD generates quest and recipe banners automatically from `QuestJournal` and recipe unlock transitions,
+and catalog validation rejects hardcoded banners.
 
 ### 5. A change in the world
 

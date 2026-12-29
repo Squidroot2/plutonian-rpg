@@ -1064,6 +1064,10 @@ pub fn reset_session(world: &mut World) {
     {
         transitions.clear();
     }
+    if let Some(mut learned) = world.get_resource_mut::<Messages<crate::crafting::RecipeLearned>>()
+    {
+        learned.clear();
+    }
 }
 
 pub(super) fn restore_actors(
