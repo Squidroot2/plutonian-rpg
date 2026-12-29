@@ -820,7 +820,8 @@ fn aim_direction_to(
 
 /// Fly shots into the first body or world surface, like enemy spit.
 /// The shared resolver turns a hit on a healthless target into feedback.
-/// A [`PowerCaster`]'s shot harms only the player; anything else just stops it.
+/// A [`PowerCaster`]'s shot harms the player and opposing allied fighters;
+/// terrain and fellow camp members stop it without friendly fire.
 fn advance_shots(
     time: Res<Time>,
     spatial: SpatialQuery,
@@ -836,6 +837,7 @@ fn advance_shots(
         (Without<Dead>, Without<RangedShot>),
     >,
     mut wakes: Option<ResMut<Messages<crate::simulation_level::WakeRequest>>>,
+    allies: Query<(), (With<crate::allied::AlliedFighter>, Without<Dead>)>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut power_hits: MessageWriter<PowerHit>,
@@ -872,7 +874,7 @@ fn advance_shots(
             },
             &filter,
         ) {
-            if from_player || players.contains(hit.entity) {
+            if from_player || players.contains(hit.entity) || allies.contains(hit.entity) {
                 let hit = Hit {
                     source: shot.source,
                     target: hit.entity,
