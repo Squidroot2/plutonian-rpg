@@ -806,41 +806,69 @@ pub fn test_npcs() -> Npcs {
 mod tests {
     use super::*;
 
+    fn definition<'a>(npcs: &'a mut Npcs, id: &str) -> &'a mut NpcDefinition {
+        let id = NpcId::new(id);
+        npcs.0
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("a shipped NPC")
+    }
+
     #[test]
-    fn npc_loadouts_validate_minimum_strength_and_two_handed_slots() {
-        let items = crate::content::test_items();
-        let file = include_str!("../../../../data/npcs/catalog.npc.ron");
-        let weak: Npcs = ron::from_str(&file.replacen("strength: 98", "strength: 5", 1))
-            .expect("an out-of-range loadout still parses");
-        let error = weak
-            .validate(items)
-            .expect_err("a guard cannot equip above their Strength");
-        assert!(error.contains("sella") && error.contains("Strength"));
+    fn invalid_npc_loadouts_are_rejected_naming_the_npc() {
+        let cases: [(fn(&mut NpcDefinition), &[&str]); 4] = [
+            (|sella| sella.attributes.strength = 1, &["Strength"]),
+            (
+                |sella| {
+                    sella.equipment.push(Gear {
+                        slot: EquipmentSlot::OffHand,
+                        item: ItemKind::Shortsword,
+                    });
+                },
+                &["both hands"],
+            ),
+            (
+                |sella| {
+                    sella.equipment.push(Gear {
+                        slot: EquipmentSlot::Helmet,
+                        item: ItemKind::parse("missing_loadout_item").expect("a valid key"),
+                    });
+                },
+                &["field equipment[", "].item", "missing_loadout_item"],
+            ),
+            (|sella| sella.equipment.clear(), &["main-hand melee weapon"]),
+        ];
+        for (mutate, expected) in cases {
+            let mut npcs = test_npcs();
+            mutate(definition(&mut npcs, "sella"));
+            let error = npcs
+                .validate(crate::content::test_items())
+                .expect_err("an invalid loadout is rejected");
+            assert!(error.contains("sella"), "{error}");
+            for needle in expected {
+                assert!(error.contains(needle), "{needle}: {error}");
+            }
+        }
+    }
 
-        let occupied = file.replacen(
-            r#"(slot: MainHand, item: "guard_polearm"),"#,
-            r#"(slot: MainHand, item: "guard_polearm"), (slot: OffHand, item: "shortsword"),"#,
-            1,
-        );
-        let occupied: Npcs = ron::from_str(&occupied).expect("off-hand entries parse");
-        let error = occupied
-            .validate(items)
-            .expect_err("a polearm reserves the off hand");
-        assert!(error.contains("sella") && error.contains("both hands"));
-
-        let unknown = file.replacen(
-            r#"(slot: MainHand, item: "guard_polearm")"#,
-            r#"(slot: MainHand, item: "missing_loadout_item")"#,
-            1,
-        );
-        let unknown: Npcs = ron::from_str(&unknown).expect("an unknown gear item still parses");
-        let error = unknown
-            .validate(items)
-            .expect_err("an unknown loadout item is rejected");
-        assert!(error.contains("sella"), "{error}");
-        assert!(error.contains("field equipment["), "{error}");
-        assert!(error.contains("].item"), "{error}");
-        assert!(error.contains("missing_loadout_item"), "{error}");
+    #[test]
+    fn invalid_shop_assignments_are_rejected_naming_the_npc_and_field() {
+        // (NPC, shop they are given, what the rejection must name)
+        for (id, shop, expected) in [
+            ("ilo", "missing_shop", "missing_shop"),
+            ("sella", "tovan", "guards"),
+            ("nemi", "tovan", "Nemi"),
+            ("ilo", "tovan", "already owned"),
+        ] {
+            let mut npcs = test_npcs();
+            definition(&mut npcs, id).shop = Some(ShopId::new(shop));
+            let error = npcs
+                .validate_references(crate::content::test_shops())
+                .expect_err("an invalid shop assignment is rejected");
+            for needle in [id, "field shop", expected] {
+                assert!(error.contains(needle), "{needle}: {error}");
+            }
+        }
     }
 
     /// A second uniquely transferable item is configuration, not code:

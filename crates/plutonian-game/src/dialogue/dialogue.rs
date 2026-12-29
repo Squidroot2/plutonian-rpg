@@ -1619,6 +1619,11 @@ mod tests {
                 "effect RecordFact: Unknown fact missing_fact",
             ),
             (topic("OrderRankAtLeast(none)", plain), "always holds"),
+            (
+                r#"(id: "t", label: "Ask", requires_skill: Some((id: "missing_perk", minimum_rank: 1)), reply: Text("Yes."))"#
+                    .to_owned(),
+                "requires skill: unknown skill missing_perk",
+            ),
         ];
         for (authored, expected) in cases {
             let error = validate_with_topic(&authored).expect_err(&authored);
@@ -1962,6 +1967,16 @@ mod tests {
             .validate_references(shipped_references())
             .expect_err("a missing speaker profile must fail loading");
         assert!(error.contains("Missing") && error.contains("vey"));
+
+        let mut catalog = test_catalog();
+        profile_mut(&mut catalog, NpcId::Vey).id = NpcId::new("missing_speaker");
+        let error = catalog
+            .validate_references(shipped_references())
+            .expect_err("a profile for nobody must fail loading");
+        assert!(
+            error.contains("field id") && error.contains("missing_speaker"),
+            "{error}"
+        );
     }
 
     #[test]
