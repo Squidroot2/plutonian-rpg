@@ -85,6 +85,21 @@ cargo test --locked --features schedule-shuffle headless_harness::schedule_debug
 
 Replay a single scenario deterministically with `PLUTONIAN_SHUFFLE_SEED=<seed>` and `PLUTONIAN_SCHEDULE_SINGLE_THREADED=1` (since Bevy's multi-threaded executor can still interleave parallel systems across wall-clock runs).
 
+The full seeded suite runs nightly and on manual dispatch via the `Schedule shuffle` workflow (`.github/workflows/schedule-shuffle.yml`), using a single-threaded executor for reproducible ordering:
+
+```sh
+PLUTONIAN_SCHEDULE_SINGLE_THREADED=1 cargo test --locked -p plutonian-rpg --lib --features schedule-shuffle headless::schedule_shuffle:: -- --nocapture
+```
+
+The wrapper iterates all configured seeds for every scenario, so a failure prints the scenario, seed, executor mode, and a copyable replay command on its failure line (look for `mode=single-threaded: FAIL` in the job log).
+To replay one underlying scenario for a single seed locally, run the scenario named in that failure line with the seed it reports:
+
+```sh
+PLUTONIAN_SHUFFLE_SEED=42 PLUTONIAN_SCHEDULE_SINGLE_THREADED=1 cargo test --locked -p plutonian-rpg --lib --features schedule-shuffle headless::relay::old_relay_hatch_gate_and_log_follow_quest_progression -- --exact --nocapture
+```
+
+The multi-threaded (default executor) opt-in instructions above remain available for local runs.
+
 ## Desktop smoke setups
 
 Smoke scenarios use isolated temporary save/config directories, advance virtual time in 20 ms steps (except `--smoke-bench`, which uses the real-time clock), ignore physical input, leave the cursor ungrabbed, and save `plutonian-*.png` in the system temp directory unless `--no-screenshots` is passed.
