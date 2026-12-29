@@ -851,7 +851,7 @@ fn quest_objective<'a>(app: &'a App, quest_id: &str) -> Option<&'a str> {
 #[test]
 fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus_and_reloads() {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
 
     // Join The Order as a Novice through Elder Brannoc.
     assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
@@ -976,7 +976,7 @@ fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus
 #[test]
 fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
     talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
 
     // Exhaust inventory entry keys so CanCarry fails cleanly.
@@ -1013,7 +1013,7 @@ fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
 #[test]
 fn mystic_background_is_acknowledged_when_joining_via_outward_elder_without_skipping_lessons() {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
     let player = app.world().player_entity();
     app.world_mut()
         .entity_mut(player)
@@ -1037,7 +1037,7 @@ fn mystic_background_is_acknowledged_when_joining_via_outward_elder_without_skip
 fn killing_outward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
  {
     let mut app = playing_game();
-    enter_high_ice(&mut app);
+    CLARA.enter(&mut app);
     talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
     talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
     assert_eq!(
