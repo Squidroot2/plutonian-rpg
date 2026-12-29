@@ -21,10 +21,10 @@ pub struct Snapshot {
     pub(super) waystones: WaystoneRepairs,
     pub pickups: Vec<SavedPickup>,
     pub(super) encounters: BTreeMap<EncounterId, SavedEncounter>,
-    /// Remaining corpse stacks, keyed by encounter id. Only dead
-    /// consequential corpses with unlooted stacks are recorded here;
-    /// live actors carry no loot and dead disposables save none.
-    pub(super) corpse_loot: BTreeMap<EncounterId, Vec<Pickup>>,
+    /// Remaining corpse contents, keyed by encounter id. Only dead
+    /// consequential corpses with unlooted stacks or scrip are recorded
+    /// here; live actors carry no loot and dead disposables save none.
+    pub(super) corpse_loot: BTreeMap<EncounterId, SavedCorpseLoot>,
     pub progression: SavedProgress,
     pub(super) experience: SavedExperience,
     pub(super) scrip: Scrip,
@@ -193,13 +193,18 @@ impl Snapshot {
             let in_encounter_corpses = self
                 .corpse_loot
                 .values()
-                .flatten()
+                .flat_map(|loot| loot.stacks.iter())
                 .filter(|stack| stack.item == item)
                 .map(|stack| stack.quantity)
                 .sum::<u32>();
             let (mut on_holder_corpse, mut on_other_corpses) = (0, 0);
             for (&id, npc) in &self.npcs {
-                for stack in npc.corpse_loot.iter().filter(|stack| stack.item == item) {
+                for stack in npc
+                    .corpse_loot
+                    .stacks
+                    .iter()
+                    .filter(|stack| stack.item == item)
+                {
                     if id == holder {
                         on_holder_corpse += stack.quantity;
                     } else {
@@ -300,18 +305,19 @@ impl Snapshot {
                 // item's copy is catalog custody (`apply_catalogs`);
                 // the beacon core and lantern never ride corpses.
                 (npc.actor.dead || npc.corpse_loot.is_empty())
-                    && npc.corpse_loot.iter().all(|stack| {
+                    && npc.corpse_loot.stacks.iter().all(|stack| {
                         stack.quantity > 0
                             && stack.item != ItemKind::BeaconCore
                             && stack.item != ItemKind::IlosLantern
                     })
             })
-            && self.corpse_loot.iter().all(|(id, stacks)| {
+            && self.corpse_loot.iter().all(|(id, loot)| {
                 // Structural decoding cannot see the placement catalog, so it
-                // accepts any dead recorded encounter with stacks. Loading
+                // accepts any dead recorded encounter with contents. Loading
                 // prunes records for disposable placements.
-                !stacks.is_empty()
-                    && stacks
+                !loot.is_empty()
+                    && loot
+                        .stacks
                         .iter()
                         .all(|stack| stack.quantity > 0 && !stack.item.is_unique_quest_item())
                     && self
@@ -389,11 +395,16 @@ impl Snapshot {
             .values()
             .copied()
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
-            .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
+            .chain(
+                self.corpse_loot
+                    .values()
+                    .flat_map(|loot| loot.stacks.iter())
+                    .map(|stack| stack.item),
+            )
             .chain(
                 self.npcs
                     .values()
-                    .flat_map(|npc| npc.corpse_loot.iter())
+                    .flat_map(|npc| npc.corpse_loot.stacks.iter())
                     .map(|stack| stack.item),
             )
             .chain(self.weapon_rack.slots.iter().flatten().copied())

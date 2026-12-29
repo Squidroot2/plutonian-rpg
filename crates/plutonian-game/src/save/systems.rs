@@ -1157,7 +1157,8 @@ pub(super) fn restore_actors(
             );
             if let Some(loot) = &mut loot {
                 if saved.actor.dead {
-                    loot.stacks.clone_from(&saved.corpse_loot);
+                    loot.stacks.clone_from(&saved.corpse_loot.stacks);
+                    loot.scrip = saved.corpse_loot.scrip;
                     // The fresh catalog loadout still carries the
                     // holder's unique item; the saved corpse stacks
                     // are now authoritative, so no second copy may
@@ -1170,7 +1171,11 @@ pub(super) fn restore_actors(
                             .map(|entry| entry.item)
                             .filter(|&item| {
                                 journal.is_unique_item_issued(item)
-                                    || saved.corpse_loot.iter().any(|stack| stack.item == item)
+                                    || saved
+                                        .corpse_loot
+                                        .stacks
+                                        .iter()
+                                        .any(|stack| stack.item == item)
                             })
                             .collect::<std::collections::BTreeSet<_>>()
                             .into_iter()
@@ -1188,6 +1193,7 @@ pub(super) fn restore_actors(
                     }
                 } else {
                     loot.stacks.clear();
+                    loot.scrip = 0;
                 }
             }
         }
@@ -1217,12 +1223,16 @@ pub(super) fn restore_actors(
                 class.is_consequential() && save.experience.encounter_contributions.contains(id);
             if encounter.actor.dead {
                 match save.corpse_loot.get(id) {
-                    Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
+                    Some(saved_loot) if !saved_loot.is_empty() => {
+                        loot.stacks.clone_from(&saved_loot.stacks);
+                        loot.scrip = saved_loot.scrip;
+                    }
                     // No un-hide here: reset_session despawns every
                     // SessionEntity root on entering Loading, so restore
                     // always runs against freshly spawned visible actors.
                     _ => {
                         loot.stacks.clear();
+                        loot.scrip = 0;
                         commands.entity(entity).insert(Visibility::Hidden);
                     }
                 }

@@ -324,6 +324,7 @@ mod tests {
                             quantity: 1,
                         },
                     ],
+                    scrip: 0,
                     area: AreaId::NivalisBasin,
                 },
             ))

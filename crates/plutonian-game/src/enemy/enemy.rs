@@ -645,6 +645,7 @@ fn roll_corpse_loot(
     for &ActorDefeated(entity) in defeats.read() {
         if let Ok((table, mut loot)) = actors.get_mut(entity) {
             loot.stacks = roll_loot_table(&table.0, || seed.next_unit());
+            loot.scrip = 0;
             if loot.is_empty() {
                 commands.entity(entity).insert(LootedCorpseFade(0.0));
             }

@@ -22,7 +22,7 @@ Rolled stacks sit on the corpse and can be taken individually;
 a partially looted corpse remains interactive until emptied,
 at which point it fades out and despawns.
 
-A kill that rolls zero stacks never becomes a lootable corpse:
+A kill that yields neither item stacks nor scrip never becomes a lootable corpse:
 it plays its death animation and fades out immediately with no interaction prompt.
 Corpse presence is therefore a reliable signal that loot remains,
 never an empty body the player has to open and close just to dismiss.
@@ -40,6 +40,7 @@ and also clears disposable corpses, using the same actor classification as [resp
   bounds corpse accumulation, prevents renewed enemies from spawning onto old piles,
   and keeps disposable corpse loot out of the save format entirely.
 - **Consequential actors** (named NPCs, guards, bosses, and permanent quest infestations)
-  keep their corpses and remaining loot across sleep and in [bed checkpoints](saves.md) until fully looted,
+  keep their corpses and remaining loot (stacks and uncollected scrip) across sleep
+  and in [bed checkpoints](saves.md) until fully looted,
   keyed by stable encounter ID.
   A unique or boss drop is never lost just because a player slept before looting it.
