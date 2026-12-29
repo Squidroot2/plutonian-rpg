@@ -61,6 +61,7 @@ pub const OUTPOST_GROUP: DefenseGroup = DefenseGroup::new(
     Faction::Nivalis,
     AreaId::NivalisBasin,
     EncounterClass::Consequential,
+    false,
 );
 
 /// Whether the outpost's guards defend the ground at `target`.
@@ -108,11 +109,28 @@ impl Plugin for GuardPlugin {
     }
 }
 
+/// The alternating-hand swing state every humanoid melee fighter
+/// carries: which hand swings next, and the hand a planner has
+/// committed to begin swinging this frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrikeState {
+    pub(crate) ready: Option<Hand>,
+    pub(crate) next_hand: Hand,
+}
+
+impl Default for StrikeState {
+    fn default() -> Self {
+        Self {
+            ready: None,
+            next_hand: Hand::Main,
+        }
+    }
+}
+
 #[derive(Component)]
 struct GuardAction {
     chase_speed: f32,
-    next_hand: Hand,
-    ready: Option<Hand>,
+    strike: StrikeState,
     chasing: bool,
 }
 
@@ -204,8 +222,7 @@ fn spawn_guard_post(
             enemy::ReturnPath::new(AgentSize::Humanoid, AreaId::NivalisBasin),
             GuardAction {
                 chase_speed,
-                next_hand: Hand::Main,
-                ready: None,
+                strike: StrikeState::default(),
                 chasing: false,
             },
             HitReaction::new(enemy::HIT_REACTION_SECONDS),
@@ -285,7 +302,7 @@ fn plan_guard_actions(
         movement.destination = None;
         movement.speed =
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
-        action.ready = None;
+        action.strike.ready = None;
         if !outpost_defends(&hostility, target.translation) {
             if action.chasing {
                 action.chasing = false;
@@ -314,7 +331,7 @@ fn plan_guard_actions(
         if let Some((hand, facing)) = choose_strike(
             &items,
             equipment,
-            action.next_hand,
+            action.strike.next_hand,
             &spatial,
             entity,
             player,
@@ -322,7 +339,7 @@ fn plan_guard_actions(
             target.translation,
         ) {
             pose.rotation = facing;
-            action.ready = Some(hand);
+            action.strike.ready = Some(hand);
         } else {
             movement.destination = Some(enemy::pursue_destination(
                 entity,
@@ -342,12 +359,14 @@ fn plan_guard_actions(
     }
 }
 
-fn choose_strike(
+/// The hand whose swing would connect with `target` now, and the
+/// facing that swing needs, shared by every humanoid melee planner.
+pub(crate) fn choose_strike(
     items: &Items,
     equipment: &Equipment,
     next_hand: Hand,
     spatial: &SpatialQuery,
-    guard: Entity,
+    actor: Entity,
     target: Entity,
     position: Vec3,
     target_position: Vec3,
@@ -359,15 +378,69 @@ fn choose_strike(
             let delta = target_position - position;
             let facing = weapon::weapon_heading(profile, hand, delta);
             let hit =
-                weapon::weapon_contact(profile, stats, hand, spatial, guard, position, facing)?;
+                weapon::weapon_contact(profile, stats, hand, spatial, actor, position, facing)?;
             (hit.target == target).then_some((hand, facing))
         })
 }
 
-fn other_hand(hand: Hand) -> Hand {
+pub(crate) fn other_hand(hand: Hand) -> Hand {
     match hand {
         Hand::Main => Hand::Off,
         Hand::Off => Hand::Main,
+    }
+}
+
+/// Advance one humanoid's weapon swings for this frame: continue an
+/// active swing toward `target`, or begin the planner-ready hand and
+/// alternate to the other hand for the next swing.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one focused helper with explicit ECS dependencies"
+)]
+pub(crate) fn advance_strike(
+    attack: &mut WeaponAttack,
+    state: &mut StrikeState,
+    equipment: &Equipment,
+    melee: MeleeDamageMultiplier,
+    ranks: Option<&crate::attributes::AttributeRanks>,
+    delta_secs: f32,
+    items: &Items,
+    spatial: &SpatialQuery,
+    entity: Entity,
+    pose: &Transform,
+    target: Entity,
+    hits: &mut MessageWriter<Hit>,
+) {
+    if attack.active() {
+        for &hand in Hand::VARIANTS {
+            if let Some(hit) = attack.strike(
+                hand,
+                equipment,
+                delta_secs * ranks.map_or(1.0, crate::attributes::AttributeRanks::weapon_speed),
+                melee,
+                spatial,
+                entity,
+                pose,
+            ) && hit.target == target
+            {
+                hits.write(hit);
+            }
+        }
+    } else if let Some(hand) = state.ready.take()
+        && attack.begin(hand, equipment, items, None, false)
+    {
+        state.next_hand = other_hand(hand);
+    }
+}
+
+/// The gait a humanoid fighter walks with at its current speed.
+pub(crate) fn gait_for(movement: &GroundMovement) -> NpcGait {
+    if !movement.moving {
+        NpcGait::Idle
+    } else if movement.speed <= Pace::Walk.speed() {
+        NpcGait::Walk(movement.speed)
+    } else {
+        NpcGait::Run(movement.speed)
     }
 }
 
@@ -399,42 +472,29 @@ fn strike(
     for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut guards {
         let Some((player, _)) = target else {
             attack.cancel();
-            action.ready = None;
+            action.strike.ready = None;
             continue;
         };
-        if attack.active() {
-            for &hand in Hand::VARIANTS {
-                if let Some(hit) = attack.strike(
-                    hand,
-                    equipment,
-                    time.delta_secs()
-                        * ranks.map_or(1.0, crate::attributes::AttributeRanks::weapon_speed),
-                    *melee,
-                    &spatial,
-                    entity,
-                    pose,
-                ) && hit.target == player
-                {
-                    hits.write(hit);
-                }
-            }
-        } else if let Some(hand) = action.ready.take()
-            && attack.begin(hand, equipment, &items, None, false)
-        {
-            action.next_hand = other_hand(hand);
-        }
+        advance_strike(
+            &mut attack,
+            &mut action.strike,
+            equipment,
+            *melee,
+            ranks,
+            time.delta_secs(),
+            &items,
+            &spatial,
+            entity,
+            pose,
+            player,
+            &mut hits,
+        );
     }
 }
 
 fn sync_gait(mut guards: Query<(&GroundMovement, &mut NpcGait), With<GuardPost>>) {
     for (movement, mut gait) in &mut guards {
-        gait.set_if_neq(if !movement.moving {
-            NpcGait::Idle
-        } else if movement.speed <= Pace::Walk.speed() {
-            NpcGait::Walk(movement.speed)
-        } else {
-            NpcGait::Run(movement.speed)
-        });
+        gait.set_if_neq(gait_for(movement));
     }
 }
 
@@ -535,8 +595,7 @@ mod tests {
                 Transform::from_xyz(0.0, PLAYER_GROUND_OFFSET, 0.0),
                 GuardAction {
                     chase_speed: 5.5,
-                    next_hand: Hand::Main,
-                    ready: None,
+                    strike: StrikeState::default(),
                     chasing: false,
                 },
                 CorpseLoot {
@@ -639,8 +698,7 @@ mod tests {
                 Transform::from_translation(origin + Vec3::Z * 2.0 * FROM_WALL_M),
                 GuardAction {
                     chase_speed: 5.5,
-                    next_hand: Hand::Main,
-                    ready: None,
+                    strike: StrikeState::default(),
                     chasing: false,
                 },
             ))

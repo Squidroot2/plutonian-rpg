@@ -1,6 +1,7 @@
 use crate::{
     GameState,
     charger_roach::{ChargerPhase, ChargerPursuit},
+    clan::{ClanCasterAction, ClanHunterAction},
     combat::Dead,
     enemy::{MeleePhase, MeleePursuit, ranged::RangedAttack},
     guard::{GuardPost, outpost_defends},
@@ -51,6 +52,8 @@ pub(super) struct Threats<'w, 's> {
     moths: Query<'w, 's, &'static BoundedFlight, Without<Dead>>,
     sawjaws: Query<'w, 's, &'static SawjawFlight, Without<Dead>>,
     guards: Query<'w, 's, (), (With<GuardPost>, Without<Dead>)>,
+    casters: Query<'w, 's, &'static ClanCasterAction, Without<Dead>>,
+    hunters: Query<'w, 's, &'static ClanHunterAction, Without<Dead>>,
     hostility: Option<Res<'w, Hostility>>,
     player: Query<'w, 's, &'static Transform, With<Player>>,
 }
@@ -83,6 +86,8 @@ impl Threats<'_, '_> {
                         .single()
                         .is_ok_and(|pose| outpost_defends(hostility, pose.translation))
                 }))
+            || self.casters.iter().any(ClanCasterAction::engaged)
+            || self.hunters.iter().any(ClanHunterAction::engaged)
     }
 }
 

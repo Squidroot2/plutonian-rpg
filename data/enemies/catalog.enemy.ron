@@ -144,4 +144,52 @@
         xp: 100,
         behavior: Guard(speed_mps: 5.5),
     ),
+    (
+        id: "clan_caster",
+        level: 4,
+        name: "Clan Caster",
+        xp: 140,
+        loot: [
+            (item: "healing_potion", min: 1, max: 1, chance: 0.3),
+            (item: "methane_ice", min: 1, max: 2, chance: 0.5),
+            (item: "mycelium", min: 1, max: 1, chance: 0.35),
+            (item: "frost_crystal", min: 1, max: 1, chance: 0.2),
+            (item: "scrap", min: 1, max: 2, chance: 0.4),
+        ],
+        behavior: ClanCaster(
+            speed_mps: 4.5,
+            preferred_range_m: 12.0,
+            sight_m: 26.0,
+            leash_m: 20.0,
+            heal_below_health_fraction: 0.5,
+            recovery_seconds: 1.0,
+            attributes: (vitality: 13, endurance: 12, agility: 12, focus: 18),
+            equipment: [
+                (slot: Body, item: "clan_caster_robes"),
+                (slot: MainHand, item: "hushcap_staff"),
+            ],
+        ),
+    ),
+    (
+        id: "clan_hunter",
+        level: 4,
+        name: "Clan Hunter",
+        xp: 120,
+        loot: [
+            (item: "healing_potion", min: 1, max: 1, chance: 0.2),
+            (item: "methane_ice", min: 1, max: 2, chance: 0.55),
+            (item: "scrap", min: 1, max: 2, chance: 0.45),
+            (item: "tholin_resin", min: 1, max: 1, chance: 0.15),
+        ],
+        behavior: ClanHunter(
+            speed_mps: 5.5,
+            sight_m: 14.0,
+            leash_m: 20.0,
+            attributes: (vitality: 17, endurance: 14, agility: 14, strength: 45),
+            equipment: [
+                (slot: Body, item: "clan_hunter_armor"),
+                (slot: MainHand, item: "shortsword"),
+            ],
+        ),
+    ),
 ]

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     GameState,
+    clan::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP},
     combat::{CombatSystems, ConfirmedHit},
     content::ContentId,
     enemy::EncounterClass,
@@ -48,11 +49,16 @@ pub enum AlarmLifetime {
 /// The actors that answer one alarm together.
 /// A confirmed player hit on an actor carrying this raises the group's alarm;
 /// named NPCs opt in through the catalog's `protection` field.
+/// A group whose members engage on sight also raises its alarm when one of
+/// them sights the player; story camps that open with a confrontation do not.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefenseGroup {
     /// Stable across sessions and saves, so never derived from an entity.
     pub id: ContentId,
     pub faction: Faction,
+    /// The Area this group is stationed in.
+    pub area: AreaId,
+    pub engage_on_sight: bool,
     pub lifetime: AlarmLifetime,
 }
 
@@ -64,7 +70,13 @@ impl DefenseGroup {
 
     /// A group stationed in `area`, whose alarm lasts as long as its members'
     /// deaths do under the renewal rules for `class`.
-    pub const fn new(id: ContentId, faction: Faction, area: AreaId, class: EncounterClass) -> Self {
+    pub const fn new(
+        id: ContentId,
+        faction: Faction,
+        area: AreaId,
+        class: EncounterClass,
+        engage_on_sight: bool,
+    ) -> Self {
         let lifetime = if class.is_disposable() {
             AlarmLifetime::UntilRenewal(area)
         } else {
@@ -73,6 +85,8 @@ impl DefenseGroup {
         Self {
             id,
             faction,
+            area,
+            engage_on_sight,
             lifetime,
         }
     }
@@ -82,6 +96,8 @@ impl DefenseGroup {
 /// A new camp is added here, or a checkpoint with its alarm is refused.
 const KNOWN_GROUPS: &[DefenseGroup] = &[
     OUTPOST_GROUP,
+    HUNTING_CAMP_GROUP,
+    BASIN_PATROL_GROUP,
     #[cfg(test)]
     tests::STORY_CAMP,
     #[cfg(test)]
@@ -133,18 +149,31 @@ impl Hostility {
     }
 }
 
+/// A defending group's alarm raised by an AI controller that sighted
+/// the player (see [`DefenseGroup::engage_on_sight`]). Controllers
+/// trigger this instead of writing [`Hostility`] themselves, keeping
+/// the record single-writer through its observers and hit reactor.
+#[derive(Event)]
+pub struct RaiseAlarm(pub DefenseGroup);
+
+fn raise_alarm(event: On<RaiseAlarm>, mut hostility: ResMut<Hostility>) {
+    hostility.raise(event.0);
+}
+
 /// Owns the [`Hostility`] record and raises alarms from confirmed player hits.
 pub struct HostilityPlugin;
 
 impl Plugin for HostilityPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Hostility>().add_systems(
-            Update,
-            react_to_player_hit
-                .in_set(CombatSystems::React)
-                .before(crate::save::BedSaveSet)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.init_resource::<Hostility>()
+            .add_observer(raise_alarm)
+            .add_systems(
+                Update,
+                react_to_player_hit
+                    .in_set(CombatSystems::React)
+                    .before(crate::save::BedSaveSet)
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
 
@@ -179,6 +208,7 @@ pub(crate) mod tests {
             Faction::Clan,
             AreaId::NivalisBasin,
             class,
+            false,
         )
     }
 
@@ -249,6 +279,7 @@ pub(crate) mod tests {
             Faction::Clan,
             area,
             EncounterClass::Disposable,
+            false,
         );
         let mut hostility = Hostility::default();
         hostility.raise(consequential);

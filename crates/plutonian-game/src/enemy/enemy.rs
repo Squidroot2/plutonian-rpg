@@ -746,6 +746,9 @@ pub fn spawn_variant(
             crate::hushcap::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Guard => unreachable!("guards spawn through their scripted posts"),
+        EnemyArchetype::ClanCaster | EnemyArchetype::ClanHunter => {
+            unreachable!("clan fighters spawn through their camp placements")
+        }
     };
     commands.entity(entity).insert((id, class));
     if definition.archetype() == EnemyArchetype::Broodmother
