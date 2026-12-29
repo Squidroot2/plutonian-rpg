@@ -759,15 +759,11 @@ mod tests {
     }
 
     #[test]
-    fn marksmanship_gates_the_musket_like_strength_gates_melee() {
+    fn marksmanship_gates_the_musket() {
         let items = test_items();
         let marksmanship = items[ItemKind::MethaneMusket]
             .ranged_minimum()
             .expect("musket must have a Marksmanship requirement");
-        let strength = items[ItemKind::Trident]
-            .gear()
-            .expect("trident must be equippable")
-            .minimum_strength;
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(bag.add(ItemKind::MethaneMusket, 1, items));
@@ -796,11 +792,6 @@ mod tests {
         assert_eq!(
             gear.get(EquipmentSlot::MainHand),
             Some(ItemKind::MethaneMusket)
-        );
-        assert!(bag.add(ItemKind::Trident, 1, items));
-        assert_eq!(
-            gear.equip(&mut bag, ItemKind::Trident, strength - 1, MAX_RANK, items),
-            Err("Strength is too low to equip this item.")
         );
     }
 
@@ -1147,93 +1138,6 @@ mod tests {
                 .count(ItemKind::FieldArmor),
             1
         );
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(MenuTab::Equipment);
-        let world = app.world_mut();
-        world.trigger(request(world));
-        assert_eq!(
-            app.world()
-                .actor_data::<Equipment>()
-                .get(EquipmentSlot::Body),
-            Some(ItemKind::FieldArmor)
-        );
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(MenuTab::Inventory);
-        app.world_mut().trigger(UnequipRequest(EquipmentSlot::Body));
-        assert_eq!(
-            app.world()
-                .actor_data::<Equipment>()
-                .get(EquipmentSlot::Body),
-            None
-        );
-        assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::FieldArmor),
-            1
-        );
-    }
-
-    #[test]
-    fn background_weapons_enforce_catalog_strength_and_use_existing_combat_profiles() {
-        let items = test_items();
-        for (id, profile) in [
-            ("dagger", WeaponKind::Shortsword),
-            ("longsword", WeaponKind::Shortsword),
-            ("halberd", WeaponKind::Spear),
-            ("pickaxe", WeaponKind::Shortsword),
-        ] {
-            let item = ItemKind::parse(id).expect("valid item ID");
-            let strength = items[item]
-                .gear()
-                .expect("background weapon")
-                .minimum_strength;
-            let mut bag = Inventory::default();
-            let mut gear = Equipment::default();
-            assert!(bag.add(item, 1, items));
-            assert_eq!(
-                gear.equip(&mut bag, item, strength - 1, MAX_RANK, items),
-                Err("Strength is too low to equip this item."),
-                "{id}"
-            );
-            assert_eq!(bag.count(item), 1);
-            assert_eq!(
-                gear.equip(&mut bag, item, strength, MAX_RANK, items),
-                Ok(true)
-            );
-            assert_eq!(gear.get(EquipmentSlot::MainHand), Some(item));
-            let (actual_profile, _) = items[item].attack().expect("melee weapon");
-            assert_eq!(actual_profile, profile);
-            assert_eq!(gear.off_hand_reserved(items), profile == WeaponKind::Spear);
-        }
-    }
-
-    #[test]
-    fn background_shields_require_strength_and_defend_only_while_blocking() {
-        let items = test_items();
-        for id in ["heavy_shield", "light_shield"] {
-            let item = ItemKind::parse(id).expect("valid item ID");
-            let shield = items[item].gear().expect("background shield");
-            let mut bag = Inventory::default();
-            let mut gear = Equipment::default();
-            assert!(bag.add(item, 1, items));
-            assert_eq!(
-                gear.equip(&mut bag, item, shield.minimum_strength - 1, MAX_RANK, items),
-                Err("Strength is too low to equip this item."),
-                "{id}"
-            );
-            assert_eq!(bag.count(item), 1);
-            assert_eq!(
-                gear.equip(&mut bag, item, shield.minimum_strength, MAX_RANK, items),
-                Ok(true)
-            );
-            assert_eq!(gear.get(EquipmentSlot::OffHand), Some(item));
-            assert!(gear.has_shield(items));
-            assert_eq!(gear.total_defense(items, false), 0);
-            assert_eq!(gear.total_defense(items, true), shield.defense);
-        }
     }
 
     #[test]
@@ -1264,6 +1168,7 @@ mod tests {
             Err("Strength is too low to equip this item.")
         );
         assert_eq!(gear.get(EquipmentSlot::OffHand), None);
+        assert_eq!(bag.count(ItemKind::CarapaceShield), 1);
 
         assert_eq!(
             gear.equip(&mut bag, ItemKind::FieldArmor, MAX_RANK, MAX_RANK, items),

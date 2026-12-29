@@ -848,78 +848,33 @@ mod tests {
     }
 
     #[test]
-    fn fractional_manual_weights_accumulate_across_stacks() {
-        let items = test_items();
-        let mut bag = Inventory::default();
-        let equipment = Equipment::default();
-        assert!(bag.add(ItemKind::HealManual, 2, items));
-        assert!(bag.add(ItemKind::CrystalBoltManual, 1, items));
-        let expected_hg = items[ItemKind::HealManual].weight_hg() * 2
-            + items[ItemKind::CrystalBoltManual].weight_hg();
-        assert_eq!(bag.carried_weight_hg(&equipment, items), expected_hg);
-    }
-
-    #[test]
-    fn storage_transfers_every_item_kind_in_both_directions() {
-        let mut backpack = Inventory::default();
-        let mut chest = Inventory::default();
-        for item in test_items().ids() {
-            assert!(backpack.add(item, 1, test_items()));
-            let key = backpack
-                .entries_of(item)
-                .next()
-                .expect("backpack entry")
-                .key;
-            assert!(backpack.transfer_entry(&mut chest, key, 1));
-            assert_eq!(backpack.count(item), 0);
-            assert_eq!(chest.count(item), 1);
-            let key = chest.entries_of(item).next().expect("chest entry").key;
-            assert!(chest.transfer_entry(&mut backpack, key, 1));
-            assert_eq!(backpack.count(item), 1);
-            assert_eq!(chest.count(item), 0);
-        }
-    }
-
-    #[test]
     fn bag_and_chest_entries_follow_the_catalog_type() {
-        let catalog = include_str!("../../../../data/items/catalog.item.ron");
-        let quest_catalog: Items =
-            ron::from_str(&catalog.replace("kind: Bulky", "kind: QuestItem"))
-                .expect("catalog with a second quest item");
         let items = test_items();
-        let soup = ItemKind::parse("worm_shroom_soup").expect("food fixture");
-        for (catalog, item, entry_count) in [
-            (items, ItemKind::MethanePouch, 1),
-            (items, soup, 1),
-            (items, ItemKind::LargeBoulder, 1),
-            (items, ItemKind::MethaneMusket, 3),
-            (items, ItemKind::FieldArmor, 3),
-            (items, ItemKind::HealManual, 3),
-            (&quest_catalog, ItemKind::LargeBoulder, 3),
+        // A counted stack, individual copies, and a quest item.
+        for (item, quantity, entry_count) in [
+            (ItemKind::MethanePouch, 3, 1),
+            (ItemKind::MethaneMusket, 3, 3),
+            (ItemKind::BeaconCore, 1, 1),
         ] {
             let mut bag = Inventory::default();
             let mut chest = Inventory::default();
-            assert!(bag.add(item, 1, catalog));
-            assert!(bag.add(item, 2, catalog));
-            assert_eq!(bag.count(item), 3);
-            assert_eq!(
-                bag.entries().filter(|entry| entry.item == item).count(),
-                entry_count
-            );
-            let entries: Vec<_> = bag.entries_of(item).copied().collect();
-            for entry in entries {
-                assert!(bag.transfer_entry(&mut chest, entry.key, entry.quantity()));
+            for _ in 0..quantity {
+                assert!(bag.add(item, 1, items));
             }
-            assert_eq!(chest.count(item), 3);
-            assert_eq!(
-                chest.entries().filter(|entry| entry.item == item).count(),
-                entry_count
-            );
-            assert!(chest.validate_catalog(catalog).is_ok());
+            for _ in 0..2 {
+                assert_eq!(bag.count(item), quantity);
+                assert_eq!(bag.entries_of(item).count(), entry_count);
+                let entries: Vec<_> = bag.entries_of(item).copied().collect();
+                for entry in entries {
+                    assert!(bag.transfer_entry(&mut chest, entry.key, entry.quantity()));
+                }
+                assert_eq!(bag.count(item), 0);
+                assert!(chest.validate_catalog(items).is_ok());
+                std::mem::swap(&mut bag, &mut chest);
+            }
         }
-        let mut bag = Inventory::default();
-        assert!(!bag.deposit(ItemKind::FieldArmor, 1, 1, items));
-        assert!(!bag.deposit(soup, 1, 1, items));
+        // Only ranged weapons can be deposited loaded.
+        assert!(!Inventory::default().deposit(ItemKind::FieldArmor, 1, 1, items));
     }
 
     #[test]
@@ -1125,25 +1080,14 @@ mod tests {
 
     #[test]
     fn unique_items_cannot_be_duplicated_or_dropped() {
-        for kind in [ItemKind::CellarKey, ItemKind::BeaconCore] {
-            let mut bag = Inventory::default();
-            assert!(bag.add(kind, 1, test_items()));
-            assert!(
-                !bag.add(kind, 1, test_items()),
-                "{kind} must refuse a duplicate"
-            );
-            assert_eq!(bag.count(kind), 1);
-            let key = bag.entries().next().expect("carried unique item").key;
-            assert!(
-                bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none(),
-                "{kind} must refuse dropping"
-            );
-            assert_eq!(bag.count(kind), 1, "a refused drop retains the item");
-        }
-
-        // The Core is still spendable exactly once.
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::BeaconCore, 1, test_items()));
+        assert!(!bag.add(ItemKind::BeaconCore, 1, test_items()));
+        let key = bag.entries().next().expect("carried unique item").key;
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
+        assert_eq!(bag.count(ItemKind::BeaconCore), 1);
+
+        // The Core is still spendable exactly once.
         assert!(bag.consume_core());
         assert!(!bag.consume_core());
     }

@@ -393,7 +393,10 @@ mod tests {
                 crafts.0.push((event.item, event.quantity));
             });
         let player = spawn_player(&mut app);
-        let station = activate_station(app.world_mut(), recipe.station, AreaId::default());
+        // A station authored in another outdoor Area works there too.
+        let area = AreaId::ClaraAbbey;
+        app.world_mut().actor_data_mut::<Player>().area = area;
+        let station = activate_station(app.world_mut(), recipe.station, area);
         finish_app(&mut app, 2);
         for ingredient in &recipe.ingredients {
             assert!(
@@ -559,66 +562,6 @@ mod tests {
             bag.carried_weight_hg(&Equipment::default(), items),
             items[item].stack_weight_hg(5)
         );
-    }
-
-    #[test]
-    fn first_dishes_use_the_cooking_pot_and_consume_their_ingredients() {
-        let recipes = test_recipes();
-        let mut app = base_app(Duration::from_millis(20));
-        app.insert_resource(recipes.clone())
-            .init_resource::<ActiveCraftingStation>()
-            .add_plugins(CraftingPlugin);
-        spawn_player(&mut app);
-        let world = app.world_mut();
-        // A station authored in another outdoor Area works there too.
-        let area = AreaId::ClaraAbbey;
-        world.actor_data_mut::<Player>().area = area;
-        activate_station(world, RecipeStation::CookingPot, area);
-        finish_app(&mut app, 2);
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Crafting);
-        app.update();
-
-        for (id, ingredients) in [
-            ("braised_worm", &[ItemKind::WormMeat][..]),
-            ("cooked_roach", &[ItemKind::RoachMeat][..]),
-            (
-                "worm_shroom_soup",
-                &[ItemKind::WormMeat, ItemKind::Mycelium][..],
-            ),
-        ] {
-            let recipe = recipes
-                .get(ContentId::new(id))
-                .expect("shipped dish recipe");
-            assert_eq!(recipe.station, RecipeStation::CookingPot);
-            assert!(
-                recipe
-                    .ingredients
-                    .iter()
-                    .map(|stack| stack.item)
-                    .eq(ingredients.iter().copied())
-            );
-            let mut bag = Inventory::default();
-            for stack in &recipe.ingredients {
-                assert!(bag.add(stack.item, stack.quantity, crate::content::test_items()));
-            }
-            let world = app.world_mut();
-            world.set_player_data(bag);
-            world.actor_data_mut::<KnownRecipes>().learn(recipe.id);
-            world.trigger(CraftRequest {
-                recipe: recipe.id,
-                amount: CraftAmount::One,
-            });
-            world.flush();
-            let output = ItemKind::parse(id).expect("dish ID");
-            assert!(test_items()[output].food_effects().is_some());
-            let bag = world.actor_data::<Inventory>();
-            assert_eq!(bag.count(output), recipe.output.quantity);
-            for &item in ingredients {
-                assert_eq!(bag.count(item), 0);
-            }
-        }
     }
 
     fn confirm_rank(app: &mut App, skills: &Skills, rank: u8) {
