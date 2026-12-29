@@ -278,6 +278,7 @@ impl Plugin for GameUiPlugin {
             death_screen::DeathScreenPlugin,
             super::orbit_ui::OrbitUiPlugin,
             power_hud::PowerHudPlugin,
+            super::quest_banner::QuestBannerPlugin,
             quest_hud::QuestHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,

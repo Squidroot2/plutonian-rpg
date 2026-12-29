@@ -42,6 +42,13 @@ pub struct LevelBanner {
     elapsed: f32,
 }
 
+#[cfg(test)]
+impl LevelBanner {
+    pub(crate) fn test_placeholder() -> Self {
+        Self { elapsed: 0.0 }
+    }
+}
+
 #[derive(Resource)]
 struct BurstAssets {
     ring: Handle<Mesh>,

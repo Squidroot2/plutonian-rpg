@@ -1061,6 +1061,15 @@ pub fn reset_session(world: &mut World) {
     world.resource_mut::<Messages<ConsumableHit>>().clear();
     world.resource_mut::<Messages<ConfirmedHit>>().clear();
     world.resource_mut::<Messages<ActorDefeated>>().clear();
+    if let Some(mut transitions) =
+        world.get_resource_mut::<Messages<crate::quest::QuestTransition>>()
+    {
+        transitions.clear();
+    }
+    if let Some(mut learned) = world.get_resource_mut::<Messages<crate::crafting::RecipeLearned>>()
+    {
+        learned.clear();
+    }
 }
 
 pub(super) fn restore_actors(

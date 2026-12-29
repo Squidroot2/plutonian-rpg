@@ -708,6 +708,8 @@ struct WorldDrive<'w, 's> {
     dialogue: Res<'w, Dialogue>,
     notice: Res<'w, crate::experience::ExperienceNotice>,
     level_banners: Query<'w, 's, (), With<crate::ui::level_up::LevelBanner>>,
+    quest_banners: Query<'w, 's, (), With<crate::ui::quest_banner::QuestBanner>>,
+    quest_banner_queue: Res<'w, crate::ui::quest_banner::QuestBannerQueue>,
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,
@@ -877,7 +879,11 @@ fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
 }
 
 fn settle_approach(drive: &mut WorldDrive, index: usize, remaining: u8) {
-    if drive.notice.text.is_some() || !drive.level_banners.is_empty() {
+    if drive.notice.text.is_some()
+        || !drive.level_banners.is_empty()
+        || !drive.quest_banners.is_empty()
+        || !drive.quest_banner_queue.is_empty()
+    {
         return;
     }
     if remaining > 0 {
@@ -903,7 +909,10 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             )
         }
         ShotStep::SettleLookout(remaining) => {
-            if drive.notice.text.is_some() {
+            if drive.notice.text.is_some()
+                || !drive.quest_banners.is_empty()
+                || !drive.quest_banner_queue.is_empty()
+            {
                 return;
             }
             return settle_or_capture(
@@ -981,7 +990,10 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             (entrance + Vec3::new(0.0, 4.0, -14.0), entrance, 0.08)
         }
         ShotStep::SettleInn(remaining) => {
-            if drive.notice.text.is_some() {
+            if drive.notice.text.is_some()
+                || !drive.quest_banners.is_empty()
+                || !drive.quest_banner_queue.is_empty()
+            {
                 return;
             }
             return settle_or_capture(

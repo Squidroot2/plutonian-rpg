@@ -5,4 +5,5 @@ Modules([
     "caravan.quest.ron",
     "frontier.quest.ron",
     "waystone_road.quest.ron",
+    "clara_abbey.quest.ron",
 ])
