@@ -1844,6 +1844,21 @@ mod tests {
         );
         assert_eq!(nearby(&app), inspect);
 
+        // Ordinary Area rules apply: a site authored for another Area hides
+        // the inspection while the default remains.
+        app.world_mut()
+            .get_mut::<SkillInspect>(chest)
+            .expect("the inspection site")
+            .area = AreaId::OldRelay;
+        settle(&mut app);
+        assert_eq!(nearby(&app), default);
+        app.world_mut()
+            .get_mut::<SkillInspect>(chest)
+            .expect("the inspection site")
+            .area = AreaId::NivalisBasin;
+        settle(&mut app);
+        assert_eq!(nearby(&app), inspect);
+
         // Losing eligibility, as on loading an earlier checkpoint, hides the
         // inspection and a stale request still cannot force it.
         set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
