@@ -45,40 +45,7 @@ const BLEND_SPEED_PER_S: f32 = 4.0;
 const LIGHTING_SNAP_DISTANCE_M: f32 = 2.5;
 const LIGHTING_EPSILON: f32 = 1e-4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LightingProfileId {
-    NivalisCourtyard,
-    NivalisShelter,
-    InnThreshold,
-    InnInterior,
-    SurfaceTrail,
-    SurfaceCavern,
-    SawjawCave,
-    HushcapCaverns,
-    OldRelay,
-    WormNest,
-    InnCellar,
-    HighIce,
-    AbbeyInterior,
-    FracturedIce,
-    SmokeArena,
-}
-
-impl LightingProfileId {
-    /// Whether this profile represents an enclosed dark cavern, cave, or cellar.
-    pub const fn is_dark(self) -> bool {
-        matches!(
-            self,
-            Self::SurfaceCavern
-                | Self::SawjawCave
-                | Self::HushcapCaverns
-                | Self::OldRelay
-                | Self::WormNest
-                | Self::InnCellar
-        )
-    }
-}
+pub use crate::content::LightingProfileId;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightingColorGrading {

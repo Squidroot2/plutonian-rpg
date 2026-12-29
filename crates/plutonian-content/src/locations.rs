@@ -1,0 +1,458 @@
+use crate::{
+    Areas, Catalog, ContentId,
+    areas::AreaId,
+    catalog::{is_finite_array, positive},
+};
+use serde::Deserialize;
+use std::collections::BTreeSet;
+
+pub type LocationId = ContentId;
+const MAX_DISCOVERY_XP: u16 = 10_000;
+
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Locations {
+    pub locations: Vec<LocationDefinition>,
+    pub landmarks: Vec<Landmark>,
+    pub regions: Vec<RegionDefinition>,
+}
+
+impl Catalog for Locations {
+    const PATH: &'static str = "data://locations/catalog.location.ron";
+    const EXTENSION: &'static str = "location.ron";
+}
+
+/// What sort of place a location is; the compass draws a distinct silhouette for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum LocationKind {
+    Settlement,
+    Facility,
+    Cave,
+    Nest,
+    Vista,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocationDefinition {
+    pub id: LocationId,
+    pub name: String,
+    pub kind: LocationKind,
+    #[serde(default)]
+    pub area: AreaId,
+    pub position: [f32; 3],
+    pub radius_m: f32,
+    pub xp: u16,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Landmark {
+    pub id: ContentId,
+    #[serde(default)]
+    pub area: AreaId,
+    pub kind: LandmarkKind,
+}
+
+#[derive(Clone, Deserialize)]
+pub enum LandmarkKind {
+    Beacon([f32; 3]),
+    Hatch([f32; 3]),
+    Escarpment(Vec<[f32; 3]>),
+}
+
+impl LandmarkKind {
+    pub fn points(&self) -> &[[f32; 3]] {
+        match self {
+            Self::Beacon(point) | Self::Hatch(point) => std::slice::from_ref(point),
+            Self::Escarpment(points) => points,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionDefinition {
+    pub id: ContentId,
+    pub label: String,
+    #[serde(default)]
+    pub area: AreaId,
+    #[serde(default)]
+    pub min_y: Option<f32>,
+    #[serde(default)]
+    pub max_y: Option<f32>,
+    pub bounds: RegionBounds,
+}
+
+#[derive(Clone, Deserialize)]
+pub enum RegionBounds {
+    Box { min: [f32; 2], max: [f32; 2] },
+    Polygon(Vec<[f32; 2]>),
+}
+
+impl RegionDefinition {
+    pub fn contains(&self, area: AreaId, position: [f32; 3]) -> bool {
+        if self.area != area {
+            return false;
+        }
+        if self.min_y.is_some_and(|min_y| position[1] < min_y)
+            || self.max_y.is_some_and(|max_y| position[1] > max_y)
+        {
+            return false;
+        }
+        match &self.bounds {
+            RegionBounds::Box { min, max } => {
+                (min[0]..=max[0]).contains(&position[0]) && (min[1]..=max[1]).contains(&position[2])
+            }
+            RegionBounds::Polygon(points) => point_in_polygon([position[0], position[2]], points),
+        }
+    }
+
+    /// Axis-aligned XZ bounding box covering this region's bounds.
+    pub fn xz_bounds(&self) -> Option<([f32; 2], [f32; 2])> {
+        match &self.bounds {
+            RegionBounds::Box { min, max } => Some((*min, *max)),
+            RegionBounds::Polygon(points) => {
+                let first = *points.first()?;
+                let (mut min, mut max) = (first, first);
+                for point in &points[1..] {
+                    min[0] = min[0].min(point[0]);
+                    min[1] = min[1].min(point[1]);
+                    max[0] = max[0].max(point[0]);
+                    max[1] = max[1].max(point[1]);
+                }
+                Some((min, max))
+            }
+        }
+    }
+}
+
+fn point_in_polygon(point: [f32; 2], polygon: &[[f32; 2]]) -> bool {
+    let mut inside = false;
+    let mut prev = polygon.last().copied().unwrap_or([0.0, 0.0]);
+    for &curr in polygon {
+        let crosses_y = (curr[1] > point[1]) != (prev[1] > point[1]);
+        if crosses_y {
+            let slope_x =
+                (prev[0] - curr[0]) * (point[1] - curr[1]) / (prev[1] - curr[1]) + curr[0];
+            if point[0] < slope_x {
+                inside = !inside;
+            }
+        }
+        prev = curr;
+    }
+    inside
+}
+
+impl Locations {
+    /// Whether the catalog defines this location.
+    pub fn contains(&self, id: LocationId) -> bool {
+        self.locations.iter().any(|location| location.id == id)
+    }
+
+    /// Returns the first Region matching `area` and `position` in catalog order.
+    pub fn region_at(&self, area: AreaId, position: [f32; 3]) -> Option<&RegionDefinition> {
+        self.regions
+            .iter()
+            .find(|region| region.contains(area, position))
+    }
+
+    /// Resolves the HUD current-place label from `area` and `position`, falling back to the
+    /// Area catalog's label for `area`.
+    pub fn hud_label<'a>(&'a self, areas: &'a Areas, area: AreaId, position: [f32; 3]) -> &'a str {
+        self.region_at(area, position)
+            .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
+    }
+
+    /// Every location, landmark and region must name a defined Area.
+    pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
+        for location in &self.locations {
+            areas.require(
+                location.area,
+                &format!("Location {} field area", location.id),
+            )?;
+        }
+        for landmark in &self.landmarks {
+            areas.require(
+                landmark.area,
+                &format!("Landmark {} field area", landmark.id),
+            )?;
+        }
+        for region in &self.regions {
+            areas.require(region.area, &format!("Region {} field area", region.id))?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for location in &self.locations {
+            if !ids.insert(location.id) {
+                return Err(format!("Duplicate location ID {}", location.id));
+            }
+            if location.name.trim().is_empty()
+                || !positive(location.radius_m)
+                || location.xp > MAX_DISCOVERY_XP
+                || !is_finite_array(location.position)
+            {
+                return Err(format!("Invalid location {}", location.id));
+            }
+        }
+        if !ids.contains(&ContentId::new("nivalis")) {
+            return Err("Missing starting location nivalis".into());
+        }
+        ids.clear();
+        for landmark in &self.landmarks {
+            if !ids.insert(landmark.id) {
+                return Err(format!("Duplicate landmark ID {}", landmark.id));
+            }
+            let points = landmark.kind.points();
+            if matches!(landmark.kind, LandmarkKind::Escarpment(_)) && points.len() < 2 {
+                return Err(format!(
+                    "Landmark {} needs at least two points",
+                    landmark.id
+                ));
+            }
+            if points.iter().any(|point| !is_finite_array(*point)) {
+                return Err(format!("Invalid landmark {}", landmark.id));
+            }
+        }
+        validate_regions(&self.regions)
+    }
+}
+
+fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for region in regions {
+        if !ids.insert(region.id) {
+            return Err(format!("Duplicate region ID {}", region.id));
+        }
+        if region.label.trim().is_empty()
+            || region.min_y.is_some_and(|y| !y.is_finite())
+            || region.max_y.is_some_and(|y| !y.is_finite())
+            || matches!((region.min_y, region.max_y), (Some(min), Some(max)) if min > max)
+        {
+            return Err(format!("Invalid region {}", region.id));
+        }
+        let valid_bounds = match &region.bounds {
+            RegionBounds::Box { min, max } => {
+                is_finite_array(*min) && is_finite_array(*max) && min[0] < max[0] && min[1] < max[1]
+            }
+            RegionBounds::Polygon(points) => {
+                points.len() >= 3 && points.iter().all(|point| is_finite_array(*point))
+            }
+        };
+        if !valid_bounds {
+            return Err(format!("Invalid bounds for region {}", region.id));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shipped_areas() -> Areas {
+        ron::from_str(include_str!("../../../data/areas/catalog.area.ron"))
+            .expect("shipped Area catalog parses")
+    }
+
+    fn shipped_locations() -> Locations {
+        ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
+            .expect("shipped location catalog parses")
+    }
+
+    #[test]
+    fn shipped_locations_parse_and_validate_without_bevy() {
+        let areas = shipped_areas();
+        let locations = shipped_locations();
+        locations.validate().expect("shipped locations validate");
+        locations
+            .validate_area_references(&areas)
+            .expect("shipped location area references validate");
+    }
+
+    #[test]
+    fn location_validation_rejects_invalid_and_unknown_area_cases() {
+        let areas = shipped_areas();
+        let base = shipped_locations();
+
+        let cases: Vec<(&str, Box<dyn Fn(&mut Locations)>, bool)> = vec![
+            (
+                "duplicate location",
+                Box::new(|catalog| {
+                    let duplicate = catalog.locations[0].clone();
+                    catalog.locations.push(duplicate);
+                }),
+                false,
+            ),
+            (
+                "non-positive radius",
+                Box::new(|catalog| catalog.locations[0].radius_m = 0.0),
+                false,
+            ),
+            (
+                "duplicate landmark",
+                Box::new(|catalog| {
+                    let duplicate = catalog.landmarks[0].clone();
+                    catalog.landmarks.push(duplicate);
+                }),
+                false,
+            ),
+            (
+                "excessive discovery xp",
+                Box::new(|catalog| catalog.locations[0].xp = MAX_DISCOVERY_XP + 1),
+                false,
+            ),
+            (
+                "duplicate region",
+                Box::new(|catalog| {
+                    let duplicate = catalog.regions[0].clone();
+                    catalog.regions.push(duplicate);
+                }),
+                false,
+            ),
+            (
+                "unknown region area",
+                Box::new(|catalog| catalog.regions[0].area = AreaId::new("missing_area")),
+                true,
+            ),
+        ];
+
+        for (label, mutate, check_area_refs) in cases {
+            let mut catalog = base.clone();
+            mutate(&mut catalog);
+            let result = if check_area_refs {
+                catalog.validate_area_references(&areas)
+            } else {
+                catalog.validate()
+            };
+            let error = result.expect_err(label);
+            if check_area_refs {
+                assert!(
+                    error.contains("missing_area") && error.contains("unknown area"),
+                    "{label}: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hud_label_resolves_regions_vertical_cave_overlaps_and_area_fallbacks() {
+        let areas = shipped_areas();
+        let mut catalog = Locations {
+            locations: vec![LocationDefinition {
+                id: ContentId::new("nivalis"),
+                name: "Nivalis".to_owned(),
+                kind: LocationKind::Settlement,
+                area: AreaId::NivalisBasin,
+                position: [0.0, 0.0, 0.0],
+                radius_m: 10.0,
+                xp: 0,
+            }],
+            landmarks: Vec::new(),
+            regions: vec![
+                RegionDefinition {
+                    id: ContentId::new("cavern"),
+                    label: "CAVERN".to_owned(),
+                    area: AreaId::NivalisBasin,
+                    min_y: None,
+                    max_y: Some(5.0),
+                    bounds: RegionBounds::Box {
+                        min: [0.0, 20.0],
+                        max: [20.0, 40.0],
+                    },
+                },
+                RegionDefinition {
+                    id: ContentId::new("flats"),
+                    label: "FLATS".to_owned(),
+                    area: AreaId::NivalisBasin,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Polygon(vec![
+                        [-30.0, 10.0],
+                        [-10.0, 10.0],
+                        [-10.0, 30.0],
+                        [-30.0, 30.0],
+                    ]),
+                },
+                RegionDefinition {
+                    id: ContentId::new("settlement"),
+                    label: "SETTLEMENT".to_owned(),
+                    area: AreaId::NivalisBasin,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [-12.0, -10.0],
+                        max: [12.0, 15.0],
+                    },
+                },
+            ],
+        };
+
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [0.0, 0.0, 0.0]),
+            "SETTLEMENT"
+        );
+        // Outside every Region falls back to Area::NivalisBasin's display name.
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [0.0, 0.0, -25.0]),
+            "NIVALIS BASIN"
+        );
+        // Overlapping Regions pick the first matching catalog entry, and reverse crossings restore it.
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [-11.0, 0.0, 12.0]),
+            "FLATS"
+        );
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [0.0, 0.0, 12.0]),
+            "SETTLEMENT"
+        );
+        // Vertical ceiling separates an underground Region from terrain above.
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [10.0, 0.0, 30.0]),
+            "CAVERN"
+        );
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [10.0, 10.0, 30.0]),
+            "NIVALIS BASIN"
+        );
+        // Area without Regions uses its own fallback display name regardless of coordinates.
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::OldRelay, [0.0, 0.0, 0.0]),
+            "THE OLD RELAY"
+        );
+
+        catalog.regions.insert(
+            0,
+            RegionDefinition {
+                id: ContentId::new("inner"),
+                label: "INNER".to_owned(),
+                area: AreaId::NivalisBasin,
+                min_y: None,
+                max_y: None,
+                bounds: RegionBounds::Box {
+                    min: [-2.0, -2.0],
+                    max: [2.0, 2.0],
+                },
+            },
+        );
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [0.0, 0.0, 0.0]),
+            "INNER"
+        );
+        assert_eq!(
+            catalog.hud_label(&areas, AreaId::NivalisBasin, [5.0, 0.0, 0.0]),
+            "SETTLEMENT"
+        );
+    }
+}

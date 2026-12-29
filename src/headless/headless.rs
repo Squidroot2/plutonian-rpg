@@ -1374,7 +1374,9 @@ fn assert_pickup_on_area_ground(
         );
     } else if area == AreaId::NivalisBasin {
         // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
-        if locations.hud_label(areas, AreaId::NivalisBasin, position) == "HUSHCAP CAVERNS" {
+        if locations.hud_label(areas, AreaId::NivalisBasin, position.to_array())
+            == "HUSHCAP CAVERNS"
+        {
             assert!(
                 (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
                     ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)

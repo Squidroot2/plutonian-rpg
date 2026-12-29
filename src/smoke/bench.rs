@@ -247,7 +247,7 @@ fn drive_transfer(
         let entity = targets
             .iter()
             .find_map(|(entity, hook, mouth)| {
-                (hook.is_some_and(|t| Some(*t) == target.hook)
+                (hook.is_some_and(|t| Some(*t) == DungeonTarget::for_mouth(target))
                     || mouth.is_some_and(|m| m.key.as_str() == target.key))
                 .then_some(entity)
             })

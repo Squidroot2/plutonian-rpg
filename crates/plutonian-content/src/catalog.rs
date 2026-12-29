@@ -56,3 +56,20 @@ pub fn read_catalog<T: Catalog>(root: &Path) -> Result<T, CatalogDiagnostic> {
     read_ron(root.join(relative_path))
         .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(relative_path))
 }
+
+/// Whether `path` is a safe relative `.glb` asset path under `models/`.
+pub fn is_model_path(path: &str) -> bool {
+    path.starts_with("models/")
+        && path.ends_with(".glb")
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+        && !path.contains(['\\', '#', ':'])
+}
+
+/// Whether a floating-point tuning value is finite and strictly greater than zero.
+pub fn positive(value: f32) -> bool {
+    value.is_finite() && value > 0.0
+}
+
+pub(crate) fn is_finite_array<const N: usize>(values: [f32; N]) -> bool {
+    values.into_iter().all(f32::is_finite)
+}

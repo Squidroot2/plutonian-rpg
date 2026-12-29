@@ -131,7 +131,7 @@ fn hud_label(app: &App) -> String {
         .hud_label(
             world.resource::<crate::content::Areas>(),
             world.actor_data::<Player>().area,
-            world.actor_data::<Transform>().translation,
+            world.actor_data::<Transform>().translation.to_array(),
         )
         .to_owned()
 }

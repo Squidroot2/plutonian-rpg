@@ -5252,7 +5252,9 @@ dependencies = [
  "bevy_reflect",
  "bitcode",
  "ron",
+ "schemars",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

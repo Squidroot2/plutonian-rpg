@@ -49,117 +49,7 @@ pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
     HATCH_INSPECT.validate(catalog)
 }
 
-/// One shipped transition mouth: its catalog key and the Area its fixture
-/// stands in. Spawning sites, interaction hooks and catalog validation all
-/// read this table, so a key or owning Area cannot drift between the
-/// fixture and its transition end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShippedMouth {
-    pub key: &'static str,
-    pub area: AreaId,
-    /// The hook fixture for mouths with unique Rust behavior, if any.
-    /// Ordinary mouths spawn a generic `PortalMouth` instead.
-    pub hook: Option<DungeonTarget>,
-}
-
-impl ShippedMouth {
-    pub const HATCH: Self = Self {
-        key: "hatch",
-        area: AreaId::NivalisBasin,
-        hook: Some(DungeonTarget::Hatch),
-    };
-    pub const EXIT: Self = Self {
-        key: "exit",
-        area: AreaId::OldRelay,
-        hook: None,
-    };
-    pub const WORM_NEST_ENTRANCE: Self = Self {
-        key: "worm_nest_entrance",
-        area: AreaId::NivalisBasin,
-        hook: None,
-    };
-    pub const WORM_NEST_EXIT: Self = Self {
-        key: "worm_nest_exit",
-        area: AreaId::WormNest,
-        hook: None,
-    };
-    pub const INN_CELLAR_ENTRANCE: Self = Self {
-        key: "inn_cellar_entrance",
-        area: AreaId::NivalisBasin,
-        hook: Some(DungeonTarget::InnCellarEntrance),
-    };
-    pub const INN_CELLAR_EXIT: Self = Self {
-        key: "inn_cellar_exit",
-        area: AreaId::InnCellar,
-        hook: None,
-    };
-    pub const CLARA_PASS_ENTRANCE: Self = Self {
-        key: "clara_pass_entrance",
-        area: AreaId::NivalisBasin,
-        hook: None,
-    };
-    pub const CLARA_PASS_EXIT: Self = Self {
-        key: "clara_pass_exit",
-        area: AreaId::ClaraAbbey,
-        hook: None,
-    };
-    pub const TRAPPER_PASS_ENTRANCE: Self = Self {
-        key: "trapper_pass_entrance",
-        area: AreaId::NivalisBasin,
-        hook: None,
-    };
-    pub const TRAPPER_PASS_EXIT: Self = Self {
-        key: "trapper_pass_exit",
-        area: AreaId::TrapperRidge,
-        hook: None,
-    };
-
-    /// Every shipped mouth, in catalog transition order.
-    pub const ALL: [Self; 10] = [
-        Self::HATCH,
-        Self::EXIT,
-        Self::WORM_NEST_ENTRANCE,
-        Self::WORM_NEST_EXIT,
-        Self::INN_CELLAR_ENTRANCE,
-        Self::INN_CELLAR_EXIT,
-        Self::CLARA_PASS_ENTRANCE,
-        Self::CLARA_PASS_EXIT,
-        Self::TRAPPER_PASS_ENTRANCE,
-        Self::TRAPPER_PASS_EXIT,
-    ];
-}
-
-/// Check every shipped mouth fixture against the Area catalog in both
-/// directions, naming the Area and portal key on any mismatch: every
-/// fixture must resolve to a transition end in its Area, and every
-/// catalog transition end must have a fixture.
-pub(crate) fn validate_transition_portals(
-    areas: &Areas,
-    fixtures: &[ShippedMouth],
-) -> Result<(), String> {
-    for fixture in fixtures {
-        if areas.transition_from(fixture.area, fixture.key).is_none() {
-            return Err(format!(
-                "Portal {:?} in Area {} has no transition in the Area catalog",
-                fixture.key, fixture.area
-            ));
-        }
-    }
-    for transition in &areas.transitions {
-        for end in &transition.ends {
-            if !fixtures
-                .iter()
-                .any(|fixture| fixture.area == end.area && fixture.key == end.portal)
-            {
-                return Err(format!(
-                    "Transition {}: portal {:?} in Area {} has no fixture",
-                    transition.id, end.portal, end.area
-                ));
-            }
-        }
-    }
-    Ok(())
-}
+pub use crate::content::{ShippedMouth, validate_transition_portals};
 
 /// Portal fixtures with unique Rust behavior. Ordinary mouths use
 /// [`PortalMouth`] with a [`ShippedMouth`] key instead of a variant here.
@@ -185,6 +75,16 @@ impl DungeonTarget {
         match self {
             Self::Hatch | Self::InnCellarEntrance => AreaId::NivalisBasin,
             Self::Switch | Self::SurveyLog => AreaId::OldRelay,
+        }
+    }
+
+    /// The hook fixture for mouths with unique Rust behavior, if any.
+    /// Ordinary mouths spawn a generic [`PortalMouth`] instead.
+    pub fn for_mouth(mouth: ShippedMouth) -> Option<Self> {
+        match mouth {
+            ShippedMouth::HATCH => Some(Self::Hatch),
+            ShippedMouth::INN_CELLAR_ENTRANCE => Some(Self::InnCellarEntrance),
+            _ => None,
         }
     }
 }
@@ -649,49 +549,6 @@ fn raise_gate(
 
 #[cfg(test)]
 mod tests {
-    fn shipped_areas() -> Areas {
-        ron::from_str(include_str!("../../../data/areas/catalog.area.ron"))
-            .expect("shipped Area catalog parses")
-    }
-
-    #[test]
-    fn misspelled_shipped_mouth_key_fails_validation_naming_area_and_key() {
-        let mut areas = shipped_areas();
-        let transition = areas
-            .transitions
-            .iter_mut()
-            .find(|transition| transition.id.as_str() == "clara_pass")
-            .expect("clara pass transition");
-        let exit = transition
-            .ends
-            .iter_mut()
-            .find(|end| end.portal == "clara_pass_exit")
-            .expect("clara exit end");
-        exit.portal = "clara_pass_exitt".to_owned();
-        let error = validate_transition_portals(&areas, &ShippedMouth::ALL)
-            .expect_err("a misspelled mouth key rejects the catalog");
-        assert!(
-            error.contains("clara_abbey") && error.contains("clara_pass_exit"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn transition_end_without_fixture_fails_validation_naming_area_and_key() {
-        let areas = shipped_areas();
-        let fixtures: Vec<ShippedMouth> = ShippedMouth::ALL
-            .iter()
-            .copied()
-            .filter(|mouth| *mouth != ShippedMouth::CLARA_PASS_EXIT)
-            .collect();
-        let error = validate_transition_portals(&areas, &fixtures)
-            .expect_err("a transition end with no fixture rejects the catalog");
-        assert!(
-            error.contains("clara_abbey") && error.contains("clara_pass_exit"),
-            "{error}"
-        );
-    }
-
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use std::time::Duration;
