@@ -755,6 +755,22 @@ fn fall_outside_map_resumes_on_ground_at_the_area_entry_without_a_transfer() {
 #[test]
 fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
     let mut app = playing_game();
+    // A checkpoint for the round trip to leave alone.
+    crate::headless_harness::sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
+    let checkpoint = active_checkpoint(app.world());
+    let save_directory = app
+        .world()
+        .resource::<crate::save::SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let saved_files = save_files(&save_directory);
+    assert_eq!(saved_files.len(), 1);
     descend_into_worm_nest_from_cove(&mut app);
     let worm_id = EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm"));
     let queen_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
@@ -844,6 +860,32 @@ fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
             .count(),
         1
     );
+    assert_eq!(
+        active_checkpoint(app.world()),
+        checkpoint,
+        "Area transfers must keep the rollback checkpoint"
+    );
+    assert_eq!(save_files(&save_directory), saved_files);
+}
+
+/// Identity of the rollback checkpoint.
+fn active_checkpoint(world: &World) -> usize {
+    let run = world.resource::<RunSave>();
+    std::ptr::from_ref(run.checkpoint().expect("active checkpoint")).addr()
+}
+
+/// Every save on disk with its bytes.
+fn save_files(directory: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    std::fs::read_dir(directory)
+        .expect("save directory")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "save"))
+        .map(|path| {
+            let bytes = std::fs::read(&path).expect("save file");
+            (path, bytes)
+        })
+        .collect()
 }
 
 fn hud_region_label(app: &mut App) -> String {

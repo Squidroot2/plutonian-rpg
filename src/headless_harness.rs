@@ -27,7 +27,18 @@ pub use crate::test_app::{app, step_until};
 pub(crate) const DEFAULT_PLAYER_NAME: &str = "Smoke";
 
 pub(crate) fn game() -> App {
-    let mut app = app();
+    boot_game(app())
+}
+
+/// [`game`] reading its catalogs beneath `data`.
+#[cfg(test)]
+pub(crate) fn game_with_data(data: &std::path::Path) -> App {
+    boot_game(crate::test_app::app_with_data(
+        data.to_str().expect("temp data roots are UTF-8"),
+    ))
+}
+
+fn boot_game(mut app: App) -> App {
     app.init_asset::<Font>()
         .init_asset::<StandardMaterial>()
         .register_asset_reflect::<StandardMaterial>()

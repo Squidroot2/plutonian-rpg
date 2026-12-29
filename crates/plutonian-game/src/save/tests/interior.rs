@@ -149,11 +149,115 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(loaded.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(loaded.world.day, RESTOCK_DAYS);
     assert_eq!(loaded.corpse_loot[&worm_id].scrip, 14);
-    let keeper = loaded
-        .npcs
-        .get(&NpcId::Innkeeper)
-        .expect("loaded innkeeper");
-    assert_eq!(keeper.corpse_loot.scrip, 18);
+    assert_eq!(loaded.npcs[&NpcId::Innkeeper].corpse_loot.scrip, 18);
+    assert_unloaded_disposable_renews_apart_from_pickup(&mut fixture, &dir);
+}
+
+/// Carry the save above on through the absent Relay corpse's own renewal
+/// deadline and a gathered source's later one.
+fn assert_unloaded_disposable_renews_apart_from_pickup(
+    fixture: &mut InteriorBedFixture,
+    dir: &TestDirectory,
+) {
+    let world = &mut fixture.world;
+    let victim = fixture.staging.relay_victim;
+    let pickup = fixture.staging.renewing_pickup;
+    let sleep = |world: &mut World| {
+        let mut areas = world.resource::<Messages<RenewArea>>().get_cursor_current();
+        let mut pickups = world
+            .resource::<Messages<RenewPickup>>()
+            .get_cursor_current();
+        world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
+        world.write_message(SleepWithoutSaving::new(fixture.interior_bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("plain sleep");
+        let areas: Vec<_> = areas
+            .read(world.resource::<Messages<RenewArea>>())
+            .map(|renewal| renewal.0)
+            .collect();
+        let pickups: Vec<_> = pickups
+            .read(world.resource::<Messages<RenewPickup>>())
+            .map(|renewal| renewal.0)
+            .collect();
+        (areas, pickups)
+    };
+    let record = |world: &World| {
+        world
+            .resource::<LiveAreaRecords>()
+            .state(AreaId::OldRelay)
+            .encounters
+            .get(&victim)
+            .map(|record| (record.actor.dead, record.corpse_loot.is_empty()))
+    };
+
+    let relay_due = world
+        .resource::<RespawnClock>()
+        .last_kill(AreaId::OldRelay)
+        .expect("the Relay kill is still counting")
+        + RESPAWN_DAYS;
+    world.resource_mut::<CollectedPickups>().0.insert(pickup);
+    world
+        .resource_mut::<RespawnClock>()
+        .record_gathered_pickup(pickup);
+    let pickup_due = world.resource::<RespawnClock>().day + RESPAWN_DAYS;
+    assert!(relay_due < pickup_due, "the two deadlines must differ");
+
+    while world.resource::<RespawnClock>().day + 2 < relay_due {
+        let (areas, pickups) = sleep(world);
+        assert!(!areas.contains(&AreaId::OldRelay));
+        assert!(pickups.is_empty());
+        assert_eq!(record(world), Some((true, true)));
+    }
+
+    // A save on the last night before renewal reloads the defeat without loot.
+    interact_with(world, fixture.interior_bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
+    assert_eq!(world.resource::<RespawnClock>().day + 1, relay_due);
+    let saved = read_save(&dir.path()).expect("eve checkpoint");
+    assert!(saved.encounters[&victim].actor.dead);
+    assert!(!saved.corpse_loot.contains_key(&victim));
+    let fresh_dir = TestDirectory::new();
+    let (mut reloaded, ..) = bed_world_with_placements(
+        fresh_dir.path(),
+        crate::content::test_consequential_placements(),
+    );
+    reloaded.insert_resource(RunSave(Some(Arc::new(saved))));
+    reloaded
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    let corpse = find_encounter(&mut reloaded, victim);
+    assert!(reloaded.get::<Dead>(corpse).is_some());
+    assert!(
+        reloaded
+            .get::<CorpseLoot>(corpse)
+            .expect("Relay corpse")
+            .is_empty()
+    );
+
+    // Absent Areas renew by forgetting records and IDs, with no messages.
+    let mut renewed = Vec::new();
+    let mut regrown = Vec::new();
+    while world.resource::<RespawnClock>().day <= pickup_due {
+        let counting = world
+            .resource::<RespawnClock>()
+            .last_kill(AreaId::OldRelay)
+            .is_some();
+        let gathered = world.resource::<CollectedPickups>().0.contains(&pickup);
+        let (areas, pickups) = sleep(world);
+        let clock = world.resource::<RespawnClock>();
+        if counting && clock.last_kill(AreaId::OldRelay).is_none() {
+            renewed.push(clock.day);
+        }
+        if gathered && !world.resource::<CollectedPickups>().0.contains(&pickup) {
+            regrown.push(clock.day);
+        }
+        assert!(!areas.contains(&AreaId::OldRelay));
+        assert!(pickups.is_empty());
+        assert_eq!(record(world), None);
+    }
+    assert_eq!(renewed, [relay_due], "renewal happens once, on time");
+    assert_eq!(regrown, [pickup_due], "regrowth keeps its own deadline");
 }
 
 #[test]
