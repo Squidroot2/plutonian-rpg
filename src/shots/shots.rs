@@ -825,7 +825,7 @@ fn drive_world(mut drive: WorldDrive) {
                     drive.locations.hud_label(
                         &drive.areas,
                         AreaId::NivalisBasin,
-                        transform.translation
+                        transform.translation.to_array()
                     ),
                     "HUSHCAP CAVERNS"
                 );

@@ -1,5 +1,5 @@
 use super::{
-    appearance_swatches, areas, backgrounds,
+    appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
     enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, shops,
     skills, statuses,
@@ -10,23 +10,15 @@ use super::{
 
 pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
-pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
-};
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::ConsumableEffect;
-pub use items::is_model_path;
 pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats};
+pub use locations::RegionCache;
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
-pub use locations::{
-    LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionCache,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
 pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
@@ -45,7 +37,11 @@ pub use plutonian_appearance::{
 };
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
-    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, catalog_relative_path, read_ron,
+    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, Catalog, CatalogDiagnostic,
+    ContentId, DiagnosticSeverity, Landmark, LandmarkKind, LightingProfileId, LocationDefinition,
+    LocationId, LocationKind, Locations, RegionBounds, RegionDefinition, SheetBorder, ShippedMouth,
+    TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
+    validate_transition_portals,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;
@@ -483,12 +479,13 @@ fn prepare_catalogs(
     next.set(GameState::Title);
 }
 
-pub fn positive(value: f32) -> bool {
-    value.is_finite() && value > 0.0
-}
-
 #[cfg(any(test, feature = "test-support"))]
-pub use areas::test_areas;
+pub fn test_areas() -> Areas {
+    let areas: Areas = ron::from_str(include_str!("../../../../data/areas/catalog.area.ron"))
+        .expect("Area catalog parses");
+    areas.validate().expect("Area catalog validates");
+    areas
+}
 #[cfg(any(test, feature = "test-support"))]
 pub use backgrounds::test_backgrounds;
 #[cfg(any(test, feature = "test-support"))]

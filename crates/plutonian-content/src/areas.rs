@@ -1,10 +1,11 @@
-use super::{Catalog, ContentId};
-use crate::world::lighting::LightingProfileId;
-use bevy::prelude::*;
+use crate::{
+    Catalog, ContentId,
+    catalog::{is_finite_array, is_model_path},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-super::catalog_id!(
+crate::catalog_id!(
     /// An Area's identity. Membership comes from the Area catalog;
     /// the constants here are only the Areas Rust mechanics single out.
     AreaId
@@ -61,6 +62,42 @@ const HOOKS: [(AreaId, &str); 6] = [
     (AreaId::ClaraAbbey, "the Clara pass"),
     (AreaId::TrapperRidge, "the Trapper's pass"),
 ];
+
+/// Identity of a lighting profile authored on an Area or resolved at runtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LightingProfileId {
+    NivalisCourtyard,
+    NivalisShelter,
+    InnThreshold,
+    InnInterior,
+    SurfaceTrail,
+    SurfaceCavern,
+    SawjawCave,
+    HushcapCaverns,
+    OldRelay,
+    WormNest,
+    InnCellar,
+    HighIce,
+    AbbeyInterior,
+    FracturedIce,
+    SmokeArena,
+}
+
+impl LightingProfileId {
+    /// Whether this profile represents an enclosed dark cavern, cave, or cellar.
+    pub const fn is_dark(self) -> bool {
+        matches!(
+            self,
+            Self::SurfaceCavern
+                | Self::SawjawCave
+                | Self::HushcapCaverns
+                | Self::OldRelay
+                | Self::WormNest
+                | Self::InnCellar
+        )
+    }
+}
 
 /// Whether an Area is a large piece of the outdoor map or an enclosed
 /// space entered from another Area.
@@ -119,7 +156,7 @@ pub struct AreaDefinition {
 #[serde(deny_unknown_fields)]
 pub struct TransitionEnd {
     pub area: AreaId,
-    /// The Rust portal fixture key (`DungeonTarget`) at this end's mouth.
+    /// The Rust portal fixture key at this end's mouth.
     pub portal: String,
     /// Probe origin in the destination Area, above the landing ground.
     pub landing: [f32; 3],
@@ -144,7 +181,82 @@ pub struct SheetBorder {
     pub position: [f32; 3],
 }
 
-#[derive(Asset, TypePath, Resource, Clone, Deserialize)]
+/// One shipped transition mouth: its catalog key and the Area its fixture
+/// stands in. Spawning sites, interaction hooks and catalog validation all
+/// read this table, so a key or owning Area cannot drift between the
+/// fixture and its transition end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShippedMouth {
+    pub key: &'static str,
+    pub area: AreaId,
+}
+
+impl ShippedMouth {
+    pub const HATCH: Self = Self {
+        key: "hatch",
+        area: AreaId::NivalisBasin,
+    };
+    pub const EXIT: Self = Self {
+        key: "exit",
+        area: AreaId::OldRelay,
+    };
+    pub const WORM_NEST_ENTRANCE: Self = Self {
+        key: "worm_nest_entrance",
+        area: AreaId::NivalisBasin,
+    };
+    pub const WORM_NEST_EXIT: Self = Self {
+        key: "worm_nest_exit",
+        area: AreaId::WormNest,
+    };
+    pub const INN_CELLAR_ENTRANCE: Self = Self {
+        key: "inn_cellar_entrance",
+        area: AreaId::NivalisBasin,
+    };
+    pub const INN_CELLAR_EXIT: Self = Self {
+        key: "inn_cellar_exit",
+        area: AreaId::InnCellar,
+    };
+    pub const CLARA_PASS_ENTRANCE: Self = Self {
+        key: "clara_pass_entrance",
+        area: AreaId::NivalisBasin,
+    };
+    pub const CLARA_PASS_EXIT: Self = Self {
+        key: "clara_pass_exit",
+        area: AreaId::ClaraAbbey,
+    };
+    pub const TRAPPER_PASS_ENTRANCE: Self = Self {
+        key: "trapper_pass_entrance",
+        area: AreaId::NivalisBasin,
+    };
+    pub const TRAPPER_PASS_EXIT: Self = Self {
+        key: "trapper_pass_exit",
+        area: AreaId::TrapperRidge,
+    };
+
+    /// Every shipped mouth, in catalog transition order.
+    pub const ALL: [Self; 10] = [
+        Self::HATCH,
+        Self::EXIT,
+        Self::WORM_NEST_ENTRANCE,
+        Self::WORM_NEST_EXIT,
+        Self::INN_CELLAR_ENTRANCE,
+        Self::INN_CELLAR_EXIT,
+        Self::CLARA_PASS_ENTRANCE,
+        Self::CLARA_PASS_EXIT,
+        Self::TRAPPER_PASS_ENTRANCE,
+        Self::TRAPPER_PASS_EXIT,
+    ];
+}
+
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Areas {
     pub areas: Vec<AreaDefinition>,
@@ -247,6 +359,35 @@ impl Areas {
         self.validate_transitions(&ids)
     }
 
+    /// Check every shipped mouth fixture against the Area catalog in both
+    /// directions, naming the Area and portal key on any mismatch: every
+    /// fixture must resolve to a transition end in its Area, and every
+    /// catalog transition end must have a fixture.
+    pub fn validate_transition_portals(&self, fixtures: &[ShippedMouth]) -> Result<(), String> {
+        for fixture in fixtures {
+            if self.transition_from(fixture.area, fixture.key).is_none() {
+                return Err(format!(
+                    "Portal {:?} in Area {} has no transition in the Area catalog",
+                    fixture.key, fixture.area
+                ));
+            }
+        }
+        for transition in &self.transitions {
+            for end in &transition.ends {
+                if !fixtures
+                    .iter()
+                    .any(|fixture| fixture.area == end.area && fixture.key == end.portal)
+                {
+                    return Err(format!(
+                        "Transition {}: portal {:?} in Area {} has no fixture",
+                        transition.id, end.portal, end.area
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_definitions(&self) -> Result<BTreeSet<AreaId>, String> {
         let mut ids = BTreeSet::new();
         for definition in &self.areas {
@@ -272,7 +413,7 @@ impl Areas {
             {
                 return Err(format!("Area {area}: invalid backdrop {backdrop:?}"));
             }
-            if !Vec3::from_array(definition.origin).is_finite() {
+            if !is_finite_array(definition.origin) {
                 return Err(format!("Area {area}: invalid origin"));
             }
             match definition.kind {
@@ -389,7 +530,7 @@ impl Areas {
                         transition.id, end.portal, end.area
                     ));
                 }
-                if !Vec3::from_array(end.landing).is_finite() || !end.yaw.is_finite() {
+                if !is_finite_array(end.landing) || !end.yaw.is_finite() {
                     return Err(format!(
                         "Transition {} in Area {}: invalid ends.landing or ends.yaw",
                         transition.id, end.area
@@ -420,132 +561,12 @@ impl Areas {
     }
 }
 
-fn is_model_path(path: &str) -> bool {
-    path.starts_with("models/") && path.ends_with(".glb") && !path.contains('\\')
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_areas() -> Areas {
-    let areas: Areas = ron::from_str(include_str!("../../../../data/areas/catalog.area.ron"))
-        .expect("Area catalog parses");
-    areas.validate().expect("Area catalog validates");
-    areas
+/// Check every shipped mouth fixture against the Area catalog in both
+/// directions.
+pub fn validate_transition_portals(areas: &Areas, fixtures: &[ShippedMouth]) -> Result<(), String> {
+    areas.validate_transition_portals(fixtures)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shipped() -> Areas {
-        ron::from_str(include_str!("../../../../data/areas/catalog.area.ron"))
-            .expect("shipped Area catalog parses")
-    }
-
-    #[test]
-    fn validation_names_the_area_and_missing_fact() {
-        let mut areas = shipped();
-
-        let mut broken = areas.clone();
-        broken.areas[0].hud_label.clear();
-        let error = broken.validate().expect_err("empty label rejected");
-        assert!(error.contains("hud_label"), "{error}");
-
-        let mut broken = areas.clone();
-        broken.areas[0].scenes.clear();
-        let error = broken.validate().expect_err("missing scenes rejected");
-        assert!(error.contains("scenes"), "{error}");
-
-        let mut broken = areas.clone();
-        broken
-            .areas
-            .iter_mut()
-            .find(|definition| definition.kind == AreaKind::Interior)
-            .expect("an interior")
-            .entrance_area = None;
-        let error = broken.validate().expect_err("missing entrance rejected");
-        assert!(error.contains("entrance_area"), "{error}");
-
-        let mut broken = areas.clone();
-        broken.areas[0].map_sheet = false;
-        let error = broken
-            .validate()
-            .expect_err("outdoor without map sheet rejected");
-        assert!(error.contains("map_sheet"), "{error}");
-
-        let mut broken = areas.clone();
-        broken.transitions.retain(|transition| {
-            transition
-                .ends
-                .iter()
-                .all(|end| end.area != AreaId::ClaraAbbey)
-        });
-        let error = broken
-            .validate()
-            .expect_err("disconnected outdoor rejected");
-        assert!(
-            error.contains("clara_abbey") && error.contains("transition"),
-            "{error}"
-        );
-
-        areas.areas[0].hud_label = "X".to_owned();
-        assert!(areas.validate().is_ok());
-    }
-
-    #[test]
-    fn a_small_test_area_needs_only_a_definition() {
-        // A new Area joins by adding one definition (reusing shipped scenes
-        // here) and its transitions; shared lookups read it with no new
-        // per-Area branch.
-        let mut areas = shipped();
-        let mut definition = areas.expect(AreaId::ClaraAbbey).clone();
-        definition.id = AreaId::new("test_area");
-        definition.hud_label = "TEST AREA".to_owned();
-        definition.entrance_area = None;
-        areas.areas.push(definition);
-        areas.transitions.push(AreaTransition {
-            id: ContentId::new("test_area_border"),
-            ends: vec![
-                TransitionEnd {
-                    area: AreaId::NivalisBasin,
-                    portal: "test_border".to_owned(),
-                    landing: [0.0, 3.0, 0.0],
-                    yaw: 0.0,
-                },
-                TransitionEnd {
-                    area: AreaId::new("test_area"),
-                    portal: "test_border_return".to_owned(),
-                    landing: [0.0, 3.0, 0.0],
-                    yaw: std::f32::consts::PI,
-                },
-            ],
-        });
-        areas.validate().expect("test Area validates");
-        // The extra Area runs through the same portal validation as
-        // shipped content: ordinary catalog keys need no Rust fixture
-        // enum entry, only the hook portals must resolve on their side.
-        let mut fixtures = crate::dungeon::ShippedMouth::ALL.to_vec();
-        fixtures.push(crate::dungeon::ShippedMouth {
-            key: "test_border",
-            area: AreaId::NivalisBasin,
-            hook: None,
-        });
-        fixtures.push(crate::dungeon::ShippedMouth {
-            key: "test_border_return",
-            area: AreaId::new("test_area"),
-            hook: None,
-        });
-        crate::dungeon::validate_transition_portals(&areas, &fixtures)
-            .expect("test Area passes the boot validation path");
-        let test_area = AreaId::new("test_area");
-        assert!(areas.is_outdoor(test_area));
-        assert_eq!(areas.hud_label(test_area), "TEST AREA");
-        let (_, destination) = areas
-            .transition_from(AreaId::NivalisBasin, "test_border")
-            .expect("test border resolves");
-        assert_eq!(destination, test_area);
-        let (_, back) = areas
-            .transition_from(test_area, "test_border_return")
-            .expect("test border resolves from its far end");
-        assert_eq!(back, AreaId::NivalisBasin);
-    }
-}
+#[path = "areas_tests.rs"]
+mod tests;

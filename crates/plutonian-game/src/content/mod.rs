@@ -6,7 +6,6 @@
 //! The compact IDs shared by catalog references and save data come from
 //! `plutonian-content`.
 mod appearance_swatches;
-mod areas;
 mod backgrounds;
 pub(crate) mod composition;
 mod content;

@@ -21,4 +21,8 @@ bevy_ecs = { version = "0.20", default-features = false, optional = true }
 bevy_reflect = { version = "0.20", default-features = false, optional = true }
 bitcode = "0.6.9"
 ron = "0.12"
+schemars = { version = "1.2", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
