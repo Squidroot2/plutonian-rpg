@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
-super::ids::catalog_id!(
+super::catalog_id!(
     /// A person's identity. Membership comes from the NPC catalog;
     /// the constants here are only the people Rust mechanics single out.
     #[derive(Component)]

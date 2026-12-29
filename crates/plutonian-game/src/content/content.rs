@@ -8,7 +8,6 @@ use super::{
     },
 };
 
-pub(crate) use super::ids::catalog_id;
 pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use areas::{
@@ -44,6 +43,10 @@ pub use plutonian_appearance::{
     GrowthStyle, MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL,
     SurfaceRole, marking_fit,
 };
+pub(crate) use plutonian_content::catalog_id;
+pub use plutonian_content::{
+    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, catalog_relative_path, read_ron,
+};
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};
@@ -76,92 +79,18 @@ use bevy::{
     ecs::system::SystemParam,
     prelude::*,
 };
-use serde::{Deserialize, Deserializer, de::Error as _};
-use std::{fmt, io, marker::PhantomData, time::Instant};
+use plutonian_content::{parse_ron, read_catalog};
+use std::{io, marker::PhantomData, time::Instant};
 
-/// Maximum byte length for authored IDs, which fits the fixed-size inline
-/// representation of [`ContentId`] while keeping the accepted ID limit explicit.
-/// IDs are ASCII, so this is also their maximum character count; checkpoints
-/// serialize them as strings rather than storing the padded representation.
-const MAX_ID_BYTES: usize = 48;
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.
 /// The timer starts when catalog handles are requested; if any catalog is still
 /// unavailable after this duration, boot transitions to `GameState::Failed`.
 const BOOT_TIMEOUT_SECONDS: u64 = 90;
 
-/// A short authored ID. Its inline representation keeps inventory and encounter keys copyable.
-/// Checkpoint schemas encode these IDs as strings.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, bitcode::Encode, bitcode::Decode)]
-pub struct ContentId([u8; MAX_ID_BYTES]);
-
-impl ContentId {
-    pub const fn new(id: &str) -> Self {
-        let bytes = id.as_bytes();
-        assert!(
-            bytes.len() <= MAX_ID_BYTES,
-            "built-in content ID is too long"
-        );
-        let mut value = [0; MAX_ID_BYTES];
-        let mut i = 0;
-        while i < bytes.len() {
-            value[i] = bytes[i];
-            i += 1;
-        }
-        Self(value)
-    }
-
-    pub(crate) fn parse(id: &str) -> Result<Self, String> {
-        if id.is_empty()
-            || id.len() > MAX_ID_BYTES
-            || !id.as_bytes()[0].is_ascii_lowercase()
-            || !id
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-        {
-            return Err(format!(
-                "Invalid content ID {id:?}. Use 1–{MAX_ID_BYTES} lowercase ASCII letters, digits or underscores, starting with a letter."
-            ));
-        }
-        Ok(Self::new(id))
-    }
-
-    pub fn as_str(&self) -> &str {
-        let end = self
-            .0
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(MAX_ID_BYTES);
-        std::str::from_utf8(&self.0[..end]).expect("content IDs contain only ASCII")
-    }
-}
-
-impl fmt::Debug for ContentId {
-    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(output)
-    }
-}
-
-impl fmt::Display for ContentId {
-    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        output.write_str(self.as_str())
-    }
-}
-
-impl<'de> Deserialize<'de> for ContentId {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::parse(&String::deserialize(deserializer)?).map_err(D::Error::custom)
-    }
-}
-
-pub trait Catalog: Asset + for<'de> Deserialize<'de> {
-    const PATH: &'static str;
-    const EXTENSION: &'static str;
-}
-
 #[derive(TypePath)]
 struct CatalogLoader<T>(PhantomData<T>);
 
-impl<T: Catalog> AssetLoader for CatalogLoader<T> {
+impl<T: Catalog + Asset> AssetLoader for CatalogLoader<T> {
     type Asset = T;
     type Settings = ();
     type Error = io::Error;
@@ -174,7 +103,7 @@ impl<T: Catalog> AssetLoader for CatalogLoader<T> {
     ) -> Result<T, io::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        ron::de::from_bytes(&bytes).map_err(io::Error::other)
+        parse_ron(&bytes)
     }
 
     fn extensions(&self) -> &[&str] {
@@ -221,7 +150,7 @@ impl Plugin for ContentPlugin {
     }
 }
 
-fn register<T: Catalog>(app: &mut App) {
+fn register<T: Catalog + Asset>(app: &mut App) {
     app.init_asset::<T>()
         .register_asset_loader(CatalogLoader::<T>(PhantomData));
 }
@@ -329,101 +258,6 @@ impl SaveCatalogResources<'_> {
     }
 }
 
-/// How serious a catalog finding is.
-///
-/// Errors stop loading at the first failure; warnings are reported through
-/// the diagnostic callback in [`load_catalogs_with_report`] and loading
-/// continues, so a warning alone never rejects a catalog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DiagnosticSeverity {
-    Warning,
-    Error,
-}
-
-/// One catalog validation finding, shared by boot validation, offline tools
-/// and the `plutonian-validate` CLI so all of them format findings alike.
-///
-/// `path` is relative to the data root where the loading boundary knows it.
-/// Owning-record and field context (for example
-/// `entry sella field equipment[0].item`) is carried in `message` by the
-/// validating catalog. Warnings render with a `warning: ` prefix so they
-/// stay visible while loading continues; errors keep the established
-/// `{path}: {message}` form.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CatalogDiagnostic {
-    severity: DiagnosticSeverity,
-    path: Option<String>,
-    message: String,
-}
-
-impl CatalogDiagnostic {
-    pub fn error(message: impl Into<String>) -> Self {
-        Self {
-            severity: DiagnosticSeverity::Error,
-            path: None,
-            message: message.into(),
-        }
-    }
-
-    pub fn warning(message: impl Into<String>) -> Self {
-        Self {
-            severity: DiagnosticSeverity::Warning,
-            path: None,
-            message: message.into(),
-        }
-    }
-
-    pub fn severity(&self) -> DiagnosticSeverity {
-        self.severity
-    }
-
-    /// Attach the data-root-relative catalog path this finding belongs to.
-    pub fn with_path(mut self, path: impl Into<String>) -> Self {
-        self.path = Some(path.into());
-        self
-    }
-}
-
-impl fmt::Display for CatalogDiagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.severity == DiagnosticSeverity::Warning {
-            write!(f, "warning: ")?;
-        }
-        if let Some(path) = &self.path {
-            write!(f, "{path}: ")?;
-        }
-        write!(f, "{}", self.message)
-    }
-}
-
-impl std::error::Error for CatalogDiagnostic {}
-
-pub const fn catalog_relative_path<T: Catalog>() -> &'static str {
-    let bytes = T::PATH.as_bytes();
-    let prefix = b"data://";
-    if bytes.len() < prefix.len() {
-        panic!("catalog uses the data asset source");
-    }
-    let mut index = 0;
-    while index < prefix.len() {
-        if bytes[index] != prefix[index] {
-            panic!("catalog uses the data asset source");
-        }
-        index += 1;
-    }
-    let (_, relative) = bytes.split_at(prefix.len());
-    match std::str::from_utf8(relative) {
-        Ok(path) => path,
-        Err(_) => panic!("catalog uses the data asset source"),
-    }
-}
-
-fn read_catalog<T: Catalog>(root: &std::path::Path) -> Result<T, CatalogDiagnostic> {
-    let relative_path = catalog_relative_path::<T>();
-    read_ron(root.join(relative_path))
-        .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(relative_path))
-}
-
 fn load_modular_catalog<T: ModularCatalog>(root: &std::path::Path) -> Result<T, CatalogDiagnostic> {
     let catalog = compose_from_root(root).map_err(CatalogDiagnostic::error)?;
     Ok(catalog)
@@ -502,16 +336,6 @@ pub fn load_catalogs(
     selection: CatalogSelection,
 ) -> Result<LoadedCatalogs, CatalogDiagnostic> {
     load_catalogs_with_report(root, selection, |_| {}, |_| {})
-}
-
-pub fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io::Result<T> {
-    let read = || ron::de::from_bytes(&std::fs::read(&path)?).map_err(io::Error::other);
-    read().map_err(|error: io::Error| {
-        io::Error::new(
-            error.kind(),
-            format!("Could not read {}: {error}", path.display()),
-        )
-    })
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {

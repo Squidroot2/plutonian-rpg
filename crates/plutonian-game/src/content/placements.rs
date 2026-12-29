@@ -32,7 +32,7 @@ pub struct Placements {
     sawjaw_chambers: Vec<SawjawChamber>,
 }
 
-super::ids::catalog_id!(
+super::catalog_id!(
     /// A reusable patrol route's stable identity. Membership comes from
     /// the placement catalog's `npc_routes`; a world rule assigns the
     /// route to an NPC, never the definition itself.

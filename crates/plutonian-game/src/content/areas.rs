@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-super::ids::catalog_id!(
+super::catalog_id!(
     /// An Area's identity. Membership comes from the Area catalog;
     /// the constants here are only the Areas Rust mechanics single out.
     AreaId

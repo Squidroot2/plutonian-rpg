@@ -1,0 +1,37 @@
+//! Engine-free authored content shared by the game and its tools.
+//!
+//! IDs, catalog diagnostics, RON reads and the ordered composition of catalogs
+//! split across modules live here, so every consumer parses data the same way.
+
+// `catalog_id!` names this crate in derive attributes, which cannot use `$crate`.
+#[allow(
+    unused_extern_crates,
+    reason = "only expansions of the macro inside this crate need the alias"
+)]
+extern crate self as plutonian_content;
+
+// Declared for the engine marker derives of definitions that move here.
+#[cfg(feature = "bevy")]
+use {bevy_asset as _, bevy_ecs as _, bevy_reflect as _};
+
+mod catalog;
+mod composition;
+mod diagnostic;
+mod id;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
+pub use catalog::{Catalog, catalog_relative_path, parse_ron, read_catalog, read_ron};
+pub use composition::{
+    Entry, ModularCatalog, SourcePath, assemble, compose_from_root, listed_in, parse_entry,
+    parse_module,
+};
+pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
+pub use id::ContentId;
+
+/// What [`catalog_id!`] expands to; not part of the API.
+#[doc(hidden)]
+pub mod __private {
+    pub use bitcode;
+    pub use serde;
+}

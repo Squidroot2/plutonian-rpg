@@ -104,7 +104,7 @@ Character-specific greetings stay in code.
 To convert another family:
 
 1. Declare its ID with the `catalog_id!` macro from
-   [ids.rs](../../crates/plutonian-game/src/content/ids.rs).
+   [id.rs](../../crates/plutonian-content/src/id.rs).
 2. Type the catalog's `id` field and every field that refers to it.
 3. Check each cross-catalog reference in `validate_references`,
    naming the referring record and field.
@@ -159,7 +159,7 @@ Asset checks confirm that each landing has ground beneath it and room to stand.
 The reference field determines the namespace.
 For example, the NPC and shop keys can both read `tovan`.
 A shop reference resolves only against shops, even when a matching character exists.
-Use the spelling rules of [ContentId](../../crates/plutonian-game/src/content/content.rs)
+Use the spelling rules of [ContentId](../../crates/plutonian-content/src/id.rs)
 and domain types following the [ItemKind](../../crates/plutonian-game/src/content/items.rs) pattern.
 Authors write the key in RON.
 A reference that can target several kinds must also name its kind.
