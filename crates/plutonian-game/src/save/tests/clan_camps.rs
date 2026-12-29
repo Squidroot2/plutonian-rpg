@@ -16,6 +16,7 @@ fn clan_placements() -> Placements {
         consequential: true,
         chamber: None,
         defense_group: Some(HUNTING_CAMP_GROUP.id),
+        speaker: None,
     });
     placements.encounters_mut().push(PlacedEncounter {
         id: ContentId::new("test_clan_patrol_hunter"),
@@ -26,6 +27,7 @@ fn clan_placements() -> Placements {
         consequential: false,
         chamber: None,
         defense_group: Some(BASIN_PATROL_GROUP.id),
+        speaker: None,
     });
     placements
 }

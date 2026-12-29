@@ -9,19 +9,21 @@ use super::{
 };
 use crate::{
     camera::Orbit,
+    clan::HUNTING_CAMP_GROUP,
     clara_abbey::{
-        CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
-        PASS_MOUTH, PASS_RETURN,
+        CAMP_LOCAL, CAMP_NOTE_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL,
+        PASS_LANDING_LOCAL, PASS_MOUTH, PASS_RETURN,
     },
     content::{ContentId, NpcId, ROBE_WEAVE_MATERIAL},
     dialogue::{Dialogue, NoticeId},
     experience::DiscoveredLocations,
     headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
-    interaction::{InteractionTarget, Nearby},
+    hostility::Hostility,
+    interaction::{InteractionTarget, Nearby, ReadableNotice},
     navigation::AgentSize,
     npc_flight::FleeState,
     player::{PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
-    save::CLARA_ABBEY_BED,
+    save::{CLARA_ABBEY_BED, EncounterId},
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName};
 
@@ -345,4 +347,168 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
     strike_down(&mut app, person);
     reload(&mut app);
     assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis, NpcId::Pim]);
+}
+
+fn camp_member(world: &mut World, id: &str) -> Entity {
+    let target = EncounterId::Added(ContentId::new(id));
+    let found: Vec<Entity> = world
+        .query::<(Entity, &EncounterId)>()
+        .iter(world)
+        .filter_map(|(entity, other)| (*other == target).then_some(entity))
+        .collect();
+    assert_eq!(found.len(), 1, "exactly one {id}");
+    found[0]
+}
+
+#[test]
+fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
+    let squad = [
+        "clara_camp_leader",
+        "clara_camp_hunter_west",
+        "clara_camp_hunter_east",
+    ];
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP),
+        "camp must not be hostile on arrival"
+    );
+
+    // Every member of the camp squad stands on clear, reachable ground.
+    let instance = instance_of(app.world_mut(), AreaId::ClaraAbbey);
+    let landing = ground(
+        app.world_mut(),
+        instance,
+        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0,
+    );
+    for id in squad {
+        let entity = camp_member(app.world_mut(), id);
+        let pose = *app.world().get::<Transform>(entity).expect("posed");
+        let group = *app
+            .world()
+            .get::<crate::hostility::DefenseGroup>(entity)
+            .expect("camp group");
+        assert_eq!(group, HUNTING_CAMP_GROUP, "{id}");
+        let feet_pose = pose.translation - Vec3::Y * PLAYER_GROUND_OFFSET;
+        let feet = ground(app.world_mut(), instance, feet_pose + Vec3::Y);
+        assert!(
+            feet.distance(feet_pose) < LANDING_TOLERANCE_M,
+            "{id} stands at {feet_pose} over floor {feet}"
+        );
+        route(
+            app.world_mut(),
+            AreaId::ClaraAbbey,
+            AgentSize::Humanoid,
+            landing,
+            feet,
+        );
+        let blocked = obstructions(app.world_mut(), entity, feet_pose);
+        assert!(blocked.is_empty(), "{id} is inside {blocked:?}");
+    }
+
+    // The readable hunting note is present and opens its catalog text.
+    let note_pos = ORIGIN + CAMP_NOTE_LOCAL;
+    let note = app
+        .world_mut()
+        .query::<(Entity, &ReadableNotice)>()
+        .iter(app.world())
+        .find_map(|(entity, notice)| (notice.notice == NoticeId::ClanHuntingNote).then_some(entity))
+        .expect("Clan hunting note spawned");
+    place_player(
+        &mut app,
+        note_pos + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -1.2),
+    );
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    app.update();
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((note, InteractionTarget::Read))
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(crate::dialogue::test_catalog().notice_text(NoticeId::ClanHuntingNote))
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+
+    // Approaching the leader allows dialogue without attack-on-sight.
+    let leader = camp_member(app.world_mut(), "clara_camp_leader");
+    let pose = *app.world().get::<Transform>(leader).expect("posed");
+    let front =
+        pose.translation - Vec3::Y * PLAYER_GROUND_OFFSET + pose.rotation * Vec3::NEG_Z * 1.3;
+    place_player(&mut app, front + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    app.world_mut().resource_mut::<Orbit>().yaw =
+        (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP),
+        "approaching the camp must not trigger attack-on-sight"
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((leader, InteractionTarget::Talk))
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert!(app.world().resource::<Dialogue>().is_open());
+
+    // Picking the provoking topic raises the permanent alarm while keeping
+    // the leader's defiant reply readable until dismissed.
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some("refuse_to_leave".to_owned()));
+    app.world_mut()
+        .resource_mut::<crate::dialogue::DialogueClick>()
+        .0 = Some((
+        app.world().resource::<Dialogue>().revision(),
+        crate::dialogue::Choice::Topic("refuse_to_leave".to_owned()),
+    ));
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP),
+        "refusing to leave must provoke the whole camp"
+    );
+    assert!(
+        app.world().resource::<Dialogue>().is_open(),
+        "leader reply stays visible until dismissed"
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    for _ in 0..5 {
+        app.update();
+    }
+    assert!(
+        !matches!(
+            app.world().resource::<Nearby>().0,
+            Some((entity, InteractionTarget::Talk)) if entity == leader
+        ),
+        "hostile leader must not remain talkable"
+    );
+
+    // Defeating the camp leaves consequential deaths that survive sleep and reload.
+    for id in squad {
+        let entity = camp_member(app.world_mut(), id);
+        strike_down(&mut app, entity);
+    }
+    CLARA.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+    reload(&mut app);
+    assert!(
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP),
+        "camp hostility must persist across sleep and reload"
+    );
+    for id in squad {
+        let entity = camp_member(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} must remain dead after checkpoint reload"
+        );
+    }
 }

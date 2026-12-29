@@ -36,6 +36,8 @@ pub const HALL_LOCAL: Vec3 = Vec3::new(0.0, 15.04, 178.0);
 pub const GUEST_BED_LOCAL: Vec3 = Vec3::new(20.4, 15.64, 185.4);
 /// Middle of the Clan hunting camp on the outer shelf.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
+/// Readable Clan hunting note beside the northern lit focus rig.
+pub const CAMP_NOTE_LOCAL: Vec3 = Vec3::new(52.4, 7.5, 230.0);
 
 /// Where the player wakes: the clear floor on the bed's west side.
 const GUEST_BED_ARRIVAL_OFFSET: Vec3 = Vec3::new(-1.3, 0.6, -0.4);
@@ -113,5 +115,15 @@ fn spawn_high_ice(
         CheckpointBed(CLARA_ABBEY_BED),
         Name::new("Clara Abbey guest bed"),
         Transform::from_translation(ORIGIN + GUEST_BED_LOCAL),
+    ));
+    commands.spawn((
+        SessionEntity,
+        Name::new("Clan hunting note"),
+        crate::interaction::ReadableNotice {
+            area: AreaId::ClaraAbbey,
+            label: "Read the hunting note",
+            notice: crate::dialogue::NoticeId::ClanHuntingNote,
+        },
+        Transform::from_translation(ORIGIN + CAMP_NOTE_LOCAL),
     ));
 }

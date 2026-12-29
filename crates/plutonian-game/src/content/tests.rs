@@ -473,6 +473,9 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                 pickups: [],
                 encounters: [(id: {encounter_id:?}, enemy: "relay_roach",
                     area: "nivalis_basin", position: (0.0, 0.0, 0.0)),
+                    (id: "clara_camp_leader", enemy: "clan_caster",
+                    area: "clara_abbey", position: (0.0, 0.0, 0.0), consequential: true,
+                    defense_group: Some("clan_hunting_camp"), speaker: Some("clara_camp_leader")),
                     {named_encounters}],
                 guard_posts: [{posts}],
                 npc_routes: [
@@ -729,6 +732,7 @@ fn dialogue_skill_requirements_fail_content_validation() {
     let dialogue_with_requirement = |skill_id: &str, minimum_rank: u8| {
         let profiles = test_npcs()
             .ids()
+            .chain(test_placements().encounter_speakers())
             .map(|id| {
                 if id == NpcId::Nemi {
                     format!(

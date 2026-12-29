@@ -215,6 +215,10 @@ pub struct PlacedEncounter {
     /// engage on sight.
     #[serde(default)]
     pub(crate) defense_group: Option<ContentId>,
+    /// Dialogue speaker profile attached to a story-camp Clan encounter
+    /// so approaching opens a confrontation instead of immediate combat.
+    #[serde(default)]
+    pub(crate) speaker: Option<NpcId>,
 }
 
 impl PlacedEncounter {
@@ -298,6 +302,40 @@ impl Catalog for Placements {
     const EXTENSION: &'static str = "placement.ron";
 }
 
+fn validate_encounter_speaker(
+    entry: &PlacedEncounter,
+    speaker: NpcId,
+    archetype: EnemyArchetype,
+    npcs: &Npcs,
+    speakers: &mut BTreeSet<NpcId>,
+) -> Result<(), String> {
+    let id = entry.id;
+    if !archetype.is_clan() {
+        return Err(format!(
+            "Encounter {id} field speaker {speaker}: only Clan encounters \
+             can open a confrontation dialogue"
+        ));
+    }
+    if entry
+        .defense_group()
+        .is_some_and(|group| group.engage_on_sight)
+    {
+        return Err(format!(
+            "Encounter {id} field speaker {speaker}: only non-aggro story camps \
+             can attach a confrontation speaker"
+        ));
+    }
+    if npcs.contains(speaker) {
+        return Err(format!(
+            "Encounter {id} field speaker {speaker} collides with an NPC catalog entry"
+        ));
+    }
+    if !speakers.insert(speaker) {
+        return Err(format!("Encounter {id} repeats speaker profile {speaker}"));
+    }
+    Ok(())
+}
+
 impl Placements {
     pub fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
@@ -325,6 +363,10 @@ impl Placements {
     pub fn encounter(&self, id: EncounterId) -> Option<&PlacedEncounter> {
         self.encounters()
             .find(|entry| EncounterId::Added(entry.id) == id)
+    }
+
+    pub(crate) fn encounter_speakers(&self) -> impl Iterator<Item = NpcId> + '_ {
+        self.encounters.iter().filter_map(|entry| entry.speaker)
     }
 
     pub(crate) fn guard_posts(&self) -> impl Iterator<Item = &GuardPostPlacement> {
@@ -424,7 +466,7 @@ impl Placements {
             .and_then(|()| self.validate_npc_routes())
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_npc_placements(npcs))
-            .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
+            .and_then(|()| self.validate_placements(items, enemies, npcs, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
     }
 
@@ -698,8 +740,10 @@ impl Placements {
         &self,
         items: &Items,
         enemies: &Enemies,
+        npcs: &Npcs,
         ids: &mut BTreeSet<ContentId>,
     ) -> Result<(), String> {
+        let mut speakers = BTreeSet::new();
         for entry in &self.encounters {
             let id = entry.id;
             if !ids.insert(id) {
@@ -774,6 +818,9 @@ impl Placements {
                     }
                 }
                 (false, None) => {}
+            }
+            if let Some(speaker) = entry.speaker {
+                validate_encounter_speaker(entry, speaker, enemy.archetype(), npcs, &mut speakers)?;
             }
             if !Vec3::from_array(entry.position).is_finite() || !entry.yaw_degrees.is_finite() {
                 return Err(format!(
