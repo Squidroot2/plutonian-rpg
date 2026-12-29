@@ -691,6 +691,7 @@ pub fn load_catalogs_with_report(
                 quests,
                 facts,
                 locations: location_catalog,
+                placements: &placements,
             })
             .map_err(CatalogDiagnostic::error)?;
     }

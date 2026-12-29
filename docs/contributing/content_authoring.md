@@ -358,6 +358,11 @@ An outcome's `effects` apply in order and all together, or not at all.
 | `TransferUniqueItem(item: "key")` | Transfer that item's single copy from the speaker, recording its one-time issuance (see below). |
 | `UnlockShop("key")` | Open the shop for trade. |
 | `LearnRecipe("key")` | Teach a recipe. |
+| `RaiseAlarm("group_id")` | Raise the registered defending group's alarm. |
+
+Dialogue speaker profiles normally match an NPC ID in `data/npcs/catalog.npc.ron`,
+but a consequential non-aggro Clan encounter may also declare `speaker: Some("id")` in `data/world/catalog.placement.ron`
+to supply a confrontation speaker profile without adding a civilian NPC entry.
 
 Facts and greetings are reusable events:
 any number of quests, topics and world rules can read one,

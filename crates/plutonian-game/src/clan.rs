@@ -215,8 +215,12 @@ impl Plugin for ClanPlugin {
             )
             .add_systems(
                 Update,
-                record_clan_attackers
-                    .in_set(CombatSystems::React)
+                (
+                    sync_clan_speakers
+                        .before(InteractionSystems)
+                        .run_if(any_with_component::<ClanSpeaker>),
+                    record_clan_attackers.in_set(CombatSystems::React),
+                )
                     .run_if(in_state(GameState::Playing)),
             );
     }
@@ -268,7 +272,7 @@ fn spawn_clan_camp(
             Vec3::from_array(entry.position) + Vec3::Y * PLAYER_GROUND_OFFSET,
         )
         .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
-        spawn_fighter(
+        let entity = spawn_fighter(
             &mut commands,
             scene.as_ref(),
             definition,
@@ -279,6 +283,55 @@ fn spawn_clan_camp(
             entry.class(),
             group,
         );
+        if let Some(speaker_id) = entry.speaker {
+            commands.entity(entity).insert((
+                ClanSpeaker,
+                crate::dialogue::Speaker::new(speaker_id, entry.area, 0.35),
+                crate::dialogue::InterruptDialogueOnPlayerHit,
+            ));
+        }
+    }
+}
+
+/// Marker for Clan fighters that also open a confrontation dialogue.
+#[derive(Component, Clone, Copy, Debug)]
+struct ClanSpeaker;
+
+/// Silence a Clan camp leader's speaker once the camp is hostile (after
+/// any active reply page is dismissed so the player reads the final line)
+/// or once the leader is dead.
+fn sync_clan_speakers(
+    hostility: Res<Hostility>,
+    dialogue: Res<Dialogue>,
+    mut speakers: Query<
+        (
+            Entity,
+            &DefenseGroup,
+            &mut crate::dialogue::Speaker,
+            Option<&Dead>,
+        ),
+        With<ClanSpeaker>,
+    >,
+) {
+    let active_reply = match dialogue.screen() {
+        Some(crate::dialogue::Screen::Conversation {
+            speaker,
+            page: crate::dialogue::Page::Reply(_),
+            ..
+        }) => Some(*speaker),
+        _ => None,
+    };
+    for (entity, group, mut speaker, dead) in &mut speakers {
+        let hostile = hostility.is_hostile(*group);
+        let silenced = dead.is_some() || (hostile && active_reply != Some(entity));
+        let desired = if silenced {
+            crate::dialogue::Availability::Unavailable
+        } else {
+            crate::dialogue::Availability::Friendly
+        };
+        if speaker.availability != desired {
+            speaker.availability = desired;
+        }
     }
 }
 
@@ -1728,6 +1781,7 @@ mod tests {
             consequential: true,
             chamber: None,
             defense_group: Some(HUNTING_CAMP_GROUP.id),
+            speaker: None,
         });
         placements.encounters_mut().push(PlacedEncounter {
             id: ContentId::new("test_spawn_patrol_hunter"),
@@ -1738,6 +1792,7 @@ mod tests {
             consequential: false,
             chamber: None,
             defense_group: Some(BASIN_PATROL_GROUP.id),
+            speaker: None,
         });
         let mut app = clan_test_app();
         app.world_mut().insert_resource(WorldLayout::Campaign);
