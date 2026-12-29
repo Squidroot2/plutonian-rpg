@@ -363,7 +363,10 @@ mod tests {
     use crate::{
         content::{Skills, test_items, test_recipes},
         player::PlayerWorldExt as _,
-        test_app::{base_app, finish_app, spawn_crafting_station, spawn_player},
+        save::reset_session,
+        test_app::{
+            add_session_reset_resources, base_app, finish_app, spawn_crafting_station, spawn_player,
+        },
     };
     use std::time::Duration;
 
@@ -813,8 +816,8 @@ mod tests {
             .to_owned();
 
         let mut app = base_app(Duration::from_millis(20));
+        add_session_reset_resources(&mut app);
         app.insert_resource(recipes.clone())
-            .insert_resource(items.clone())
             .init_resource::<ActiveCraftingStation>()
             .init_resource::<Recorded>()
             .add_plugins(CraftingPlugin)
@@ -857,13 +860,34 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Recorded>().0.is_empty());
 
-        // SessionReset followed by a restored recipe set stays silent.
-        app.world_mut().trigger(SessionReset);
-        app.world_mut()
-            .entity_mut(player)
-            .get_mut::<KnownRecipes>()
-            .expect("player recipes")
-            .learn(BRAISED_WORM_RECIPE);
+        // Queue a stale message before reset_session, replace the player with a
+        // fresh entity carrying restored recipes, and verify the first Playing
+        // update neither delivers the stale message nor emits for restored recipes.
+        app.world_mut().write_message(RecipeLearned {
+            recipe_id: unlocked,
+            title: "Stale".to_owned(),
+        });
+        app.world_mut().despawn(player);
+        reset_session(app.world_mut());
+        assert_eq!(
+            app.world().resource::<Messages<RecipeLearned>>().len(),
+            0,
+            "reset_session must clear buffered RecipeLearned messages"
+        );
+        assert!(
+            app.world().resource::<KnownRecipeBaseline>().0.is_none(),
+            "reset_session must clear the recipe baseline"
+        );
+        let restored = spawn_player(&mut app);
+        {
+            let mut restored_entity = app.world_mut().entity_mut(restored);
+            let mut known = restored_entity
+                .get_mut::<KnownRecipes>()
+                .expect("restored player recipes");
+            known.learn(starting);
+            known.learn(unlocked);
+            known.learn(BRAISED_WORM_RECIPE);
+        }
         app.update();
         assert!(
             app.world().resource::<Recorded>().0.is_empty(),
