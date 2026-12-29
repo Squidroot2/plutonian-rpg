@@ -2025,3 +2025,42 @@ fn nemi_greeting_respects_interact_range_and_picks_eligible_topic() {
     );
     assert_eq!(dialogue.selected_topic(), Some("return_beacon_core"));
 }
+
+/// With the talked-to-Nemi milestone already recorded — as a
+/// checkpoint restored after the first conversation would carry
+/// it — Nemi's opening greeting stands down instead of re-arming:
+/// stepping out beside Nemi at greeting range opens nothing.
+#[test]
+fn nemi_greeting_stands_down_once_the_talk_fact_is_recorded() {
+    use crate::{dialogue::Dialogue, nemi::Nemi};
+
+    let mut app = playing_game();
+    // Settle inside the tent so OpeningGreeting arms.
+    app.update();
+
+    app.world_mut()
+        .resource_mut::<crate::quest::QuestJournal>()
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    let nemi = app
+        .world_mut()
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(app.world_mut())
+        .expect("Nemi");
+    let nemi_pos = app
+        .world()
+        .get::<Transform>(nemi)
+        .expect("Nemi pose")
+        .translation;
+    place_player(
+        &mut app,
+        nemi_pos + Vec3::new(2.0, crate::player::PLAYER_GROUND_OFFSET, -0.5),
+    );
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "a recorded talked_to_nemi milestone: the greeting stands down"
+    );
+}

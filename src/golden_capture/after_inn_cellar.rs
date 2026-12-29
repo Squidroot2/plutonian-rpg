@@ -145,7 +145,7 @@ fn meet_the_auditor(app: &mut App) -> Result<(), String> {
         .resource::<QuestJournal>()
         .has_fact(crate::quest::SPOKE_TO_AUDITOR)
     {
-        return Err("SpokeToAuditor did not happen".into());
+        return Err("spoke_to_auditor fact was not recorded".into());
     }
 
     // Plain sleep, so the inn bed save is the only save file.
