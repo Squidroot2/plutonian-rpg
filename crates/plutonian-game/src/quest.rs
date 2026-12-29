@@ -1964,22 +1964,17 @@ impl QuestJournal {
         self.guard_hostile = hostile;
         let mut failed = false;
         if hostile {
-            let declared: Vec<(QuestId, String)> = self
-                .catalog
-                .0
-                .iter()
-                .filter_map(|quest| {
-                    quest
-                        .guard_hostility
-                        .as_ref()
-                        .map(|reason| (quest.id, reason.clone()))
-                })
-                .collect();
-            for (id, reason) in declared {
-                if let Some(progress) = self.progress.get_mut(&id)
+            // `catalog` and `progress` are separate fields, so the
+            // declared reasons borrow straight from the catalog
+            // while progress entries are failed in place.
+            for quest in &self.catalog.0 {
+                let Some(reason) = quest.guard_hostility.as_deref() else {
+                    continue;
+                };
+                if let Some(progress) = self.progress.get_mut(&quest.id)
                     && matches!(progress.outcome, QuestOutcome::Active(_))
                 {
-                    progress.fail(&reason);
+                    progress.fail(reason);
                     failed = true;
                 }
             }
@@ -4112,9 +4107,16 @@ mod tests {
                 Some(QuestStatus::Failed),
                 "hostility at step {steps_done} fails the drill"
             );
+            let authored_reason = journal
+                .catalog
+                .0
+                .iter()
+                .find(|quest| quest.id == FIND_YOUR_FOOTING)
+                .and_then(|quest| quest.guard_hostility.as_deref())
+                .expect("the drill declares its hostility reason");
             assert!(
-                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r == "The guards turned hostile, and Orren called off the drill."),
-                "the failure reason is recorded in the journal"
+                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r.as_str() == authored_reason),
+                "the catalog-authored failure reason is recorded in the journal"
             );
             assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
             assert_eq!(journal.take_completion_xp(), 0);

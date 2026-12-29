@@ -479,7 +479,7 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
                     .expect("failed drill")
                     .1
                     .outcome,
-                QuestOutcome::Failed(reason) if reason.as_str() == "The guards turned hostile, and Orren called off the drill."
+                QuestOutcome::Failed(_)
             ));
             assert_eq!(journal.take_completion_xp(), 0);
         }

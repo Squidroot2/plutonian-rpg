@@ -538,6 +538,7 @@ fn journal_for_run(
     npcs: &Npcs,
     facts: &FactCatalog,
     dead_npcs: &[NpcId],
+    hostile: bool,
 ) -> Result<QuestJournal, String> {
     let Some((saved, discovered)) = checkpoint else {
         return Ok(QuestJournal::new_with_auto_track(
@@ -548,6 +549,12 @@ fn journal_for_run(
     };
     let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts)?;
     journal.set_auto_track_enabled(false);
+    // Seed checkpoint hostility before anything settles: a restored
+    // journal defaults to friendly, and settling deaths or
+    // discoveries first could start a hostility-declaring quest
+    // from its saved acceptance fact only for the restored alarm
+    // to fail it permanently a frame later.
+    journal.sync_guard_hostility(hostile);
     // Seed checkpoint deaths before discoveries settle: a restored
     // journal starts with none recorded, and settling discoveries
     // first could start a quest whose dependency is already dead.
@@ -705,6 +712,7 @@ fn check(
         auto_track_new_quests.map_or(crate::config::DEFAULT_AUTO_TRACK_NEW_QUESTS, |pref| pref.0);
     let checkpoint = run.checkpoint();
     let dead_npcs = checkpoint.map_or_else(Vec::new, |save| save.all_dead_npcs(&placements));
+    let hostile = checkpoint.is_some_and(|save| save.guards_hostile());
     let checkpoint = checkpoint.map(|save| (&save.journal, &save.discovered_locations));
     let journal = match journal_for_run(
         catalog.clone(),
@@ -714,6 +722,7 @@ fn check(
         &npcs,
         facts,
         &dead_npcs,
+        hostile,
     ) {
         Ok(journal) => journal,
         Err(error) => {
@@ -1046,6 +1055,7 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
         &[],
+        false,
     )
     .expect("fresh journal builds");
     assert!(!journal.auto_track_enabled());
@@ -1063,6 +1073,7 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
         &[],
+        false,
     )
     .expect("fresh journal builds");
     assert!(journal.auto_track_enabled());
@@ -1088,6 +1099,7 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             &crate::content::test_npcs(),
             &crate::content::composition::shipped(),
             &[],
+            false,
         )
         .expect("restored journal builds");
         assert_eq!(journal.auto_track_enabled(), expected_flag);
@@ -1136,6 +1148,7 @@ fn restored_discoveries_do_not_start_quests_whose_dependency_is_dead() {
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
         &[NpcId::Auditor],
+        false,
     )
     .expect("restored journal builds");
     assert!(journal.is_npc_dead(NpcId::Auditor));
@@ -1147,6 +1160,50 @@ fn restored_discoveries_do_not_start_quests_whose_dependency_is_dead() {
         journal.status(crate::quest::QuestId::new("auditor_meeting")),
         None,
         "a quest depending on the dead auditor must not start from the discovery"
+    );
+}
+
+/// Checkpoint hostility seeds the restored journal before deaths
+/// and discoveries settle, so a declared quest whose acceptance
+/// fact was recorded while hostile stays untaken through restore
+/// settlement — and starts once, when the alarm clears.
+#[cfg(test)]
+#[test]
+fn restored_hostile_checkpoint_keeps_declared_quest_untaken_until_clear() {
+    let mut staged = crate::quest::test_journal();
+    staged.sync_guard_hostility(true);
+    staged.record_fact(crate::quest::FactId::new("accepted_find_your_footing"));
+    assert_eq!(
+        staged.status(crate::quest::FIND_YOUR_FOOTING),
+        None,
+        "acceptance while hostile stays untaken"
+    );
+    let saved = staged.snapshot();
+    let discovered = DiscoveredLocations(std::collections::BTreeSet::from([
+        crate::content::ContentId::new("nivalis"),
+    ]));
+    let mut journal = journal_for_run(
+        shipped_quest_catalog(),
+        WorldLayout::Campaign,
+        Some((&saved, &discovered)),
+        true,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+        &[],
+        true,
+    )
+    .expect("restored journal builds");
+    assert!(journal.guard_hostile());
+    assert_eq!(
+        journal.status(crate::quest::FIND_YOUR_FOOTING),
+        None,
+        "restore settlement must not start the declared quest while hostile"
+    );
+    journal.sync_guard_hostility(false);
+    assert_eq!(
+        journal.status(crate::quest::FIND_YOUR_FOOTING),
+        Some(crate::quest::QuestStatus::Active),
+        "clearing the alarm starts it exactly once"
     );
 }
 
