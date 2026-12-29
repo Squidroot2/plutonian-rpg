@@ -166,7 +166,10 @@ impl Items {
 
     pub(crate) fn validate_stack(&self, stack: Pickup) -> Result<(), String> {
         self.require(stack.item)?;
-        if stack.quantity == 0 || stack.item.is_unique_quest_item() {
+        if stack.quantity == 0
+            || stack.item.is_unique_quest_item()
+            || self[stack.item].is_unique_transferable()
+        {
             return Err(format!("Invalid ordinary item stack {}", stack.item));
         }
         Ok(())
@@ -183,6 +186,24 @@ impl Items {
                 .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
         }
         Ok(())
+    }
+
+    /// A copy of this catalog with one more uniquely transferable
+    /// item configured by cloning the cellar key's definition
+    /// under a new id and holder. Test fixtures mutate the parsed
+    /// catalog through this helper instead of editing catalog text.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_unique_item(&self, id: ItemKind, holder: NpcId, quest_item: bool) -> Self {
+        let mut items = self.clone();
+        let mut definition = items.definitions[&ItemKind::CellarKey].clone();
+        definition.id = id;
+        definition.initial_holder = Some(holder);
+        if !quest_item {
+            definition.kind = ItemType::Material;
+        }
+        items.ordered.push(id);
+        items.definitions.insert(id, definition);
+        items
     }
 
     pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {

@@ -168,6 +168,16 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     assert!(unlooted.is_valid());
     apply_catalogs(&mut unlooted).expect("the unlooted holder corpse keeps custody");
 
+    // A dead holder whose corpse does not carry the unissued copy
+    // strands the only key in a rebuilt catalog bag: reject it.
+    let mut stranded = base.clone();
+    stranded
+        .npcs
+        .insert(NpcId::Innkeeper, dead_keeper(Vec::new()));
+    let error = apply_catalogs(&mut stranded)
+        .expect_err("a dead holder must carry the unissued copy on the corpse");
+    assert!(error.contains("cellar_key"), "{error}");
+
     // A living keeper carrying corpse loot is not a state the game writes.
     let mut living = base.clone();
     let mut keeper = dead_keeper(vec![key]);
@@ -379,5 +389,30 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     assert_eq!(
         reloaded.get::<Visibility>(reloaded_guard),
         Some(&Visibility::Hidden)
+    );
+}
+
+/// The bed-save write path validates unique-item custody with the
+/// catalog before writing: a carried-but-unissued key would make
+/// an unloadable checkpoint, so the save fails instead of
+/// replacing the rollback checkpoint with it.
+#[test]
+fn bed_save_rejects_inconsistent_unique_custody() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    assert!(world.get_mut::<Inventory>(player).expect("player bag").add(
+        ItemKind::CellarKey,
+        1,
+        test_items()
+    ));
+    interact_with(&mut world, bed);
+    assert!(
+        world.resource::<RunSave>().checkpoint().is_none(),
+        "inconsistent custody must fail the save, not replace the checkpoint"
+    );
+    assert_eq!(
+        world.resource::<SaveNotice>().text,
+        Some("Could not save."),
+        "the failed save surfaces instead of reporting success"
     );
 }

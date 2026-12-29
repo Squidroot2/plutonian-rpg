@@ -636,6 +636,7 @@ fn apply_transfer(
 ) -> Option<String> {
     match (destination, row) {
         (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => Some(transfer_chest(
+            items,
             storage.get_mut(chest),
             backpack,
             side,
@@ -845,6 +846,7 @@ fn scroll_selected_into_view(
 }
 
 fn transfer_chest(
+    items: &Items,
     chest: &mut Inventory,
     backpack: &mut Inventory,
     side: StorageSide,
@@ -859,7 +861,9 @@ fn transfer_chest(
     let Some(entry) = source.entry(key).filter(|entry| entry.item == item) else {
         return "That item is no longer here.".into();
     };
-    if side == StorageSide::Backpack && item.is_unique_quest_item() {
+    if side == StorageSide::Backpack
+        && (item.is_unique_quest_item() || items[item].is_unique_transferable())
+    {
         return "This item cannot be stored.".into();
     }
     let quantity = match amount {

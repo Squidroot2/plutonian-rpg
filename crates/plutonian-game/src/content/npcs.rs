@@ -552,13 +552,30 @@ impl Npcs {
             }
         }
         for item in items.ids() {
-            if let Some(holder) = items[item].initial_holder()
-                && self.definition(holder).is_none()
-            {
-                return Err(format!(
-                    "{}: item {item} names initial holder {holder}, who is not catalogued",
-                    Self::PATH
-                ));
+            if let Some(holder) = items[item].initial_holder() {
+                let Some(definition) = self.definition(holder) else {
+                    return Err(format!(
+                        "{}: item {item} names initial holder {holder}, who is not catalogued",
+                        Self::PATH
+                    ));
+                };
+                // Only stationed-speaker spawn paths attach the
+                // holder corpse custody a transferable copy needs:
+                // Nemi spawns separately with always-empty recorded
+                // corpse loot, caravan villagers ride the convoy
+                // without CorpseLoot, and guards persist as
+                // encounters whose loot resolution would strand or
+                // misrecord the copy. A holder configured on any of
+                // those paths could never be looted or saved soundly.
+                if definition.role != NpcRole::Civilian
+                    || holder == NpcId::Nemi
+                    || NpcId::CARAVAN.contains(&holder)
+                {
+                    return Err(format!(
+                        "{}: item {item} names initial holder {holder}, who is not spawned as a stationed speaker with corpse custody",
+                        Self::PATH
+                    ));
+                }
             }
         }
         for (id, role, area, hook) in HOOKS {
@@ -856,38 +873,21 @@ mod tests {
     /// A second uniquely transferable item is configuration, not code:
     /// declaring its initial holder in the item catalog and giving
     /// that NPC the single copy validates, while a missing holder,
-    /// a missing or doubled copy, and a non-quest kind all fail.
+    /// an ineligible holder, a missing or doubled copy, and a
+    /// non-quest kind all fail. Fixtures mutate the parsed catalog.
     #[test]
     fn a_second_unique_key_configures_in_data_and_conflicts_fail() {
-        let shipped = include_str!("../../../../data/items/catalog.item.ron");
-        let vault_entry = r#"(
-        id: "vault_key",
-        name: "Vault key",
-        description: "Quest item. The key to the vault.",
-        weight_hg: 5,
-        pickup_model: "models/scrap.glb",
-        pickup_size_m: (0.62, 0.6, 0.62),
-        initial_holder: Some("ilo"),
-        kind: QuestItem,
-    ),
-    "#;
-        let with_vault = shipped.replacen(
-            "(\n        id: \"large_boulder\",",
-            &format!("{vault_entry}(\n        id: \"large_boulder\","),
-            1,
-        );
-        assert_ne!(with_vault, shipped, "the fixture entry must be inserted");
-        let items: Items = ron::from_str(&with_vault).expect("vault key catalog parses");
-        items.validate().expect("vault key catalog validates");
         let vault_key = ItemKind::parse("vault_key").expect("vault key id parses");
+        let items = crate::content::test_items().with_test_unique_item(vault_key, NpcId::Ilo, true);
+        items.validate().expect("vault key catalog validates");
         assert_eq!(items[vault_key].initial_holder(), Some(NpcId::Ilo));
         assert!(items[vault_key].is_unique_transferable());
 
-        let give_to_ilo = |npcs: &mut Npcs, quantity: u32| {
+        let give = |npcs: &mut Npcs, holder: NpcId, quantity: u32| {
             npcs.0
                 .iter_mut()
-                .find(|entry| entry.id == NpcId::Ilo)
-                .expect("Ilo is catalogued")
+                .find(|entry| entry.id == holder)
+                .expect("holder is catalogued")
                 .inventory
                 .push(crate::inventory::Pickup {
                     item: vault_key,
@@ -897,7 +897,7 @@ mod tests {
 
         // The configured happy path: exactly one copy with the holder.
         let mut configured = test_npcs();
-        give_to_ilo(&mut configured, 1);
+        give(&mut configured, NpcId::Ilo, 1);
         configured
             .validate(&items)
             .expect("a second unique key held by its holder validates");
@@ -918,7 +918,7 @@ mod tests {
 
         // The holder carries two.
         let mut doubled = test_npcs();
-        give_to_ilo(&mut doubled, 2);
+        give(&mut doubled, NpcId::Ilo, 2);
         let error = doubled
             .validate(&items)
             .expect_err("a doubled unique key must fail");
@@ -926,17 +926,8 @@ mod tests {
 
         // Someone else carries it.
         let mut wrong_holder = test_npcs();
-        wrong_holder
-            .0
-            .iter_mut()
-            .find(|entry| entry.id == NpcId::Innkeeper)
-            .expect("the innkeeper is catalogued")
-            .inventory
-            .push(crate::inventory::Pickup {
-                item: vault_key,
-                quantity: 1,
-            });
-        give_to_ilo(&mut wrong_holder, 1);
+        give(&mut wrong_holder, NpcId::Innkeeper, 1);
+        give(&mut wrong_holder, NpcId::Ilo, 1);
         let error = wrong_holder
             .validate(&items)
             .expect_err("only the initial holder may carry the key");
@@ -946,32 +937,40 @@ mod tests {
         );
 
         // The named holder is not catalogued.
-        let orphaned = shipped.replacen(
-            "(\n        id: \"large_boulder\",",
-            &format!(
-                "{}(\n        id: \"large_boulder\",",
-                vault_entry.replace("\"ilo\"", "\"nobody\"")
-            ),
-            1,
+        let orphaned = crate::content::test_items().with_test_unique_item(
+            vault_key,
+            NpcId::new("nobody"),
+            true,
         );
-        let items: Items = ron::from_str(&orphaned).expect("orphaned holder catalog parses");
         let error = test_npcs()
-            .validate(&items)
+            .validate(&orphaned)
             .expect_err("an uncatalogued initial holder must fail");
         assert!(
             error.contains("vault_key") && error.contains("nobody"),
             "{error}"
         );
 
+        // Holders whose spawn paths have no corpse custody: Nemi's
+        // separate keeper spawn, a caravan villager's convoy spawn,
+        // and a guard's encounter spawn.
+        for holder in [NpcId::Nemi, NpcId::Orla, NpcId::Sella] {
+            let ineligible =
+                crate::content::test_items().with_test_unique_item(vault_key, holder, true);
+            let mut npcs = test_npcs();
+            give(&mut npcs, holder, 1);
+            let error = npcs
+                .validate(&ineligible)
+                .expect_err("an ineligible initial holder must fail");
+            assert!(
+                error.contains("vault_key") && error.contains("stationed speaker"),
+                "{holder}: {error}"
+            );
+        }
+
         // A transferable item that is not a quest item.
-        let material = with_vault.replacen(
-            "kind: QuestItem,\n    ),\n    (\n        id: \"large_boulder\"",
-            "kind: Material,\n    ),\n    (\n        id: \"large_boulder\"",
-            1,
-        );
-        assert_ne!(material, with_vault, "the fixture kind must change");
-        let items: Items = ron::from_str(&material).expect("material vault key parses");
-        let error = items
+        let material =
+            crate::content::test_items().with_test_unique_item(vault_key, NpcId::Ilo, false);
+        let error = material
             .validate()
             .expect_err("a transferable item must be a quest item");
         assert!(error.contains("vault_key"), "{error}");

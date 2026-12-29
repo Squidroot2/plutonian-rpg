@@ -413,7 +413,7 @@ fn recollect_battery(
             smoke.phase = 7;
         }
         7 => {
-            assert_eq!(ui.amount(&inventory), Some(1));
+            assert_eq!(ui.amount(crate::content::test_items(), &inventory), Some(1));
             smoke.screenshot = Some(super::capture(&mut commands, "inventory"));
             click(&mut commands.ecs, InventoryAction::ConfirmDrop, &actions);
             smoke.phase = 8;

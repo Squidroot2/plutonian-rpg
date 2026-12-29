@@ -311,6 +311,12 @@ An item that exists exactly once can name its starting holder in the item catalo
 The holder's NPC entry must carry exactly one copy,
 no other NPC may carry it,
 and the item must be a quest item.
+The holder must also spawn as a stationed speaker,
+the path that attaches corpse custody:
+Nemi's separate keeper spawn,
+the caravan villagers' convoy spawn,
+and the guards' encounter posts cannot hold one,
+and validation rejects them as holders.
 Validation rejects a missing or uncatalogued holder,
 a missing or doubled copy,
 and a copy carried by anyone else.
@@ -342,7 +348,8 @@ an issued copy left on a corpse or the ground,
 or two copies anywhere is rejected before live state is replaced.
 
 The unique quest items (the beacon core, the cellar key and Ilo's lantern)
-also cannot be dropped, stored in a chest, sold or left as loose pickups:
+and every item with an initial holder
+also cannot be duplicated into a bag, dropped, stored in a chest, sold or left as loose pickups:
 they have no trade value, so no shop or `SellItem` outcome can take them,
 and the backpack offers no drop or store move for them.
 No destroy action exists for bag items,

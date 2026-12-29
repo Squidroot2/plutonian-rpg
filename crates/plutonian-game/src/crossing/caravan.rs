@@ -426,25 +426,38 @@ pub(super) fn strip_issued_unique_items(
 /// Withdraw every issued unique item from its living holder,
 /// keeping exactly one copy in play between holder, corpse and
 /// player. Handover and corpse loot already move the copy
-/// atomically; this reconciles any holder rebuilt from the catalog
-/// after issuance (area reconstruction, checkpoint restore paths
-/// that rebuild from loadouts).
+/// atomically, and every spawn or restore path that rebuilds a
+/// holder strips issued copies at rebuild time; this reconciles
+/// anything those paths missed. Issuance itself bumps the journal
+/// revision, so the scan only runs in the wake of a journal
+/// change: idle frames neither allocate nor deref-mutate NPC
+/// inventories (change-detection hygiene).
 pub(super) fn withdraw_issued_unique_items(
     journal: Res<QuestJournal>,
     items: Res<Items>,
     mut holders: Query<(&NpcId, &mut Inventory)>,
+    mut last_revision: Local<Option<u64>>,
 ) {
+    if *last_revision == Some(journal.revision()) {
+        return;
+    }
+    *last_revision = Some(journal.revision());
     let issued: Vec<ItemKind> = items
         .ids()
-        .filter(|&item| {
-            items[item].initial_holder().is_some() && journal.is_unique_item_issued(item)
-        })
+        .filter(|&item| items[item].is_unique_transferable() && journal.is_unique_item_issued(item))
         .collect();
     if issued.is_empty() {
         return;
     }
     for (&id, mut inventory) in &mut holders {
-        strip_issued_unique_items(id, &items, &journal, &mut inventory);
+        for &item in &issued {
+            if items[item].initial_holder() == Some(id) && inventory.count(item) > 0 {
+                assert!(
+                    inventory.remove(item, 1),
+                    "the catalogued holder carries {item} until it is issued"
+                );
+            }
+        }
     }
 }
 
@@ -459,6 +472,9 @@ pub(super) fn resolve_holder_corpse_loot(
     mut holders: Query<(&NpcId, &mut Inventory, &mut CorpseLoot)>,
     mut commands: Commands,
 ) {
+    if defeats.is_empty() {
+        return;
+    }
     // Only initial holders resolve this way; other corpses (guards,
     // encounters) keep their own loot resolution untouched.
     let holder_ids: std::collections::BTreeSet<NpcId> = items

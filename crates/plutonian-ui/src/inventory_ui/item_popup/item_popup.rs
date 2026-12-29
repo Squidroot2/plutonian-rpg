@@ -205,7 +205,7 @@ impl RowActions<'_> {
                 Availability::when(self.inventory.count(ItemKind::Battery) > 0)
             }
             ItemAction::Drop if in_bag => {
-                Availability::when(self.row.available_to_drop(self.inventory) > 0)
+                Availability::when(self.row.available_to_drop(self.items, self.inventory) > 0)
             }
             ItemAction::Load if self.chamber.is_some() => Availability::when(
                 !self.loaded && !self.busy && self.inventory.count(ItemKind::MethanePouch) != 0,
@@ -416,7 +416,7 @@ fn activate(
         }
         ItemAction::Drop => {
             ui.popup = None;
-            ui.open_drop(&context.inventory);
+            ui.open_drop(&context.items, &context.inventory);
         }
         ItemAction::Load | ItemAction::Unload => {
             if let Some(target) = actions.chamber {

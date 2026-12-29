@@ -228,6 +228,12 @@ impl Inventory {
         {
             return false;
         }
+        // A uniquely transferable item's single copy is enforced by
+        // its definition here, at the inventory owner every add
+        // funnels through, not only by the hardcoded unique list.
+        if items[item].is_unique_transferable() && self.count(item).saturating_add(quantity) > 1 {
+            return false;
+        }
         self.insert(item, quantity, loaded, items[item].stacks())
     }
 

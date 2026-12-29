@@ -381,14 +381,16 @@ impl DialogueCatalog {
         }
         for profile in &self.profiles {
             for topic in &profile.topics {
-                topic.validate_references(references).map_err(|error| {
-                    format!(
-                        "{}: Topic {}/{} {error}",
-                        profile.source,
-                        profile.id.key(),
-                        topic.id
-                    )
-                })?;
+                topic
+                    .validate_references(references, profile.id)
+                    .map_err(|error| {
+                        format!(
+                            "{}: Topic {}/{} {error}",
+                            profile.source,
+                            profile.id.key(),
+                            topic.id
+                        )
+                    })?;
             }
         }
         Ok(())
@@ -498,7 +500,11 @@ impl Topic {
         }
     }
 
-    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+    fn validate_references(
+        &self,
+        references: DialogueReferences<'_>,
+        speaker: NpcId,
+    ) -> Result<(), String> {
         if let Some(requirement) = self.requires_skill {
             requirement
                 .validate(references.skills)
@@ -506,7 +512,9 @@ impl Topic {
         }
         rules::validate_condition_references(&self.when, references)?;
         match &self.reply {
-            Reply::Outcomes(outcomes) => rules::validate_outcome_references(outcomes, references),
+            Reply::Outcomes(outcomes) => {
+                rules::validate_outcome_references(outcomes, references, speaker)
+            }
             Reply::Text(_) | Reply::Trade => Ok(()),
         }
     }
@@ -939,14 +947,22 @@ pub fn handle_input(
             .is_some_and(|hostility| hostility.is_hostile(crate::guard::OUTPOST_GROUP));
     // The speaker's own bag, for a handover effect to move the
     // item's single copy out of. Fetched after the checks above
-    // have settled which speaker this conversation is with. The
-    // `Mut` stays in a local so the context can borrow it for the
-    // whole conversation step.
+    // have settled which speaker this conversation is with, and
+    // borrowed mutably only on a frame that actually chooses a
+    // topic: idle conversation frames must not deref-mutate the
+    // speaker's inventory and bump its change tick every frame.
+    // The `Mut` stays in a local so the context can borrow it for
+    // the whole conversation step.
     let mut speaker_bag = speakers
         .get_mut(speaker)
         .ok()
         .and_then(|(_, _, _, inventory)| inventory);
-    let speaker_inventory = speaker_bag.as_deref_mut();
+    let chooses_topic = matches!(page, Page::Topics) && (clicked.is_some() || advance);
+    let speaker_inventory = if chooses_topic {
+        speaker_bag.as_deref_mut()
+    } else {
+        None
+    };
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,
@@ -1620,6 +1636,30 @@ mod tests {
         }
     }
 
+    /// Transfer effects validate against the speaking profile:
+    /// only the item's initial holder may perform the handover,
+    /// and a transferable copy moves through no other effect.
+    /// (`validate_with_topic` authors on Nemi's profile.)
+    #[test]
+    fn transfer_effects_validate_the_speaker_as_holder() {
+        for (effect, expected) in [
+            (
+                r#"TransferUniqueItem(item: "cellar_key")"#,
+                "held by innkeeper, not by speaker nemi",
+            ),
+            (
+                r#"GiveItem(item: "cellar_key", count: 1)"#,
+                "use TransferUniqueItem",
+            ),
+        ] {
+            let authored = format!(
+                r#"(id: "t", label: "Ask", when: [CanCarry(item: "cellar_key", count: 1)], reply: Outcomes([(id: "done", effects: [{effect}], text: "Done.")]))"#
+            );
+            let error = validate_with_topic(&authored).expect_err(effect);
+            assert!(error.contains(expected), "{effect}: {error}");
+        }
+    }
+
     /// The vocabulary Order lessons are authored with, resolved live:
     /// early credit for a known Power, rank and background gates,
     /// promotion, and a manual handover that a full backpack refuses.
@@ -1643,7 +1683,7 @@ mod tests {
         )
         .expect("lesson outcomes parse");
         rules::validate_outcomes(&outcomes, &[]).expect("lesson outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references())
+        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("lesson outcomes name catalogued content");
         let mystic: Vec<rules::Condition> =
             ron::from_str("[Background(mystic)]").expect("background condition parses");
@@ -2236,7 +2276,7 @@ mod tests {
         let outcomes: Vec<rules::Outcome> =
             ron::from_str(authored).expect("fixture outcomes parse");
         rules::validate_outcomes(&outcomes, &[]).expect("fixture outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references())
+        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("fixture outcomes name catalogued content");
         outcomes
     }

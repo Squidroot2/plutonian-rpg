@@ -156,6 +156,26 @@ impl Snapshot {
     /// copy is recorded anywhere. Structural validation cannot see
     /// the catalog, so this runs in `apply_catalogs`, still before
     /// any live state is replaced.
+    /// Catalog-aware custody for uniquely transferable items: the
+    /// issuance record must name catalogued transferable items,
+    /// and each single copy must sit in its one consistent place.
+    /// Shared by checkpoint loading (`apply_catalogs`, before live
+    /// state is replaced) and the bed-save write path, so a save
+    /// that cannot load is refused at write time instead.
+    pub(crate) fn validate_unique_custody(&self, items: &Items) -> Result<(), String> {
+        for key in &self.journal.issued_unique_items {
+            let item = ItemKind::parse(key)
+                .map_err(|error| format!("Saved issued unique item {key:?}: {error}"))?;
+            items.require(item)?;
+            if !items[item].is_unique_transferable() {
+                return Err(format!(
+                    "Save records {item} as issued, but it has no initial holder"
+                ));
+            }
+        }
+        self.unique_custody_is_consistent(items)
+    }
+
     fn unique_custody_is_consistent(&self, items: &Items) -> Result<(), String> {
         for item in items.ids() {
             let Some(holder) = items[item].initial_holder() else {
@@ -200,8 +220,20 @@ impl Snapshot {
                         "Issued {item} must sit with the player, not on the holder's corpse"
                     ));
                 }
-            } else if carried != 0 {
-                return Err(format!("Carried {item} was never issued"));
+            } else {
+                if carried != 0 {
+                    return Err(format!("Carried {item} was never issued"));
+                }
+                // A dead unissued holder can no longer hand the copy
+                // over, so the corpse must be carrying it: recorded
+                // nowhere would strand the only copy in a rebuilt
+                // catalog bag no corpse-loot path can reach.
+                if on_holder_corpse != 1 && self.npcs.get(&holder).is_some_and(|npc| npc.actor.dead)
+                {
+                    return Err(format!(
+                        "Unissued {item} must wait on its dead holder {holder}'s corpse"
+                    ));
+                }
             }
         }
         Ok(())
@@ -361,19 +393,9 @@ impl Snapshot {
         // The journal's issuance record must name catalogued items
         // that are actually transferable, and custody of their
         // single copies must be consistent (see
-        // `unique_custody_is_consistent`). Both reject the
-        // checkpoint here, before live state is replaced.
-        for key in &self.journal.issued_unique_items {
-            let item = ItemKind::parse(key)
-                .map_err(|error| format!("Saved issued unique item {key:?}: {error}"))?;
-            items.require(item)?;
-            if !items[item].is_unique_transferable() {
-                return Err(format!(
-                    "Save records {item} as issued, but it has no initial holder"
-                ));
-            }
-        }
-        self.unique_custody_is_consistent(items)?;
+        // `validate_unique_custody`). Both reject the checkpoint
+        // here, before live state is replaced.
+        self.validate_unique_custody(items)?;
         for merchant in self.merchants.values() {
             for &item in merchant.stock.keys() {
                 if items[item].base_value().is_none() {

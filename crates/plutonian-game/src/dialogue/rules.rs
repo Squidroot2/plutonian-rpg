@@ -511,7 +511,11 @@ impl Effect {
         })
     }
 
-    fn validate_references(&self, references: DialogueReferences<'_>) -> Result<(), String> {
+    fn validate_references(
+        &self,
+        references: DialogueReferences<'_>,
+        speaker: crate::content::NpcId,
+    ) -> Result<(), String> {
         if let Some((item, _)) = self.stack() {
             references.items.require(item)?;
         }
@@ -526,14 +530,34 @@ impl Effect {
             Self::LearnRecipe(recipe) if references.recipes.get(*recipe).is_none() => {
                 Err(format!("teaches unknown recipe {recipe}"))
             }
+            // A uniquely transferable item moves only through the
+            // transfer effect, which keeps its single copy and
+            // issuance atomic; the plain item effects could create,
+            // duplicate or confiscate it outside that record.
+            Self::TakeItem { item, .. }
+            | Self::GiveItem { item, .. }
+            | Self::EnsureItem { item, .. }
+            | Self::SellItem { item, .. }
+                if references.items[*item].is_unique_transferable() =>
+            {
+                Err(format!(
+                    "effect moves uniquely transferable {item}; use TransferUniqueItem so its single copy and issuance stay atomic"
+                ))
+            }
             Self::SellItem { item, .. } if references.items[*item].base_value().is_none() => {
                 Err(format!("sells {item}, which has no trade value"))
             }
+            // The speaker must be the item's initial holder: the
+            // transfer moves the copy out of the speaker's own bag,
+            // so any other speaker could never perform it.
             Self::TransferUniqueItem { item }
-                if !references.items[*item].is_unique_transferable() =>
+                if references.items[*item].initial_holder() != Some(speaker) =>
             {
                 Err(format!(
-                    "effect TransferUniqueItem: {item} has no initial holder to transfer it from"
+                    "effect TransferUniqueItem: {item} is held by {}, not by speaker {speaker}",
+                    references.items[*item]
+                        .initial_holder()
+                        .map_or_else(|| "nobody".into(), |holder| holder.to_string())
                 ))
             }
             Self::UnlockShop(shop) => references
@@ -606,6 +630,7 @@ pub(super) fn validate_outcomes(
 pub(super) fn validate_outcome_references(
     outcomes: &[Outcome],
     references: DialogueReferences<'_>,
+    speaker: crate::content::NpcId,
 ) -> Result<(), String> {
     for outcome in outcomes {
         validate_condition_references(&outcome.when, references)
@@ -613,7 +638,7 @@ pub(super) fn validate_outcome_references(
                 outcome
                     .effects
                     .iter()
-                    .try_for_each(|effect| effect.validate_references(references))
+                    .try_for_each(|effect| effect.validate_references(references, speaker))
             })
             .map_err(|error| format!("outcome {} {error}", outcome.id))?;
     }

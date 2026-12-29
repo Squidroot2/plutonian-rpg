@@ -819,8 +819,11 @@ fn restore_npc_entity(
             && let Some(mut bag) = world.get_mut::<Inventory>(entity)
         {
             for item in duplicates {
+                // The whole rebuilt bag quantity goes: the saved
+                // corpse stacks are authoritative for every copy.
+                let quantity = bag.count(item);
                 assert!(
-                    bag.remove(item, 1),
+                    bag.remove(item, quantity),
                     "the catalogued holder carries {item} until it is issued"
                 );
             }

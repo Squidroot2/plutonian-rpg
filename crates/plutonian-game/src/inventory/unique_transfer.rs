@@ -322,28 +322,28 @@ mod tests {
 
     #[test]
     fn a_second_configured_unique_key_transfers_the_same_way() {
-        let shipped = include_str!("../../../../data/items/catalog.item.ron");
-        let vault_entry = r#"(
-        id: "vault_key",
-        name: "Vault key",
-        description: "Quest item. The key to the vault.",
-        weight_hg: 5,
-        pickup_model: "models/scrap.glb",
-        pickup_size_m: (0.62, 0.6, 0.62),
-        initial_holder: Some("ilo"),
-        kind: QuestItem,
-    ),
-    "#;
-        let with_vault = shipped.replacen(
-            "(\n        id: \"large_boulder\",",
-            &format!("{vault_entry}(\n        id: \"large_boulder\","),
-            1,
-        );
-        let items: Items = ron::from_str(&with_vault).expect("vault key catalog parses");
         let vault_key = ItemKind::parse("vault_key").expect("vault key id parses");
+        let items = test_items().with_test_unique_item(vault_key, crate::content::NpcId::Ilo, true);
         let mut journal = crate::quest::test_journal();
         let mut holder = holder_with(vault_key, &items);
         let mut player = Inventory::default();
+
+        // The definition alone keeps the single copy single: an
+        // inventory refuses a second copy however it is offered,
+        // and the item rides in no ordinary stack anywhere.
+        assert!(
+            !holder.add(vault_key, 1, &items),
+            "a second copy of a configured unique key is refused"
+        );
+        assert!(
+            items
+                .validate_stack(Pickup {
+                    item: vault_key,
+                    quantity: 1,
+                })
+                .is_err(),
+            "a configured unique key is no ordinary stack"
+        );
 
         transfer_unique_item_from_inventory(
             vault_key,
@@ -359,6 +359,10 @@ mod tests {
         assert!(
             !journal.is_unique_item_issued(ItemKind::CellarKey),
             "issuance is per item"
+        );
+        assert!(
+            !player.add(vault_key, 1, &items),
+            "the issued copy cannot be duplicated into the bag"
         );
     }
 }
