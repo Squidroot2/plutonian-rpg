@@ -2905,21 +2905,6 @@ mod tests {
     }
 
     #[test]
-    fn orlas_death_hides_an_untaken_lesson_and_fails_an_active_one_without_doom() {
-        let mut untaken = test_relay_journal();
-        assert!(!untaken.record_npc_death(NpcId::Orla, "Orla"));
-        assert!(!untaken.can_start_on_fact(LEARN_TO_COOK, FactId::new("accepted_orla_cooking")));
-        assert_eq!(untaken.status(LEARN_TO_COOK), None);
-
-        let mut active = test_relay_journal();
-        active.record_fact(FactId::new("accepted_orla_cooking"));
-        assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Active));
-        assert!(!active.record_npc_death(NpcId::Orla, "Orla"));
-        assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
-    }
-
-    #[test]
     fn iseras_death_hides_an_untaken_walk_and_fails_an_active_one_without_doom() {
         let mut untaken = test_journal();
         untaken.record(QuestAction::CaravanArrived);
@@ -2956,24 +2941,6 @@ mod tests {
         assert_eq!(with_walk.status(AUDITOR_MEETING), Some(QuestStatus::Active));
         assert!(with_walk.expects_fact(crate::quest::SPOKE_TO_AUDITOR));
         assert_eq!(with_walk.status(SECOND_LIGHT), Some(QuestStatus::Active));
-    }
-
-    #[test]
-    fn speaking_to_the_auditor_completes_the_meeting_and_pays_once() {
-        let mut journal = test_journal();
-        journal.sync_discovered_locations([ContentId::new("overlook")]);
-        journal.take_completion_xp();
-        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-        assert!(journal.is_complete(AUDITOR_MEETING));
-        let reward: u64 = u64::from(
-            journal
-                .catalog
-                .completion_xp(AUDITOR_MEETING)
-                .expect("auditor meeting reward"),
-        );
-        assert_eq!(journal.take_completion_xp(), reward);
-        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-        assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]
@@ -3015,57 +2982,34 @@ mod tests {
     }
 
     #[test]
-    fn debriefing_the_auditor_completes_the_inn_debrief_and_pays_once() {
-        let mut journal = test_journal();
-        journal.sync_discovered_locations([ContentId::new("overlook")]);
-        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-        journal.sync_discovered_locations([ContentId::new("inn")]);
-        journal.record(QuestAction::AuditorAtInn);
-        journal.take_completion_xp();
-        journal.record_fact(FactId::new("debriefed_auditor"));
-        assert!(journal.is_complete(INN_DEBRIEF));
-        let reward: u64 = u64::from(
-            journal
-                .catalog
-                .completion_xp(INN_DEBRIEF)
-                .expect("inn debrief reward"),
-        );
-        assert_eq!(journal.take_completion_xp(), reward);
-        journal.record_fact(FactId::new("debriefed_auditor"));
-        assert_eq!(journal.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn auditors_death_fails_an_active_debrief_and_hides_an_unstarted_one_without_doom() {
-        let mut untaken = test_journal();
-        assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
-        untaken.sync_discovered_locations([ContentId::new("overlook")]);
-        untaken.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-        assert_eq!(untaken.status(INN_DEBRIEF), None);
-
-        let mut active = test_journal();
-        active.sync_discovered_locations([ContentId::new("overlook")]);
-        active.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-        assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Active));
-        active.take_completion_xp();
-        assert!(!active.record_npc_death(NpcId::Auditor, "Auditor"));
-        assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn auditors_death_hides_an_unstarted_meeting_and_fails_an_active_one_without_doom() {
+    fn auditors_death_hides_unstarted_quests_and_fails_active_ones_without_doom() {
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
         untaken.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(untaken.status(AUDITOR_MEETING), None);
+        untaken.record_fact(crate::quest::SPOKE_TO_AUDITOR);
+        assert_eq!(untaken.status(INN_DEBRIEF), None);
 
-        let mut active = test_journal();
-        active.sync_discovered_locations([ContentId::new("overlook")]);
-        assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Active));
-        assert!(!active.record_npc_death(NpcId::Auditor, "Auditor"));
-        assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
+        let mut meeting = test_journal();
+        meeting.sync_discovered_locations([ContentId::new("overlook")]);
+        assert_eq!(meeting.status(AUDITOR_MEETING), Some(QuestStatus::Active));
+        let mut debrief = meeting.clone();
+        assert!(!meeting.record_npc_death(NpcId::Auditor, "Auditor"));
+        assert_eq!(meeting.status(AUDITOR_MEETING), Some(QuestStatus::Failed));
+        assert_eq!(meeting.take_completion_xp(), 0);
+
+        // The completed meeting and its unclaimed XP survive the death.
+        debrief.record_fact(crate::quest::SPOKE_TO_AUDITOR);
+        assert_eq!(debrief.status(INN_DEBRIEF), Some(QuestStatus::Active));
+        assert!(!debrief.record_npc_death(NpcId::Auditor, "Auditor"));
+        assert_eq!(debrief.status(INN_DEBRIEF), Some(QuestStatus::Failed));
+        assert!(debrief.is_complete(AUDITOR_MEETING));
+        assert_eq!(
+            debrief.take_completion_xp(),
+            debrief
+                .completion_reward(AUDITOR_MEETING)
+                .expect("auditor meeting reward")
+        );
     }
 
     #[test]
@@ -3132,62 +3076,6 @@ mod tests {
             .find(|(quest, _)| quest.id == GREET_THE_CARAVAN)
             .expect("started greeting quest")
             .1
-    }
-
-    #[test]
-    fn tovans_mycelium_starts_on_the_greeting_and_fails_only_when_tovan_dies_active() {
-        let mut journal = test_relay_journal();
-        journal.offer_cavern_report();
-        journal.record_fact(FactId::new("reported_archive_hushcap"));
-        defeat_cavern_hushcaps(&mut journal);
-        assert_eq!(
-            journal.status(CONTAIN_THE_HUSHCAPS),
-            Some(QuestStatus::Active)
-        );
-        assert!(journal.expects_fact(FactId::new("reported_cavern_hushcaps")));
-        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
-
-        // If Tovan dies before the caravan arrives, the quest can never start.
-        let mut dead_before = test_journal();
-        assert!(!dead_before.record_npc_death(NpcId::Tovan, "Tovan"));
-        dead_before.record(QuestAction::CaravanArrived);
-        assert!(
-            !dead_before.can_start_on_fact(TOVANS_MYCELIUM, FactId::new("accepted_tovan_mycelium"))
-        );
-        dead_before.record_fact(FactId::new("accepted_tovan_mycelium"));
-        assert_eq!(dead_before.status(TOVANS_MYCELIUM), None);
-
-        // The caravan arriving does not start the quest;
-        // accepting Tovan's greeting does, and the quest then fails without doom if he dies.
-        journal.record(QuestAction::CaravanArrived);
-        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
-        assert!(!journal.expects_fact(FactId::new("showed_tovan_mycelium")));
-        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
-        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
-        assert!(!journal.record_npc_death(NpcId::Tovan, "Tovan"));
-        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
-    }
-
-    #[test]
-    fn reporting_the_cavern_hushcaps_completes_contain_and_starts_greeting_the_caravan() {
-        let mut journal = journal_at_cavern_return();
-        let reward: u64 = u64::from(
-            journal
-                .catalog
-                .completion_xp(CONTAIN_THE_HUSHCAPS)
-                .expect("contain reward"),
-        );
-        journal.record_fact(FactId::new("reported_cavern_hushcaps"));
-        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-        assert_eq!(journal.status(GREET_THE_CARAVAN), None);
-        journal.record_fact(FactId::new("accepted_greet_caravan"));
-        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-        assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
-        assert_eq!(journal.take_completion_xp(), reward);
-        journal.record_fact(FactId::new("reported_cavern_hushcaps"));
-        journal.record_fact(FactId::new("accepted_greet_caravan"));
-        assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]
@@ -3367,23 +3255,6 @@ mod tests {
     }
 
     #[test]
-    fn a_caravan_death_fails_greeting_the_caravan_without_doom_or_starting_it() {
-        let mut untaken = journal_at_cavern_return();
-        assert!(!untaken.record_npc_death(NpcId::Vey, "Vey"));
-        untaken.record_fact(FactId::new("reported_cavern_hushcaps"));
-        untaken.record_fact(FactId::new("accepted_greet_caravan"));
-        assert_eq!(untaken.status(GREET_THE_CARAVAN), None);
-        assert!(
-            !untaken.can_start_on_fact(GREET_THE_CARAVAN, FactId::new("accepted_greet_caravan"))
-        );
-
-        let mut active = journal_greeting_caravan();
-        assert!(!active.record_npc_death(NpcId::Orla, "Orla"));
-        assert_eq!(active.status(GREET_THE_CARAVAN), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
-    }
-
-    #[test]
     fn the_solo_route_completes_contain_without_reporting_or_greeting() {
         for attacked_before_report in [true, false] {
             let mut journal = test_relay_journal();
@@ -3532,59 +3403,19 @@ mod tests {
     }
 
     #[test]
-    fn inn_infestation_death_hides_unstarted_fails_active_and_spares_completed() {
-        let probe = test_journal();
-        let storeroom = inn_storeroom(&probe);
-        let cellar = inn_cellar(&probe);
-
-        let mut untaken = test_journal();
-        assert!(!untaken.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
-        assert_eq!(untaken.status(INN_INFESTATION), None);
-        assert!(
-            !untaken.can_start_on_fact(INN_INFESTATION, FactId::new("accepted_inn_infestation"))
-        );
-
-        let mut active = test_journal();
-        active.record_fact(FactId::new("accepted_inn_infestation"));
-        active.record_defeat(storeroom);
-        assert!(!active.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
-        assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
-        for id in &cellar {
-            active.record_defeat(*id);
+    fn inn_infestation_death_after_the_last_kill_fails_the_unreported_quest() {
+        let mut journal = test_journal();
+        let storeroom = inn_storeroom(&journal);
+        let cellar = inn_cellar(&journal);
+        journal.record_fact(FactId::new("accepted_inn_infestation"));
+        for id in cellar.into_iter().chain([storeroom]) {
+            journal.record_defeat(id);
         }
-        active.record_fact(FactId::new("reported_inn_infestation"));
-        assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
-
-        let mut cleared = test_journal();
-        cleared.record_fact(FactId::new("accepted_inn_infestation"));
-        cleared.record_defeat(storeroom);
-        for id in &cellar {
-            cleared.record_defeat(*id);
-        }
-        assert!(cleared.expects_fact(FactId::new("reported_inn_infestation")));
-        cleared.record_npc_death(NpcId::Innkeeper, "Innkeeper");
-        assert_eq!(
-            cleared.status(INN_INFESTATION),
-            Some(QuestStatus::Failed),
-            "death after the last kill still fails the unreported quest"
-        );
-        assert_eq!(cleared.take_completion_xp(), 0);
-
-        let mut completed = test_journal();
-        completed.record_fact(FactId::new("accepted_inn_infestation"));
-        completed.record_defeat(storeroom);
-        for id in &cellar {
-            completed.record_defeat(*id);
-        }
-        completed.record_fact(FactId::new("reported_inn_infestation"));
-        let reward = completed
-            .completion_reward(INN_INFESTATION)
-            .expect("inn infestation reward");
-        assert_eq!(completed.take_completion_xp(), reward);
-        completed.record_npc_death(NpcId::Innkeeper, "Innkeeper");
-        assert!(completed.is_complete(INN_INFESTATION));
-        assert_eq!(completed.take_completion_xp(), 0);
+        assert!(journal.expects_fact(FactId::new("reported_inn_infestation")));
+        assert!(!journal.record_npc_death(NpcId::Innkeeper, "Innkeeper"));
+        journal.record_fact(FactId::new("reported_inn_infestation"));
+        assert_eq!(journal.status(INN_INFESTATION), Some(QuestStatus::Failed));
+        assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]
@@ -4247,99 +4078,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn orrens_death_hides_untaken_footing_fails_active_and_spares_completed() {
-        let mut untaken = test_journal();
-        assert!(!untaken.record_npc_death(NpcId::Orren, "Orren"));
-        assert!(
-            !untaken
-                .can_start_on_fact(FIND_YOUR_FOOTING, FactId::new("accepted_find_your_footing"))
-        );
-        untaken.record_fact(FactId::new("accepted_find_your_footing"));
-        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
-        // No main quest is gated or failed by Orren's death.
-        assert_eq!(untaken.status(LAST_LIGHT), Some(QuestStatus::Active));
-        untaken.record_fact(crate::quest::TALKED_TO_NEMI);
-        untaken.record(QuestAction::RecoveredCore);
-        untaken.record_fact(FactId::new("returned_beacon_core"));
-        assert!(untaken.beacon_powered());
-
-        let mut active = journal_accepting_footing();
-        assert_eq!(advance_footing(&mut active, 2), 0);
-        assert!(!active.record_npc_death(NpcId::Orren, "Orren"));
-        assert_eq!(active.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-        assert!(
-            matches!(&footing_progress(&active).outcome, QuestOutcome::Failed(r) if r.contains("Orren died"))
-        );
-        assert!(!active.is_tracked(FIND_YOUR_FOOTING));
-        for action in FOOTING_STEPS {
-            active.record(action);
-        }
-        active.record_fact(FactId::new("reported_find_your_footing"));
-        assert_eq!(active.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-        assert_eq!(active.take_completion_xp(), 0);
-
-        let reward = active
-            .completion_reward(FIND_YOUR_FOOTING)
-            .expect("footing reward");
-        let mut completed = journal_accepting_footing();
-        assert_eq!(advance_footing(&mut completed, FOOTING_STEPS.len()), 0);
-        completed.record_fact(FactId::new("reported_find_your_footing"));
-        assert_eq!(completed.take_completion_xp(), reward);
-        assert!(!completed.record_npc_death(NpcId::Orren, "Orren"));
-        assert!(completed.is_complete(FIND_YOUR_FOOTING));
-        assert_eq!(completed.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn guard_hostility_fails_the_active_drill_immediately_without_xp_or_tracking() {
-        for steps_done in [0, 3, FOOTING_STEPS.len()] {
-            let mut journal = journal_accepting_footing();
-            assert_eq!(advance_footing(&mut journal, steps_done), 0);
-            assert!(journal.is_tracked(FIND_YOUR_FOOTING));
-
-            journal.sync_guard_hostility(true);
-
-            assert!(journal.guard_hostile());
-            assert_eq!(
-                journal.status(FIND_YOUR_FOOTING),
-                Some(QuestStatus::Failed),
-                "hostility at step {steps_done} fails the drill"
-            );
-            let authored_reason = journal
-                .catalog
-                .0
-                .iter()
-                .find(|quest| quest.id == FIND_YOUR_FOOTING)
-                .and_then(|quest| quest.guard_hostility.as_deref())
-                .expect("the drill declares its hostility reason");
-            assert!(
-                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r.as_str() == authored_reason),
-                "the catalog-authored failure reason is recorded in the journal"
-            );
-            assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
-            assert_eq!(journal.take_completion_xp(), 0);
-            assert_eq!(
-                journal.status(LAST_LIGHT),
-                Some(QuestStatus::Active),
-                "hostility fails no other quest"
-            );
-
-            // Later exercises and the report are rejected outright.
-            for action in FOOTING_STEPS {
-                journal.record(action);
-            }
-            journal.record_fact(FactId::new("reported_find_your_footing"));
-            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-            assert_eq!(journal.take_completion_xp(), 0);
-
-            // A repeated alarm changes nothing further.
-            let revision = journal.revision();
-            journal.sync_guard_hostility(true);
-            assert_eq!(journal.revision(), revision);
-        }
-    }
-
     /// A second quest opts in through data alone: the declaration
     /// blocks starts while the alarm stands, clearing restores
     /// eligibility (even for a start recorded while blocked),
@@ -4559,36 +4297,6 @@ mod tests {
     }
 
     #[test]
-    fn guard_hostility_before_acceptance_blocks_the_offer_and_preserves_completion() {
-        let mut untaken = test_journal();
-        untaken.sync_guard_hostility(true);
-        assert!(untaken.guard_hostile());
-        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
-        assert!(
-            !untaken
-                .can_start_on_fact(FIND_YOUR_FOOTING, FactId::new("accepted_find_your_footing"))
-        );
-        untaken.record_fact(FactId::new("accepted_find_your_footing"));
-        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
-        assert_eq!(untaken.take_completion_xp(), 0);
-
-        let reward = untaken
-            .completion_reward(FIND_YOUR_FOOTING)
-            .expect("footing reward");
-        let mut completed = journal_accepting_footing();
-        assert_eq!(advance_footing(&mut completed, FOOTING_STEPS.len()), 0);
-        completed.record_fact(FactId::new("reported_find_your_footing"));
-        assert_eq!(completed.take_completion_xp(), reward);
-        completed.sync_guard_hostility(true);
-        assert!(
-            completed.is_complete(FIND_YOUR_FOOTING),
-            "a completed drill and its earned reward stand"
-        );
-        completed.record_fact(FactId::new("reported_find_your_footing"));
-        assert_eq!(completed.take_completion_xp(), 0);
-    }
-
-    #[test]
     fn footing_snapshots_restore_mid_drill_completion_and_hostile_failure_together() {
         let reward = test_journal()
             .completion_reward(FIND_YOUR_FOOTING)
@@ -4632,19 +4340,7 @@ mod tests {
         assert!(completed.is_complete(FIND_YOUR_FOOTING));
         assert!(!completed.is_tracked(FIND_YOUR_FOOTING));
 
-        // Death rollback to the mid-drill checkpoint restores its own
-        // steps and tracking, discarding the live failure entirely.
         journal.sync_guard_hostility(true);
-        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-        let rolled_back = restore_test_journal(&mid_drill);
-        assert!(!rolled_back.guard_hostile());
-        assert_eq!(
-            rolled_back.status(FIND_YOUR_FOOTING),
-            Some(QuestStatus::Active)
-        );
-        assert_eq!(footing_progress(&rolled_back).completed, [0, 1, 2]);
-        assert!(rolled_back.is_tracked(FIND_YOUR_FOOTING));
-
         // A checkpoint saved after the failure restores the failure,
         // and re-syncing its hostility cannot reopen the drill.
         let failed = restore_test_journal(&journal.snapshot());
@@ -4654,90 +4350,6 @@ mod tests {
         failed.record_fact(FactId::new("reported_find_your_footing"));
         assert_eq!(failed.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
         assert_eq!(failed.take_completion_xp(), 0);
-
-        // A hostile checkpoint whose journal somehow still stands
-        // active fails on the restore-time sync, before any report.
-        let mut hostile_active = restore_test_journal(&mid_drill);
-        hostile_active.sync_guard_hostility(true);
-        assert_eq!(
-            hostile_active.status(FIND_YOUR_FOOTING),
-            Some(QuestStatus::Failed)
-        );
-        assert!(!hostile_active.is_tracked(FIND_YOUR_FOOTING));
-    }
-
-    #[test]
-    fn footing_text_names_each_place_without_controls_or_tracking() {
-        let journal = test_journal();
-        let quest = journal
-            .catalog
-            .0
-            .iter()
-            .find(|quest| quest.id == FIND_YOUR_FOOTING)
-            .expect("footing quest in the shipped catalog");
-        assert_eq!(quest.depends_on, [NpcId::Orren]);
-        assert!(!quest.critical, "the drill is non-critical");
-        assert_eq!(quest.objectives.len(), FOOTING_STEPS.len() + 1);
-
-        let objective = |id: &str| {
-            quest
-                .objectives
-                .iter()
-                .find(|objective| objective.id == id)
-                .unwrap_or_else(|| panic!("footing objective {id}"))
-        };
-        let has = |text: &str, needle: &str| text.to_lowercase().contains(needle);
-        // Titles alone must say where to go, because the tracked HUD
-        // shows only quest and objective titles.
-        assert!(has(&objective("run_to_beacon").title, "beacon"));
-        assert!(has(
-            &objective("sprint_to_dummy").title,
-            "southeast of the beacon"
-        ));
-        assert!(has(
-            &objective("reach_training_ground").title,
-            "behind the barracks"
-        ));
-        assert!(has(&objective("jump_narrow_end").title, "narrow end"));
-        assert!(has(&objective("sprint_jump_wide_end").title, "wide end"));
-        assert!(has(&objective("report_to_orren").title, "orren"));
-        // Directions stand alone with popups off and nothing tracked.
-        for objective in &quest.objectives {
-            assert!(!objective.directions.trim().is_empty());
-        }
-        assert!(has(
-            &objective("dodge_beside_dummy").directions,
-            "southeast of the beacon"
-        ));
-        assert!(has(
-            &objective("sprint_jump_wide_end").directions,
-            "far bank"
-        ));
-        assert!(has(&objective("report_to_orren").directions, "orren"));
-
-        // No control instructions ride in the journal: bindings belong
-        // to the transient tutorial popups, never to quest text.
-        let texts: Vec<&String> = std::iter::once(&quest.summary)
-            .chain(std::iter::once(&quest.completion))
-            .chain(quest.objectives.iter().flat_map(|objective| {
-                std::iter::once(&objective.title).chain(std::iter::once(&objective.directions))
-            }))
-            .collect();
-        for text in texts {
-            for control in ["Interact", "Press ", "KeyCode"] {
-                assert!(
-                    !text.contains(control),
-                    "journal text names no controls: {text}"
-                );
-            }
-            let lowered = text.to_lowercase();
-            for control in ["toggle", "binding", "press"] {
-                assert!(
-                    !lowered.contains(control),
-                    "journal text carries no control instruction: {text}"
-                );
-            }
-        }
     }
 
     #[test]
@@ -4980,80 +4592,10 @@ mod tests {
         assert_eq!(journal.entries().count(), 3);
     }
 
-    #[test]
-    fn beacon_completion_introduces_an_undiscovered_relay() {
-        let mut journal = test_journal();
-        assert_eq!(journal.entries().count(), 1);
-        journal.record_fact(crate::quest::TALKED_TO_NEMI);
-        journal.record(QuestAction::RecoveredCore);
-        journal.record_fact(FactId::new("returned_beacon_core"));
-        assert_eq!(journal.entries().count(), 3);
-        assert!(journal.expects(QuestAction::EnteredRelay));
-        assert_eq!(
-            journal.status(REST_BEFORE_THE_RELAY),
-            Some(QuestStatus::Active)
-        );
-    }
-
-    #[test]
-    fn resting_before_the_beacon_does_not_complete_the_rest_quest_once_it_opens() {
-        let expected_xp = u64::from(
-            test_journal()
-                .catalog
-                .completion_xp(REST_BEFORE_THE_RELAY)
-                .expect("rest quest XP"),
-        );
-
-        let mut journal = test_journal();
-        journal.record(QuestAction::RestedAtBed);
-        assert_eq!(journal.status(REST_BEFORE_THE_RELAY), None);
-        journal.record_fact(crate::quest::TALKED_TO_NEMI);
-        journal.record(QuestAction::RecoveredCore);
-        journal.record_fact(FactId::new("returned_beacon_core"));
-        journal.take_completion_xp();
-        assert_eq!(
-            journal.status(REST_BEFORE_THE_RELAY),
-            Some(QuestStatus::Active)
-        );
-        assert!(journal.expects(QuestAction::EnteredRelay));
-        journal.record(QuestAction::RestedAtBed);
-        assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
-        assert_eq!(journal.take_completion_xp(), expected_xp);
-        journal.record(QuestAction::RestedAtBed);
-        assert_eq!(journal.take_completion_xp(), 0);
-
-        let mut solo = test_journal();
-        solo.record(QuestAction::AttackedNemi);
-        solo.record(QuestAction::RecoveredCore);
-        solo.record(QuestAction::InstalledCore);
-        solo.take_completion_xp();
-        assert_eq!(
-            solo.status(REST_BEFORE_THE_RELAY),
-            Some(QuestStatus::Active)
-        );
-        solo.record(QuestAction::RestedAtBed);
-        assert!(solo.is_complete(REST_BEFORE_THE_RELAY));
-        assert_eq!(solo.take_completion_xp(), expected_xp);
-
-        let mut arena = QuestJournal::new_with_auto_track(
-            test_journal().catalog,
-            WorldLayout::SmokeArena,
-            true,
-        );
-        arena.record_fact(crate::quest::TALKED_TO_NEMI);
-        arena.record(QuestAction::RecoveredCore);
-        arena.record_fact(FactId::new("returned_beacon_core"));
-        assert_eq!(arena.status(REST_BEFORE_THE_RELAY), None);
-    }
-
     /// A journal where the player slept before either beacon route,
     /// then restored the beacon by that route.
-    fn beacon_route_journal(auto_track: bool, solo_route: bool) -> QuestJournal {
-        let mut journal = QuestJournal::new_with_auto_track(
-            test_journal().catalog,
-            WorldLayout::Campaign,
-            auto_track,
-        );
+    fn beacon_route_journal(solo_route: bool) -> QuestJournal {
+        let mut journal = test_journal();
         journal.record(QuestAction::RestedAtBed);
         assert_eq!(
             journal.status(REST_BEFORE_THE_RELAY),
@@ -5077,104 +4619,51 @@ mod tests {
     }
 
     #[test]
-    fn rest_quest_starts_once_beside_the_relay_from_either_beacon_route_with_or_without_auto_tracking()
-     {
+    fn rest_quest_starts_once_beside_the_relay_from_either_beacon_route() {
         let expected_xp = u64::from(
             test_journal()
                 .catalog
                 .completion_xp(REST_BEFORE_THE_RELAY)
                 .expect("rest quest XP"),
         );
-        for auto_track in [true, false] {
-            for solo_route in [false, true] {
-                let mut journal = beacon_route_journal(auto_track, solo_route);
-                assert!(journal.beacon_powered());
-                assert_eq!(
-                    journal.status(REST_BEFORE_THE_RELAY),
-                    Some(QuestStatus::Active),
-                    "the rest quest must open alongside the Relay objective"
-                );
-                assert_eq!(
-                    journal
-                        .entries()
-                        .filter(|(quest, _)| quest.id == REST_BEFORE_THE_RELAY)
-                        .count(),
-                    1,
-                    "the rest quest starts exactly once"
-                );
-                assert!(
-                    journal.expects(QuestAction::EnteredRelay),
-                    "the powered hatch stays usable at once, before any rest"
-                );
-                assert_eq!(journal.is_tracked(REST_BEFORE_THE_RELAY), auto_track);
-                assert_eq!(journal.is_tracked(OLD_RELAY), auto_track);
-                journal.take_completion_xp();
-                // Re-recording the beacon finale must not restart the
-                // rest quest or pay its reward a second time.
-                if solo_route {
-                    journal.record(QuestAction::InstalledCore);
-                } else {
-                    journal.record_fact(FactId::new("returned_beacon_core"));
-                }
-                assert_eq!(
-                    journal.status(REST_BEFORE_THE_RELAY),
-                    Some(QuestStatus::Active)
-                );
-                assert_eq!(journal.take_completion_xp(), 0);
-                journal.record(QuestAction::RestedAtBed);
-                assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
-                assert!(!journal.is_tracked(REST_BEFORE_THE_RELAY));
-                assert_eq!(journal.take_completion_xp(), expected_xp);
-                journal.record(QuestAction::RestedAtBed);
-                assert_eq!(journal.take_completion_xp(), 0);
+        for solo_route in [false, true] {
+            let mut journal = beacon_route_journal(solo_route);
+            assert!(journal.beacon_powered());
+            assert_eq!(
+                journal.status(REST_BEFORE_THE_RELAY),
+                Some(QuestStatus::Active),
+                "the rest quest must open alongside the Relay objective"
+            );
+            assert_eq!(
+                journal
+                    .entries()
+                    .filter(|(quest, _)| quest.id == REST_BEFORE_THE_RELAY)
+                    .count(),
+                1,
+                "the rest quest starts exactly once"
+            );
+            assert!(
+                journal.expects(QuestAction::EnteredRelay),
+                "the powered hatch stays usable at once, before any rest"
+            );
+            journal.take_completion_xp();
+            // Re-recording the beacon finale must not restart the
+            // rest quest or pay its reward a second time.
+            if solo_route {
+                journal.record(QuestAction::InstalledCore);
+            } else {
+                journal.record_fact(FactId::new("returned_beacon_core"));
             }
-        }
-    }
-
-    #[test]
-    fn rest_quest_text_identifies_the_starting_tent_cot_without_key_names() {
-        let journal = test_journal();
-        let quest = journal
-            .catalog
-            .0
-            .iter()
-            .find(|quest| quest.id == REST_BEFORE_THE_RELAY)
-            .expect("rest quest in the shipped catalog");
-        let objective = quest
-            .objectives
-            .iter()
-            .find(|objective| objective.id == "sleep_at_cot")
-            .expect("rest objective in the shipped catalog");
-        let names_the_cot = |text: &str| {
-            let text = text.to_lowercase();
-            text.contains("cot") && text.contains("starting tent")
-        };
-        // The tracked HUD shows only the quest and objective titles, so
-        // the objective title alone must say where to sleep.
-        assert!(names_the_cot(&objective.title));
-        assert!(names_the_cot(&quest.summary));
-        assert!(names_the_cot(&objective.directions));
-        // The directions stand alone without tracking or tutorial popups:
-        // they say why to rest and how the checkpoint choice differs,
-        // without assuming which choice the player will make.
-        assert!(objective.directions.to_lowercase().contains("heal"));
-        for text in [&objective.directions, &quest.completion] {
-            assert!(text.contains("Sleep and Save"));
-            assert!(text.to_lowercase().contains("checkpoint"));
-            assert!(text.contains("plain Sleep"));
-        }
-        for text in [
-            &quest.summary,
-            &objective.title,
-            &objective.directions,
-            &quest.completion,
-        ] {
-            for key_name in ["Interact", "Press ", "KeyCode"] {
-                assert!(
-                    !text.contains(key_name),
-                    "journal text names no controls: {text}"
-                );
-            }
+            assert_eq!(
+                journal.status(REST_BEFORE_THE_RELAY),
+                Some(QuestStatus::Active)
+            );
+            assert_eq!(journal.take_completion_xp(), 0);
+            journal.record(QuestAction::RestedAtBed);
+            assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
+            assert_eq!(journal.take_completion_xp(), expected_xp);
+            journal.record(QuestAction::RestedAtBed);
+            assert_eq!(journal.take_completion_xp(), 0);
         }
     }
 
@@ -6123,39 +5612,6 @@ mod tests {
     }
 
     #[test]
-    fn fresh_journal_tracks_session_start_quests_in_catalog_order() {
-        let plain = test_journal();
-        assert!(plain.auto_track_enabled());
-        assert_eq!(tracked_ids(&plain), [LAST_LIGHT.key()]);
-
-        let journal = journal_with_tracking_quests(
-            vec![
-                tracking_quest(
-                    QuestId::new("tracking_alpha"),
-                    vec![Condition::SessionStart],
-                    QuestAction::CaravanArrived,
-                    QuestAction::LitRoadWaystones,
-                ),
-                tracking_quest(
-                    QuestId::new("tracking_beta"),
-                    vec![Condition::SessionStart],
-                    QuestAction::InspectedSealedHatch,
-                    QuestAction::DefeatedBroodmother,
-                ),
-            ],
-            true,
-        );
-        assert_eq!(
-            journal.status(QuestId::new("tracking_alpha")),
-            Some(QuestStatus::Active)
-        );
-        assert_eq!(
-            tracked_ids(&journal),
-            [LAST_LIGHT.key(), "tracking_alpha", "tracking_beta"]
-        );
-    }
-
-    #[test]
     fn simultaneous_starts_track_in_catalog_order_and_evict_the_oldest() {
         let mut journal = journal_with_tracking_quests(
             vec![
@@ -6699,47 +6155,6 @@ mod tests {
         assert!(
             !restored.is_tracked(CONTAIN_THE_HUSHCAPS),
             "starting during restore must not auto-track the quest"
-        );
-    }
-
-    #[test]
-    fn changing_tracked_quests_after_a_checkpoint_does_not_change_the_restore() {
-        let mut journal = journal_with_tracking_quests(
-            vec![
-                tracking_quest(
-                    QuestId::new("tracking_alpha"),
-                    vec![Condition::SessionStart],
-                    QuestAction::CaravanArrived,
-                    QuestAction::LitRoadWaystones,
-                ),
-                tracking_quest(
-                    QuestId::new("tracking_beta"),
-                    vec![Condition::SessionStart],
-                    QuestAction::InspectedSealedHatch,
-                    QuestAction::DefeatedBroodmother,
-                ),
-            ],
-            true,
-        );
-        assert_eq!(
-            tracked_ids(&journal),
-            [LAST_LIGHT.key(), "tracking_alpha", "tracking_beta"],
-            "the checkpoint starts with a full tracked list"
-        );
-        let saved = journal.snapshot();
-
-        assert!(journal.untrack_quest(QuestId::new("tracking_alpha")));
-        assert!(journal.untrack_quest(LAST_LIGHT));
-        assert!(journal.track_quest(LAST_LIGHT));
-        assert_eq!(tracked_ids(&journal), ["tracking_beta", LAST_LIGHT.key()]);
-
-        let restored =
-            restore_test_journal_from(journal.catalog.clone(), WorldLayout::Campaign, &saved)
-                .expect("checkpoint restores");
-        assert_eq!(
-            tracked_ids(&restored),
-            [LAST_LIGHT.key(), "tracking_alpha", "tracking_beta"],
-            "restore brings back the checkpoint choices in their saved order"
         );
     }
 

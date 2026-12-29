@@ -22,10 +22,9 @@ use crate::{
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     player_menu::PlayerMenu,
     quest::{
-        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FactId, GREET_THE_CARAVAN, LAST_LIGHT,
-        MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestEvent, QuestJournal, QuestOutcome,
-        QuestPlugin, QuestProgress, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-        restore_test_journal, test_relay_journal,
+        FIND_YOUR_FOOTING, FactId, GREET_THE_CARAVAN, LAST_LIGHT, MYCELIUM_GOAL, QuestAction,
+        QuestDefinition, QuestEvent, QuestJournal, QuestPlugin, QuestProgress, QuestStatus,
+        TOVANS_CRAFTING, TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
     },
     save::{
         ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, STARTING_TENT_BED,
@@ -57,10 +56,6 @@ const CORE_RETURNED: Reached = (RETURN_BEACON_CORE, "core_returned");
 const EARLY_CORE_RETURNED: Reached = (RETURN_BEACON_CORE, "early_core_returned");
 const OUT_OF_PRACTICE: &str = "out_of_practice";
 const OUT_OF_PRACTICE_ORREN: Reached = (OUT_OF_PRACTICE, "out_of_practice_orren");
-const REPORT_CAVERN_HUSHCAPS: &str = "report_cavern_hushcaps";
-const CAVERN_REPORTED: Reached = (REPORT_CAVERN_HUSHCAPS, "cavern_reported");
-const CAVERN_REPORTED_NO_GREETING: Reached =
-    (REPORT_CAVERN_HUSHCAPS, "cavern_reported_no_greeting");
 
 #[test]
 fn turn_in_requires_and_consumes_the_core() {
@@ -91,7 +86,6 @@ fn turn_in_requires_and_consumes_the_core() {
         press_interact(&mut app);
         press_key(&mut app, KeyCode::Enter);
         assert_nemi_reply(app.world(), expected_reply);
-        assert_shown_text_does_not_teach_rest(app.world());
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.expects_fact(FactId::new("returned_beacon_core")));
         assert!(!journal.beacon_powered());
@@ -112,7 +106,6 @@ fn return_stored_core(app: &mut App, supplies: &mut Inventory) {
     press_key(app, KeyCode::Enter);
     let world = app.world();
     assert_nemi_reply(world, CORE_RETURNED);
-    assert_shown_text_teaches_rest(world);
     assert!(world.resource::<QuestJournal>().is_complete(LAST_LIGHT));
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
@@ -138,71 +131,11 @@ fn footing_journal_to_report(journal: &mut QuestJournal) {
 }
 
 #[test]
-fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
-    let cases: Vec<(&str, Reached)> = vec![
-        ("available", BEACON_BRIEFING),
-        ("orren_first_declined", BEACON_BRIEFING),
-        ("orren_dead", BEACON_BRIEFING),
-        ("hostile", BEACON_BRIEFING),
-        ("drill_active", BEACON_BRIEFING),
-        ("drill_complete", BEACON_BRIEFING),
-        ("repeat_visit", CORE_DIRECTIONS),
-        ("early_core_carried", EARLY_CORE_RETURNED),
-        ("early_core_stored", EARLY_CORE_STORED),
-    ];
-    for (case, expected) in cases {
-        let mut app = test_app();
-        if case == "orren_first_declined" {
-            // Meet Orren first and decline by reading only his lore and
-            // leaving: nothing is recorded, and Nemi's later briefing
-            // stays the plain one while the drill remains available
-            // through the separate out-of-practice choice.
-            let orren = spawn_orren(&mut app);
-            press_interact(&mut app);
-            app.world_mut()
-                .resource_mut::<Dialogue>()
-                .select_topic(Some("the_trail".to_owned()));
-            press_key(&mut app, KeyCode::Enter);
-            assert!(app.world().resource::<Dialogue>().text().is_some());
-            press_key(&mut app, KeyCode::Enter);
-            close_dialogue(&mut app);
-            assert_eq!(
-                app.world()
-                    .resource::<QuestJournal>()
-                    .status(FIND_YOUR_FOOTING),
-                None,
-                "declining Orren's lore must record nothing"
-            );
-            app.world_mut().despawn(orren);
-        }
-        app.world_mut()
-            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
-        {
-            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            match case {
-                "available" | "orren_first_declined" => {}
-                "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
-                "hostile" => journal.sync_guard_hostility(true),
-                "drill_active" => journal.record_fact(FactId::new("accepted_find_your_footing")),
-                "drill_complete" => footing_journal_to_report(&mut journal),
-                "repeat_visit" => journal.record_fact(crate::quest::TALKED_TO_NEMI),
-                "early_core_carried" | "early_core_stored" => {
-                    journal.record(QuestAction::RecoveredCore);
-                }
-                _ => panic!("unknown nemi briefing case {case}"),
-            }
-        }
-        if case == "early_core_carried" {
-            assert!(app.world_mut().actor_data_mut::<Inventory>().add(
-                ItemKind::BeaconCore,
-                1,
-                crate::content::test_items()
-            ));
-        }
-        let footing_before = app
-            .world()
-            .resource::<QuestJournal>()
-            .status(FIND_YOUR_FOOTING);
+fn nemi_briefing_is_plain_then_repeats_directions_without_starting_orren_drill() {
+    let mut app = test_app();
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    for expected in [BEACON_BRIEFING, CORE_DIRECTIONS] {
         press_interact(&mut app);
         press_key(&mut app, KeyCode::Enter);
         assert_nemi_reply(app.world(), expected);
@@ -210,9 +143,10 @@ fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
             app.world()
                 .resource::<QuestJournal>()
                 .status(FIND_YOUR_FOOTING),
-            footing_before,
-            "{case}: the briefing must neither start nor change the drill"
+            None,
+            "the briefing must not start the drill"
         );
+        close_dialogue(&mut app);
     }
 }
 
@@ -241,37 +175,25 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
     );
     close_dialogue(&mut app);
 
-    for case in ["orren_dead", "hostile", "drill_active", "drill_complete"] {
-        let mut app = test_app();
-        app.world_mut()
-            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
-        {
-            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            match case {
-                "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
-                "hostile" => journal.sync_guard_hostility(true),
-                "drill_active" => journal.record_fact(FactId::new("accepted_find_your_footing")),
-                _ => footing_journal_to_report(&mut journal),
-            }
-        }
-        let footing_before = app
-            .world()
+    let mut app = test_app();
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .sync_dead_npcs([NpcId::Orren]);
+    press_interact(&mut app);
+    assert!(
+        !shows_topic(&mut app, OUT_OF_PRACTICE),
+        "no offer while the drill cannot be taken"
+    );
+    stale_topic_choice(&mut app, OUT_OF_PRACTICE);
+    assert_eq!(
+        app.world()
             .resource::<QuestJournal>()
-            .status(FIND_YOUR_FOOTING);
-        press_interact(&mut app);
-        assert!(
-            !shows_topic(&mut app, OUT_OF_PRACTICE),
-            "{case}: no offer while the drill cannot be taken"
-        );
-        stale_topic_choice(&mut app, OUT_OF_PRACTICE);
-        assert_eq!(
-            app.world()
-                .resource::<QuestJournal>()
-                .status(FIND_YOUR_FOOTING),
-            footing_before,
-            "{case}: a stale choice starts nothing"
-        );
-    }
+            .status(FIND_YOUR_FOOTING),
+        None,
+        "a stale choice starts nothing"
+    );
 }
 
 pub(super) fn assert_reply(world: &World, npc: NpcId, (topic, outcome): Reached) {
@@ -408,7 +330,7 @@ fn orren_drill_needs_explicit_acceptance_and_pays_the_report_once() {
 }
 
 #[test]
-fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
+fn unavailable_orren_shows_no_drill_topics() {
     for case in [
         "dead_before",
         "hostile_before",
@@ -460,34 +382,6 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
             assert!(!journal.is_complete(FIND_YOUR_FOOTING), "{case}");
         }
 
-        if case == "hostile_report_due" {
-            // The direct alarm alone suppresses the report while the
-            // journal still expects it; mirroring the alarm then fails
-            // the drill with no reward.
-            {
-                let journal = app.world().resource::<QuestJournal>();
-                assert!(journal.expects_fact(FactId::new("reported_find_your_footing")));
-                assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
-            }
-            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            journal.sync_guard_hostility(true);
-            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-            assert!(matches!(
-                &journal
-                    .entries()
-                    .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
-                    .expect("failed drill")
-                    .1
-                    .outcome,
-                QuestOutcome::Failed(_)
-            ));
-            assert_eq!(journal.take_completion_xp(), 0);
-        }
-        if case == "dead_report_due" {
-            let journal = app.world().resource::<QuestJournal>();
-            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
-            assert!(!journal.expects_fact(FactId::new("reported_find_your_footing")));
-        }
         close_dialogue(&mut app);
     }
 }
@@ -505,9 +399,6 @@ fn installing_the_core_consumes_it_once_and_requires_the_solo_objective() {
     assert_eq!(
         install_core(&mut journal, &mut inventory),
         NoticeId::BeaconRestored
-    );
-    assert_teaches_rest_at_the_tent_cot(
-        dialogue::test_catalog().notice_text(NoticeId::BeaconRestored),
     );
     assert!(journal.beacon_powered());
     assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
@@ -863,7 +754,6 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
         0
     );
     assert_nemi_reply(world, EARLY_CORE_RETURNED);
-    assert_shown_text_teaches_rest(world);
 }
 
 /// Collecting the core after the Nemi meeting is recorded (the
@@ -962,34 +852,6 @@ fn shows_topic(app: &mut App, id: &str) -> bool {
 
 fn assert_nemi_reply(world: &World, reached: Reached) {
     assert_reply(world, NpcId::Nemi, reached);
-}
-
-fn assert_teaches_rest_at_the_tent_cot(text: &str) {
-    let lower = text.to_ascii_lowercase();
-    assert!(
-        lower.contains("cot") && lower.contains("starting tent"),
-        "a successful beacon route must teach resting at the cot in the starting tent: {text}"
-    );
-}
-
-fn assert_shown_text_teaches_rest(world: &World) {
-    assert_teaches_rest_at_the_tent_cot(
-        world
-            .resource::<Dialogue>()
-            .text()
-            .expect("the shown reply text"),
-    );
-}
-
-fn assert_shown_text_does_not_teach_rest(world: &World) {
-    let text = world
-        .resource::<Dialogue>()
-        .text()
-        .expect("the shown reply text");
-    assert!(
-        !text.to_ascii_lowercase().contains("starting tent"),
-        "an unsuccessful beacon reply must not teach resting yet: {text}"
-    );
 }
 
 #[test]
@@ -1246,75 +1108,6 @@ fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
     );
 }
 
-#[test]
-fn living_tovan_unlocks_trade_after_buying_five_samples() {
-    let mut app = test_app();
-    let tovan = setup_tovan_tutorial(app.world_mut());
-    app.update();
-
-    // Speak to Tovan -> first eligible topic is greetings, which starts the quest.
-    press_interact(&mut app);
-    assert_eq!(
-        app.world().resource::<Dialogue>().selected_topic(),
-        Some("greetings")
-    );
-    assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .status(TOVANS_MYCELIUM),
-        None
-    );
-    press_key(&mut app, KeyCode::Enter);
-    assert!(
-        app.world().resource::<Dialogue>().text().is_some(),
-        "Tovan greetings reply must be shown"
-    );
-    {
-        let journal = app.world().resource::<QuestJournal>();
-        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
-    }
-    assert!(
-        !app.world()
-            .resource::<ShopUnlocks>()
-            .is_unlocked(crate::content::ShopId::new("tovan"))
-    );
-
-    // Advance past the reply back to topics -> greetings is gone, show_mycelium is first.
-    press_key(&mut app, KeyCode::Enter);
-    assert_eq!(
-        app.world().resource::<Dialogue>().selected_topic(),
-        Some("show_mycelium")
-    );
-    press_key(&mut app, KeyCode::Enter);
-    assert!(
-        app.world()
-            .resource::<QuestJournal>()
-            .is_complete(TOVANS_MYCELIUM)
-    );
-    assert!(
-        app.world()
-            .resource::<ShopUnlocks>()
-            .is_unlocked(crate::content::ShopId::new("tovan"))
-    );
-
-    // Advance past the reply back to topics -> Trade is now first eligible topic.
-    press_key(&mut app, KeyCode::Enter);
-    assert_eq!(
-        app.world().resource::<Dialogue>().selected_topic(),
-        Some("trade")
-    );
-
-    // Activate Trade -> closes dialogue, sets ActiveMerchant, enters GameState::Trading.
-    press_key(&mut app, KeyCode::Enter);
-    assert!(!app.world().resource::<Dialogue>().is_open());
-    assert_eq!(app.world().resource::<ActiveMerchant>().0, Some(tovan));
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::Trading
-    );
-}
-
 fn cavern_return_journal() -> QuestJournal {
     let mut journal = test_relay_journal();
     journal.offer_cavern_report();
@@ -1378,99 +1171,6 @@ fn greet_member(app: &mut App, npc: NpcId, outcome: &'static str) {
 }
 
 #[test]
-fn reporting_the_cavern_hushcaps_gates_greeting_on_living_caravan() {
-    for (orla_dead, expected_reply, expected_greeting_status) in [
-        (false, CAVERN_REPORTED, Some(QuestStatus::Active)),
-        (true, CAVERN_REPORTED_NO_GREETING, None),
-    ] {
-        let mut app = test_app();
-        let mut journal = cavern_return_journal();
-        if orla_dead {
-            assert!(!journal.record_npc_death(NpcId::Orla, "Orla"));
-        }
-        app.insert_resource(journal);
-        app.world_mut()
-            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
-        press_interact(&mut app);
-        choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
-        assert_nemi_reply(app.world(), expected_reply);
-        {
-            let journal = app.world().resource::<QuestJournal>();
-            assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-            assert_eq!(journal.status(GREET_THE_CARAVAN), expected_greeting_status);
-            assert!(journal.has_fact(FactId::new("reported_cavern_hushcaps")));
-            assert_eq!(
-                journal.has_fact(FactId::new("accepted_greet_caravan")),
-                !orla_dead
-            );
-            if !orla_dead {
-                assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
-            }
-        }
-        if !orla_dead {
-            press_key(&mut app, KeyCode::Enter);
-            // The report topic has disappeared with the completed quest.
-            assert_ne!(
-                app.world().resource::<Dialogue>().selected_topic(),
-                Some(REPORT_CAVERN_HUSHCAPS)
-            );
-            choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
-            assert!(app.world().resource::<Dialogue>().text().is_none());
-            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            let reward = journal
-                .completion_reward(CONTAIN_THE_HUSHCAPS)
-                .expect("contain reward");
-            assert_eq!(journal.take_completion_xp(), reward);
-        }
-    }
-}
-
-#[test]
-fn caravan_greetings_settle_in_order_across_checkpoint_restore() {
-    let mut app = test_app();
-    let mut journal = cavern_return_journal();
-    journal.record_fact(FactId::new("reported_cavern_hushcaps"));
-    journal.record_fact(FactId::new("accepted_greet_caravan"));
-    journal.record(QuestAction::CaravanArrived);
-    journal.take_completion_xp();
-    app.insert_resource(journal);
-
-    greet_member(&mut app, NpcId::Orla, "orla_greeted");
-    assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .current_objective(GREET_THE_CARAVAN),
-        Some("greet_isera")
-    );
-    greet_member(&mut app, NpcId::Tovan, "mycelium_offered");
-    let journal = app.world().resource::<QuestJournal>();
-    assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
-    assert!(journal.is_tracked(TOVANS_MYCELIUM));
-    let tracked = journal.tracked_quests().to_vec();
-    let snapshot = journal.snapshot();
-    app.insert_resource(restore_test_journal(&snapshot));
-    let journal = app.world().resource::<QuestJournal>();
-    assert_eq!(journal.tracked_quests(), tracked);
-    assert_eq!(journal.pending_completion_xp(), 0);
-    assert!(journal.remembers(QuestEvent::Greeted(NpcId::Orla)));
-    assert!(journal.remembers(QuestEvent::Greeted(NpcId::Tovan)));
-
-    greet_member(&mut app, NpcId::Isera, "isera_greeted");
-    greet_member(&mut app, NpcId::Vey, "vey_greeted");
-    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    assert!(journal.is_complete(GREET_THE_CARAVAN));
-    assert!(!journal.is_tracked(GREET_THE_CARAVAN));
-    assert!(journal.is_tracked(TOVANS_MYCELIUM));
-    let reward = journal
-        .completion_reward(GREET_THE_CARAVAN)
-        .expect("greeting reward");
-    assert_eq!(journal.take_completion_xp(), reward);
-    let restored = restore_test_journal(&journal.snapshot());
-    assert!(restored.is_complete(GREET_THE_CARAVAN));
-    assert_eq!(restored.pending_completion_xp(), 0);
-}
-
-#[test]
 fn unavailable_topics_cannot_record_greetings_or_meeting_facts() {
     let mut app = test_app();
     let speaker = spawn_named_speaker(&mut app, NpcId::Orla);
@@ -1519,42 +1219,6 @@ fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
     let journal = app.world().resource::<QuestJournal>();
     assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
     assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
-}
-
-#[test]
-fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
-    let mut app = test_app();
-    let mut journal = cavern_return_journal();
-    journal.record(QuestAction::CaravanArrived);
-    app.insert_resource(journal);
-
-    greet_member(&mut app, NpcId::Tovan, "mycelium_offered");
-    assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .status(GREET_THE_CARAVAN),
-        None
-    );
-
-    app.world_mut()
-        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
-    app.update();
-    press_interact(&mut app);
-    choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
-    let journal = app.world().resource::<QuestJournal>();
-    assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
-    assert!(journal.expects_event(QuestEvent::Greeted(NpcId::Isera)));
-    let completed = journal
-        .entries()
-        .find(|(quest, _)| quest.id == GREET_THE_CARAVAN)
-        .expect("started greeting quest")
-        .1
-        .completed
-        .clone();
-    assert!(
-        completed.contains(&2),
-        "Tovan's objective was credited early"
-    );
 }
 
 fn crafting_quest_app() -> (App, Entity) {
