@@ -150,6 +150,78 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
     assert!(!records.is_absent(AreaId::NivalisBasin));
 }
 
+/// Area re-entry follows the same assignment-based restart policy as
+/// checkpoint restore: a calm living patroller rebuilds at their
+/// authored post, while an unassigned NPC, a fleeing patroller, and a
+/// corpse keep the captured pose.
+#[test]
+fn reentry_resets_only_calm_assigned_patrollers_to_their_posts() {
+    use crate::{content::WorldRules, npc_flight::FleeState};
+
+    // (actor, NPC the rules assign the route to, fleeing, dead, resets)
+    let cases = [
+        (NpcId::Innkeeper, NpcId::Innkeeper, false, false, true),
+        (NpcId::Ilo, NpcId::Innkeeper, false, false, false),
+        (NpcId::Innkeeper, NpcId::Innkeeper, true, false, false),
+        (NpcId::Innkeeper, NpcId::Innkeeper, false, true, false),
+    ];
+    for (npc, assigned, fleeing, dead, resets) in cases {
+        let mut world = live_world();
+        let rules: WorldRules = ron::from_str(&format!(
+            r#"[
+                (id: "patrol", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: "{}", route: "ilo_waystone_rounds")),
+                (id: "door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen),
+            ]"#,
+            assigned.key()
+        ))
+        .expect("fixture world rules parse");
+        world.insert_resource(rules);
+        let post = test_placements()
+            .npc_post(npc)
+            .expect("the actor is placed");
+        let offset = post + Vec3::new(3.0, 0.0, 4.0);
+        let mut flee = FleeState::civilian();
+        if fleeing {
+            flee.flee();
+        }
+        let original = world
+            .spawn((
+                npc,
+                Transform::from_translation(offset),
+                Health::new(100.0),
+                flee,
+                CorpseLoot::empty(AreaId::NivalisBasin),
+            ))
+            .id();
+        if dead {
+            world.entity_mut(original).insert(Dead);
+        }
+        capture_area_records(&mut world, AreaId::NivalisBasin);
+        assert!(world.despawn(original));
+
+        let fresh = world
+            .spawn((
+                npc,
+                Transform::from_translation(post),
+                Health::new(100.0),
+                FleeState::civilian(),
+                CorpseLoot::empty(AreaId::NivalisBasin),
+            ))
+            .id();
+        restore_area_records(&mut world, AreaId::NivalisBasin, LiveRestoreMode::Reentry);
+
+        let rebuilt = world
+            .get::<Transform>(fresh)
+            .expect("rebuilt actor pose")
+            .translation;
+        assert_eq!(
+            rebuilt,
+            if resets { post } else { offset },
+            "{npc} assigned={assigned} fleeing={fleeing} dead={dead}"
+        );
+    }
+}
+
 #[test]
 fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
     use crate::combat::HealthRecovery;

@@ -380,6 +380,8 @@ A new behavior is Rust work:
 a variant, its slot, and its application.
 Authors then select it in RON alone,
 as the fixture rules in the engine tests do for a door predicate the shipped catalog does not use.
-New route shapes are likewise Rust variants:
-a rule names the route,
-never its stops or movement steps.
+A new patrol path is data work:
+authors define its stops in the placement catalog
+and a rule names the route for an NPC.
+Movement between stops, collision, interruption and reconciliation stay Rust;
+authors describe where the patrol pauses, never how it walks.
