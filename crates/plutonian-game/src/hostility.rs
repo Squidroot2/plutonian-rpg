@@ -49,11 +49,16 @@ pub enum AlarmLifetime {
 /// The actors that answer one alarm together.
 /// A confirmed player hit on an actor carrying this raises the group's alarm;
 /// named NPCs opt in through the catalog's `protection` field.
+/// A group whose members engage on sight also raises its alarm when one of
+/// them sights the player; story camps that open with a confrontation do not.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefenseGroup {
     /// Stable across sessions and saves, so never derived from an entity.
     pub id: ContentId,
     pub faction: Faction,
+    /// The Area this group is stationed in.
+    pub area: AreaId,
+    pub engage_on_sight: bool,
     pub lifetime: AlarmLifetime,
 }
 
@@ -65,7 +70,13 @@ impl DefenseGroup {
 
     /// A group stationed in `area`, whose alarm lasts as long as its members'
     /// deaths do under the renewal rules for `class`.
-    pub const fn new(id: ContentId, faction: Faction, area: AreaId, class: EncounterClass) -> Self {
+    pub const fn new(
+        id: ContentId,
+        faction: Faction,
+        area: AreaId,
+        class: EncounterClass,
+        engage_on_sight: bool,
+    ) -> Self {
         let lifetime = if class.is_disposable() {
             AlarmLifetime::UntilRenewal(area)
         } else {
@@ -74,6 +85,8 @@ impl DefenseGroup {
         Self {
             id,
             faction,
+            area,
+            engage_on_sight,
             lifetime,
         }
     }
@@ -182,6 +195,7 @@ pub(crate) mod tests {
             Faction::Clan,
             AreaId::NivalisBasin,
             class,
+            false,
         )
     }
 
@@ -252,6 +266,7 @@ pub(crate) mod tests {
             Faction::Clan,
             area,
             EncounterClass::Disposable,
+            false,
         );
         let mut hostility = Hostility::default();
         hostility.raise(consequential);

@@ -2,7 +2,7 @@ use super::{Areas, Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Np
 use crate::{
     enemy,
     guard::GuardPost,
-    hostility::DefenseGroup,
+    hostility::{DefenseGroup, Faction},
     inventory::Pickup,
     loading::EnemyVisuals,
     npc_route::{NpcRoute, RouteStop},
@@ -722,14 +722,39 @@ impl Placements {
                          name the group a hit on its members provokes"
                     ));
                 }
+                (false, Some(group_id)) => {
+                    return Err(format!(
+                        "Encounter {id} field defense_group {group_id}: only Clan encounters \
+                         name a defending camp; other archetypes would silently ignore it"
+                    ));
+                }
                 (_, Some(group_id)) => {
                     let Some(group) = DefenseGroup::by_id(group_id) else {
                         return Err(format!(
                             "Encounter {id} field defense_group: unknown defense group {group_id}"
                         ));
                     };
-                    let expected =
-                        DefenseGroup::new(group.id, group.faction, entry.area, entry.class());
+                    if group.faction != Faction::Clan {
+                        return Err(format!(
+                            "Clan encounter {id} field defense_group {group_id}: the group \
+                             belongs to {:?}, not the Clan",
+                            group.faction
+                        ));
+                    }
+                    if group.area != entry.area {
+                        return Err(format!(
+                            "Encounter {id} field defense_group {group_id}: the group is \
+                             stationed in {:?}, not {:?}",
+                            group.area, entry.area
+                        ));
+                    }
+                    let expected = DefenseGroup::new(
+                        group.id,
+                        group.faction,
+                        entry.area,
+                        entry.class(),
+                        group.engage_on_sight,
+                    );
                     if expected.lifetime != group.lifetime {
                         return Err(format!(
                             "Encounter {id} field defense_group {group_id}: its alarm lifetime \

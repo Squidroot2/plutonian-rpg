@@ -106,6 +106,39 @@ impl Enemies {
         }
         Ok(())
     }
+
+    /// Every Power a Clan Caster is authored to cast must exist, and
+    /// its starting Focus must meet each Power's minimum, so a catalog
+    /// rename or Focus retune fails boot instead of stranding the
+    /// Caster as a passive statue whose casts silently refuse.
+    pub(crate) fn validate_powers(
+        &self,
+        items: &Items,
+        powers: &super::Powers,
+    ) -> Result<(), String> {
+        for (&id, entry) in &self.0 {
+            if entry.archetype() != EnemyArchetype::ClanCaster {
+                continue;
+            }
+            let (ranks, ..) = entry
+                .clan_loadout(items)
+                .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+            let focus = ranks.rank(crate::attributes::AttributeId::Focus);
+            for power_id in CLAN_CASTER_POWERS {
+                let power = powers
+                    .get(power_id)
+                    .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                if focus < power.min_focus {
+                    return Err(format!(
+                        "{} entry {id}: starting Focus {focus} cannot cast {power_id} (minimum {})",
+                        Self::PATH,
+                        power.min_focus
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -184,10 +217,17 @@ enum Behavior {
     },
     ClanHunter {
         speed_mps: f32,
+        sight_m: f32,
+        leash_m: f32,
         attributes: Ranks,
         equipment: Vec<Gear>,
     },
 }
+
+/// The Powers every Clan Caster learns, shared by its AI controller
+/// and catalog validation so the two cannot drift apart.
+pub(crate) const CLAN_CASTER_POWERS: [ContentId; 2] =
+    [ContentId::new("crystal_bolt"), ContentId::new("heal")];
 
 /// Movement and casting tuning for one Clan Caster definition.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +248,8 @@ pub struct ClanCasterConfig {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClanHunterConfig {
     pub speed_mps: f32,
+    pub sight_m: f32,
+    pub leash_m: f32,
 }
 
 impl EnemyDefinition {
@@ -325,8 +367,15 @@ impl EnemyDefinition {
 
     pub fn clan_hunter_config(&self) -> ClanHunterConfig {
         match &self.behavior {
-            Behavior::ClanHunter { speed_mps, .. } => ClanHunterConfig {
+            Behavior::ClanHunter {
+                speed_mps,
+                sight_m,
+                leash_m,
+                ..
+            } => ClanHunterConfig {
                 speed_mps: *speed_mps,
+                sight_m: *sight_m,
+                leash_m: *leash_m,
             },
             _ => unreachable!("only Clan Hunters use melee escort tuning"),
         }
@@ -477,8 +526,16 @@ impl EnemyDefinition {
                         .clan_loadout(items)
                         .is_ok_and(|(_, _, worn)| worn.get(EquipmentSlot::Body).is_some())
             }
-            Behavior::ClanHunter { speed_mps, .. } => {
+            Behavior::ClanHunter {
+                speed_mps,
+                sight_m,
+                leash_m,
+                ..
+            } => {
                 positive(*speed_mps)
+                    && positive(*sight_m)
+                    && positive(*leash_m)
+                    && sight_m <= leash_m
                     && self.clan_loadout(items).is_ok_and(|(_, _, worn)| {
                         worn.get(EquipmentSlot::MainHand)
                             .is_some_and(|item| items[item].attack().is_some())
@@ -501,6 +558,9 @@ pub fn test_enemies() -> &'static Enemies {
         enemies
             .validate(super::test_items())
             .expect("shipped enemies must validate");
+        enemies
+            .validate_powers(super::test_items(), super::test_powers())
+            .expect("shipped clan casters must meet their Powers");
         enemies
     })
 }

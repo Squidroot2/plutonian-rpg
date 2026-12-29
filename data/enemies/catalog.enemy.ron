@@ -183,6 +183,8 @@
         ],
         behavior: ClanHunter(
             speed_mps: 5.5,
+            sight_m: 14.0,
+            leash_m: 20.0,
             attributes: (vitality: 17, endurance: 14, agility: 14, strength: 45),
             equipment: [
                 (slot: Body, item: "clan_hunter_armor"),

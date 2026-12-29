@@ -12,6 +12,7 @@ pub use areas::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
 };
 pub use backgrounds::{BackgroundId, Backgrounds};
+pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
 pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
@@ -551,6 +552,10 @@ fn load_modular_catalog<T: ModularCatalog>(
 /// No shipped rule emits a warning yet: the callback is the reporting contract
 /// later progression checks will use, exercised today by a controlled test
 /// diagnostic in the validator CLI.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the catalog load sequence mirrors validate_catalogs step for step"
+)]
 pub fn load_catalogs_with_report(
     root: &std::path::Path,
     selection: CatalogSelection,
@@ -601,6 +606,9 @@ pub fn load_catalogs_with_report(
     )?;
     items
         .validate_powers(&powers)
+        .map_err(CatalogDiagnostic::error)?;
+    enemies
+        .validate_powers(&items, &powers)
         .map_err(CatalogDiagnostic::error)?;
     let locations = selection
         .locations
@@ -793,6 +801,7 @@ pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), Catalog
     recipes.validate(items).map_err(error)?;
     recipes.validate_skill_requirements(skills).map_err(error)?;
     items.validate_powers(powers).map_err(error)?;
+    enemies.validate_powers(items, powers).map_err(error)?;
     backgrounds
         .validate(items, powers, recipes)
         .map_err(error)?;

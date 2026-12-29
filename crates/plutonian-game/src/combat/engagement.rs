@@ -6,7 +6,7 @@ use crate::{
     enemy::{MeleePhase, MeleePursuit, ranged::RangedAttack},
     guard::{GuardPost, outpost_defends},
     gullet_moth::{BoundedFlight, FlightPhase},
-    hostility::{DefenseGroup, Hostility},
+    hostility::Hostility,
     player::Player,
     sawjaw::{SawjawFlight, SawjawPhase},
     spitter_roach::{SpitterPhase, SpitterPursuit},
@@ -53,7 +53,7 @@ pub(super) struct Threats<'w, 's> {
     sawjaws: Query<'w, 's, &'static SawjawFlight, Without<Dead>>,
     guards: Query<'w, 's, (), (With<GuardPost>, Without<Dead>)>,
     casters: Query<'w, 's, &'static ClanCasterAction, Without<Dead>>,
-    hunters: Query<'w, 's, (&'static ClanHunterAction, &'static DefenseGroup), Without<Dead>>,
+    hunters: Query<'w, 's, &'static ClanHunterAction, Without<Dead>>,
     hostility: Option<Res<'w, Hostility>>,
     player: Query<'w, 's, &'static Transform, With<Player>>,
 }
@@ -87,13 +87,7 @@ impl Threats<'_, '_> {
                         .is_ok_and(|pose| outpost_defends(hostility, pose.translation))
                 }))
             || self.casters.iter().any(ClanCasterAction::engaged)
-            || (self.hunters.iter().any(|(action, group)| {
-                action.is_chasing()
-                    && self
-                        .hostility
-                        .as_deref()
-                        .is_some_and(|hostility| hostility.is_hostile(*group))
-            }))
+            || self.hunters.iter().any(ClanHunterAction::engaged)
     }
 }
 

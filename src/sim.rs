@@ -230,6 +230,10 @@ struct EnemyStats {
 
 impl EnemyStats {
     fn reward(&self) -> ExperienceReward {
+        // Archetype rows carry no placement class: guards are always
+        // consequential, and clan rows model their disposable
+        // patrol placements (story camps pay the flat configured XP
+        // in the enemy summary instead).
         if self.archetype == EnemyArchetype::Guard {
             ExperienceReward::new(self.xp)
         } else {
@@ -383,6 +387,11 @@ fn melee_humanoid_stats(
 
 /// Direct-hit stats for a Clan Caster: Crystal Bolt damage at its cast
 /// cadence, plus the planted recovery between casts.
+///
+/// Damage carries the Caster's Focus power scaling, as `finish_cast`
+/// applies it. The cadence is the opening-pool burst: sustained fire
+/// is limited by the Uumma pool and its recovery, which this
+/// direct-hit model does not simulate.
 fn caster_stats(
     archetype: EnemyArchetype,
     definition: &EnemyDefinition,
@@ -402,7 +411,7 @@ fn caster_stats(
         level: definition.level(),
         health: whole_health(ranks.effects().health),
         defense: equipment.total_defense(items, false),
-        damage,
+        damage: ranks.effects().power_strength().scale(damage),
         cadence: Cadence {
             first_hit_s: cast_seconds,
             interval_s: cast_seconds + f64::from(config.recovery_seconds),
@@ -1321,6 +1330,8 @@ mod tests {
                     xp: 120,
                     behavior: ClanHunter(
                         speed_mps: 5.5,
+                        sight_m: 14.0,
+                        leash_m: 20.0,
                         attributes: (vitality: 10),
                         equipment: [
                             (slot: Body, item: "fixture_armor"),

@@ -17,14 +17,15 @@ use crate::{
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier},
     combat::{CombatSystems, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma},
     content::{
-        ActorCapability, ActorKind, AppearanceChoices, ClanCasterConfig, ContentId, Enemies,
-        EnemyArchetype, EnemyDefinition, Items, Placements, PlutonianAppearance, Powers,
-        SurfaceRole,
+        ActorCapability, ActorKind, AppearanceChoices, CLAN_CASTER_POWERS, ClanCasterConfig,
+        ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, Placements,
+        PlutonianAppearance, Powers, SurfaceRole,
     },
     dialogue::Dialogue,
     enemy::{self, DESTINATION_EPSILON_SQUARED, EncounterClass, Enemy, GroundMovement, LootTable},
     equipment::{Equipment, bind_equipment_attachments},
     experience::ExperienceReward,
+    guard::{StrikeState, advance_strike, choose_strike, gait_for},
     hostility::{DefenseGroup, Faction, Hostility},
     interaction::{CorpseLoot, InteractionSystems},
     inventory::Inventory,
@@ -32,19 +33,18 @@ use crate::{
     navigation::{AgentSize, PathQueue},
     player::{
         ActorVisual, NpcGait, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
-        PLUTONIAN_COLLIDER_RADIUS_M, Pace, Player, bind_actor_animation,
+        PLUTONIAN_COLLIDER_RADIUS_M, Player, bind_actor_animation,
     },
     powers::{CastCycle, KnownPowers, RequestCast, caster_components},
     ranged::power_release_point,
     save::EncounterId,
     statuses::{ActorStatuses, StatusProfile},
     terrain::ground_heading,
-    weapon::{self, Hand, WeaponAttack, WeaponStance},
+    weapon::{WeaponAttack, WeaponStance},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
-use strum::VariantArray;
 
 /// The story hunting camp beyond Clara Abbey: consequential, so its
 /// alarm, deaths, and corpses persist for the rest of the run.
@@ -53,19 +53,22 @@ pub const HUNTING_CAMP_GROUP: DefenseGroup = DefenseGroup::new(
     Faction::Clan,
     AreaId::ClaraAbbey,
     EncounterClass::Consequential,
+    false,
 );
 
 /// A disposable open-ice Clan patrol: its alarm is forgotten when its
 /// Area renews, exactly like its members' bodies.
+/// Patrols engage on sight, unlike the story camp's confrontation.
 pub const BASIN_PATROL_GROUP: DefenseGroup = DefenseGroup::new(
     ContentId::new("clan_basin_patrol"),
     Faction::Clan,
     AreaId::NivalisBasin,
     EncounterClass::Disposable,
+    true,
 );
 
-const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
-const HEAL: ContentId = ContentId::new("heal");
+const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
+const HEAL: ContentId = CLAN_CASTER_POWERS[1];
 
 /// How far inside the preferred firing distance still counts as the
 /// firing band, mirroring the Spitter roach's tolerance.
@@ -118,20 +121,38 @@ impl ClanCasterAction {
     }
 }
 
-/// Per-Hunter AI state, mirroring the outpost guards' action state.
+/// One Hunter's pursuit phase, following the shared sight, search,
+/// leash, and return rules like every ground pursuer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HunterPhase {
+    /// At home in a camp that has not been provoked.
+    Waiting,
+    /// Pursuing a sighted player.
+    Engaged,
+    Searching {
+        last_seen: Vec3,
+        remaining: f32,
+    },
+    Returning,
+}
+
+/// Per-Hunter AI state: home anchor, catalog tuning, hand alternation.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ClanHunterAction {
     home: Transform,
-    chase_speed: f32,
-    next_hand: Hand,
-    ready: Option<Hand>,
-    chasing: bool,
+    config: ClanHunterConfig,
+    phase: HunterPhase,
+    last_seen: Option<Vec3>,
+    strike: StrikeState,
 }
 
 impl ClanHunterAction {
-    /// Whether this Hunter is currently pursuing a provoked camp's foe.
-    pub(crate) fn is_chasing(&self) -> bool {
-        self.chasing
+    /// Whether this Hunter currently counts as a combat threat.
+    pub(crate) fn engaged(&self) -> bool {
+        matches!(
+            self.phase,
+            HunterPhase::Engaged | HunterPhase::Searching { .. }
+        )
     }
 }
 
@@ -311,8 +332,9 @@ pub(crate) fn spawn_fighter(
         EnemyArchetype::ClanCaster => {
             let config = definition.clan_caster_config();
             let mut known = KnownPowers::default();
-            known.learn(CRYSTAL_BOLT);
-            known.learn(HEAL);
+            for power in CLAN_CASTER_POWERS {
+                known.learn(power);
+            }
             spawn_clan_fighter(
                 commands,
                 scene,
@@ -366,10 +388,10 @@ pub(crate) fn spawn_fighter(
                     enemy::ReturnPath::new(AgentSize::Humanoid, area),
                     ClanHunterAction {
                         home,
-                        chase_speed: config.speed_mps,
-                        next_hand: Hand::Main,
-                        ready: None,
-                        chasing: false,
+                        config,
+                        phase: HunterPhase::Waiting,
+                        last_seen: None,
+                        strike: StrikeState::default(),
                     },
                 ),
                 StatusProfile::new(
@@ -477,7 +499,7 @@ fn plan_hunters(
     crowd: Res<enemy::PursuitCrowd>,
     time: Res<Time<Fixed>>,
     items: Res<Items>,
-    hostility: Res<Hostility>,
+    mut hostility: ResMut<Hostility>,
     spatial: SpatialQuery,
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
@@ -518,100 +540,160 @@ fn plan_hunters(
     ) in &mut hunters
     {
         movement.destination = None;
-        movement.speed =
-            limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
-        action.ready = None;
-        if !hostility.is_hostile(*group) {
-            if action.chasing {
-                action.chasing = false;
-                if let Some(path) = path.as_deref_mut() {
-                    path.clear();
-                }
-            }
-            let home = action.home;
-            if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
-            } else {
-                pose.set_if_neq(pose.with_rotation(home.rotation));
-            }
-            continue;
-        }
-        if !action.chasing {
-            action.chasing = true;
-            if let Some(path) = path.as_deref_mut() {
-                path.clear();
-            }
-        }
-        if attack.active() {
-            continue;
-        }
-        if let Some((hand, facing)) = choose_strike(
-            &items,
-            equipment,
-            action.next_hand,
+        movement.speed = limits.ground_speed(
+            bag.carried_weight_hg(equipment, &items),
+            action.config.speed_mps,
+        );
+        action.strike.ready = None;
+        let position = pose.translation;
+        let sighting = enemy::sight_target(
             &spatial,
-            entity,
-            player,
-            pose.translation,
-            target.translation,
-        ) {
-            pose.rotation = facing;
-            action.ready = Some(hand);
-        } else {
-            movement.destination = Some(enemy::pursue_destination(
-                entity,
-                pose.translation,
-                target.translation,
-                shared_target_ground,
-                delta,
-                &mut queue,
-                layout,
-                &crowd,
-                &spatial,
-                &mut movement,
-                path.as_deref_mut(),
-                enemy::TargetPassing::Compute,
-            ));
+            &crowd.sight,
+            position,
+            Some(target.translation),
+            action.home.translation,
+            action.config.sight_m,
+            action.config.leash_m,
+        );
+        if !hostility.is_hostile(*group) {
+            if group.engage_on_sight
+                && sighting.can_reacquire(matches!(action.phase, HunterPhase::Returning))
+            {
+                hostility.raise(*group);
+            } else {
+                action.phase = HunterPhase::Waiting;
+                action.last_seen = None;
+                let home = action.home;
+                if position.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
+                    movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
+                } else {
+                    pose.set_if_neq(pose.with_rotation(home.rotation));
+                }
+                continue;
+            }
         }
+        if sighting.can_reacquire(matches!(action.phase, HunterPhase::Returning)) {
+            action.last_seen = Some(shared_target_ground);
+            action.phase = HunterPhase::Engaged;
+            if attack.active() {
+                continue;
+            }
+            if let Some((hand, facing)) = choose_strike(
+                &items,
+                equipment,
+                action.strike.next_hand,
+                &spatial,
+                entity,
+                player,
+                position,
+                target.translation,
+            ) {
+                pose.rotation = facing;
+                action.strike.ready = Some(hand);
+            } else {
+                movement.destination = Some(enemy::pursue_destination(
+                    entity,
+                    position,
+                    target.translation,
+                    shared_target_ground,
+                    delta,
+                    &mut queue,
+                    layout,
+                    &crowd,
+                    &spatial,
+                    &mut movement,
+                    path.as_deref_mut(),
+                    enemy::TargetPassing::Compute,
+                ));
+            }
+            continue;
+        }
+        search_hunter(
+            entity,
+            position,
+            sighting,
+            delta,
+            &mut queue,
+            layout,
+            &crowd,
+            &spatial,
+            &mut action,
+            &mut movement,
+            path.as_deref_mut(),
+        );
     }
 }
 
-fn choose_strike(
-    items: &Items,
-    equipment: &Equipment,
-    next_hand: Hand,
-    spatial: &SpatialQuery,
-    hunter: Entity,
-    target: Entity,
-    position: Vec3,
-    target_position: Vec3,
-) -> Option<(Hand, Quat)> {
-    [next_hand, other_hand(next_hand)]
-        .into_iter()
-        .find_map(|hand| {
-            let (profile, stats) = items[equipment.get(hand.slot())?].attack()?;
-            let delta = target_position - position;
-            let facing = weapon::weapon_heading(profile, hand, delta);
-            let hit =
-                weapon::weapon_contact(profile, stats, hand, spatial, hunter, position, facing)?;
-            (hit.target == target).then_some((hand, facing))
-        })
-}
-
-fn other_hand(hand: Hand) -> Hand {
-    match hand {
-        Hand::Main => Hand::Off,
-        Hand::Off => Hand::Main,
-    }
-}
-
+/// Search toward the last seen position while sight is broken, or head
+/// home when the search gives up, times out, or runs out of leash.
 #[expect(
     clippy::too_many_arguments,
-    reason = "one focused system with explicit ECS dependencies"
+    reason = "one focused helper with explicit ECS dependencies"
 )]
+fn search_hunter(
+    entity: Entity,
+    position: Vec3,
+    sighting: enemy::TargetSighting,
+    delta: f32,
+    queue: &mut PathQueue,
+    layout: Option<WorldLayout>,
+    crowd: &enemy::PursuitCrowd,
+    spatial: &SpatialQuery,
+    action: &mut ClanHunterAction,
+    motion: &mut GroundMovement,
+    path: Option<&mut enemy::ReturnPath>,
+) {
+    let was_searching = matches!(action.phase, HunterPhase::Searching { .. });
+    let search = if sighting.has_sight {
+        None
+    } else {
+        match action.phase {
+            HunterPhase::Searching {
+                last_seen,
+                remaining,
+            } => Some((last_seen, remaining)),
+            HunterPhase::Engaged => action
+                .last_seen
+                .map(|last_seen| (last_seen, enemy::SEARCH_SECONDS)),
+            _ => None,
+        }
+    };
+    match enemy::step_search_or_head_home(
+        entity,
+        position,
+        &mut action.home,
+        action.config.leash_m,
+        search,
+        was_searching,
+        delta,
+        queue,
+        layout,
+        crowd,
+        spatial,
+        motion,
+        None,
+        path,
+    ) {
+        enemy::SearchOrHome::Searching { remaining, .. } => {
+            action.phase = HunterPhase::Searching {
+                last_seen: search
+                    .expect("a searching outcome implies a search candidate")
+                    .0,
+                remaining,
+            };
+        }
+        enemy::SearchOrHome::Home(disposition) => {
+            action.last_seen = None;
+            action.phase = match disposition {
+                enemy::HomeDisposition::AtHome => HunterPhase::Waiting,
+                enemy::HomeDisposition::Returning => HunterPhase::Returning,
+            };
+        }
+    }
+}
+
 fn strike_hunters(
     items: Res<Items>,
-    hostility: Res<Hostility>,
     dialogue: Res<Dialogue>,
     time: Res<Time>,
     spatial: SpatialQuery,
@@ -619,11 +701,10 @@ fn strike_hunters(
     mut hunters: Query<
         (
             Entity,
-            &DefenseGroup,
             &Transform,
             &Equipment,
             &MeleeDamageMultiplier,
-            Option<&crate::attributes::AttributeRanks>,
+            Option<&AttributeRanks>,
             &mut ClanHunterAction,
             &mut WeaponAttack,
         ),
@@ -632,33 +713,28 @@ fn strike_hunters(
     mut hits: MessageWriter<Hit>,
 ) {
     let target = player.single().ok();
-    for (entity, group, pose, equipment, melee, ranks, mut action, mut attack) in &mut hunters {
-        let defending = target.is_some() && !dialogue.is_open() && hostility.is_hostile(*group);
+    for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut hunters {
+        let defending =
+            target.is_some() && !dialogue.is_open() && matches!(action.phase, HunterPhase::Engaged);
         let Some((player, _)) = target.filter(|_| defending) else {
             attack.cancel();
-            action.ready = None;
+            action.strike.ready = None;
             continue;
         };
-        if attack.active() {
-            for &hand in Hand::VARIANTS {
-                if let Some(hit) = attack.strike(
-                    hand,
-                    equipment,
-                    time.delta_secs() * ranks.map_or(1.0, AttributeRanks::weapon_speed),
-                    *melee,
-                    &spatial,
-                    entity,
-                    pose,
-                ) && hit.target == player
-                {
-                    hits.write(hit);
-                }
-            }
-        } else if let Some(hand) = action.ready.take()
-            && attack.begin(hand, equipment, &items, None, false)
-        {
-            action.next_hand = other_hand(hand);
-        }
+        advance_strike(
+            &mut attack,
+            &mut action.strike,
+            equipment,
+            *melee,
+            ranks,
+            time.delta_secs(),
+            &items,
+            &spatial,
+            entity,
+            pose,
+            player,
+            &mut hits,
+        );
     }
 }
 
@@ -682,7 +758,7 @@ fn plan_casters(
     crowd: Res<enemy::PursuitCrowd>,
     time: Res<Time<Fixed>>,
     powers: Res<Powers>,
-    hostility: Res<Hostility>,
+    mut hostility: ResMut<Hostility>,
     spatial: SpatialQuery,
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
@@ -726,8 +802,7 @@ fn plan_casters(
             action.recovery = config.recovery_seconds;
         }
         action.was_casting = casting;
-        let Some((player_entity, player_pose)) = target.filter(|_| hostility.is_hostile(*group))
-        else {
+        let Some((player_entity, player_pose)) = target else {
             action.phase = CasterPhase::Waiting;
             action.last_seen = None;
             action.recovery = 0.0;
@@ -739,15 +814,6 @@ fn plan_casters(
             continue;
         };
         let player_pos = player_pose.translation;
-        if casting {
-            pose.rotation = ground_heading(player_pos - position);
-            action.phase = CasterPhase::Engaged;
-            continue;
-        }
-        if action.recovery > 0.0 {
-            action.recovery = (action.recovery - delta).max(0.0);
-            continue;
-        }
         let sighting = enemy::sight_target(
             &spatial,
             &crowd.sight,
@@ -757,6 +823,34 @@ fn plan_casters(
             config.sight_m,
             config.leash_m,
         );
+        if !hostility.is_hostile(*group) {
+            if group.engage_on_sight
+                && sighting.can_reacquire(matches!(action.phase, CasterPhase::Returning))
+            {
+                hostility.raise(*group);
+            } else {
+                action.phase = CasterPhase::Waiting;
+                action.last_seen = None;
+                action.recovery = 0.0;
+                if position.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
+                    movement.homeward =
+                        Some(action.home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
+                } else {
+                    pose.set_if_neq(pose.with_rotation(action.home.rotation));
+                }
+                continue;
+            }
+        }
+        if casting {
+            // The heading locked at commitment stays the aim the windup
+            // shows: the body holds its committed facing, never tracking.
+            action.phase = CasterPhase::Engaged;
+            continue;
+        }
+        if action.recovery > 0.0 {
+            action.recovery = (action.recovery - delta).max(0.0);
+            continue;
+        }
         if sighting.can_reacquire(matches!(action.phase, CasterPhase::Returning)) {
             action.last_seen = Some(
                 shared_target_ground.expect("a living player is present when the Caster sees them"),
@@ -768,7 +862,7 @@ fn plan_casters(
             // instead of trading casts. The shared observer still
             // refuses silently if the pool falls short at payment time.
             if health.current() <= health.maximum() * f64::from(config.heal_below_health_fraction)
-                && distance >= config.preferred_range_m
+                && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
                 && uumma.current() >= heal_cost
             {
                 pose.rotation = ground_heading(player_pos - position);
@@ -904,13 +998,7 @@ fn sync_gait(
     mut fighters: Query<(&GroundMovement, &mut NpcGait), Or<(With<ClanCaster>, With<ClanHunter>)>>,
 ) {
     for (movement, mut gait) in &mut fighters {
-        gait.set_if_neq(if !movement.moving {
-            NpcGait::Idle
-        } else if movement.speed <= Pace::Walk.speed() {
-            NpcGait::Walk(movement.speed)
-        } else {
-            NpcGait::Run(movement.speed)
-        });
+        gait.set_if_neq(gait_for(movement));
     }
 }
 
@@ -1045,16 +1133,16 @@ mod tests {
             EnemyArchetype::ClanCaster,
             caster_home,
             "test_squad_caster",
-            EncounterClass::Disposable,
-            BASIN_PATROL_GROUP,
+            EncounterClass::Consequential,
+            HUNTING_CAMP_GROUP,
         );
         let hunter = spawn_clan(
             &mut app,
             EnemyArchetype::ClanHunter,
             hunter_home,
             "test_squad_hunter",
-            EncounterClass::Disposable,
-            BASIN_PATROL_GROUP,
+            EncounterClass::Consequential,
+            HUNTING_CAMP_GROUP,
         );
 
         // Unprovoked, the camp ignores the player entirely.
@@ -1083,7 +1171,7 @@ mod tests {
         assert!(
             app.world()
                 .resource::<Hostility>()
-                .is_hostile(BASIN_PATROL_GROUP),
+                .is_hostile(HUNTING_CAMP_GROUP),
             "the camp answers together"
         );
 
@@ -1162,10 +1250,6 @@ mod tests {
             EncounterClass::Disposable,
             BASIN_PATROL_GROUP,
         );
-        app.world_mut()
-            .resource_mut::<Hostility>()
-            .raise(BASIN_PATROL_GROUP);
-
         // The bolt commits to a heading locked at cast start.
         step_until(&mut app, ticks(bolt.cast_seconds() * 3.0 + 2.0), |world| {
             matches!(
@@ -1270,7 +1354,8 @@ mod tests {
         app.world_mut()
             .get_mut::<Transform>(player)
             .expect("player pose")
-            .translation = caster_pos + Vec3::Z * config.preferred_range_m;
+            .translation =
+            caster_pos + Vec3::Z * (config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M * 0.5);
         let mut saw_heal_cast = false;
         for _ in 0..ticks(15.0) {
             app.update();
@@ -1400,6 +1485,116 @@ mod tests {
                 EncounterClass::Disposable,
             )),
             "the disposable patrol hunter spawns under its group: {found:?}"
+        );
+    }
+
+    /// A patrol that sights the player engages without being struck;
+    /// a story camp that opens with confrontation does not.
+    #[test]
+    fn patrol_engages_on_sight_while_the_story_camp_holds() {
+        let mut app = clan_test_app();
+        spawn_static_floor(&mut app);
+        let player = spawn_player(&mut app, Vec3::new(0.0, PLAYER_GROUND_OFFSET, 0.0));
+        let patrol = spawn_clan(
+            &mut app,
+            EnemyArchetype::ClanHunter,
+            Vec3::new(-6.0, PLAYER_GROUND_OFFSET, -6.0),
+            "test_sight_patrol",
+            EncounterClass::Disposable,
+            BASIN_PATROL_GROUP,
+        );
+        let camp = spawn_clan(
+            &mut app,
+            EnemyArchetype::ClanHunter,
+            Vec3::new(6.0, PLAYER_GROUND_OFFSET, -6.0),
+            "test_sight_camp",
+            EncounterClass::Consequential,
+            HUNTING_CAMP_GROUP,
+        );
+        let player_pos = position_of(&app, player);
+        assert!(
+            player_pos.xz().distance(Vec3::new(-6.0, 0.0, -6.0).xz())
+                < test_enemies()
+                    .get(EnemyArchetype::ClanHunter.id())
+                    .expect("hunter definition")
+                    .clan_hunter_config()
+                    .sight_m,
+            "the player starts inside patrol sight"
+        );
+        for _ in 0..ticks(1.0) {
+            app.update();
+        }
+        let hostility = app.world().resource::<Hostility>();
+        assert!(
+            hostility.is_hostile(BASIN_PATROL_GROUP),
+            "the patrol engages on sight"
+        );
+        assert!(
+            !hostility.is_hostile(HUNTING_CAMP_GROUP),
+            "the story camp waits for confrontation"
+        );
+        assert_eq!(
+            app.world()
+                .get::<ClanHunterAction>(patrol)
+                .expect("patrol action")
+                .phase,
+            HunterPhase::Engaged
+        );
+        assert_eq!(
+            app.world()
+                .get::<ClanHunterAction>(camp)
+                .expect("camp action")
+                .phase,
+            HunterPhase::Waiting
+        );
+    }
+
+    /// Breaking sight past the leash sends the Hunter searching, then
+    /// home: disengaged Hunters no longer block sleep.
+    #[test]
+    fn hunter_gives_up_and_returns_when_the_player_breaks_sight() {
+        let mut app = clan_test_app();
+        spawn_static_floor(&mut app);
+        let player = spawn_player(&mut app, Vec3::new(-6.0, PLAYER_GROUND_OFFSET, 0.0));
+        let hunter = spawn_clan(
+            &mut app,
+            EnemyArchetype::ClanHunter,
+            Vec3::new(-6.0, PLAYER_GROUND_OFFSET, -6.0),
+            "test_giveup_hunter",
+            EncounterClass::Disposable,
+            BASIN_PATROL_GROUP,
+        );
+        step_until(&mut app, ticks(5.0), |world| {
+            world
+                .get::<ClanHunterAction>(hunter)
+                .is_some_and(|action| action.phase == HunterPhase::Engaged)
+        });
+        assert_eq!(
+            *app.world().resource::<CombatState>(),
+            CombatState::Engaged,
+            "the pursuing hunter engages combat"
+        );
+
+        // Let the pursuit actually develop before breaking sight.
+        let home = Vec3::new(-6.0, PLAYER_GROUND_OFFSET, -6.0);
+        step_until(&mut app, ticks(10.0), |world| {
+            world
+                .get::<Transform>(hunter)
+                .is_some_and(|pose| pose.translation.xz().distance(home.xz()) > 3.0)
+        });
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = Vec3::new(9.0, PLAYER_GROUND_OFFSET, 9.0);
+        step_until(&mut app, ticks(enemy::SEARCH_SECONDS + 10.0), |world| {
+            world.get::<ClanHunterAction>(hunter).is_some_and(|action| {
+                matches!(action.phase, HunterPhase::Waiting | HunterPhase::Returning)
+            })
+        });
+        assert_eq!(
+            *app.world().resource::<CombatState>(),
+            CombatState::Clear,
+            "a returning hunter no longer blocks sleep"
         );
     }
 
