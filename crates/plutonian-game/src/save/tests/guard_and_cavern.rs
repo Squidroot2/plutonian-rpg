@@ -94,6 +94,16 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
     // The alarm reaction has already failed the drill in the live
     // journal, as its ordering before bed capture guarantees.
     journal.sync_guard_hostility(true);
+    let failed_reason = match &journal
+        .entries()
+        .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
+        .expect("failed drill")
+        .1
+        .outcome
+    {
+        QuestOutcome::Failed(reason) => reason.clone(),
+        outcome => panic!("expected the failed drill, got {outcome:?}"),
+    };
     world.insert_resource(journal);
     world.resource_mut::<Hostility>().raise(OUTPOST_GROUP);
     interact_with(&mut world, bed);
@@ -121,9 +131,9 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
                 .expect("failed drill")
                 .1
                 .outcome,
-            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+            QuestOutcome::Failed(reason) if reason == &failed_reason
         ),
-        "the saved failure stays failed on every later load"
+        "the saved failure stays failed on every later load, reason intact"
     );
     assert!(!restored.is_tracked(FIND_YOUR_FOOTING));
     assert!(

@@ -749,8 +749,8 @@ mod tests {
         use crate::{
             content::NpcId,
             quest::{
-                FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON, QuestAction, QuestOutcome,
-                QuestStatus, restore_test_journal, test_journal,
+                FIND_YOUR_FOOTING, QuestAction, QuestOutcome, QuestStatus, restore_test_journal,
+                test_journal,
             },
         };
 
@@ -813,7 +813,7 @@ mod tests {
                 .expect("failed drill")
                 .1
                 .outcome,
-            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+            QuestOutcome::Failed(_)
         ));
         assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
         assert_eq!(journal.take_completion_xp(), 0);

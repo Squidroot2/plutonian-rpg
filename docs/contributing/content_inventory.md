@@ -13,7 +13,6 @@ These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| Guard hostility blocking *Find Your Footing* | A quest prerequisite any quest can declare |
 | The required quest list and `QuestId` constants | Shrinks as story-specific readers move to facts; keep only the quests a mechanic names |
 
 ## Keep in Rust
@@ -28,4 +27,5 @@ These need a small mechanic first.
 | Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |
 | The auditor arrival camera shot, Nemi's opening greeting and the beacon-core notices | Bespoke readers of fact expectation versus history (`ExpectsFact`/`HasFact` on `spoke_to_auditor` and `talked_to_nemi`): pending and recorded are different timing questions the catalog does not compose, while the facts themselves are authored data |
 | World rule behaviors and routes | A new behavior is a new way of moving or changing, which needs collision and restoration rules |
+| The guard alarm and its journal mirror | The alarm owner stays Rust; quests opt in by declaring `guard_hostility` in data (start blocked while hostile, active quest fails with the authored reason) |
 | Nemi and guards cannot own shops | Their spawn paths attach no merchant; lift it when a story needs it |
