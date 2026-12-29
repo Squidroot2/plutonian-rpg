@@ -333,7 +333,7 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() 
         let journal = world.resource::<QuestJournal>();
         assert!(journal.is_location_discovered(crate::content::ContentId::new("overlook")));
         assert_eq!(journal.status(AUDITOR_MEETING), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::SpokeToAuditor));
+        assert!(journal.expects_fact(crate::quest::SPOKE_TO_AUDITOR));
         assert_eq!(*world.actor_data::<Experience>(), xp);
         assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
     }

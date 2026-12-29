@@ -221,7 +221,9 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
         .id;
     world.resource_mut::<CollectedPickups>().0.insert(placement);
     let mut journal = world.resource_mut::<QuestJournal>();
-    journal.record(QuestAction::TalkedToNemi);
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
     journal.record(QuestAction::RecoveredCore);
     journal
         .record_declared_fact(
@@ -294,11 +296,13 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     );
     load_session(&mut app);
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .record(action);
-    }
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::RecoveredCore);
     app.world_mut()
         .resource_mut::<QuestJournal>()
         .record_declared_fact(

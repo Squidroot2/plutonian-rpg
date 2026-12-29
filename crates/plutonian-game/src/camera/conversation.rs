@@ -9,7 +9,7 @@ use crate::{
     content::NpcId,
     dialogue::{Dialogue, Screen, Speaker},
     player::Player,
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -206,7 +206,8 @@ pub(super) fn frame_conversation(
         .is_none_or(|shot| shot.speaker != speaker)
     {
         // The overlook arrival composes its own shot before speaking.
-        let arrival = profile == NpcId::Auditor && journal.expects(QuestAction::SpokeToAuditor);
+        let arrival =
+            profile == NpcId::Auditor && journal.expects_fact(crate::quest::SPOKE_TO_AUDITOR);
         let angle = head.filter(|_| !arrival).and_then(|head| {
             let candidates = || angles(head, position, orbit.yaw);
             candidates()
@@ -363,6 +364,42 @@ mod tests {
             None,
         );
         assert_eq!(settle(&mut app), own);
+    }
+
+    /// The arrival shot is suppressed only while the meeting is
+    /// pending: before the quest starts, and again after it is
+    /// recorded (including from a restored checkpoint), the
+    /// auditor frames like any other speaker.
+    #[test]
+    fn auditor_framing_engages_before_and_after_the_meeting() {
+        for restored in [false, true] {
+            let (mut app, speaker) = framing_app();
+            let mut journal = crate::quest::test_journal();
+            if restored {
+                journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
+                journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
+                let saved = journal.snapshot();
+                app.insert_resource(crate::quest::restore_test_journal(&saved));
+            } else {
+                app.insert_resource(journal);
+            }
+            let own = settle(&mut app);
+            let catalog = test_catalog();
+            let profile = catalog
+                .profile(NpcId::Auditor)
+                .expect("shipped Auditor profile");
+            app.world_mut().resource_mut::<Dialogue>().start(
+                speaker,
+                &Speaker::new(NpcId::Auditor, AreaId::NivalisBasin, 0.35),
+                profile,
+                None,
+            );
+            assert_ne!(
+                settle(&mut app),
+                own,
+                "framing engages when no meeting is pending (restored={restored})"
+            );
+        }
     }
 
     #[test]

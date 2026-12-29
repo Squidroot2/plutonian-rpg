@@ -185,7 +185,7 @@ fn nemi_first_briefing_is_plain_and_never_starts_orren_drill() {
                 "hostile" => journal.sync_guard_hostility(true),
                 "drill_active" => journal.record_fact(FactId::new("accepted_find_your_footing")),
                 "drill_complete" => footing_journal_to_report(&mut journal),
-                "repeat_visit" => journal.record(QuestAction::TalkedToNemi),
+                "repeat_visit" => journal.record_fact(crate::quest::TALKED_TO_NEMI),
                 "early_core_carried" | "early_core_stored" => {
                     journal.record(QuestAction::RecoveredCore);
                 }
@@ -230,7 +230,7 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
     assert_nemi_reply(app.world(), OUT_OF_PRACTICE_ORREN);
     {
         let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.has_occurred(QuestAction::TalkedToNemi));
+        assert!(journal.has_fact(crate::quest::TALKED_TO_NEMI));
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
         assert!(journal.expects(QuestAction::RanToBeacon));
     }
@@ -496,7 +496,7 @@ fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
 fn installing_the_core_consumes_it_once_and_requires_the_solo_objective() {
     let mut journal = crate::quest::test_journal();
     let mut inventory = Inventory::default();
-    journal.record(QuestAction::TalkedToNemi);
+    journal.record_fact(crate::quest::TALKED_TO_NEMI);
     assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
     journal.record(QuestAction::RecoveredCore);
     install_core(&mut journal, &mut inventory);
@@ -711,7 +711,7 @@ fn menu_action_alone_starts_dialogue_but_does_not_collect_pickups_or_loot_corpse
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
     // The Menu Action primary selects the highlighted topic,
     // and advances past the reply back to the topics.
@@ -828,7 +828,7 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
     let world = app.world();
     let journal = world.resource::<QuestJournal>();
     assert!(journal.has_occurred(QuestAction::RecoveredCore));
-    assert!(journal.expects(QuestAction::TalkedToNemi));
+    assert!(journal.expects_fact(crate::quest::TALKED_TO_NEMI));
     assert!(!journal.beacon_powered());
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
@@ -851,12 +851,12 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
     press_key(&mut app, KeyCode::Enter);
     let world = app.world();
     let journal = world.resource::<QuestJournal>();
-    assert!(journal.has_occurred(QuestAction::TalkedToNemi));
+    assert!(journal.has_fact(crate::quest::TALKED_TO_NEMI));
     assert!(journal.is_complete(LAST_LIGHT));
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
@@ -975,7 +975,7 @@ fn a_removed_turn_in_choice_does_not_redirect_enter_to_a_different_topic() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
     assert!(app.world().resource::<Dialogue>().text().is_none());
     assert!(!shows_topic(&mut app, RETURN_BEACON_CORE));
@@ -1063,7 +1063,7 @@ fn an_old_choice_cannot_turn_in_the_core_in_a_new_conversation() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
 
     let world = app.world_mut();
@@ -1076,7 +1076,7 @@ fn an_old_choice_cannot_turn_in_the_core_in_a_new_conversation() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
     assert_eq!(
         app.world()
@@ -1866,7 +1866,7 @@ fn one_press_performs_one_interaction_and_dialogue_dismissal_takes_precedence() 
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
+            .expects_fact(crate::quest::TALKED_TO_NEMI)
     );
     assert!(app.world().get_entity(item).is_err());
     // Dismissal must not collect another nearby stack on the same key press.

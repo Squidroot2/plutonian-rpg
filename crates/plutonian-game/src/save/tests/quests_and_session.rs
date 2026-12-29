@@ -32,9 +32,8 @@ fn tracked_quests_survive_the_save_codec() {
 
     let mut journal = test_journal();
     journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal.record_fact(crate::quest::TALKED_TO_NEMI);
+    journal.record(QuestAction::RecoveredCore);
     journal.record_fact(FactId::new("returned_beacon_core"));
     let full = [
         "worm_nest",

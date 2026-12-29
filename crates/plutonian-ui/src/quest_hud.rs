@@ -340,7 +340,7 @@ mod tests {
             interrupts: [(on: AttackedNemi, reason: "Alpha interrupted.")],
             objectives: [
                 (id: "a_first", title: "Alpha first step", directions: "Alpha first directions.",
-                 transitions: [(when: Action(TalkedToNemi), to: Objective("a_second"))]),
+                 transitions: [(when: HasFact("talked_to_nemi"), to: Objective("a_second"))]),
                 (id: "a_second", title: "Alpha second step", directions: "Alpha second directions.",
                  transitions: [(when: Action(RecoveredCore), to: Complete)]),
             ],
@@ -458,7 +458,12 @@ mod tests {
             "session-start quests track in catalog order, so Beta displays first"
         );
 
-        journal.record(QuestAction::TalkedToNemi);
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
         assert_eq!(
             tracked_pairs(&journal),
             [BETA_PAIR, ALPHA_SECOND_PAIR],
@@ -528,7 +533,12 @@ mod tests {
         }
 
         let mut advanced = synthetic_journal(true);
-        advanced.record(QuestAction::TalkedToNemi);
+        advanced
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
         let advanced = restored(&advanced);
         let fresh = restored(&synthetic_journal(true));
         assert_eq!(

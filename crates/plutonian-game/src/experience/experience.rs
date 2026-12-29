@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn a_quest_and_kill_in_one_update_share_level_progress_and_one_notice() {
         let mut journal = test_journal();
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))

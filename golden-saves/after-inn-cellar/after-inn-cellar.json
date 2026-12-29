@@ -916,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 67,
+  "format_version": 68,
   "inventory": {
     "entries": [
       {
@@ -966,20 +966,20 @@
       "reported_archive_hushcap",
       "reported_cavern_hushcaps",
       "reported_inn_infestation",
-      "returned_beacon_core"
+      "returned_beacon_core",
+      "spoke_to_auditor",
+      "talked_to_nemi"
     ],
     "issued_unique_items": [
       "cellar_key"
     ],
     "occurred": [
-      "TalkedToNemi",
       "RecoveredCore",
       "EnteredRelay",
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
       "RestedAtBed",
-      "SpokeToAuditor",
       "AuditorAtInn"
     ],
     "progress": {

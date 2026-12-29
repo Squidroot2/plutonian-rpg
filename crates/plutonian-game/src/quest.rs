@@ -68,6 +68,15 @@ pub(crate) const FIND_YOUR_FOOTING_HOSTILE_REASON: &str =
     "The guards turned hostile, and Orren called off the drill.";
 #[cfg(any(test, feature = "test-support"))]
 pub const MYCELIUM_GOAL: u32 = 5;
+/// The player has spoken with Nemi about the beacon (or taken his
+/// drill referral). A dialogue milestone recorded as a fact:
+/// pending (`expects_fact`) and recorded (`has_fact`) stay
+/// distinct questions for the Nemi greeting and core notices.
+pub const TALKED_TO_NEMI: FactId = FactId::new("talked_to_nemi");
+/// The player gave the auditor at the overlook their account.
+/// Recorded as a fact; the conversation camera reads its pending
+/// expectation to keep the arrival shot scripted.
+pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
 #[derive(
     Clone,
     Copy,
@@ -84,7 +93,6 @@ pub const MYCELIUM_GOAL: u32 = 5;
 )]
 pub enum QuestAction {
     // Save files use these discriminants. Append new actions and verify their packing.
-    TalkedToNemi,
     RecoveredCore,
     AttackedNemi,
     InstalledCore,
@@ -98,7 +106,6 @@ pub enum QuestAction {
     SightedBroodmother,
     DefeatedBroodmother,
     RestedAtBed,
-    SpokeToAuditor,
     AuditorAtInn,
     RanToBeacon,
     SprintedToDummy,
@@ -1042,6 +1049,11 @@ pub struct SavedJournal {
 impl SavedJournal {
     pub fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
+    }
+
+    /// Whether this fact is recorded in the saved journal.
+    pub fn has_fact(&self, fact: FactId) -> bool {
+        self.facts.contains(fact.key())
     }
 
     /// Whether this item's single copy has been issued to the player.
@@ -2189,9 +2201,8 @@ pub fn test_journal() -> QuestJournal {
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_relay_journal() -> QuestJournal {
     let mut journal = test_journal();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal.record_fact(crate::quest::TALKED_TO_NEMI);
+    journal.record(QuestAction::RecoveredCore);
     journal.record_fact(FactId::new("returned_beacon_core"));
     for action in [
         QuestAction::EnteredRelay,
@@ -2490,7 +2501,6 @@ mod tests {
     fn quest_actions_use_the_current_save_encoding() {
         use QuestAction::*;
         let current = vec![
-            TalkedToNemi,
             RecoveredCore,
             AttackedNemi,
             InstalledCore,
@@ -2504,7 +2514,6 @@ mod tests {
             SightedBroodmother,
             DefeatedBroodmother,
             RestedAtBed,
-            SpokeToAuditor,
             AuditorAtInn,
             RanToBeacon,
             SprintedToDummy,
@@ -2516,7 +2525,7 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            21, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2530,9 +2539,8 @@ mod tests {
         let mut journal = test_journal();
         journal.record(QuestAction::ReturnedThroughRelayHatch);
         assert_eq!(journal.status(CONTAIN_THE_HUSHCAPS), None);
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         journal.record(QuestAction::EnteredRelay);
         journal.offer_cavern_report();
@@ -2646,7 +2654,7 @@ mod tests {
             without_walk.status(AUDITOR_MEETING),
             Some(QuestStatus::Active)
         );
-        assert!(without_walk.expects(QuestAction::SpokeToAuditor));
+        assert!(without_walk.expects_fact(crate::quest::SPOKE_TO_AUDITOR));
         assert_eq!(without_walk.status(SECOND_LIGHT), None);
 
         let mut with_walk = test_journal();
@@ -2654,7 +2662,7 @@ mod tests {
         with_walk.record_fact(FactId::new("accepted_isera_walk"));
         with_walk.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(with_walk.status(AUDITOR_MEETING), Some(QuestStatus::Active));
-        assert!(with_walk.expects(QuestAction::SpokeToAuditor));
+        assert!(with_walk.expects_fact(crate::quest::SPOKE_TO_AUDITOR));
         assert_eq!(with_walk.status(SECOND_LIGHT), Some(QuestStatus::Active));
     }
 
@@ -2663,7 +2671,7 @@ mod tests {
         let mut journal = test_journal();
         journal.sync_discovered_locations([ContentId::new("overlook")]);
         journal.take_completion_xp();
-        journal.record(QuestAction::SpokeToAuditor);
+        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert!(journal.is_complete(AUDITOR_MEETING));
         let reward: u64 = u64::from(
             journal
@@ -2672,7 +2680,7 @@ mod tests {
                 .expect("auditor meeting reward"),
         );
         assert_eq!(journal.take_completion_xp(), reward);
-        journal.record(QuestAction::SpokeToAuditor);
+        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
@@ -2681,7 +2689,7 @@ mod tests {
         let mut journal = test_journal();
         journal.sync_discovered_locations([ContentId::new("overlook")]);
         assert_eq!(journal.status(INN_DEBRIEF), None);
-        journal.record(QuestAction::SpokeToAuditor);
+        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
         assert!(!journal.expects_fact(FactId::new("debriefed_auditor")));
         journal.sync_discovered_locations([ContentId::new("inn")]);
@@ -2698,7 +2706,7 @@ mod tests {
         let mut journal = test_journal();
         journal.sync_discovered_locations([ContentId::new("inn")]);
         journal.sync_discovered_locations([ContentId::new("overlook")]);
-        journal.record(QuestAction::SpokeToAuditor);
+        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
         assert!(
             !journal.expects_fact(FactId::new("debriefed_auditor")),
@@ -2718,7 +2726,7 @@ mod tests {
     fn debriefing_the_auditor_completes_the_inn_debrief_and_pays_once() {
         let mut journal = test_journal();
         journal.sync_discovered_locations([ContentId::new("overlook")]);
-        journal.record(QuestAction::SpokeToAuditor);
+        journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         journal.sync_discovered_locations([ContentId::new("inn")]);
         journal.record(QuestAction::AuditorAtInn);
         journal.take_completion_xp();
@@ -2740,12 +2748,12 @@ mod tests {
         let mut untaken = test_journal();
         assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
         untaken.sync_discovered_locations([ContentId::new("overlook")]);
-        untaken.record(QuestAction::SpokeToAuditor);
+        untaken.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert_eq!(untaken.status(INN_DEBRIEF), None);
 
         let mut active = test_journal();
         active.sync_discovered_locations([ContentId::new("overlook")]);
-        active.record(QuestAction::SpokeToAuditor);
+        active.record_fact(crate::quest::SPOKE_TO_AUDITOR);
         assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Active));
         active.take_completion_xp();
         assert!(!active.record_npc_death(NpcId::Auditor, "Auditor"));
@@ -3955,9 +3963,8 @@ mod tests {
         assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
         // No main quest is gated or failed by Orren's death.
         assert_eq!(untaken.status(LAST_LIGHT), Some(QuestStatus::Active));
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            untaken.record(action);
-        }
+        untaken.record_fact(crate::quest::TALKED_TO_NEMI);
+        untaken.record(QuestAction::RecoveredCore);
         untaken.record_fact(FactId::new("returned_beacon_core"));
         assert!(untaken.beacon_powered());
 
@@ -4252,7 +4259,7 @@ mod tests {
     #[test]
     fn quest_snapshot_survives_catalog_reordering_and_rejects_missing_objectives() {
         let mut journal = test_journal();
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         let mut saved = journal.snapshot();
         let mut catalog = journal.catalog;
@@ -4381,9 +4388,8 @@ mod tests {
             .validate()
             .expect("completion based on a quest dependency is valid");
         let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         journal.record_fact(FactId::new("returned_beacon_core"));
         assert!(journal.is_complete(LAST_LIGHT));
@@ -4397,13 +4403,13 @@ mod tests {
         let mut journal = test_journal();
         journal.record(QuestAction::RecoveredCore);
         journal.record(QuestAction::RecoveredCore);
-        assert!(journal.expects(QuestAction::TalkedToNemi));
+        assert!(journal.expects_fact(crate::quest::TALKED_TO_NEMI));
         assert!(!journal.expects_fact(FactId::new("returned_beacon_core")));
         assert!(!journal.beacon_powered());
         assert_eq!(journal.progress[&LAST_LIGHT].completed, [1]);
 
-        journal.record(QuestAction::TalkedToNemi);
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert!(journal.expects_fact(FactId::new("returned_beacon_core")));
         assert!(!journal.beacon_powered());
         assert_eq!(journal.progress[&LAST_LIGHT].completed, [1, 0]);
@@ -4427,8 +4433,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [0, 0]
         );
-        journal.record(QuestAction::TalkedToNemi);
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(
             journal
                 .entries()
@@ -4456,7 +4462,7 @@ mod tests {
     fn beacon_completion_introduces_an_undiscovered_relay() {
         let mut journal = test_journal();
         assert_eq!(journal.entries().count(), 1);
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         assert_eq!(journal.entries().count(), 3);
@@ -4479,9 +4485,8 @@ mod tests {
         let mut journal = test_journal();
         journal.record(QuestAction::RestedAtBed);
         assert_eq!(journal.status(REST_BEFORE_THE_RELAY), None);
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         journal.take_completion_xp();
         assert_eq!(
@@ -4513,9 +4518,8 @@ mod tests {
             WorldLayout::SmokeArena,
             true,
         );
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            arena.record(action);
-        }
+        arena.record_fact(crate::quest::TALKED_TO_NEMI);
+        arena.record(QuestAction::RecoveredCore);
         arena.record_fact(FactId::new("returned_beacon_core"));
         assert_eq!(arena.status(REST_BEFORE_THE_RELAY), None);
     }
@@ -4543,9 +4547,8 @@ mod tests {
                 journal.record(action);
             }
         } else {
-            for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-                journal.record(action);
-            }
+            journal.record_fact(crate::quest::TALKED_TO_NEMI);
+            journal.record(QuestAction::RecoveredCore);
             journal.record_fact(FactId::new("returned_beacon_core"));
         }
         journal
@@ -4675,7 +4678,7 @@ mod tests {
     #[test]
     fn attack_with_a_core_skips_solo_recovery_and_keeps_actual_objective_history() {
         let mut journal = test_journal();
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         journal.record(QuestAction::AttackedNemi);
         journal.record(QuestAction::AttackedNemi);
@@ -4718,7 +4721,7 @@ mod tests {
     #[test]
     fn attack_after_turn_in_preserves_the_completed_quest_and_power() {
         let mut journal = test_journal();
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         journal.record(QuestAction::AttackedNemi);
@@ -4832,7 +4835,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Objective("loop".into()),
                     )],
                 ),
@@ -4878,7 +4881,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Complete,
                     )],
                 ),
@@ -4905,7 +4908,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Complete,
                     )],
                 ),
@@ -4941,7 +4944,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Objective("loop_a".into()),
                     )],
                 ),
@@ -4980,7 +4983,7 @@ mod tests {
                     "step",
                     vec![
                         graph_transition(
-                            Condition::Action(QuestAction::TalkedToNemi),
+                            Condition::HasFact(TALKED_TO_NEMI),
                             Destination::Objective("mid".into()),
                         ),
                         graph_transition(
@@ -5015,7 +5018,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Objective("loop".into()),
                     )],
                 ),
@@ -5094,7 +5097,7 @@ mod tests {
                 graph_objective(
                     "step",
                     vec![graph_transition(
-                        Condition::Action(QuestAction::TalkedToNemi),
+                        Condition::HasFact(TALKED_TO_NEMI),
                         Destination::Objective("recover".into()),
                     )],
                 ),
@@ -5128,7 +5131,7 @@ mod tests {
             .map(|&index| quest_in(&journal, id).objectives[index].id.as_str())
             .collect();
         assert_eq!(credited, ["recover"], "recover credited before activation");
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(
             active_objective_id(&journal, id),
             "finish",
@@ -5231,7 +5234,7 @@ mod tests {
         let mut catalog = test_journal().catalog;
         catalog.0.push(quest_with_dependency(
             QuestId::new("tovan_critical"),
-            vec![Condition::Action(QuestAction::TalkedToNemi)],
+            vec![Condition::HasFact(TALKED_TO_NEMI)],
             true,
         ));
         catalog.validate().expect("valid critical quest");
@@ -5244,7 +5247,7 @@ mod tests {
         assert_eq!(journal.status(QuestId::new("tovan_critical")), None);
 
         // Even if the trigger action happens afterwards, the quest is never offered.
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(journal.status(QuestId::new("tovan_critical")), None);
     }
 
@@ -5390,12 +5393,14 @@ mod tests {
             "an unchanged revision must not rerun the beacon effects"
         );
 
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            app.world_mut()
-                .resource_mut::<QuestJournal>()
-                .bypass_change_detection()
-                .record(action);
-        }
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .record_fact(TALKED_TO_NEMI);
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .record(QuestAction::RecoveredCore);
         app.world_mut()
             .resource_mut::<QuestJournal>()
             .bypass_change_detection()
@@ -5417,11 +5422,11 @@ mod tests {
         let mut journal = test_journal();
         let initial = journal.revision();
 
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(journal.revision(), initial.wrapping_add(1));
 
         // A duplicate record changes neither the occurred set nor any quest.
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(journal.revision(), initial.wrapping_add(1));
 
         // Draining completion XP is transient and never bumps.
@@ -5608,7 +5613,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
             ],
@@ -5637,7 +5642,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
                 tracking_quest(
@@ -5697,7 +5702,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
                 tracking_quest(
@@ -5750,7 +5755,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
             ],
@@ -5813,9 +5818,8 @@ mod tests {
         assert_eq!(journal.revision(), revision.wrapping_add(2));
 
         // A completed quest can no longer be tracked.
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         assert!(journal.is_complete(LAST_LIGHT));
         assert!(!journal.is_tracked(LAST_LIGHT));
@@ -5914,7 +5918,7 @@ mod tests {
             true,
         );
         assert_eq!(tracked_ids(&tracked), [LAST_LIGHT.key(), "tracking_alpha"]);
-        tracked.record(QuestAction::TalkedToNemi);
+        tracked.record_fact(crate::quest::TALKED_TO_NEMI);
         assert!(
             matches!(
                 tracked.progress[&LAST_LIGHT].outcome,
@@ -5975,7 +5979,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::JumpedNarrowFissure,
                 ),
                 tracking_quest(
@@ -5998,9 +6002,8 @@ mod tests {
         assert!(!journal.is_tracked(QuestId::new("tracking_gamma")));
         journal.take_completion_xp();
 
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         assert!(journal.is_complete(LAST_LIGHT));
         assert!(!journal.is_tracked(LAST_LIGHT));
@@ -6032,7 +6035,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
             ],
@@ -6045,9 +6048,8 @@ mod tests {
 
         // Returning the core completes the last light and, in the same
         // settle, starts Old Relay and Rest Before the Relay.
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         assert!(journal.is_complete(LAST_LIGHT));
         assert_eq!(
@@ -6085,7 +6087,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
                 immediately_resolving_quest(
@@ -6139,9 +6141,8 @@ mod tests {
         // the cavern quest, then finish Old Relay without ever being
         // offered the report in the live run.
         journal.record(QuestAction::ReturnedThroughRelayHatch);
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
+        journal.record(QuestAction::RecoveredCore);
         journal.record_fact(FactId::new("returned_beacon_core"));
         for action in [
             QuestAction::EnteredRelay,
@@ -6188,7 +6189,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
             ],
@@ -6269,7 +6270,7 @@ mod tests {
                 tracking_quest(
                     QuestId::new("tracking_beta"),
                     vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
+                    QuestAction::InspectedSealedHatch,
                     QuestAction::DefeatedBroodmother,
                 ),
                 tracking_quest(
@@ -6314,9 +6315,8 @@ mod tests {
         assert!(error.contains("exceed the limit"), "{error}");
 
         let mut completed = test_journal();
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            completed.record(action);
-        }
+        completed.record_fact(crate::quest::TALKED_TO_NEMI);
+        completed.record(QuestAction::RecoveredCore);
         completed.record_fact(FactId::new("returned_beacon_core"));
         assert!(completed.is_complete(LAST_LIGHT));
         let mut saved = completed.snapshot();

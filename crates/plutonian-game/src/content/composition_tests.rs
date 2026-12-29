@@ -171,7 +171,7 @@ fn broken_modules_fail_the_whole_catalog_and_name_their_files() {
                     r#"[(id: "waystone_repair", title: "Road", summary: "s", completion: "c",
                     completion_xp: 1, starts_when: [SessionStart], first_objective: "gone",
                     objectives: [(id: "light", title: "t", directions: "d",
-                        transitions: [(when: Action(TalkedToNemi), to: Complete)])])]"#,
+                        transitions: [(when: Action(RecoveredCore), to: Complete)])])]"#,
                 ),
             )],
             expected: &[

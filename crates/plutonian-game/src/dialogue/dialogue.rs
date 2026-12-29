@@ -1584,7 +1584,7 @@ mod tests {
             ),
             (
                 topic(
-                    r#"CanStart(quest: "last_light", action: TalkedToNemi)"#,
+                    r#"CanStart(quest: "last_light", action: AttackedNemi)"#,
                     plain,
                 ),
                 "can never hold",
@@ -1976,7 +1976,6 @@ mod tests {
     #[test]
     fn stale_topic_cannot_apply_effects_after_inventory_or_skill_changes() {
         use crate::inventory::ItemKind;
-        use crate::quest::QuestAction;
         use bevy::ecs::system::RunSystemOnce;
 
         let profile: Profile = ron::from_str(
@@ -1995,7 +1994,7 @@ mod tests {
                         id: "accepted",
                         effects: [
                             TakeItem(item: "battery", count: 1),
-                            Record(TalkedToNemi),
+                            RecordFact("talked_to_nemi"),
                         ],
                         text: "Accepted.",
                     )]),
@@ -2042,7 +2041,7 @@ mod tests {
                         &mut OrderRank,
                     )>| {
                         let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                        assert!(!journal.has_occurred(QuestAction::TalkedToNemi));
+                        assert!(!journal.has_fact(crate::quest::TALKED_TO_NEMI));
                         skills.set_rank(gate.id, gate.minimum_rank);
                         let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
                         let offered = profile.first_eligible_topic(
@@ -2287,7 +2286,6 @@ mod tests {
     /// changes. Selection is fixed first, so its own effects cannot re-pick it.
     #[test]
     fn selected_outcome_commits_every_effect_together_in_order() {
-        use crate::quest::QuestAction;
         use crate::trading::item_prices;
 
         let items = crate::content::test_items();
@@ -2309,7 +2307,7 @@ mod tests {
                         SellItem(item: "worm_meat", count: 1),
                         LearnRecipe("healing_potion"),
                         UnlockShop("tovan"),
-                        Record(TalkedToNemi),
+                        RecordFact("talked_to_nemi"),
                         SetOrderRank(novice),
                     ],
                     text: "Done.",
@@ -2361,7 +2359,7 @@ mod tests {
         assert!(
             world
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::TalkedToNemi)
+                .has_fact(crate::quest::TALKED_TO_NEMI)
         );
 
         // Ensuring a count already carried adds nothing, even with no entry
@@ -2373,7 +2371,7 @@ mod tests {
                     when: [CanCarry(item: "battery", count: 3)],
                     effects: [
                         EnsureItem(item: "battery", count: 3),
-                        Record(TalkedToNemi),
+                        RecordFact("talked_to_nemi"),
                     ],
                     text: "Topped.",
                 ),
@@ -2427,8 +2425,6 @@ mod tests {
     /// capacity let the same selection succeed exactly once.
     #[test]
     fn un_fittable_later_effect_refuses_the_whole_outcome_without_changes() {
-        use crate::quest::QuestAction;
-
         let items = crate::content::test_items();
         let outcomes = authored_outcomes(
             r#"[
@@ -2447,7 +2443,7 @@ mod tests {
                         GiveItem(item: "crystal_bolt_manual", count: 1),
                         LearnRecipe("healing_potion"),
                         UnlockShop("tovan"),
-                        Record(TalkedToNemi),
+                        RecordFact("talked_to_nemi"),
                         SetOrderRank(novice),
                     ],
                     text: "Done.",
@@ -2480,7 +2476,7 @@ mod tests {
         assert!(
             !world
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::TalkedToNemi)
+                .has_fact(crate::quest::TALKED_TO_NEMI)
         );
 
         let mut inventory = world.get_mut::<Inventory>(player).expect("backpack");
@@ -2504,7 +2500,6 @@ mod tests {
     /// fallback refusal still replies.
     #[test]
     fn stale_selection_refreshes_topics_without_a_success_reply() {
-        use crate::quest::QuestAction;
         use bevy::ecs::system::RunSystemOnce;
 
         let profile: Profile = ron::from_str(
@@ -2520,7 +2515,7 @@ mod tests {
                             id: "accepted",
                             effects: [
                                 TakeItem(item: "battery", count: 1),
-                                Record(TalkedToNemi),
+                                RecordFact("talked_to_nemi"),
                             ],
                             text: "Accepted.",
                         )]),
@@ -2540,7 +2535,7 @@ mod tests {
                                     SellItem(item: "scrap", count: 1),
                                     GiveItem(item: "heal_manual", count: 1),
                                     GiveItem(item: "crystal_bolt_manual", count: 1),
-                                    Record(TalkedToNemi),
+                                    RecordFact("talked_to_nemi"),
                                 ],
                                 text: "Sold.",
                             ),
@@ -2625,7 +2620,7 @@ mod tests {
                     assert_eq!(dialogue.text(), None);
                     assert!(!dialogue.closing);
                     assert_eq!(context.journal.revision(), revision);
-                    assert!(!context.journal.has_occurred(QuestAction::TalkedToNemi));
+                    assert!(!context.journal.has_fact(crate::quest::TALKED_TO_NEMI));
 
                     // The selected outcome cannot fit whole: still topics only.
                     context.inventory.next_key = u32::MAX - 1;

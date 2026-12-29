@@ -47,9 +47,10 @@ and lighting the waystones.
 Defeating named encounters is authored instead:
 a quest can require defeats of its own placed encounters,
 as the cavern Hushcaps and the inn roaches do.
-Two dialogue-recorded actions remain in the same stories,
-`TalkedToNemi` and `SpokeToAuditor`,
-until the readers that watch them have a data-facing hook.
+The first conversations with Nemi and the auditor are facts too
+(`talked_to_nemi`, `spoke_to_auditor`),
+read as pending while they are still owed
+and as history once recorded.
 [What still needs Rust](content_inventory.md) lists the rest.
 
 ## Keys
@@ -215,6 +216,15 @@ while the objective is current,
 and restoring never replays a meal.
 Validation rejects unknown locations,
 unknown items, and items that cannot be eaten.
+
+Dialogue milestones are facts as well.
+`talked_to_nemi` and `spoke_to_auditor` record first conversations,
+and readers choose the pending or recorded question they mean:
+`ExpectsFact` while the conversation is still owed,
+`HasFact` once it has happened.
+Recording settles waiting quests in the same outcome,
+and a restored checkpoint brings the fact back with the journal,
+so timing does not change across the migration.
 
 Dialogue topics and outcomes use `when` lists:
 

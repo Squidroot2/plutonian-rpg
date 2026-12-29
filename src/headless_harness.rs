@@ -219,9 +219,10 @@ fn offer_archive_report_and_defeat(journal: &mut QuestJournal, defeat: bool) {
 /// objective, leaving the named Hushcaps to the scenario under test.
 #[cfg(test)]
 pub(crate) fn seed_cavern_defeat_objective(journal: &mut QuestJournal) {
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    journal.record(QuestAction::RecoveredCore);
     journal
         .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))
         .expect("shipped fact");

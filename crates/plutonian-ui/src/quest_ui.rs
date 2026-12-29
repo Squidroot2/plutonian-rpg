@@ -722,9 +722,13 @@ mod tests {
     #[test]
     fn cavern_briefing_shows_an_empty_defeat_counter_in_the_active_log() {
         let mut journal = test_journal();
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
+        journal.record(QuestAction::RecoveredCore);
         journal
             .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))
             .expect("shipped fact");
@@ -762,9 +766,13 @@ mod tests {
         // refresh the log; a change tick would not fire here.
         {
             let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-            for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-                journal.bypass_change_detection().record(action);
-            }
+            journal
+                .bypass_change_detection()
+                .record_declared_fact(&test_facts(), plutonian_game::quest::TALKED_TO_NEMI)
+                .expect("shipped fact");
+            journal
+                .bypass_change_detection()
+                .record(QuestAction::RecoveredCore);
             journal
                 .bypass_change_detection()
                 .record_declared_fact(&test_facts(), FactId::new("returned_beacon_core"))

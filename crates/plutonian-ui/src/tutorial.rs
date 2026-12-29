@@ -1108,7 +1108,11 @@ mod tests {
         // objective holds for its minimum visible window before retiring.
         app.world_mut()
             .resource_mut::<QuestJournal>()
-            .record(QuestAction::TalkedToNemi);
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
         app.update();
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
         advance_seconds(&mut app, TIP_MIN_VISIBLE_SECONDS + 0.1);
@@ -1127,7 +1131,12 @@ mod tests {
         assert_eq!(visible_id(&mut app), Some(MOVEMENT));
 
         let mut later = test_journal();
-        later.record(QuestAction::TalkedToNemi);
+        later
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
         later.record(QuestAction::RecoveredCore);
         let restored = plutonian_game::quest::restore_test_journal(&later.snapshot());
         assert_eq!(

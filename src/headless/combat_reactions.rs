@@ -66,7 +66,9 @@ fn probe_reaction(
             dialogue.show_notice_text(REACTION_NOTICE);
         }
         ReactionCase::EligibleBedCheckpoint => {
-            journal.record(QuestAction::TalkedToNemi);
+            journal
+                .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+                .expect("shipped fact");
         }
     }
 }
@@ -139,7 +141,7 @@ fn run_reaction_case(case: ReactionCase) {
         assert!(
             !app.world()
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::TalkedToNemi),
+                .has_fact(crate::quest::TALKED_TO_NEMI),
             "{case:?}: baseline journal must not already carry the probe action"
         );
     }
@@ -210,7 +212,7 @@ fn run_reaction_case(case: ReactionCase) {
                 .checkpoint()
                 .expect("eligible bed save writes a checkpoint on the reaction frame");
             assert!(
-                checkpoint.journal.has_occurred(QuestAction::TalkedToNemi),
+                checkpoint.journal.has_fact(crate::quest::TALKED_TO_NEMI),
                 "the saved journal must capture the React system's journal write, not stale state"
             );
         }

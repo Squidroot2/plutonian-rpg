@@ -1703,9 +1703,13 @@ mod tests {
         // can start, then accept it: the fixture reply records the same
         // fact the samples topic records.
         let mut journal = world.resource_mut::<QuestJournal>();
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            journal.record(action);
-        }
+        journal
+            .record_declared_fact(
+                &plutonian_game::quest::test_facts(),
+                plutonian_game::quest::TALKED_TO_NEMI,
+            )
+            .expect("shipped fact");
+        journal.record(QuestAction::RecoveredCore);
         journal
             .record_declared_fact(
                 &plutonian_game::quest::test_facts(),
@@ -2208,7 +2212,7 @@ mod tests {
         assert!(
             app.world()
                 .resource::<QuestJournal>()
-                .expects(QuestAction::TalkedToNemi)
+                .expects_fact(plutonian_game::quest::TALKED_TO_NEMI)
         );
     }
 

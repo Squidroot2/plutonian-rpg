@@ -1881,7 +1881,7 @@ pub(crate) mod tests {
             .equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
             .expect("the armor fixture must be equipable");
         let mut journal = test_journal();
-        journal.record(QuestAction::TalkedToNemi);
+        journal.record_fact(crate::quest::TALKED_TO_NEMI);
         journal.record(QuestAction::RecoveredCore);
         app.world_mut().set_player_data(bag);
         app.insert_resource(journal);

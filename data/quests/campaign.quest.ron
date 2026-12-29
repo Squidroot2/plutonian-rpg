@@ -15,7 +15,7 @@
                 id: "meet_nemi",
                 title: "Speak to Nemi",
                 directions: "Step out of your tent and find Nemi in the courtyard, northeast of the tall beacon tower. Approach and use your Interact key. Choose I'm here to help, or tell Nemi you found the core if you already have it.",
-                transitions: [(when: Action(TalkedToNemi), to: Objective("recover_core"))],
+                transitions: [(when: HasFact("talked_to_nemi"), to: Objective("recover_core"))],
             ),
             (
                 id: "recover_core",

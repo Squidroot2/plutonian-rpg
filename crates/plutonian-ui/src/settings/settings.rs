@@ -4321,13 +4321,18 @@ mod tests {
         // Progressing and completing quests while Tutorials is off still
         // advances the journal, auto-tracks new quests, and awards XP.
         let mut expected_journal = plutonian_game::quest::test_journal();
-        for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-            expected_journal.record(action);
-            app.world_mut()
-                .resource_mut::<QuestJournal>()
-                .record(action);
-        }
         let facts = plutonian_game::quest::test_facts();
+        expected_journal
+            .record_declared_fact(&facts, plutonian_game::quest::TALKED_TO_NEMI)
+            .expect("shipped fact");
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record_declared_fact(&facts, plutonian_game::quest::TALKED_TO_NEMI)
+            .expect("shipped fact");
+        expected_journal.record(QuestAction::RecoveredCore);
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::RecoveredCore);
         expected_journal
             .record_declared_fact(&facts, FactId::new("returned_beacon_core"))
             .expect("shipped fact");

@@ -40,9 +40,10 @@ pub(super) fn use_mouth(app: &mut App, mouth: ShippedMouth) {
 
 pub(super) fn power_relay(world: &mut World) {
     let mut journal = world.resource_mut::<QuestJournal>();
-    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-        journal.record(action);
-    }
+    journal
+        .record_declared_fact(&crate::quest::test_facts(), crate::quest::TALKED_TO_NEMI)
+        .expect("shipped fact");
+    journal.record(QuestAction::RecoveredCore);
     journal
         .record_declared_fact(
             &crate::quest::test_facts(),

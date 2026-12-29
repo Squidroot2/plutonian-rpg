@@ -72,9 +72,11 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
     match *drive.step {
         ShotStep::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
-            for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
-                drive.journal.record(action);
-            }
+            drive
+                .journal
+                .record_declared_fact(&drive.facts, crate::quest::TALKED_TO_NEMI)
+                .expect("shipped fact");
+            drive.journal.record(QuestAction::RecoveredCore);
             drive
                 .journal
                 .record_declared_fact(&drive.facts, FactId::new("returned_beacon_core"))
