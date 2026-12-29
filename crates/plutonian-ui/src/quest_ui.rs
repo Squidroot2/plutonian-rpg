@@ -1,10 +1,11 @@
 use crate::{
     menu_ui::{
-        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, scroll_pane,
+        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, menu_direction,
+        scroll_pane, scroll_row_into_view,
     },
     text_style,
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::UiGlobalTransform};
 use plutonian_game::{
     content::Items,
     controls::{Control, Keybinds},
@@ -101,7 +102,13 @@ impl Plugin for QuestUiPlugin {
             .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
-                (reset_on_open, cycle_subtab, sync, refresh_quest_counts)
+                (
+                    reset_on_open,
+                    cycle_subtab,
+                    navigate,
+                    sync,
+                    refresh_quest_counts,
+                )
                     .chain()
                     .after(ExperienceUpdates)
                     .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
@@ -181,6 +188,58 @@ fn cycle_subtab(
         return;
     };
     subtab.set_if_neq(subtab.step(direction));
+}
+
+/// Navigate visible quests with MenuUp/MenuDown and toggle tracking on the
+/// selected active quest with MenuAction.
+fn navigate(
+    menu: Res<PlayerMenu>,
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    subtab: Res<QuestSubtab>,
+    mut selection: ResMut<QuestSelection>,
+    mut journal: ResMut<QuestJournal>,
+    rows: Query<(&QuestRow, &ComputedNode, &UiGlobalTransform), Without<QuestList>>,
+    mut list: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<QuestList>>,
+) {
+    if !menu.accepts(MenuTab::Quest) {
+        return;
+    }
+    let direction = menu_direction(&bindings, &keys);
+    let action = bindings.just_pressed(Control::MenuAction, &keys);
+    if direction == 0 && !action {
+        return;
+    }
+    let visible = visible_entries(&journal, *subtab);
+    if visible.is_empty() {
+        return;
+    }
+    if direction != 0 {
+        let current = selection
+            .0
+            .and_then(|id| visible.iter().position(|(quest, _)| quest.id == id))
+            .unwrap_or(0);
+        let index = isize::try_from(current).expect("quest index fits in isize");
+        let len = isize::try_from(visible.len()).expect("quest count fits in isize");
+        let next = usize::try_from((index + direction).rem_euclid(len))
+            .expect("wrapped quest index is non-negative");
+        let next_id = visible[next].0.id;
+        if selection.0 != Some(next_id) {
+            selection.0 = Some(next_id);
+        }
+        if let Some((_, node, transform)) = rows.iter().find(|(row, _, _)| row.id == next_id)
+            && let Ok((list_node, list_transform, mut position)) = list.single_mut()
+        {
+            scroll_row_into_view(list_node, list_transform, &mut position, node, transform);
+        }
+    }
+    if action
+        && *subtab == QuestSubtab::Active
+        && let Some(id) = selection.0
+        && visible.iter().any(|(quest, _)| quest.id == id)
+    {
+        journal.toggle_tracked(id);
+    }
 }
 
 /// Quests of the current subtab in catalog order.
@@ -971,5 +1030,53 @@ mod tests {
             "the new row checks"
         );
         assert_eq!(selection(&app), Some(OLD_RELAY));
+    }
+
+    #[test]
+    fn keyboard_navigation_wraps_quests_and_menu_action_toggles_tracking() {
+        let mut app = quest_log_app(three_status_journal());
+        assert_eq!(selection(&app), Some(OLD_RELAY));
+        assert!(journal_is_tracked(&app, OLD_RELAY));
+        assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+
+        // Down moves to the second active quest and updates the details pane.
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY));
+        assert!(
+            details_texts(&mut app)
+                .iter()
+                .any(|text| text == "Rest Before the Relay")
+        );
+
+        // MenuAction toggles tracking on the selected active quest only.
+        press(&mut app, KeyCode::KeyE);
+        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert!(journal_is_tracked(&app, OLD_RELAY));
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY));
+
+        // Down wraps from the last quest back to the first; Up wraps the other way.
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(selection(&app), Some(OLD_RELAY));
+        press(&mut app, KeyCode::ArrowUp);
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY));
+
+        // Secondary MenuAction binding re-enables tracking on the selected quest.
+        press(&mut app, KeyCode::Enter);
+        assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+
+        // Completed and Failed subtabs ignore MenuAction tracking toggles.
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON));
+        press(&mut app, KeyCode::KeyE);
+        assert!(!journal_is_tracked(&app, RELIGHT_BEACON));
+        assert!(toggles(&mut app).is_empty());
+
+        click_subtab(&mut app, QuestSubtab::Failed);
+        assert_eq!(selection(&app), Some(LAST_LIGHT));
+        press(&mut app, KeyCode::KeyE);
+        assert!(!journal_is_tracked(&app, LAST_LIGHT));
+        assert!(toggles(&mut app).is_empty());
     }
 }
