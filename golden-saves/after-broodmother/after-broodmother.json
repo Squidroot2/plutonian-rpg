@@ -102,16 +102,19 @@
     "worm_nest_survey_pike"
   ],
   "corpse_loot": {
-    "worm_nest_broodmother": [
-      {
-        "item": "worm_meat",
-        "quantity": 3
-      },
-      {
-        "item": "centiworm_chitin",
-        "quantity": 2
-      }
-    ]
+    "worm_nest_broodmother": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "worm_meat",
+          "quantity": 3
+        },
+        {
+          "item": "centiworm_chitin",
+          "quantity": 2
+        }
+      ]
+    }
   },
   "discovered_locations": [
     "nivalis",
@@ -856,7 +859,10 @@
           1.0
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -877,7 +883,10 @@
           0.23193451762199402
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -898,7 +907,10 @@
           -4.371138828673793e-08
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -919,7 +931,10 @@
           0.9689124226570129
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null

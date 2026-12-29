@@ -57,13 +57,14 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let nemi = checkpoint.npcs.get(&NpcId::Nemi).expect("absent Nemi");
     assert!(!nemi.actor.dead);
     assert_eq!(nemi.actor.position, [1.0, 2.0, 3.0]);
-    assert!(
-        checkpoint
-            .npcs
-            .get(&NpcId::Innkeeper)
-            .expect("absent innkeeper")
-            .actor
-            .dead
+    let innkeeper = checkpoint
+        .npcs
+        .get(&NpcId::Innkeeper)
+        .expect("absent innkeeper");
+    assert!(innkeeper.actor.dead);
+    assert_eq!(
+        innkeeper.corpse_loot.scrip, 18,
+        "absent NPC corpse scrip survives"
     );
     assert!(
         checkpoint
@@ -91,10 +92,13 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert!(checkpoint.encounters[&worm_id].actor.dead);
     assert_eq!(
         checkpoint.corpse_loot[&worm_id],
-        vec![Pickup {
-            item: ItemKind::WormMeat,
-            quantity: 3,
-        }]
+        SavedCorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 3,
+            }],
+            scrip: 14,
+        }
     );
     assert!(
         !checkpoint
@@ -115,7 +119,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
     assert!(checkpoint.encounters[&broodmother_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&broodmother_id],
+        checkpoint.corpse_loot[&broodmother_id].stacks,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 2,

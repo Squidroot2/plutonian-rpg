@@ -40,6 +40,7 @@ and also clears disposable corpses, using the same actor classification as [resp
   bounds corpse accumulation, prevents renewed enemies from spawning onto old piles,
   and keeps disposable corpse loot out of the save format entirely.
 - **Consequential actors** (named NPCs, guards, bosses, and permanent quest infestations)
-  keep their corpses and remaining loot across sleep and in [bed checkpoints](saves.md) until fully looted,
+  keep their corpses and remaining loot (stacks and uncollected scrip) across sleep
+  and in [bed checkpoints](saves.md) until fully looted,
   keyed by stable encounter ID.
   A unique or boss drop is never lost just because a player slept before looting it.

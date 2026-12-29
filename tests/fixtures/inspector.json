@@ -74,12 +74,15 @@
     "south_basin_tuber_east"
   ],
   "corpse_loot": {
-    "guard_west": [
-      {
-        "item": "guard_polearm",
-        "quantity": 1
-      }
-    ]
+    "guard_west": {
+      "scrip": 23,
+      "stacks": [
+        {
+          "item": "guard_polearm",
+          "quantity": 1
+        }
+      ]
+    }
   },
   "discovered_locations": [
     "nivalis",
@@ -594,7 +597,10 @@
           1.0
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -615,7 +621,10 @@
           0.9689124226570129
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null

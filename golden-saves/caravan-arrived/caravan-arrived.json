@@ -768,16 +768,16 @@
   },
   "journal": {
     "defeat_credit": {
-    "contain_the_hushcaps": {
-      "defeat_hushcaps": [
-        "cave_first_east_hushcap",
-        "cave_first_west_hushcap",
-        "cave_split_east_hushcap",
-        "cave_split_far_hushcap",
-        "cave_split_west_hushcap"
-      ]
-    }
-  },
+      "contain_the_hushcaps": {
+        "defeat_hushcaps": [
+          "cave_first_east_hushcap",
+          "cave_first_west_hushcap",
+          "cave_split_east_hushcap",
+          "cave_split_far_hushcap",
+          "cave_split_west_hushcap"
+        ]
+      }
+    },
     "facts": [
       "accepted_tovan_mycelium",
       "reported_archive_hushcap",
@@ -879,7 +879,10 @@
           1.0
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -900,7 +903,10 @@
           0.8280671834945679
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -925,7 +931,10 @@
           0.9689124226570129
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -946,7 +955,10 @@
           0.7882054448127747
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -971,7 +983,10 @@
           0.8155826926231384
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -996,7 +1011,10 @@
           0.9537378549575806
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": [

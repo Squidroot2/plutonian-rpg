@@ -19,7 +19,9 @@ pub use types::{
     ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving, TRAPPER_CAMP_BED,
     checkpoint_origin,
 };
-pub(crate) use types::{CheckpointOrigin, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet};
+pub(crate) use types::{
+    CheckpointOrigin, SavedCorpseLoot, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet,
+};
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
