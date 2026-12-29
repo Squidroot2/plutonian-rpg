@@ -13,7 +13,6 @@ use crate::{
     interaction::InteractionSystems,
     inventory::ItemKind,
     player::Player,
-    save::{BedSaveSet, SaveAtBed, SleepEffectsSet, SleepWithoutSaving},
     world::{AreaId, AreaTerrain, SessionEntity},
 };
 
@@ -158,9 +157,15 @@ fn bomb_light_color(item: ItemKind) -> Color {
     }
 }
 
+/// Triggered by a committed rest (`apply_sleep_effects`) to clear transient
+/// in-flight bombs and bursts without affecting refused or failed rests.
+#[derive(Event, Clone, Copy, Debug)]
+pub(crate) struct ClearTransientBombs;
+
 pub(super) fn register(app: &mut App) {
     app.add_observer(resolve_bomb_detonation)
         .add_observer(spawn_bomb_burst)
+        .add_observer(clear_all_bombs)
         .add_systems(
             Update,
             advance_bombs
@@ -176,18 +181,10 @@ pub(super) fn register(app: &mut App) {
                 clear_bombs_on_death
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
-                clear_bombs_after_rest
-                    .after(BedSaveSet)
-                    .after(SleepEffectsSet),
             ),
-        )
-        .add_systems(OnEnter(GameState::Sleeping), clear_all_bombs);
+        );
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "spawning a thrown bomb binds its thrower, item stats, area ownership, and optional authored scene"
-)]
 pub(super) fn spawn_thrown_bomb(
     commands: &mut Commands,
     visuals: Option<&BombVisuals>,
@@ -464,37 +461,28 @@ fn burst_scale(progress: f32, radius_m: f32) -> Vec3 {
 fn clear_bombs_on_death(
     defeated: Query<(), (With<Player>, Added<Dead>)>,
     bombs: Query<(Entity, &ThrownBomb)>,
+    bursts: Query<Entity, With<BombBurst>>,
     mut cycles: Query<&mut super::DrinkCycle, (With<Player>, Added<Dead>)>,
     mut commands: Commands,
 ) {
     for mut cycle in &mut cycles {
         cycle.cancel();
     }
+    if defeated.is_empty() {
+        return;
+    }
     for (entity, bomb) in &bombs {
         if defeated.contains(bomb.thrower) {
             commands.entity(entity).despawn();
         }
     }
-}
-
-fn clear_bombs_after_rest(
-    save_requests: Option<MessageReader<SaveAtBed>>,
-    sleep_requests: Option<MessageReader<SleepWithoutSaving>>,
-    bombs: Query<Entity, With<ThrownBomb>>,
-    bursts: Query<Entity, With<BombBurst>>,
-    mut commands: Commands,
-) {
-    let slept = save_requests.is_some_and(|mut reader| reader.read().next().is_some())
-        || sleep_requests.is_some_and(|mut reader| reader.read().next().is_some());
-    if !slept {
-        return;
-    }
-    for entity in bombs.iter().chain(bursts.iter()) {
+    for entity in &bursts {
         commands.entity(entity).despawn();
     }
 }
 
 fn clear_all_bombs(
+    _: On<ClearTransientBombs>,
     bombs: Query<Entity, With<ThrownBomb>>,
     bursts: Query<Entity, With<BombBurst>>,
     mut commands: Commands,

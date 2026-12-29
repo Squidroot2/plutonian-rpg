@@ -766,6 +766,7 @@ fn commit_sleep_effects(
     if let Some(log) = event_log.as_deref_mut() {
         log.clear();
     }
+    commands.trigger(crate::consumables::ClearTransientBombs);
     pools.apply(&ranks.effects());
     pools.health.restore();
     for mut health in living_npcs {
@@ -1125,6 +1126,7 @@ pub(super) fn restore_actors(
     if let Some(log) = event_log.as_deref_mut() {
         log.clear();
     }
+    commands.trigger(crate::consumables::ClearTransientBombs);
     let Some(save) = run.checkpoint() else {
         return;
     };

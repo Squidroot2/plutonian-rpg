@@ -3,6 +3,7 @@
 mod bombs;
 mod consumables;
 
+pub(crate) use bombs::ClearTransientBombs;
 pub use bombs::{
     BOMB_BURST_MODELS, BombBurst, BombDetonated, BombVisuals, FROST_BOMB_BURST_MODEL,
     METHANE_BOMB_BURST_MODEL, ThrownBomb,

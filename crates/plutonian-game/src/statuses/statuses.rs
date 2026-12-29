@@ -1178,6 +1178,9 @@ fn route_confirmed_hits(
             }
             continue;
         }
+        if hit.source == hit.target {
+            continue;
+        }
         let Some((item, facts)) = confirmed_hit_facts(attacks.get(hit.source).ok()) else {
             continue;
         };

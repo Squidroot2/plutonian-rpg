@@ -8,8 +8,8 @@ use super::*;
 use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    combat::{Defense, HitReaction, mitigated_damage},
-    consumables::{BombDetonated, DrinkCycle, ThrownBomb},
+    combat::{CombatState, Defense, HitReaction, mitigated_damage},
+    consumables::{BombBurst, BombDetonated, DrinkCycle, ThrownBomb},
     content::{ConsumableEffect, ContentId, Items, Recipes},
     crafting::{ActiveCraftingStation, CraftAmount, CraftRequest, KnownRecipes},
     enemy::Enemy,
@@ -172,6 +172,15 @@ fn assert_point_blank_self_damage(app: &mut App, bomb: ItemKind, self_damage: u1
     app.update();
     start_throw(app, "point_blank");
     finish_throw(app);
+    // Start a melee swing while the point-blank bomb is about to detonate to
+    // guard against self-damage falling through to weapon-hit status routing.
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Left);
     step_until(app, 100, |world| {
         world.query::<&ThrownBomb>().iter(world).next().is_none()
     });
@@ -181,6 +190,13 @@ fn assert_point_blank_self_damage(app: &mut App, bomb: ItemKind, self_damage: u1
         player_hp_after,
         player_hp_before - f64::from(mitigated_damage(self_damage, player_defense)),
         "point-blank {bomb} detonation must apply modest self-damage"
+    );
+    assert!(
+        app.world()
+            .actor_data::<ActorStatuses>()
+            .instances()
+            .is_empty(),
+        "point-blank {bomb} self-damage must not trigger weapon-hit statuses on the thrower"
     );
 }
 
@@ -373,7 +389,7 @@ fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
         );
     };
 
-    // 1. Death clears in-flight bombs.
+    // 1. Death clears both in-flight bombs and active detonation bursts.
     {
         let mut app = playing_game();
         launch_in_flight(&mut app);
@@ -389,12 +405,49 @@ fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
             "player death must clear in-flight bombs"
         );
     }
+    {
+        let mut app = playing_game();
+        place_player_on_flats(&mut app);
+        app.world_mut().resource_mut::<Orbit>().pitch = 1.45;
+        app.update();
+        launch_in_flight(&mut app);
+        step_until(&mut app, 100, |world| {
+            world.query::<&BombBurst>().iter(world).next().is_some()
+        });
+        let player = app.world().player_entity();
+        app.world_mut().entity_mut(player).insert(Dead);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&BombBurst>()
+                .iter(app.world())
+                .count(),
+            0,
+            "player death must clear active detonation bursts"
+        );
+    }
 
-    // 2. Sleep clears in-flight bombs.
+    // 2. Refused sleep (in combat) keeps in-flight bombs; committed sleep clears them.
     {
         let mut app = playing_game();
         let bed = tent_bed(app.world_mut());
         launch_in_flight(&mut app);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Sleeping);
+        app.update();
+        *app.world_mut().resource_mut::<CombatState>() = CombatState::Engaged;
+        app.world_mut().write_message(SleepWithoutSaving::new(bed));
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&ThrownBomb>()
+                .iter(app.world())
+                .count(),
+            1,
+            "refused sleep must not clear in-flight bombs"
+        );
+        *app.world_mut().resource_mut::<CombatState>() = CombatState::default();
         app.world_mut().write_message(SleepWithoutSaving::new(bed));
         app.update();
         app.update();
@@ -404,7 +457,7 @@ fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
                 .iter(app.world())
                 .count(),
             0,
-            "sleeping must clear in-flight bombs"
+            "committed sleep must clear in-flight bombs"
         );
     }
 
