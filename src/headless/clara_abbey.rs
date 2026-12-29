@@ -748,3 +748,328 @@ fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_lea
     assert!(app.world().actor_data::<KnownPowers>().knows(power));
     assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
 }
+fn save_and_reload_at_abbey(app: &mut App) {
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    sleep_through_menu(
+        app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload(app);
+    wait_for_playing(app);
+}
+
+fn raise_focus_at_abbey_bed(app: &mut App, target_focus: u8) {
+    let current = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .rank(AttributeId::Focus);
+    if current >= target_focus {
+        return;
+    }
+    let delta = u32::from(target_focus - current);
+    let mut progress = *app.world().actor_data::<CharacterProgress>();
+    progress.unspent = progress.unspent.saturating_add(delta);
+    *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
+
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    open_allocation_at_bed(
+        app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    for _ in 0..delta {
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Focus),
+        );
+    }
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+    assert_eq!(
+        app.world()
+            .actor_data::<AttributeRanks>()
+            .rank(AttributeId::Focus),
+        target_focus
+    );
+}
+
+fn read_manual_by_id(app: &mut App, item_id: &str) {
+    let item = ItemKind::parse(item_id).expect("valid manual item id");
+    let key = app
+        .world()
+        .actor_data::<Inventory>()
+        .entries()
+        .find(|entry| entry.item == item)
+        .map(|entry| entry.key)
+        .unwrap_or_else(|| panic!("expected {item_id} in inventory"));
+    // Trigger and flush directly so `dismiss_prompt` does not clear
+    // `InventoryNotice` before the caller inspects a refusal message.
+    app.world_mut().resource_mut::<InventoryNotice>().0.clear();
+    app.world_mut().trigger(ReadManual(key));
+    app.world_mut().flush();
+}
+
+fn manual_count(app: &App, item_id: &str) -> u32 {
+    let item = ItemKind::parse(item_id).expect("valid manual item id");
+    app.world().actor_data::<Inventory>().count(item)
+}
+
+fn cast_power_once(app: &mut App, power_id: &str) {
+    let power = ContentId::new(power_id);
+    app.world_mut()
+        .actor_data_mut::<KnownPowers>()
+        .set_active(Some(power))
+        .expect("power is known");
+    let mut uumma = app.world_mut().actor_data_mut::<Uumma>();
+    let max = uumma.maximum();
+    uumma.recover(max);
+    tap_key(app, KeyCode::KeyQ, "q");
+    assert!(
+        app.world().actor_data::<CastCycle>().is_casting(),
+        "expected {power} cast to begin"
+    );
+    step_until(app, 200, |world| {
+        !world.actor_data::<CastCycle>().is_casting()
+    });
+}
+
+fn quest_status(app: &App, quest_id: &str) -> Option<QuestStatus> {
+    app.world()
+        .resource::<QuestJournal>()
+        .status(QuestId::new(quest_id))
+}
+
+fn quest_objective<'a>(app: &'a App, quest_id: &str) -> Option<&'a str> {
+    app.world()
+        .resource::<QuestJournal>()
+        .current_objective(QuestId::new(quest_id))
+}
+
+#[test]
+fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus_and_reloads() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+
+    // Join The Order as a Novice through Elder Brannoc.
+    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
+    assert!(
+        offered_topics(&mut app, NpcId::Brannoc).contains(&"join_order".to_owned()),
+        "join_order should be offered before joining"
+    );
+    talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+
+    let lessons = [
+        (
+            "outward_frost_pulse",
+            "accept_frost_pulse",
+            "report_frost_pulse",
+            "frost_pulse_manual",
+            "frost_pulse",
+            "study_frost_pulse",
+            "practice_frost_pulse",
+            "report_frost_pulse",
+        ),
+        (
+            "outward_rime_bolt",
+            "accept_rime_bolt",
+            "report_rime_bolt",
+            "rime_bolt_manual",
+            "rime_bolt",
+            "study_rime_bolt",
+            "practice_rime_bolt",
+            "report_rime_bolt",
+        ),
+        (
+            "outward_crystal_lance",
+            "accept_crystal_lance",
+            "report_crystal_lance",
+            "crystal_lance_manual",
+            "crystal_lance",
+            "study_crystal_lance",
+            "practice_crystal_lance",
+            "report_crystal_lance",
+        ),
+    ];
+
+    for (
+        quest_id,
+        accept_topic,
+        report_topic,
+        manual_id,
+        power_id,
+        study_obj,
+        practice_obj,
+        report_obj,
+    ) in lessons
+    {
+        let min_focus = app
+            .world()
+            .resource::<Powers>()
+            .get(ContentId::new(power_id))
+            .expect("authored power")
+            .min_focus;
+        assert!(
+            offered_topics(&mut app, NpcId::Brannoc).contains(&accept_topic.to_owned()),
+            "expected topic {accept_topic:?} to be offered"
+        );
+        talk_and_choose(&mut app, NpcId::Brannoc, accept_topic);
+        assert_eq!(quest_status(&app, quest_id), Some(QuestStatus::Active));
+        assert_eq!(quest_objective(&app, quest_id), Some(study_obj));
+        assert_eq!(manual_count(&app, manual_id), 1);
+
+        // Save/reload on the study objective.
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(quest_objective(&app, quest_id), Some(study_obj));
+
+        // Reading with insufficient permanent Focus refuses without consuming the manual.
+        let current_focus = app
+            .world()
+            .actor_data::<AttributeRanks>()
+            .rank(AttributeId::Focus);
+        assert!(
+            current_focus < min_focus,
+            "expected starting Focus {current_focus} < {min_focus} for {power_id}"
+        );
+        read_manual_by_id(&mut app, manual_id);
+        let notice = app.world().resource::<InventoryNotice>().0.as_str();
+        assert!(
+            notice.contains(&min_focus.to_string()),
+            "expected Focus refusal mentioning {min_focus}, got {notice:?}"
+        );
+        assert_eq!(manual_count(&app, manual_id), 1);
+        assert_eq!(quest_objective(&app, quest_id), Some(study_obj));
+
+        // Train and confirm Focus at the abbey guest bed, then study the manual.
+        raise_focus_at_abbey_bed(&mut app, min_focus);
+        read_manual_by_id(&mut app, manual_id);
+        app.update();
+        assert_eq!(manual_count(&app, manual_id), 0);
+        assert!(
+            app.world()
+                .actor_data::<KnownPowers>()
+                .knows(ContentId::new(power_id))
+        );
+        assert_eq!(quest_objective(&app, quest_id), Some(practice_obj));
+
+        // Save/reload on the practice objective.
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(quest_objective(&app, quest_id), Some(practice_obj));
+
+        // Cast the learned outward Power once.
+        cast_power_once(&mut app, power_id);
+        assert_eq!(quest_objective(&app, quest_id), Some(report_obj));
+
+        // Save/reload on the report objective.
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(quest_objective(&app, quest_id), Some(report_obj));
+
+        // Report back to Elder Brannoc.
+        talk_and_choose(&mut app, NpcId::Brannoc, report_topic);
+        assert_eq!(quest_status(&app, quest_id), Some(QuestStatus::Completed));
+    }
+}
+
+#[test]
+fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+
+    // Exhaust inventory entry keys so CanCarry fails cleanly.
+    let saved_next_key = app.world().actor_data::<Inventory>().next_key;
+    app.world_mut().actor_data_mut::<Inventory>().next_key = u32::MAX;
+    let reply = talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
+    assert!(
+        reply.to_lowercase().contains("full"),
+        "expected full-pack refusal, got {reply:?}"
+    );
+    assert_eq!(quest_status(&app, "outward_frost_pulse"), None);
+    assert_eq!(manual_count(&app, "frost_pulse_manual"), 0);
+
+    // Restore space and pre-teach Frost Pulse for early credit without a duplicate manual.
+    app.world_mut().actor_data_mut::<Inventory>().next_key = saved_next_key;
+    app.world_mut()
+        .actor_data_mut::<KnownPowers>()
+        .learn(ContentId::new("frost_pulse"));
+    talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
+    assert_eq!(
+        quest_status(&app, "outward_frost_pulse"),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(manual_count(&app, "frost_pulse_manual"), 0);
+    assert_eq!(
+        quest_objective(&app, "outward_frost_pulse"),
+        Some("practice_frost_pulse")
+    );
+}
+
+#[test]
+fn mystic_background_is_acknowledged_when_joining_via_outward_elder_without_skipping_lessons() {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    let player = app.world().player_entity();
+    app.world_mut()
+        .entity_mut(player)
+        .insert(BackgroundId::Mystic);
+    let reply = talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+    assert!(
+        reply.contains("steady your sight") || reply.contains("past training"),
+        "expected Mystic flavor acknowledgment, got {reply:?}"
+    );
+    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+    assert!(
+        offered_topics(&mut app, NpcId::Brannoc).contains(&"accept_frost_pulse".to_owned()),
+        "Mystic background must not skip the Novice lessons"
+    );
+}
+
+#[test]
+fn killing_outward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
+ {
+    let mut app = playing_game();
+    enter_high_ice(&mut app);
+    talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+    talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
+    assert_eq!(
+        quest_status(&app, "outward_frost_pulse"),
+        Some(QuestStatus::Active)
+    );
+
+    let brannoc = member(app.world_mut(), NpcId::Brannoc);
+    strike_down(&mut app, brannoc);
+    app.update();
+    assert_eq!(
+        quest_status(&app, "outward_frost_pulse"),
+        Some(QuestStatus::Failed)
+    );
+    assert_ne!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<DialogueCatalog>()
+                .notice_text(NoticeId::QuestMainThreadBroken)
+        ),
+        "killing the Outward Elder must not fire THE THREAD IS BROKEN"
+    );
+
+    // The carried manual remains readable once permanent Focus qualifies.
+    let min_focus = app
+        .world()
+        .resource::<Powers>()
+        .get(ContentId::new("frost_pulse"))
+        .expect("authored power")
+        .min_focus;
+    raise_focus_at_abbey_bed(&mut app, min_focus);
+    read_manual_by_id(&mut app, "frost_pulse_manual");
+    app.update();
+    assert_eq!(manual_count(&app, "frost_pulse_manual"), 0);
+    assert!(
+        app.world()
+            .actor_data::<KnownPowers>()
+            .knows(ContentId::new("frost_pulse"))
+    );
+}
