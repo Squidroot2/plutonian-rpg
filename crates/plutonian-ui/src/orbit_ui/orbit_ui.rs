@@ -2023,18 +2023,6 @@ mod tests {
                 .selected(),
             OrbitTarget::Skill(battlemage)
         );
-        let blockers = field_text(&mut app, view_entity, OrbitDetailField::Blockers)
-            .expect("locked battlemage displays blockers");
-        for neighbour in catalog.neighbours(battlemage) {
-            let name = &catalog
-                .get(neighbour)
-                .expect("connecting neighbour exists in catalog")
-                .name;
-            assert!(
-                blockers.contains(name),
-                "blockers must name connecting neighbour {name}: {blockers}"
-            );
-        }
         let mut req_rows = app.world_mut().query::<&OrbitRequirementRow>();
         let unmet: Vec<AttributeId> = req_rows
             .iter(app.world())

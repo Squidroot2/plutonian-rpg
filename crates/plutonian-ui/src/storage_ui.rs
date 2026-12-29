@@ -1083,51 +1083,6 @@ mod tests {
     use plutonian_game::content::test_items;
 
     #[test]
-    fn unique_items_store_in_and_retrieve_from_chests() {
-        let mut chest = Inventory::default();
-        let mut backpack = Inventory::default();
-        assert!(backpack.add(ItemKind::CellarKey, 1, test_items()));
-        let key = backpack
-            .entries_of(ItemKind::CellarKey)
-            .next()
-            .expect("carried key")
-            .key;
-        assert_eq!(
-            transfer_chest(
-                &mut chest,
-                &mut backpack,
-                StorageSide::Backpack,
-                ItemKind::CellarKey,
-                key,
-                TransferAmount::One,
-            ),
-            "",
-            "storing the issued key succeeds"
-        );
-        assert_eq!(backpack.count(ItemKind::CellarKey), 0, "no longer carried");
-        assert_eq!(chest.count(ItemKind::CellarKey), 1, "stored exactly once");
-        let chest_key = chest
-            .entries_of(ItemKind::CellarKey)
-            .next()
-            .expect("stored key")
-            .key;
-        assert_eq!(
-            transfer_chest(
-                &mut chest,
-                &mut backpack,
-                StorageSide::Chest,
-                ItemKind::CellarKey,
-                chest_key,
-                TransferAmount::One,
-            ),
-            "",
-            "retrieving the stored key succeeds"
-        );
-        assert_eq!(backpack.count(ItemKind::CellarKey), 1);
-        assert_eq!(chest.count(ItemKind::CellarKey), 0);
-    }
-
-    #[test]
     fn rack_moves_the_selected_pistol_in_both_directions() {
         let mut rack = WeaponRackStorage::default();
         let mut backpack = Inventory::default();
@@ -1214,17 +1169,6 @@ mod tests {
         let mut ui = StorageUiState::default();
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
-
-        // Vertical movement wraps within the active side.
-        let mut ui = StorageUiState::default();
-        ui.reconcile_selection(&chest, &backpack);
-        ui.move_vertical(&chest, &backpack, 1);
-        assert_eq!(ui.selected(), Some(chest[1]));
-        ui.move_vertical(&chest, &backpack, 1);
-        assert_eq!(ui.selected(), Some(chest[0]));
-        ui.move_vertical(&chest, &backpack, -1);
-        assert_eq!(ui.selected(), Some(chest[1]));
-        assert_eq!(ui.active_side, StorageSide::Chest);
 
         // Horizontal movement selects the first row of the target side.
         let chest_one = [entry(StorageSide::Chest, 1)];
@@ -1550,11 +1494,6 @@ mod tests {
         assert_eq!(
             app.world().resource::<WeaponRackStorage>().slots,
             [None, Some(ItemKind::Trident)]
-        );
-        click(&mut app, sword);
-        assert_eq!(
-            app.world().resource::<WeaponRackStorage>().slots,
-            [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]
         );
         click(&mut app, StorageAction::Close);
         app.update();

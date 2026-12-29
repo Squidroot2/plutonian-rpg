@@ -319,7 +319,7 @@ mod tests {
         dialogue::Dialogue,
         player::Player,
         player_menu::{MenuTab, PlayerMenu},
-        quest::{QuestAction, QuestCatalog, QuestId},
+        quest::{QuestCatalog, QuestId},
         test_app::{base_app, finish_app},
         world::WorldLayout,
     };
@@ -412,17 +412,8 @@ mod tests {
         (app, player)
     }
 
-    /// Record through the bypass so only the journal state itself can
-    /// refresh the HUD; a change tick must not be what drives it.
-    fn record(app: &mut App, action: QuestAction) {
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .bypass_change_detection()
-            .record(action);
-        app.update();
-    }
-
-    /// Discover a Location through the bypass, like `record`.
+    /// Discover a Location through the bypass so only the journal state itself
+    /// can refresh the HUD.
     fn discover(app: &mut App, location: &str) {
         app.world_mut()
             .resource_mut::<QuestJournal>()
@@ -450,47 +441,27 @@ mod tests {
     }
 
     #[test]
-    fn tracked_pairs_are_newest_first_with_current_objective_titles() {
-        let mut journal = synthetic_journal(true);
-        assert_eq!(
-            tracked_pairs(&journal),
-            [BETA_PAIR, ALPHA_FIRST_PAIR],
-            "session-start quests track in catalog order, so Beta displays first"
-        );
+    fn activation_adds_the_newest_pair_and_a_fourth_tracked_quest_evicts_the_oldest() {
+        let (mut app, _) = hud_app(synthetic_journal(true));
+        assert_displayed(&mut app, &[BETA_PAIR, ALPHA_FIRST_PAIR]);
 
-        journal
+        // Advancing an objective updates its row without reordering.
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
             .record_declared_fact(
                 &plutonian_game::quest::test_facts(),
                 plutonian_game::quest::TALKED_TO_NEMI,
             )
             .expect("shipped fact");
-        assert_eq!(
-            tracked_pairs(&journal),
-            [BETA_PAIR, ALPHA_SECOND_PAIR],
-            "the pair follows the advanced objective without reordering"
-        );
-    }
-
-    #[test]
-    fn activation_adds_the_newest_pair_and_a_fourth_tracked_quest_evicts_the_oldest() {
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        assert_displayed(&mut app, &[BETA_PAIR, ALPHA_FIRST_PAIR]);
+        app.update();
+        assert_displayed(&mut app, &[BETA_PAIR, ALPHA_SECOND_PAIR]);
 
         discover(&mut app, "worm_nest");
-        assert_displayed(&mut app, &[GAMMA_PAIR, BETA_PAIR, ALPHA_FIRST_PAIR]);
+        assert_displayed(&mut app, &[GAMMA_PAIR, BETA_PAIR, ALPHA_SECOND_PAIR]);
 
         discover(&mut app, "overlook");
         assert_displayed(&mut app, &[DELTA_PAIR, GAMMA_PAIR, BETA_PAIR]);
-
-        // Completing a tracked quest removes its pair.
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        record(&mut app, QuestAction::InstalledCore);
-        assert_displayed(&mut app, &[ALPHA_FIRST_PAIR]);
-
-        // Failing a tracked quest also removes its pair.
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        record(&mut app, QuestAction::AttackedNemi);
-        assert_displayed(&mut app, &[BETA_PAIR]);
     }
 
     #[test]

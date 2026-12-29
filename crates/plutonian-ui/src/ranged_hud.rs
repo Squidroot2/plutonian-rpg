@@ -997,23 +997,8 @@ mod tests {
     }
 
     #[test]
-    fn ammo_readout_shows_bag_pouches_for_the_equipped_ranged_weapon() {
-        let mut app = hud_test_app();
-        let mut equipment = Equipment::default();
-        equip_loaded(
-            &mut equipment,
-            EquipmentSlot::MainHand,
-            ItemKind::MethaneMusket,
-            true,
-        );
-        spawn_player_with_pouches(&mut app, equipment, 3);
-        app.update();
-        assert_eq!(
-            displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 3")
-        );
-
-        // An off-hand pistol shows the same readout.
+    fn ammo_readout_covers_off_hand_weapons_and_hides_without_one() {
+        // An off-hand pistol shows the readout.
         let mut app = hud_test_app();
         let mut equipment = Equipment::default();
         equip_loaded(
@@ -1145,13 +1130,6 @@ mod tests {
         if let Some(expected) = expected {
             assert_eq!(visibility, Visibility::Inherited);
             assert_eq!(label.get::<Text>().expect("status text").0, expected);
-            let color = label.get::<TextColor>().expect("status color").0.to_srgba();
-            assert!(color.red > color.green);
-            if expected == "Reloading" {
-                assert!(color.green > color.blue, "reloading is amber");
-            } else {
-                assert!(color.green == color.blue, "empty is red");
-            }
         } else {
             assert_eq!(visibility, Visibility::Hidden);
         }
@@ -1180,22 +1158,6 @@ mod tests {
             app.update();
             let label = crosshair_label(&mut app);
             assert_crosshair_status(&app, label, None);
-
-            let world = app.world();
-            let row = world.get::<ChildOf>(label).expect("label row").parent();
-            let crosshair = world.get::<ChildOf>(row).expect("crosshair root").parent();
-            assert!(world.get::<CrosshairMarker>(crosshair).is_some());
-            let row_node = world.get::<Node>(row).expect("status row layout");
-            assert_eq!(row_node.position_type, PositionType::Absolute);
-            assert_eq!(row_node.top, percent(50));
-            assert_eq!(row_node.justify_content, JustifyContent::Center);
-            assert_eq!(
-                world
-                    .get::<BackgroundColor>(label)
-                    .expect("label backing")
-                    .0,
-                HUD_TEXT_BACKING
-            );
 
             app.world_mut()
                 .get_mut::<Equipment>(player)

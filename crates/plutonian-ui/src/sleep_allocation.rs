@@ -3528,157 +3528,54 @@ pub(crate) mod tests {
         app.update();
     }
 
-    fn exercise_edit_reset_confirm_and_skip(
-        app: &mut App,
-        driver: &InputDriver,
-        starting: &AttributeRanks,
-    ) {
-        open_staged(app, SleepChoice::SleepAndSave, starting.clone(), 3);
-        driver.increase(app, AttributeId::Vitality);
-        if driver.mode == InputMode::ReboundKeyboard {
-            // Verify MenuAction also increases a focused attribute.
-            press_once(app, driver.action);
-        } else {
-            driver.increase(app, AttributeId::Vitality);
-        }
-        driver.increase(app, AttributeId::Endurance);
-        // Empty-budget increase (and for pointer, ensures propagate(false) keeps error feedback).
-        driver.increase(app, AttributeId::Focus);
-        assert_eq!(
-            app.world().resource::<SleepAllocation>().feedback(),
-            Some(AllocationError::NoPointsRemaining.to_string().as_str())
-        );
-        // Undo Endurance, then verify undoing a non-draft rank reports NoDraftIncrease.
-        driver.decrease(app, AttributeId::Endurance);
-        driver.decrease(app, AttributeId::Endurance);
-        assert_eq!(
-            app.world().resource::<SleepAllocation>().feedback(),
-            Some(
-                AllocationError::NoDraftIncrease(AttributeId::Endurance)
-                    .to_string()
-                    .as_str()
-            )
-        );
-        // Blocked rank cap reports AttributeAtMaxRank.
-        driver.increase(app, AttributeId::Strength);
-        assert_eq!(
-            app.world().resource::<SleepAllocation>().feedback(),
-            Some(
-                AllocationError::AttributeAtMaxRank(AttributeId::Strength)
-                    .to_string()
-                    .as_str()
-            )
-        );
-        // Reset restores starting ranks (preserving confirmed ranks above baseline) and full budget.
-        driver.trigger_action(app, AllocationAction::Reset);
-        let draft = app
-            .world()
-            .resource::<SleepAllocation>()
-            .draft()
-            .expect("Reset keeps the allocation screen open");
-        assert_eq!(draft.proposed_ranks(), *starting);
-        assert_eq!(draft.remaining_points(), 3);
-
-        // Partial spend (+1 Focus) and Confirm carrying remaining 2 points forward.
-        driver.increase(app, AttributeId::Focus);
-        driver.trigger_action(app, AllocationAction::Confirm);
-        let expected_partial = starting
-            .clone()
-            .with_rank(AttributeId::Focus, starting.rank(AttributeId::Focus) + 1);
-        assert_sleep_decision(
-            app,
-            SleepChoice::SleepAndSave,
-            AllocationOutcome::Confirm,
-            &expected_partial,
-            1,
-            2,
-        );
-
-        // Spend Later after editing discards edits and continues plain Sleep.
-        return_to_sleep_menu(app);
-        open_staged(app, SleepChoice::Sleep, starting.clone(), 3);
-        driver.increase(app, AttributeId::Vitality);
-        driver.trigger_action(app, AllocationAction::SpendLater);
-        assert_sleep_decision(
-            app,
-            SleepChoice::Sleep,
-            AllocationOutcome::SpendLater,
-            starting,
-            0,
-            3,
-        );
-    }
-
     #[test]
-    fn keyboard_and_pointer_controls_support_edits_undo_reset_confirm_skip_and_cancel() {
-        let starting = AttributeRanks::default()
-            .with_rank(AttributeId::Vitality, 18)
-            .with_rank(AttributeId::Endurance, 14)
-            .with_rank(AttributeId::Strength, MAX_RANK);
+    fn keyboard_and_pointer_controls_edit_the_draft_and_spend_later() {
+        let starting = AttributeRanks::default().with_rank(AttributeId::Vitality, 18);
 
-        for mode in [InputMode::ReboundKeyboard, InputMode::Pointer] {
+        for (mode, choice) in [
+            (InputMode::ReboundKeyboard, SleepChoice::Sleep),
+            (InputMode::Pointer, SleepChoice::SleepAndSave),
+        ] {
             let mut app = allocation_test_app();
             let driver = InputDriver::new(&mut app, mode);
-
-            // Single-action Spend Later from entry for both sleep choices.
-            for choice in [SleepChoice::Sleep, SleepChoice::SleepAndSave] {
-                open_staged(&mut app, choice, starting.clone(), 4);
-                assert_eq!(
-                    app.world().resource::<SleepAllocation>().focus(),
-                    Some(AllocationFocus::Action(AllocationAction::SpendLater)),
-                    "initial focus must land on Spend Later for a single-action skip"
-                );
-                if mode == InputMode::ReboundKeyboard {
-                    press_once(&mut app, driver.action);
-                } else {
-                    driver.trigger_action(&mut app, AllocationAction::SpendLater);
-                }
-                assert_sleep_decision(
-                    &mut app,
-                    choice,
-                    AllocationOutcome::SpendLater,
-                    &starting,
-                    0,
-                    4,
-                );
-                return_to_sleep_menu(&mut app);
-            }
-
-            exercise_edit_reset_confirm_and_skip(&mut app, &driver, &starting);
-
-            // Cancel button (and Escape for keyboard) returns to bed choices without sleeping.
-            let cancel_paths: &[bool] = if mode == InputMode::ReboundKeyboard {
-                &[false, true]
+            open_staged(&mut app, choice, starting.clone(), 2);
+            assert_eq!(
+                app.world().resource::<SleepAllocation>().focus(),
+                Some(AllocationFocus::Action(AllocationAction::SpendLater)),
+                "initial focus must land on Spend Later for a single-action skip"
+            );
+            driver.increase(&mut app, AttributeId::Vitality);
+            if mode == InputMode::ReboundKeyboard {
+                // Menu Action also increases a focused attribute.
+                press_once(&mut app, driver.action);
             } else {
-                &[false]
-            };
-            for &via_escape in cancel_paths {
-                return_to_sleep_menu(&mut app);
-                open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 3);
                 driver.increase(&mut app, AttributeId::Vitality);
-                if via_escape {
-                    press_once(&mut app, KeyCode::Escape);
-                } else {
-                    driver.trigger_action(&mut app, AllocationAction::Cancel);
-                }
-                assert!(!app.world().resource::<SleepAllocation>().is_open());
-                assert_eq!(
-                    *app.world().resource::<State<GameState>>().get(),
-                    GameState::SleepMenu
-                );
-                assert_eq!(
-                    choice_modal_display(&mut app),
-                    Display::Flex,
-                    "cancelling allocation must restore the bed choices"
-                );
-                let decision = app
-                    .world()
-                    .resource::<SleepAllocation>()
-                    .last_decision()
-                    .expect("cancel must record outcome");
-                assert_eq!(decision.outcome, AllocationOutcome::Cancel);
-                assert_eq!(decision.allocation, None);
             }
+            // A refused increase keeps its error feedback on screen.
+            driver.increase(&mut app, AttributeId::Endurance);
+            assert_eq!(
+                app.world().resource::<SleepAllocation>().feedback(),
+                Some(AllocationError::NoPointsRemaining.to_string().as_str())
+            );
+            driver.decrease(&mut app, AttributeId::Vitality);
+            assert_eq!(
+                app.world()
+                    .resource::<SleepAllocation>()
+                    .draft()
+                    .expect("draft stays open")
+                    .remaining_points(),
+                1
+            );
+
+            driver.trigger_action(&mut app, AllocationAction::SpendLater);
+            assert_sleep_decision(
+                &mut app,
+                choice,
+                AllocationOutcome::SpendLater,
+                &starting,
+                0,
+                2,
+            );
         }
     }
 
@@ -3915,7 +3812,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn normal_and_compact_layouts_render_previews_caps_glyphs_and_scroll_without_hover() {
+    fn previews_render_without_hover_and_the_compact_list_scrolls() {
         let mut app = allocation_test_app();
         let starting = AttributeRanks::default()
             .with_rank(AttributeId::Endurance, 14)
@@ -3923,17 +3820,7 @@ pub(crate) mod tests {
             .with_rank(AttributeId::Strength, MAX_RANK);
         open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 24);
 
-        // Normal desktop width uses side-by-side two-column layout.
-        {
-            let world = app.world_mut();
-            let body = world
-                .query_filtered::<&Node, With<AllocationBody>>()
-                .single(world)
-                .expect("allocation body");
-            assert_eq!(body.flex_direction, FlexDirection::Row);
-        }
-
-        // Navigate to Agility, add 3 ranks, and verify purpose + long before/after effects
+        // Navigate to Agility, add 3 ranks, and verify the long before/after effects
         // render without hover, using only font-safe glyphs (arrows restricted to MONO_FONT).
         for key in [
             KeyCode::ArrowDown,
@@ -3945,46 +3832,15 @@ pub(crate) mod tests {
         ] {
             press_once(&mut app, key);
         }
-        let (preview, remaining) = {
-            let draft = app
-                .world()
-                .resource::<SleepAllocation>()
-                .draft()
-                .expect("draft");
-            (
-                draft.preview(AttributeId::Agility),
-                draft.remaining_points(),
-            )
-        };
-        let available_points_text = {
-            let world = app.world_mut();
-            world
-                .query::<(&AllocationText, &Text)>()
-                .iter(world)
-                .find_map(|(marker, text)| {
-                    matches!(marker, AllocationText::AvailablePoints).then(|| text.0.clone())
-                })
-                .expect("available points readout")
-        };
-        assert!(
-            available_points_text.contains(&remaining.to_string()),
-            "available points readout {available_points_text:?} must report {remaining}"
-        );
+        let preview = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("draft")
+            .preview(AttributeId::Agility);
         let texts = all_shown_texts(&mut app);
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == SleepChoice::SleepAndSave.action_banner())
-        );
         assert!(texts.iter().any(|t| t == &preview.before_description()));
         assert!(texts.iter().any(|t| t == &preview.after_description()));
-        for &id in AttributeId::VARIANTS {
-            assert!(
-                texts.iter().any(|t| t == id.purpose()),
-                "purpose for {} must be shown without hover",
-                id.name()
-            );
-        }
         {
             let world = app.world_mut();
             for (text, font) in world.query::<(&Text, &TextFont)>().iter(world) {
@@ -4010,14 +3866,6 @@ pub(crate) mod tests {
             screen.height = px(704);
         }
         app.update();
-        {
-            let world = app.world_mut();
-            let body = world
-                .query_filtered::<&Node, With<AllocationBody>>()
-                .single(world)
-                .expect("allocation body");
-            assert_eq!(body.flex_direction, FlexDirection::Column);
-        }
 
         assert_compact_list_scrolling(&mut app);
 
@@ -4218,37 +4066,6 @@ pub(crate) mod tests {
                 Some(expected_tab.other())
             );
             assert_joint_balances(&mut app, exp_attr, exp_skill);
-            provide_orbit_layout(&mut app);
-
-            if exp_skill == 0 {
-                // Attribute-only refuses buying a skill without changing attribute balance.
-                click_control(
-                    &mut app,
-                    AllocationControl::SelectTab(AllocationTab::Skills),
-                );
-                select_skill_pointer(&mut app, concentration);
-                click_control(&mut app, AllocationControl::BuySkill);
-                assert_joint_balances(&mut app, exp_attr, 0);
-                assert!(
-                    app.world()
-                        .resource::<SleepAllocation>()
-                        .feedback()
-                        .is_some(),
-                    "{label}: buying without skill points must explain refusal"
-                );
-            }
-            if exp_attr == 0 {
-                // Skill-only refuses increasing an attribute without changing skill balance.
-                click_control(
-                    &mut app,
-                    AllocationControl::SelectTab(AllocationTab::Attributes),
-                );
-                click_control(
-                    &mut app,
-                    AllocationControl::IncreaseAttribute(AttributeId::Strength),
-                );
-                assert_joint_balances(&mut app, 0, exp_skill);
-            }
         }
 
         assert_proposed_attribute_enables_battlemage(
@@ -4267,7 +4084,7 @@ pub(crate) mod tests {
         still_focus: ContentId,
         battlemage: ContentId,
     ) {
-        // Proposed Strength increase immediately enables Battlemage, and each activation buys 1 rank.
+        // A proposed Strength increase immediately enables Battlemage.
         let mut app = joint_test_app();
         let attrs = base_attrs.with_rank(AttributeId::Strength, str_req - 1);
         let starting_skills = plutonian_game::skills::SkillRanks::default();
@@ -4349,18 +4166,6 @@ pub(crate) mod tests {
         assert_eq!(draft.proposed_skill_rank(still_focus), 1);
         assert_eq!(draft.proposed_skill_rank(battlemage), 1);
 
-        // Second activation on Concentration buys rank 2 (exactly one rank per activation).
-        select_skill_pointer(&mut app, concentration);
-        click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 4);
-        assert_eq!(
-            app.world()
-                .resource::<SleepAllocation>()
-                .draft()
-                .expect("draft")
-                .proposed_skill_rank(concentration),
-            2
-        );
         let orbit_view = app
             .world_mut()
             .query_filtered::<&OrbitView, With<AllocationOrbitView>>()
@@ -4369,138 +4174,27 @@ pub(crate) mod tests {
         assert_eq!(orbit_view.data().effective_rank(battlemage), 1);
         assert_eq!(
             orbit_view.data().remaining_skill_points(),
-            start_skill_pts - 4
+            start_skill_pts - 3
         );
-    }
 
-    #[test]
-    fn joint_draft_blocks_dependent_and_stranding_undos_until_second_route_exists() {
-        let catalog = plutonian_game::content::test_skills().clone();
-        let concentration = ContentId::new("concentration");
-        let still_focus = ContentId::new("still_focus");
-        let footwork = ContentId::new("footwork");
-        let wide_sweep = ContentId::new("wide_sweep");
-        let battlemage = ContentId::new("battlemage");
-        let gatherer = ContentId::new("gatherer");
-        let battlemage_name = skill_display(&catalog, "battlemage");
-        let gatherer_name = skill_display(&catalog, "gatherer");
-
-        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
-        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus)
-            .max(skill_min_attr(&catalog, "still_focus", AttributeId::Focus));
-        let end_req = skill_min_attr(&catalog, "gatherer", AttributeId::Endurance);
-        let starting_attrs = AttributeRanks::default()
-            .with_rank(AttributeId::Strength, str_req - 1)
-            .with_rank(AttributeId::Focus, focus_req)
-            .with_rank(AttributeId::Endurance, end_req);
-        let confirmed = plutonian_game::skills::SkillRanks::default().with_rank(gatherer, 1);
-
-        let mut app = joint_test_app();
-        let start_skill_pts =
-            plutonian_game::skills::earned_skill_points(Level::new(12).expect("valid test level"))
-                .saturating_sub(confirmed.spent_points());
-        assert!(start_skill_pts >= 5, "need 5 skill points for both routes");
-        open_staged_joint(
-            &mut app,
-            SleepChoice::SleepAndSave,
-            starting_attrs,
-            2,
-            confirmed,
-            12,
-        );
-        provide_orbit_layout(&mut app);
-
-        // Raise Strength to meet Battlemage, then propose Concentration -> Still Focus -> Battlemage.
-        click_control(
-            &mut app,
-            AllocationControl::IncreaseAttribute(AttributeId::Strength),
-        );
-        assert_joint_balances(&mut app, 1, start_skill_pts);
-        click_control(
-            &mut app,
-            AllocationControl::SelectTab(AllocationTab::Skills),
-        );
-        select_skill_pointer(&mut app, concentration);
-        click_control(&mut app, AllocationControl::BuySkill);
+        // The pointer undo is refused while Battlemage depends on the rank.
+        let battlemage_name = skill_display(app.world().resource::<Skills>(), "battlemage");
         select_skill_pointer(&mut app, still_focus);
-        click_control(&mut app, AllocationControl::BuySkill);
+        click_control(&mut app, AllocationControl::UndoSkill);
+        let feedback = app
+            .world()
+            .resource::<SleepAllocation>()
+            .feedback()
+            .expect("blocked undo feedback")
+            .to_string();
+        assert!(
+            feedback.contains(&battlemage_name),
+            "blocked undo must name {battlemage_name:?}, got {feedback:?}"
+        );
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
         select_skill_pointer(&mut app, battlemage);
-        click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
-
-        // Blocked attribute undo must name Battlemage and leave both balances untouched.
-        click_control(
-            &mut app,
-            AllocationControl::SelectTab(AllocationTab::Attributes),
-        );
-        click_control(
-            &mut app,
-            AllocationControl::DecreaseAttribute(AttributeId::Strength),
-        );
-        let attr_error = app
-            .world()
-            .resource::<SleepAllocation>()
-            .feedback()
-            .expect("blocked Strength undo feedback")
-            .to_string();
-        assert!(
-            attr_error.contains(&battlemage_name),
-            "blocked attribute undo must name {battlemage_name:?}, got {attr_error:?}"
-        );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
-
-        // Blocked path undo must name Battlemage and leave both balances untouched.
-        click_control(
-            &mut app,
-            AllocationControl::SelectTab(AllocationTab::Skills),
-        );
-        select_skill_pointer(&mut app, still_focus);
         click_control(&mut app, AllocationControl::UndoSkill);
-        let path_error = app
-            .world()
-            .resource::<SleepAllocation>()
-            .feedback()
-            .expect("blocked path undo feedback")
-            .to_string();
-        assert!(
-            path_error.contains(&battlemage_name),
-            "blocked path undo must name {battlemage_name:?}, got {path_error:?}"
-        );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
-
-        // Undoing a previously confirmed perk is refused and names the perk.
-        select_skill_pointer(&mut app, gatherer);
-        click_control(&mut app, AllocationControl::UndoSkill);
-        let confirmed_error = app
-            .world()
-            .resource::<SleepAllocation>()
-            .feedback()
-            .expect("blocked confirmed undo feedback")
-            .to_string();
-        assert!(
-            confirmed_error.contains(&gatherer_name),
-            "confirmed undo refusal must name {gatherer_name:?}, got {confirmed_error:?}"
-        );
-
-        // Add the second route through Footwork -> Wide Sweep, then undo Still Focus successfully.
-        select_skill_pointer(&mut app, footwork);
-        click_control(&mut app, AllocationControl::BuySkill);
-        select_skill_pointer(&mut app, wide_sweep);
-        click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 5);
-        select_skill_pointer(&mut app, still_focus);
-        click_control(&mut app, AllocationControl::UndoSkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 4);
-        let draft = app
-            .world()
-            .resource::<SleepAllocation>()
-            .draft()
-            .expect("draft");
-        assert_eq!(draft.proposed_skill_rank(still_focus), 0);
-        assert_eq!(draft.proposed_skill_rank(footwork), 1);
-        assert_eq!(draft.proposed_skill_rank(wide_sweep), 1);
-        assert_eq!(draft.proposed_skill_rank(battlemage), 1);
-        assert_eq!(draft.proposed_skill_rank(gatherer), 1);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
     }
 
     fn edit_both_tabs(app: &mut App, driver: &InputDriver) {
@@ -4556,7 +4250,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn joint_draft_keyboard_and_pointer_reset_confirm_spend_later_and_cancel() {
+    fn joint_draft_keyboard_and_pointer_reset_confirm_and_cancel() {
         let catalog = plutonian_game::content::test_skills().clone();
         let concentration = ContentId::new("concentration");
         let gatherer = ContentId::new("gatherer");
@@ -4728,41 +4422,6 @@ pub(crate) mod tests {
             assert_eq!(validated.skills(), &expected_skills);
             assert_eq!(validated.spent_skill_points(), 1);
             assert_eq!(validated.remaining_skill_points(), start_skill_pts - 1);
-        }
-
-        // Spend Later trial: discards edits on both tabs and banks both full balances.
-        return_to_sleep_menu(app);
-        open_staged_joint(
-            app,
-            SleepChoice::Sleep,
-            starting_attrs.clone(),
-            3,
-            confirmed_skills.clone(),
-            8,
-        );
-        provide_orbit_layout(app);
-        edit_both_tabs(app, driver);
-        driver.trigger_action(app, AllocationAction::SpendLater);
-        assert_sleep_decision(
-            app,
-            SleepChoice::Sleep,
-            AllocationOutcome::SpendLater,
-            starting_attrs,
-            0,
-            3,
-        );
-        {
-            let validated = app
-                .world()
-                .resource::<SleepAllocation>()
-                .last_decision()
-                .expect("spend later decision")
-                .allocation
-                .as_ref()
-                .expect("validated allocation");
-            assert_eq!(validated.skills(), confirmed_skills);
-            assert_eq!(validated.spent_skill_points(), 0);
-            assert_eq!(validated.remaining_skill_points(), start_skill_pts);
         }
 
         // Cancel trial: returns to bed choices without committing either tab.

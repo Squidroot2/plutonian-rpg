@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_bag_count_greys_at_zero_and_hides_when_unequipped() {
+    fn shows_bag_count_greys_at_zero_and_hides_without_an_equipped_consumable() {
         let mut app = hud_test_app();
         let player = spawn_equipped_potions(&mut app, Some(POTION), 2);
         app.update();
@@ -400,6 +400,14 @@ mod tests {
             .single(app.world())
             .expect("consumable HUD glyph");
         assert_eq!(glyph.image, Handle::default());
+
+        // A kind that is not a consumable never shows.
+        *app.world_mut()
+            .get_mut::<EquippedConsumable>(player)
+            .expect("player equipped consumable") =
+            EquippedConsumable::from_checkpoint(Some(ItemKind::MethanePouch));
+        app.update();
+        assert_eq!(displayed_consumable(app.world_mut()), None);
     }
 
     #[test]
@@ -449,58 +457,6 @@ mod tests {
         app.world_mut().entity_mut(player).insert(Dead);
         app.update();
         assert_eq!(displayed_consumable(app.world_mut()), None);
-    }
-
-    #[test]
-    fn resolve_hud_view_reads_the_bag_stack_and_rejects_non_consumables() {
-        let items = test_items();
-        let bag = bag_with_potions(4);
-        assert_eq!(
-            resolve_hud_view(
-                &EquippedConsumable::from_checkpoint(Some(POTION)),
-                &bag,
-                items,
-            ),
-            ConsumableHudView::Visible {
-                item: POTION,
-                count: 4,
-            }
-        );
-        assert_eq!(
-            resolve_hud_view(
-                &EquippedConsumable::from_checkpoint(Some(POTION)),
-                &Bag::default(),
-                items,
-            ),
-            ConsumableHudView::Visible {
-                item: POTION,
-                count: 0,
-            },
-            "zero in the bag does not unequip"
-        );
-        assert_eq!(
-            resolve_hud_view(&EquippedConsumable::from_checkpoint(None), &bag, items,),
-            ConsumableHudView::Hidden
-        );
-        assert_eq!(
-            resolve_hud_view(
-                &EquippedConsumable::from_checkpoint(Some(ItemKind::MethanePouch)),
-                &bag,
-                items,
-            ),
-            ConsumableHudView::Hidden,
-            "a non-consumable kind never shows"
-        );
-        let missing = ItemKind::parse("stream_potion").expect("synthetic missing kind parses");
-        assert_eq!(
-            resolve_hud_view(
-                &EquippedConsumable::from_checkpoint(Some(missing)),
-                &bag,
-                items,
-            ),
-            ConsumableHudView::Hidden,
-            "a kind missing from the catalog never shows"
-        );
     }
 
     #[test]

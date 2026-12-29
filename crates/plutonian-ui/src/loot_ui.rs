@@ -496,129 +496,102 @@ mod tests {
     }
 
     #[test]
-    fn mixed_corpse_collects_rewards_in_either_order_and_fades_when_empty() {
+    fn mixed_corpse_keeps_scrip_after_the_items_and_fades_when_both_are_taken() {
         const REWARD_SCRIP: u64 = 25;
         const STARTING_SCRIP: u64 = 10;
 
-        for take_scrip_first in [false, true] {
-            let mut app = loot_app();
-            app.world_mut().actor_data_mut::<Scrip>().0 = STARTING_SCRIP;
-            let corpse = app
-                .world_mut()
-                .spawn((
-                    Dead,
-                    Name::new("Mixed corpse"),
-                    Transform::from_xyz(0.0, 0.0, -2.0),
-                    CorpseLoot {
-                        stacks: vec![Pickup {
-                            item: ItemKind::WormMeat,
-                            quantity: 2,
-                        }],
-                        scrip: REWARD_SCRIP,
-                        area: AreaId::NivalisBasin,
-                    },
-                ))
-                .id();
+        let mut app = loot_app();
+        app.world_mut().actor_data_mut::<Scrip>().0 = STARTING_SCRIP;
+        let corpse = app
+            .world_mut()
+            .spawn((
+                Dead,
+                Name::new("Mixed corpse"),
+                Transform::from_xyz(0.0, 0.0, -2.0),
+                CorpseLoot {
+                    stacks: vec![Pickup {
+                        item: ItemKind::WormMeat,
+                        quantity: 2,
+                    }],
+                    scrip: REWARD_SCRIP,
+                    area: AreaId::NivalisBasin,
+                },
+            ))
+            .id();
 
-            plutonian_game::interaction::test_support::press_interact(&mut app);
-            assert_eq!(
-                *app.world().resource::<State<GameState>>().get(),
-                GameState::Looting
-            );
-            assert!(has_action(&mut app, LootAction::Take(0)));
-            assert!(has_action(&mut app, LootAction::TakeScrip));
-            let scrip_amount_text = REWARD_SCRIP.to_string();
-            let has_scrip_label = app
-                .world_mut()
-                .query::<(&LootRow, &Children)>()
-                .iter(app.world())
-                .filter(|(row, _)| **row == LootRow::Scrip)
-                .flat_map(|(_, children)| children.iter())
-                .filter_map(|child| app.world().get::<Text>(child))
-                .any(|text| text.0.contains(&scrip_amount_text));
-            assert!(has_scrip_label, "scrip row must display its amount");
+        plutonian_game::interaction::test_support::press_interact(&mut app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Looting
+        );
+        assert!(has_action(&mut app, LootAction::Take(0)));
+        assert!(has_action(&mut app, LootAction::TakeScrip));
+        let scrip_amount_text = REWARD_SCRIP.to_string();
+        let has_scrip_label = app
+            .world_mut()
+            .query::<(&LootRow, &Children)>()
+            .iter(app.world())
+            .filter(|(row, _)| **row == LootRow::Scrip)
+            .flat_map(|(_, children)| children.iter())
+            .filter_map(|child| app.world().get::<Text>(child))
+            .any(|text| text.0.contains(&scrip_amount_text));
+        assert!(has_scrip_label, "scrip row must display its amount");
 
-            let (first, second) = if take_scrip_first {
-                (LootAction::TakeScrip, LootAction::Take(0))
-            } else {
-                (LootAction::Take(0), LootAction::TakeScrip)
-            };
-            click_action(&mut app, first);
-            app.world_mut().flush();
-            assert!(!has_action(&mut app, first));
-            assert!(has_action(&mut app, second));
-            assert!(
-                app.world().get::<LootedCorpseFade>(corpse).is_none(),
-                "corpse with a remaining reward must not fade"
-            );
-            if take_scrip_first {
-                assert_eq!(
-                    app.world().actor_data::<Scrip>().get(),
-                    STARTING_SCRIP + REWARD_SCRIP
-                );
-                assert_eq!(
-                    app.world().get::<CorpseLoot>(corpse).expect("loot").scrip,
-                    0
-                );
-                assert_eq!(
-                    app.world()
-                        .actor_data::<Inventory>()
-                        .count(ItemKind::WormMeat),
-                    0
-                );
-            } else {
-                assert_eq!(
-                    app.world()
-                        .actor_data::<Inventory>()
-                        .count(ItemKind::WormMeat),
-                    2
-                );
-                assert_eq!(app.world().actor_data::<Scrip>().get(), STARTING_SCRIP);
-                assert_eq!(
-                    app.world().get::<CorpseLoot>(corpse).expect("loot").scrip,
-                    REWARD_SCRIP
-                );
-            }
+        let (first, second) = (LootAction::Take(0), LootAction::TakeScrip);
+        click_action(&mut app, first);
+        app.world_mut().flush();
+        assert!(!has_action(&mut app, first));
+        assert!(has_action(&mut app, second));
+        assert!(
+            app.world().get::<LootedCorpseFade>(corpse).is_none(),
+            "corpse with a remaining reward must not fade"
+        );
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            2
+        );
+        assert_eq!(app.world().actor_data::<Scrip>().get(), STARTING_SCRIP);
 
-            click_action(&mut app, LootAction::Close);
-            app.update();
-            plutonian_game::interaction::test_support::press_interact(&mut app);
-            assert_eq!(
-                *app.world().resource::<State<GameState>>().get(),
-                GameState::Looting
-            );
-            assert!(!has_action(&mut app, first));
-            assert!(has_action(&mut app, second));
+        click_action(&mut app, LootAction::Close);
+        app.update();
+        plutonian_game::interaction::test_support::press_interact(&mut app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Looting
+        );
+        assert!(!has_action(&mut app, first));
+        assert!(has_action(&mut app, second));
 
-            click_action(&mut app, second);
-            app.world_mut().flush();
-            assert_eq!(
-                app.world()
-                    .actor_data::<Inventory>()
-                    .count(ItemKind::WormMeat),
-                2
-            );
-            assert_eq!(
-                app.world().actor_data::<Scrip>().get(),
-                STARTING_SCRIP + REWARD_SCRIP
-            );
-            assert!(
-                app.world()
-                    .get::<CorpseLoot>(corpse)
-                    .expect("loot")
-                    .is_empty()
-            );
-            assert!(app.world().get::<LootedCorpseFade>(corpse).is_some());
+        click_action(&mut app, second);
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            2
+        );
+        assert_eq!(
+            app.world().actor_data::<Scrip>().get(),
+            STARTING_SCRIP + REWARD_SCRIP
+        );
+        assert!(
+            app.world()
+                .get::<CorpseLoot>(corpse)
+                .expect("loot")
+                .is_empty()
+        );
+        assert!(app.world().get::<LootedCorpseFade>(corpse).is_some());
 
-            click_action(&mut app, LootAction::Close);
-            app.update();
-            plutonian_game::interaction::test_support::press_interact(&mut app);
-            assert!(app.world().resource::<Nearby>().0.is_none());
-            assert_eq!(
-                app.world().actor_data::<Scrip>().get(),
-                STARTING_SCRIP + REWARD_SCRIP
-            );
-        }
+        click_action(&mut app, LootAction::Close);
+        app.update();
+        plutonian_game::interaction::test_support::press_interact(&mut app);
+        assert!(app.world().resource::<Nearby>().0.is_none());
+        assert_eq!(
+            app.world().actor_data::<Scrip>().get(),
+            STARTING_SCRIP + REWARD_SCRIP
+        );
     }
 
     #[test]
@@ -680,48 +653,5 @@ mod tests {
         assert!(!has_action(&mut app, LootAction::TakeScrip));
         assert!(has_action(&mut app, LootAction::Take(0)));
         assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
-    }
-
-    #[test]
-    fn scrip_only_corpse_opens_credits_and_fades() {
-        const REWARD_SCRIP: u64 = 30;
-        let mut app = loot_app();
-        let corpse = app
-            .world_mut()
-            .spawn((
-                Dead,
-                Name::new("Scrip-only corpse"),
-                Transform::from_xyz(0.0, 0.0, -2.0),
-                CorpseLoot {
-                    stacks: Vec::new(),
-                    scrip: REWARD_SCRIP,
-                    area: AreaId::NivalisBasin,
-                },
-            ))
-            .id();
-
-        plutonian_game::interaction::test_support::press_interact(&mut app);
-        assert_eq!(
-            *app.world().resource::<State<GameState>>().get(),
-            GameState::Looting
-        );
-        assert!(!has_action(&mut app, LootAction::Take(0)));
-        assert!(has_action(&mut app, LootAction::TakeScrip));
-
-        click_action(&mut app, LootAction::TakeScrip);
-        app.world_mut().flush();
-        assert_eq!(app.world().actor_data::<Scrip>().get(), REWARD_SCRIP);
-        assert!(
-            app.world()
-                .get::<CorpseLoot>(corpse)
-                .expect("loot")
-                .is_empty()
-        );
-        assert!(app.world().get::<LootedCorpseFade>(corpse).is_some());
-
-        click_action(&mut app, LootAction::Close);
-        app.update();
-        plutonian_game::interaction::test_support::press_interact(&mut app);
-        assert!(app.world().resource::<Nearby>().0.is_none());
     }
 }

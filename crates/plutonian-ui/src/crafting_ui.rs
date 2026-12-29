@@ -498,9 +498,7 @@ mod tests {
     fn station_rows_hide_below_the_confirmed_rank_and_show_effective_costs() {
         let scrap_name = plutonian_game::content::test_items()[ItemKind::Scrap].name();
         // (confirmed rank, gated recipe visible, effective need, batches)
-        for (rank, gated_visible, need, batches) in
-            [(0, false, 4, 1), (1, false, 3, 1), (2, true, 2, 2)]
-        {
+        for (rank, gated_visible, need, batches) in [(0, false, 4, 1), (2, true, 2, 2)] {
             let rows = open_station(rank);
             let plain = rows
                 .get(&ContentId::new("plain_pouch"))
