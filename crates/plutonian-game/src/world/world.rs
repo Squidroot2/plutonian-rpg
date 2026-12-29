@@ -71,7 +71,7 @@ impl WorldLayout {
     }
     pub fn core(self) -> Vec3 {
         match self {
-            Self::Campaign => Vec3::new(0.0, 2.3, -122.0),
+            Self::Campaign => Vec3::new(146.0, 18.5, -229.0),
             Self::SmokeArena => Vec3::new(-1.0, 0.445, 5.0),
         }
     }

@@ -191,6 +191,10 @@ class IceField:
     surface: Callable[[float, float, str], str] = lambda _x, _z, mat: mat
     # Mean height of the first steep face above the rim.
     wall: Callable[[float, float], float] = lambda _x, _z: 3.4
+    # Rim corners whose following edge opens onto adjoining terrain instead of a cliff.
+    open_edges: Collection[tuple[float, float]] = ()
+    # Optional predicate excluding outside cliff points (for joining onto existing terrain).
+    allow_outside: Callable[[float, float], bool] = lambda _x, _z: True
 
     def cliff(self, x, z, distance, rng):
         """Height of the ice at a distance outside the rim."""
@@ -206,7 +210,8 @@ class IceField:
     def build(self, mats):
         """One triangulated sheet: level walking ice inside the rim and cliffs outside it."""
         rng = random.Random(self.seed)
-        outline = Outline(sample_rim(self.rim, self.straight, rng))
+        straight = set(self.straight) | set(self.open_edges)
+        outline = Outline(sample_rim(self.rim, straight, rng))
         rim_count = len(outline.points)
         points = list(outline.points)
         heights = [self.ground(p.x, p.y) for p in points]
@@ -236,7 +241,11 @@ class IceField:
                 for side in (-1, 1):
                     at = point + normal * side * ring
                     distance = outline.distance(at.x, at.y)
-                    if outline.contains(at.x, at.y) or distance < ring * 0.6:
+                    if (
+                        outline.contains(at.x, at.y)
+                        or distance < ring * 0.6
+                        or not self.allow_outside(at.x, at.y)
+                    ):
                         continue
                     points.append(at)
                     heights.append(self.cliff(at.x, at.y, distance, rng))
@@ -245,6 +254,8 @@ class IceField:
             for x, z, distance in scatter(
                 spacing, lambda inside, d, low=low, high=high: not inside and low < d <= high
             ):
+                if not self.allow_outside(x, z):
+                    continue
                 points.append(Vector((x, z)))
                 heights.append(self.cliff(x, z, distance, rng))
                 offsets.append(distance)
@@ -263,7 +274,7 @@ class IceField:
             x, z = (sum(corner[axis] for corner in corners) / 3 for axis in (0, 2))
             longest = max(math.dist(a[::2], b[::2]) for a, b in pairwise([*corners, corners[0]]))
             inside = outline.contains(x, z)
-            if not inside and longest > 30:
+            if not inside and (longest > 30 or not self.allow_outside(x, z)):
                 continue
             a, b, c = (Vector((px, -pz, py)) for px, py, pz, _ in corners)
             steepness = (b - a).cross(c - a).normalized().z

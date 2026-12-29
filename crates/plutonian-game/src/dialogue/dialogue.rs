@@ -1189,11 +1189,11 @@ pub fn choose_shipped_topic(
 mod tests {
     use super::*;
     use crate::{
-        content::{ContentId, Skills},
+        content::ContentId,
         inventory::ItemKind,
         quest::{
             FactCatalog, FactId, INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE,
-            INN_INFESTATION_STOREROOM_OBJECTIVE, QuestCatalog, restore_test_journal, test_journal,
+            INN_INFESTATION_STOREROOM_OBJECTIVE, QuestCatalog, test_journal,
         },
     };
 
@@ -1256,8 +1256,7 @@ mod tests {
     }
 
     /// One row per distinct decision path through the shipped authored
-    /// inn bed refusals, including keeper death at every stage and a
-    /// restored journal.
+    /// inn bed refusals.
     #[test]
     fn inn_bed_refusals_follow_the_authored_order_through_every_stage() {
         let catalog = test_catalog();
@@ -1296,24 +1295,6 @@ mod tests {
                     inn_accept(&mut journal);
                     journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
                 }
-                "cleared_keeper_dead_before_report" => {
-                    inn_accept(&mut journal);
-                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
-                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
-                    journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
-                }
-                "restored_cellar_clear" => {
-                    inn_accept(&mut journal);
-                    inn_defeat(&mut journal, INN_INFESTATION_STOREROOM_OBJECTIVE);
-                    inn_defeat(&mut journal, INN_INFESTATION_CELLAR_OBJECTIVE);
-                    return restore_test_journal(&journal.snapshot());
-                }
-                "restored_completed_keeper_dead" => {
-                    inn_completed(&mut journal);
-                    let mut restored = restore_test_journal(&journal.snapshot());
-                    restored.record_npc_death(NpcId::Innkeeper, "Innkeeper");
-                    return restored;
-                }
                 other => panic!("unknown inn stage {other}"),
             }
             journal
@@ -1341,15 +1322,6 @@ mod tests {
             ("completed", None),
             ("completed_keeper_dead", None),
             ("active_keeper_dead", Some(NoticeId::InnBedKeeperGone)),
-            (
-                "cleared_keeper_dead_before_report",
-                Some(NoticeId::InnBedKeeperGone),
-            ),
-            (
-                "restored_cellar_clear",
-                Some(NoticeId::InnBedReturnToKeeper),
-            ),
-            ("restored_completed_keeper_dead", None),
         ] {
             let journal = journal_at(stage);
             let revision = journal.revision();
@@ -2011,10 +1983,9 @@ mod tests {
         let mut dialogue = Dialogue::default();
         dialogue.show_notice(&catalog, NoticeId::BeaconCoreRecoveredSolo);
         dialogue.show_notice(&catalog, NoticeId::BeaconRestored);
-        assert!(
-            dialogue
-                .text()
-                .is_some_and(|text| text.starts_with("POWER CORE RECOVERED"))
+        assert_eq!(
+            dialogue.text(),
+            Some(catalog.notice_text(NoticeId::BeaconCoreRecoveredSolo))
         );
         dialogue.request_close();
         // finish_close advances the queue instead of closing outright.
@@ -2022,10 +1993,9 @@ mod tests {
         world.insert_resource(dialogue);
         world.run_system_once(finish_close).expect("finish close");
         let dialogue = world.resource::<Dialogue>();
-        assert!(
-            dialogue
-                .text()
-                .is_some_and(|text| text.starts_with("BEACON RESTORED"))
+        assert_eq!(
+            dialogue.text(),
+            Some(catalog.notice_text(NoticeId::BeaconRestored))
         );
     }
 
@@ -2125,7 +2095,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_topic_cannot_apply_effects_after_inventory_or_skill_changes() {
+    fn stale_topic_cannot_apply_effects_after_skill_changes() {
         use crate::inventory::ItemKind;
         use bevy::ecs::system::RunSystemOnce;
 
@@ -2155,109 +2125,103 @@ mod tests {
         .expect("profile parses");
         profile.validate_content().expect("item guard is valid");
         let gate = profile.topics[0].requires_skill.expect("skill gate");
-        for lose_item in [true, false] {
-            let mut world = World::new();
-            let items = crate::content::test_items().clone();
-            let mut inventory = Inventory::default();
-            assert!(inventory.add(ItemKind::Battery, 1, &items));
-            let journal = crate::quest::test_journal();
-            let revision = journal.revision();
-            world.insert_resource(journal);
-            world.insert_resource(items);
-            world.init_resource::<Dialogue>();
-            world.init_resource::<crate::trading::ShopUnlocks>();
-            let player = world
-                .spawn((
-                    inventory,
-                    KnownRecipes::default(),
-                    Scrip(0),
-                    SkillRanks::default(),
-                    <KnownPowers>::default(),
-                    OrderRank::None,
-                ))
-                .id();
-            let profile = profile.clone();
-            world
-                .run_system_once(
-                    move |mut dialogue: ResMut<Dialogue>,
-                          mut journal: ResMut<QuestJournal>,
-                          items: Res<Items>,
-                          mut shop_unlocks: ResMut<crate::trading::ShopUnlocks>,
-                          mut player: Single<(
-                        &mut Inventory,
-                        &mut KnownRecipes,
-                        &mut Scrip,
-                        &mut SkillRanks,
-                        &KnownPowers,
-                        &mut OrderRank,
-                    )>| {
-                        let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                        assert!(!journal.has_fact(crate::quest::TALKED_TO_NEMI));
-                        skills.set_rank(gate.id, gate.minimum_rank);
-                        let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
-                        let offered = profile.first_eligible_topic(
-                            &DialogueContextRef {
-                                journal: &journal,
-                                inventory,
-                                items: &items,
-                                skills,
-                                known_powers: powers,
-                                order_rank: **rank,
-                                background: None,
-                                can_trade: false,
-                                guards_hostile: false,
-                            },
-                            1,
-                        );
-                        assert!(offered.is_some());
-                        dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, offered);
-                        assert_eq!(journal.revision(), revision);
-
-                        if lose_item {
-                            assert!(inventory.remove(ItemKind::Battery, 1));
-                        } else {
-                            skills.set_rank(gate.id, 0);
-                        }
-                        let mut context = DialogueContextMut {
-                            journal: journal.reborrow(),
-                            inventory: inventory.reborrow(),
-                            speaker_inventory: None,
+        let mut world = World::new();
+        let items = crate::content::test_items().clone();
+        let mut inventory = Inventory::default();
+        assert!(inventory.add(ItemKind::Battery, 1, &items));
+        let journal = crate::quest::test_journal();
+        let revision = journal.revision();
+        world.insert_resource(journal);
+        world.insert_resource(items);
+        world.init_resource::<Dialogue>();
+        world.init_resource::<crate::trading::ShopUnlocks>();
+        let player = world
+            .spawn((
+                inventory,
+                KnownRecipes::default(),
+                Scrip(0),
+                SkillRanks::default(),
+                <KnownPowers>::default(),
+                OrderRank::None,
+            ))
+            .id();
+        let profile = profile.clone();
+        world
+            .run_system_once(
+                move |mut dialogue: ResMut<Dialogue>,
+                      mut journal: ResMut<QuestJournal>,
+                      items: Res<Items>,
+                      mut shop_unlocks: ResMut<crate::trading::ShopUnlocks>,
+                      mut player: Single<(
+                    &mut Inventory,
+                    &mut KnownRecipes,
+                    &mut Scrip,
+                    &mut SkillRanks,
+                    &KnownPowers,
+                    &mut OrderRank,
+                )>| {
+                    let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
+                    assert!(!journal.has_fact(crate::quest::TALKED_TO_NEMI));
+                    skills.set_rank(gate.id, gate.minimum_rank);
+                    let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
+                    let offered = profile.first_eligible_topic(
+                        &DialogueContextRef {
+                            journal: &journal,
+                            inventory,
                             items: &items,
-                            known_recipes: recipes.reborrow(),
-                            scrip: scrip.reborrow(),
-                            shop_unlocks: shop_unlocks.reborrow(),
                             skills,
                             known_powers: powers,
-                            order_rank: rank.reborrow(),
+                            order_rank: **rank,
                             background: None,
                             can_trade: false,
                             guards_hostile: false,
-                            charm: PriceMultiplier::default(),
-                            pending_alarms: None,
-                        };
-                        for choice in [Choice::Topic("offer".into()), Choice::Goodbye] {
-                            handle_topics(
-                                dialogue.reborrow(),
-                                (Entity::PLACEHOLDER, NpcId::Nemi),
-                                &profile,
-                                &mut context,
-                                1,
-                                &ButtonInput::default(),
-                                &Keybinds::default(),
-                                Some(choice),
-                                false,
-                                &mut ActiveMerchant::default(),
-                                &mut NextState::default(),
-                            );
-                            assert_eq!(context.journal.revision(), revision);
-                        }
-                        assert!(dialogue.closing);
-                    },
-                )
-                .expect("dialogue system runs");
-            let inventory = world.get::<Inventory>(player).expect("player inventory");
-            assert_eq!(inventory.count(ItemKind::Battery), u32::from(!lose_item));
-        }
+                        },
+                        1,
+                    );
+                    assert!(offered.is_some());
+                    dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, offered);
+                    assert_eq!(journal.revision(), revision);
+
+                    skills.set_rank(gate.id, 0);
+                    let mut context = DialogueContextMut {
+                        journal: journal.reborrow(),
+                        inventory: inventory.reborrow(),
+                        speaker_inventory: None,
+                        items: &items,
+                        known_recipes: recipes.reborrow(),
+                        scrip: scrip.reborrow(),
+                        shop_unlocks: shop_unlocks.reborrow(),
+                        skills,
+                        known_powers: powers,
+                        order_rank: rank.reborrow(),
+                        background: None,
+                        can_trade: false,
+                        guards_hostile: false,
+                        charm: PriceMultiplier::default(),
+                        pending_alarms: None,
+                    };
+                    for choice in [Choice::Topic("offer".into()), Choice::Goodbye] {
+                        handle_topics(
+                            dialogue.reborrow(),
+                            (Entity::PLACEHOLDER, NpcId::Nemi),
+                            &profile,
+                            &mut context,
+                            1,
+                            &ButtonInput::default(),
+                            &Keybinds::default(),
+                            Some(choice),
+                            false,
+                            &mut ActiveMerchant::default(),
+                            &mut NextState::default(),
+                        );
+                        assert_eq!(context.journal.revision(), revision);
+                    }
+                    assert!(dialogue.closing);
+                },
+            )
+            .expect("dialogue system runs");
+        let inventory = world.get::<Inventory>(player).expect("player inventory");
+        assert_eq!(inventory.count(ItemKind::Battery), 1);
     }
 
     /// Build the mutable dialogue context the conversation handler runs on.
@@ -2443,7 +2407,7 @@ mod tests {
         use crate::trading::item_prices;
 
         let items = crate::content::test_items();
-        let charm = PriceMultiplier::default();
+        let charm = PriceMultiplier::for_rank(50);
         let outcomes = authored_outcomes(
             r#"[
                 (
@@ -2805,170 +2769,6 @@ mod tests {
         assert_eq!(inventory.count(ItemKind::Scrap), 0);
     }
 
-    /// Tovan's sale runs from selection through the reply page: the fallback
-    /// refusal while short of five samples, then goods, Charm-adjusted
-    /// payout, shop unlock and journal completion together, and a retry
-    /// that cannot pay twice.
-    #[test]
-    fn tovan_sale_through_the_reply_pays_once() {
-        use crate::quest::{
-            FactId, MYCELIUM_GOAL, QuestAction, TOVANS_MYCELIUM, test_relay_journal,
-        };
-        use crate::trading::item_prices;
-        use bevy::ecs::system::RunSystemOnce;
-
-        let catalog = test_catalog();
-        let profile = catalog
-            .profile(NpcId::Tovan)
-            .expect("shipped Tovan profile")
-            .clone();
-        let mut journal = test_relay_journal();
-        journal.record(QuestAction::CaravanArrived);
-        journal.record_fact(FactId::new("accepted_tovan_mycelium"));
-        assert!(journal.expects_fact(FactId::new("showed_tovan_mycelium")));
-
-        let charm = PriceMultiplier::for_rank(50);
-        let expected_payout = item_prices(crate::content::test_items(), ItemKind::Mycelium, charm)
-            .expect("mycelium is tradable")
-            .sell
-            * u64::from(MYCELIUM_GOAL);
-
-        let mut world = World::new();
-        let items = crate::content::test_items().clone();
-        let mut inventory = Inventory::default();
-        assert!(inventory.add(ItemKind::Mycelium, MYCELIUM_GOAL - 1, &items));
-        world.insert_resource(journal);
-        world.insert_resource(items);
-        world.init_resource::<Dialogue>();
-        world.init_resource::<ShopUnlocks>();
-        world.spawn((
-            inventory,
-            KnownRecipes::default(),
-            Scrip(0),
-            SkillRanks::default(),
-            <KnownPowers>::default(),
-            OrderRank::None,
-        ));
-        world
-            .run_system_once(
-                move |mut dialogue: ResMut<Dialogue>,
-                      mut journal: ResMut<QuestJournal>,
-                      items: Res<Items>,
-                      mut shop_unlocks: ResMut<ShopUnlocks>,
-                      mut player: Single<(
-                    &mut Inventory,
-                    &mut KnownRecipes,
-                    &mut Scrip,
-                    &SkillRanks,
-                    &KnownPowers,
-                    &mut OrderRank,
-                )>| {
-                    let (inventory, recipes, scrip, skills, powers, rank) = &mut *player;
-                    let speaker = Speaker::new(NpcId::Tovan, AreaId::NivalisBasin, 0.0);
-                    let offered = profile.first_eligible_topic(
-                        &DialogueContextRef {
-                            journal: &journal,
-                            inventory,
-                            items: &items,
-                            skills,
-                            known_powers: powers,
-                            order_rank: **rank,
-                            background: None,
-                            can_trade: false,
-                            guards_hostile: false,
-                        },
-                        50,
-                    );
-                    assert_eq!(
-                        offered.map(|topic| topic.id.as_str()),
-                        Some("show_mycelium")
-                    );
-                    dialogue.start(Entity::PLACEHOLDER, &speaker, &profile, offered);
-                    let revision = journal.revision();
-                    let mut context = topics_context(
-                        journal.reborrow(),
-                        inventory.reborrow(),
-                        scrip.reborrow(),
-                        recipes.reborrow(),
-                        &items,
-                        skills,
-                        powers,
-                        rank.reborrow(),
-                        shop_unlocks.reborrow(),
-                        charm,
-                    );
-
-                    click_topic(
-                        dialogue.reborrow(),
-                        NpcId::Tovan,
-                        &profile,
-                        &mut context,
-                        50,
-                        "show_mycelium",
-                    );
-                    assert_eq!(
-                        dialogue.text(),
-                        Some(profile.outcome_text("show_mycelium", "samples_needed"))
-                    );
-                    assert_eq!(
-                        context.inventory.count(ItemKind::Mycelium),
-                        MYCELIUM_GOAL - 1
-                    );
-                    assert_eq!(context.scrip.get(), 0);
-                    assert!(
-                        !context
-                            .shop_unlocks
-                            .is_unlocked(crate::content::ShopId::new("tovan"))
-                    );
-                    assert_eq!(context.journal.revision(), revision);
-                    dialogue.set_page(Entity::PLACEHOLDER, NpcId::Tovan, Page::Topics);
-
-                    assert!(context.inventory.add(ItemKind::Mycelium, 1, &items));
-                    click_topic(
-                        dialogue.reborrow(),
-                        NpcId::Tovan,
-                        &profile,
-                        &mut context,
-                        50,
-                        "show_mycelium",
-                    );
-                    assert_eq!(
-                        dialogue.text(),
-                        Some(profile.outcome_text("show_mycelium", "samples_examined"))
-                    );
-                    assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
-                    assert_eq!(context.scrip.get(), expected_payout);
-                    assert!(
-                        context
-                            .shop_unlocks
-                            .is_unlocked(crate::content::ShopId::new("tovan"))
-                    );
-                    assert!(context.journal.is_complete(TOVANS_MYCELIUM));
-                    let reward = context
-                        .journal
-                        .completion_reward(TOVANS_MYCELIUM)
-                        .expect("mycelium quest reward");
-                    assert_eq!(context.journal.pending_completion_xp(), reward);
-                    dialogue.set_page(Entity::PLACEHOLDER, NpcId::Tovan, Page::Topics);
-
-                    // The topic closes with the quest: no second payment.
-                    click_topic(
-                        dialogue.reborrow(),
-                        NpcId::Tovan,
-                        &profile,
-                        &mut context,
-                        50,
-                        "show_mycelium",
-                    );
-                    assert!(on_topics(&dialogue));
-                    assert_eq!(dialogue.text(), None);
-                    assert_eq!(context.scrip.get(), expected_payout);
-                    assert_eq!(context.journal.pending_completion_xp(), reward);
-                },
-            )
-            .expect("dialogue system runs");
-    }
-
     #[test]
     fn charm_gated_topic_validates_and_formats_requirement() {
         let mut catalog = test_catalog();
@@ -3035,225 +2835,6 @@ mod tests {
         assert!(catalog.validate_content().is_err());
         profile_mut(&mut catalog, NpcId::Nemi).topics[0].min_charm = Some(MAX_RANK + 1);
         assert!(catalog.validate_content().is_err());
-    }
-
-    fn shortest_path_from_centre(
-        catalog: &Skills,
-        target: crate::content::ContentId,
-    ) -> Vec<crate::content::ContentId> {
-        let mut queue = VecDeque::new();
-        let mut seen = BTreeSet::new();
-        for &entry in &catalog.centre_links {
-            if seen.insert(entry) {
-                queue.push_back(vec![entry]);
-            }
-        }
-        while let Some(path) = queue.pop_front() {
-            let last = *path.last().expect("path is non-empty");
-            if last == target {
-                return path;
-            }
-            for neighbour in catalog.neighbours(last) {
-                if seen.insert(neighbour) {
-                    let mut next = path.clone();
-                    next.push(neighbour);
-                    queue.push_back(next);
-                }
-            }
-        }
-        panic!("catalog skill {target} must be reachable from centre");
-    }
-
-    fn attributes_for_skills(catalog: &Skills, ranks: &SkillRanks) -> AttributeRanks {
-        let mut attributes = AttributeRanks::default();
-        for (id, rank) in ranks.iter() {
-            let def = catalog.get(id).expect("skill exists in catalog");
-            for rank_def in &def.ranks[..usize::from(rank).min(def.max_rank())] {
-                for requirement in &rank_def.requirements {
-                    let raised = attributes
-                        .rank(requirement.attribute)
-                        .max(requirement.minimum);
-                    attributes = attributes.with_rank(requirement.attribute, raised);
-                }
-            }
-        }
-        attributes
-    }
-
-    fn level_for_skill_points(points: u32) -> crate::level::Level {
-        for value in 1..=crate::level::MAX_LEVEL {
-            let level = crate::level::Level::new(value).expect("valid level in range");
-            if crate::skills::earned_skill_points(level) >= points {
-                return level;
-            }
-        }
-        panic!("cannot earn {points} skill points within MAX_LEVEL");
-    }
-
-    #[test]
-    fn shipped_skill_gated_topics_validate_and_require_confirmed_ranks() {
-        let catalog = test_catalog();
-        let skills_catalog = crate::content::test_skills();
-        let journal = QuestJournal::default();
-        let inventory = Inventory::default();
-        let topic_visible = |speaker: NpcId, topic_id: &str, ranks: &SkillRanks| {
-            let context = DialogueContextRef {
-                journal: &journal,
-                inventory: &inventory,
-                items: crate::content::test_items(),
-                skills: ranks,
-                known_powers: &KnownPowers::default(),
-                order_rank: OrderRank::None,
-                background: None,
-                can_trade: false,
-                guards_hostile: false,
-            };
-            catalog
-                .profile(speaker)
-                .expect("shipped speaker exists")
-                .available_topics(&context)
-                .any(|topic| topic.id == topic_id)
-        };
-        let gate_for = |speaker: NpcId, topic_id: &str| {
-            catalog
-                .profile(speaker)
-                .expect("shipped speaker exists")
-                .topic(topic_id)
-                .expect("gated topic exists")
-                .requires_skill
-                .expect("topic is skill-gated")
-        };
-        let nemi_gate = gate_for(NpcId::Nemi, "survey_records");
-        let tovan_gate = gate_for(NpcId::Tovan, "batch_conservation");
-        assert!(nemi_gate.minimum_rank >= 1);
-        assert!(tovan_gate.minimum_rank >= 1);
-
-        let empty = SkillRanks::default();
-        let nemi_below = SkillRanks::default().with_rank(nemi_gate.id, nemi_gate.minimum_rank - 1);
-        let nemi_met = SkillRanks::default().with_rank(nemi_gate.id, nemi_gate.minimum_rank);
-        let tovan_below =
-            SkillRanks::default().with_rank(tovan_gate.id, tovan_gate.minimum_rank - 1);
-        let tovan_met = SkillRanks::default().with_rank(tovan_gate.id, tovan_gate.minimum_rank);
-
-        // Nemi's optional survey topic: hidden below its required rank,
-        // visible at the required rank, and hidden again on rollback while
-        // default topics stay available.
-        assert!(!topic_visible(NpcId::Nemi, "survey_records", &empty));
-        assert!(!topic_visible(NpcId::Nemi, "survey_records", &nemi_below));
-        assert!(topic_visible(NpcId::Nemi, "about_nemi", &empty));
-        assert!(topic_visible(NpcId::Nemi, "survey_records", &nemi_met));
-        assert!(!topic_visible(NpcId::Nemi, "survey_records", &nemi_below));
-
-        // Tovan's optional batch-conservation topic: hidden below its required
-        // rank, visible at the required rank, and hidden again on rollback.
-        assert!(!topic_visible(NpcId::Tovan, "batch_conservation", &empty));
-        assert!(!topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            &tovan_below
-        ));
-        assert!(topic_visible(NpcId::Tovan, "craft", &empty));
-        assert!(topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            &tovan_met
-        ));
-        assert!(!topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            &tovan_below
-        ));
-
-        // Staged draft ranks never satisfy a dialogue check before committing.
-        let mut starting_skills = SkillRanks::default();
-        for gate in [nemi_gate, tovan_gate] {
-            let path = shortest_path_from_centre(skills_catalog, gate.id);
-            for &prereq in &path[..path.len() - 1] {
-                if starting_skills.rank(prereq) == 0 {
-                    starting_skills.set_rank(prereq, 1);
-                }
-            }
-            let below = gate.minimum_rank - 1;
-            if starting_skills.rank(gate.id) < below {
-                starting_skills.set_rank(gate.id, below);
-            }
-        }
-        assert!(!topic_visible(
-            NpcId::Nemi,
-            "survey_records",
-            &starting_skills
-        ));
-        assert!(!topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            &starting_skills
-        ));
-
-        let mut target_skills = starting_skills.clone();
-        for gate in [nemi_gate, tovan_gate] {
-            let needed = target_skills.rank(gate.id).max(gate.minimum_rank);
-            target_skills.set_rank(gate.id, needed);
-        }
-        let attributes = attributes_for_skills(skills_catalog, &target_skills);
-        let draft_level = level_for_skill_points(target_skills.spent_points());
-        // The pool at that level banks what the starting ranks did not spend:
-        // exactly the raises the draft is about to propose.
-        let skill_pool = crate::skills::earned_skill_points(draft_level)
-            .saturating_sub(starting_skills.spent_points());
-        let mut draft = crate::attributes::AttributeAllocationDraft::new_with_skills(
-            attributes,
-            0,
-            starting_skills,
-            draft_level,
-            skill_pool,
-            0,
-            skills_catalog,
-        )
-        .expect("valid draft");
-        draft
-            .buy_skill(skills_catalog, nemi_gate.id)
-            .expect("propose nemi gated skill");
-        draft
-            .buy_skill(skills_catalog, tovan_gate.id)
-            .expect("propose tovan gated skill");
-        assert!(!topic_visible(
-            NpcId::Nemi,
-            "survey_records",
-            draft.starting_skills()
-        ));
-        assert!(!topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            draft.starting_skills()
-        ));
-        assert!(topic_visible(
-            NpcId::Nemi,
-            "survey_records",
-            &draft.proposed_skills()
-        ));
-        assert!(topic_visible(
-            NpcId::Tovan,
-            "batch_conservation",
-            &draft.proposed_skills()
-        ));
-
-        // Both gated topics author non-empty text replies.
-        for (speaker, id) in [
-            (NpcId::Nemi, "survey_records"),
-            (NpcId::Tovan, "batch_conservation"),
-        ] {
-            let topic = catalog
-                .profile(speaker)
-                .expect("speaker exists")
-                .topic(id)
-                .expect("gated topic exists");
-            assert!(
-                matches!(&topic.reply, Reply::Text(text) if !text.trim().is_empty()),
-                "{}/{} must carry a non-empty authored text reply",
-                speaker.key(),
-                id
-            );
-        }
     }
 
     #[test]

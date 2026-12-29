@@ -30,6 +30,8 @@ TUNNEL_RING = (
 
 # The shelf cliffs open here onto the canyon that winds west to the worm nest.
 WORM_CANYON_BREACH = ((-63, -70), (-57, -79))
+# The eastern shelf cliffs open here onto the curving northeast mountain trail.
+BEACON_TRAIL_BREACH = ((47, -84), (47, -60))
 # From the south side of the breach, around the nest cove and back to its north side.
 # Two bends keep the cove out of sight until the last leg.
 WORM_CANYON_PATH = (
@@ -86,11 +88,12 @@ def outward_edge(a, b):
     return Vector((direction.y, -direction.x))
 
 
-def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None, rng_at=None, breach=None):
+def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None, rng_at=None, breaches=()):
     """Use one welded, steep inside face and an irregular mountain profile behind it.
 
-    A breach names two path corners whose connecting run is left open and capped.
-    The profiles inside it still draw from rng, so the remaining cliffs keep their shape.
+    Each breach in ``breaches`` names two path corners whose connecting run is left open
+    and capped. The profiles inside it still draw from rng, so the remaining cliffs keep
+    their shape.
     """
     vertices, faces, indices = [], [], []
     points = sample_path(path)
@@ -123,10 +126,10 @@ def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None, rng_at
     width = len(profile)
     faces.append(tuple(range(width - 1, -1, -1)))
     indices.append(0)
-    opening = range(0)
-    if breach is not None:
+    opening = set()
+    for breach in breaches:
         first, last = (points.index(Vector(corner)) for corner in breach)
-        opening = range(first, last)
+        opening.update(range(first, last))
         faces.append(tuple(range(first * width, (first + 1) * width)))
         faces.append(tuple(range((last + 1) * width - 1, last * width - 1, -1)))
         indices.extend([0, 0])
@@ -280,8 +283,9 @@ def build():
         (40, -130.7),
         (46, -125),
         (47, -104),
-        (46.5, -78),
-        (47, -50),
+        (47, -84),
+        (47, -60),
+        (47, -44),
         (46, -22),
         (47, 9),
         (46, 27),
@@ -309,7 +313,13 @@ def build():
         (-22.7, 27),
     ]
     materials = (rock, ice, frost)
-    cliff('Shelf cliffs', shelf + east[1:], materials, rng, breach=WORM_CANYON_BREACH)
+    cliff(
+        'Shelf cliffs',
+        shelf + east[1:],
+        materials,
+        rng,
+        breaches=(WORM_CANYON_BREACH, BEACON_TRAIL_BREACH),
+    )
     # The canyon doubles back on itself, so its walls stay thin until the cove opens out.
     cliff(
         'Worm canyon cliffs',

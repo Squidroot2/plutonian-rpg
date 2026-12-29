@@ -19,6 +19,7 @@ from mathutils import Matrix, Quaternion, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'blender'))
 import background_armor
 import background_gear
+import beacon_trail
 import bombs
 import broodmother
 import builds
@@ -1215,32 +1216,40 @@ def starting_tent():
         )
 
 
-def power_core_cavern(ice, stone, solid):
+def power_core_cavern(ice, stone, solid, offset=beacon_trail.CAVERN_OFFSET_BLENDER):
     """Build the blue-crystal cavern around the campaign core plinth.
 
-    Blender coordinates: the mouth opens south at y=105, the plinth rests at
-    (0, 122), and the back wall inner face sits near y=128. The side walls
-    bow in and out asymmetrically (the east side opens wider toward the back,
-    the west side pinches deeper in) and run outward into exterior rock
-    masses, so the shell reads as part of the surrounding ice rather than a
-    built corridor; talus aprons break the floor-to-wall junction. Solids
-    keep the ``Cavern ``, ``Core plinth`` and ``Cave crystal`` prefixes that
-    ``collision_from_world`` and ``grounding`` key on. The central route
-    (|x| < 2.5), the ground in front of the plinth, and the cavern worm's
-    perch at Blender (3.4, 110) stay clear of crystal clusters and aprons.
+    The cavern is authored around Blender (0, 122, 0.75) and shifted by ``offset``
+    onto the northeast summit plateau (plinth at Bevy (146, 16.5, -229)).
+    The mouth opens south, the side walls bow asymmetrically into exterior rock
+    masses, and talus aprons break the floor-to-wall junction. Solids keep the
+    ``Cavern ``, ``Core plinth`` and ``Cave crystal`` prefixes that
+    ``collision_from_world`` and ``grounding`` key on. The central route, the
+    ground in front of the plinth, and the cavern worm's perch stay clear of
+    crystal clusters and aprons.
     """
-    frost = material('Cavern frost', (0.135, 0.225, 0.315), metal=0.18, roughness=0.78)
-    crystal = material('Cavern crystal', (0.02, 0.17, 0.44), 0.6, metal=0.05)
-    pale = material('Cavern crystal pale', (0.06, 0.28, 0.52), 0.35)
+    dx, dy, dz = offset
+    frost = bpy.data.materials.get('Cavern frost') or material(
+        'Cavern frost', (0.135, 0.225, 0.315), metal=0.18, roughness=0.78
+    )
+    crystal = bpy.data.materials.get('Cavern crystal') or material(
+        'Cavern crystal', (0.02, 0.17, 0.44), 0.6, metal=0.05
+    )
+    pale = bpy.data.materials.get('Cavern crystal pale') or material(
+        'Cavern crystal pale', (0.06, 0.28, 0.52), 0.35
+    )
     rng = random.Random(566)
 
+    def shift(pos):
+        return (pos[0] + dx, pos[1] + dy, pos[2] + dz)
+
     def slab(name, pos, scale, mat, rotation=(0, 0, 0)):
-        obj = box(name, pos, scale, mat)
+        obj = box(name, shift(pos), scale, mat)
         obj.rotation_euler = rotation
         return solid(obj)
 
     def facet(name, pos, scale, mat, yaw=0):
-        obj = ico(name, pos, scale, mat, 1)
+        obj = ico(name, shift(pos), scale, mat, 1)
         obj.rotation_euler.z = yaw
         return solid(obj)
 
@@ -1313,7 +1322,7 @@ def power_core_cavern(ice, stone, solid):
         ((-5.4, 124, 6.0), 0.55, 2.1, ice),
         ((6.1, 124.5, 6.2), 0.4, 1.6, stone),
     ]:
-        tooth = cone('Cavern ceiling tooth', pos, 0.05, depth, mat, top)
+        tooth = cone('Cavern ceiling tooth', shift(pos), 0.05, depth, mat, top)
         tooth.rotation_euler = (rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), 0)
         solid(tooth)
     # Rubble beside the route for scale, kept off the worm perch and plinth front.
@@ -1321,8 +1330,8 @@ def power_core_cavern(ice, stone, solid):
     facet('Cavern rubble', (-3.5, 116.5, 0.9), (0.8, 1.0, 0.55), ice, -0.2)
     facet('Cavern rubble', (3.5, 121.0, 0.85), (0.7, 0.9, 0.5), stone, 0.15)
     # The plinth keeps its authored cone, stepped on a wider grounded foot.
-    solid(cone('Core plinth step', (0, 122, 0.5), 1.55, 0.5, stone, 1.3))
-    solid(cone('Core plinth', (0, 122, 0.95), 1.2, 1.6, stone, 0.9))
+    solid(cone('Core plinth step', shift((0, 122, 0.5)), 1.55, 0.5, stone, 1.3))
+    solid(cone('Core plinth', shift((0, 122, 0.95)), 1.2, 1.6, stone, 0.9))
 
     def cluster(cx, cy, hero_height):
         # A dark rock mound roots the cluster; shards are grounded to the
@@ -1347,7 +1356,7 @@ def power_core_cavern(ice, stone, solid):
             radius = height * rng.uniform(0.15, 0.21)
             top = radius * (0.12 if index == 0 or rng.random() < 0.65 else 0.30)
             mat = crystal if index == 0 or rng.random() < 0.7 else pale
-            shard = cone('Cave crystal', (x, y, 1.55), radius, height, mat, top)
+            shard = cone('Cave crystal', shift((x, y, 1.55)), radius, height, mat, top)
             shard.rotation_euler = (lean_x, lean_y, rng.uniform(0, 3.14))
             solid(shard)
 
@@ -1422,14 +1431,8 @@ def world():
             location=(0, -5, h),
         )
         finish('Beacon ring', stone, (1, 1, 1))
-    # Landmark ribs on the trail.
-    # Stop before the cavern mouth: the y=107 pair stood on the entrance
-    # route and inside the east wall.
-    for y in range(17, 100, 15):
-        x = math.sin(y * 0.08) * 4
-        for side in [-1, 1]:
-            cone('Waystone', (x + side * 4, y, 1.15), 0.45, 2.8, stone, 0.25)
-            ico('Waystone lamp', (x + side * 4, y, 2.6), (0.22, 0.22, 0.3), teal)
+    # Landmark ribs along the shelf and northeast mountain climb.
+    beacon_trail.build_waystones(stone, teal)
     # Ice cliffs leave a broad route between them.
     for i in range(64):
         y = random.uniform(-20, 122)
@@ -1443,8 +1446,9 @@ def world():
             1,
         )
         solid(o)
-    # Shallow blue-crystal cavern, entering from the south;
-    # the core plinth sits beneath its ceiling slabs.
+    beacon_trail.reposition_escarpments()
+    beacon_trail.build()
+    # Blue-crystal cavern at the summit of the northeast mountain trail.
     power_core_cavern(ice, stone, solid)
     ground_outpost()
     starting_tent()
@@ -1474,6 +1478,7 @@ def collision_from_world():
         village.SOLID,
         worm_nest.SOLID_PREFIX,
         training_ground.SOLID_PREFIX,
+        beacon_trail.SOLID_PREFIX,
     )
     for o in list(bpy.data.objects):
         if not o.name.startswith(prefixes) or o.name.startswith('Waystone lamp'):
@@ -1574,6 +1579,73 @@ def rebuild_worm_nest():
         bpy.context.scene.collection.objects.link(obj)
     # Collision keeps a plain slab, without the finished ice's tint cells and textures.
     worm_nest.outer_shelf(bpy.data.materials['Blue graphite ice'])
+    bpy.context.view_layer.update()
+    save_export('outpost_collision')
+
+
+def rebuild_beacon_trail():
+    """Rebuild the northeast mountain trail, waystones, perimeter breach, and summit cavern."""
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    outpost = str(ROOT / 'art/outpost.blend')
+    bpy.ops.wm.open_mainfile(filepath=outpost)
+
+    # Remove old trail waystones, ferrules, cavern, crystals, plinth, and prior mountain trail.
+    replace_prefixes = (
+        'Waystone',
+        'Trail ferrule',
+        'Cavern ',
+        'Cave crystal',
+        'Core plinth',
+        beacon_trail.SOLID_PREFIX,
+        beacon_trail.TRIM_PREFIX,
+    )
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith(replace_prefixes):
+            data = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            if data is not None and data.users == 0:
+                bpy.data.meshes.remove(data)
+
+    ice = bpy.data.materials['Blue graphite ice']
+    stone = bpy.data.materials['Basalt']
+    teal = bpy.data.materials['Trail phosphor']
+
+    perimeter.build()
+    beacon_trail.reposition_escarpments()
+    beacon_trail.build()
+    beacon_trail.build_waystones(stone, teal)
+    power_core_cavern(ice, stone, lambda obj: obj)
+    facets.power_cavern()
+    facets.waystones()
+    ground_outpost()
+    firmament.outpost_ice()
+    save_export('outpost')
+
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
+    collision_replace_prefixes = (
+        'Waystone',
+        'Cavern ',
+        'Cave crystal',
+        'Core plinth',
+        perimeter.SOLID_PREFIX,
+        beacon_trail.SOLID_PREFIX,
+    )
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith(collision_replace_prefixes):
+            data = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            if data is not None and data.users == 0:
+                bpy.data.meshes.remove(data)
+    beacon_trail.reposition_escarpments()
+    with bpy.data.libraries.load(outpost, link=False) as (source, target):
+        target.objects = [
+            name
+            for name in source.objects
+            if name.startswith(collision_replace_prefixes) and not name.startswith('Waystone lamp')
+        ]
+    for obj in target.objects:
+        bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
     save_export('outpost_collision')
 
@@ -3818,6 +3890,12 @@ ASSET_REGISTRY = (
     ),
     AssetEntry(
         '--build-worm-nest', ('outpost', 'outpost_collision'), rebuild_worm_nest, export_all=False
+    ),
+    AssetEntry(
+        '--build-beacon-trail',
+        ('outpost', 'outpost_collision'),
+        rebuild_beacon_trail,
+        export_all=False,
     ),
     AssetEntry(
         '--build-training-ground',

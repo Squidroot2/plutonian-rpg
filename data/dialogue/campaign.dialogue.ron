@@ -45,7 +45,7 @@
                         ),
                     ]),
                 ),
-                (id: "the_trail", label: "What lies along the trail?", reply: Text("The blue waystones mark the safe route north. Stay between them. The shelf beyond is full of old cracks hidden under fresh snow.")),
+                (id: "the_trail", label: "What lies along the trail?", reply: Text("The blue waystones mark the safe route north and up the northeast ridge. Stay between them. The shelf beyond is full of old cracks hidden under fresh snow.")),
                 (id: "the_beacon", label: "Why guard Nivalis?", reply: Text("The beacon is how people find the outpost through the dark. While it is out, we keep the trail watched and the doors ready.")),
             ],
         ),
@@ -69,7 +69,7 @@
                             id: "beacon_briefing",
                             when: [ExpectsFact("talked_to_nemi")],
                             effects: [RecordFact("talked_to_nemi")],
-                            text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
+                            text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nI cannot leave the tower unwatched while people are still out on the Flats. A charged core waits in the blue cavern high up the northeast ridge. Follow the paired waystones north from the outpost where the trail climbs into the mountains, then bring it back.",
                         ),
                         (
                             id: "core_missing",
@@ -78,7 +78,7 @@
                         ),
                         (
                             id: "core_directions",
-                            text: "Follow the blue waystones north from the outpost. The core is inside the cavern at the end of the trail.",
+                            text: "Follow the blue waystones north from the outpost and east up the mountain pass. The core is inside the crystal cavern at the top of the ridge.",
                         ),
                     ]),
                 ),

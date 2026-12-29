@@ -65,7 +65,7 @@ The world keeps running while the menu is open.
 Your tent in Nivalis is marked by [two pale stripes over the doorway and roof](../images/nivalis-home.png) and holds storage chests, a crafting station, and a cooking pot.
 
 Speak to Nemi to begin restoring the outpost beacon,
-follow the blue waystones to retrieve the power core,
+follow the blue waystones north and up the northeast mountain trail to retrieve the power core,
 and return it to relight the beacon.
 Rest at your tent before descending the Old Relay hatch to the northwest.
 You can also take Orren's optional **Find Your Footing** movement drill behind the Barracks,
