@@ -14,9 +14,10 @@ pub use areas::{
 pub use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
+pub use items::ConsumableEffect;
 pub use items::is_model_path;
-pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
+pub(crate) use items::{RangedDetails, WeaponStats};
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
 pub use locations::{
@@ -644,6 +645,9 @@ pub fn load_catalogs_with_report(
         powers
             .validate_statuses(status_catalog)
             .map_err(CatalogDiagnostic::error)?;
+        items
+            .validate_statuses(status_catalog)
+            .map_err(CatalogDiagnostic::error)?;
     }
     if let Some(skill_catalog) = &skills {
         recipes
@@ -808,6 +812,7 @@ pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), Catalog
     skills.validate().map_err(error)?;
     statuses.validate(powers).map_err(error)?;
     powers.validate_statuses(statuses).map_err(error)?;
+    items.validate_statuses(statuses).map_err(error)?;
     crate::dungeon::validate_skill_inspects(skills).map_err(error)
 }
 

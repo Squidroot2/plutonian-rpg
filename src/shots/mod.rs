@@ -1,4 +1,5 @@
 mod arbitrary;
+mod bombs;
 mod cast;
 mod checkpoint;
 mod clara_abbey;

@@ -14,8 +14,10 @@ use crate::{
     GameState,
     audio_mix::{AudioCategory, EffectsVolume, categorized},
     combat::{CombatSystems, ConfirmedHit, Dead},
+    consumables::BombDetonated,
     enemy::Enemy,
     experience::LevelGained,
+    inventory::ItemKind,
     outward_pulse::PulseReleased,
     player::Player,
     ranged::RangedCycle,
@@ -31,6 +33,7 @@ impl Plugin for CombatAudioPlugin {
             .add_observer(play_pickup)
             .add_observer(play_level_up)
             .add_observer(play_pulse)
+            .add_observer(play_bomb_detonation)
             .add_systems(
                 Update,
                 play.after(CombatSystems::Resolve)
@@ -49,6 +52,8 @@ enum Effect {
     Reload,
     LevelUp,
     Pulse,
+    MethaneBlast,
+    FrostBlast,
 }
 
 #[derive(Resource)]
@@ -61,6 +66,8 @@ struct Sounds {
     reload: Handle<Effect>,
     level_up: Handle<Effect>,
     pulse: Handle<Effect>,
+    methane_blast: Handle<Effect>,
+    frost_blast: Handle<Effect>,
 }
 
 fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
@@ -73,6 +80,8 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
         reload: assets.add(Effect::Reload),
         level_up: assets.add(Effect::LevelUp),
         pulse: assets.add(Effect::Pulse),
+        methane_blast: assets.add(Effect::MethaneBlast),
+        frost_blast: assets.add(Effect::FrostBlast),
     });
 }
 
@@ -104,6 +113,20 @@ fn play_pulse(
     mut commands: Commands,
 ) {
     spawn_sound(&mut commands, &sounds.pulse, effects_level(&effects));
+}
+
+fn play_bomb_detonation(
+    detonation: On<BombDetonated>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    let sound = if detonation.item == ItemKind::FrostBomb {
+        &sounds.frost_blast
+    } else {
+        &sounds.methane_blast
+    };
+    spawn_sound(&mut commands, sound, effects_level(&effects));
 }
 
 /// The current Effects level, or unity when settings are absent (headless
@@ -252,6 +275,8 @@ impl Decodable for Effect {
             Self::Reload => 9_600,
             Self::LevelUp => LEVEL_UP_SAMPLES,
             Self::Pulse => 13_200,
+            Self::MethaneBlast => 14_400,
+            Self::FrostBlast => 13_800,
         };
         Samples {
             effect: *self,
@@ -321,6 +346,19 @@ impl Iterator for Samples {
                 0.7 * sweep(110.0, 80.0) * tail.powi(4)
                     + 0.55 * (noise - self.filtered) * (3.0 * progress).min(1.0) * tail.powi(3)
                     + 0.12 * ring * tail.powi(5)
+            }
+            // Heavy pressurized methane detonation: deep bass thump + hot crackle.
+            Effect::MethaneBlast => {
+                0.9 * sweep(95.0, 72.0) * tail.powi(2)
+                    + 0.65 * self.filtered * tail.powi(2)
+                    + 0.4 * (noise - self.filtered) * tail.powi(4)
+            }
+            // Cryo burst: brittle crystalline shatter over a cold whoosh.
+            Effect::FrostBlast => {
+                let chime = (TAU * 1_760.0 * seconds).sin() + 0.5 * (TAU * 2_640.0 * seconds).sin();
+                0.45 * sweep(140.0, 90.0) * tail.powi(3)
+                    + 0.55 * (noise - self.filtered) * tail.powi(2)
+                    + 0.25 * chime * tail.powi(4)
             }
         };
         Some(sample * (seconds * 350.0).min(1.0))

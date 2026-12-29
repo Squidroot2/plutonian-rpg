@@ -366,7 +366,7 @@ fn healing_potion_is_a_stacking_consumable() {
     );
     let strength = match potion.consumable_effect() {
         Some(ConsumableEffect::Heal { strength }) => strength,
-        None => panic!("healing_potion must be a consumable"),
+        other => panic!("healing_potion must be a healing consumable, got {other:?}"),
     };
     assert!(strength > 0, "heal strength is a positive catalog value");
     let duration_s = potion

@@ -8,7 +8,7 @@
 
 use crate::{
     GameState,
-    combat::{CombatSystems, ConfirmedHit, Dead, Hit, PowerHit},
+    combat::{CombatSystems, ConfirmedHit, ConsumableHit, Dead, Hit, PowerHit},
     crossing::village::Homebound,
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, MeleePhase, MeleePursuit},
@@ -452,6 +452,7 @@ fn classify_levels(
 fn wake_on_hits(
     mut hits: MessageReader<Hit>,
     mut power_hits: MessageReader<PowerHit>,
+    mut consumable_hits: MessageReader<ConsumableHit>,
     mut confirmed: MessageReader<ConfirmedHit>,
     mut actors: Query<&mut ActorRelevance, Without<Dead>>,
 ) {
@@ -467,6 +468,10 @@ fn wake_on_hits(
         wake(hit.source);
     }
     for hit in power_hits.read() {
+        wake(hit.hit.target);
+        wake(hit.hit.source);
+    }
+    for hit in consumable_hits.read() {
         wake(hit.hit.target);
         wake(hit.hit.source);
     }

@@ -1,6 +1,7 @@
 use crate::{
     GameState,
     appearance::AppearanceModels,
+    consumables::{BOMB_BURST_MODELS, BombVisuals},
     content::{
         AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, Skills, WorldRules,
         composition::ModularCatalog,
@@ -120,6 +121,7 @@ pub struct GameAssets {
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
     powers: BTreeMap<ContentId, Handle<Gltf>>,
+    bomb_bursts: BTreeMap<ItemKind, Handle<Gltf>>,
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub outcrops: BTreeMap<ItemKind, Handle<Gltf>>,
@@ -274,6 +276,7 @@ impl GameAssets {
             core: Handle::default(),
             dummy: Handle::default(),
             powers: BTreeMap::new(),
+            bomb_bursts: BTreeMap::new(),
             enemies: BTreeMap::new(),
             pickups: items
                 .ids()
@@ -299,6 +302,7 @@ impl GameAssets {
         [&self.character, &self.core, &self.dummy, &self.lantern_worn]
             .into_iter()
             .chain(self.powers.values())
+            .chain(self.bomb_bursts.values())
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.outcrops.values())
@@ -480,6 +484,10 @@ fn load(
         powers: POWER_MODELS
             .iter()
             .map(|&(power, path)| (power, server.load(path)))
+            .collect(),
+        bomb_bursts: BOMB_BURST_MODELS
+            .iter()
+            .map(|&(item, path)| (item, server.load(path)))
             .collect(),
         enemies: ENEMY_MODELS
             .iter()
@@ -753,12 +761,37 @@ fn check(
         (power, model.scenes[0].clone())
     });
     commands.insert_resource(PowerVisuals(power_scenes.collect()));
+    commands.insert_resource(bomb_visuals(&assets, &gltfs));
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     commands.insert_resource(world_rules.clone());
     commands.insert_resource(facts.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
+}
+
+fn bomb_visuals(assets: &GameAssets, gltfs: &Assets<Gltf>) -> BombVisuals {
+    let projectiles = BOMB_BURST_MODELS
+        .iter()
+        .filter_map(|&(item, _)| {
+            assets
+                .pickups
+                .get(&item)
+                .and_then(|handle| gltfs.get(handle))
+                .map(|model| (item, model.scenes[0].clone()))
+        })
+        .collect();
+    let bursts = assets
+        .bomb_bursts
+        .iter()
+        .map(|(&item, model)| {
+            let model = gltfs
+                .get(model)
+                .expect("Bomb burst models passed loading validation");
+            (item, model.scenes[0].clone())
+        })
+        .collect();
+    BombVisuals::new(projectiles, bursts)
 }
 
 /// Every cross-catalog reference the loaded quest, dialogue and world

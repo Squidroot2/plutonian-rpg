@@ -25,6 +25,7 @@ mod relay;
 #[cfg(feature = "schedule-shuffle")]
 mod schedule_shuffle;
 mod sleep_allocation;
+mod thrown_bombs;
 mod transfer;
 mod trapper_ridge;
 mod worm_nest;

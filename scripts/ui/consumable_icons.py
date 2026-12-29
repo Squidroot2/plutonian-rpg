@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Generate high-DPI consumable HUD icons into assets/ui/.
 
-Produces a transparent PNG sprite (4x the 38px logical HUD height, 152x152):
+Produces transparent PNG sprites (4x the 38px logical HUD height, 152x152):
   - consumable_healing_potion.png: a round-bottomed flask of red remedy
     with a corked neck
+  - consumable_methane_bomb.png: a riveted canister with a glowing amber-orange
+    tholin resin band and spark igniter collar
+  - consumable_frost_bomb.png: a membrane-wrapped cryo orb studded with pale
+    luminous frost crystal shards
 
 The flask keeps a smooth, rounded silhouette on purpose:
 consumables are physical supplies carried in the bag,
@@ -36,6 +40,24 @@ LIQUID_CORE = '#ffe3d6'
 LIQUID_BRIGHT = '#ff8a7a'
 LIQUID_MID = '#e34a5a'
 LIQUID_DARK = '#8f2333'
+
+# Methane bomb palette: dark salvaged alloy with warm amber-orange resin glow
+ALLOY_LIGHT = '#98a6b0'
+ALLOY_MID = '#48545e'
+ALLOY_DARK = '#202830'
+METHANE_CORE = '#fff0c2'
+METHANE_BRIGHT = '#ff9c38'
+METHANE_MID = '#e05818'
+METHANE_DARK = '#7a250b'
+
+# Frost bomb palette: deep indigo membrane with luminous pale-cyan frost shards
+MEMBRANE_LIGHT = '#627c9e'
+MEMBRANE_MID = '#2c3d59'
+MEMBRANE_DARK = '#152033'
+FROST_CORE = '#f0fcff'
+FROST_BRIGHT = '#9be8ff'
+FROST_MID = '#4bb6e6'
+FROST_DARK = '#1e5c82'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -114,8 +136,100 @@ def healing_potion() -> str:
     return svg_wrap(w, h, defs, body)
 
 
+def methane_bomb() -> str:
+    w = h = SIZE
+    defs = f"""
+    <linearGradient id="canisterGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="{ALLOY_MID}" />
+      <stop offset="45%" stop-color="{ALLOY_LIGHT}" />
+      <stop offset="100%" stop-color="{ALLOY_DARK}" />
+    </linearGradient>
+    <linearGradient id="resinGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="{METHANE_DARK}" />
+      <stop offset="35%" stop-color="{METHANE_BRIGHT}" />
+      <stop offset="55%" stop-color="{METHANE_CORE}" />
+      <stop offset="100%" stop-color="{METHANE_MID}" />
+    </linearGradient>
+    """
+    body = f"""
+    {corner_brackets(w, h, METHANE_BRIGHT, 0.9)}
+
+    <!-- Riveted alloy canister body -->
+    <rect x="44" y="46" width="64" height="84" rx="18"
+          fill="url(#canisterGrad)" stroke="{ALLOY_LIGHT}" stroke-width="3.5" />
+
+    <!-- Glowing pressurized tholin-resin vent band -->
+    <rect x="44" y="74" width="64" height="24" rx="3"
+          fill="url(#resinGrad)" stroke="{METHANE_CORE}" stroke-width="2.5" />
+    <line x1="60" y1="74" x2="60" y2="98" stroke="{ALLOY_DARK}" stroke-width="4" />
+    <line x1="92" y1="74" x2="92" y2="98" stroke="{ALLOY_DARK}" stroke-width="4" />
+
+    <!-- End-cap rivet dots -->
+    <circle cx="56" cy="58" r="3" fill="{ALLOY_DARK}" />
+    <circle cx="96" cy="58" r="3" fill="{ALLOY_DARK}" />
+    <circle cx="56" cy="116" r="3" fill="{ALLOY_DARK}" />
+    <circle cx="96" cy="116" r="3" fill="{ALLOY_DARK}" />
+
+    <!-- Top igniter collar -->
+    <rect x="60" y="34" width="32" height="14" rx="4"
+          fill="{ALLOY_MID}" stroke="{ALLOY_LIGHT}" stroke-width="3" />
+
+    <!-- Short fuse and hot spark -->
+    <path d="M76 34 C76 22 86 18 96 20"
+          fill="none" stroke="{CORK_BRIGHT}" stroke-width="4.5" stroke-linecap="round" />
+    <polygon points="100,10 104,18 113,17 106,23 110,31 101,26 95,32 96,23 89,18 97,18"
+             fill="{METHANE_CORE}" stroke="{METHANE_BRIGHT}" stroke-width="2" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
+def frost_bomb() -> str:
+    w = h = SIZE
+    defs = f"""
+    <radialGradient id="orbGrad" cx="38%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="{MEMBRANE_LIGHT}" />
+      <stop offset="55%" stop-color="{MEMBRANE_MID}" />
+      <stop offset="100%" stop-color="{MEMBRANE_DARK}" />
+    </radialGradient>
+    <linearGradient id="shardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{FROST_CORE}" />
+      <stop offset="55%" stop-color="{FROST_BRIGHT}" />
+      <stop offset="100%" stop-color="{FROST_MID}" />
+    </linearGradient>
+    """
+    body = f"""
+    {corner_brackets(w, h, FROST_BRIGHT, 0.9)}
+
+    <!-- Protruding frost crystal shards behind and around the orb -->
+    <polygon points="76,18 85,48 67,48" fill="url(#shardGrad)" stroke="{FROST_CORE}" stroke-width="2" />
+    <polygon points="122,56 96,74 90,58" fill="url(#shardGrad)" stroke="{FROST_CORE}" stroke-width="2" />
+    <polygon points="30,56 62,58 56,74" fill="url(#shardGrad)" stroke="{FROST_CORE}" stroke-width="2" />
+    <polygon points="118,116 90,106 98,92" fill="url(#shardGrad)" stroke="{FROST_CORE}" stroke-width="2" />
+    <polygon points="34,116 54,92 62,106" fill="url(#shardGrad)" stroke="{FROST_CORE}" stroke-width="2" />
+
+    <!-- Membrane-wrapped spherical cryo body -->
+    <circle cx="76" cy="86" r="36"
+            fill="url(#orbGrad)" stroke="{FROST_BRIGHT}" stroke-width="3.5" />
+
+    <!-- Woven clasp straps crossing the membrane -->
+    <path d="M44 76 Q76 92 108 76" fill="none" stroke="{ALLOY_LIGHT}" stroke-width="4" opacity="0.85" />
+    <path d="M46 98 Q76 82 106 98" fill="none" stroke="{ALLOY_LIGHT}" stroke-width="4" opacity="0.85" />
+
+    <!-- Glowing cryo core window in center -->
+    <polygon points="76,68 90,86 76,104 62,86"
+             fill="{FROST_CORE}" stroke="{FROST_MID}" stroke-width="3" />
+
+    <!-- Top metal seal collar -->
+    <rect x="64" y="42" width="24" height="10" rx="4"
+          fill="{ALLOY_MID}" stroke="{FROST_BRIGHT}" stroke-width="2.5" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
 ICONS = [
     ('consumable_healing_potion.png', SIZE, SIZE, healing_potion),
+    ('consumable_methane_bomb.png', SIZE, SIZE, methane_bomb),
+    ('consumable_frost_bomb.png', SIZE, SIZE, frost_bomb),
 ]
 
 

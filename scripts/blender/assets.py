@@ -19,6 +19,7 @@ from mathutils import Matrix, Quaternion, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'blender'))
 import background_armor
 import background_gear
+import bombs
 import broodmother
 import builds
 import carapace_shield
@@ -3387,6 +3388,10 @@ def build_frontier_materials():
     frontier_materials.build_all(reset)
 
 
+def build_bombs():
+    bombs.build_all(reset)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3904,6 +3909,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=36,
         rebuild_order=30,
+    ),
+    AssetEntry(
+        '--bombs',
+        bombs.NAMES,
+        build_bombs,
+        export_selector=True,
+        export_order=37,
+        rebuild_order=31,
     ),
     AssetEntry(
         '--powers',

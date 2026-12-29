@@ -4,7 +4,7 @@ use crate::{
     GameState,
     attributes::BlockCostMultiplier,
     blocking::BlockStance,
-    content::{ContentId, Items, StatusQuantity, Statuses},
+    content::{ContentId, ItemKind, Items, StatusQuantity, Statuses},
     dialogue::Dialogue,
     equipment::Equipment,
     player::Stamina,
@@ -246,13 +246,25 @@ pub struct PowerHit {
     pub(crate) power: ContentId,
 }
 
+/// A [`Hit`] dealt by a consumable (such as a thrown bomb) rather than a weapon or Power.
+///
+/// It resolves under the same combat rules and carries the item kind through
+/// to [`ConfirmedHit`] so a landed blast can grant that consumable's status effect.
+#[derive(Clone, Copy, Debug, Message, PartialEq)]
+pub struct ConsumableHit {
+    pub(crate) hit: Hit,
+    pub(crate) item: ItemKind,
+}
+
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
 pub struct ConfirmedHit {
     pub source: Entity,
     pub target: Entity,
     pub(crate) contact: Option<Contact>,
-    /// The Power that dealt the hit, or `None` for weapons and creatures.
+    /// The Power that dealt the hit, or `None` for weapons, consumables, and creatures.
     pub(crate) power: Option<ContentId>,
+    /// The consumable that dealt the hit, or `None` for weapons, Powers, and creatures.
+    pub(crate) consumable: Option<ItemKind>,
 }
 
 #[derive(Component)]
@@ -324,6 +336,7 @@ impl Plugin for CombatPlugin {
             )
             .add_message::<Hit>()
             .add_message::<PowerHit>()
+            .add_message::<ConsumableHit>()
             .add_message::<ConfirmedHit>()
             .add_message::<ActorDefeated>()
             .configure_sets(
@@ -366,6 +379,7 @@ impl Plugin for CombatPlugin {
 fn resolve_hits(
     mut hits: MessageReader<Hit>,
     mut power_hits: MessageReader<PowerHit>,
+    mut consumable_hits: MessageReader<ConsumableHit>,
     mut confirmed: MessageWriter<ConfirmedHit>,
     items: Option<Res<Items>>,
     transforms: Query<&Transform>,
@@ -382,9 +396,14 @@ fn resolve_hits(
     catalog: Option<Res<Statuses>>,
     training: Query<(), (With<TrainingTarget>, Without<Health>)>,
 ) {
-    let weapon_hits = hits.read().map(|&hit| (hit, None));
-    let power_hits = power_hits.read().map(|cast| (cast.hit, Some(cast.power)));
-    for (hit, power) in weapon_hits.chain(power_hits) {
+    let weapon_hits = hits.read().map(|&hit| (hit, None, None));
+    let power_hits = power_hits
+        .read()
+        .map(|cast| (cast.hit, Some(cast.power), None));
+    let consumable_hits = consumable_hits
+        .read()
+        .map(|blast| (blast.hit, None, Some(blast.item)));
+    for (hit, power, consumable) in weapon_hits.chain(power_hits).chain(consumable_hits) {
         // Fixed-step attacks arrive before frame-step thrusts. A lethal hit cancels
         // any later attack from that actor, even before the death marker is applied.
         if health
@@ -441,6 +460,7 @@ fn resolve_hits(
             target: hit.target,
             contact: hit.contact,
             power,
+            consumable,
         });
     }
 }
@@ -722,6 +742,7 @@ mod tests {
                 target,
                 contact: None,
                 power: None,
+                consumable: None,
             }],
         );
 
@@ -803,6 +824,7 @@ mod tests {
             target: pool,
             contact: None,
             power: None,
+            consumable: None,
         });
         app.update();
         let paused = app.world().get::<Uumma>(pool).expect("pool").current();
@@ -821,6 +843,7 @@ mod tests {
             target: pool,
             contact: None,
             power: None,
+            consumable: None,
         });
         app.update();
         for _ in 0..320 {

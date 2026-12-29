@@ -545,6 +545,42 @@
         kind: Consumable(effect: Heal(strength: 25), duration_s: 0.8),
     ),
     (
+        id: "methane_bomb",
+        name: "Methane bomb",
+        description: "A resin-sealed canister of pressurized methane ice. Lob it to blast grouped foes or breach fueled rigs.",
+        weight_hg: 12,
+        pickup_model: "models/methane_bomb.glb",
+        pickup_size_m: (0.28, 0.34, 0.28),
+        base_value: Some(36),
+        kind: Consumable(
+            effect: ThrownBomb(
+                damage: 32,
+                blast_radius_m: 3.5,
+                self_damage: 10,
+                on_hit_status: None,
+            ),
+            duration_s: 0.7,
+        ),
+    ),
+    (
+        id: "frost_bomb",
+        name: "Frost bomb",
+        description: "A membrane-wrapped cryo charge packed with frost crystal. Lob it to chill and slow foes in its burst.",
+        weight_hg: 10,
+        pickup_model: "models/frost_bomb.glb",
+        pickup_size_m: (0.28, 0.34, 0.28),
+        base_value: Some(34),
+        kind: Consumable(
+            effect: ThrownBomb(
+                damage: 16,
+                blast_radius_m: 3.5,
+                self_damage: 6,
+                on_hit_status: Some("frost_bomb_slow"),
+            ),
+            duration_s: 0.7,
+        ),
+    ),
+    (
         id: "tholin_resin",
         name: "Tholin resin",
         description: "Dark amber-red organic pitch gathered from thawed ice vents. Used as a volatile binder.",
