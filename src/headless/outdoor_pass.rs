@@ -1,0 +1,409 @@
+//! Behaviour every outdoor Area behind a Nivalis Basin pass shares, written once
+//! and run for each such Area.
+
+use super::{
+    crossing::descendants,
+    navigation::{ground, instance_of, route},
+    *,
+};
+use crate::{
+    camera::Orbit,
+    content::{ContentId, NpcId},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
+    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
+    interaction::{InteractionTarget, Nearby},
+    navigation::AgentSize,
+    player::PLAYER_GROUND_OFFSET,
+    player_menu::{MenuTab, PlayerMenu},
+    save::{RespawnClock, STARTING_TENT_BED, SaveSlot, checkpoint_origin},
+    ui::{
+        compass::CompassPin,
+        map_ui::{MapSheet, SheetLink, SheetList},
+    },
+    world::{AreaInstance, AreaMember},
+};
+use bevy::input::ButtonState;
+
+/// One pass out of Nivalis Basin and the Area it leads to, in world coordinates.
+pub(super) struct Pass {
+    pub(super) area: AreaId,
+    pub(super) entrance: ShippedMouth,
+    /// Where to stand to take the entrance.
+    pub(super) entrance_stand: Vec3,
+    pub(super) arrival: Vec3,
+    pub(super) arrival_yaw: f32,
+    pub(super) exit: ShippedMouth,
+    pub(super) exit_stand: Vec3,
+    pub(super) home: Vec3,
+    pub(super) home_yaw: f32,
+    pub(super) obstructed: NoticeId,
+    pub(super) bed: ContentId,
+}
+
+impl Pass {
+    pub(super) fn enter(&self, app: &mut App) {
+        take_pass(app, self.entrance_stand, self.entrance);
+        wait_for_transfer(app, self.area);
+    }
+
+    /// Take the way back without waiting for Nivalis Basin.
+    pub(super) fn start_leaving(&self, app: &mut App) {
+        take_pass(app, self.exit_stand, self.exit);
+    }
+
+    pub(super) fn leave(&self, app: &mut App) {
+        self.start_leaving(app);
+        wait_for_transfer(app, AreaId::NivalisBasin);
+    }
+
+    pub(super) fn sleep(&self, app: &mut App, choice: SleepMenuChoice) {
+        let arrival = self.bed_arrival();
+        sleep_through_menu(app, arrival, self.bed.as_str(), choice);
+    }
+
+    fn bed_arrival(&self) -> Vec3 {
+        checkpoint_origin(self.bed)
+            .expect("the Area's bed is a checkpoint")
+            .arrival
+    }
+
+    fn assert_beside_bed(&self, app: &App) {
+        let world = app.world();
+        assert_eq!(world.actor_data::<Player>().area, self.area);
+        let position = world.actor_data::<Transform>().translation;
+        assert!(position.xz().distance(self.bed_arrival().xz()) < 0.1);
+    }
+
+    /// Fall outside the map, then wait to be set down at `entry` in this Area.
+    fn assert_fall_returns_to(&self, app: &mut App, entry: Vec3) {
+        app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+        step_until(app, 200, |world| {
+            let position = world.actor_data::<Transform>().translation;
+            world.actor_data::<Player>().area == self.area
+                && world.actor_data::<Player>().grounded
+                && !world.resource::<crate::world::transfer::Transfer>().busy()
+                && position.xz().distance(entry.xz()) < LANDING_TOLERANCE_M
+        });
+    }
+
+    pub(super) fn assert_crossings_and_rollback(&self) {
+        let mut app = playing_game();
+        for _ in 0..2 {
+            self.enter(&mut app);
+            assert_landed(&app, self.area, self.arrival, self.arrival_yaw);
+            self.leave(&mut app);
+            assert_landed(&app, AreaId::NivalisBasin, self.home, self.home_yaw);
+        }
+
+        // Outward: the destination is torn down and Nivalis Basin comes back.
+        take_pass(&mut app, self.entrance_stand, self.entrance);
+        self.assert_rolls_back(&mut app, self.area, self.arrival, AreaId::NivalisBasin);
+
+        // Homeward: the same, from the far side.
+        self.enter(&mut app);
+        self.start_leaving(&mut app);
+        self.assert_rolls_back(&mut app, AreaId::NivalisBasin, self.home, self.area);
+
+        // A fall returns to where the player entered this Area, not across
+        // the map at Nivalis.
+        self.assert_fall_returns_to(&mut app, self.arrival);
+    }
+
+    /// Obstruct the transfer already under way and check it ends back at `source`
+    /// with the player free to act.
+    fn assert_rolls_back(&self, app: &mut App, target: AreaId, landing: Vec3, source: AreaId) {
+        let departure = app.world().actor_data::<Transform>().translation;
+        let blocker = block_next_landing(app, target, landing);
+        wait_for_transfer(app, source);
+        assert!(app.world().get_entity(blocker).is_err());
+        let returned = app.world().actor_data::<Transform>().translation;
+        assert!(returned.distance(departure) < LANDING_TOLERANCE_M);
+        assert_notice(app, self.obstructed);
+        tap_key(app, KeyCode::KeyE, "e");
+        assert!(!app.world().resource::<Dialogue>().is_open());
+
+        let before = app.world().actor_data::<Transform>().translation;
+        queue_key(app, KeyCode::KeyS, "s", ButtonState::Pressed);
+        step_until(app, 100, |world| {
+            let position = world.actor_data::<Transform>().translation;
+            position.xz().distance(before.xz()) > 0.3
+        });
+        queue_key(app, KeyCode::KeyS, "s", ButtonState::Released);
+        app.update();
+    }
+
+    /// Only visiting charts the Area, and loading an earlier checkpoint unlearns it.
+    pub(super) fn assert_charted_by_visiting(&self) {
+        let mut app = playing_game();
+        let nivalis_only = (AreaId::NivalisBasin, vec![AreaId::NivalisBasin], vec![]);
+        assert_eq!(read_map(&mut app), nivalis_only);
+        sleep_through_menu(
+            &mut app,
+            Vec3::new(9.45, 0.08, -3.55),
+            STARTING_TENT_BED.as_str(),
+            SleepMenuChoice::SleepAndSave,
+        );
+        self.enter(&mut app);
+        let both = vec![AreaId::NivalisBasin, self.area];
+        assert_eq!(
+            read_map(&mut app),
+            (self.area, both.clone(), vec![AreaId::NivalisBasin])
+        );
+        self.leave(&mut app);
+        assert_eq!(
+            read_map(&mut app),
+            (AreaId::NivalisBasin, both, vec![self.area])
+        );
+        reload(&mut app);
+        assert_eq!(read_map(&mut app), nivalis_only);
+    }
+
+    /// The bed saves on a first visit whoever has died, and brings the player back
+    /// to it from disk, after a fall, and after dying.
+    pub(super) fn assert_bed_saves_and_recovers(&self) {
+        let mut app = playing_game();
+        let world = app.world_mut();
+        let keeper = world
+            .query::<(Entity, &NpcId)>()
+            .iter(world)
+            .find_map(|(entity, id)| (*id == NpcId::Innkeeper).then_some(entity))
+            .expect("shipped innkeeper");
+        strike_down(&mut app, keeper);
+        self.enter(&mut app);
+        self.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+        let day = app.world().resource::<RespawnClock>().day();
+        let directory = app
+            .world()
+            .resource::<SaveSlot>()
+            .directory()
+            .expect("test save directory")
+            .to_owned();
+        let mut slot = SaveSlot::open(Some(directory.clone()));
+        assert!(slot.load_into(
+            0,
+            &mut app.world_mut().resource_mut::<RunSave>(),
+            crate::content::SaveCatalogs {
+                areas: &crate::content::test_areas(),
+                items: crate::content::test_items(),
+                shops: crate::content::test_shops(),
+                npcs: &crate::content::test_npcs(),
+                placements: crate::content::test_placements(),
+                powers: crate::content::test_powers(),
+                recipes: crate::content::test_recipes(),
+                skills: crate::content::test_skills(),
+            },
+        ));
+
+        reload(&mut app);
+        assert_resident(app.world_mut(), self.area);
+        let assets = app.world().resource::<crate::loading::GameAssets>();
+        assert!(assets.area_scenes(self.area).is_some());
+        assert_eq!(
+            assets.surface_terrain().count(),
+            0,
+            "reload releases the previous Nivalis Basin"
+        );
+        self.assert_beside_bed(&app);
+
+        // The bed is this Area's entry point for a loaded run, so a fall
+        // outside the map returns there without a transfer.
+        self.assert_fall_returns_to(&mut app, self.bed_arrival());
+        self.assert_beside_bed(&app);
+
+        let player = app.world().player_entity();
+        strike_down(&mut app, player);
+        step_until(&mut app, 50, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::GameOver
+        });
+        reload(&mut app);
+        self.assert_beside_bed(&app);
+        assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+
+        // The bed takes a second night, and the way out still works from a run
+        // that never built the Nivalis Basin.
+        self.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+        self.leave(&mut app);
+        std::fs::remove_dir_all(directory).expect("remove test saves");
+    }
+}
+
+pub(super) const LANDING_TOLERANCE_M: f32 = 0.15;
+
+pub(super) fn assert_landed(app: &App, area: AreaId, expected: Vec3, yaw: f32) {
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, area);
+    assert_eq!(world.resource::<Orbit>().yaw, yaw);
+    let landing = world.actor_data::<Transform>().translation;
+    assert!(
+        landing.distance(expected + Vec3::Y * PLAYER_GROUND_OFFSET) < LANDING_TOLERANCE_M,
+        "{area:?} landing {landing} must match {expected}"
+    );
+}
+
+/// Stand at a pass mouth and take it with the interact key.
+pub(super) fn take_pass(app: &mut App, stand: Vec3, expected: ShippedMouth) {
+    place_player(app, stand + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    let world = app.world_mut();
+    let entity = portal_entity(world, expected);
+    assert!(
+        world.get::<PortalMouth>(entity).is_some(),
+        "the pass mouth is a generic PortalMouth fixture"
+    );
+    assert_eq!(
+        world.resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            expected.key
+        )))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+}
+
+pub(super) fn assert_notice(app: &App, notice: NoticeId) {
+    let world = app.world();
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(world.resource::<DialogueCatalog>().notice_text(notice))
+    );
+}
+
+/// Block `landing` in `area` as soon as its next build starts.
+pub(super) fn block_next_landing(app: &mut App, area: AreaId, landing: Vec3) -> Entity {
+    let mut building = None;
+    step_until(app, 200, |world| {
+        building = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == area).then_some(entity));
+        building.is_some()
+    });
+    app.world_mut()
+        .spawn((
+            AreaMember(building.expect("the destination build started")),
+            RigidBody::Static,
+            Collider::cuboid(1.0, 3.0, 1.0),
+            Transform::from_translation(landing + Vec3::Y * 1.5),
+        ))
+        .id()
+}
+
+/// Sprint a navigation route the way a player would, so a snag on any
+/// threshold, slope, or prop along it fails the walk.
+pub(super) fn sprint_route(app: &mut App, goal: Vec3) {
+    let world = app.world_mut();
+    let area = world.actor_data::<Player>().area;
+    let floor_y = world
+        .resource::<crate::content::Areas>()
+        .expect(area)
+        .origin[1];
+    let instance = instance_of(world, area);
+    let from = world.actor_data::<Transform>().translation;
+    let start = ground(world, instance, from);
+    let goal = ground(world, instance, goal);
+    let walk = route(world, area, AgentSize::Humanoid, start, goal);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        queue_key(app, KeyCode::KeyW, "w", state);
+        queue_key(app, KeyCode::ShiftLeft, "", state);
+        if state == ButtonState::Pressed {
+            for leg in walk.windows(2) {
+                // Long legs are split so each stays inside the waypoint budget.
+                let steps = (leg[0].distance(leg[1]) / 20.0).ceil().max(1.0);
+                let mut step = 1.0;
+                while step <= steps {
+                    let waypoint = leg[0].lerp(leg[1], step / steps);
+                    sprint_to_waypoint(app, waypoint.xz(), 0.5, floor_y);
+                    step += 1.0;
+                }
+            }
+        }
+    }
+    step_until(app, 100, |world| world.actor_data::<Player>().grounded);
+}
+
+pub(super) fn pins(world: &mut World) -> Vec<ContentId> {
+    world
+        .query::<&CompassPin>()
+        .iter(world)
+        .map(|pin| pin.0)
+        .collect()
+}
+
+pub(super) fn reload(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.actor_data::<Player>().grounded
+    });
+}
+
+/// Open the map with room to draw, as headless apps run no UI layout.
+fn open_map(app: &mut App) -> (Entity, AreaId) {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&mut ComputedNode, With<MapSheet>>()
+        .single_mut(world)
+        .expect("one map sheet")
+        .set_if_neq(ComputedNode {
+            size: Vec2::new(640.0, 400.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+    world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
+    app.update();
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &MapSheet)>()
+        .single(world)
+        .map(|(entity, sheet)| (entity, sheet.0))
+        .expect("one map sheet")
+}
+
+fn close_map(app: &mut App) {
+    app.world_mut().resource_mut::<PlayerMenu>().hide();
+    app.update();
+}
+
+/// The names written on the current Area's sheet.
+pub(super) fn sheet_names(app: &mut App) -> Vec<String> {
+    let (sheet, _) = open_map(app);
+    let world = app.world();
+    let names = descendants(world, sheet)
+        .into_iter()
+        .filter_map(|entity| world.get::<Text>(entity).map(|text| text.0.clone()))
+        .collect();
+    close_map(app);
+    names
+}
+
+/// Open the map and read the sheet on show, the sheets listed,
+/// and the neighbors marked on the sheet.
+fn read_map(app: &mut App) -> (AreaId, Vec<AreaId>, Vec<AreaId>) {
+    let (sheet, shown) = open_map(app);
+    let world = app.world_mut();
+    let list = world
+        .query_filtered::<Entity, With<SheetList>>()
+        .single(world)
+        .expect("one sheet list");
+    let [listed, marked] = [list, sheet].map(|root| {
+        descendants(world, root)
+            .into_iter()
+            .filter_map(|entity| world.get::<SheetLink>(entity).map(|link| link.0))
+            .collect()
+    });
+    close_map(app);
+    (shown, listed, marked)
+}
+
+pub(super) fn strike_down(app: &mut App, target: Entity) {
+    let world = app.world_mut();
+    let source = world.player_entity();
+    world.write_message(Hit {
+        source,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    app.update();
+    assert!(app.world().get::<Dead>(target).is_some());
+}

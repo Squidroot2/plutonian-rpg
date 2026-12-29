@@ -103,9 +103,19 @@ impl ShippedMouth {
         area: AreaId::ClaraAbbey,
         hook: None,
     };
+    pub const TRAPPER_PASS_ENTRANCE: Self = Self {
+        key: "trapper_pass_entrance",
+        area: AreaId::NivalisBasin,
+        hook: None,
+    };
+    pub const TRAPPER_PASS_EXIT: Self = Self {
+        key: "trapper_pass_exit",
+        area: AreaId::TrapperRidge,
+        hook: None,
+    };
 
     /// Every shipped mouth, in catalog transition order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::HATCH,
         Self::EXIT,
         Self::WORM_NEST_ENTRANCE,
@@ -114,6 +124,8 @@ impl ShippedMouth {
         Self::INN_CELLAR_EXIT,
         Self::CLARA_PASS_ENTRANCE,
         Self::CLARA_PASS_EXIT,
+        Self::TRAPPER_PASS_ENTRANCE,
+        Self::TRAPPER_PASS_EXIT,
     ];
 }
 

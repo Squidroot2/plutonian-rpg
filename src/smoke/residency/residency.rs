@@ -56,7 +56,7 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 4] = [
+const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 5] = [
     (AreaId::OldRelay, ShippedMouth::HATCH, ShippedMouth::EXIT),
     (
         AreaId::WormNest,
@@ -72,6 +72,11 @@ const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 4] = [
         AreaId::ClaraAbbey,
         ShippedMouth::CLARA_PASS_ENTRANCE,
         ShippedMouth::CLARA_PASS_EXIT,
+    ),
+    (
+        AreaId::TrapperRidge,
+        ShippedMouth::TRAPPER_PASS_ENTRANCE,
+        ShippedMouth::TRAPPER_PASS_EXIT,
     ),
 ];
 

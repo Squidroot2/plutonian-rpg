@@ -20,6 +20,7 @@ impl AreaId {
     pub const WormNest: Self = Self::new("worm_nest");
     pub const InnCellar: Self = Self::new("inn_cellar");
     pub const ClaraAbbey: Self = Self::new("clara_abbey");
+    pub const TrapperRidge: Self = Self::new("trapper_ridge");
 }
 
 impl Default for AreaId {
@@ -52,12 +53,13 @@ impl schemars::JsonSchema for AreaId {
 }
 
 /// Areas Rust mechanics name, so the catalog has to supply each one.
-const HOOKS: [(AreaId, &str); 5] = [
+const HOOKS: [(AreaId, &str); 6] = [
     (AreaId::NivalisBasin, "the starting and default Area"),
     (AreaId::OldRelay, "the archive hatch"),
     (AreaId::WormNest, "the descent burrow"),
     (AreaId::InnCellar, "the inn cellar hatch"),
     (AreaId::ClaraAbbey, "the Clara pass"),
+    (AreaId::TrapperRidge, "the Trapper's pass"),
 ];
 
 /// Whether an Area is a large piece of the outdoor map or an enclosed

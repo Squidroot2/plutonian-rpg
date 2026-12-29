@@ -27,7 +27,7 @@ any character can develop in any direction from there.
 After you confirm your profession,
 the loading screen stays up until the world is ready to explore.
 
-Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, the Crossing Inn guest bed once earned, or the travelers' guest bed at Clara Abbey) using Interact (E by default) when you are not in combat:
+Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, the Crossing Inn guest bed once earned, the travelers' guest bed at Clara Abbey, or the open cot at the Trapper's camp) using Interact (E by default) when you are not in combat:
 
 - **Sleep** advances the day and heals every living character and creature without saving.
 - **Sleep and Save** does the same and writes a bed checkpoint.
@@ -85,6 +85,13 @@ Behind the inn, stacked stone cairns lead south to a pass onto the high ice.
 Follow the cairns and the crystal chimes up the ridge to Clara Abbey,
 where the guest bed is free to any traveler.
 A fainter trail runs east from the abbey forecourt to an outer shelf.
+
+East of the inn, a lantern mast marks sled tracks into a cutting under a fallen slab.
+Beyond it, climb toward the lamps of the Trapper's camp,
+where the cot and crafting station are open to anyone
+and methane ice and scrap grow back a few days after you gather them.
+From the camp, a spur runs north to a warm burrow mouth that is choked shut for now,
+and the Clan's sled tracks and pylons lead southeast to the light snare in its walled basin.
 
 Ilo's lost belt lantern lies dark on the floor of the deep Sawjaw roost east of the road.
 Once you pick it up, open **Inventory**, select it, and choose **Restore** with a battery in your pack to power it permanently;

@@ -42,6 +42,7 @@ import roach_variants
 import sawjaw
 import scatter_pistol
 import training_ground
+import trapper_ridge
 import village
 import worm_nest
 import worm_nest_interior
@@ -3565,11 +3566,9 @@ def build_inn_cellar():
     save_export('inn_cellar_collision')
 
 
-def build_clara_abbey():
-    for name, builder in (
-        ('clara_abbey', clara_abbey.build),
-        ('clara_pass', clara_abbey.build_pass),
-    ):
+def build_outdoor_area(*scenes):
+    """Export each (name, builder) scene with the collision companion its builder names."""
+    for name, builder in scenes:
         reset()
         solids = builder()
         save_export(name)
@@ -3577,6 +3576,20 @@ def build_clara_abbey():
             if obj.name not in solids:
                 bpy.data.objects.remove(obj, do_unlink=True)
         save_export(f'{name}_collision')
+
+
+def build_clara_abbey():
+    build_outdoor_area(
+        ('clara_abbey', clara_abbey.build),
+        ('clara_pass', clara_abbey.build_pass),
+    )
+
+
+def build_trapper_ridge():
+    build_outdoor_area(
+        ('trapper_ridge', trapper_ridge.build),
+        ('trapper_pass', trapper_ridge.build_pass),
+    )
 
 
 @dataclass(frozen=True)
@@ -3736,6 +3749,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=36,
         rebuild_order=30,
+    ),
+    AssetEntry(
+        '--trapper-ridge',
+        ('trapper_ridge', 'trapper_ridge_collision', 'trapper_pass', 'trapper_pass_collision'),
+        build_trapper_ridge,
+        export_selector=True,
+        export_order=38,
+        rebuild_order=32,
     ),
     AssetEntry(
         '--listening-flats',

@@ -106,6 +106,22 @@ so they say nothing about the cost of new art or a larger population.
 Repeat the measurement with unique art and realistic populations before relying on them,
 and use the [population baseline](population_baseline.md) for actor costs.
 
+### Outdoor Areas against the budget
+
+Counts from one `trips` round on 2026-12-29, sampled after settling in each Area.
+They come from a dev build of the change that added the Trapper's Ridge (#1138), on the host listed above,
+not from the release build and commit behind the rest of this page.
+Counts do not depend on the build profile, but times do, so none are given here.
+Triangles are the drawn and collision terrain scenes only.
+
+| Area | Terrain triangles | Colliders | Entities | Navigation polygons |
+| --- | --- | --- | --- | --- |
+| Nivalis Basin (new game) | not repeated | 849 | 12,137 | 9,529 |
+| Clara Abbey | not repeated | 36 | 2,916 | 2,406 |
+| Trapper's Ridge | 24,186 | 42 | 2,168 | 2,188 |
+
+The Trapper's Ridge had no actors when measured, so repeat this once its garrison exists (#1140).
+
 ## Time to play
 
 | copies | cache | scenario | launch to playable (s) | new game load (ms) | checkpoint load (ms) | navigation on disk (MB) |

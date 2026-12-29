@@ -28,12 +28,14 @@ It holds Nivalis, South Basin, Hushcap Caverns, the Listening Flats, the Crossin
 and the ground outside the Worm Nest.
 It is one place among several and has no special standing as "the outdoors".
 [Clara Abbey](monastery.md) and its high ice are the second outdoor Area, beyond the pass behind the inn.
+[The Trapper's Ridge](snare-site.md) is the third, through the sled cutting east of the inn.
 
 ### Laying out neighbors
 
 All outdoor Areas share one horizontal world frame,
 so each stands where it would if the terrain ran on.
-Clara Abbey already lies due south of the pass that leads to it.
+Clara Abbey already lies due south of the pass that leads to it,
+and the Trapper's Ridge due east of its own.
 Keep the player's heading through a border:
 walking south out of one Area means arriving in the next still facing south.
 Compass bearings, the sky and the [map](locations.md) then agree on both sides.
