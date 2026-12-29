@@ -142,7 +142,7 @@ fn run_reaction_case(case: ReactionCase) {
             !app.world()
                 .resource::<QuestJournal>()
                 .has_fact(crate::quest::TALKED_TO_NEMI),
-            "{case:?}: baseline journal must not already carry the probe action"
+            "{case:?}: baseline journal must not already carry the probe fact"
         );
     }
 

@@ -748,8 +748,10 @@ impl QuestCatalog {
             }
         }
         // The dialogue-milestone facts bespoke Rust readers depend
-        // on must be declared even though no quest condition is
-        // the only reference to them.
+        // on must be declared because those readers reference them
+        // whether or not any authored quest condition does, so a
+        // consistent rename would otherwise pass reference
+        // validation while silently detaching the readers.
         validate_milestone_facts(facts)?;
         Ok(())
     }

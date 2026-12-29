@@ -866,6 +866,44 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
     assert_shown_text_teaches_rest(world);
 }
 
+/// Collecting the core after the Nemi meeting is recorded (the
+/// ordinary briefing-first path) reports the after-meeting notice:
+/// the pending-vs-recorded distinction the milestone fact carries.
+#[test]
+fn collecting_the_core_after_meeting_nemi_reports_the_after_meeting_notice() {
+    let mut app = test_app();
+    let core = app
+        .world_mut()
+        .spawn((Target::Core, Transform::from_xyz(0.0, 0.45, -1.0)))
+        .id();
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_fact(crate::quest::TALKED_TO_NEMI);
+
+    press_interact(&mut app);
+    let world = app.world();
+    let journal = world.resource::<QuestJournal>();
+    assert!(journal.has_occurred(QuestAction::RecoveredCore));
+    assert!(journal.has_fact(crate::quest::TALKED_TO_NEMI));
+    assert!(!journal.expects_fact(crate::quest::TALKED_TO_NEMI));
+    assert_eq!(
+        world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
+        1
+    );
+    assert!(world.get_entity(core).is_err());
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(
+            world
+                .resource::<DialogueCatalog>()
+                .notice_text(NoticeId::BeaconCoreRecoveredAfterMeeting)
+        ),
+        "recovering the core after meeting Nemi reports the after-meeting notice"
+    );
+}
+
 fn topic_offered(world: &World, npc: NpcId, id: &str) -> bool {
     let profile = world
         .resource::<DialogueCatalog>()

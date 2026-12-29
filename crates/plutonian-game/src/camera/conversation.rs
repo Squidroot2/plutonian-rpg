@@ -346,10 +346,11 @@ mod tests {
         assert!(returned.translation.abs_diff_eq(own.translation, 1e-4));
     }
 
-    /// The arrival shot is suppressed only while the meeting is
-    /// pending: before it starts, after it completes live, after
-    /// a checkpoint restore, and on a live repeat visit in the
-    /// same session, the auditor frames like any other speaker.
+    /// Conversation framing stands down only while the meeting is
+    /// pending (the scripted arrival shot stands): before it
+    /// starts, after it completes live, after a checkpoint
+    /// restore, and on a live repeat visit in the same session,
+    /// the auditor frames like any other speaker.
     #[test]
     fn auditor_framing_is_suppressed_only_while_the_meeting_is_pending() {
         #[derive(Clone, Copy, Debug, PartialEq)]
