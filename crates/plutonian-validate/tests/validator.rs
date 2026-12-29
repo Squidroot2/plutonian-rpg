@@ -1,24 +1,11 @@
 use plutonian_game::content::{
-    Enemies, Npcs, Placements, VALIDATED_CATALOG_PATHS, catalog_relative_path,
+    Enemies, Locations, Npcs, Placements, VALIDATED_CATALOG_PATHS, catalog_relative_path,
     test_support::TempDataRoot,
 };
 use std::{fs, path::Path, process::Command};
 
-/// The placements catalog path and its index in the shared validation
-/// order, derived from `VALIDATED_CATALOG_PATHS` so a new catalog cannot
-/// leave these tests with a stale copy of the order (or of the prefix
-/// reported before placements).
-fn placements_and_index() -> (&'static str, usize) {
-    let placements = catalog_relative_path::<Placements>();
-    let index = VALIDATED_CATALOG_PATHS
-        .iter()
-        .position(|path| *path == placements)
-        .expect("placements catalog is in the validation order");
-    (placements, index)
-}
-
 #[test]
-fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
+fn reports_catalogs_in_order_only_after_complete_success() {
     let temp = TempDataRoot::copy_shipped("validate-report");
     let root = temp.path();
     let run = || {
@@ -28,25 +15,30 @@ fn reports_catalogs_in_order_and_stops_at_the_first_failure() {
             .output()
             .expect("run validator")
     };
-    let (placements, placements_index) = placements_and_index();
+    let placements = catalog_relative_path::<Placements>();
     let output = run();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let reported = String::from_utf8(output.stdout).expect("UTF-8 report");
+    let reported = String::from_utf8(output.stdout.clone()).expect("UTF-8 report");
     assert!(
         reported.lines().eq(VALIDATED_CATALOG_PATHS
             .iter()
             .map(|path| format!("Validated {path}")))
     );
 
+    // Stable output: an identical run reports byte-identical streams.
+    let second = run();
+    assert_eq!(second.stdout, output.stdout);
+    assert_eq!(second.stderr, output.stderr);
+
+    // Malformed input fails at the first error and reports no success lines.
     fs::write(root.join(placements), "(").expect("write malformed catalog");
     let output = run();
     assert!(!output.status.success());
-    let partial = String::from_utf8(output.stdout).expect("UTF-8 partial report");
-    assert!(partial.lines().eq(reported.lines().take(placements_index)));
+    assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with(&format!("{placements}: ")));
 }
 
@@ -133,7 +125,7 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
             .output()
             .expect("run validator")
     };
-    let (placements, placements_index) = placements_and_index();
+    let placements = catalog_relative_path::<Placements>();
 
     let first = run(root);
     assert!(
@@ -147,20 +139,24 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
         ["warning: controlled test diagnostic"]
     );
     let stdout = String::from_utf8_lossy(&first.stdout);
-    let last = VALIDATED_CATALOG_PATHS
-        .last()
-        .expect("validation order is not empty");
-    assert!(stdout.ends_with(&format!("Validated {last}\n")), "{stdout}");
+    assert!(
+        stdout.lines().eq(VALIDATED_CATALOG_PATHS
+            .iter()
+            .map(|path| format!("Validated {path}"))),
+        "{stdout}"
+    );
 
     // Stable output: an identical run reports byte-identical streams.
     let second = run(root);
     assert_eq!(second.stdout, first.stdout);
     assert_eq!(second.stderr, first.stderr);
 
-    // A warning followed by an error still fails at the first error.
+    // A warning followed by an error still fails at the first error, the
+    // warning remains visible before it, and no success lines are reported.
     fs::write(root.join(placements), "(").expect("write malformed catalog");
     let output = run(root);
     assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut lines = stderr.lines();
     assert_eq!(lines.next(), Some("warning: controlled test diagnostic"));
@@ -170,14 +166,103 @@ fn warning_only_diagnostic_succeeds_and_precedes_a_later_error() {
             .is_some_and(|line| line.starts_with(&format!("{placements}: "))),
         "{stderr}"
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout
-            .lines()
-            .eq(VALIDATED_CATALOG_PATHS[..placements_index]
-                .iter()
-                .map(|path| format!("Validated {path}")))
-    );
+}
+
+#[test]
+fn location_naming_an_unknown_area_reports_no_success() {
+    let temp = TempDataRoot::copy_shipped("validate-location-area");
+    let root = temp.path();
+    let locations_path = catalog_relative_path::<Locations>();
+    // A complete authored locations file: the required starting record
+    // plus a location naming an area the area catalog does not define.
+    fs::write(
+        root.join(locations_path),
+        r#"(
+            locations: [
+                (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
+                (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
+            ],
+            landmarks: [],
+            regions: [],
+        )"#,
+    )
+    .expect("write minimal locations catalog");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(root)
+        .output()
+        .expect("run validator");
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        locations_path,
+        "nowhere_port",
+        "field area",
+        "nonexistent_area",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+}
+
+#[test]
+fn late_modular_reference_failure_reports_no_success() {
+    let temp = TempDataRoot::copy_shipped("validate-modular-reference");
+    let root = temp.path();
+    // A complete authored quest module, listed last in an authored
+    // manifest, whose only fault is a dependency on an unknown NPC:
+    // every catalog loads, and the failure lands in the cross-reference
+    // checks that run after the modular catalogs compose.
+    fs::write(
+        root.join("quests/validation_probe.quest.ron"),
+        r#"[
+            (
+                id: "waystone_overture",
+                title: "Waystone Overture",
+                summary: "Check the road.",
+                completion: "Checked.",
+                completion_xp: 10,
+                depends_on: ["missing_npc"],
+                starts_when: [SessionStart],
+                first_objective: "check_road",
+                objectives: [(
+                    id: "check_road",
+                    title: "Check the road",
+                    directions: "Walk the road.",
+                    transitions: [(when: HasFact("talked_to_nemi"), to: Complete)],
+                )],
+            )
+        ]"#,
+    )
+    .expect("write probe quest module");
+    fs::write(
+        root.join("quests/catalog.quest.ron"),
+        r#"Modules([
+            "campaign.quest.ron",
+            "caravan.quest.ron",
+            "frontier.quest.ron",
+            "waystone_road.quest.ron",
+            "clara_abbey.quest.ron",
+            "validation_probe.quest.ron",
+        ])"#,
+    )
+    .expect("write quest manifest");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(root)
+        .output()
+        .expect("run validator");
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        "quests/validation_probe.quest.ron",
+        "waystone_overture",
+        "depends_on",
+        "missing_npc",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
 }
 
 #[test]
