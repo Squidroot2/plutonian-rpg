@@ -375,13 +375,13 @@
                             id: "already_knows",
                             when: [KnowsPower("crystalline_ward")],
                             effects: [RecordFact("already_knew_crystalline_ward"), RecordFact("accepted_ysolde_crystalline_ward")],
-                            text: "You already hold the pattern for Crystalline Ward. Keep your slate — no need to copy what you know. Cast it once to show the weave is steady, then return to me.\n\nQUEST STARTED / CRYSTALLINE WARD",
+                            text: "You already hold the pattern for Crystalline Ward. Keep your slate — no need to copy what you know. Cast it once to show the weave is steady, then return to me.",
                         ),
                         (
                             id: "accept",
                             when: [CanCarry(item: "crystalline_ward_manual", count: 1)],
                             effects: [GiveItem(item: "crystalline_ward_manual", count: 1), RecordFact("accepted_ysolde_crystalline_ward")],
-                            text: "Crystalline Ward draws Uumma into a brief shell against blows. Take this manual. If your Focus is not yet settled enough to read it, keep it safe, train, and confirm your Focus at a bed. Once you have learned it, cast it once and tell me how it held.\n\nQUEST STARTED / CRYSTALLINE WARD",
+                            text: "Crystalline Ward draws Uumma into a brief shell against blows. Take this manual. If your Focus is not yet settled enough to read it, keep it safe, train, and confirm your Focus at a bed. Once you have learned it, cast it once and tell me how it held.",
                         ),
                         (
                             id: "bag_full",
@@ -397,7 +397,7 @@
                         (
                             id: "reported",
                             effects: [RecordFact("reported_ysolde_crystalline_ward")],
-                            text: "Good. A shell that steadies your breath is worth more than a louder trick. When you want to go further inward, ask me about Second Wind.\n\nQUEST COMPLETE / CRYSTALLINE WARD",
+                            text: "Good. A shell that steadies your breath is worth more than a louder trick. When you want to go further inward, ask me about Second Wind.",
                         ),
                     ]),
                 ),
@@ -410,13 +410,13 @@
                             id: "already_knows",
                             when: [KnowsPower("second_wind")],
                             effects: [RecordFact("already_knew_second_wind"), RecordFact("accepted_ysolde_second_wind")],
-                            text: "You already know Second Wind. No need for another manual. Cast it once in practice, then return and tell me how cleanly it answered.\n\nQUEST STARTED / SECOND WIND",
+                            text: "You already know Second Wind. No need for another manual. Cast it once in practice, then return and tell me how cleanly it answered.",
                         ),
                         (
                             id: "accept",
                             when: [CanCarry(item: "second_wind_manual", count: 1)],
                             effects: [GiveItem(item: "second_wind_manual", count: 1), RecordFact("accepted_ysolde_second_wind")],
-                            text: "Second Wind turns Uumma straight into fresh footing and breath. Carry this manual until your permanent Focus can meet it, study it, cast it once, and come back to me.\n\nQUEST STARTED / SECOND WIND",
+                            text: "Second Wind turns Uumma straight into fresh footing and breath. Carry this manual until your permanent Focus can meet it, study it, cast it once, and come back to me.",
                         ),
                         (
                             id: "bag_full",
@@ -432,7 +432,7 @@
                         (
                             id: "reported",
                             effects: [RecordFact("reported_ysolde_second_wind")],
-                            text: "Well done. Knowing when to spend Uumma for breath saves more lives than pride ever has. When you are ready for the last inward Novice lesson, ask me about Mending.\n\nQUEST COMPLETE / SECOND WIND",
+                            text: "Well done. Knowing when to spend Uumma for breath saves more lives than pride ever has. When you are ready for the last inward Novice lesson, ask me about Mending.",
                         ),
                     ]),
                 ),
@@ -445,13 +445,13 @@
                             id: "already_knows",
                             when: [KnowsPower("mending")],
                             effects: [RecordFact("already_knew_mending"), RecordFact("accepted_ysolde_mending")],
-                            text: "You already know Mending. Keep your strength — no duplicate slate needed. Cast it once to confirm the weave holds steady, then return to me.\n\nQUEST STARTED / MENDING",
+                            text: "You already know Mending. Keep your strength — no duplicate slate needed. Cast it once to confirm the weave holds steady, then return to me.",
                         ),
                         (
                             id: "accept",
                             when: [CanCarry(item: "mending_manual", count: 1)],
                             effects: [GiveItem(item: "mending_manual", count: 1), RecordFact("accepted_ysolde_mending")],
-                            text: "Mending asks more patience than Heal, yet it stays with you while you move. Take this manual. Study it when your permanent Focus qualifies, cast it once, and report back.\n\nQUEST STARTED / MENDING",
+                            text: "Mending asks more patience than Heal, yet it stays with you while you move. Take this manual. Study it when your permanent Focus qualifies, cast it once, and report back.",
                         ),
                         (
                             id: "bag_full",
@@ -467,7 +467,7 @@
                         (
                             id: "reported",
                             effects: [RecordFact("reported_ysolde_mending")],
-                            text: "You have kept your attention from first lesson to last. That completes the inward Novice track here at Clara Abbey. Carry it gently.\n\nQUEST COMPLETE / MENDING",
+                            text: "You have kept your attention from first lesson to last. That completes the inward Novice track here at Clara Abbey. Carry it gently.",
                         ),
                     ]),
                 ),
