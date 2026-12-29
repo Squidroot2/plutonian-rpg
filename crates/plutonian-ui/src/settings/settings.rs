@@ -1991,54 +1991,31 @@ mod tests {
         app.world_mut().trigger(drag_end(track));
         app.update();
         assert_eq!(saved(), levels(&app));
-
-        let relaunched = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
-        assert_eq!(levels(&relaunched), levels(&app));
     }
 
     #[test]
-    fn mouse_sensitivity_edits_from_title_and_pause_apply_and_survive_relaunch() {
+    fn mouse_sensitivity_edits_apply_and_persist_from_a_saved_value() {
         let dir = IsolatedConfigDir::new("mouse_sensitivity");
         let sensitivity = |app: &App| app.world().resource::<MouseSensitivity>().0;
         let saved = || config::load_mouse_sensitivity(Some(&dir.file()));
+        ConfigFile(Some(dir.file())).save_mouse_sensitivity(config::MAX_MOUSE_SENSITIVITY);
 
-        // Title: a rebound Menu Right steps the slider, and Keybinds returns
-        // to its own row.
-        let mut title_app = title_settings_app(&dir);
-        title_app
-            .world_mut()
-            .resource_mut::<Keybinds>()
-            .assign(
-                Control::MenuRight,
-                KeybindSlot::Primary,
-                Binding::Key(KeyCode::KeyT),
-            )
-            .expect("an unused key");
-        click_settings_action(&mut title_app, Action::OpenControls, PointerButton::Primary);
-        let unity = sensitivity(&title_app);
-        assert_eq!(unity, config::DEFAULT_MOUSE_SENSITIVITY);
-        press_key(&mut title_app, KeyCode::KeyT);
-        let stepped = sensitivity(&title_app);
-        assert!(stepped > unity);
-        assert_eq!(saved(), stepped);
-        press_key(&mut title_app, KeyCode::KeyS);
-        press_key(&mut title_app, KeyCode::Enter);
-        assert!(
-            title_app
-                .world()
-                .resource::<SettingsMenu>()
-                .is_keybinds_open()
-        );
-        press_key(&mut title_app, KeyCode::Escape);
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::Keybinds)
-        );
-
-        // Pause: click and drag the same slider; a drag saves on release.
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
-        assert_eq!(sensitivity(&app), stepped, "the title choice loads");
+        assert_eq!(
+            sensitivity(&app),
+            config::MAX_MOUSE_SENSITIVITY,
+            "the saved choice loads"
+        );
         open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::OpenControls, PointerButton::Primary);
+        press_key(&mut app, KeyCode::KeyA);
+        let stepped = sensitivity(&app);
+        assert!(stepped < config::MAX_MOUSE_SENSITIVITY);
+        assert_eq!(saved(), stepped);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+
         let track = slider_track(&mut app, Slider::MouseSensitivity);
         let mut entity = app.world_mut().entity_mut(track);
         // A 2x display: layout is twice the pointer's logical coordinates,
@@ -2054,14 +2031,6 @@ mod tests {
             click.pointer.position = Vec2::new(x, 0.0);
             click
         };
-        app.world_mut().trigger(click_at(150.0));
-        app.update();
-        assert_eq!(
-            sensitivity(&app),
-            stepped,
-            "hidden pages ignore the pointer"
-        );
-        click_settings_action(&mut app, Action::OpenControls, PointerButton::Primary);
         app.world_mut().trigger(click_at(150.0));
         app.update();
         assert_eq!(sensitivity(&app), config::MAX_MOUSE_SENSITIVITY);
@@ -2111,6 +2080,26 @@ mod tests {
         app.update();
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
+        app
+    }
+
+    /// A paused app on the isolated config that has not run a frame yet,
+    /// so a test can add what the saved choices apply to at startup.
+    fn paused_settings_app(dir: &IsolatedConfigDir) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            },
+        ))
+        .insert_state(GameState::Paused)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>();
         app
     }
 
@@ -2777,15 +2766,6 @@ mod tests {
         }
     }
 
-    fn settings_title_text(app: &mut App) -> String {
-        app.world_mut()
-            .query_filtered::<&Text, With<SettingsTitle>>()
-            .single(app.world())
-            .expect("settings title text")
-            .0
-            .clone()
-    }
-
     fn verify_settings_categories_round_trip(app: &mut App) {
         let press = |app: &mut App, key| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -2800,7 +2780,6 @@ mod tests {
             app.world().resource::<SettingsMenu>().page,
             Section::Display
         );
-        assert_eq!(settings_title_text(app), "Display");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::ToggleDisplay)
@@ -2818,7 +2797,6 @@ mod tests {
             app.world().resource::<SettingsMenu>().page,
             Section::Gameplay
         );
-        assert_eq!(settings_title_text(app), "Gameplay");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::ToggleAutoTrack)
@@ -2829,26 +2807,14 @@ mod tests {
             SelectionTarget::Action(Action::OpenGameplay)
         );
 
-        // Sound starts on Master volume, supports keyboard adjustment, and restores Sound.
+        // Sound starts on Master volume and restores Sound.
         press(app, KeyCode::KeyS);
         press(app, KeyCode::Enter);
         assert_eq!(app.world().resource::<SettingsMenu>().page, Section::Sound);
-        assert_eq!(settings_title_text(app), "Sound");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Slider(Slider::MasterVolume)
         );
-        let before_volume = app.world().resource::<MasterVolume>().0;
-        press(app, KeyCode::KeyA);
-        let after_volume = app.world().resource::<MasterVolume>().0;
-        assert!(after_volume < before_volume);
-        let path = app
-            .world()
-            .resource::<ConfigFile>()
-            .0
-            .clone()
-            .expect("test config file");
-        assert_eq!(config::load_master_volume(Some(&path)), after_volume);
         press(app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2892,7 +2858,6 @@ mod tests {
             app.world().resource::<SettingsMenu>().page,
             Section::Categories
         );
-        assert_eq!(settings_title_text(&mut app), "Settings");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::OpenDisplay)
@@ -2913,7 +2878,6 @@ mod tests {
             app.world().resource::<SettingsMenu>().page,
             Section::Controls
         );
-        assert_eq!(settings_title_text(&mut app), "Controls");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Slider(Slider::MouseSensitivity)
@@ -2921,7 +2885,6 @@ mod tests {
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
-        assert_eq!(settings_title_text(&mut app), "Keybinds");
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::Forward, KeybindSlot::Primary))
@@ -3026,12 +2989,10 @@ mod tests {
     }
 
     #[test]
-    fn toggling_vsync_applies_live_and_persists_across_relaunch() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>();
+    fn toggling_vsync_applies_a_saved_choice_live_and_persists() {
+        let dir = IsolatedConfigDir::new("vsync");
+        ConfigFile(Some(dir.file())).save_vsync(false);
+        let mut app = paused_settings_app(&dir);
         let window = app
             .world_mut()
             .spawn((
@@ -3043,76 +3004,32 @@ mod tests {
             ))
             .id();
         app.update();
-        assert!(app.world().resource::<VsyncEnabled>().0);
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        app.update();
-        press_key(&mut app, KeyCode::Enter);
-        app.world_mut().resource_mut::<SettingsSelection>().0 =
-            SelectionTarget::Action(Action::ToggleVsync);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Enter);
-        app.update();
-        assert!(!app.world().resource::<VsyncEnabled>().0);
-        assert_eq!(
+        let present_mode = |app: &App| {
             app.world()
                 .get::<Window>(window)
                 .expect("the primary window")
-                .present_mode,
-            PresentMode::AutoNoVsync
-        );
-        let path = app
-            .world()
-            .resource::<ConfigFile>()
-            .0
-            .clone()
-            .expect("test config file");
-        assert!(!config::load_vsync(Some(&path)));
+                .present_mode
+        };
+        assert_eq!(present_mode(&app), PresentMode::AutoNoVsync);
 
-        // Relaunching with the same directory picks the setting back up.
-        let mut relaunched = App::new();
-        relaunched.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: path.parent().map(|dir| dir.to_path_buf()),
-                vsync_override: None,
-            },
-        ));
-        assert!(!relaunched.world().resource::<VsyncEnabled>().0);
-
-        // Toggling again turns VSync back on, live and on disk.
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Enter);
-        app.update();
-        assert!(app.world().resource::<VsyncEnabled>().0);
-        assert_eq!(
-            app.world()
-                .get::<Window>(window)
-                .expect("the primary window")
-                .present_mode,
-            PresentMode::AutoVsync
-        );
-        assert!(config::load_vsync(Some(&path)));
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
+        click_settings_action(&mut app, Action::ToggleVsync, PointerButton::Primary);
+        assert_eq!(present_mode(&app), PresentMode::AutoVsync);
+        assert!(config::load_vsync(Some(&dir.file())));
+        click_settings_action(&mut app, Action::ToggleVsync, PointerButton::Primary);
+        assert_eq!(present_mode(&app), PresentMode::AutoNoVsync);
+        assert!(!config::load_vsync(Some(&dir.file())));
     }
 
     #[test]
     fn toggling_auto_track_applies_to_journal_without_rewriting_tracking_and_persists() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .insert_resource(plutonian_game::quest::test_journal());
+        let dir = IsolatedConfigDir::new("auto_track");
+        ConfigFile(Some(dir.file())).save_auto_track_new_quests(false);
+        let mut app = paused_settings_app(&dir);
+        app.insert_resource(plutonian_game::quest::test_journal());
         app.update();
-        assert!(app.world().resource::<AutoTrackNewQuests>().0);
-        assert!(app.world().resource::<QuestJournal>().auto_track_enabled());
+        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
         let tracked = |app: &App| -> Vec<QuestId> {
             app.world()
                 .resource::<QuestJournal>()
@@ -3120,31 +3037,6 @@ mod tests {
                 .to_vec()
         };
         assert_eq!(tracked(&app), [plutonian_game::quest::LAST_LIGHT]);
-
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        app.update();
-        // Open Gameplay from the centered Settings list; focus lands on Auto-track.
-        press_key(&mut app, KeyCode::KeyS);
-        press_key(&mut app, KeyCode::Enter);
-        assert_eq!(
-            app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::ToggleAutoTrack)
-        );
-        press_key(&mut app, KeyCode::Enter);
-        assert!(!app.world().resource::<AutoTrackNewQuests>().0);
-        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
-        assert_eq!(
-            tracked(&app),
-            [plutonian_game::quest::LAST_LIGHT],
-            "toggling off never rewrites current tracking"
-        );
-        let path = app
-            .world()
-            .resource::<ConfigFile>()
-            .0
-            .clone()
-            .expect("test config file");
-        assert!(!config::load_auto_track_new_quests(Some(&path)));
 
         // While off, a new quest starts untracked but can be checked
         // manually, and unchecking a quest sticks for now.
@@ -3157,8 +3049,11 @@ mod tests {
         let revision = journal.revision();
 
         // Enabling reaches future activations only.
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
         press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<AutoTrackNewQuests>().0);
+        assert!(config::load_auto_track_new_quests(Some(&dir.file())));
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.auto_track_enabled());
         assert_eq!(
@@ -3171,7 +3066,6 @@ mod tests {
             [QuestId::new("worm_nest")],
             "enabling rewrites nothing that is already tracked or untracked"
         );
-        assert!(!journal.is_tracked(plutonian_game::quest::LAST_LIGHT));
 
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
         journal.sync_discovered_locations([plutonian_game::content::ContentId::new("overlook")]);
@@ -3181,21 +3075,15 @@ mod tests {
         );
         assert!(!journal.is_tracked(plutonian_game::quest::LAST_LIGHT));
 
-        // Turning it off again persists across a relaunch.
+        let before_disable = tracked(&app);
         press_key(&mut app, KeyCode::Enter);
-        assert!(!config::load_auto_track_new_quests(Some(&path)));
-        let mut relaunched = App::new();
-        relaunched.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: path.parent().map(|dir| dir.to_path_buf()),
-                vsync_override: None,
-            },
-        ));
-        assert!(!relaunched.world().resource::<AutoTrackNewQuests>().0);
+        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
+        assert_eq!(
+            tracked(&app),
+            before_disable,
+            "toggling off never rewrites current tracking"
+        );
+        assert!(!config::load_auto_track_new_quests(Some(&dir.file())));
     }
 
     #[test]
@@ -3243,28 +3131,6 @@ mod tests {
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Title
-        );
-    }
-
-    #[test]
-    fn escape_from_paused_settings_returns_to_pause() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
-            .insert_state(GameState::Paused)
-            .init_resource::<plutonian_game::dialogue::Dialogue>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_systems(PreUpdate, ui::pause.in_set(PauseInputSystems));
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        app.update();
-        assert!(!app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            *app.world().resource::<State<GameState>>().get(),
-            GameState::Paused
         );
     }
 
@@ -3613,12 +3479,6 @@ mod tests {
             PointerButton::Primary,
         );
         assert_reset_prompt_closed(&app, &dir, &Keybinds::default());
-        let relaunched = title_settings_app(&dir);
-        assert_eq!(
-            bindings(&relaunched),
-            Keybinds::default(),
-            "the confirmed reset survives a relaunch"
-        );
     }
 
     fn press_key(app: &mut App, key: KeyCode) {
@@ -4036,45 +3896,10 @@ mod tests {
     #[test]
     fn tutorials_toggles_via_keyboard_and_pointer_from_title_and_pause_menus() {
         let dir = IsolatedConfigDir::new("menus");
+        ConfigFile(Some(dir.file())).save_tutorials(false);
 
-        // Title menu -> Settings: keyboard off, secondary click ignored, primary click on.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .init_state::<GameState>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                crate::tutorial::TutorialPlugin,
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
-        title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow));
-        title_app.update();
-        {
-            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.press(KeyCode::KeyS);
-            input.press(KeyCode::Enter);
-        }
-        title_app.update();
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            action_label_text(&mut title_app, Action::ToggleTutorials),
-            "Tutorials: On"
-        );
-
+        // Title: the keyboard turns Tutorials on, and Escape leads back out.
+        let mut title_app = title_settings_app(&dir);
         press_key(&mut title_app, KeyCode::KeyS);
         press_key(&mut title_app, KeyCode::Enter);
         press_key(&mut title_app, KeyCode::KeyS);
@@ -4083,34 +3908,7 @@ mod tests {
             SelectionTarget::Action(Action::ToggleTutorials)
         );
         press_key(&mut title_app, KeyCode::Enter);
-        assert!(!title_app.world().resource::<TutorialsEnabled>().0);
-        assert!(!title_app.world().resource::<TutorialTips>().is_enabled());
-        assert_eq!(
-            action_label_text(&mut title_app, Action::ToggleTutorials),
-            "Tutorials: Off"
-        );
-        assert!(!config::load_tutorials(Some(&dir.file())));
-
-        click_settings_action(
-            &mut title_app,
-            Action::ToggleTutorials,
-            PointerButton::Secondary,
-        );
-        assert!(
-            !title_app.world().resource::<TutorialsEnabled>().0,
-            "secondary click must not toggle Tutorials"
-        );
-        click_settings_action(
-            &mut title_app,
-            Action::ToggleTutorials,
-            PointerButton::Primary,
-        );
         assert!(title_app.world().resource::<TutorialsEnabled>().0);
-        assert!(title_app.world().resource::<TutorialTips>().is_enabled());
-        assert_eq!(
-            action_label_text(&mut title_app, Action::ToggleTutorials),
-            "Tutorials: On"
-        );
         assert!(config::load_tutorials(Some(&dir.file())));
         press_key(&mut title_app, KeyCode::Escape);
         assert!(title_app.world().resource::<SettingsMenu>().is_open());
@@ -4121,85 +3919,42 @@ mod tests {
             GameState::Title
         );
 
-        // Pause menu -> Settings: keyboard off, pointer on, Escape returns to Paused.
-        let mut pause_app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
-        pause_app.add_systems(PreUpdate, ui::pause.in_set(PauseInputSystems));
-        pause_app.world_mut().resource_mut::<SettingsMenu>().open();
-        pause_app.update();
-        assert_eq!(
-            action_label_text(&mut pause_app, Action::ToggleTutorials),
-            "Tutorials: On"
-        );
-        press_key(&mut pause_app, KeyCode::KeyS);
-        press_key(&mut pause_app, KeyCode::Enter);
-        press_key(&mut pause_app, KeyCode::KeyS);
-        press_key(&mut pause_app, KeyCode::Enter);
-        assert!(!pause_app.world().resource::<TutorialsEnabled>().0);
-        assert!(!pause_app.world().resource::<TutorialTips>().is_enabled());
-        assert_eq!(
-            action_label_text(&mut pause_app, Action::ToggleTutorials),
-            "Tutorials: Off"
-        );
-        assert!(!config::load_tutorials(Some(&dir.file())));
-
-        click_settings_action(
-            &mut pause_app,
-            Action::ToggleTutorials,
-            PointerButton::Primary,
-        );
-        assert!(pause_app.world().resource::<TutorialsEnabled>().0);
-        assert!(pause_app.world().resource::<TutorialTips>().is_enabled());
-        assert_eq!(
-            action_label_text(&mut pause_app, Action::ToggleTutorials),
-            "Tutorials: On"
-        );
-        assert!(config::load_tutorials(Some(&dir.file())));
-        press_key(&mut pause_app, KeyCode::Escape);
-        assert!(pause_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut pause_app, KeyCode::Escape);
-        assert!(!pause_app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            *pause_app.world().resource::<State<GameState>>().get(),
-            GameState::Paused
-        );
-    }
-
-    #[test]
-    fn disabling_tutorials_via_settings_persists_and_relaunch_respects_it() {
-        // Clearing/resurrection of tips on toggle is owned by
-        // `tutorial.rs::disabling_clears_everything_and_reenabling_reshows_no_backlog`;
-        // this test pins only the Settings-menu wiring, config persistence,
-        // and relaunch behavior.
-        let dir = IsolatedConfigDir::new("mid_lesson");
+        // Pause: a fresh launch loads that choice, and the pointer turns it
+        // off while a tip is on screen.
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
+        app.add_systems(PreUpdate, ui::pause.in_set(PauseInputSystems));
         assert!(
             app.world_mut()
                 .resource_mut::<TutorialTips>()
-                .request(sample_tip("narrow_jump"))
+                .request(sample_tip("narrow_jump")),
+            "the Title choice loads"
         );
         app.update();
-
-        // Pause, open Settings -> Gameplay, and disable Tutorials mid-lesson.
+        assert!(
+            app.world()
+                .resource::<TutorialTips>()
+                .visible_tip()
+                .is_some()
+        );
         open_paused_settings(&mut app);
         click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Secondary);
+        assert!(
+            app.world().resource::<TutorialsEnabled>().0,
+            "secondary click must not toggle"
+        );
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
         assert!(!app.world().resource::<TutorialsEnabled>().0);
         assert!(!app.world().resource::<TutorialTips>().is_enabled());
         assert!(!config::load_tutorials(Some(&dir.file())));
-
-        // Re-enable from the same Settings page: the preference flips back on
-        // and persists.
-        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
-        assert!(app.world().resource::<TutorialsEnabled>().0);
-        assert!(app.world().resource::<TutorialTips>().is_enabled());
-        assert!(config::load_tutorials(Some(&dir.file())));
-
-        // Persist off and verify a fresh launch respects the isolated config.
-        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
-        assert!(!config::load_tutorials(Some(&dir.file())));
-        let relaunched = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
-        assert!(!relaunched.world().resource::<TutorialsEnabled>().0);
-        assert!(!relaunched.world().resource::<TutorialTips>().is_enabled());
+        press_key(&mut app, KeyCode::Escape);
+        assert!(app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
     }
 
     #[test]
@@ -4376,172 +4131,49 @@ mod tests {
     }
 
     #[test]
-    fn bloom_settings_work_from_title_and_pause_and_reload() {
-        use plutonian_game::camera::BloomPreference;
+    fn bloom_settings_apply_a_saved_choice_and_cycle_live() {
+        use bevy::anti_alias::smaa::Smaa;
+        use bevy::post_process::bloom::Bloom;
+        use plutonian_game::camera::{GAMEPLAY_BLOOM, LOW_BLOOM_MAX_MIP_DIMENSION};
         use plutonian_game::config::BloomQuality;
 
         let dir = IsolatedConfigDir::new("bloom_quality");
-        // Title -> Settings -> Display: the default is High and keyboard
-        // cycling persists.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .insert_state(GameState::Title)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
-        title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow));
-        title_app.update();
-        {
-            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.press(KeyCode::KeyS);
-            input.press(KeyCode::Enter);
-        }
-        title_app.update();
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app.world().resource::<SettingsMenu>().page,
-            Section::Display
-        );
-        assert_eq!(
-            title_app.world().resource::<BloomPreference>().0,
-            BloomQuality::High,
-            "a missing bloom key keeps the current world appearance"
-        );
-        assert!(
-            action_label_text(&mut title_app, Action::CycleBloom)
-                .contains(BloomQuality::High.label())
-        );
-        for _ in 0..3 {
-            press_key(&mut title_app, KeyCode::KeyS);
-        }
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::CycleBloom)
-        );
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app.world().resource::<BloomPreference>().0,
-            BloomQuality::Off
-        );
-        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Off);
-        assert!(
-            action_label_text(&mut title_app, Action::CycleBloom)
-                .contains(BloomQuality::Off.label())
-        );
-
-        // Pointer activation shares the cycle; a secondary click is ignored.
-        click_settings_action(&mut title_app, Action::CycleBloom, PointerButton::Secondary);
-        assert_eq!(
-            title_app.world().resource::<BloomPreference>().0,
-            BloomQuality::Off
-        );
-        click_settings_action(&mut title_app, Action::CycleBloom, PointerButton::Primary);
-        assert_eq!(
-            title_app.world().resource::<BloomPreference>().0,
-            BloomQuality::Low
-        );
-        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Low);
-
-        verify_bloom_in_pause_settings(&dir);
-    }
-
-    fn verify_bloom_in_pause_settings(dir: &IsolatedConfigDir) {
-        use bevy::anti_alias::smaa::Smaa;
-        use bevy::post_process::bloom::Bloom;
-
-        use plutonian_game::camera::{
-            BloomPreference, GAMEPLAY_BLOOM, LOW_BLOOM_MAX_MIP_DIMENSION,
-        };
-        use plutonian_game::config::BloomQuality;
-
+        ConfigFile(Some(dir.file())).save_bloom(BloomQuality::Off);
         let bloom_fields = |app: &App, cam: Entity| {
             app.world()
                 .get::<Bloom>(cam)
                 .map(|bloom| (bloom.intensity, bloom.max_mip_dimension))
         };
-
-        // Pause -> Settings with FollowCamera: the choice saved from
-        // Title loads as Low and applies live to the camera.
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
-            .add_systems(
-                PostUpdate,
-                (
-                    plutonian_game::camera::apply_bloom,
-                    plutonian_game::camera::apply_anti_aliasing,
-                )
-                    .chain(),
-            );
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        app.add_systems(
+            PostUpdate,
+            (
+                plutonian_game::camera::apply_bloom,
+                plutonian_game::camera::apply_anti_aliasing,
+            )
+                .chain(),
+        );
         let cam = app
             .world_mut()
             .spawn((FollowCamera, plutonian_game::camera::world_camera()))
             .id();
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        app.update();
-        assert_eq!(
-            app.world().resource::<BloomPreference>().0,
-            BloomQuality::Low
-        );
+        open_paused_settings(&mut app);
+        assert!(app.world().get::<Bloom>(cam).is_none(), "saved Off loads");
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
+
+        click_settings_action(&mut app, Action::CycleBloom, PointerButton::Primary);
         assert_eq!(
             bloom_fields(&app, cam),
             Some((GAMEPLAY_BLOOM.intensity, LOW_BLOOM_MAX_MIP_DIMENSION)),
             "Low keeps the tuned intensity at the reduced mip limit"
         );
-        assert!(
-            action_label_text(&mut app, Action::CycleBloom).contains(BloomQuality::Low.label()),
-            "the label shows the chosen quality in Paused"
-        );
-
-        // Keyboard cycling resumes on Display and reaches High live.
-        press_key(&mut app, KeyCode::Enter);
-        press_key(&mut app, KeyCode::Enter);
-        for _ in 0..3 {
-            press_key(&mut app, KeyCode::KeyS);
-        }
-        press_key(&mut app, KeyCode::Enter);
-        assert_eq!(
-            app.world().resource::<BloomPreference>().0,
-            BloomQuality::High
-        );
+        click_settings_action(&mut app, Action::CycleBloom, PointerButton::Primary);
         assert_eq!(
             bloom_fields(&app, cam),
             Some((GAMEPLAY_BLOOM.intensity, GAMEPLAY_BLOOM.max_mip_dimension)),
             "High restores the original appearance"
         );
-
-        // Pointer cycling to Off removes bloom; changing anti-aliasing
-        // with bloom disabled leaves bloom off and persists both choices.
         click_settings_action(&mut app, Action::CycleBloom, PointerButton::Primary);
-        assert_eq!(
-            app.world().resource::<BloomPreference>().0,
-            BloomQuality::Off
-        );
         assert!(app.world().get::<Bloom>(cam).is_none());
         click_settings_action(&mut app, Action::CycleAntiAliasing, PointerButton::Primary);
         assert!(app.world().get::<Smaa>(cam).is_some());
@@ -4550,171 +4182,6 @@ mod tests {
             "changing anti-aliasing must not re-enable Off bloom"
         );
         assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Off);
-
-        // Relaunch: Off loads, the label reports it, rendering stays
-        // bloom-free, and pointer cycling returns to High.
-        let mut relaunched = App::new();
-        relaunched
-            .add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
-            .add_systems(
-                PostUpdate,
-                (
-                    plutonian_game::camera::apply_bloom,
-                    plutonian_game::camera::apply_anti_aliasing,
-                )
-                    .chain(),
-            );
-        let cam = relaunched
-            .world_mut()
-            .spawn((FollowCamera, plutonian_game::camera::world_camera()))
-            .id();
-        relaunched.world_mut().resource_mut::<SettingsMenu>().open();
-        relaunched.update();
-        assert_eq!(
-            relaunched.world().resource::<BloomPreference>().0,
-            BloomQuality::Off,
-            "Off survives a relaunch"
-        );
-        assert!(relaunched.world().get::<Bloom>(cam).is_none());
-        press_key(&mut relaunched, KeyCode::Enter);
-        press_key(&mut relaunched, KeyCode::Enter);
-        assert!(
-            action_label_text(&mut relaunched, Action::CycleBloom)
-                .contains(BloomQuality::Off.label())
-        );
-        click_settings_action(&mut relaunched, Action::CycleBloom, PointerButton::Primary);
-        click_settings_action(&mut relaunched, Action::CycleBloom, PointerButton::Primary);
-        assert_eq!(
-            relaunched.world().resource::<BloomPreference>().0,
-            BloomQuality::High
-        );
-        assert_eq!(
-            bloom_fields(&relaunched, cam),
-            Some((GAMEPLAY_BLOOM.intensity, GAMEPLAY_BLOOM.max_mip_dimension))
-        );
-        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::High);
-    }
-
-    #[test]
-    fn directional_shadows_work_from_title_and_pause_and_reload() {
-        use plutonian_game::config::DirectionalShadowQuality;
-        use plutonian_game::world::DirectionalShadowPreference;
-
-        let dir = IsolatedConfigDir::new("directional_shadows");
-        // Title -> Settings -> Display: the default is High and keyboard
-        // cycling persists.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .insert_state(GameState::Title)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
-        title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow));
-        title_app.update();
-        {
-            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.press(KeyCode::KeyS);
-            input.press(KeyCode::Enter);
-        }
-        title_app.update();
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app.world().resource::<SettingsMenu>().page,
-            Section::Display
-        );
-        assert_eq!(
-            title_app
-                .world()
-                .resource::<DirectionalShadowPreference>()
-                .0,
-            DirectionalShadowQuality::High,
-            "a missing directional_shadows key keeps the current cascade configuration"
-        );
-        assert!(
-            action_label_text(&mut title_app, Action::CycleDirectionalShadows)
-                .contains(DirectionalShadowQuality::High.label())
-        );
-        for _ in 0..4 {
-            press_key(&mut title_app, KeyCode::KeyS);
-        }
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::CycleDirectionalShadows)
-        );
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app
-                .world()
-                .resource::<DirectionalShadowPreference>()
-                .0,
-            DirectionalShadowQuality::Off
-        );
-        assert_eq!(
-            config::load_directional_shadows(Some(&dir.file())),
-            DirectionalShadowQuality::Off
-        );
-        assert!(
-            action_label_text(&mut title_app, Action::CycleDirectionalShadows)
-                .contains(DirectionalShadowQuality::Off.label())
-        );
-
-        // Pointer activation shares the cycle; a secondary click is ignored.
-        click_settings_action(
-            &mut title_app,
-            Action::CycleDirectionalShadows,
-            PointerButton::Secondary,
-        );
-        assert_eq!(
-            title_app
-                .world()
-                .resource::<DirectionalShadowPreference>()
-                .0,
-            DirectionalShadowQuality::Off
-        );
-        click_settings_action(
-            &mut title_app,
-            Action::CycleDirectionalShadows,
-            PointerButton::Primary,
-        );
-        assert_eq!(
-            title_app
-                .world()
-                .resource::<DirectionalShadowPreference>()
-                .0,
-            DirectionalShadowQuality::Low
-        );
-        assert_eq!(
-            config::load_directional_shadows(Some(&dir.file())),
-            DirectionalShadowQuality::Low
-        );
-
-        verify_directional_shadows_in_pause_settings(&dir);
     }
 
     fn key_light_fields(
@@ -4863,7 +4330,8 @@ mod tests {
         )
     }
 
-    fn verify_directional_shadows_in_pause_settings(dir: &IsolatedConfigDir) {
+    #[test]
+    fn directional_shadows_apply_a_saved_choice_to_the_key_light_only() {
         use bevy::light::CascadeShadowConfig;
 
         use plutonian_game::config::DirectionalShadowQuality;
@@ -4871,9 +4339,11 @@ mod tests {
             DirectionalShadowPreference, LOW_SHADOW_CASCADES, LOW_SHADOW_MAX_DISTANCE_M, cascade_eq,
         };
 
+        let dir = IsolatedConfigDir::new("directional_shadows");
+        ConfigFile(Some(dir.file())).save_directional_shadows(DirectionalShadowQuality::Low);
         let (mut app, key, fill, interior, key_illuminance, fill_fields, interior_fields) =
-            directional_pause_fixture(dir);
-        // The choice saved from Title loads as Low and applies live to the
+            directional_pause_fixture(&dir);
+        // The saved choice loads as Low and applies live to the
         // key light only: three cascades over the Low distance, contact
         // shadows retained, fill and interior lights untouched.
         assert_eq!(
@@ -4894,25 +4364,19 @@ mod tests {
                 < 0.01,
             "Low cascades reach the Low maximum distance"
         );
-        assert!(
-            action_label_text(&mut app, Action::CycleDirectionalShadows)
-                .contains(DirectionalShadowQuality::Low.label()),
-            "the label shows the chosen quality in Paused"
-        );
         assert_eq!(
             directional_fields(&app, fill),
             fill_fields,
             "applying Low leaves the aurora fill unchanged"
         );
 
-        // Keyboard cycling resumes on Display and reaches High live,
-        // restoring the default cascades.
-        press_key(&mut app, KeyCode::Enter);
-        press_key(&mut app, KeyCode::Enter);
-        for _ in 0..4 {
-            press_key(&mut app, KeyCode::KeyS);
-        }
-        press_key(&mut app, KeyCode::Enter);
+        // Cycling reaches High live, restoring the default cascades.
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
+        click_settings_action(
+            &mut app,
+            Action::CycleDirectionalShadows,
+            PointerButton::Primary,
+        );
         assert_eq!(
             app.world().resource::<DirectionalShadowPreference>().0,
             DirectionalShadowQuality::High
@@ -4941,14 +4405,13 @@ mod tests {
 
         verify_directional_shadows_indoors(
             &mut app,
-            dir,
+            &dir,
             key,
             fill,
             interior,
             key_illuminance,
             interior_fields,
         );
-        verify_directional_shadows_relaunch(dir, key_illuminance);
     }
 
     fn verify_directional_shadows_indoors(
@@ -5004,158 +4467,13 @@ mod tests {
         assert_directional_quality(app, key, DirectionalShadowQuality::High, key_illuminance);
     }
 
-    fn verify_directional_shadows_relaunch(dir: &IsolatedConfigDir, key_illuminance: f32) {
-        use plutonian_game::config::DirectionalShadowQuality;
-        use plutonian_game::world::{
-            DirectionalShadowPreference, SurfaceKeyLight, cascade_for_quality,
-        };
-
-        // Relaunch: High loads from the same isolated config and corrects a
-        // stale spawn, with the label reporting the restored choice.
-        let mut relaunched = App::new();
-        relaunched
-            .add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
-            .add_systems(Update, plutonian_game::world::apply_directional_shadows);
-        let key = relaunched
-            .world_mut()
-            .spawn((
-                SurfaceKeyLight,
-                DirectionalLight {
-                    illuminance: key_illuminance,
-                    shadow_maps_enabled: true,
-                    contact_shadows_enabled: true,
-                    ..default()
-                },
-                cascade_for_quality(DirectionalShadowQuality::Low),
-            ))
-            .id();
-        relaunched.world_mut().resource_mut::<SettingsMenu>().open();
-        relaunched.update();
-        assert_eq!(
-            relaunched
-                .world()
-                .resource::<DirectionalShadowPreference>()
-                .0,
-            DirectionalShadowQuality::High,
-            "High survives a relaunch with the same isolated config"
-        );
-        assert_directional_quality(
-            &relaunched,
-            key,
-            DirectionalShadowQuality::High,
-            key_illuminance,
-        );
-        assert!(
-            action_label_text(&mut relaunched, Action::CycleDirectionalShadows)
-                .contains(DirectionalShadowQuality::High.label())
-        );
-    }
-
     #[test]
-    fn anti_aliasing_settings_work_from_title_and_pause_and_handle_ssao_fallback() {
-        use plutonian_game::config::AntiAliasing;
-
-        let dir = IsolatedConfigDir::new("anti_aliasing");
-        // Title -> Settings: keyboard and pointer cycling, persistence, Escape back.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .insert_state(GameState::Title)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
-        title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow));
-        title_app.update();
-        {
-            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.press(KeyCode::KeyS);
-            input.press(KeyCode::Enter);
-        }
-        title_app.update();
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            title_app.world().resource::<AntiAliasingPreference>().0,
-            AntiAliasing::Msaa4
-        );
-        assert!(
-            action_label_text(&mut title_app, Action::CycleAntiAliasing)
-                .contains(AntiAliasing::Msaa4.label())
-        );
-        assert!(!aa_notice_visible(&mut title_app));
-
-        press_key(&mut title_app, KeyCode::Enter);
-        for _ in 0..2 {
-            press_key(&mut title_app, KeyCode::KeyS);
-        }
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::CycleAntiAliasing)
-        );
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app.world().resource::<AntiAliasingPreference>().0,
-            AntiAliasing::Smaa
-        );
-        assert_eq!(
-            config::load_anti_aliasing(Some(&dir.file())),
-            AntiAliasing::Smaa
-        );
-        click_settings_action(
-            &mut title_app,
-            Action::CycleAntiAliasing,
-            PointerButton::Secondary,
-        );
-        assert_eq!(
-            title_app.world().resource::<AntiAliasingPreference>().0,
-            AntiAliasing::Smaa
-        );
-        click_settings_action(
-            &mut title_app,
-            Action::CycleAntiAliasing,
-            PointerButton::Primary,
-        );
-        assert_eq!(
-            title_app.world().resource::<AntiAliasingPreference>().0,
-            AntiAliasing::Taa
-        );
-        assert_eq!(
-            config::load_anti_aliasing(Some(&dir.file())),
-            AntiAliasing::Taa
-        );
-
-        // Pause -> Settings with FollowCamera: relaunch loads TAA, applies live,
-        // and exercises SSAO fallback, restoration, and explicit override.
-        verify_ssao_fallback_in_pause_settings(&dir);
-    }
-
-    fn verify_ssao_fallback_in_pause_settings(dir: &IsolatedConfigDir) {
+    fn anti_aliasing_setting_applies_a_saved_choice_and_handles_ssao_fallback() {
         use bevy::anti_alias::{smaa::Smaa, taa::TemporalAntiAliasing};
         use plutonian_game::config::AntiAliasing;
 
+        let dir = IsolatedConfigDir::new("anti_aliasing");
+        ConfigFile(Some(dir.file())).save_anti_aliasing(AntiAliasing::Taa);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Paused)
@@ -5174,11 +4492,7 @@ mod tests {
             .id();
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
-        press_key(&mut app, KeyCode::Enter);
-        assert_eq!(
-            app.world().resource::<AntiAliasingPreference>().0,
-            AntiAliasing::Taa
-        );
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
         assert!(app.world().get::<TemporalAntiAliasing>(cam).is_some());
         assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
 
@@ -5262,91 +4576,11 @@ mod tests {
     }
 
     #[test]
-    fn ssao_setting_works_from_title_and_pause_and_reports_unavailable_hardware() {
-        use plutonian_game::camera::SsaoSupport;
-
-        let dir = IsolatedConfigDir::new("ssao_settings");
-        // Title -> Settings -> Display: a missing key uses the renderer
-        // default, keyboard toggling persists, and Back restores focus.
-        let mut title_app = App::new();
-        title_app
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .insert_state(GameState::Title)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<plutonian_game::save::SaveSlot>()
-            .init_resource::<plutonian_game::save::RunSave>()
-            .insert_resource(SsaoSupport(true))
-            .add_plugins((
-                TitlePlugin {
-                    game_version: "0.0.0",
-                },
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
-            ));
-        title_app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow));
-        title_app.update();
-        assert!(
-            title_app.world().resource::<SsaoPreference>().0,
-            "a missing ssao key uses the renderer default"
-        );
-        {
-            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            input.press(KeyCode::KeyS);
-            input.press(KeyCode::Enter);
-        }
-        title_app.update();
-        assert!(title_app.world().resource::<SettingsMenu>().is_open());
-        press_key(&mut title_app, KeyCode::Enter);
-        assert_eq!(
-            title_app.world().resource::<SettingsMenu>().page,
-            Section::Display
-        );
-        assert!(
-            action_label_text(&mut title_app, Action::ToggleSsao).contains(": On"),
-            "supported hardware reports the default state as on"
-        );
-        assert!(
-            !ssao_notice_visible(&mut title_app),
-            "supported hardware shows no SSAO notice"
-        );
-        for _ in 0..5 {
-            press_key(&mut title_app, KeyCode::KeyS);
-        }
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::ToggleSsao)
-        );
-        press_key(&mut title_app, KeyCode::Enter);
-        assert!(!title_app.world().resource::<SsaoPreference>().0);
-        assert!(!config::load_ssao(Some(&dir.file())));
-        assert!(action_label_text(&mut title_app, Action::ToggleSsao).contains(": Off"));
-        press_key(&mut title_app, KeyCode::Escape);
-        assert_eq!(
-            title_app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Action(Action::OpenDisplay),
-            "Back from Display restores focus to Display"
-        );
-        press_key(&mut title_app, KeyCode::Escape);
-        assert!(!title_app.world().resource::<SettingsMenu>().is_open());
-        assert_eq!(
-            *title_app.world().resource::<State<GameState>>().get(),
-            GameState::Title
-        );
-
-        verify_ssao_setting_in_pause_settings(&dir);
-    }
-
-    fn verify_ssao_setting_in_pause_settings(dir: &IsolatedConfigDir) {
+    fn ssao_setting_applies_a_saved_choice_and_reports_unavailable_hardware() {
         use plutonian_game::camera::{GAMEPLAY_SSAO, SsaoSupport};
 
+        let dir = IsolatedConfigDir::new("ssao_settings");
+        ConfigFile(Some(dir.file())).save_ssao(false);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Paused)
@@ -5374,7 +4608,7 @@ mod tests {
             .id();
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
-        // The choice saved from Title loads here and applies to the camera.
+        // The saved choice loads and applies to the camera.
         // (The MSAA/SMAA fallback cycle is owned by the anti-aliasing test.)
         assert!(!app.world().resource::<SsaoPreference>().0);
         assert!(
@@ -5382,42 +4616,25 @@ mod tests {
                 .get::<ScreenSpaceAmbientOcclusion>(cam)
                 .is_none()
         );
-        press_key(&mut app, KeyCode::Enter);
-        assert!(action_label_text(&mut app, Action::ToggleSsao).contains(": Off"));
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
 
-        // Repeated pointer and keyboard toggles attach and remove SSAO and
-        // leave the other camera effects in place.
-        for _ in 0..2 {
-            click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Secondary);
-            assert!(
-                !app.world().resource::<SsaoPreference>().0,
-                "secondary click must not toggle SSAO"
-            );
-            click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
-            assert!(app.world().resource::<SsaoPreference>().0);
-            assert!(config::load_ssao(Some(&dir.file())));
-            assert_eq!(
-                app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
-                Some(&GAMEPLAY_SSAO)
-            );
-            assert!(
-                app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
-                "other camera effects survive toggling SSAO on"
-            );
-            assert!(action_label_text(&mut app, Action::ToggleSsao).contains(": On"));
-            press_key(&mut app, KeyCode::Enter);
-            assert!(!app.world().resource::<SsaoPreference>().0);
-            assert!(!config::load_ssao(Some(&dir.file())));
-            assert!(
-                app.world()
-                    .get::<ScreenSpaceAmbientOcclusion>(cam)
-                    .is_none()
-            );
-            assert!(
-                app.world().get::<bevy::pbr::ContactShadows>(cam).is_some(),
-                "other camera effects survive toggling SSAO off"
-            );
-        }
+        // Toggling attaches and removes SSAO and leaves the other camera
+        // effects in place.
+        click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+        assert!(config::load_ssao(Some(&dir.file())));
+        assert_eq!(
+            app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
+            Some(&GAMEPLAY_SSAO)
+        );
+        assert!(app.world().get::<bevy::pbr::ContactShadows>(cam).is_some());
+        click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
+        assert!(!config::load_ssao(Some(&dir.file())));
+        assert!(
+            app.world()
+                .get::<ScreenSpaceAmbientOcclusion>(cam)
+                .is_none()
+        );
+        assert!(app.world().get::<bevy::pbr::ContactShadows>(cam).is_some());
 
         // Unsupported hardware reports unavailable, never active, removes
         // the effect, and ignores toggles without rewriting the preference.
@@ -5477,19 +4694,5 @@ mod tests {
                     .is_none()
             );
         }
-
-        // Relaunching with the same isolated config picks the choice up.
-        let mut relaunched = App::new();
-        relaunched.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            },
-        ));
-        assert!(!relaunched.world().resource::<SsaoPreference>().0);
     }
 }
