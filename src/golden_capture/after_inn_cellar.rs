@@ -73,7 +73,7 @@ pub(super) fn capture_after_inn_cellar(save_dir: &Path) -> Result<(), String> {
 fn restore_the_beacon(app: &mut App) -> Result<(), String> {
     talk_to_nemi(app, "last_light")?;
     let core = WorldLayout::Campaign.core();
-    place_player(app, core.with_y(1.6) + Vec3::Z * 1.8);
+    place_player(app, core + Vec3::Z * 1.8);
     interact(app);
     require_occurred(app, QuestAction::RecoveredCore)?;
     talk_to_nemi(app, "return_beacon_core")

@@ -103,6 +103,17 @@ const FIXTURES: &[PickupFixture] = &[
         ],
         protected: &[],
     },
+    PickupFixture {
+        id: ContentId::new("north_ridge_frost_crystal_east"),
+        item: ItemKind::FrostCrystal,
+        approaches: &[
+            Vec2::new(1.2, 0.0),
+            Vec2::new(-1.2, 0.0),
+            Vec2::new(0.0, 1.2),
+            Vec2::new(0.0, -1.2),
+        ],
+        protected: &[],
+    },
 ];
 
 #[test]

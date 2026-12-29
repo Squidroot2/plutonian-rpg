@@ -3,8 +3,8 @@ use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
-// Follow the inward faces through the main shelf, the shoulder and South Basin.
-const EAST_RIM: &[(f32, f32)] = &[
+// Follow the inward faces through the main shelf up to the northeast mountain breach.
+const NORTH_EAST_RIM: &[(f32, f32)] = &[
     (-37.3, 27.0),
     (-46.0, 27.0),
     (-46.5, 8.0),
@@ -40,8 +40,12 @@ const EAST_RIM: &[(f32, f32)] = &[
     (40.0, -130.7),
     (46.0, -125.0),
     (47.0, -104.0),
-    (46.5, -78.0),
-    (47.0, -50.0),
+    (47.0, -84.0),
+];
+// Continue south of the northeast mountain breach into South Basin.
+const SOUTH_EAST_RIM: &[(f32, f32)] = &[
+    (47.0, -60.0),
+    (47.0, -44.0),
     (46.0, -22.0),
     (47.0, 9.0),
     (46.0, 27.0),
@@ -92,7 +96,7 @@ fn check_geometry(
             })
     }));
 
-    for path in [EAST_RIM, WEST_RIM] {
+    for path in [NORTH_EAST_RIM, SOUTH_EAST_RIM, WEST_RIM] {
         for segment in path.windows(2) {
             let start = Vec2::from(segment[0]);
             let end = Vec2::from(segment[1]);
@@ -171,5 +175,18 @@ fn check_geometry(
             )
             .is_none(),
         "the perimeter must leave the cave throat open",
+    );
+    assert!(
+        spatial
+            .cast_shape(
+                capsule,
+                Vec3::new(45.5, 1.2, -72.0),
+                Quat::IDENTITY,
+                Dir3::X,
+                &ShapeCastConfig::from_max_distance(3.5),
+                &filter,
+            )
+            .is_none(),
+        "the perimeter must leave the northeast mountain pass breach open",
     );
 }

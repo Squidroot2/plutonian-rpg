@@ -163,17 +163,8 @@ def bevel_trim(prefixes):
             mesh.free()
 
 
-def outpost():
-    rng = random.Random(882)
-    alloy = material('Beacon nickel', (0.25, 0.24, 0.23), metal=0.57, roughness=0.32)
-    copper = material('Beacon brass', (0.47, 0.23, 0.09), metal=0.45, roughness=0.35)
-    rime = material('Mineral frost', (1, 1, 1), metal=0.12, roughness=0.78)
-    tree = rime.node_tree
-    attr = tree.nodes.new('ShaderNodeVertexColor')
-    attr.layer_name = 'Rime'
-    tree.links.new(attr.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
-    dark = bpy.data.materials['Basalt']
-    phosphor = bpy.data.materials['Trail phosphor']
+def power_cavern(rng=None):
+    rng = random.Random(882) if rng is None else rng
     large_rocks = (
         'Cavern approach rock',
         'Cavern shoulder',
@@ -194,16 +185,24 @@ def outpost():
         'Cavern ceiling',
     )
     for obj in list(bpy.context.scene.objects):
-        if obj.name.startswith('Ice escarpment'):
-            obj.data.materials[0] = rime
-            escarpment(obj, rng)
-        elif obj.name.startswith(large_rocks):
+        if obj.name.startswith(large_rocks):
             fracture(obj, rng, cuts=2, inset=0.92)
         elif obj.name.startswith(small_rocks):
             fracture(obj, rng, cuts=1, inset=0.92)
         elif obj.name.startswith(cavern_slabs) and not obj.name.startswith('Cavern ceiling tooth'):
             fracture(obj, rng, cuts=2, inset=0.94, triangulate=True)
-        elif obj.name.startswith('Waystone lamp'):
+
+
+def waystones():
+    alloy = bpy.data.materials.get('Beacon nickel') or material(
+        'Beacon nickel', (0.25, 0.24, 0.23), metal=0.57, roughness=0.32
+    )
+    copper = bpy.data.materials.get('Beacon brass') or material(
+        'Beacon brass', (0.47, 0.23, 0.09), metal=0.45, roughness=0.35
+    )
+    phosphor = bpy.data.materials['Trail phosphor']
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith('Waystone lamp'):
             refine(obj, (0.22, 0.22, 0.30))
             profile(
                 'Trail ferrule',
@@ -221,6 +220,24 @@ def outpost():
                 ],
                 [alloy, phosphor, copper],
             )
+
+
+def outpost():
+    rng = random.Random(882)
+    alloy = material('Beacon nickel', (0.25, 0.24, 0.23), metal=0.57, roughness=0.32)
+    copper = material('Beacon brass', (0.47, 0.23, 0.09), metal=0.45, roughness=0.35)
+    rime = material('Mineral frost', (1, 1, 1), metal=0.12, roughness=0.78)
+    tree = rime.node_tree
+    attr = tree.nodes.new('ShaderNodeVertexColor')
+    attr.layer_name = 'Rime'
+    tree.links.new(attr.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
+    dark = bpy.data.materials['Basalt']
+    for obj in list(bpy.context.scene.objects):
+        if obj.name.startswith('Ice escarpment'):
+            obj.data.materials[0] = rime
+            escarpment(obj, rng)
+    power_cavern(rng)
+    waystones()
     bevel_trim(('Starting tent solid supply crate', 'Starting tent hatch frame'))
     spindle = bpy.data.objects['Beacon spindle']
     for i in range(4):

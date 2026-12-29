@@ -25,7 +25,7 @@
         (id: "bat_cave_frost_crystal_north", area: "nivalis_basin", position: (-13.5, 0.5, 193.5), stack: (item: "frost_crystal", quantity: 1), renews: true),
         (id: "bat_cave_frost_crystal_deep", area: "nivalis_basin", position: (79.0, 0.5, 193.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
         (id: "north_ridge_frost_crystal_west", area: "nivalis_basin", position: (-15.0, 2.0, -118.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-        (id: "north_ridge_frost_crystal_east", area: "nivalis_basin", position: (18.0, 2.0, -108.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
+        (id: "north_ridge_frost_crystal_east", area: "nivalis_basin", position: (114.0, 8.0, -93.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
         (id: "ilo_camp_methane_ice_west", area: "nivalis_basin", position: (-115.6, 0.5, 170.0), stack: (item: "methane_ice", quantity: 1), renews: true),
         (id: "ilo_camp_methane_ice_center", area: "nivalis_basin", position: (-114.2, 0.5, 170.7), stack: (item: "methane_ice", quantity: 1), renews: true),
         (id: "ilo_camp_methane_ice_east", area: "nivalis_basin", position: (-112.8, 0.5, 170.2), stack: (item: "methane_ice", quantity: 1), renews: true),
@@ -34,8 +34,8 @@
         (id: "trapper_camp_scrap_north", area: "trapper_ridge", position: (60.8, 9.0, 473.2), stack: (item: "scrap", quantity: 1), renews: true),
         (id: "trapper_camp_scrap_south", area: "trapper_ridge", position: (61.0, 9.0, 476.6), stack: (item: "scrap", quantity: 1), renews: true),
         (id: "deep_roost_ilos_lantern", area: "nivalis_basin", position: (74.5, 0.5, 199.5), stack: (item: "ilos_lantern", quantity: 1)),
-        (id: "core_trail_reinforced_armor", area: "nivalis_basin", position: (-3.0, 2.0, -115.0), stack: (item: "reinforced_armor", quantity: 1)),
-        (id: "core_trail_reinforced_helmet", area: "nivalis_basin", position: (3.0, 2.0, -120.0), stack: (item: "reinforced_helmet", quantity: 1)),
+        (id: "core_trail_reinforced_armor", area: "nivalis_basin", position: (143.0, 18.0, -222.0), stack: (item: "reinforced_armor", quantity: 1)),
+        (id: "core_trail_reinforced_helmet", area: "nivalis_basin", position: (149.0, 18.0, -227.0), stack: (item: "reinforced_helmet", quantity: 1)),
     ],
     sawjaw_chambers: [
         (
@@ -66,7 +66,7 @@
     encounters: [
         (id: "near_trail_worm", enemy: "ice_worm", area: "nivalis_basin", position: (27.0, 2.0, -34.0), yaw_degrees: 0.0),
         (id: "far_trail_worm", enemy: "ice_worm", area: "nivalis_basin", position: (-29.0, 2.0, -97.0), yaw_degrees: 0.0),
-        (id: "cavern_worm", enemy: "ice_worm", area: "nivalis_basin", position: (3.4, 2.0, -110.0), yaw_degrees: 0.0),
+        (id: "cavern_worm", enemy: "ice_worm", area: "nivalis_basin", position: (149.4, 18.0, -217.0), yaw_degrees: 0.0),
         (id: "worm_nest_1", enemy: "ice_worm", area: "nivalis_basin", position: (-102.5, 2.0, -77.5), yaw_degrees: 35.0),
         (id: "worm_nest_2", enemy: "ice_worm", area: "nivalis_basin", position: (-104.0, 2.0, -82.5), yaw_degrees: 75.0),
         (id: "worm_nest_3", enemy: "ice_worm", area: "nivalis_basin", position: (-106.5, 2.0, -79.0), yaw_degrees: -45.0),
