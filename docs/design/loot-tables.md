@@ -3,9 +3,10 @@
 ## Independent-entry model
 
 Each enemy's loot table is a list of entries in `data/enemies/catalog.enemy.ron`,
-each naming an item, a quantity range, and a drop chance.
-Entries roll **independently**:
-each entry performs its own roll, so a kill can yield multiple stacks, a single stack, or nothing.
+each naming a typed reward (`Item("...")` or `Scrip`), a quantity range, and a drop chance.
+Entries roll **independently** using two samples `(chance, quantity)` per entry:
+each entry performs its own roll, so a kill can yield multiple stacks, scrip, a single reward, or nothing.
+Successful `Scrip` entries combine into a single corpse scrip balance.
 A guaranteed drop is simply an entry with full chance,
 a fixed quantity is a range whose minimum equals its maximum,
 and an enemy with an empty table drops nothing.
@@ -18,14 +19,26 @@ and guaranteed drops require no special-case flag.
 
 Loot is rolled **once, at death**, on the shared death path —
 regardless of whether the player, another NPC, or the environment landed the killing blow.
-Rolled stacks sit on the corpse and can be taken individually;
+Rolled stacks and scrip sit on the corpse and can be taken individually;
 a partially looted corpse remains interactive until emptied,
 at which point it fades out and despawns.
 
-A kill that rolls zero stacks never becomes a lootable corpse:
+The player receives no automatic scrip credit on death.
+A kill that yields neither item stacks nor scrip never becomes a lootable corpse:
 it plays its death animation and fades out immediately with no interaction prompt.
 Corpse presence is therefore a reliable signal that loot remains,
 never an empty body the player has to open and close just to dismiss.
+
+## Clan scrip tuning
+
+Clan Casters and Clan Hunters carry modest pocket scrip
+alongside their practical supplies and reagents.
+The scrip share is comparable to selling a couple of common salvaged items,
+keeping Clan camps rewarding to loot without eclipsing trade or quest payouts.
+Casters carry slightly more scrip than Hunters to reflect their higher XP reward,
+and the scrip chance is less than guaranteed,
+leaving room for supply-only kills as well as mixed drops.
+Exact ranges and chances live in `data/enemies/catalog.enemy.ron`.
 
 ## Corpses and sleep
 
@@ -40,6 +53,7 @@ and also clears disposable corpses, using the same actor classification as [resp
   bounds corpse accumulation, prevents renewed enemies from spawning onto old piles,
   and keeps disposable corpse loot out of the save format entirely.
 - **Consequential actors** (named NPCs, guards, bosses, and permanent quest infestations)
-  keep their corpses and remaining loot across sleep and in [bed checkpoints](saves.md) until fully looted,
+  keep their corpses and remaining loot (stacks and uncollected scrip) across sleep
+  and in [bed checkpoints](saves.md) until fully looted,
   keyed by stable encounter ID.
   A unique or boss drop is never lost just because a player slept before looting it.

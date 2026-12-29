@@ -60,6 +60,7 @@ fn stage_clan_corpse(world: &mut World, actor: Entity, area: AreaId) {
         Dead,
         CorpseLoot {
             stacks: camp_loot(),
+            scrip: 0,
             area,
         },
     ));
@@ -103,7 +104,7 @@ fn consequential_clan_camp_persists_through_sleep_and_checkpoint() {
         .expect("camp checkpoint")
         .clone();
     assert!(snapshot.encounters[&camp_caster()].actor.dead);
-    assert_eq!(snapshot.corpse_loot[&camp_caster()], camp_loot());
+    assert_eq!(snapshot.corpse_loot[&camp_caster()].stacks, camp_loot());
     assert!(
         snapshot.world.hostile_groups.is_hostile(HUNTING_CAMP_GROUP),
         "the checkpoint records the camp alarm"

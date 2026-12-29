@@ -57,14 +57,12 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let nemi = checkpoint.npcs.get(&NpcId::Nemi).expect("absent Nemi");
     assert!(!nemi.actor.dead);
     assert_eq!(nemi.actor.position, [1.0, 2.0, 3.0]);
-    assert!(
-        checkpoint
-            .npcs
-            .get(&NpcId::Innkeeper)
-            .expect("absent innkeeper")
-            .actor
-            .dead
-    );
+    let innkeeper = checkpoint
+        .npcs
+        .get(&NpcId::Innkeeper)
+        .expect("absent innkeeper");
+    assert!(innkeeper.actor.dead);
+    assert_eq!(innkeeper.corpse_loot.scrip, 18);
     assert!(
         checkpoint
             .experience
@@ -90,12 +88,13 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
     assert!(checkpoint.encounters[&worm_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&worm_id],
+        checkpoint.corpse_loot[&worm_id].stacks,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 3,
         }]
     );
+    assert_eq!(checkpoint.corpse_loot[&worm_id].scrip, 14);
     assert!(
         !checkpoint
             .encounters
@@ -115,7 +114,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
     assert!(checkpoint.encounters[&broodmother_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&broodmother_id],
+        checkpoint.corpse_loot[&broodmother_id].stacks,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 2,
@@ -149,6 +148,12 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
     assert_eq!(loaded.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(loaded.world.day, RESTOCK_DAYS);
+    assert_eq!(loaded.corpse_loot[&worm_id].scrip, 14);
+    let keeper = loaded
+        .npcs
+        .get(&NpcId::Innkeeper)
+        .expect("loaded innkeeper");
+    assert_eq!(keeper.corpse_loot.scrip, 18);
 }
 
 #[test]

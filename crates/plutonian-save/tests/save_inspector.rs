@@ -106,8 +106,11 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     assert_eq!(
         data["corpse_loot"]["guard_west"],
-        serde_json::json!([{"item": "guard_polearm", "quantity": 1}]),
-        "the fixture's dead guard round-trips its corpse stacks through the wire format"
+        serde_json::json!({
+            "scrip": 23,
+            "stacks": [{"item": "guard_polearm", "quantity": 1}],
+        }),
+        "the fixture's dead guard round-trips its corpse stacks and scrip through the wire format"
     );
     assert_eq!(
         data["progression"]["skills"],

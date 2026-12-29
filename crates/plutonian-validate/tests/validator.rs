@@ -57,28 +57,32 @@ fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
     let enemies_path = catalog_relative_path::<Enemies>();
     let enemies = root.join(enemies_path);
     let content = fs::read_to_string(&enemies).expect("read fixture enemies");
-    let original = "(item: \"worm_meat\", min: 1, max: 1, chance: 1.0)";
+    let original = "(reward: Item(\"worm_meat\"), min: 1, max: 1, chance: 1.0)";
     for (entry, item) in [
         (
-            "(item: \"missing_item\", min: 1, max: 1, chance: 1.0)",
+            "(reward: Item(\"missing_item\"), min: 1, max: 1, chance: 1.0)",
             "missing_item",
         ),
         (
-            "(item: \"worm_meat\", min: 1, max: 1, chance: 0.0)",
+            "(reward: Item(\"worm_meat\"), min: 1, max: 1, chance: 0.0)",
             "worm_meat",
         ),
         (
-            "(item: \"worm_meat\", min: 1, max: 1, chance: 1.1)",
+            "(reward: Item(\"worm_meat\"), min: 1, max: 1, chance: 1.1)",
             "worm_meat",
         ),
         (
-            "(item: \"worm_meat\", min: 0, max: 1, chance: 1.0)",
+            "(reward: Item(\"worm_meat\"), min: 0, max: 1, chance: 1.0)",
             "worm_meat",
         ),
         (
-            "(item: \"worm_meat\", min: 2, max: 1, chance: 1.0)",
+            "(reward: Item(\"worm_meat\"), min: 2, max: 1, chance: 1.0)",
             "worm_meat",
         ),
+        ("(reward: Scrip, min: 0, max: 5, chance: 0.5)", "scrip"),
+        ("(reward: Scrip, min: 6, max: 5, chance: 0.5)", "scrip"),
+        ("(reward: Scrip, min: 1, max: 5, chance: 0.0)", "scrip"),
+        ("(reward: Scrip, min: 1, max: 5, chance: 1.1)", "scrip"),
     ] {
         let broken = content.replacen(original, entry, 1);
         assert_ne!(content, broken, "fixture must contain worm loot");

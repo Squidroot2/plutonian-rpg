@@ -63,7 +63,7 @@ impl LiveActor {
 pub(super) struct LiveEncounter {
     pub(super) actor: LiveActor,
     pub(super) class: EncounterClass,
-    pub(super) corpse_loot: Vec<Pickup>,
+    pub(super) corpse_loot: SavedCorpseLoot,
     pub(super) player_contributed: bool,
     /// The corpse fall in progress at capture, if any. Absent for a
     /// corpse that already settled, which restoration leaves alone.
@@ -75,9 +75,9 @@ pub(super) struct LiveEncounter {
 pub(super) struct LiveNpc {
     pub(super) actor: LiveActor,
     pub(super) flee: SavedFleeState,
-    /// Remaining corpse stacks while the NPC is dead (the innkeeper's
+    /// Remaining corpse contents while the NPC is dead (the innkeeper's
     /// unlooted cellar key and other contents); empty while living.
-    pub(super) corpse_loot: Vec<Pickup>,
+    pub(super) corpse_loot: SavedCorpseLoot,
     pub(super) player_contributed: bool,
     /// Remaining homeward progress for a caravan resident still walking
     /// home when its Area went absent.
@@ -359,7 +359,7 @@ impl LiveAreaRecords {
         due: &[AreaId],
     ) -> (
         BTreeMap<EncounterId, SavedEncounter>,
-        BTreeMap<EncounterId, Vec<Pickup>>,
+        BTreeMap<EncounterId, SavedCorpseLoot>,
         BTreeSet<EncounterId>,
     ) {
         let mut encounters = BTreeMap::new();
@@ -488,8 +488,11 @@ fn capture_npc_records(world: &mut World, area: AreaId, state: &mut LiveAreaStat
                 actor: LiveActor::capture(transform, health, dead, recovery),
                 flee: flee.map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
                 corpse_loot: match loot {
-                    Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
-                    _ => Vec::new(),
+                    Some(loot) if dead && !loot.is_empty() => SavedCorpseLoot {
+                        stacks: loot.stacks.clone(),
+                        scrip: loot.scrip,
+                    },
+                    _ => SavedCorpseLoot::default(),
                 },
                 player_contributed: reward.is_some_and(|reward| reward.player_contributed),
                 homebound: (!dead)
@@ -532,7 +535,10 @@ pub fn capture_area_records(world: &mut World, area: AreaId) {
                     LiveEncounter {
                         actor: LiveActor::capture(transform, health, dead, recovery),
                         class: *class,
-                        corpse_loot: loot.stacks.clone(),
+                        corpse_loot: SavedCorpseLoot {
+                            stacks: loot.stacks.clone(),
+                            scrip: loot.scrip,
+                        },
                         player_contributed: reward.player_contributed,
                         corpse_drop: drop.map(CorpseDrop::snapshot),
                     },
@@ -711,7 +717,8 @@ fn restore_encounter_entity(
         commands.remove::<(Dead, RestoredCorpse)>();
     }
     if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
-        loot.stacks.clone_from(&record.corpse_loot);
+        loot.stacks.clone_from(&record.corpse_loot.stacks);
+        loot.scrip = record.corpse_loot.scrip;
     }
     if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
         reward.player_contributed = record.player_contributed;
@@ -799,9 +806,11 @@ fn restore_npc_entity(
     }
     if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
         if actor.dead {
-            loot.stacks.clone_from(&record.corpse_loot);
+            loot.stacks.clone_from(&record.corpse_loot.stacks);
+            loot.scrip = record.corpse_loot.scrip;
         } else {
             loot.stacks.clear();
+            loot.scrip = 0;
         }
     }
     // As on checkpoint restore, a rebuilt dead holder's fresh
@@ -825,7 +834,11 @@ fn restore_npc_entity(
             .into_iter()
             .filter(|&item| {
                 journal.is_some_and(|journal| journal.is_unique_item_issued(item))
-                    || record.corpse_loot.iter().any(|stack| stack.item == item)
+                    || record
+                        .corpse_loot
+                        .stacks
+                        .iter()
+                        .any(|stack| stack.item == item)
             })
             .collect();
         if !duplicates.is_empty()
