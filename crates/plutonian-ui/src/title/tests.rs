@@ -239,31 +239,31 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
     );
     interact_with(&mut world, bed);
 
-    let mut app_to_start = None;
-    for control in [Some(KeyCode::KeyS), None] {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-            .init_asset::<Image>()
-            .init_state::<GameState>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<plutonian_game::controls::Keybinds>()
-            .init_resource::<SettingsMenu>()
-            .init_resource::<RunSave>()
-            .insert_resource(test_items().clone())
-            .insert_resource(plutonian_game::content::test_areas())
-            .insert_resource(plutonian_game::content::test_shops().clone())
-            .insert_resource(plutonian_game::content::test_npcs())
-            .insert_resource(plutonian_game::content::test_placements().clone())
-            .insert_resource(plutonian_game::content::test_powers().clone())
-            .insert_resource(plutonian_game::content::test_recipes().clone())
-            .insert_resource(plutonian_game::content::test_skills().clone())
-            .insert_resource(plutonian_game::content::test_backgrounds().clone())
-            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
-            .add_plugins(TitlePlugin {
-                game_version: "0.0.0",
-            });
-        app.update();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+        .init_asset::<Image>()
+        .init_state::<GameState>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<plutonian_game::controls::Keybinds>()
+        .init_resource::<SettingsMenu>()
+        .init_resource::<RunSave>()
+        .insert_resource(test_items().clone())
+        .insert_resource(plutonian_game::content::test_areas())
+        .insert_resource(plutonian_game::content::test_shops().clone())
+        .insert_resource(plutonian_game::content::test_npcs())
+        .insert_resource(plutonian_game::content::test_placements().clone())
+        .insert_resource(plutonian_game::content::test_powers().clone())
+        .insert_resource(plutonian_game::content::test_recipes().clone())
+        .insert_resource(plutonian_game::content::test_skills().clone())
+        .insert_resource(plutonian_game::content::test_backgrounds().clone())
+        .insert_resource(SaveSlot::open(Some(dir.0.clone())))
+        .add_plugins(TitlePlugin {
+            game_version: "0.0.0",
+        });
+    app.update();
 
+    // Each way of choosing Load Game opens the same picker.
+    for control in [Some(KeyCode::KeyS), None] {
         let world = app.world_mut();
         if let Some(key) = control {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
@@ -305,19 +305,14 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Title);
         app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Enter);
-        app.update();
-        assert!(app.world().resource::<RunSave>().checkpoint().is_some());
-        assert!(app.world().resource::<SaveSlot>().available());
-        app_to_start = Some(app);
     }
-    submit_name_then_confirm_profession(
-        app_to_start
-            .as_mut()
-            .expect("a title app from the load loop"),
-    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Enter);
+    app.update();
+    assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    assert!(app.world().resource::<SaveSlot>().available());
+    submit_name_then_confirm_profession(&mut app);
 }
 
 #[test]
