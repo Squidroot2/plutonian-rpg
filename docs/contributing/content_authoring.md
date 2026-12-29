@@ -450,6 +450,10 @@ cargo run --locked -p plutonian-validate
 
 It loads every catalog the way the game does
 and names the file, entry and field of a broken reference.
+It prints one `Validated <path>` line per catalog
+only after every catalog and cross-reference has passed,
+so a failure prints no `Validated` lines at all:
+the first error goes to stderr and the exit code is nonzero.
 It cannot tell whether the player can reach a speaker or finish a quest,
 so play the path you added,
 or cover it with a test like `data_only_merchant_quest_and_world_change_lifecycle`

@@ -1,7 +1,9 @@
+use super::composition::ModularCatalog;
 use super::items::ConsumableEffect;
 pub(crate) use super::test_support::variant_items;
 use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 use super::*;
+use crate::dialogue::DialogueCatalog;
 use strum::VariantArray;
 
 /// Every `NoticeId` variant as a RON notice entry, so a minimal dialogue
@@ -641,6 +643,85 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     assert!(sim_catalogs.skills.is_none());
     assert!(sim_catalogs.statuses.is_none());
     assert!(sim_catalogs.quests.is_some());
+}
+
+#[test]
+fn validated_callbacks_fire_only_after_the_complete_selected_request_succeeds() {
+    // A complete authored locations file whose second record names an
+    // unknown area: the failure is a cross-reference discovered after the
+    // locations file itself validates, so no buffered path may be reported.
+    let failing = TempDataRoot::copy_shipped("validated-callback-failure");
+    let locations_path = catalog_relative_path::<Locations>();
+    std::fs::write(
+        failing.path().join(locations_path),
+        r#"(
+            locations: [
+                (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
+                (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
+            ],
+            landmarks: [],
+            regions: [],
+        )"#,
+    )
+    .expect("write minimal locations catalog");
+    let mut reported: Vec<String> = Vec::new();
+    let error = load_catalogs_with_report(
+        failing.path(),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .err()
+    .expect("a location naming an unknown area must fail validation")
+    .to_string();
+    assert!(
+        reported.is_empty(),
+        "no catalog may be reported after a failure: {reported:?}"
+    );
+    for expected in [
+        locations_path,
+        "nowhere_port",
+        "field area",
+        "nonexistent_area",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+
+    // Complete success under ALL reports the full shared order exactly once.
+    let complete = TempDataRoot::copy_shipped("validated-callback-success");
+    let mut reported: Vec<String> = Vec::new();
+    load_catalogs_with_report(
+        complete.path(),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .expect("shipped catalogs load");
+    assert_eq!(reported, VALIDATED_CATALOG_PATHS);
+
+    // A subset selection reports the shared order filtered to its catalogs:
+    // SIM loads the mandatory catalogs plus locations, quests and facts.
+    let sim = TempDataRoot::copy_shipped("validated-callback-sim");
+    let mut reported: Vec<String> = Vec::new();
+    load_catalogs_with_report(
+        sim.path(),
+        CatalogSelection::SIM,
+        |path| reported.push(path.to_owned()),
+        |_| {},
+    )
+    .expect("sim catalogs load");
+    let excluded = [
+        catalog_relative_path::<Skills>(),
+        catalog_relative_path::<Statuses>(),
+        <DialogueCatalog as ModularCatalog>::PATH,
+        <WorldRules as ModularCatalog>::PATH,
+    ];
+    let expected: Vec<String> = VALIDATED_CATALOG_PATHS
+        .iter()
+        .filter(|path| !excluded.contains(path))
+        .map(|path| (*path).to_owned())
+        .collect();
+    assert_eq!(reported, expected);
 }
 
 #[test]
