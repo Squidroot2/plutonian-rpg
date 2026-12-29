@@ -211,6 +211,21 @@ impl Items {
         items
     }
 
+    /// A copy of this catalog with one armor piece's Strength requirement
+    /// replaced, for fixtures that rebalance gear under an existing save.
+    #[cfg(test)]
+    pub(crate) fn with_test_minimum_strength(&self, id: ItemKind, strength: u8) -> Self {
+        let mut items = self.clone();
+        let Some(ItemType::Armor {
+            minimum_strength, ..
+        }) = items.definitions.get_mut(&id).map(|entry| &mut entry.kind)
+        else {
+            panic!("{id} is not armor");
+        };
+        *minimum_strength = strength;
+        items
+    }
+
     /// A copy of this catalog with `id` priced for trade fixtures.
     #[cfg(test)]
     pub(crate) fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {

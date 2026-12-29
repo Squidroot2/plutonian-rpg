@@ -1,30 +1,112 @@
 use super::common::*;
 
 #[test]
-fn learned_recipes_survive_save_round_trip() {
+fn player_progress_survives_the_bed_checkpoint() {
+    use crate::{combat::Uumma, order::OrderRank, player::Stamina};
+
     let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let ranks = AttributeRanks::default()
+        .with_rank(AttributeId::Vitality, 12)
+        .with_rank(AttributeId::Endurance, 10)
+        .with_rank(AttributeId::Focus, 8);
+    let progress = CharacterProgress {
+        level: crate::level::Level::new(8).expect("valid test level"),
+        unspent: 9,
+        skill_unspent: 4,
+        granted_skill_points: 0,
+    };
+    let xp = Experience(41);
+    world.entity_mut(player).insert((
+        ranks.clone(),
+        progress,
+        xp,
+        BackgroundId::Guard,
+        OrderRank::Novice,
+    ));
+
     let learned = ContentId::new("healing_potion");
-    let unlearned = ContentId::new("other_recipe");
+    let unlearned = ContentId::new("methane_pouch");
     world
         .actor_data_mut::<crate::crafting::KnownRecipes>()
         .learn(learned);
+    let heal = ContentId::new("heal");
+    let bolt = ContentId::new("crystal_bolt");
+    {
+        let mut powers = world.actor_data_mut::<KnownPowers>();
+        powers.learn(heal);
+        powers.learn(bolt);
+        powers.set_active(Some(bolt)).expect("learned power");
+    }
+
+    let nest = ContentId::new("worm_nest");
+    world.actor_data_mut::<DiscoveredLocations>().0.insert(nest);
+    world.actor_data_mut::<LastDiscovery>().0 = Some(nest);
+    let mut visited = world.actor_data::<VisitedAreas>().clone();
+    visited.enter(AreaId::ClaraAbbey);
+    *world.actor_data_mut::<VisitedAreas>() = visited.clone();
+
     interact_with(&mut world, bed);
-    let saved = read_save(&dir.path()).expect("reload save with recipes");
+    assert_eq!(world.actor_data::<LastDiscovery>().0, None);
+
+    let data = crate::save::read_document(&dir.path()).expect("inspect bed save");
+    assert_eq!(data["background"], "guard");
+    let mut saved = read_save(&dir.path()).expect("read bed checkpoint");
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
+    saved
+        .apply_catalogs(test_save_catalogs(
+            &areas,
+            &npcs,
+            crate::content::test_skills(),
+        ))
+        .expect("resolve bed checkpoint");
+
+    assert_eq!(saved.background, Some(BackgroundId::Guard));
+    assert_eq!(saved.order_rank, OrderRank::Novice);
     assert!(saved.recipes.knows(learned));
     assert!(!saved.recipes.knows(unlearned));
-}
+    let powers = saved.player_powers();
+    assert!(powers.knows(heal));
+    assert!(powers.knows(bolt));
+    assert_eq!(powers.active(), Some(bolt));
+    assert_eq!(
+        saved.discovered_locations.0,
+        BTreeSet::from([ContentId::new("nivalis"), nest])
+    );
+    assert_eq!(saved.visited_areas, visited);
 
-#[test]
-fn order_standing_survives_save_round_trip() {
-    use crate::order::OrderRank;
-
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    *world.actor_data_mut::<OrderRank>() = OrderRank::Novice;
-    interact_with(&mut world, bed);
-    let saved = read_save(&dir.path()).expect("reload save with Order standing");
-    assert_eq!(saved.order_rank, OrderRank::Novice);
+    let restored = world.spawn((
+        Player::default(),
+        saved
+            .progression
+            .player_components(saved.meal, crate::content::test_skills()),
+        saved.player_experience(),
+    ));
+    assert_eq!(restored.get::<AttributeRanks>(), Some(&ranks));
+    assert_eq!(restored.get::<CharacterProgress>(), Some(&progress));
+    assert_eq!(restored.get::<Experience>(), Some(&xp));
+    let effects = ranks.effects();
+    assert_eq!(
+        restored.get::<Health>().expect("derived health").current(),
+        effects.health
+    );
+    let stamina = restored.get::<Stamina>().expect("derived stamina");
+    assert_eq!(
+        stamina.tuning(),
+        (effects.stamina, effects.stamina_per_second)
+    );
+    assert_eq!(stamina.fraction(), 1.0);
+    let pool = restored.get::<Uumma>().expect("derived uumma");
+    assert_eq!(
+        (pool.current(), pool.maximum()),
+        (effects.uumma, effects.uumma)
+    );
+    assert!(
+        (pool.rate() - effects.uumma_per_second).abs() < 1e-9,
+        "uumma rate must match Focus effects, got {}",
+        pool.rate()
+    );
 }
 
 #[test]
@@ -146,59 +228,6 @@ fn inspector_create_rejects_unknown_recipe_ids() {
         .expect_err("unknown recipe must not be written");
     assert!(error.to_string().contains("removed_recipe"), "{error}");
     assert!(!output.exists());
-}
-
-#[test]
-fn known_and_active_powers_survive_save_round_trip() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    let heal = ContentId::new("heal");
-    let bolt = ContentId::new("crystal_bolt");
-    world.insert_resource(test_items().clone());
-    world.insert_resource(crate::content::test_powers().clone());
-    world.init_resource::<crate::inventory::InventoryNotice>();
-    world.add_observer(crate::inventory::read_manual);
-    assert!(
-        world
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::HealManual, 1, test_items())
-    );
-    assert!(
-        world
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::CrystalBoltManual, 1, test_items())
-    );
-    for item in [ItemKind::HealManual, ItemKind::CrystalBoltManual] {
-        let key = world
-            .actor_data::<Inventory>()
-            .entries_of(item)
-            .next()
-            .expect("manual")
-            .key;
-        world.trigger(crate::inventory::ReadManual(key));
-    }
-    {
-        let mut powers = world.actor_data_mut::<KnownPowers>();
-        powers.set_active(Some(bolt)).expect("learned power");
-    }
-    interact_with(&mut world, bed);
-    let mut saved = read_save(&dir.path()).expect("reload save with powers");
-    saved
-        .apply_catalogs(SaveCatalogs {
-            areas: &crate::content::test_areas(),
-            items: test_items(),
-            shops: crate::content::test_shops(),
-            npcs: &crate::content::test_npcs(),
-            placements: crate::content::test_placements(),
-            powers: crate::content::test_powers(),
-            recipes: crate::content::test_recipes(),
-            skills: crate::content::test_skills(),
-        })
-        .expect("validate saved powers");
-    let restored = saved.player_powers();
-    assert!(restored.knows(heal));
-    assert!(restored.knows(bolt));
-    assert_eq!(restored.active(), Some(bolt));
 }
 
 #[test]

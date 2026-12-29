@@ -221,7 +221,7 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
 }
 
 #[test]
-fn checkpoint_round_trips_caravan_casualties_and_poses() {
+fn checkpoint_round_trips_caravan_and_auditor_casualties_and_poses() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     world
@@ -247,6 +247,14 @@ fn checkpoint_round_trips_caravan_casualties_and_poses() {
         .get_mut::<Health>(isera)
         .expect("Isera health")
         .set_current(1.0);
+    let overlook = Vec3::new(-115.0, 9.5, 70.0);
+    world.spawn((
+        NpcId::Auditor,
+        Transform::from_translation(overlook),
+        Health::new(0.0),
+        Dead,
+        FleeState::civilian(),
+    ));
     interact_with(&mut world, bed);
     let checkpoint = read_save(&dir.path()).expect("read checkpoint");
     let inspection = crate::save::read_document(&dir.path()).expect("inspect caravan");
@@ -271,23 +279,6 @@ fn checkpoint_round_trips_caravan_casualties_and_poses() {
             .actor
             .dead
     );
-}
-
-#[test]
-fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    let position = Vec3::new(-115.0, 9.5, 70.0);
-    world.spawn((
-        NpcId::Auditor,
-        Transform::from_translation(position),
-        Health::new(0.0),
-        Dead,
-        FleeState::civilian(),
-    ));
-    interact_with(&mut world, bed);
-    let checkpoint = read_save(&dir.path()).expect("read checkpoint");
-    let inspection = crate::save::read_document(&dir.path()).expect("inspect auditor");
     assert_eq!(
         inspection["npcs"][NpcId::Auditor.key()]["actor"]["dead"],
         true
@@ -295,7 +286,7 @@ fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
     let auditor = checkpoint
         .caravan_speaker(NpcId::Auditor)
         .expect("auditor checkpoint");
-    assert_eq!(auditor.actor.position, position.to_array());
+    assert_eq!(auditor.actor.position, overlook.to_array());
     assert!(auditor.actor.dead);
 
     // Loading that checkpoint restores the dead auditor instead of
@@ -318,7 +309,7 @@ fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
             .get::<Transform>(restored)
             .expect("auditor pose")
             .translation,
-        position
+        overlook
     );
     assert_eq!(
         rebuilt

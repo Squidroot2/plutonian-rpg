@@ -1,4 +1,3 @@
-mod background_locations_ranks;
 mod bed_target_and_errors;
 mod clan_camps;
 pub(crate) mod common;
@@ -8,8 +7,8 @@ mod interior;
 mod live_records;
 mod merchants;
 mod placements_and_balance;
+mod player_checkpoint;
 mod quests_and_session;
-mod recipes_and_powers;
 mod renewal_placements;
 mod session_reset;
 mod skills;

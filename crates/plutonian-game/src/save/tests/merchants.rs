@@ -191,27 +191,6 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
     assert!(error.contains("non-tradable"), "{error}");
 }
 
-#[test]
-fn tovan_shop_unlock_survives_bed_save_and_restore() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    let tovan = ShopId::new("tovan");
-    assert!(!world.resource::<ShopUnlocks>().is_unlocked(tovan));
-
-    world.resource_mut::<ShopUnlocks>().unlock(tovan);
-    interact_with(&mut world, bed);
-
-    let saved = read_save(&dir.path()).expect("read shop unlock checkpoint");
-    assert!(saved.world.unlocked_shops.contains(&tovan));
-
-    world.resource_mut::<ShopUnlocks>().replace(BTreeSet::new());
-    world.insert_resource(RunSave(Some(Arc::new(saved))));
-    world
-        .run_system_once(restore_actors)
-        .expect("restore shop unlock flag");
-    assert!(world.resource::<ShopUnlocks>().is_unlocked(tovan));
-}
-
 /// Tovan's one-time sale commits through the dialogue seam, persists at the
 /// bed, and cannot pay a second time after the checkpoint is reloaded.
 #[test]

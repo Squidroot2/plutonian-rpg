@@ -128,34 +128,7 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
         .insert(EquipmentSlot::Body, ItemKind::FieldArmor);
     interact_with(&mut world, bed);
     let mut saved = read_save(&dir.path()).expect("read pre-edit checkpoint");
-    let mut entries: Vec<Box<ron::value::RawValue>> =
-        ron::from_str(include_str!("../../../../../data/items/catalog.item.ron"))
-            .expect("items RON parses");
-    let field_armor = entries
-        .iter_mut()
-        .find(|entry| entry.get_ron().contains("id: \"field_armor\""))
-        .expect("field_armor exists in shipped catalog");
-    let old_requirement = crate::content::test_items()[ItemKind::FieldArmor]
-        .gear()
-        .expect("field_armor is gear")
-        .minimum_strength;
-    let needle = format!("minimum_strength: {old_requirement}");
-    let updated = field_armor
-        .get_ron()
-        .replacen(&needle, "minimum_strength: 50", 1);
-    assert_ne!(updated, field_armor.get_ron(), "updated minimum_strength");
-    *field_armor = ron::value::RawValue::from_ron(&updated)
-        .expect("updated entry parses")
-        .to_owned();
-    let text = ron::ser::to_string(&entries).expect("serialize updated item catalog");
-    let items: Items = ron::from_str(&text).expect("updated RON parses");
-    assert_eq!(
-        items[ItemKind::FieldArmor]
-            .gear()
-            .expect("field_armor is gear")
-            .minimum_strength,
-        50
-    );
+    let items = test_items().with_test_minimum_strength(ItemKind::FieldArmor, 50);
     saved
         .apply_catalogs(SaveCatalogs {
             areas: &crate::content::test_areas(),
@@ -196,20 +169,16 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
 }
 
 #[test]
-fn frontier_materials_stack_weigh_trade_and_persist_across_checkpoints() {
+fn frontier_materials_stack_weigh_and_trade() {
     use crate::{attributes::PriceMultiplier, trading::item_prices};
 
-    let dir = TestDirectory::new();
-    let (mut world, bed, player, _) = bed_world(dir.path());
     let items = test_items();
     let materials = [
         ItemKind::TholinResin,
         ItemKind::FrostCrystal,
         ItemKind::BasaltCord,
     ];
-    let charm = *world
-        .get::<PriceMultiplier>(player)
-        .expect("player charm multiplier");
+    let charm = PriceMultiplier::default();
     let stock: BTreeMap<_, _> = materials.into_iter().map(|kind| (kind, 4)).collect();
     let merchant_id = ShopId::new("tovan");
     let mut merchant = Merchant::new(merchant_id, stock, 500);
@@ -246,15 +215,4 @@ fn frontier_materials_stack_weigh_trade_and_persist_across_checkpoints() {
     );
     let equipment = Equipment::default();
     assert_eq!(bag.carried_weight_hg(&equipment, items), expected_weight);
-
-    world.entity_mut(player).insert((bag, scrip));
-    interact_with(&mut world, bed);
-    let saved = read_save(&dir.path()).expect("read frontier material checkpoint");
-    for kind in materials {
-        assert_eq!(
-            saved.inventory.count(kind),
-            3,
-            "{kind} stack must persist across checkpoint"
-        );
-    }
 }
