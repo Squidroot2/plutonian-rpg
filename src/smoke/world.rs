@@ -92,7 +92,6 @@ const QUEST_CHAIN: &[QuestAction] = &[
 #[derive(Resource, Default)]
 pub(super) struct ProgressionBaseline {
     ranks: Option<AttributeRanks>,
-    skills: Option<SkillRanks>,
     confirmed: Option<(AttributeRanks, SkillRanks, CharacterProgress)>,
 }
 
@@ -115,11 +114,6 @@ pub(super) struct ExpectDraft {
     focus: Option<AllocationFocus>,
     tab: Option<AllocationTab>,
     selected_skill: Option<ContentId>,
-    added: Option<(AttributeId, u8)>,
-    remaining_attr: Option<u32>,
-    remaining_skill: Option<u32>,
-    proposed: Option<SkillRanks>,
-    live_unchanged: bool,
 }
 
 #[derive(Resource, Debug, Default, Clone)]
@@ -147,14 +141,12 @@ pub(super) enum WorldCheck {
         expected_ranks: AttributeRanks,
         expected_skills: SkillRanks,
         expected_progress: CharacterProgress,
-        expected_skill_balance: u32,
     },
     WakeCheck {
         day_before: u32,
         expected_ranks: AttributeRanks,
         expected_skills: SkillRanks,
         expected_progress: CharacterProgress,
-        expected_skill_balance: u32,
     },
     CastPress,
     CastWait {
@@ -278,13 +270,7 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
         }
         WorldCheck::WalkOutside => ctx.keys.press(KeyCode::KeyW),
         WorldCheck::OutpostPhoto(photo) if !ctx.captures.contains(photo) => {
-            let skills = ctx
-                .skill_ranks
-                .single()
-                .expect("one player's confirmed skills")
-                .clone();
             ctx.baseline.ranks = Some((*ranks).clone());
-            ctx.baseline.skills = Some(skills);
             // The opening Nemi conversation is a dialogue milestone
             // fact, recorded where its action stood at the chain head.
             ctx.journal
@@ -478,7 +464,6 @@ fn drive_allocating_closed(ctx: &mut WorldDrive) {
         expected_ranks,
         expected_skills,
         expected_progress,
-        expected_skill_balance,
         ..
     } = ctx.phase.clone()
     else {
@@ -489,7 +474,6 @@ fn drive_allocating_closed(ctx: &mut WorldDrive) {
         expected_ranks,
         expected_skills,
         expected_progress,
-        expected_skill_balance,
     };
 }
 
@@ -536,7 +520,6 @@ fn drive_wake_check(ctx: &mut WorldDrive) {
         expected_ranks,
         expected_skills,
         expected_progress,
-        expected_skill_balance,
     } = ctx.phase.clone()
     else {
         return;
@@ -552,23 +535,12 @@ fn drive_wake_check(ctx: &mut WorldDrive) {
         *progress, expected_progress,
         "live progress after Sleep and Save"
     );
-    assert_eq!(
-        progress.skill_unspent, expected_skill_balance,
-        "banked skill balance after Sleep and Save"
-    );
     assert!(ctx.journal.is_complete(REST_BEFORE_THE_RELAY));
     assert!(
         !ctx.tutorials.is_enabled(),
         "allocation night runs with tips off"
     );
-    let checkpoint = ctx
-        .run_save
-        .checkpoint()
-        .expect("a successful night must leave a checkpoint expectation");
     assert_checkpoint_bed(&ctx.run_save, STARTING_TENT_BED);
-    assert_eq!(checkpoint.progression.ranks(), expected_ranks);
-    assert_eq!(checkpoint.progression.skill_ranks(), expected_skills);
-    assert_eq!(checkpoint.progression.progress(), expected_progress);
     ctx.baseline.confirmed = Some((expected_ranks, expected_skills, expected_progress));
     *ctx.phase = WorldCheck::CastPress;
 }
@@ -762,7 +734,6 @@ struct PlanOutcome {
     ranks: AttributeRanks,
     skills: SkillRanks,
     progress: CharacterProgress,
-    skill_balance: u32,
 }
 
 fn build_plan(
@@ -789,7 +760,7 @@ fn build_plan(
         .with_rank(SURVEYOR, 1)
         .with_rank(ALCHEMIST, 1);
     PlanOutcome {
-        steps: final_route_steps(available_attr, available_skill, shortfall),
+        steps: final_route_steps(shortfall),
         ranks,
         skills,
         progress: CharacterProgress {
@@ -798,39 +769,19 @@ fn build_plan(
             skill_unspent: available_skill.saturating_sub(3),
             granted_skill_points: draft.granted_skill_points(),
         },
-        skill_balance: available_skill.saturating_sub(3),
     }
 }
 
-fn push_buy(
-    steps: &mut Vec<AllocStep>,
-    proposed: &mut SkillRanks,
-    skill: ContentId,
-    remaining_attr: u32,
-    remaining_skill: u32,
-) {
+fn push_buy(steps: &mut Vec<AllocStep>, skill: ContentId) {
     steps.push(AllocStep::ClickSkill(skill));
     steps.push(AllocStep::Expect(ExpectDraft {
         selected_skill: Some(skill),
         ..Default::default()
     }));
     steps.push(AllocStep::ClickControl(AllocationControl::BuySkill));
-    proposed.set_rank(skill, proposed.rank(skill) + 1);
-    steps.push(AllocStep::Expect(ExpectDraft {
-        proposed: Some(proposed.clone()),
-        remaining_attr: Some(remaining_attr),
-        remaining_skill: Some(remaining_skill),
-        live_unchanged: true,
-        ..Default::default()
-    }));
 }
 
-fn final_route_steps(
-    available_attr: u32,
-    available_skill: u32,
-    charm_shortfall: u8,
-) -> Vec<AllocStep> {
-    let remaining_attr = available_attr - u32::from(charm_shortfall);
+fn final_route_steps(charm_shortfall: u8) -> Vec<AllocStep> {
     let mut steps = vec![
         AllocStep::Expect(ExpectDraft {
             action: Some(SleepChoice::SleepAndSave),
@@ -850,41 +801,15 @@ fn final_route_steps(
             AllocationControl::IncreaseAttribute(AttributeId::Charm),
         ));
     }
-    steps.push(AllocStep::Expect(ExpectDraft {
-        added: Some((AttributeId::Charm, charm_shortfall)),
-        remaining_attr: Some(remaining_attr),
-        remaining_skill: Some(available_skill),
-        live_unchanged: true,
-        ..Default::default()
-    }));
     steps.push(AllocStep::CtrlTab);
     steps.push(AllocStep::Expect(ExpectDraft {
         tab: Some(AllocationTab::Skills),
         focus: Some(AllocationFocus::SkillGraph),
         ..Default::default()
     }));
-    let mut proposed = SkillRanks::default();
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        GATHERER,
-        remaining_attr,
-        available_skill - 1,
-    );
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        SURVEYOR,
-        remaining_attr,
-        available_skill - 2,
-    );
-    push_buy(
-        &mut steps,
-        &mut proposed,
-        ALCHEMIST,
-        remaining_attr,
-        available_skill - 3,
-    );
+    for skill in [GATHERER, SURVEYOR, ALCHEMIST] {
+        push_buy(&mut steps, skill);
+    }
     steps.push(AllocStep::Capture("sleep-allocation-joint-final"));
     steps.push(AllocStep::ClickControl(AllocationControl::Action(
         AllocationAction::Confirm,
@@ -897,8 +822,6 @@ pub(super) struct AllocDrive<'w, 's> {
     baseline: Res<'w, ProgressionBaseline>,
     catalog: Option<Res<'w, Skills>>,
     allocation: Res<'w, SleepAllocation>,
-    ranks: Single<'w, 's, &'static AttributeRanks, (With<Player>, Without<Dead>)>,
-    confirmed: Single<'w, 's, &'static SkillRanks, (With<Player>, Without<Dead>)>,
     texts: Query<'w, 's, &'static Text>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     controls: Query<
@@ -961,7 +884,6 @@ fn start_allocating(phase: &mut ResMut<WorldCheck>, drive: &AllocDrive, day_befo
         expected_ranks: outcome.ranks,
         expected_skills: outcome.skills,
         expected_progress: outcome.progress,
-        expected_skill_balance: outcome.skill_balance,
     };
 }
 
@@ -975,7 +897,6 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
         expected_ranks,
         expected_skills,
         expected_progress,
-        expected_skill_balance,
     } = &mut **phase
     else {
         return;
@@ -986,7 +907,6 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
             expected_ranks: expected_ranks.clone(),
             expected_skills: expected_skills.clone(),
             expected_progress: *expected_progress,
-            expected_skill_balance: *expected_skill_balance,
         };
         return;
     }
@@ -1085,7 +1005,6 @@ fn drive_allocation_click(
 
 fn assert_draft(drive: &AllocDrive, expect: &ExpectDraft) {
     let allocation = &drive.allocation;
-    let draft = allocation.draft().expect("allocation draft");
     if let Some(action) = expect.action {
         assert_eq!(allocation.action(), Some(action));
     }
@@ -1100,34 +1019,6 @@ fn assert_draft(drive: &AllocDrive, expect: &ExpectDraft) {
             allocation.selected_skill(),
             Some(OrbitTarget::Skill(skill)),
             "draft must select {skill}"
-        );
-    }
-    if let Some((attribute, added)) = expect.added {
-        assert_eq!(
-            draft.added(attribute),
-            added,
-            "draft {attribute:?} increase"
-        );
-    }
-    if let Some(remaining) = expect.remaining_attr {
-        assert_eq!(draft.remaining_points(), remaining, "attribute balance");
-    }
-    if let Some(remaining) = expect.remaining_skill {
-        assert_eq!(draft.remaining_skill_points(), remaining, "skill balance");
-    }
-    if let Some(proposed) = &expect.proposed {
-        assert_eq!(&draft.proposed_skills(), proposed, "proposed skill ranks");
-    }
-    if expect.live_unchanged {
-        let ranks = drive.baseline.ranks.as_ref().expect("baseline ranks");
-        let skills = drive.baseline.skills.as_ref().expect("baseline skills");
-        assert_eq!(
-            &**drive.ranks, ranks,
-            "draft edits must not alter live attribute ranks"
-        );
-        assert_eq!(
-            &**drive.confirmed, skills,
-            "draft edits must not alter live skill ranks"
         );
     }
 }

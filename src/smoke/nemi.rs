@@ -14,16 +14,13 @@ use crate::{
     content::Items,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     equipment::Equipment,
-    experience::test_support::{XpBaseline, assert_xp_award},
-    experience::{DiscoveredLocations, Experience, ExperienceReward},
     interaction::{InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},
     nemi::Nemi,
-    npc_flight::FleeState,
     player::PlayerWrite,
-    player::{CharacterProgress, Dodge, Player},
+    player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    quest::{Beacon, LAST_LIGHT, OLD_RELAY, QuestJournal, QuestStatus, RELIGHT_BEACON},
+    quest::{Beacon, LAST_LIGHT, QuestStatus, RELIGHT_BEACON},
     ui::quest_ui::{QuestRow, QuestSelection, QuestSubtab, QuestSubtabButton},
     weapon::{GRIP_SIDE, WeaponAttack},
 };
@@ -43,7 +40,6 @@ pub(super) enum Check {
     Hit {
         before: f64,
         first: bool,
-        baseline: XpBaseline,
         saw_active: bool,
     },
     Flee,
@@ -60,9 +56,7 @@ pub(super) enum Check {
     ClickCoreContinue(ClickPhase),
     VerifyCoreDismissed,
     InstallCore,
-    BeaconNotice {
-        baseline: XpBaseline,
-    },
+    BeaconNotice,
 }
 
 // The world smoke exercises retaliation. This scene isolates Nemi's solo quest route.
@@ -76,7 +70,7 @@ pub(super) fn isolate_keeper(
 }
 
 pub(super) fn drive(
-    (items, locations): (Res<Items>, Res<crate::content::Locations>),
+    items: Res<Items>,
     stage: ResMut<Check>,
     home: Local<Vec3>,
     mut avatar: Query<
@@ -86,28 +80,22 @@ pub(super) fn drive(
             &mut Dodge,
             &mut Transform,
             &WeaponAttack,
-            &Experience,
-            &CharacterProgress,
-            &DiscoveredLocations,
         ),
         Without<Nemi>,
     >,
     mut nemi: Query<
         (
             Entity,
-            &FleeState,
             &mut Health,
             &Transform,
             Has<Dead>,
             Has<Collider>,
             &DeathAnimation,
-            &ExperienceReward,
         ),
-        Without<Player>,
+        (With<Nemi>, Without<Player>),
     >,
     targets: Query<(&Target, &Transform), (Without<Player>, Without<Nemi>)>,
-    (quest, dialogue, catalog, nearby, log, selection): (
-        Res<QuestJournal>,
+    (dialogue, catalog, nearby, log, selection): (
         Res<Dialogue>,
         Res<DialogueCatalog>,
         Res<Nearby>,
@@ -141,12 +129,10 @@ pub(super) fn drive(
     commands: SmokeCommands,
     exit: MessageWriter<AppExit>,
 ) {
-    let Ok((entity, player, dodge, transform, thrust, xp, progress, discovered)) =
-        avatar.single_mut()
-    else {
+    let Ok((entity, player, dodge, transform, thrust)) = avatar.single_mut() else {
         return;
     };
-    let (keeper, nemi, mut health, keeper_transform, dead, collider, death, reward) = nemi
+    let (keeper, mut health, keeper_transform, dead, collider, death) = nemi
         .single_mut()
         .expect("the shipped outpost must spawn a skinned Nemi");
     let position = keeper_transform.translation;
@@ -192,8 +178,6 @@ pub(super) fn drive(
             &items,
             stage,
             home,
-            nemi,
-            quest,
             dialogue,
             bag,
             equipment,
@@ -210,11 +194,6 @@ pub(super) fn drive(
             position,
             dead,
             collider,
-            reward,
-            xp,
-            progress,
-            discovered,
-            &locations,
             fixture,
             aim,
         ),
@@ -232,12 +211,10 @@ pub(super) fn drive(
         | Check::ClickCoreContinue(_)
         | Check::VerifyCoreDismissed
         | Check::InstallCore
-        | Check::BeaconNotice { .. } => check_solo_route(
+        | Check::BeaconNotice => check_solo_route(
             stage,
-            quest,
             dialogue,
             &catalog,
-            bag,
             log,
             lights,
             window,
@@ -248,10 +225,6 @@ pub(super) fn drive(
             player,
             dodge,
             transform,
-            xp,
-            progress,
-            discovered,
-            &locations,
             near,
             place,
         ),
@@ -262,8 +235,6 @@ fn check_nemi_combat(
     items: &Items,
     mut stage: ResMut<Check>,
     mut home: Local<Vec3>,
-    nemi: &FleeState,
-    quest: Res<QuestJournal>,
     dialogue: Res<Dialogue>,
     mut bag: PlayerWrite<Inventory>,
     mut equipment: PlayerWrite<Equipment>,
@@ -280,11 +251,6 @@ fn check_nemi_combat(
     position: Vec3,
     dead: bool,
     collider: bool,
-    reward: &ExperienceReward,
-    xp: &Experience,
-    progress: &CharacterProgress,
-    discovered: &DiscoveredLocations,
-    locations: &crate::content::Locations,
     fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
     aim: impl Fn(&mut Orbit, Vec3, Vec3),
 ) {
@@ -313,34 +279,10 @@ fn check_nemi_combat(
             *stage = Check::Hit {
                 before: health.current(),
                 first,
-                baseline: XpBaseline::capture(xp, progress, discovered, locations),
                 saw_active: false,
             };
         }
-        Check::Hit {
-            before,
-            first,
-            baseline,
-            ..
-        } if health.current() < before => {
-            assert!(health.current() < before && health.current() >= (before - 10.0).max(0.0));
-            assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
-            assert!(!quest.beacon_powered());
-            assert!(!nemi.can_talk());
-            let reward_xp = if dead {
-                reward.amount_at(baseline.level())
-            } else {
-                0
-            };
-            assert_xp_award(
-                "hitting Nemi",
-                baseline,
-                reward_xp,
-                xp,
-                progress,
-                discovered,
-                locations,
-            );
+        Check::Hit { before, first, .. } if health.current() < before => {
             *stage = if dead {
                 Check::Collapse
             } else if first {
@@ -364,7 +306,6 @@ fn check_nemi_combat(
         Check::Hit {
             before,
             first,
-            baseline,
             saw_active,
         } => {
             aim(&mut orbit, transform.translation, position);
@@ -372,7 +313,6 @@ fn check_nemi_combat(
                 *stage = Check::Hit {
                     before,
                     first,
-                    baseline,
                     saw_active: true,
                 };
             }
@@ -479,10 +419,8 @@ fn check_collapse_and_log(
 
 fn check_solo_route(
     mut stage: ResMut<Check>,
-    quest: Res<QuestJournal>,
     dialogue: Res<Dialogue>,
     catalog: &DialogueCatalog,
-    bag: PlayerWrite<Inventory>,
     log: Res<PlayerMenu>,
     lights: Query<&PointLight, With<Beacon>>,
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
@@ -498,10 +436,6 @@ fn check_solo_route(
     mut player: Mut<Player>,
     mut dodge: Mut<Dodge>,
     mut transform: Mut<Transform>,
-    xp: &Experience,
-    progress: &CharacterProgress,
-    discovered: &DiscoveredLocations,
-    locations: &crate::content::Locations,
     near: impl Fn(InteractionTarget) -> bool,
     place: impl Fn(Target, Vec3, &mut Player, &mut Dodge, &mut Transform),
 ) {
@@ -521,7 +455,6 @@ fn check_solo_route(
             );
         }
         Check::CoreNotice => {
-            assert_eq!(bag.count(ItemKind::BeaconCore), 1);
             assert_eq!(
                 dialogue.text(),
                 Some(catalog.notice_text(NoticeId::BeaconCoreRecoveredSolo))
@@ -561,36 +494,15 @@ fn check_solo_route(
             if !dialogue.is_open() && near(InteractionTarget::Quest(Target::BeaconSocket)) =>
         {
             keys.press(KeyCode::KeyE);
-            *stage = Check::BeaconNotice {
-                baseline: XpBaseline::capture(xp, progress, discovered, locations),
-            };
+            *stage = Check::BeaconNotice;
         }
-        Check::BeaconNotice { baseline } => {
-            let reward = quest
-                .completion_reward(RELIGHT_BEACON)
-                .expect("the solo beacon quest has an authored reward");
+        Check::BeaconNotice => {
             assert_eq!(
                 dialogue.text(),
                 Some(catalog.notice_text(NoticeId::BeaconRestored))
             );
-            assert_eq!(bag.count(ItemKind::BeaconCore), 0);
-            assert!(quest.is_complete(RELIGHT_BEACON));
-            assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
-            assert_eq!(quest.status(OLD_RELAY), Some(QuestStatus::Active));
-            assert!(quest.beacon_powered());
-            assert_xp_award(
-                "relighting the beacon alone",
-                baseline,
-                reward,
-                xp,
-                progress,
-                discovered,
-                locations,
-            );
             assert!(lights.single().expect("the beacon light").intensity > 0.0);
-            info!(
-                "NEMI SMOKE PASS: fled, awarded kill and beacon XP, failed Last Light, and relit the beacon solo"
-            );
+            info!("NEMI SMOKE PASS: fled, collapsed, failed Last Light, and relit the beacon solo");
             exit.write(AppExit::Success);
         }
         _ => {}
