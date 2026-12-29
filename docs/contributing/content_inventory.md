@@ -13,8 +13,6 @@ These need a small mechanic first.
 
 | What | Change |
 | --- | --- |
-| Discoveries: `DiscoveredInn`, `DiscoveredOverlook`, `DiscoveredWormNest` | A condition on a discovered [Location](../design/locations.md) |
-| `AteBraisedWorm` | A condition naming the item used |
 | `ReceivedCellarKey` | An item transfer effect, so the key is not special-cased on the keeper, the corpse and the console |
 | `SpokeToAuditor`, `TalkedToNemi` | Facts, once the camera and Nemi readers have a data-facing hook |
 | Guard hostility blocking *Find Your Footing* | A quest prerequisite any quest can declare |

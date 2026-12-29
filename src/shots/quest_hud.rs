@@ -145,11 +145,8 @@ fn seed(drive: &mut Drive) {
     );
     *drive.fps = FpsPosition::TopRight;
     let journal = drive.journal.bypass_change_detection();
-    for action in [
-        QuestAction::DiscoveredWormNest,
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-    ] {
+    journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
+    for action in [QuestAction::TalkedToNemi, QuestAction::RecoveredCore] {
         journal.record(action);
     }
     journal

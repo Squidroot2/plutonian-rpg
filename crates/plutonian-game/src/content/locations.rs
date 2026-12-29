@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 pub type LocationId = ContentId;
 const MAX_DISCOVERY_XP: u16 = 10_000;
 
-#[derive(Asset, TypePath, Resource, Clone, Deserialize)]
+#[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Locations {
     pub locations: Vec<LocationDefinition>,
@@ -142,6 +142,11 @@ fn point_in_polygon(point: Vec2, polygon: &[[f32; 2]]) -> bool {
 }
 
 impl Locations {
+    /// Whether the catalog defines this location.
+    pub fn contains(&self, id: LocationId) -> bool {
+        self.locations.iter().any(|location| location.id == id)
+    }
+
     /// Returns the first Region matching `area` and `position` in catalog order.
     pub fn region_at(&self, area: AreaId, position: Vec3) -> Option<&RegionDefinition> {
         self.regions
@@ -413,6 +418,19 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_locations() -> &'static Locations {
+    static LOCATIONS: std::sync::OnceLock<Locations> = std::sync::OnceLock::new();
+    LOCATIONS.get_or_init(|| {
+        let locations: Locations = ron::from_str(include_str!(
+            "../../../../data/locations/catalog.location.ron"
+        ))
+        .expect("shipped location catalog parses");
+        locations.validate().expect("shipped locations validate");
+        locations
+    })
 }
 
 #[cfg(test)]

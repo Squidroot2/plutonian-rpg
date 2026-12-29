@@ -1265,8 +1265,6 @@ mod tests {
 
     #[test]
     fn journal_record_rebuilds_topics_on_the_same_panel() {
-        use plutonian_game::quest::QuestAction;
-
         fn is_topic(choice: &Choice, id: &str) -> bool {
             matches!(choice, Choice::Topic(topic) if topic == id)
         }
@@ -1289,7 +1287,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<QuestJournal>()
             .bypass_change_detection()
-            .record(QuestAction::DiscoveredOverlook);
+            .sync_discovered_locations([ContentId::new("overlook")]);
         app.update();
         let (new_panel, new_pane, new_buttons) = panel_state(&mut app);
         assert_eq!(new_panel, panel, "the panel must persist across a record");

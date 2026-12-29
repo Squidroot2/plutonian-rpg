@@ -621,8 +621,6 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     assert!(full_error.starts_with("dialogue/catalog.dialogue.ron: "));
 
     let sim_temp = TempDataRoot::copy_shipped("sim-subset");
-    std::fs::remove_file(sim_temp.path().join("locations/catalog.location.ron"))
-        .expect("locations catalog removes");
     std::fs::remove_file(sim_temp.path().join("dialogue/catalog.dialogue.ron"))
         .expect("dialogue catalog removes");
     std::fs::remove_file(sim_temp.path().join("skills/catalog.skill.ron"))
@@ -630,8 +628,8 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     std::fs::remove_file(sim_temp.path().join("statuses/catalog.status.ron"))
         .expect("status catalog removes");
     let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
-        .expect("sim catalog loading ignores missing locations, dialogue, skills, and statuses");
-    assert!(sim_catalogs.locations.is_none());
+        .expect("sim catalog loading ignores missing dialogue, skills, and statuses");
+    assert!(sim_catalogs.locations.is_some());
     assert!(sim_catalogs.world_rules.is_none());
     assert!(sim_catalogs.dialogue.is_none());
     assert!(sim_catalogs.skills.is_none());

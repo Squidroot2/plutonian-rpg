@@ -6,7 +6,7 @@
         completion_xp: 200,
         summary: "A gaping ice burrow in a hidden cove far to the west leads down into the colony's tunnels.",
         outpost_only: true,
-        starts_when: [Occurred(DiscoveredWormNest)],
+        starts_when: [LocationDiscovered("worm_nest")],
         first_objective: "enter_worm_nest",
         objectives: [
             (
@@ -44,7 +44,7 @@
                 id: "walk_crossing",
                 title: "Walk the southwest road to the overlook",
                 directions: "Go southwest through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells to the road's far bend. There, turn south-southwest, then west, onto the track marked by the tall cyan waystone. The grade then climbs north above the valley to the overlook.",
-                transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
+                transitions: [(when: LocationDiscovered("overlook"), to: Objective("report_isera"))],
             ),
             (
                 id: "report_isera",
@@ -62,7 +62,7 @@
         summary: "Beyond the cliff, something keeps its distance out on the Flats.",
         outpost_only: true,
         depends_on: ["auditor"],
-        starts_when: [Occurred(DiscoveredOverlook)],
+        starts_when: [LocationDiscovered("overlook")],
         first_objective: "speak_with_traveler",
         objectives: [
             (
@@ -88,7 +88,7 @@
                 id: "find_inn",
                 title: "Find the inn",
                 directions: "Follow the crossing road past the overlook spur to the inn the auditor named. The building stands apart from the road ahead, and reaching it counts as finding your way.",
-                transitions: [(when: Occurred(DiscoveredInn), to: Objective("meet_at_inn"))],
+                transitions: [(when: LocationDiscovered("inn"), to: Objective("meet_at_inn"))],
             ),
             (
                 id: "meet_at_inn",

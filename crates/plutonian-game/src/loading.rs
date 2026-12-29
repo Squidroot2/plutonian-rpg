@@ -2,7 +2,7 @@ use crate::{
     GameState,
     appearance::AppearanceModels,
     content::{
-        AppearancePiece, ContentId, Items, Npcs, Placements, Recipes, Skills, WorldRules,
+        AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, Skills, WorldRules,
         composition::ModularCatalog,
     },
     crossing::CrossingAssets,
@@ -537,6 +537,7 @@ fn journal_for_run(
     auto_track_new_quests: bool,
     npcs: &Npcs,
     facts: &FactCatalog,
+    dead_npcs: &[NpcId],
 ) -> Result<QuestJournal, String> {
     let Some((saved, discovered)) = checkpoint else {
         return Ok(QuestJournal::new_with_auto_track(
@@ -547,8 +548,11 @@ fn journal_for_run(
     };
     let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts)?;
     journal.set_auto_track_enabled(false);
-    crate::worm_nest::sync_discovery_quest(&mut journal, discovered, layout);
-    crate::crossing::sync_crossing_discoveries(&mut journal, discovered, layout);
+    // Seed checkpoint deaths before discoveries settle: a restored
+    // journal starts with none recorded, and settling discoveries
+    // first could start a quest whose dependency is already dead.
+    journal.sync_dead_npcs(dead_npcs.iter().copied());
+    journal.sync_discovered_locations(discovered.0.iter().copied());
     journal.set_auto_track_enabled(auto_track_new_quests);
     Ok(journal)
 }
@@ -580,7 +584,7 @@ fn check(
         Res<Assets<FactCatalog>>,
         Res<Assets<WorldRules>>,
     ),
-    (items, shops, recipes, skills, powers, npcs, placements): (
+    (items, shops, recipes, skills, powers, npcs, placements, locations): (
         Res<Items>,
         Res<crate::content::Shops>,
         Res<Recipes>,
@@ -588,6 +592,7 @@ fn check(
         Res<crate::content::Powers>,
         Res<Npcs>,
         Res<Placements>,
+        Option<Res<crate::content::Locations>>,
     ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -678,12 +683,7 @@ fn check(
     let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
         return;
     };
-    if let Err(error) = catalog.validate_references(&npcs, facts, &items, &placements) {
-        status.error = Some(format!("Invalid quest catalog: {error}"));
-        next.set(GameState::Failed);
-        return;
-    }
-    if let Err(error) = validate_references(
+    if let Err(error) = validate_loaded_references(
         catalog,
         dialogue_catalog,
         world_rules,
@@ -694,6 +694,8 @@ fn check(
         &skills,
         &powers,
         facts,
+        &placements,
+        locations.as_deref(),
     ) {
         status.error = Some(error);
         next.set(GameState::Failed);
@@ -701,9 +703,9 @@ fn check(
     }
     let auto_track =
         auto_track_new_quests.map_or(crate::config::DEFAULT_AUTO_TRACK_NEW_QUESTS, |pref| pref.0);
-    let checkpoint = run
-        .checkpoint()
-        .map(|save| (&save.journal, &save.discovered_locations));
+    let checkpoint = run.checkpoint();
+    let dead_npcs = checkpoint.map_or_else(Vec::new, |save| save.all_dead_npcs(&placements));
+    let checkpoint = checkpoint.map(|save| (&save.journal, &save.discovered_locations));
     let journal = match journal_for_run(
         catalog.clone(),
         *layout,
@@ -711,6 +713,7 @@ fn check(
         auto_track,
         &npcs,
         facts,
+        &dead_npcs,
     ) {
         Ok(journal) => journal,
         Err(error) => {
@@ -752,6 +755,44 @@ fn check(
     commands.trigger(crate::world::SpawnWorld);
 }
 
+/// Every cross-catalog reference the loaded quest, dialogue and world
+/// rule catalogs borrow, checked in load order so the first broken
+/// catalog names itself. A missing locations resource validates
+/// location references against none.
+fn validate_loaded_references(
+    catalog: &QuestCatalog,
+    dialogue_catalog: &DialogueCatalog,
+    world_rules: &WorldRules,
+    npcs: &Npcs,
+    shops: &crate::content::Shops,
+    items: &Items,
+    recipes: &Recipes,
+    skills: &Skills,
+    powers: &crate::content::Powers,
+    facts: &FactCatalog,
+    placements: &Placements,
+    locations: Option<&crate::content::Locations>,
+) -> Result<(), String> {
+    let empty = crate::content::Locations::default();
+    let locations = locations.unwrap_or(&empty);
+    catalog
+        .validate_references(npcs, facts, items, placements, locations)
+        .map_err(|error| format!("Invalid quest catalog: {error}"))?;
+    validate_references(
+        catalog,
+        dialogue_catalog,
+        world_rules,
+        npcs,
+        shops,
+        items,
+        recipes,
+        skills,
+        powers,
+        facts,
+        locations,
+    )
+}
+
 /// Cross-catalog references the loaded dialogue and world rule catalogs
 /// borrow, checked in load order so the first broken catalog names itself.
 fn validate_references(
@@ -765,6 +806,7 @@ fn validate_references(
     skills: &Skills,
     powers: &crate::content::Powers,
     facts: &FactCatalog,
+    locations: &crate::content::Locations,
 ) -> Result<(), String> {
     dialogue_catalog
         .validate_references(DialogueReferences {
@@ -776,10 +818,11 @@ fn validate_references(
             powers,
             quests,
             facts,
+            locations,
         })
         .map_err(|error| format!("Invalid dialogue catalogue: {error}"))?;
     world_rules
-        .validate_references(quests, npcs, facts)
+        .validate_references(quests, npcs, facts, locations)
         .map_err(|error| format!("Invalid world rule catalog: {error}"))
 }
 
@@ -1002,6 +1045,7 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
         false,
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
+        &[],
     )
     .expect("fresh journal builds");
     assert!(!journal.auto_track_enabled());
@@ -1018,6 +1062,7 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
         true,
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
+        &[],
     )
     .expect("fresh journal builds");
     assert!(journal.auto_track_enabled());
@@ -1042,12 +1087,13 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             preference,
             &crate::content::test_npcs(),
             &crate::content::composition::shipped(),
+            &[],
         )
         .expect("restored journal builds");
         assert_eq!(journal.auto_track_enabled(), expected_flag);
         assert!(
-            journal.has_occurred(crate::quest::QuestAction::DiscoveredWormNest),
-            "the load-time discovery sync still records the discovery"
+            journal.is_location_discovered(crate::worm_nest::LOCATION_ID),
+            "the load-time discovery sync still mirrors the discovery"
         );
         assert!(
             journal
@@ -1063,13 +1109,45 @@ fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
             "starting during restore must not auto-track the quest, tracked: {:?}",
             journal.tracked_quests()
         );
-        journal.record(crate::quest::QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
         assert_eq!(
             journal.is_tracked(crate::quest::QuestId::new("auditor_meeting")),
             expected_flag,
             "only future activations after loading honor the preference"
         );
     }
+}
+
+/// Checkpoint deaths seed the restored journal before discoveries
+/// settle, so a discovery cannot start a quest whose dependency is
+/// already dead in the checkpoint.
+#[cfg(test)]
+#[test]
+fn restored_discoveries_do_not_start_quests_whose_dependency_is_dead() {
+    let saved = crate::quest::test_journal().snapshot();
+    let discovered = DiscoveredLocations(std::collections::BTreeSet::from([
+        crate::content::ContentId::new("overlook"),
+    ]));
+    let journal = journal_for_run(
+        shipped_quest_catalog(),
+        WorldLayout::Campaign,
+        Some((&saved, &discovered)),
+        true,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+        &[NpcId::Auditor],
+    )
+    .expect("restored journal builds");
+    assert!(journal.is_npc_dead(NpcId::Auditor));
+    assert!(
+        journal.is_location_discovered(crate::content::ContentId::new("overlook")),
+        "the discovery still mirrors on load"
+    );
+    assert_eq!(
+        journal.status(crate::quest::QuestId::new("auditor_meeting")),
+        None,
+        "a quest depending on the dead auditor must not start from the discovery"
+    );
 }
 
 #[cfg(test)]

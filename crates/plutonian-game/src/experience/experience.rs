@@ -284,14 +284,19 @@ fn award_experience(
                 discoveries.push(location.name.clone());
             }
         }
-        // The syncs record only on first discovery, and `record` bumps
+        // The sync mirrors only newly discovered locations, and bumps
         // the journal revision exactly then, so journal-gated refreshes
         // (quest log, dialogue) rerun only on a genuine discovery.
-        // Bypassing change detection keeps idle frames from marking
-        // the journal's change tick as well.
-        let journal = journal.bypass_change_detection();
-        crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
-        crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout);
+        // Gating on the component's change tick (initial spawn and
+        // external writes included) keeps idle frames from retrying
+        // every insertion. Syncing through the journal resource (not
+        // bypassing change detection) also marks its change tick, so
+        // reconcilers gated on `journal.is_changed()` (world rules,
+        // the auditor door) wake the frame a location is discovered
+        // live and a rule reading `LocationDiscovered` reacts at once.
+        if discovered.is_changed() {
+            journal.sync_discovered_locations(discovered.0.iter().copied());
+        }
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {
@@ -497,11 +502,21 @@ mod tests {
                 landmarks: Vec::new(),
                 regions: Vec::new(),
             });
+        #[derive(Resource, Default)]
+        struct JournalChanged(Vec<bool>);
+
+        app.init_resource::<JournalChanged>().add_systems(
+            Update,
+            |journal: Res<QuestJournal>, mut changed: ResMut<JournalChanged>| {
+                changed.0.push(journal.is_changed());
+            },
+        );
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Transform::default())).id();
         for _ in 0..3 {
             app.update();
         }
+        app.world_mut().resource_mut::<JournalChanged>().0.clear();
         let before = app.world().resource::<QuestJournal>().revision();
 
         app.world_mut()
@@ -518,14 +533,22 @@ mod tests {
         assert!(
             app.world()
                 .resource::<QuestJournal>()
-                .has_occurred(QuestAction::DiscoveredWormNest),
-            "the discovery sync must record through the bypass"
+                .is_location_discovered(crate::worm_nest::LOCATION_ID),
+            "the discovery sync must mirror into the journal"
         );
         app.update();
         assert_eq!(
             app.world().resource::<QuestJournal>().revision(),
             before.wrapping_add(1),
             "a sync pass with nothing new to record must not bump again"
+        );
+        let changed = &app.world().resource::<JournalChanged>().0;
+        assert_eq!(
+            changed.iter().filter(|&&seen| seen).count(),
+            1,
+            "the discovery frame must mark the journal changed exactly once so \
+             is_changed-gated reconcilers (world rules, auditor door) wake live; \
+             frames: {changed:?}"
         );
     }
 

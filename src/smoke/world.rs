@@ -84,13 +84,10 @@ const QUEST_CHAIN: &[QuestAction] = &[
     QuestAction::ReachedTrainingGround,
     QuestAction::JumpedNarrowFissure,
     QuestAction::SprintJumpedWideFissure,
-    QuestAction::DiscoveredWormNest,
     QuestAction::EnteredWormNest,
     QuestAction::SightedBroodmother,
     QuestAction::DefeatedBroodmother,
-    QuestAction::DiscoveredOverlook,
     QuestAction::SpokeToAuditor,
-    QuestAction::DiscoveredInn,
     QuestAction::AuditorAtInn,
 ];
 
@@ -291,6 +288,19 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
             ctx.baseline.ranks = Some((*ranks).clone());
             ctx.baseline.skills = Some(skills);
             for &action in QUEST_CHAIN {
+                // Location discoveries are durable player state,
+                // synced into the journal at the point their actions
+                // stood in the chain.
+                let discovered = match action {
+                    QuestAction::EnteredWormNest => Some("worm_nest"),
+                    QuestAction::SpokeToAuditor => Some("overlook"),
+                    QuestAction::AuditorAtInn => Some("inn"),
+                    _ => None,
+                };
+                if let Some(location) = discovered {
+                    ctx.journal
+                        .sync_discovered_locations([crate::content::ContentId::new(location)]);
+                }
                 ctx.journal.record(action);
                 // The dialogue-only choices in the chain are authored
                 // facts, recorded at the point their action stood.
@@ -299,7 +309,7 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
                     QuestAction::ReturnedThroughRelayHatch => Some("reported_archive_hushcap"),
                     QuestAction::SprintJumpedWideFissure => Some("reported_find_your_footing"),
                     QuestAction::DefeatedBroodmother => Some("accepted_isera_walk"),
-                    QuestAction::DiscoveredOverlook => Some("reported_isera_walk"),
+                    QuestAction::SpokeToAuditor => Some("reported_isera_walk"),
                     QuestAction::AuditorAtInn => Some("debriefed_auditor"),
                     _ => None,
                 };

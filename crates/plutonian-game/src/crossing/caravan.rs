@@ -9,7 +9,6 @@ use crate::{
     dialogue::{Dialogue, Speaker},
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
-    experience::DiscoveredLocations,
     interaction::CorpseLoot,
     inventory::{Inventory, ItemKind, Pickup},
     loading::GameAssets,
@@ -69,7 +68,6 @@ pub(crate) fn pet_crown_lean_weight(elapsed_s: f32) -> f32 {
 }
 
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
-pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the light moves first.
 pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// The auditor's standing post in Nivalis on the meeting day, facing Nemi
@@ -460,26 +458,6 @@ pub(super) fn resolve_innkeeper_corpse_loot(
         if loot.is_empty() {
             commands.entity(*entity).insert(LootedCorpseFade(0.0));
         }
-    }
-}
-
-/// Record inn and overlook discoveries during Campaign runs.
-pub(crate) fn sync_crossing_discoveries(
-    journal: &mut QuestJournal,
-    discovered: &DiscoveredLocations,
-    layout: WorldLayout,
-) {
-    if layout != WorldLayout::Campaign {
-        return;
-    }
-    if discovered.0.contains(&INN_LOCATION_ID) && !journal.has_occurred(QuestAction::DiscoveredInn)
-    {
-        journal.record(QuestAction::DiscoveredInn);
-    }
-    if discovered.0.contains(&OVERLOOK_LOCATION_ID)
-        && !journal.has_occurred(QuestAction::DiscoveredOverlook)
-    {
-        journal.record(QuestAction::DiscoveredOverlook);
     }
 }
 

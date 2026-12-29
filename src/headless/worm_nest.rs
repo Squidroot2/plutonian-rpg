@@ -998,7 +998,7 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
         0
     );
     let journal = world.resource::<QuestJournal>();
-    assert!(journal.has_occurred(QuestAction::DiscoveredWormNest));
+    assert!(journal.is_location_discovered(crate::worm_nest::LOCATION_ID));
     assert!(journal.has_occurred(QuestAction::EnteredWormNest));
     assert!(!journal.has_occurred(QuestAction::EnteredRelay));
     assert!(!journal.has_fact(crate::quest::FactId::new("reported_archive_hushcap")));
@@ -3951,16 +3951,17 @@ fn assert_loaded_discovered_checkpoint_activates_without_repaying_xp() {
         .checkpoint()
         .cloned()
         .expect("saved bed checkpoint");
+    assert!(
+        !snapshot
+            .discovered_locations
+            .0
+            .contains(&crate::worm_nest::LOCATION_ID),
+        "baseline checkpoint must not already list the worm nest as discovered"
+    );
     snapshot
         .discovered_locations
         .0
         .insert(crate::worm_nest::LOCATION_ID);
-    assert!(
-        !snapshot
-            .journal
-            .has_occurred(QuestAction::DiscoveredWormNest),
-        "baseline checkpoint must not already have DiscoveredWormNest recorded"
-    );
     let saved_xp = snapshot.player_experience().0;
     app.world_mut()
         .resource_mut::<RunSave>()

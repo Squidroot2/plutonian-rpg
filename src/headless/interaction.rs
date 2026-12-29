@@ -92,7 +92,8 @@ fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::AteBraisedWorm)
+            .current_objective(crate::quest::LEARN_TO_COOK)
+            == Some("eat_braised_worm")
     );
     sleep_during_cooking_lesson(&mut app);
     assert!(!app.world().actor_data::<Meal>().has_eaten());
@@ -233,7 +234,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     {
         let world = app.world();
         let journal = world.resource::<QuestJournal>();
-        assert!(journal.has_occurred(QuestAction::DiscoveredOverlook));
+        assert!(journal.is_location_discovered(crate::content::ContentId::new("overlook")));
         assert!(journal.expects_fact(crate::quest::FactId::new("reported_isera_walk")));
         assert_eq!(*world.actor_data::<Experience>(), xp);
         assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
@@ -318,7 +319,7 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() 
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DiscoveredOverlook)
+            .is_location_discovered(crate::content::ContentId::new("overlook"))
     );
     let mut xp = *app.world().actor_data::<Experience>();
     let mut progress = *app.world().actor_data::<CharacterProgress>();
@@ -330,7 +331,7 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() 
     {
         let world = app.world();
         let journal = world.resource::<QuestJournal>();
-        assert!(journal.has_occurred(QuestAction::DiscoveredOverlook));
+        assert!(journal.is_location_discovered(crate::content::ContentId::new("overlook")));
         assert_eq!(journal.status(AUDITOR_MEETING), Some(QuestStatus::Active));
         assert!(journal.expects(QuestAction::SpokeToAuditor));
         assert_eq!(*world.actor_data::<Experience>(), xp);
@@ -653,7 +654,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     step_until(&mut app, 50, |world| {
         world
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DiscoveredInn)
+            .is_location_discovered(crate::content::ContentId::new("inn"))
     });
     assert!(
         !app.world()
@@ -951,9 +952,10 @@ fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {
     stock_cooking_inventory(app, item, 2);
     eat_cooking_item(app, item);
     assert!(
-        !app.world()
+        app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::AteBraisedWorm)
+            .current_objective(crate::quest::LEARN_TO_COOK)
+            != Some("eat_braised_worm")
     );
     sleep_during_cooking_lesson(app);
     assert!(!app.world().actor_data::<Meal>().has_eaten());
@@ -979,16 +981,18 @@ fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {
     request_braised_worm(app);
     assert_eq!(app.world().actor_data::<Inventory>().count(item), 1);
     assert!(
-        !app.world()
+        app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::AteBraisedWorm)
+            .current_objective(crate::quest::LEARN_TO_COOK)
+            != Some("eat_braised_worm")
     );
     app.world_mut().entity_mut(station).insert(recipe.station);
     request_braised_worm(app);
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .expects(QuestAction::AteBraisedWorm)
+            .current_objective(crate::quest::LEARN_TO_COOK)
+            == Some("eat_braised_worm")
     );
     leave_modal(app);
     1 + recipe.output.quantity * runs

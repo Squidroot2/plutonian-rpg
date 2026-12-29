@@ -167,17 +167,19 @@ Quests advance on:
 | Condition | Meaning |
 | --- | --- |
 | `HasFact("key")` | The fact is recorded, now or earlier. |
+| `LocationDiscovered("key")` | The player has discovered that catalog Location, now or earlier. |
 | `QuestCompleted("key")`, `QuestFailed("key")` | Another quest ended that way. |
 | `Event(Greeted("npc"))` | The player greets them now. |
 | `Remembered(Greeted("npc"))` | The player has greeted them before. |
 | `Crafted(item: "key", quantity: 3)` | Items crafted while this is the current objective. |
+| `Ate("key")` | That edible item is eaten while this is the current objective. |
 | `Defeated(placements: ["key"], count: 2, window: FromQuestStart)` | Distinct named encounter placements defeated; `count` may be omitted to require every placement. |
 | `Action(Name)`, `Occurred(Name)` | A built-in gameplay action, now or earlier. |
 | `SessionStart` | A new game begins. |
 
-`Event` and `Action` only count while the quest is waiting for them.
+`Event`, `Action` and `Ate` only count while the quest is waiting for them.
 To give credit for something done early, add a transition on the remembered form
-(`HasFact`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
+(`HasFact`, `LocationDiscovered`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
 `Always` or `FromQuestStart`) with `credit_early: true`,
 as the greeting quest does.
 
@@ -200,6 +202,20 @@ The journal shows a defeated counter for the active objective,
 and validation rejects unknown or duplicate placements,
 an empty list, and a `count` above the number of placements.
 
+Discovery is durable player state owned by the location system,
+not a journal action.
+`LocationDiscovered("key")` reads it wherever a shared predicate works:
+in quests, in dialogue, and in world rules.
+Known locations reconcile when a save loads,
+so a quest introduced after the discovery still settles from it,
+exactly once and without repeating completion XP.
+`Ate("key")` is fresh like `Crafted`:
+the food system emits it only after eating that item succeeds
+while the objective is current,
+and restoring never replays a meal.
+Validation rejects unknown locations,
+unknown items, and items that cannot be eaten.
+
 Dialogue topics and outcomes use `when` lists:
 
 | Condition | Meaning |
@@ -207,6 +223,7 @@ Dialogue topics and outcomes use `when` lists:
 | `CanStartOnFact(quest: "key", fact: "key")` | Recording the fact would start the quest now. |
 | `ExpectsFact("key")` | An active quest is waiting for this fact. |
 | `QuestActive("key")`, `QuestComplete("key")`, `HasFact("key")` | Quest and fact state. |
+| `LocationDiscovered("key")` | The player has discovered that location. |
 | `Defeated(quest: "key", objective: "key")` | That objective's defeat requirement is satisfied. |
 | `HasItem(item: "key", count: 3)`, `CanCarry(item: "key", count: 1)` | The backpack. |
 | `CanTrade` | The speaker's shop is open. |

@@ -349,7 +349,7 @@ mod tests {
     fn overlook_arrival_keeps_its_scripted_shot() {
         let (mut app, speaker) = framing_app();
         let mut journal = crate::quest::test_journal();
-        journal.record(QuestAction::DiscoveredOverlook);
+        journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
         app.insert_resource(journal);
         let own = settle(&mut app);
         let catalog = test_catalog();

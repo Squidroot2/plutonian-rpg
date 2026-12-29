@@ -16,6 +16,8 @@ pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
 pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
+#[cfg(any(test, feature = "test-support"))]
+pub use locations::test_locations;
 pub use locations::{
     LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionCache,
 };
@@ -247,7 +249,9 @@ impl CatalogSelection {
     };
 
     pub const SIM: Self = Self {
-        locations: false,
+        // Shipped quests read discovered locations, so the sim
+        // selection includes the location catalog they reference.
+        locations: true,
         dialogue: false,
         quests: true,
         skills: false,
@@ -255,6 +259,12 @@ impl CatalogSelection {
         world_rules: false,
     };
 }
+
+static EMPTY_LOCATIONS: Locations = Locations {
+    locations: Vec::new(),
+    landmarks: Vec::new(),
+    regions: Vec::new(),
+};
 
 pub struct LoadedCatalogs {
     pub items: Items,
@@ -264,13 +274,6 @@ pub struct LoadedCatalogs {
     pub npcs: Npcs,
     pub powers: Powers,
     pub recipes: Recipes,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
-        )
-    )]
     pub(crate) locations: Option<Locations>,
     pub areas: Areas,
     pub backgrounds: Backgrounds,
@@ -654,9 +657,10 @@ pub fn load_catalogs_with_report(
         .quests
         .then(|| load_modular_catalog::<FactCatalog>(root, &mut on_validated))
         .transpose()?;
+    let location_catalog = locations.as_ref().unwrap_or(&EMPTY_LOCATIONS);
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
         quests
-            .validate_references(&npcs, facts, &items, &placements)
+            .validate_references(&npcs, facts, &items, &placements, location_catalog)
             .map_err(CatalogDiagnostic::error)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =
@@ -672,6 +676,7 @@ pub fn load_catalogs_with_report(
                 powers: &powers,
                 quests,
                 facts,
+                locations: location_catalog,
             })
             .map_err(CatalogDiagnostic::error)?;
     }
@@ -681,7 +686,7 @@ pub fn load_catalogs_with_report(
         .transpose()?;
     if let (Some(world_rules), Some(quests), Some(facts)) = (&world_rules, &quests, &facts) {
         world_rules
-            .validate_references(quests, &npcs, facts)
+            .validate_references(quests, &npcs, facts, location_catalog)
             .map_err(CatalogDiagnostic::error)?;
     }
 
@@ -725,6 +730,7 @@ pub(crate) fn read_save_catalogs(
     Powers,
     Recipes,
     Skills,
+    Locations,
 )> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
     Ok((
@@ -738,6 +744,9 @@ pub(crate) fn read_save_catalogs(
         catalogs
             .skills
             .expect("the SAVE selection always loads the skill graph"),
+        catalogs
+            .locations
+            .expect("the SAVE selection always loads locations"),
     ))
 }
 

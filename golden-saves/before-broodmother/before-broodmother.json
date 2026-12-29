@@ -762,7 +762,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 65,
+  "format_version": 66,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -771,7 +771,6 @@
     "defeat_credit": {},
     "facts": [],
     "occurred": [
-      "DiscoveredWormNest",
       "EnteredWormNest",
       "SightedBroodmother"
     ],

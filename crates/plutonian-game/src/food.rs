@@ -3,10 +3,10 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{ItemKind, Items},
+    content::Items,
     inventory::{Inventory, InventoryKey, InventoryNotice},
     player::Player,
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
 };
 use bevy::prelude::*;
 
@@ -153,9 +153,7 @@ pub(crate) fn eat_food(
         notice.0 = "You've already eaten today.".into();
     } else if inventory.take_entry(request.0, 1).is_some() {
         *meal = Meal(Some(effects));
-        if item == ItemKind::BraisedWorm {
-            journal.record(QuestAction::AteBraisedWorm);
-        }
+        journal.record_consumption(item);
         notice.0 = format!(
             "Ate {}. The effects last until you sleep.",
             items[item].name()

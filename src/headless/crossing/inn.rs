@@ -1545,7 +1545,7 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
     step_until(app, 50, |world| {
         world
             .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DiscoveredInn)
+            .is_location_discovered(crate::content::ContentId::new("inn"))
     });
     let (day, revision, rested, checkpoint, save_notice, files) = {
         let world = app.world();

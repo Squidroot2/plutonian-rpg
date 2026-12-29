@@ -7,7 +7,10 @@
 
 use super::{DialogueContextMut, DialogueContextRef};
 use crate::{
-    content::{BackgroundId, ContentId, Items, Npcs, Powers, Recipes, ShopId, Shops, Skills},
+    content::{
+        BackgroundId, ContentId, Items, LocationId, Locations, Npcs, Powers, Recipes, ShopId,
+        Shops, Skills,
+    },
     inventory::{Inventory, ItemKind},
     order::OrderRank,
     quest::{FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestPredicate},
@@ -41,6 +44,7 @@ pub(super) enum Condition {
     Occurred(QuestAction),
     Remembered(QuestEvent),
     HasFact(FactId),
+    LocationDiscovered(LocationId),
     /// The named quest objective's authored defeat requirement is satisfied.
     Defeated {
         quest: QuestId,
@@ -126,6 +130,7 @@ pub(crate) struct DialogueReferences<'a> {
     pub(crate) powers: &'a Powers,
     pub(crate) quests: &'a QuestCatalog,
     pub(crate) facts: &'a FactCatalog,
+    pub(crate) locations: &'a Locations,
 }
 
 pub(super) fn all_hold(conditions: &[Condition], context: &DialogueContextRef<'_>) -> bool {
@@ -187,6 +192,9 @@ impl Condition {
             Self::Occurred(action) => QuestPredicate::Occurred(*action).holds(journal),
             Self::Remembered(event) => QuestPredicate::Remembered(*event).holds(journal),
             Self::HasFact(fact) => QuestPredicate::HasFact(*fact).holds(journal),
+            Self::LocationDiscovered(location) => {
+                QuestPredicate::LocationDiscovered(*location).holds(journal)
+            }
             Self::Defeated { quest, objective } => QuestPredicate::Defeated {
                 quest: *quest,
                 objective: objective.clone(),
@@ -310,6 +318,10 @@ impl Condition {
                 validate_predicate(&QuestPredicate::HasFact(*fact), references)
                     .map_err(|error| format!("field {error}"))?;
             }
+            Self::LocationDiscovered(location) => {
+                validate_predicate(&QuestPredicate::LocationDiscovered(*location), references)
+                    .map_err(|error| format!("field {error}"))?;
+            }
             Self::Defeated { quest, objective } => {
                 validate_predicate(
                     &QuestPredicate::Defeated {
@@ -335,7 +347,12 @@ fn validate_predicate(
     predicate: &QuestPredicate,
     references: DialogueReferences<'_>,
 ) -> Result<(), String> {
-    predicate.validate(references.quests, references.npcs, references.facts)
+    predicate.validate(
+        references.quests,
+        references.npcs,
+        references.facts,
+        references.locations,
+    )
 }
 
 impl Effect {

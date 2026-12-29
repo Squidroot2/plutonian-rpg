@@ -365,13 +365,18 @@ impl DialogueCatalog {
         }
         for refusal in &self.bed_refusals {
             if let Some(when) = &refusal.when {
-                when.validate(references.quests, npcs, references.facts)
-                    .map_err(|error| {
-                        format!(
-                            "{}: Inn bed refusal {} field when: {error}",
-                            refusal.source, refusal.id
-                        )
-                    })?;
+                when.validate(
+                    references.quests,
+                    npcs,
+                    references.facts,
+                    references.locations,
+                )
+                .map_err(|error| {
+                    format!(
+                        "{}: Inn bed refusal {} field when: {error}",
+                        refusal.source, refusal.id
+                    )
+                })?;
             }
         }
         for profile in &self.profiles {
@@ -1134,6 +1139,7 @@ mod tests {
             powers: crate::content::test_powers(),
             quests: QUESTS.get_or_init(crate::content::composition::shipped),
             facts: FACTS.get_or_init(crate::content::composition::shipped),
+            locations: crate::content::test_locations(),
         }
     }
 
@@ -1544,7 +1550,7 @@ mod tests {
                 "can never hold",
             ),
             (
-                topic("Not(Expects(DiscoveredInn))", plain),
+                topic("Not(Expects(ReceivedCellarKey))", plain),
                 "can never hold",
             ),
             (
