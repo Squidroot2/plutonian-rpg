@@ -393,3 +393,145 @@ fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
     reset_session(&mut reloaded);
     assert_eq!(alarms(&reloaded), [false; 3]);
 }
+
+/// A gathered renewing pickup regrows on its own gathered-day cooldown:
+/// encounter renewal before it is due leaves it gathered, its regrowth
+/// does not renew encounters, plain sleep leaves the checkpoint alone,
+/// and reloading that checkpoint restores the original cooldown.
+#[test]
+fn pickup_regrowth_and_encounter_renewal_never_reset_each_other() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let placements = world.resource::<Placements>().clone();
+    let renewing = placements
+        .renewing_pickups(AreaId::NivalisBasin)
+        .next()
+        .expect("a renewing Nivalis Basin pickup")
+        .id;
+    let kept = placements
+        .pickups()
+        .find(|entry| !entry.renews)
+        .expect("a one-time pickup")
+        .id;
+    world.resource_mut::<CollectedPickups>().0.insert(renewing);
+    world.resource_mut::<CollectedPickups>().0.insert(kept);
+
+    // Encounter renewal comes first: killed on day 0 and gathered on
+    // day 2, sleeping into RESPAWN_DAYS renews only the encounters.
+    {
+        let mut clock = world.resource_mut::<RespawnClock>();
+        clock.day = RESPAWN_DAYS - 1;
+        clock.last_kill_days.insert(AreaId::NivalisBasin, 0);
+        clock.gathered_pickup_days.insert(renewing, 2);
+    }
+    let mut area_renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
+    let mut pickup_renewals = world
+        .resource::<Messages<RenewPickup>>()
+        .get_cursor_current();
+    interact_with(&mut world, bed);
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, RESPAWN_DAYS);
+    assert_eq!(clock.last_kill(AreaId::NivalisBasin), None);
+    assert_eq!(
+        clock.gathered_pickup_day(renewing),
+        Some(2),
+        "encounter renewal must not touch the pickup cooldown"
+    );
+    let area_emitted: Vec<_> = area_renewals
+        .read(world.resource::<Messages<RenewArea>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert_eq!(area_emitted, [AreaId::NivalisBasin]);
+    assert!(
+        pickup_renewals
+            .read(world.resource::<Messages<RenewPickup>>())
+            .next()
+            .is_none()
+    );
+    let saved_arc = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("bed checkpoint");
+    assert!(saved_arc.collected_pickups.contains(&renewing));
+    assert!(saved_arc.collected_pickups.contains(&kept));
+    assert_eq!(
+        saved_arc.world.gathered_pickup_days.get(&renewing),
+        Some(&2)
+    );
+
+    // Pickup regrowth comes next, while a fresh kill keeps the area
+    // unrenewed: plain sleep regrows only the pickup and preserves the
+    // checkpoint taken above.
+    {
+        let mut clock = world.resource_mut::<RespawnClock>();
+        clock.gathered_pickup_days.insert(renewing, 0);
+        clock
+            .last_kill_days
+            .insert(AreaId::NivalisBasin, RESPAWN_DAYS);
+    }
+    let mut area_cursor = world.resource::<Messages<RenewArea>>().get_cursor_current();
+    let mut pickup_cursor = world
+        .resource::<Messages<RenewPickup>>()
+        .get_cursor_current();
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain sleep");
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.gathered_pickup_day(renewing), None);
+    assert_eq!(
+        clock.last_kill(AreaId::NivalisBasin),
+        Some(RESPAWN_DAYS),
+        "pickup regrowth must not touch the kill clock"
+    );
+    let pickup_emitted: Vec<_> = pickup_cursor
+        .read(world.resource::<Messages<RenewPickup>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert_eq!(pickup_emitted, [renewing]);
+    assert!(
+        area_cursor
+            .read(world.resource::<Messages<RenewArea>>())
+            .next()
+            .is_none(),
+        "pickup regrowth alone must never emit RenewArea"
+    );
+    let preserved = world
+        .resource::<RunSave>()
+        .0
+        .clone()
+        .expect("checkpoint preserved by plain sleep");
+    assert!(Arc::ptr_eq(&preserved, &saved_arc));
+    assert_eq!(preserved.world.day, RESPAWN_DAYS);
+
+    // Reloading the earlier checkpoint restores its original progress:
+    // the pickup is gathered again on its day-2 cooldown.
+    let (mut fresh, _, _, _) = bed_world(dir.path());
+    init_session_reset_resources(&mut fresh);
+    fresh.insert_resource(RunSave(Some(saved_arc.clone())));
+    reset_session(&mut fresh);
+    let clock = fresh.resource::<RespawnClock>();
+    assert_eq!(clock.day, RESPAWN_DAYS);
+    assert_eq!(clock.gathered_pickup_day(renewing), Some(2));
+    assert!(fresh.resource::<CollectedPickups>().0.contains(&renewing));
+    assert!(fresh.resource::<CollectedPickups>().0.contains(&kept));
+
+    // A checkpoint that is already due on load (its gathered day is a
+    // full period behind its world day) restores the source exactly
+    // once: the session reset spends the cooldown before any Area
+    // spawns, while one-time pickups stay collected.
+    let mut due_save = (*saved_arc).clone();
+    due_save.world.gathered_pickup_days.insert(renewing, 0);
+    let (mut fresh, _, _, _) = bed_world(dir.path());
+    init_session_reset_resources(&mut fresh);
+    fresh.insert_resource(RunSave(Some(Arc::new(due_save))));
+    reset_session(&mut fresh);
+    let clock = fresh.resource::<RespawnClock>();
+    assert_eq!(clock.gathered_pickup_day(renewing), None);
+    assert!(
+        !fresh.resource::<CollectedPickups>().0.contains(&renewing),
+        "a due source is restored, not gathered"
+    );
+    assert!(fresh.resource::<CollectedPickups>().0.contains(&kept));
+}

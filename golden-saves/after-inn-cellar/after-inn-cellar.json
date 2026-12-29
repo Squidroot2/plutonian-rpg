@@ -916,7 +916,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 68,
+  "format_version": 69,
   "inventory": {
     "entries": [
       {
@@ -1206,6 +1206,7 @@
     "last_kill_days": {
       "nivalis_basin": 0
     },
+    "gathered_pickup_days": {},
     "unlocked_shops": []
   }
 }

@@ -1,5 +1,5 @@
 use super::{
-    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RespawnClock, RunSave,
+    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RenewPickup, RespawnClock, RunSave,
     STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, save_at_bed,
 };
 use crate::{
@@ -87,6 +87,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<Messages<SaveAtBed>>();
     world.init_resource::<Messages<SleepWithoutSaving>>();
     world.init_resource::<Messages<RenewArea>>();
+    world.init_resource::<Messages<RenewPickup>>();
     world.init_resource::<RespawnClock>();
 
     world.insert_resource(placements.stock(test_items()).expect("starter stock"));

@@ -44,6 +44,9 @@ Clearing one outdoor Area never delays or triggers renewal in its neighbors.
 [Routine travelers](area-residency.md#travelers-between-areas) also change Area when the day turns over.
 They are consequential, so renewal never replaces them.
 
+Renewing pickups run on a separate per-pickup clock (see below),
+so gathering plants never starts or moves an Area's encounter renewal.
+
 Renewal runs only during masked transitions —
 world construction from a snapshot and immediately after sleep advances the day —
 so nothing ever pops in during live play.
@@ -55,11 +58,19 @@ Living consequential actors heal in place without moving or losing contribution 
 
 ## Renewing plants and material outcrops
 
-Authored pickups can opt into renewing alongside their area.
-Gathered food plants, such as the tubers in South Basin,
-and world material outcrops, such as frost crystal seams and tholin vents,
-regrow or reform on area renewal so food and field crafting stay sustainable,
-while one-time loot like manuals and stored weapons stays collected permanently.
+Authored pickups can opt into renewing on their own schedule.
+Gathering a renewing placement stamps that day on its stable ID,
+and the source regrows or reforms `RESPAWN_DAYS` later —
+no disposable kill is needed,
+so a peaceful route still restocks food and field materials.
+Gathering another source never moves a pending cooldown,
+and killing an enemy neither delays nor hastens a return.
+Each source fires exactly once on its deadline,
+including after a save and reload,
+and a source whose home Area is unloaded returns when the Area is next visited.
+Encounter renewal before a source is due leaves it gathered,
+and a source regrowing never renews its Area's encounters, corpses, or drops.
+One-time loot like manuals and stored weapons stays collected permanently.
 Items with a distinct outcrop model render as that outcrop at renewing placements
 and as their loose pickup model when dropped or placed as one-time loot.
 
@@ -83,6 +94,9 @@ while quests and higher-band areas always pay better (see [experience.md](experi
 
 Renewal period (`RESPAWN_DAYS`) and XP falloff width (`FALLOFF_LEVELS`)
 live as named constants in the respawn and experience modules.
+The clock stores each Area's last disposable-kill day
+and each renewing pickup's gathered day beside the day counter,
+and checkpoints save both maps with the world day.
 Actor classifications and renewing-pickup flags live in
 [`data/world/catalog.placement.ron`](../../data/world/catalog.placement.ron),
 and enemy levels live in the enemy catalog.

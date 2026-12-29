@@ -115,6 +115,8 @@ struct Stock {
 pub struct PlacedPickup {
     pub id: ContentId,
     pub area: AreaId,
+    /// Whether gathering this placement starts its regrowth cooldown.
+    pub renews: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -124,7 +126,8 @@ pub struct PickupPlacement {
     pub area: AreaId,
     pub(crate) position: [f32; 3],
     pub(crate) stack: Pickup,
-    /// Whether a gathered pickup returns when its area renews.
+    /// Whether a gathered pickup regrows on its own cooldown a fixed
+    /// number of days after it was gathered, independent of enemy kills.
     /// Plants and material outcrops renew; one-time loot does not.
     #[serde(default)]
     pub(crate) renews: bool,
@@ -377,7 +380,12 @@ impl Placements {
         self.pickups.iter()
     }
 
-    /// The pickups that return when `area` renews, such as gathered plants and outcrops.
+    pub fn pickup(&self, id: ContentId) -> Option<&PickupPlacement> {
+        self.pickups.iter().find(|entry| entry.id == id)
+    }
+
+    /// The pickups in `area` that regrow after gathering, such as plants
+    /// and outcrops.
     pub fn renewing_pickups(&self, area: AreaId) -> impl Iterator<Item = &PickupPlacement> {
         self.pickups
             .iter()

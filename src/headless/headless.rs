@@ -2,8 +2,8 @@ use super::outpost;
 
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    DEFAULT_PLAYER_NAME, encounter, gather_pickup, load_session, place_player, placed_pickups,
-    save_at_checkpoint_bed, tap_key, tent_bed,
+    DEFAULT_PLAYER_NAME, SleepMenuChoice, encounter, gather_pickup, load_session, place_player,
+    placed_pickups, save_at_checkpoint_bed, sleep_through_menu, tap_key, tent_bed,
 };
 use crate::{
     GameState,
@@ -874,29 +874,36 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
 }
 
 #[test]
-fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews() {
-    // The renewal period is a tuning constant, so wait generously instead of pinning it.
-    // RESTOCK_DAYS is the same constant RESPAWN_DAYS is built from.
+fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_schedule() {
+    // The regrowth period is a tuning constant, so wait generously instead of pinning it.
     let max_sleeps =
-        usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
+        usize::try_from(crate::save::RESPAWN_DAYS).expect("renewal period fits in usize") * 4;
 
     let directory =
         std::env::temp_dir().join(format!("plutonian-tuber-test-{}", std::process::id()));
     let mut app = playing_game();
-    let world = app.world_mut();
-    world.insert_resource(crate::save::SaveSlot::open(Some(directory.clone())));
-    let plants = tuber_plant_ids(world);
-    assert!(!plants.is_empty(), "South Basin must grow tuber plants");
-    let gathered = u32::try_from(plants.len()).expect("plant counts fit in u32");
-
-    for id in &plants {
-        gather_plant(&mut app, *id);
-    }
-    assert_eq!(
-        app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
-        gathered
+    app.world_mut()
+        .insert_resource(crate::save::SaveSlot::open(Some(directory.clone())));
+    let plants = tuber_plant_ids(app.world_mut());
+    assert!(
+        plants.len() >= 2,
+        "South Basin must grow several tuber plants"
     );
+    let (first, second) = (plants[0], plants[1]);
+    let seam = placed_pickups(app.world_mut())
+        .into_iter()
+        .find(|(_, stack, _)| stack.item == ItemKind::FrostCrystal)
+        .map(|(placement, ..)| placement.id)
+        .expect("a renewable frost crystal seam in the shipped world");
+    let clock_day = |app: &App| app.world().resource::<crate::save::RespawnClock>().day();
+    let gathered_day = gathered_day_of;
+    let present = placed_count;
 
+    // Gather one tuber and sleep at the tent bed, away from the source.
+    // No enemy is killed at any point in this test.
+    let first_day = clock_day(&app);
+    gather_plant(&mut app, first);
+    assert_eq!(gathered_day(&app, first), Some(first_day));
     save_at_checkpoint_bed(&mut app);
     let checkpoint = app
         .world()
@@ -906,71 +913,136 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
         .collected_pickups
         .clone();
     assert!(
-        plants.iter().all(|id| checkpoint.contains(id)),
-        "the checkpoint must remember gathered plants"
+        checkpoint.contains(&first),
+        "the checkpoint must remember the gathered plant"
     );
 
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
+    // Gather a second tuber and a renewable material seam the next day.
+    let second_day = clock_day(&app);
+    assert!(second_day > first_day, "the bed save must advance the day");
+    gather_plant(&mut app, second);
+    gather_pickup(&mut app, seam, 1.2);
+    assert_eq!(gathered_day(&app, second), Some(second_day));
+    assert_eq!(gathered_day(&app, seam), Some(second_day));
+    assert_eq!(
+        gathered_day(&app, first),
+        Some(first_day),
+        "gathering other sources must not move the first cooldown"
+    );
+    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    step_until(&mut app, 600, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
     });
-    let world = app.world_mut();
+    save_at_checkpoint_bed(&mut app);
+
+    // Save, reload, then leave and revisit before either deadline: every
+    // gathered source stays absent and the gathered items stay carried.
+    load_session(&mut app);
+    for id in [first, second, seam] {
+        assert_eq!(present(&mut app, id), 0, "{id} must stay gathered");
+    }
+    assert_eq!(
+        app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
+        2
+    );
+    super::use_portal(&mut app, ShippedMouth::WORM_NEST_ENTRANCE);
+    super::wait_for_transfer(&mut app, AreaId::WormNest);
+    super::use_portal(&mut app, ShippedMouth::WORM_NEST_EXIT);
+    super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    for id in [first, second, seam] {
+        assert_eq!(
+            present(&mut app, id),
+            0,
+            "{id} must stay gathered after leaving and revisiting"
+        );
+    }
+    // Sleep away in Clara Abbey, with Nivalis Basin unloaded, using
+    // plain Sleep until the first tuber's deadline passes. The prior
+    // checkpoint is preserved; coming back, the first tuber returns
+    // exactly once on the visit while the later sources stay absent.
+    let mut renewals = app
+        .world()
+        .resource::<Messages<crate::save::RenewArea>>()
+        .get_cursor_current();
+    let first_deadline = first_day + crate::save::RESPAWN_DAYS;
+    sleep_away_in_clara_abbey(&mut app, first_deadline);
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("plain sleep preserved the checkpoint")
+        .collected_pickups
+        .clone();
     assert!(
-        tuber_plant_ids(world).is_empty(),
-        "a gathered plant must stay gathered across a save and a load"
+        checkpoint.contains(&first) && checkpoint.contains(&second) && checkpoint.contains(&seam),
+        "the prior checkpoint still records every gathered source"
     );
     assert_eq!(
-        world.actor_data::<Inventory>().count(ItemKind::Tuber),
-        gathered
+        present(&mut app, first),
+        1,
+        "the first tuber returns exactly once when its Area is next visited"
     );
-
-    // Only a disposable kill starts an area's renewal clock.
-    let player = world.player_entity();
-    let worm = encounter(
-        world,
-        EncounterId::Added(crate::content::ContentId::new("near_trail_worm")),
+    assert_eq!(
+        present(&mut app, second),
+        0,
+        "the later-gathered tuber must wait for its own later deadline"
     );
-    world.write_message(Hit {
-        source: player,
-        target: worm,
-        damage: u16::MAX,
-        contact: None,
+    assert_eq!(present(&mut app, seam), 0, "the seam is not due yet");
+    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    step_until(&mut app, 600, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
     });
-    app.update();
 
     let mut sleeps = 0;
-    while tuber_plant_ids(app.world_mut()).is_empty() {
+    while present(&mut app, second) == 0 || present(&mut app, seam) == 0 {
         assert!(
             sleeps < max_sleeps,
-            "gathered plants must return once the basin renews"
+            "later sources must regrow on their deadline"
         );
         save_at_checkpoint_bed(&mut app);
         sleeps += 1;
     }
-    let world = app.world_mut();
-    let collected = &world.resource::<crate::content::CollectedPickups>().0;
-    assert!(
-        plants.iter().all(|id| !collected.contains(id)),
-        "a renewed plant is no longer gathered"
-    );
-    let checkpoint = world
+    let checkpoint = app
+        .world()
         .resource::<RunSave>()
         .checkpoint()
         .expect("the renewing sleep saved")
         .collected_pickups
         .clone();
     assert!(
-        plants.iter().all(|id| !checkpoint.contains(id)),
-        "the checkpoint must agree with the renewed world"
+        !checkpoint.contains(&first)
+            && !checkpoint.contains(&second)
+            && !checkpoint.contains(&seam),
+        "the checkpoint agrees every source renewed"
+    );
+    let emitted: Vec<_> = renewals
+        .read(app.world().resource::<Messages<crate::save::RenewArea>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert!(
+        emitted.is_empty(),
+        "pickup regrowth alone must never renew encounters: {emitted:?}"
     );
 
-    gather_plant(&mut app, plants[0]);
+    // Loading the checkpoint taken on the renewal day shows each source
+    // exactly once, and another sleep does not duplicate any of them.
+    load_session(&mut app);
+    for id in [first, second, seam] {
+        assert_eq!(present(&mut app, id), 1, "{id} must return exactly once");
+        assert_eq!(gathered_day(&app, id), None, "{id} cooldown is spent");
+    }
+    save_at_checkpoint_bed(&mut app);
+    for id in [first, second, seam] {
+        assert_eq!(present(&mut app, id), 1, "{id} must not duplicate");
+    }
+
+    // A returned plant can be gathered again and starts a fresh cooldown.
+    let regather_day = clock_day(&app);
+    gather_plant(&mut app, first);
+    assert_eq!(gathered_day(&app, first), Some(regather_day));
     assert_eq!(
         app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
-        gathered + 1,
-        "a returned plant must be gatherable again"
+        3
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -980,7 +1052,7 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
     use bevy::gltf::Gltf;
 
     // The generic gather/save/reload/renewal lifecycle is owned by
-    // `gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews`;
+    // `gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_schedule`;
     // this test keeps only the outcrop-scene and one-time-loot checks.
     let max_sleeps =
         usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
@@ -1061,8 +1133,10 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
         *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
     });
 
-    // Start the renewal clock with a disposable kill, then sleep until the
-    // seams return as outcrops while the one-time loot stays collected.
+    // Sleep once before the kill, so the seams come due a day before the
+    // area's encounter renewal would: their return must leave the dead
+    // worm dead and the one-time loot collected.
+    save_at_checkpoint_bed(&mut app);
     let world = app.world_mut();
     let player = world.player_entity();
     let worm = encounter(
@@ -1087,6 +1161,10 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
         sleeps += 1;
     }
     assert_seam_scenes(app.world_mut());
+    assert!(
+        app.world().get::<Dead>(worm).is_some(),
+        "pickup regrowth must not renew the disposable encounter"
+    );
     let collected = &app.world().resource::<crate::content::CollectedPickups>().0;
     assert!(seams.iter().all(|id| !collected.contains(id)) && collected.contains(&one_time_id));
     assert!(
@@ -1374,6 +1452,39 @@ fn area_ground_rejects_an_old_relay_roof() {
         &locations,
         &crate::content::test_areas(),
     );
+}
+
+fn gathered_day_of(app: &App, id: crate::content::ContentId) -> Option<u32> {
+    app.world()
+        .resource::<crate::save::RespawnClock>()
+        .gathered_pickup_day(id)
+}
+
+fn placed_count(app: &mut App, id: crate::content::ContentId) -> usize {
+    placed_pickups(app.world_mut())
+        .iter()
+        .filter(|(placement, ..)| placement.id == id)
+        .count()
+}
+
+/// Take the Clara pass to the abbey, plain-sleep at the guest bed until
+/// `deadline`, and take the pass back to Nivalis Basin.
+fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
+    super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
+    super::wait_for_transfer(app, AreaId::ClaraAbbey);
+    let arrival = crate::save::checkpoint_origin(crate::save::CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint")
+        .arrival;
+    while app.world().resource::<crate::save::RespawnClock>().day() < deadline {
+        sleep_through_menu(
+            app,
+            arrival,
+            "Clara Abbey guest bed",
+            SleepMenuChoice::Sleep,
+        );
+    }
+    super::use_portal(app, ShippedMouth::CLARA_PASS_EXIT);
+    super::wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
 fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {

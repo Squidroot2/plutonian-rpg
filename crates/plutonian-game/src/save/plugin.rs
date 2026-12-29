@@ -61,6 +61,7 @@ impl Plugin for SavePlugin {
             .init_resource::<RespawnClock>()
             .add_message::<SaveAtBed>()
             .add_message::<RenewArea>()
+            .add_message::<RenewPickup>()
             .add_message::<SleepWithoutSaving>()
             .init_resource::<SaveNotice>()
             .add_systems(OnEnter(GameState::Loading), reset_session)
