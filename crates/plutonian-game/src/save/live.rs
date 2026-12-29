@@ -304,13 +304,16 @@ impl LiveAreaRecords {
     /// Apply one sleep turnover to absent records: heal every living
     /// record to its captured maximum, sweep disposable corpse loot,
     /// restock absent merchants, and — for areas due for renewal — drop
-    /// the disposable encounter records and forget renewing pickups so
-    /// rebuilding the Area brings them back. Resident areas keep their
-    /// entity path; their records are only refreshed on the next capture.
+    /// the disposable encounter records so rebuilding the Area brings
+    /// them back. Renewing pickups forget their gathered state on their
+    /// own due days, independently of encounter renewal. Resident areas
+    /// keep their entity path; their records are only refreshed on the
+    /// next capture.
     pub(super) fn apply_sleep(
         &mut self,
         next_day: u32,
         due: &[AreaId],
+        due_pickups: &[ContentId],
         placements: &Placements,
         collected: &mut CollectedPickups,
     ) {
@@ -337,8 +340,10 @@ impl LiveAreaRecords {
                 state
                     .checkpoint_encounters
                     .retain(|id| state.encounters.contains_key(id));
-                if absent {
-                    for entry in placements.renewing_pickups(area) {
+            }
+            if absent {
+                for entry in placements.renewing_pickups(area) {
+                    if due_pickups.contains(&entry.id) {
                         collected.0.remove(&entry.id);
                     }
                 }

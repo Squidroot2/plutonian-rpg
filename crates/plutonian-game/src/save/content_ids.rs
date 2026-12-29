@@ -38,7 +38,7 @@ pub(super) struct WireSnapshot {
     progression: SavedProgress<String>,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
-    world: SavedWorld<String>,
+    world: SavedWorld<String, String>,
     powers: KnownPowers<String>,
     equipped_consumable: Option<String>,
     lantern: crate::lantern::LanternState,
@@ -348,18 +348,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .map(string_encounter)
                 .collect(),
         },
-        world: SavedWorld {
-            hostile_groups: snapshot.world.hostile_groups.clone(),
-            unlocked_shops: snapshot
-                .world
-                .unlocked_shops
-                .iter()
-                .map(|id| id.key().to_owned())
-                .collect(),
-            day: snapshot.world.day,
-            last_kill_days: snapshot.world.last_kill_days.clone(),
-            auditor_meeting_day: snapshot.world.auditor_meeting_day,
-        },
+        world: wire_world(&snapshot.world),
         scrip: snapshot.scrip,
         powers: KnownPowers {
             known: snapshot
@@ -551,7 +540,26 @@ pub(super) fn into_snapshot(
     })
 }
 
-fn parse_world(world: SavedWorld<String>) -> io::Result<SavedWorld> {
+fn wire_world(world: &SavedWorld) -> SavedWorld<String, String> {
+    SavedWorld {
+        hostile_groups: world.hostile_groups.clone(),
+        unlocked_shops: world
+            .unlocked_shops
+            .iter()
+            .map(|id| id.key().to_owned())
+            .collect(),
+        day: world.day,
+        last_kill_days: world.last_kill_days.clone(),
+        gathered_pickup_days: world
+            .gathered_pickup_days
+            .iter()
+            .map(|(&id, &day)| (id.as_str().to_owned(), day))
+            .collect(),
+        auditor_meeting_day: world.auditor_meeting_day,
+    }
+}
+
+fn parse_world(world: SavedWorld<String, String>) -> io::Result<SavedWorld> {
     Ok(SavedWorld {
         hostile_groups: world.hostile_groups,
         unlocked_shops: world
@@ -561,6 +569,11 @@ fn parse_world(world: SavedWorld<String>) -> io::Result<SavedWorld> {
             .collect::<io::Result<_>>()?,
         day: world.day,
         last_kill_days: world.last_kill_days,
+        gathered_pickup_days: world
+            .gathered_pickup_days
+            .into_iter()
+            .map(|(id, day)| Ok((ContentId::parse(&id).map_err(invalid_save)?, day)))
+            .collect::<io::Result<_>>()?,
         auditor_meeting_day: world.auditor_meeting_day,
     })
 }

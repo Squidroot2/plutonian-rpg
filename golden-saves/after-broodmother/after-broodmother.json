@@ -730,7 +730,7 @@
     "npc_contributions": [],
     "player": 110
   },
-  "format_version": 68,
+  "format_version": 69,
   "inventory": {
     "entries": [
       {
@@ -975,6 +975,7 @@
     "day": 6,
     "hostile_groups": {},
     "last_kill_days": {},
+    "gathered_pickup_days": {},
     "unlocked_shops": []
   }
 }

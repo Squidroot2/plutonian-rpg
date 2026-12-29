@@ -2437,6 +2437,9 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = RESTOCK_DAYS - 1;
+        clock
+            .gathered_pickup_days
+            .insert(staging.renewing_pickup, 0);
         clock.last_kill_days.insert(AreaId::NivalisBasin, 0);
         clock
             .last_kill_days

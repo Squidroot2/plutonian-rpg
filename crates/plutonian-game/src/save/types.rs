@@ -299,12 +299,15 @@ impl<I> SavedNpc<I> {
     schemars::JsonSchema,
 )]
 #[schemars(deny_unknown_fields)]
-pub(super) struct SavedWorld<S: Ord = ShopId> {
+pub(super) struct SavedWorld<S: Ord = ShopId, P: Ord = ContentId> {
     pub(super) hostile_groups: Hostility,
     pub(super) unlocked_shops: BTreeSet<S>,
     pub(super) day: u32,
     /// Last counted kill day by Area; absent Areas have none.
     pub(super) last_kill_days: BTreeMap<crate::content::AreaId, u32>,
+    /// Day each renewing pickup was last gathered, by pickup ID;
+    /// pickups with no entry are not cooling down.
+    pub(super) gathered_pickup_days: BTreeMap<P, u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 

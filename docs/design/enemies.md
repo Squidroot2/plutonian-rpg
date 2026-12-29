@@ -90,7 +90,8 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
   always occupied by tiered disposable Clan squads that engage on sight and renew on independent Area clocks.
 - **Tholin Burrow:** a compact subterranean burrow near the Trapper's camp ([snare-site.md](snare-site.md))
   housing disposable Centiworms around warm thawed tholin vents and frost crystal seams,
-  providing a second renewable frontier source of centiworm chitin and bomb/trap materials on its own renewal clock.
+  providing a second renewable frontier source of centiworm chitin and bomb/trap materials,
+  the creatures on the burrow's own renewal clock and the outcrops on their gathered-day cooldowns.
 
 ## Capability-based lifecycle
 

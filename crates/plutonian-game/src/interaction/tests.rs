@@ -1833,9 +1833,14 @@ fn authored_pickup_records_its_id_only_after_collection_in_the_right_area() {
         quantity: 2,
         ..placement.stack
     };
+    // Simulate a renewing placement: the component copies the flag from
+    // the placement at spawn, and gathering must stamp its cooldown.
+    app.world_mut()
+        .insert_resource(crate::save::RespawnClock::default());
     let mut marker = PlacedPickup {
         id: placement.id,
         area: AreaId::OldRelay,
+        renews: true,
     };
     let entity = app
         .world_mut()
@@ -1872,6 +1877,15 @@ fn authored_pickup_records_its_id_only_after_collection_in_the_right_area() {
             .resource::<CollectedPickups>()
             .0
             .contains(&marker.id)
+    );
+    // The gather day starts the regrowth cooldown: the clock still sits
+    // on its starting day, so the stamp is that day.
+    let clock_day = app.world().resource::<RespawnClock>().day();
+    assert_eq!(
+        app.world()
+            .resource::<RespawnClock>()
+            .gathered_pickup_day(marker.id),
+        Some(clock_day)
     );
     assert!(app.world().get_entity(entity).is_err());
 }

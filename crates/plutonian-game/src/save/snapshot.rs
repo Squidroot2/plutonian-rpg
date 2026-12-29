@@ -249,6 +249,11 @@ impl Snapshot {
                 .all(|&day| day <= self.world.day)
             && self
                 .world
+                .gathered_pickup_days
+                .values()
+                .all(|&day| day <= self.world.day)
+            && self
+                .world
                 .auditor_meeting_day
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_entries()
@@ -456,6 +461,12 @@ impl Snapshot {
             }
         }
         debug_assert!(self.equipment.valid_slots(items));
+        // Cooldowns for placements that no longer renew (or no longer
+        // exist) cool down nothing: prune them like removed encounter
+        // records instead of rejecting the whole checkpoint.
+        self.world
+            .gathered_pickup_days
+            .retain(|id, _| placements.pickup(*id).is_some_and(|entry| entry.renews));
         let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
         self.encounters.retain(|id, _| classes.contains_key(id));
         self.corpse_loot.retain(|id, _| {

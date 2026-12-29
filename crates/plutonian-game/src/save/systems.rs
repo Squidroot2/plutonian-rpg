@@ -267,13 +267,13 @@ fn assemble_bed_snapshot(
     (discovered_locations, visited_areas): (&DiscoveredLocations, &VisitedAreas),
     progression: SavedProgress,
     scrip: Scrip,
-    (hostility, shop_unlocks, next_clock, due, collected, placements, npcs, live): (
+    (hostility, shop_unlocks, next_clock, due, due_pickups, collected, npcs, live): (
         &Hostility,
         &ShopUnlocks,
         &RespawnClock,
         &[AreaId],
+        &[ContentId],
         &CollectedPickups,
-        &Placements,
         &Npcs,
         &LiveAreaRecords,
     ),
@@ -363,9 +363,10 @@ fn assemble_bed_snapshot(
             unlocked_shops: shop_unlocks.unlocked().collect(),
             day: next_clock.day,
             last_kill_days: next_clock.last_kill_days.clone(),
+            gathered_pickup_days: next_clock.gathered_pickup_days.clone(),
             auditor_meeting_day: next_clock.auditor_meeting_day,
         },
-        collected_pickups: collected_pickups_after_renewal(collected, placements, due),
+        collected_pickups: collected_pickups_after_renewal(collected, due_pickups),
         npcs: merged_npcs,
         merchants: merged_merchants,
     }
@@ -447,6 +448,7 @@ pub(crate) fn save_at_bed(
     (
         mut clock,
         mut renewals,
+        mut pickup_renewals,
         mut merchants,
         mut live,
         mut experience_notice,
@@ -455,6 +457,7 @@ pub(crate) fn save_at_bed(
     ): (
         ResMut<RespawnClock>,
         MessageWriter<RenewArea>,
+        MessageWriter<RenewPickup>,
         Query<&mut Merchant>,
         ResMut<LiveAreaRecords>,
         ResMut<ExperienceNotice>,
@@ -531,7 +534,7 @@ pub(crate) fn save_at_bed(
                 return;
             }
         };
-    let (next_clock, due) = next_sleep_clock(&clock);
+    let (next_clock, due, due_pickups) = next_sleep_clock(&clock);
     // Nemi may be absent with her Area; her checkpoint state then comes
     // from the absent records inside `assemble_bed_snapshot` instead of a
     // resident capture. When neither source has her, snapshot validation
@@ -561,8 +564,8 @@ pub(crate) fn save_at_bed(
             &shop_unlocks,
             &next_clock,
             &due,
+            &due_pickups,
             &collected,
-            &placements,
             &npcs,
             &live,
         ),
@@ -589,7 +592,9 @@ pub(crate) fn save_at_bed(
                 &mut clock,
                 next_clock,
                 due,
+                due_pickups,
                 &mut renewals,
+                &mut pickup_renewals,
                 (player_pools, &confirmed.ranks, player_meal),
                 &mut last_discovery,
                 &mut merchants,
@@ -704,7 +709,9 @@ fn commit_sleep_effects(
     clock: &mut RespawnClock,
     next: RespawnClock,
     due: Vec<AreaId>,
+    due_pickups: Vec<ContentId>,
     renewals: &mut MessageWriter<RenewArea>,
+    pickup_renewals: &mut MessageWriter<RenewPickup>,
     (mut pools, ranks, mut meal): (DerivedPoolsItem, &AttributeRanks, Mut<Meal>),
     last_discovery: &mut LastDiscovery,
     merchants: &mut Query<&mut Merchant>,
@@ -725,7 +732,18 @@ fn commit_sleep_effects(
             renewals.write(RenewArea(area));
         }
     }
-    live.apply_sleep(clock.day, &due, placements, collected);
+    // Regrowing pickups never renew their Area's encounters: resident
+    // areas regrow through the pickup message now, and absent areas
+    // forget the gathered IDs in `apply_sleep` so the next visit spawns
+    // them again.
+    for &id in &due_pickups {
+        if let Some(placement) = placements.pickup(id)
+            && !live.is_absent(placement.area)
+        {
+            pickup_renewals.write(RenewPickup(id));
+        }
+    }
+    live.apply_sleep(clock.day, &due, &due_pickups, placements, collected);
     hostility.renew(|area| due.contains(&area));
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
@@ -814,13 +832,22 @@ pub(super) fn sleep_without_saving(
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
-    (placements, mut collected, mut live, mut statuses, mut event_log, mut hostility): (
+    (
+        placements,
+        mut collected,
+        mut live,
+        mut statuses,
+        mut event_log,
+        mut hostility,
+        mut pickup_renewals,
+    ): (
         Res<Placements>,
         ResMut<CollectedPickups>,
         ResMut<LiveAreaRecords>,
         Query<&mut ActorStatuses>,
         Option<ResMut<StatusEventLog>>,
         ResMut<Hostility>,
+        MessageWriter<RenewPickup>,
     ),
     mut journal: ResMut<QuestJournal>,
     catalog: Option<Res<DialogueCatalog>>,
@@ -873,12 +900,14 @@ pub(super) fn sleep_without_saving(
         warn!("Confirmed sleep allocation rejected for plain sleep");
         return;
     };
-    let (next, due) = next_sleep_clock(&clock);
+    let (next, due, due_pickups) = next_sleep_clock(&clock);
     commit_sleep_effects(
         &mut clock,
         next,
         due,
+        due_pickups,
         &mut renewals,
+        &mut pickup_renewals,
         (pools, &confirmed.ranks, meal),
         &mut last_discovery,
         &mut merchants,
@@ -948,12 +977,30 @@ pub fn reset_session(world: &mut World) {
     for &area in &due {
         clock.clear_kill(area);
     }
+    let due_pickups: Vec<ContentId> = clock
+        .gathered_pickup_days
+        .keys()
+        .copied()
+        .filter(|&id| clock.pickup_due(id))
+        .collect();
+    for &id in &due_pickups {
+        clock.clear_gathered_pickup(id);
+    }
     world.insert_resource(clock);
     if let Some(save) = &checkpoint {
-        // Collected pickups come straight from the checkpoint: a bed save
-        // already drops renewing pickups in areas that renewed, and no
-        // checkpoint written by save_at_bed is due on load.
-        world.insert_resource(CollectedPickups(save.collected_pickups.clone()));
+        // Collected pickups come from the checkpoint, minus any renewing
+        // pickups already due on load: a bed save normally strips those
+        // before writing, but clearing them here (with their clock
+        // entries above, before any Area spawns) restores each due
+        // source exactly once, in the startup Area and — through the
+        // same collected set — in absent Areas on their next visit. The
+        // checkpoint snapshot itself is untouched, so reloading an
+        // earlier checkpoint still restores its original progress.
+        let mut collected = save.collected_pickups.clone();
+        for id in &due_pickups {
+            collected.remove(id);
+        }
+        world.insert_resource(CollectedPickups(collected));
         world.insert_resource(save.chests.clone());
         world.insert_resource(save.weapon_rack.clone());
         world.insert_resource(save.waystones.clone());

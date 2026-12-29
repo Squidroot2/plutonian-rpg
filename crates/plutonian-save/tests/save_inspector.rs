@@ -346,6 +346,10 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         fixture["encounters"]["relay_roach"].clone();
     let mut unknown_pickup = fixture.clone();
     unknown_pickup["collected_pickups"] = json!(["unknown_pickup"]);
+    let mut unknown_cooldown = fixture.clone();
+    unknown_cooldown["world"]["gathered_pickup_days"] = json!({"unknown_pickup": 0});
+    let mut stale_cooldown = fixture.clone();
+    stale_cooldown["world"]["gathered_pickup_days"] = json!({"worm_nest_batteries": 0});
     let mut unknown_quest = fixture.clone();
     unknown_quest["journal"]["progress"]["unknown_quest"] =
         fixture["journal"]["progress"]["last_light"].clone();
@@ -373,6 +377,14 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (reused_key, "Invalid save contents"),
             (unknown_encounter, "Unknown encounter ID unknown_encounter"),
             (unknown_pickup, "Unknown collected pickup ID unknown_pickup"),
+            (
+                unknown_cooldown,
+                "unknown or non-renewing pickup unknown_pickup",
+            ),
+            (
+                stale_cooldown,
+                "unknown or non-renewing pickup worm_nest_batteries",
+            ),
             (unknown_quest, "Unknown saved quest unknown_quest"),
             (missing_bed, "checkpoint_bed"),
             (unknown_waystone, "Unknown waystone no_such_waystone"),
