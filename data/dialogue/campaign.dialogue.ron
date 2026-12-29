@@ -321,6 +321,24 @@
             id: "aumer",
             name: "Master Aumer",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "You carry the quiet of someone who has sat with Uumma before. No wonder you found your way up the ridge.\n\nWe still begin at the beginning here. As a Novice, speak with Elder Ysolde for inward study and Elder Brannoc for outward practice. Welcome to the house.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "Then take the Novice's footing, and keep your eyes open. Elder Ysolde teaches inward Powers in the scriptorium; Elder Brannoc teaches outward Powers in the quiet study. Learn at your own pace, and welcome to the house.",
+                        ),
+                    ]),
+                ),
                 (id: "the_order", label: "What is The Order of The Creator?", reply: Text("A house of people who ask what can be known by looking carefully. Whatever has being receives it from The Creator, who is good. We did not need a light on the ice to learn that. We learned it from ice, breath, and the fact that there is anything here at all.")),
                 (id: "the_ranks", label: "How is the house ordered?", reply: Text("Four ranks. A Novice learns to keep the house before he keeps his own counsel. A Fellow studies and works. An Elder teaches. The Master answers for all of them, which is less grand than it sounds. Mostly it means being the one woken.")),
                 (id: "evil", label: "Do you believe in evil?", reply: Text("I believe in wounds. A crack in a lamp bowl is real enough to spill the oil, yet it is nothing but the bowl failing to be whole where it should. We say evil is like that: a privation of good, not a second maker. That makes it no less worth mending.")),
@@ -330,6 +348,129 @@
             id: "ysolde",
             name: "Elder Ysolde",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "You already move like someone who once listened for Uumma in the dark. We will not skip the foundations, though your earlier discipline will serve you well.\n\nConsider yourself a Novice of The Order. When you are ready, ask me for your first inward lesson.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "The house welcomes a willing mind. You begin as a Novice: patience first, then study, then practice. When you are ready, ask me for your first inward lesson.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_crystalline_ward",
+                    label: "Teach me Crystalline Ward.",
+                    when: [OrderRankAtLeast(novice), CanStartOnFact(quest: "inward_crystalline_ward", fact: "accepted_ysolde_crystalline_ward")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("crystalline_ward")],
+                            effects: [RecordFact("already_knew_crystalline_ward"), RecordFact("accepted_ysolde_crystalline_ward")],
+                            text: "You already hold the pattern for Crystalline Ward. Keep your slate — no need to copy what you know. Cast it once to show the weave is steady, then return to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "crystalline_ward_manual", count: 1)],
+                            effects: [GiveItem(item: "crystalline_ward_manual", count: 1), RecordFact("accepted_ysolde_crystalline_ward")],
+                            text: "Crystalline Ward draws Uumma into a brief shell against blows. Take this manual. If your Focus is not yet settled enough to read it, keep it safe, train, and confirm your Focus at a bed. Once you have learned it, cast it once and tell me how it held.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Make room for the Crystalline Ward manual first, and I will place it in your hands.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crystalline_ward",
+                    label: "I practiced Crystalline Ward.",
+                    when: [ExpectsFact("reported_ysolde_crystalline_ward")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_crystalline_ward")],
+                            text: "Good. A shell that steadies your breath is worth more than a louder trick. When you want to go further inward, ask me about Second Wind.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_second_wind",
+                    label: "Teach me Second Wind.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("inward_crystalline_ward"), CanStartOnFact(quest: "inward_second_wind", fact: "accepted_ysolde_second_wind")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("second_wind")],
+                            effects: [RecordFact("already_knew_second_wind"), RecordFact("accepted_ysolde_second_wind")],
+                            text: "You already know Second Wind. No need for another manual. Cast it once in practice, then return and tell me how cleanly it answered.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "second_wind_manual", count: 1)],
+                            effects: [GiveItem(item: "second_wind_manual", count: 1), RecordFact("accepted_ysolde_second_wind")],
+                            text: "Second Wind turns Uumma straight into fresh footing and breath. Carry this manual until your permanent Focus can meet it, study it, cast it once, and come back to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Clear room for the Second Wind manual first, then ask again.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_second_wind",
+                    label: "I practiced Second Wind.",
+                    when: [ExpectsFact("reported_ysolde_second_wind")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_second_wind")],
+                            text: "Well done. Knowing when to spend Uumma for breath saves more lives than pride ever has. When you are ready for the last inward Novice lesson, ask me about Mending.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_mending",
+                    label: "Teach me Mending.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("inward_second_wind"), CanStartOnFact(quest: "inward_mending", fact: "accepted_ysolde_mending")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("mending")],
+                            effects: [RecordFact("already_knew_mending"), RecordFact("accepted_ysolde_mending")],
+                            text: "You already know Mending. Keep your strength — no duplicate slate needed. Cast it once to confirm the weave holds steady, then return to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "mending_manual", count: 1)],
+                            effects: [GiveItem(item: "mending_manual", count: 1), RecordFact("accepted_ysolde_mending")],
+                            text: "Mending asks more patience than Heal, yet it stays with you while you move. Take this manual. Study it when your permanent Focus qualifies, cast it once, and report back.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Free a little space for the Mending manual before we begin.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_mending",
+                    label: "I practiced Mending.",
+                    when: [ExpectsFact("reported_ysolde_mending")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_mending")],
+                            text: "You have kept your attention from first lesson to last. That completes the inward Novice track here at Clara Abbey. Carry it gently.",
+                        ),
+                    ]),
+                ),
                 (id: "study", label: "What do you teach here?", reply: Text("Attention, chiefly. The scriptorium holds slates on Uumma that other hands cut long ago, and every Novice wants the last chapter first. Uumma answers a settled mind better than a hungry one, so we begin with what is already inside you.")),
                 (id: "natural_religion", label: "What is natural religion?", reply: Text("What a person can reason toward without being told. Things change, and nothing gives itself what it does not have. Follow that far enough and you arrive at a source that lacks nothing. We call it The Creator. You may argue the steps. We would be disappointed if you did not.")),
                 (id: "slates", label: "What are all these slates?", reply: Text("Treatises, star counts, Focus manuals, and a great many stores ledgers that someone once filed as philosophy. Cold keeps them well. Careless hands do not.")),
@@ -339,6 +480,24 @@
             id: "brannoc",
             name: "Elder Brannoc",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "I thought I recognized the habit of someone who has trained before. Good — we can start from firm ground without pretending you are new to the cold.\n\nYou stand as a Novice of The Order now. Speak with Elder Ysolde in the scriptorium for inward study, or return to me when you wish to look outward.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "Then you are a Novice of The Order. Look first, act second. Elder Ysolde teaches inward Powers in the scriptorium, and I keep the outward study here.",
+                        ),
+                    ]),
+                ),
                 (id: "study", label: "What do you do in this room?", reply: Text("Sit, mostly. Then I ask the others what they noticed while sitting. A Power that reaches outward is only as true as your sight of what it reaches for. Look first. Most people find that the harder lesson.")),
                 (id: "uumma", label: "What is Uumma, to your Order?", reply: Text("Something given, like breath. There are those on the ice who treat it as a thing to seize and pile up. We think a person who only gathers power ends by being gathered up in it. Wisdom asks what the power is for.")),
                 (id: "the_ranks", label: "What does an Elder do?", reply: Text("Teaches, and is corrected by the people he teaches. The second part was not mentioned when I accepted.")),

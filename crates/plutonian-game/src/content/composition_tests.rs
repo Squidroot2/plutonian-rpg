@@ -93,6 +93,7 @@ fn the_manifest_alone_orders_assembled_content() {
             "campaign.quest.ron",
             "caravan.quest.ron",
             "frontier.quest.ron",
+            "clara_abbey.quest.ron",
         ])"#,
     );
     let reordered: QuestCatalog = compose_from_root(rewritten.path()).expect("quests compose");

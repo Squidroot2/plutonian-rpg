@@ -24,4 +24,13 @@
     (id: "asked_about_infestation", description: "The player heard the innkeeper's briefing on what moves in the stores and cellar."),
     (id: "accepted_inn_infestation", description: "The player took up the innkeeper's hunt in the stores and cellar."),
     (id: "reported_inn_infestation", description: "The player told the innkeeper the stores and the cellar are clear."),
+    (id: "accepted_ysolde_crystalline_ward", description: "The player accepted Elder Ysolde's Crystalline Ward lesson."),
+    (id: "already_knew_crystalline_ward", description: "The player already knew Crystalline Ward when accepting Elder Ysolde's lesson."),
+    (id: "reported_ysolde_crystalline_ward", description: "The player reported practicing Crystalline Ward to Elder Ysolde."),
+    (id: "accepted_ysolde_second_wind", description: "The player accepted Elder Ysolde's Second Wind lesson."),
+    (id: "already_knew_second_wind", description: "The player already knew Second Wind when accepting Elder Ysolde's lesson."),
+    (id: "reported_ysolde_second_wind", description: "The player reported practicing Second Wind to Elder Ysolde."),
+    (id: "accepted_ysolde_mending", description: "The player accepted Elder Ysolde's Mending lesson."),
+    (id: "already_knew_mending", description: "The player already knew Mending when accepting Elder Ysolde's lesson."),
+    (id: "reported_ysolde_mending", description: "The player reported practicing Mending to Elder Ysolde."),
 ]
