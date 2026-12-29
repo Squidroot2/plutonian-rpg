@@ -28,6 +28,10 @@ pub struct PursuitCrowd {
     /// Ground under the player, probed once per tick by [`snapshot_crowd`] so
     /// every planner reuses the same value instead of raycasting per enemy.
     pub(crate) target_ground: Option<Vec3>,
+    /// Ground under living enemies and allied fighters, populated once per tick
+    /// in [`snapshot_crowd`] when any [`AlliedFighter`](crate::allied::AlliedFighter)
+    /// is present so faction target selection avoids O(enemies × allies) raycasts.
+    actor_grounds: EntityHashMap<Vec3>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +46,14 @@ pub fn snapshot_crowd(
     mut crowd: ResMut<PursuitCrowd>,
     spatial: SpatialQuery,
     enemies: Query<(Entity, &Transform, &Collider), (With<Enemy>, Without<Dead>)>,
+    allies: Query<
+        (Entity, &Transform, &Collider),
+        (
+            With<crate::allied::AlliedFighter>,
+            Without<Enemy>,
+            Without<Dead>,
+        ),
+    >,
     player: Query<(Entity, &Transform), With<Player>>,
 ) {
     crowd.clear();
@@ -50,7 +62,8 @@ pub fn snapshot_crowd(
         crowd.sight.excluded_entities.insert(entity);
         target = Some(transform.translation);
     }
-    for (entity, transform, collider) in &enemies {
+    let has_allies = !allies.is_empty();
+    for (entity, transform, collider) in enemies.iter().chain(allies.iter()) {
         // Local X is lateral for every pursuer. Turning must not change passing clearance.
         let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
         let position = transform.translation;
@@ -64,6 +77,10 @@ pub fn snapshot_crowd(
             },
         );
         crowd.sight.excluded_entities.insert(entity);
+        if has_allies {
+            let ground = super::ground_under(&spatial, &crowd.sight, position);
+            crowd.actor_grounds.insert(entity, ground);
+        }
     }
     crowd.target_ground =
         target.map(|position| super::ground_under(&spatial, &crowd.sight, position));
@@ -103,6 +120,16 @@ impl PursuitCrowd {
         self.max_half_width = 0.0;
         self.sight.excluded_entities.clear();
         self.target_ground = None;
+        self.actor_grounds.clear();
+    }
+
+    /// Cached ground position for `entity` from this tick's [`snapshot_crowd`],
+    /// falling back to `fallback` when absent (e.g. direct unit-test calls).
+    pub(crate) fn actor_ground(&self, entity: Entity, fallback: impl FnOnce() -> Vec3) -> Vec3 {
+        self.actor_grounds
+            .get(&entity)
+            .copied()
+            .unwrap_or_else(fallback)
     }
 
     fn insert_body(&mut self, entity: Entity, body: Body) {

@@ -33,8 +33,8 @@ Clan casters obey the same underlying mechanics as a player Focus build:
   every cast starts with a clear visual windup and glow cue legible in darkness without a lantern.
   Offensive projectiles lock their heading at commitment so sidestepping and terrain cover work reliably,
   and in-flight projectiles clear if the caster dies or the player leaves the Area.
-  Clan projectiles harm only the player, as enemy spit does,
-  so allies and terrain block them without the camp wounding itself.
+  Clan projectiles harm the player and opposing allied fighters,
+  while terrain and fellow camp members block them without the camp wounding itself.
   Outward pulses are the exception: they strike everyone in reach ([powers.md](powers.md)),
   so a Clan caster risks its own squad by bursting in a crowd.
   Defensive casts such as `Heal` carry a distinct silhouette and glow

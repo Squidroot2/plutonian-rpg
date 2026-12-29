@@ -207,3 +207,94 @@ fn disposable_clan_patrol_renews_without_touching_the_story_camp() {
         "the story camp corpse keeps its loot"
     );
 }
+
+#[test]
+fn consequential_ally_death_persists_through_checkpoint_reload() {
+    use crate::allied::{AlliedSpawnParams, spawn_allied_fighter};
+    use crate::hostility::Faction;
+
+    let spawn_test_allies = |world: &mut World| {
+        let items = crate::content::test_items().clone();
+        let npcs = crate::content::test_npcs();
+        let (ranks, bag, equipment) = npcs.loadout(crate::content::NpcId::Sella, &items);
+        let dead_id = ContentId::new("test_checkpoint_dead_ally");
+        let living_id = ContentId::new("test_checkpoint_living_ally");
+        let dead_entity = spawn_allied_fighter(
+            &mut world.commands(),
+            AlliedSpawnParams {
+                name: "Fallen Miner".to_owned(),
+                area: AreaId::NivalisBasin,
+                id: EncounterId::Added(dead_id),
+                class: EncounterClass::Consequential,
+                group: None,
+                faction: Faction::Nivalis,
+                home: Transform::IDENTITY,
+                speed_mps: 5.5,
+                sight_m: 14.0,
+                leash_m: 18.0,
+                xp: 25,
+            },
+            ranks.clone(),
+            bag.clone(),
+            equipment.clone(),
+        );
+        let living_entity = spawn_allied_fighter(
+            &mut world.commands(),
+            AlliedSpawnParams {
+                name: "Surviving Miner".to_owned(),
+                area: AreaId::NivalisBasin,
+                id: EncounterId::Added(living_id),
+                class: EncounterClass::Consequential,
+                group: None,
+                faction: Faction::Nivalis,
+                home: Transform::from_xyz(2.0, 0.0, 0.0),
+                speed_mps: 5.5,
+                sight_m: 14.0,
+                leash_m: 18.0,
+                xp: 25,
+            },
+            ranks,
+            bag,
+            equipment,
+        );
+        world.flush();
+        (dead_entity, living_entity)
+    };
+
+    let dir = TestDirectory::new();
+    let placements = clan_placements();
+    let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), &placements);
+    let (dead_ally, living_ally) = spawn_test_allies(&mut world);
+    let caster = find_encounter(&mut world, camp_caster());
+    stage_clan_corpse(&mut world, caster, AreaId::ClaraAbbey);
+    world
+        .get_mut::<Health>(dead_ally)
+        .expect("ally hp")
+        .set_current(0.0);
+    world.entity_mut(dead_ally).insert(Dead);
+
+    interact_with(&mut world, bed);
+    let snapshot = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("checkpoint")
+        .clone();
+    let dead_id = EncounterId::Added(ContentId::new("test_checkpoint_dead_ally"));
+    let living_id = EncounterId::Added(ContentId::new("test_checkpoint_living_ally"));
+    assert!(snapshot.encounters[&dead_id].actor.dead);
+    assert!(!snapshot.encounters[&living_id].actor.dead);
+    assert!(snapshot.encounters[&camp_caster()].actor.dead);
+    assert!(world.get::<Dead>(living_ally).is_none());
+
+    let fresh_dir = TestDirectory::new();
+    let (mut fresh, _, _, _) = bed_world_with_placements(fresh_dir.path(), &placements);
+    let (fresh_dead_ally, fresh_living_ally) = spawn_test_allies(&mut fresh);
+    fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore checkpoint");
+    assert!(fresh.get::<Dead>(fresh_dead_ally).is_some());
+    assert!(fresh.get::<Dead>(fresh_living_ally).is_none());
+    let fresh_caster = find_encounter(&mut fresh, camp_caster());
+    assert!(fresh.get::<Dead>(fresh_caster).is_some());
+}
