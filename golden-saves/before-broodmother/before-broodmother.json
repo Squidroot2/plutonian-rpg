@@ -762,7 +762,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 69,
+  "format_version": 70,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -824,7 +824,10 @@
           1.0
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -845,7 +848,10 @@
           0.9689124226570129
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null

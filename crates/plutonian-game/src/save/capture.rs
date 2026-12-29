@@ -46,19 +46,25 @@ pub(super) fn capture_encounters(
         .collect()
 }
 
-/// Record remaining corpse stacks for dead consequential corpses only;
+/// Record remaining corpse contents for dead consequential corpses only;
 /// live actors carry no loot and dead disposables save none. Keys are
 /// intersected with the already-captured encounters so a corpse in an
 /// area due for renewal can never outlive its encounter entry.
 pub(super) fn capture_corpse_loot(
     encounters: &Query<EncounterToSave>,
     captured: &BTreeMap<EncounterId, SavedEncounter>,
-) -> BTreeMap<EncounterId, Vec<Pickup>> {
+) -> BTreeMap<EncounterId, SavedCorpseLoot> {
     encounters
         .iter()
         .filter_map(|(&id, _, loot, _, class, dead)| {
             if captured.contains_key(&id) && dead && class.is_consequential() && !loot.is_empty() {
-                Some((id, loot.stacks.clone()))
+                Some((
+                    id,
+                    SavedCorpseLoot {
+                        stacks: loot.stacks.clone(),
+                        scrip: loot.scrip,
+                    },
+                ))
             } else {
                 None
             }
@@ -111,11 +117,14 @@ pub(super) fn capture_npcs(
                 SavedNpc {
                     actor: SavedActor::capture(pose, dead),
                     flee: flee.snapshot(),
-                    // Only a dead NPC's remaining stacks persist; a living
+                    // Only a dead NPC's remaining contents persist; a living
                     // NPC's possessions rebuild from its authored loadout.
                     corpse_loot: match loot {
-                        Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
-                        _ => Vec::new(),
+                        Some(loot) if dead && !loot.is_empty() => SavedCorpseLoot {
+                            stacks: loot.stacks.clone(),
+                            scrip: loot.scrip,
+                        },
+                        _ => SavedCorpseLoot::default(),
                     },
                 },
             )
@@ -126,7 +135,7 @@ pub(super) fn capture_npcs(
                 SavedNpc {
                     actor: SavedActor::capture(pose, dead),
                     flee: flee.snapshot(),
-                    corpse_loot: Vec::new(),
+                    corpse_loot: SavedCorpseLoot::default(),
                 },
             )
         }))

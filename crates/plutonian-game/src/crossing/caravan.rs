@@ -373,6 +373,7 @@ pub fn spawn_stationed_speaker(
         // unique item unless already issued) into lootable stacks.
         speaker.insert(CorpseLoot {
             stacks: Vec::new(),
+            scrip: 0,
             area: AreaId::NivalisBasin,
         });
     }
@@ -501,6 +502,7 @@ pub(super) fn resolve_holder_corpse_loot(
                 quantity: entry.quantity(),
             })
             .collect();
+        loot.scrip = 0;
         if loot.is_empty() {
             commands.entity(*entity).insert(LootedCorpseFade(0.0));
         }
@@ -1400,6 +1402,7 @@ mod tests {
                 inventory,
                 CorpseLoot {
                     stacks: Vec::new(),
+                    scrip: 0,
                     area: AreaId::NivalisBasin,
                 },
             ))

@@ -564,10 +564,16 @@ pub struct GroundMelee {
     pub bite: Bite,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum LootReward {
+    Item(ItemKind),
+    Scrip,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LootEntry {
-    pub item: ItemKind,
+    pub reward: LootReward,
     pub min: u32,
     pub max: u32,
     pub(crate) chance: f32,
@@ -617,23 +623,35 @@ fn roll_quantity(min: u32, max: u32, sample: f32) -> u32 {
     min + index.checked_as::<u32>().expect("offset fits in u32")
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RolledLoot {
+    pub(crate) stacks: Vec<Pickup>,
+    pub(crate) scrip: u64,
+}
+
 /// Roll each loot entry independently using two unit samples `(chance, quantity)` per entry.
 pub(crate) fn roll_loot_table(
     entries: &[LootEntry],
     mut next_sample: impl FnMut() -> f32,
-) -> Vec<Pickup> {
-    let mut stacks = Vec::new();
+) -> RolledLoot {
+    let mut rolled = RolledLoot::default();
     for entry in entries {
         let chance_roll = next_sample();
         let quantity_roll = next_sample();
         if entry.chance >= 1.0 || chance_roll < entry.chance {
-            stacks.push(Pickup {
-                item: entry.item,
-                quantity: roll_quantity(entry.min, entry.max, quantity_roll),
-            });
+            let quantity = roll_quantity(entry.min, entry.max, quantity_roll);
+            match entry.reward {
+                LootReward::Item(item) => rolled.stacks.push(Pickup { item, quantity }),
+                LootReward::Scrip => {
+                    rolled.scrip = rolled
+                        .scrip
+                        .checked_add(u64::from(quantity))
+                        .expect("enemy loot table scrip total must fit in u64");
+                }
+            }
         }
     }
-    stacks
+    rolled
 }
 
 fn roll_corpse_loot(
@@ -644,7 +662,9 @@ fn roll_corpse_loot(
 ) {
     for &ActorDefeated(entity) in defeats.read() {
         if let Ok((table, mut loot)) = actors.get_mut(entity) {
-            loot.stacks = roll_loot_table(&table.0, || seed.next_unit());
+            let rolled = roll_loot_table(&table.0, || seed.next_unit());
+            loot.stacks = rolled.stacks;
+            loot.scrip = rolled.scrip;
             if loot.is_empty() {
                 commands.entity(entity).insert(LootedCorpseFade(0.0));
             }
@@ -1983,13 +2003,13 @@ pub(crate) mod tests {
     fn loot_table_rolls_entries_independently_within_quantity_ranges() {
         let table = [
             LootEntry {
-                item: ItemKind::WormMeat,
+                reward: LootReward::Item(ItemKind::WormMeat),
                 min: 1,
                 max: 3,
                 chance: 0.5,
             },
             LootEntry {
-                item: ItemKind::RoachMeat,
+                reward: LootReward::Item(ItemKind::RoachMeat),
                 min: 2,
                 max: 5,
                 chance: 0.25,
@@ -2000,37 +2020,46 @@ pub(crate) mod tests {
             roll_loot_table(&table, || iter.next().expect("enough samples"))
         };
 
-        assert_eq!(roll_with([0.8, 0.0, 0.8, 0.0]), vec![]);
+        assert_eq!(roll_with([0.8, 0.0, 0.8, 0.0]), RolledLoot::default());
         assert_eq!(
             roll_with([0.2, 0.0, 0.8, 0.0]),
-            vec![Pickup {
-                item: ItemKind::WormMeat,
-                quantity: 1,
-            }]
+            RolledLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::WormMeat,
+                    quantity: 1,
+                }],
+                scrip: 0,
+            }
         );
         assert_eq!(
             roll_with([0.8, 0.0, 0.1, 0.999]),
-            vec![Pickup {
-                item: ItemKind::RoachMeat,
-                quantity: 5,
-            }]
+            RolledLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 5,
+                }],
+                scrip: 0,
+            }
         );
         assert_eq!(
             roll_with([0.2, 0.5, 0.1, 0.0]),
-            vec![
-                Pickup {
-                    item: ItemKind::WormMeat,
-                    quantity: 2,
-                },
-                Pickup {
-                    item: ItemKind::RoachMeat,
-                    quantity: 2,
-                },
-            ]
+            RolledLoot {
+                stacks: vec![
+                    Pickup {
+                        item: ItemKind::WormMeat,
+                        quantity: 2,
+                    },
+                    Pickup {
+                        item: ItemKind::RoachMeat,
+                        quantity: 2,
+                    },
+                ],
+                scrip: 0,
+            }
         );
 
         let guaranteed = [LootEntry {
-            item: ItemKind::Mycelium,
+            reward: LootReward::Item(ItemKind::Mycelium),
             min: 2,
             max: 4,
             chance: 1.0,
@@ -2038,8 +2067,150 @@ pub(crate) mod tests {
         for sample in [0.0, 0.4, 0.999_999, 1.0] {
             let mut iter = [sample, sample].into_iter();
             let rolled = roll_loot_table(&guaranteed, || iter.next().expect("two samples"));
-            assert_eq!(rolled.len(), 1);
-            assert!((2..=4).contains(&rolled[0].quantity));
+            assert_eq!(rolled.stacks.len(), 1);
+            assert_eq!(rolled.scrip, 0);
+            assert!((2..=4).contains(&rolled.stacks[0].quantity));
+        }
+    }
+
+    #[test]
+    fn loot_table_combines_scrip_rolls_and_supports_mixed_rewards() {
+        let mixed = [
+            LootEntry {
+                reward: LootReward::Scrip,
+                min: 4,
+                max: 8,
+                chance: 0.5,
+            },
+            LootEntry {
+                reward: LootReward::Item(ItemKind::Mycelium),
+                min: 1,
+                max: 2,
+                chance: 0.5,
+            },
+            LootEntry {
+                reward: LootReward::Scrip,
+                min: 10,
+                max: 12,
+                chance: 1.0,
+            },
+        ];
+        let roll_with = |samples: [f32; 6]| {
+            let mut iter = samples.into_iter();
+            let rolled = roll_loot_table(&mixed, || iter.next().expect("six samples"));
+            assert!(iter.next().is_none(), "two samples must be drawn per entry");
+            rolled
+        };
+
+        // First scrip misses, item misses, guaranteed scrip hits max.
+        assert_eq!(
+            roll_with([0.9, 0.5, 0.9, 0.5, 0.999, 0.999]),
+            RolledLoot {
+                stacks: Vec::new(),
+                scrip: 12,
+            }
+        );
+        // Both scrip entries hit and combine; item also drops.
+        assert_eq!(
+            roll_with([0.1, 0.0, 0.2, 0.999, 0.0, 0.5]),
+            RolledLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::Mycelium,
+                    quantity: 2,
+                }],
+                scrip: 4 + 11,
+            }
+        );
+    }
+
+    #[test]
+    fn scrip_only_death_leaves_lootable_corpse_without_crediting_player() {
+        const REWARD_SCRIP: u64 = 12;
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let attacker = app
+            .world_mut()
+            .spawn((Health::new(100.0), crate::trading::Scrip(5)))
+            .id();
+        let visuals = EnemyVisuals::test_stub(&roach::MODEL);
+        let enemy = spawn_enemy(
+            &mut app.world_mut().commands(),
+            HitGlow,
+            visuals.get(&roach::MODEL),
+            Transform::IDENTITY,
+            AreaId::NivalisBasin,
+            EncounterClass::Disposable,
+            EnemyBody {
+                name: "Scrip creature".into(),
+                level: crate::level::Level::new(1).expect("valid level"),
+                health: 10,
+                experience: 10,
+                loot: vec![LootEntry {
+                    reward: LootReward::Scrip,
+                    min: u32::try_from(REWARD_SCRIP).expect("fits in u32"),
+                    max: u32::try_from(REWARD_SCRIP).expect("fits in u32"),
+                    chance: 1.0,
+                }],
+            },
+            (),
+        );
+        app.update();
+        app.world_mut().write_message(Hit {
+            source: attacker,
+            target: enemy,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+
+        let world = app.world();
+        assert!(world.get::<Dead>(enemy).is_some());
+        let loot = world.get::<CorpseLoot>(enemy).expect("corpse loot");
+        assert!(loot.stacks.is_empty());
+        assert_eq!(loot.scrip, REWARD_SCRIP);
+        assert!(!loot.is_empty());
+        assert!(
+            world.get::<LootedCorpseFade>(enemy).is_none(),
+            "scrip-only corpse must stay lootable and not start fading"
+        );
+        assert_eq!(
+            world
+                .get::<crate::trading::Scrip>(attacker)
+                .expect("attacker scrip")
+                .get(),
+            5,
+            "death must not credit scrip automatically"
+        );
+    }
+
+    #[test]
+    fn clan_loot_tables_can_yield_scrip_and_supplies_together() {
+        let enemies = test_enemies();
+        for archetype in [EnemyArchetype::ClanCaster, EnemyArchetype::ClanHunter] {
+            let table = enemies
+                .get(archetype.id())
+                .expect("shipped clan archetype")
+                .loot_table();
+            assert!(
+                table
+                    .iter()
+                    .any(|entry| matches!(entry.reward, LootReward::Scrip)),
+                "{archetype:?} must include a scrip entry"
+            );
+            assert!(
+                table
+                    .iter()
+                    .any(|entry| matches!(entry.reward, LootReward::Item(_))),
+                "{archetype:?} must include supply entries"
+            );
+            let rolled = roll_loot_table(table, || 0.0);
+            assert!(rolled.scrip > 0, "{archetype:?} must roll positive scrip");
+            assert!(
+                !rolled.stacks.is_empty(),
+                "{archetype:?} must roll supplies alongside scrip"
+            );
         }
     }
 
@@ -2062,7 +2233,7 @@ pub(crate) mod tests {
             assert_eq!(
                 body.loot,
                 vec![LootEntry {
-                    item: expected_item,
+                    reward: LootReward::Item(expected_item),
                     min: 1,
                     max: 1,
                     chance: 1.0,
