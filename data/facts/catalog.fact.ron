@@ -15,6 +15,7 @@
     (id: "reported_archive_hushcap", description: "The player told Nemi about the mushroom creature in the archive."),
     (id: "reported_cavern_hushcaps", description: "The player told Nemi the five cavern Hushcaps were defeated."),
     (id: "debriefed_auditor", description: "The player gave the auditor their account at the inn."),
+    (id: "referred_to_orren", description: "Nemi referred the player to Orren for his watch drill."),
     (id: "accepted_find_your_footing", description: "Orren took up the player's watch drill."),
     (id: "reported_find_your_footing", description: "The player told Orren the watch drill was done."),
     (id: "asked_about_waystones", description: "The player asked Ilo why the road waystones are dark."),

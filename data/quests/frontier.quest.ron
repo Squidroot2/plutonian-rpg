@@ -144,9 +144,15 @@
         outpost_only: true,
         depends_on: ["orren"],
         guard_hostility: Some("The guards turned hostile, and Orren called off the drill."),
-        starts_when: [HasFact("accepted_find_your_footing")],
-        first_objective: "run_to_beacon",
+        starts_when: [HasFact("referred_to_orren"), HasFact("accepted_find_your_footing")],
+        first_objective: "speak_to_orren",
         objectives: [
+            (
+                id: "speak_to_orren",
+                title: "Speak to Orren at the Barracks",
+                directions: "Find Orren at the Barracks and tell him Nemi sent you for the watch drill.",
+                transitions: [(when: HasFact("accepted_find_your_footing"), to: Objective("run_to_beacon"))],
+            ),
             (
                 id: "run_to_beacon",
                 title: "Run to the beacon",

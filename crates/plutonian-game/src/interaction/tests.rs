@@ -165,15 +165,49 @@ fn nemi_out_of_practice_option_sends_the_player_to_orren_and_starts_the_drill() 
     {
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.has_fact(crate::quest::TALKED_TO_NEMI));
+        assert!(journal.has_fact(FactId::new("referred_to_orren")));
         assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
-        assert!(journal.expects(QuestAction::RanToBeacon));
+        assert!(
+            journal.expects_fact(FactId::new("accepted_find_your_footing")),
+            "Nemi's referral should start on the Speak to Orren objective"
+        );
+        assert!(
+            !journal.expects(QuestAction::RanToBeacon),
+            "the beacon run must wait until the player speaks with Orren"
+        );
     }
     press_key(&mut app, KeyCode::Enter);
     assert!(
         !shows_topic(&mut app, OUT_OF_PRACTICE),
-        "the spent choice disappears once the drill is under way"
+        "the spent choice disappears once Nemi has sent the player to Orren"
     );
     close_dialogue(&mut app);
+
+    // Speaking with Orren after Nemi's referral gives the drill briefing and
+    // advances Find Your Footing to the first exercise.
+    let mut referred = test_app();
+    referred
+        .world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_fact(FactId::new("referred_to_orren"));
+    spawn_orren(&mut referred);
+    press_interact(&mut referred);
+    assert!(
+        topic_offered(referred.world(), NpcId::Orren, ACCEPT_TOPIC),
+        "Orren must offer the drill briefing when the player is on Speak to Orren"
+    );
+    referred
+        .world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some(ACCEPT_TOPIC.to_owned()));
+    press_key(&mut referred, KeyCode::Enter);
+    assert_orren_reply(referred.world(), DRILL_ACCEPTED);
+    {
+        let journal = referred.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::RanToBeacon));
+    }
+    close_dialogue(&mut referred);
 
     let mut app = test_app();
     app.world_mut()

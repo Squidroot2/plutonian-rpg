@@ -4057,8 +4057,8 @@ mod tests {
             journal.record(action);
             assert_eq!(
                 footing_progress(&journal).completed.len(),
-                index + 1,
-                "step {action:?} credits exactly its own objective"
+                index + 2,
+                "step {action:?} credits exactly its own objective after speak_to_orren"
             );
             assert_eq!(journal.take_completion_xp(), 0);
         }
@@ -4318,7 +4318,7 @@ mod tests {
             restored.status(FIND_YOUR_FOOTING),
             Some(QuestStatus::Active)
         );
-        assert_eq!(footing_progress(&restored).completed, [0, 1, 2]);
+        assert_eq!(footing_progress(&restored).completed, [0, 1, 2, 3]);
         assert!(restored.expects(QuestAction::ReachedTrainingGround));
         assert!(restored.is_tracked(FIND_YOUR_FOOTING));
         assert_eq!(restored.take_completion_xp(), 0);
