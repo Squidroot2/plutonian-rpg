@@ -105,8 +105,11 @@ fn consequential_clan_camp_persists_through_sleep_and_checkpoint() {
         .checkpoint()
         .expect("camp checkpoint")
         .clone();
-    assert!(snapshot.encounters[&camp_caster()].actor.dead);
-    assert_eq!(snapshot.corpse_loot[&camp_caster()].stacks, camp_loot());
+    assert!(snapshot.actors.encounters[&camp_caster()].actor.dead);
+    assert_eq!(
+        snapshot.actors.corpse_loot[&camp_caster()].stacks,
+        camp_loot()
+    );
     assert!(
         snapshot.world.hostile_groups.is_hostile(HUNTING_CAMP_GROUP),
         "the checkpoint records the camp alarm"
@@ -281,9 +284,9 @@ fn consequential_ally_death_persists_through_checkpoint_reload() {
         .clone();
     let dead_id = EncounterId::Added(ContentId::new("test_checkpoint_dead_ally"));
     let living_id = EncounterId::Added(ContentId::new("test_checkpoint_living_ally"));
-    assert!(snapshot.encounters[&dead_id].actor.dead);
-    assert!(!snapshot.encounters[&living_id].actor.dead);
-    assert!(snapshot.encounters[&camp_caster()].actor.dead);
+    assert!(snapshot.actors.encounters[&dead_id].actor.dead);
+    assert!(!snapshot.actors.encounters[&living_id].actor.dead);
+    assert!(snapshot.actors.encounters[&camp_caster()].actor.dead);
     assert!(world.get::<Dead>(living_ally).is_none());
 
     let fresh_dir = TestDirectory::new();

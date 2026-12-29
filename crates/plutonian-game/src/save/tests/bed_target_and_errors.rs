@@ -77,12 +77,9 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     assert_eq!(save.pickups[0].position, dropped_at.to_array());
     assert_eq!(save.pickups[0].area, AreaId::NivalisBasin);
     assert_eq!(save.pickups[0].stack.quantity, 1);
-    assert!(
-        save.encounters
-            .contains_key(&EncounterId::Added(crate::content::ContentId::new(
-                "relay_roach"
-            )))
-    );
+    assert!(save.actors.encounters.contains_key(&EncounterId::Added(
+        crate::content::ContentId::new("relay_roach")
+    )));
 
     let catalog = crate::content::composition::shipped::<crate::quest::QuestCatalog>();
     let journal =

@@ -221,8 +221,17 @@ fn assert_threshold_bed_save_survives_title_load(
             .copied(),
         Some(4)
     );
-    assert!(!loaded_snapshot.encounters.contains_key(&nest_disposable));
-    assert!(loaded_snapshot.encounters[&nest_consequential].actor.dead);
+    assert!(
+        !loaded_snapshot
+            .actors
+            .encounters
+            .contains_key(&nest_disposable)
+    );
+    assert!(
+        loaded_snapshot.actors.encounters[&nest_consequential]
+            .actor
+            .dead
+    );
 
     let mut title_loaded =
         reload_with_placements(&TestDirectory::new(), placements, loaded_snapshot);

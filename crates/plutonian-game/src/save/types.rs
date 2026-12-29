@@ -279,6 +279,39 @@ impl<I> SavedCorpseLoot<I> {
         self.stacks.clear();
         self.scrip = 0;
     }
+
+    pub(super) fn try_map_items<T, E>(
+        &self,
+        mut map: impl FnMut(&I) -> Result<T, E>,
+    ) -> Result<SavedCorpseLoot<T>, E> {
+        Ok(SavedCorpseLoot {
+            stacks: self
+                .stacks
+                .iter()
+                .map(|stack| {
+                    Ok(Pickup {
+                        item: map(&stack.item)?,
+                        quantity: stack.quantity,
+                    })
+                })
+                .collect::<Result<_, E>>()?,
+            scrip: self.scrip,
+        })
+    }
+}
+
+impl SavedCorpseLoot {
+    pub(super) fn from_live(loot: &CorpseLoot) -> Self {
+        Self {
+            stacks: loot.stacks.clone(),
+            scrip: loot.scrip,
+        }
+    }
+
+    pub(super) fn apply_to(&self, loot: &mut CorpseLoot) {
+        loot.stacks.clone_from(&self.stacks);
+        loot.scrip = self.scrip;
+    }
 }
 
 #[derive(
