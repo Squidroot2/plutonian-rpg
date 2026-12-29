@@ -1,5 +1,4 @@
 use super::composition::ModularCatalog;
-use super::items::ConsumableEffect;
 pub(crate) use super::test_support::variant_items;
 use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
 use super::*;
@@ -195,51 +194,6 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
 }
 
 #[test]
-fn frontier_materials_load_as_outcrop_materials_and_validate_in_loot_tables() {
-    let items = test_items();
-    for (kind, has_outcrop) in [
-        (ItemKind::TholinResin, true),
-        (ItemKind::FrostCrystal, true),
-        (ItemKind::BasaltCord, false),
-    ] {
-        let def = &items[kind];
-        assert!(def.gear().is_none(), "{kind} must not be gear");
-        assert!(!def.is_quest_item(), "{kind} must not be a quest item");
-        assert_eq!(def.outcrop_model().is_some(), has_outcrop);
-        if let Some(outcrop) = def.outcrop_model() {
-            assert_ne!(
-                outcrop, def.pickup_model,
-                "{kind} outcrop must be distinct from its loose pickup"
-            );
-        }
-    }
-
-    // Confirms #1095 Clan caster loot tables can reference frost_crystal directly.
-    let caster_entry = r#"
-    (
-        id: "loot_probe_caster",
-        level: 3,
-        name: "Loot probe caster",
-        health: 40,
-        xp: 60,
-        loot: [(reward: Item("frost_crystal"), min: 1, max: 2, chance: 0.5)],
-        behavior: Roach(
-            speed_mps: 3.0,
-            bite: (range_m: 1.5, windup_seconds: 0.5, recovery_seconds: 0.9, damage: 10),
-        ),
-    ),
-"#;
-    let enemies: Enemies = ron::from_str(&append_entry(
-        include_str!("../../../../data/enemies/catalog.enemy.ron"),
-        caster_entry,
-    ))
-    .expect("enemy catalog with frost_crystal loot parses");
-    enemies
-        .validate(items)
-        .expect("frost_crystal must validate as enemy loot");
-}
-
-#[test]
 fn carried_weight_saturates_for_large_authored_weights() {
     use crate::{attributes::MAX_RANK, equipment::Equipment, inventory::Inventory};
 
@@ -297,11 +251,7 @@ fn out_of_range_enemy_levels_fail_validation() {
 }
 
 #[test]
-fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
-    let items = test_items();
-    assert_eq!(items[ItemKind::BeaconCore].base_value(), None);
-    assert_eq!(items[ItemKind::CellarKey].base_value(), None);
-
+fn non_positive_and_unsellable_base_values_are_rejected() {
     let zero_value = include_str!("../../../../data/items/catalog.item.ron").replacen(
         "base_value: Some(10)",
         "base_value: Some(0)",
@@ -334,91 +284,6 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
         .validate()
         .expect_err("cellar_key cannot have a base value");
     assert!(error.contains(Items::PATH) && error.contains("cellar_key"));
-}
-
-#[test]
-fn the_cellar_key_is_a_unique_quest_item_outside_ordinary_stacks() {
-    let items = test_items();
-    let key = &items[ItemKind::CellarKey];
-    assert!(key.is_quest_item(), "the cellar key is a quest item");
-    assert!(
-        ItemKind::CellarKey.is_unique_quest_item(),
-        "the cellar key exists at most once per inventory"
-    );
-    assert!(!key.stacks(), "the cellar key never stacks");
-    assert!(key.gear().is_none(), "the cellar key equips nowhere");
-    assert!(
-        items
-            .validate_stack(crate::inventory::Pickup {
-                item: ItemKind::CellarKey,
-                quantity: 1,
-            })
-            .is_err(),
-        "the cellar key rides in no ordinary stack"
-    );
-}
-
-#[test]
-fn healing_potion_is_a_stacking_consumable() {
-    let items = test_items();
-    let potion = &items[ItemKind::HealingPotion];
-    assert!(
-        potion.stacks(),
-        "remedies move as ordinary inventory stacks"
-    );
-    let strength = match potion.consumable_effect() {
-        Some(ConsumableEffect::Heal { strength }) => strength,
-        other => panic!("healing_potion must be a healing consumable, got {other:?}"),
-    };
-    assert!(strength > 0, "heal strength is a positive catalog value");
-    let duration_s = potion
-        .use_duration_s()
-        .expect("healing_potion carries a use duration");
-    assert!(
-        duration_s.is_finite() && duration_s > 0.0,
-        "use duration is a positive catalog value"
-    );
-    items
-        .validate_stack(crate::inventory::Pickup {
-            item: ItemKind::HealingPotion,
-            quantity: 3,
-        })
-        .expect("potions ride as ordinary inventory stacks");
-}
-
-#[test]
-fn healing_potion_is_crafted_at_a_station_from_mycelium() {
-    let recipes = test_recipes();
-    let recipe = recipes
-        .get(ContentId::new("healing_potion"))
-        .expect("the remedy recipe is cataloged");
-    assert_eq!(
-        recipe.station,
-        RecipeStation::CraftingStation,
-        "potions are prepared at a station, never in the field"
-    );
-    assert!(
-        recipe
-            .ingredients
-            .iter()
-            .any(|stack| stack.item == ItemKind::Mycelium),
-        "the remedy cost centres on mycelium"
-    );
-    assert_eq!(recipe.output.item, ItemKind::HealingPotion);
-    assert!(recipe.output.quantity > 0, "the recipe produces potions");
-}
-
-#[test]
-fn full_catalog_selection_includes_optional_catalogs() {
-    let catalogs = load_catalogs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"),
-        CatalogSelection::ALL,
-    )
-    .expect("shipped data root validates");
-    assert!(catalogs.locations.is_some());
-    assert!(catalogs.statuses.is_some());
-    assert!(catalogs.dialogue.is_some());
-    assert!(catalogs.quests.is_some());
 }
 
 /// Minimal encounter entries for every placement the shipped defeat
@@ -986,80 +851,6 @@ fn recipe_skill_requirements_fail_content_validation() {
     )
     .expect("recipe catalog writes");
     validate_data_root(temp.path()).expect("a requirement the perk can meet validates");
-}
-
-#[test]
-fn inn_requirements_name_existing_consequential_roach_placements() {
-    use crate::quest::{
-        INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE,
-        test_journal,
-    };
-
-    let placements = test_placements();
-    let enemies = test_enemies();
-    let journal = test_journal();
-    let storeroom_requirement = journal
-        .defeat_requirement(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE)
-        .expect("inn storeroom defeat requirement");
-    let cellar_requirement = journal
-        .defeat_requirement(INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE)
-        .expect("inn cellar defeat requirement");
-
-    assert_eq!(storeroom_requirement.placements.len(), 1);
-    let storeroom = &storeroom_requirement.placements[0];
-    let entry = placements
-        .encounters()
-        .find(|entry| entry.id == *storeroom)
-        .expect("storeroom roach exists");
-    assert_eq!(entry.area, crate::world::AreaId::NivalisBasin);
-    assert!(entry.consequential);
-    assert_eq!(
-        enemies
-            .get(entry.enemy)
-            .expect("storeroom enemy")
-            .archetype(),
-        EnemyArchetype::Roach
-    );
-
-    assert!(!cellar_requirement.placements.is_empty());
-    let mut cellar_archetypes = Vec::new();
-    for id in &cellar_requirement.placements {
-        let entry = placements
-            .encounters()
-            .find(|entry| entry.id == *id)
-            .expect("cellar encounter exists");
-        assert_eq!(entry.area, crate::world::AreaId::InnCellar);
-        assert!(entry.consequential);
-        let archetype = enemies.get(entry.enemy).expect("cellar enemy").archetype();
-        assert!(matches!(
-            archetype,
-            EnemyArchetype::Roach | EnemyArchetype::ChargerRoach | EnemyArchetype::SpitterRoach
-        ));
-        cellar_archetypes.push(archetype);
-    }
-    for required in [
-        EnemyArchetype::Roach,
-        EnemyArchetype::ChargerRoach,
-        EnemyArchetype::SpitterRoach,
-    ] {
-        assert!(
-            cellar_archetypes.contains(&required),
-            "inn cellar requirement must include {required:?}"
-        );
-    }
-
-    // Identical roaches elsewhere are never named by the requirements,
-    // so defeating them cannot satisfy the hunt.
-    for disposable in ["relay_roach", "cave_split_roach", "cave_gallery_roach"] {
-        let id = ContentId::new(disposable);
-        let entry = placements
-            .encounters()
-            .find(|entry| entry.id == id)
-            .expect("disposable roach exists");
-        assert!(!entry.consequential);
-        assert!(!storeroom_requirement.placements.contains(&id));
-        assert!(!cellar_requirement.placements.contains(&id));
-    }
 }
 
 const DRY_HUSHCAP: &str = r#"

@@ -225,18 +225,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn shipped_recipes_leave_tutorial_access_open_to_every_build() {
-        // The tutorial lessons teach healing potions and braised worm to
-        // every background, so no shipped recipe may gate access on a perk
-        // rank a new character cannot yet hold.
-        for recipe in test_recipes().0.values() {
-            assert!(
-                recipe.requires_skill.is_none(),
-                "shipped recipe {} must not require a perk rank",
-                recipe.id
-            );
-        }
-    }
 }

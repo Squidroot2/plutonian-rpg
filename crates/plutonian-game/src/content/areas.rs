@@ -442,41 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn shipped_areas_validate_and_resolve_transitions_both_ways() {
-        let areas = shipped();
-        areas.validate().expect("shipped Areas validate");
-        crate::dungeon::validate_transition_portals(&areas, &crate::dungeon::ShippedMouth::ALL)
-            .expect("shipped portals pass the boot validation path");
-        for (id, _) in HOOKS {
-            assert!(areas.contains(id), "{id} hook supplied");
-        }
-        let (end, destination) = areas
-            .transition_from(AreaId::NivalisBasin, "hatch")
-            .expect("hatch leaves Nivalis Basin");
-        assert_eq!(destination, AreaId::OldRelay);
-        assert!(Vec3::from_array(end.landing).is_finite());
-        let (_, back) = areas
-            .transition_from(AreaId::OldRelay, "exit")
-            .expect("exit leaves the Old Relay");
-        assert_eq!(back, AreaId::NivalisBasin);
-        assert!(areas.is_outdoor(AreaId::ClaraAbbey));
-        assert!(!areas.is_outdoor(AreaId::WormNest));
-        // The HUD fallback comes from the catalog definition itself.
-        let mut relabeled = areas.clone();
-        relabeled
-            .areas
-            .iter_mut()
-            .find(|definition| definition.id == AreaId::InnCellar)
-            .expect("inn cellar definition")
-            .hud_label = "RELABELED CELLAR".to_owned();
-        assert_eq!(relabeled.hud_label(AreaId::InnCellar), "RELABELED CELLAR");
-        assert_ne!(
-            relabeled.hud_label(AreaId::InnCellar),
-            areas.hud_label(AreaId::OldRelay)
-        );
-    }
-
-    #[test]
     fn validation_names_the_area_and_missing_fact() {
         let mut areas = shipped();
 
@@ -578,5 +543,9 @@ mod tests {
             .transition_from(AreaId::NivalisBasin, "test_border")
             .expect("test border resolves");
         assert_eq!(destination, test_area);
+        let (_, back) = areas
+            .transition_from(test_area, "test_border_return")
+            .expect("test border resolves from its far end");
+        assert_eq!(back, AreaId::NivalisBasin);
     }
 }

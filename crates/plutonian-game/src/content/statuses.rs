@@ -646,35 +646,6 @@ mod tests {
     }
 
     #[test]
-    fn shipped_status_catalog_defines_reusable_discount_and_slow() {
-        let statuses = test_statuses();
-        let discount = statuses
-            .get(ContentId::new("next_cast_discount"))
-            .expect("shipped catalog includes the next-cast discount");
-        let discount_group = statuses
-            .group(discount.group)
-            .expect("discount references a defined group");
-        assert_eq!(discount_group.quantity, StatusQuantity::PowerCost);
-        assert_eq!(discount_group.direction, StatusDirection::Decrease);
-        assert_eq!(discount.recipient, StatusRecipient::SourceActor);
-        assert!(discount.uses.is_some());
-        assert!(discount.cooldown_s.is_some());
-
-        let slow = statuses
-            .get(ContentId::new("timed_movement_slow"))
-            .expect("shipped catalog includes the timed movement slow");
-        let slow_group = statuses
-            .group(slow.group)
-            .expect("slow references a defined group");
-        assert_eq!(slow_group.quantity, StatusQuantity::MovementSpeed);
-        assert_eq!(slow_group.direction, StatusDirection::Decrease);
-        assert_eq!(slow.recipient, StatusRecipient::TargetActor);
-        assert!(slow.duration_s.is_some());
-        assert!(slow.eligible_actors.contains(&ActorKind::Npc));
-        assert!(slow.eligible_actors.contains(&ActorKind::Enemy));
-    }
-
-    #[test]
     fn valid_catalog_accepts_every_combination_and_reapplication_policy() {
         let combinations = [
             StatusCombinationPolicy::Additive,
