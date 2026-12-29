@@ -415,7 +415,6 @@ fn full_catalog_selection_includes_optional_catalogs() {
         CatalogSelection::ALL,
     )
     .expect("shipped data root validates");
-    assert!(catalogs.locations.is_some());
     assert!(catalogs.statuses.is_some());
     assert!(catalogs.dialogue.is_some());
     assert!(catalogs.quests.is_some());
@@ -513,6 +512,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
             npcs,
             powers: test_powers(),
             recipes: test_recipes(),
+            locations: test_locations(),
             backgrounds: &backgrounds,
             skills: test_skills(),
             statuses: test_statuses(),
@@ -580,17 +580,13 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
         assert_rejected(&catalog, &npcs, entry, reason);
     }
 
-    // The loader validates the first post's loadout before checking unrelated NPC definitions.
+    // NPC definitions are a prerequisite of placements, so an unarmed guard
+    // is reported before any post builds its loadout.
     let unarmed = r#"[(id: "sella", name: "Sella", role: guard, equipment: [])]"#;
     let parsed: Npcs = ron::from_str(unarmed).expect("an unarmed guard still parses");
     std::fs::write(temp.path().join(catalog_relative_path::<Npcs>()), unarmed)
         .expect("test NPC catalog writes");
-    assert_rejected(
-        &valid,
-        &parsed,
-        "guard_west (sella)",
-        "main-hand melee weapon",
-    )
+    assert_rejected(&valid, &parsed, "entry sella", "main-hand melee weapon")
 }
 
 #[test]
@@ -616,33 +612,75 @@ fn unknown_manual_power_reports_the_item_catalog_and_reference() {
 }
 
 #[test]
-fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
+fn each_catalog_selection_reads_and_checks_only_its_stages() {
     let save_temp = TempDataRoot::copy_shipped("save-subset");
     std::fs::remove_file(save_temp.path().join("dialogue/catalog.dialogue.ron"))
         .expect("dialogue catalog removes");
     std::fs::write(save_temp.path().join("quests/catalog.quest.ron"), "(")
         .expect("corrupt quest catalog writes");
-    read_save_catalogs(save_temp.path())
+    load_catalogs(save_temp.path(), CatalogSelection::SAVE)
         .expect("save catalog loading ignores missing dialogue and invalid quests");
+    let fixture_error = load_catalogs(save_temp.path(), CatalogSelection::FIXTURE)
+        .err()
+        .expect("fixture creation reads quests")
+        .to_string();
+    assert!(
+        fixture_error.starts_with("quests/catalog.quest.ron: "),
+        "{fixture_error}"
+    );
     let full_error =
         validate_data_root(save_temp.path()).expect_err("full validation still checks dialogue");
     assert!(full_error.starts_with("dialogue/catalog.dialogue.ron: "));
 
     let sim_temp = TempDataRoot::copy_shipped("sim-subset");
-    std::fs::remove_file(sim_temp.path().join("dialogue/catalog.dialogue.ron"))
-        .expect("dialogue catalog removes");
-    std::fs::remove_file(sim_temp.path().join("skills/catalog.skill.ron"))
-        .expect("skill catalog removes");
-    std::fs::remove_file(sim_temp.path().join("statuses/catalog.status.ron"))
-        .expect("status catalog removes");
+    for unread in [
+        "dialogue/catalog.dialogue.ron",
+        "skills/catalog.skill.ron",
+        "statuses/catalog.status.ron",
+        "world/catalog.world.ron",
+    ] {
+        std::fs::remove_file(sim_temp.path().join(unread)).expect("unread catalog removes");
+    }
     let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
-        .expect("sim catalog loading ignores missing dialogue, skills, and statuses");
-    assert!(sim_catalogs.locations.is_some());
+        .expect("sim catalog loading ignores dialogue, skills, statuses and world rules");
     assert!(sim_catalogs.world_rules.is_none());
     assert!(sim_catalogs.dialogue.is_none());
     assert!(sim_catalogs.skills.is_none());
     assert!(sim_catalogs.statuses.is_none());
     assert!(sim_catalogs.quests.is_some());
+
+    // Quests read locations, so no selection that runs them tolerates a gap.
+    std::fs::write(
+        sim_temp.path().join(catalog_relative_path::<Locations>()),
+        r#"(
+            locations: [(id: "nivalis", name: "Nivalis", kind: Settlement,
+                position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0)],
+            landmarks: [],
+            regions: [],
+        )"#,
+    )
+    .expect("starting location alone writes");
+    let sim_error = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
+        .err()
+        .expect("quests name locations the catalog no longer defines")
+        .to_string();
+    assert!(sim_error.contains("quests/"), "{sim_error}");
+
+    let fixture_temp = TempDataRoot::copy_shipped("fixture-subset");
+    std::fs::remove_file(fixture_temp.path().join("dialogue/catalog.dialogue.ron"))
+        .expect("dialogue catalog removes");
+    load_catalogs(fixture_temp.path(), CatalogSelection::FIXTURE)
+        .expect("fixture creation ignores dialogue");
+
+    let full_temp = TempDataRoot::copy_shipped("full-selection");
+    for path in VALIDATED_CATALOG_PATHS {
+        let file = full_temp.path().join(path);
+        let held = std::fs::read(&file).expect("selected catalog reads");
+        std::fs::remove_file(&file).expect("selected catalog removes");
+        let error = validate_data_root(full_temp.path()).expect_err("ALL reads every catalog");
+        assert!(error.starts_with(&format!("{path}: ")), "{error}");
+        std::fs::write(file, held).expect("selected catalog restores");
+    }
 }
 
 #[test]
@@ -743,6 +781,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         npcs: &test_npcs(),
         powers: test_powers(),
         recipes: test_recipes(),
+        locations: test_locations(),
         backgrounds: &test_backgrounds(),
         skills: &invalid,
         statuses: test_statuses(),
@@ -793,7 +832,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         "{tool_error}"
     );
     assert!(tool_error.contains("stranded"), "{tool_error}");
-    let save_error = read_save_catalogs(temp.path())
+    let save_error = load_catalogs(temp.path(), CatalogSelection::SAVE)
         .err()
         .expect("save catalog loading rejects the graph");
     assert!(save_error.to_string().contains("stranded"), "{save_error}");
@@ -1226,6 +1265,7 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
             npcs: &test_npcs(),
             powers: test_powers(),
             recipes: test_recipes(),
+            locations: test_locations(),
             backgrounds: &test_backgrounds(),
             skills: test_skills(),
             statuses: test_statuses(),
@@ -1317,7 +1357,8 @@ fn every_guard_must_hold_a_post() {
         file.replacen(
             '[',
             r#"[
-    (id: "relief", name: "Relief", role: guard, equipment: [(slot: MainHand, item: "guard_polearm")]),"#,
+    (id: "relief", name: "Relief", role: guard, attributes: (vitality: 15, strength: 98),
+        equipment: [(slot: MainHand, item: "guard_polearm")]),"#,
             1,
         )
     });

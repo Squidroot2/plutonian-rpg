@@ -3,8 +3,8 @@ use crate::{
     appearance::AppearanceModels,
     consumables::{BOMB_BURST_MODELS, BombVisuals},
     content::{
-        AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, Skills, WorldRules,
-        composition::ModularCatalog,
+        AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, SessionCatalogs,
+        Skills, WorldRules, composition::ModularCatalog, validate_session_catalogs,
     },
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
@@ -605,7 +605,7 @@ fn check(
         Res<crate::content::Powers>,
         Res<Npcs>,
         Res<Placements>,
-        Option<Res<crate::content::Locations>>,
+        Res<crate::content::Locations>,
     ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -684,33 +684,31 @@ fn check(
         next.set(GameState::Failed);
         return;
     }
-    let Some(catalog) = catalogs.get(&assets.quests) else {
+    let (Some(catalog), Some(dialogue_catalog), Some(facts), Some(world_rules)) = (
+        catalogs.get(&assets.quests),
+        dialogue_catalogs.get(&assets.dialogue),
+        fact_catalogs.get(&assets.facts),
+        world_rule_catalogs.get(&assets.world_rules),
+    ) else {
         return;
     };
-    let Some(dialogue_catalog) = dialogue_catalogs.get(&assets.dialogue) else {
-        return;
-    };
-    let Some(facts) = fact_catalogs.get(&assets.facts) else {
-        return;
-    };
-    let Some(world_rules) = world_rule_catalogs.get(&assets.world_rules) else {
-        return;
-    };
-    if let Err(error) = validate_loaded_references(
-        catalog,
-        dialogue_catalog,
+    if let Err(error) = validate_session_catalogs(SessionCatalogs {
+        dialogue: dialogue_catalog,
         world_rules,
-        &npcs,
-        &shops,
-        &items,
-        &recipes,
-        &skills,
-        &powers,
-        facts,
-        &placements,
-        locations.as_deref(),
-    ) {
-        status.error = Some(error);
+        references: DialogueReferences {
+            npcs: &npcs,
+            shops: &shops,
+            items: &items,
+            recipes: &recipes,
+            skills: &skills,
+            powers: &powers,
+            quests: catalog,
+            facts,
+            locations: &locations,
+            placements: &placements,
+        },
+    }) {
+        status.error = Some(format!("Invalid session catalog: {error}"));
         next.set(GameState::Failed);
         return;
     }
@@ -793,80 +791,6 @@ fn bomb_visuals(assets: &GameAssets, gltfs: &Assets<Gltf>) -> BombVisuals {
         })
         .collect();
     BombVisuals::new(projectiles, bursts)
-}
-
-/// Every cross-catalog reference the loaded quest, dialogue and world
-/// rule catalogs borrow, checked in load order so the first broken
-/// catalog names itself. A missing locations resource validates
-/// location references against none.
-fn validate_loaded_references(
-    catalog: &QuestCatalog,
-    dialogue_catalog: &DialogueCatalog,
-    world_rules: &WorldRules,
-    npcs: &Npcs,
-    shops: &crate::content::Shops,
-    items: &Items,
-    recipes: &Recipes,
-    skills: &Skills,
-    powers: &crate::content::Powers,
-    facts: &FactCatalog,
-    placements: &Placements,
-    locations: Option<&crate::content::Locations>,
-) -> Result<(), String> {
-    let empty = crate::content::Locations::default();
-    let locations = locations.unwrap_or(&empty);
-    catalog
-        .validate_references(npcs, facts, items, placements, locations, powers)
-        .map_err(|error| format!("Invalid quest catalog: {error}"))?;
-    validate_references(
-        catalog,
-        dialogue_catalog,
-        world_rules,
-        npcs,
-        shops,
-        items,
-        recipes,
-        skills,
-        powers,
-        facts,
-        locations,
-        placements,
-    )
-}
-
-/// Cross-catalog references the loaded dialogue and world rule catalogs
-/// borrow, checked in load order so the first broken catalog names itself.
-fn validate_references(
-    quests: &QuestCatalog,
-    dialogue_catalog: &DialogueCatalog,
-    world_rules: &WorldRules,
-    npcs: &Npcs,
-    shops: &crate::content::Shops,
-    items: &Items,
-    recipes: &Recipes,
-    skills: &Skills,
-    powers: &crate::content::Powers,
-    facts: &FactCatalog,
-    locations: &crate::content::Locations,
-    placements: &Placements,
-) -> Result<(), String> {
-    dialogue_catalog
-        .validate_references(DialogueReferences {
-            npcs,
-            shops,
-            items,
-            recipes,
-            skills,
-            powers,
-            quests,
-            facts,
-            locations,
-            placements,
-        })
-        .map_err(|error| format!("Invalid dialogue catalogue: {error}"))?;
-    world_rules
-        .validate_references(quests, npcs, facts, locations, placements)
-        .map_err(|error| format!("Invalid world rule catalog: {error}"))
 }
 
 /// Why an appearance model cannot be mounted, once that is known.
