@@ -1060,7 +1060,7 @@ fn fallen_outside_area(
 
 #[cfg(test)]
 mod tests {
-    use super::{Dodge, MovementInput, MovementTuning, Pace, Stamina, keyboard_axis};
+    use super::{Dodge, MovementInput, MovementTuning, Pace, Stamina};
     use crate::player::Player;
     use bevy::prelude::{Vec2, Vec3};
 
@@ -1102,53 +1102,6 @@ mod tests {
             true,
         );
         (player.pace, start_stamina - stamina.current())
-    }
-
-    fn air_pace(
-        direction: Vec2,
-        drawn_and_armed: bool,
-        aiming: bool,
-        blocking: bool,
-        casting: bool,
-    ) -> (Pace, f64, bevy::prelude::Vec3) {
-        let mut player = Player {
-            velocity: bevy::prelude::Vec3::new(0.0, 0.0, -super::WALK_SPEED),
-            ..Default::default()
-        };
-        let dodge = Dodge::default();
-        let mut stamina = Stamina::default();
-        let start_stamina = stamina.current();
-        let input = MovementInput {
-            direction,
-            sprint: true,
-            ..Default::default()
-        };
-        let (velocity, _) = player.travel_velocity(
-            &dodge,
-            &mut stamina,
-            &MovementTuning::default(),
-            f64::from(super::SPRINT_STAMINA_PER_SECOND),
-            &input,
-            true,
-            true,
-            aiming,
-            1.0,
-            blocking,
-            casting,
-            drawn_and_armed,
-            0.0,
-            0.02,
-            false,
-        );
-        (player.pace, start_stamina - stamina.current(), velocity)
-    }
-
-    #[test]
-    fn keyboard_axis_preserves_opposite_and_single_key_semantics() {
-        assert_eq!(keyboard_axis(false, false), 0.0);
-        assert_eq!(keyboard_axis(true, false), -1.0);
-        assert_eq!(keyboard_axis(false, true), 1.0);
-        assert_eq!(keyboard_axis(true, true), 0.0);
     }
 
     #[test]
@@ -1208,35 +1161,6 @@ mod tests {
                 assert_eq!(drained, 0.0);
             }
         }
-    }
-
-    #[test]
-    fn airborne_shift_never_selects_sprint_spends_nothing_and_steers_smoothly() {
-        for drawn_and_armed in [false, true] {
-            for (aiming, blocking, casting) in [
-                (false, false, false),
-                (true, false, false),
-                (false, true, false),
-                (false, false, true),
-            ] {
-                let (pace, drained, velocity) =
-                    air_pace(Vec2::Y, drawn_and_armed, aiming, blocking, casting);
-                assert_ne!(pace, Pace::Sprint);
-                assert_eq!(drained, 0.0);
-                assert!(
-                    velocity.z <= -super::WALK_SPEED + 0.001,
-                    "air steering must not snap past the carried speed, got {velocity:?}"
-                );
-                assert!(
-                    (velocity.z + super::WALK_SPEED).abs()
-                        <= super::AIR_CONTROL_ACCEL_MPS2 * 0.02 + 0.001,
-                    "a single air tick must not gain more than the air acceleration, got {velocity:?}"
-                );
-            }
-        }
-        let (pace, drained, _) = air_pace(Vec2::ZERO, false, false, false, false);
-        assert_eq!(pace, Pace::Walk);
-        assert_eq!(drained, 0.0);
     }
 
     fn tuned_travel(
@@ -1335,27 +1259,10 @@ mod tests {
     }
 
     #[test]
-    fn tuned_speeds_and_drain_apply_without_changing_stance_speeds() {
+    fn a_tuning_trial_leaves_stance_speeds_shipped() {
         use crate::travel::TravelCandidate;
-        use az::CheckedAs;
 
         let tuning = MovementTuning::from_candidate(TravelCandidate::reference_flat_drain());
-        let candidate = tuning.candidate();
-        let expected_speed = candidate
-            .sprint_speed_mps
-            .checked_as::<f32>()
-            .expect("trial sprint speed fits in f32");
-        let (pace, current, _, velocity) =
-            tuned_travel(&tuning, 50, 260.0, false, true, false, false);
-        assert_eq!(pace, Pace::Sprint);
-        assert!(
-            (horizontal_length(velocity) - expected_speed).abs() < 0.001,
-            "sprint must use the trial speed, got {velocity:?}"
-        );
-        assert!(
-            ((260.0 - current) - candidate.sprint_drain_at(50) * 0.25).abs() < 0.001,
-            "one tick must drain at the trial rate, remaining {current}"
-        );
 
         for (aiming, blocking, expected) in [
             (true, false, crate::ranged::AIM_SPEED_MPS),

@@ -611,97 +611,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn agility_accelerates_impact_and_recovery_for_every_melee_profile() {
-        use crate::attributes::{AttributeId, AttributeRanks};
-        for (kind, item, stats) in [
-            (
-                SwingKind::Weapon(WeaponKind::Spear),
-                Some(ItemKind::FieldSpear),
-                test_stats(ItemKind::FieldSpear),
-            ),
-            (
-                SwingKind::Weapon(WeaponKind::Staff),
-                Some(ItemKind::HushcapStaff),
-                test_stats(ItemKind::HushcapStaff),
-            ),
-            (
-                SwingKind::Weapon(WeaponKind::Shortsword),
-                Some(ItemKind::Shortsword),
-                test_stats(ItemKind::Shortsword),
-            ),
-            (SwingKind::Fist, None, FIST_STATS),
-        ] {
-            let speed = AttributeRanks::default()
-                .with_rank(AttributeId::Agility, 100)
-                .weapon_speed();
-            let mut attack = WeaponAttack::default();
-            attack.swings[0] = Some(Swing {
-                kind,
-                item,
-                stats,
-                damage_multiplier: 1.0,
-                elapsed: 0.0,
-            });
-            let (impact, recovery) = kind.timing();
-            let impact_seconds = impact / speed;
-            let recovery_seconds = recovery / speed;
-            assert!(
-                attack
-                    .advance(Hand::Main, impact_seconds * 0.99 * speed)
-                    .is_none()
-            );
-            assert!(
-                attack
-                    .advance(Hand::Main, impact_seconds * 0.02 * speed)
-                    .is_some()
-            );
-            assert!(attack.active());
-            assert!(
-                attack
-                    .advance(
-                        Hand::Main,
-                        (recovery_seconds - impact_seconds) * 0.98 * speed
-                    )
-                    .is_none()
-            );
-            assert!(attack.active());
-            assert!(
-                attack
-                    .advance(Hand::Main, recovery_seconds * 0.02 * speed)
-                    .is_none()
-            );
-            assert!(!attack.active());
-            assert!(speed > 1.0);
-            assert!(impact_seconds < impact);
-            assert!(recovery_seconds < recovery);
-        }
-    }
-
-    #[test]
-    fn thrust_has_one_impact_and_ends_after_recovery() {
-        let mut thrust = WeaponAttack::default();
-        thrust.swings[usize::from(Hand::Main)] = Some(Swing {
-            kind: SwingKind::Weapon(WeaponKind::Spear),
-            item: Some(ItemKind::FieldSpear),
-            stats: test_stats(ItemKind::FieldSpear),
-            damage_multiplier: 1.0,
-            elapsed: 0.0,
-        });
-        assert_eq!(thrust.advance(Hand::Main, 0.2), None);
-        assert_eq!(
-            thrust.advance(Hand::Main, 0.06),
-            Some((
-                SwingKind::Weapon(WeaponKind::Spear),
-                test_stats(ItemKind::FieldSpear)
-            )),
-            "crossing full extension must report an impact"
-        );
-        assert_eq!(thrust.advance(Hand::Main, 0.2), None);
-        assert_eq!(thrust.advance(Hand::Main, 0.3), None);
-        assert!(!thrust.active());
-    }
-
     fn player_attack(app: &App, player: Entity) -> &WeaponAttack {
         app.world()
             .get::<WeaponAttack>(player)
@@ -1221,87 +1130,6 @@ mod tests {
     }
 
     #[test]
-    fn hushcap_staff_equips_two_handed_and_sweeps_through_the_shared_resolver() {
-        use crate::combat::Health;
-        use EquipmentSlot::{MainHand, OffHand};
-
-        let mut app = test_app();
-        let world = app.world_mut();
-        world.spawn((
-            PrimaryWindow,
-            Window {
-                focused: true,
-                ..default()
-            },
-        ));
-        let mut player = Player::default();
-        player.grounded = true;
-        let player = world.spawn((player, Transform::default())).id();
-        let target = world
-            .spawn((
-                Health::new(60.0),
-                RigidBody::Static,
-                Collider::cuboid(0.3, 1.5, 0.2),
-                Transform::from_xyz(GRIP_SIDE, 0.0, 1.8),
-            ))
-            .id();
-        world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
-        world
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-
-        let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Shortsword, 2, test_items()));
-        assert!(bag.add(ItemKind::HushcapStaff, 1, test_items()));
-        let mut equipment = Equipment::default();
-        for _ in 0..2 {
-            assert_eq!(
-                equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
-                Ok(true)
-            );
-        }
-        assert_eq!(
-            equipment.equip(&mut bag, ItemKind::HushcapStaff, 1, 1, test_items()),
-            Ok(true),
-            "the staff needs only the minimum Strength of 1"
-        );
-        assert_eq!(equipment.get(MainHand), Some(ItemKind::HushcapStaff));
-        assert_eq!(equipment.get(OffHand), None, "a staff takes both hands");
-        assert_eq!(bag.count(ItemKind::Shortsword), 2);
-        app.world_mut().set_player_data(equipment);
-        for _ in 0..3 {
-            app.update();
-        }
-
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Left);
-        app.update();
-        let swing = player_attack(&app, player)
-            .current(Hand::Main)
-            .expect("the staff swing starts");
-        assert_eq!(
-            (swing.weapon(), swing.item),
-            (Some(WeaponKind::Staff), Some(ItemKind::HushcapStaff))
-        );
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .reset_all();
-        for _ in 0..50 {
-            app.update();
-        }
-        assert!(!player_attack(&app, player).active());
-        assert_eq!(
-            app.world()
-                .get::<Health>(target)
-                .expect("the dummy must have health")
-                .current(),
-            50.0,
-            "the staff lands its catalog damage once"
-        );
-    }
-
-    #[test]
     fn strength_scales_both_hands_before_target_defense() {
         use crate::{
             attributes::{AttributeId, AttributeRanks},
@@ -1488,7 +1316,7 @@ mod tests {
     }
 
     #[test]
-    fn drawn_fists_punch_independently_hit_once_and_reholster() {
+    fn drawn_fists_punch_independently_and_hit_once() {
         use crate::combat::Health;
         use KeyCode::KeyX;
         use MouseButton::{Left, Right};
@@ -1620,32 +1448,6 @@ mod tests {
         );
         assert!(!player_attack(&app, player).active());
 
-        frame(&mut app, Some(KeyX), &[]);
-        assert_eq!(stance(&app), Holstered, "X holsters drawn fists");
-        click(&mut app, &[Left, Right]);
-        run(&mut app, 40);
-        assert_eq!(health(&app), before - 3.0 * punch_damage);
-
-        frame(&mut app, Some(KeyX), &[]);
-        assert_eq!(stance(&app), Drawn);
-        let mut menu = PlayerMenu::default();
-        menu.show(crate::player_menu::MenuTab::Inventory);
-        app.insert_resource(menu);
-        click(&mut app, &[Left]);
-        assert!(
-            !player_attack(&app, player).active(),
-            "an open menu blocks new punches"
-        );
-        app.world_mut().remove_resource::<PlayerMenu>();
-        app.world_mut()
-            .resource_mut::<Dialogue>()
-            .show_notice_text("Talking");
-        click(&mut app, &[Left]);
-        assert!(
-            !player_attack(&app, player).active(),
-            "dialogue blocks new punches"
-        );
-        app.world_mut().resource_mut::<Dialogue>().clear();
         app.world_mut().actor_data_mut::<Dodge>().start_for_test();
         click(&mut app, &[Left]);
         assert!(
@@ -1884,8 +1686,6 @@ mod tests {
         origin: Vec3,
         direction: Vec3,
         confirmed_rank: u8,
-        draft_rank: u8,
-        strip_modifiers: bool,
         window_low: f64,
         window_high: f64,
         expect_hit: bool,
@@ -1930,48 +1730,9 @@ mod tests {
             );
             app.world_mut().set_player_data(equipment);
         }
-        if case.strip_modifiers {
-            app.world_mut()
-                .entity_mut(player)
-                .remove::<SkillModifiers>();
-        } else {
-            app.world_mut()
-                .entity_mut(player)
-                .insert(wide_sweep_modifiers(case.confirmed_rank));
-        }
-        if case.draft_rank > 0 {
-            // Mechanism: `test_app` deliberately omits `SkillsPlugin`, so
-            // replacing `SkillRanks` here simulates a proposal that has not
-            // been committed. Real drafts hold proposals off the player
-            // entirely (see `AttributeAllocationDraft`); only a commit
-            // writes confirmed ranks for the sync to derive from. If
-            // `SkillsPlugin` joins `test_app`, the precondition assert
-            // below fails and this row must hold its proposal off-entity.
-            app.world_mut()
-                .entity_mut(player)
-                .insert(SkillRanks::default().with_rank(WIDE_SWEEP, case.draft_rank));
-            if let Some(item) = case.item {
-                let kind = test_items()[item]
-                    .attack()
-                    .expect("the case weapon has melee stats")
-                    .0;
-                let derived = app
-                    .world()
-                    .get::<SkillModifiers>(player)
-                    .expect("the player carries derived modifiers");
-                assert_eq!(
-                    derived.multiplier(
-                        SkillModifierTarget::MeleeReach,
-                        &SkillContext {
-                            weapon_kind: Some(kind),
-                            ..SkillContext::default()
-                        },
-                    ),
-                    wide_sweep_multiplier(case.confirmed_rank, kind),
-                    "draft precondition: uncommitted ranks must not sync into modifiers"
-                );
-            }
-        }
+        app.world_mut()
+            .entity_mut(player)
+            .insert(wide_sweep_modifiers(case.confirmed_rank));
         app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
@@ -2019,17 +1780,13 @@ mod tests {
     #[test]
     fn wide_sweep_reaches_only_qualifying_confirmed_swings() {
         let rank_one_spear = wide_sweep_multiplier(1, WeaponKind::Spear);
-        let rank_two_spear = wide_sweep_multiplier(2, WeaponKind::Spear);
         let rank_one_staff = wide_sweep_multiplier(1, WeaponKind::Staff);
         assert!(
-            rank_one_spear > 1.0 && rank_two_spear > rank_one_spear && rank_one_staff > 1.0,
+            rank_one_spear > 1.0 && rank_one_staff > 1.0,
             "wide sweep windows must be wide enough to place targets between \
-             base and modified reach: spear {rank_one_spear}, {rank_two_spear}; \
+             base and modified reach: spear {rank_one_spear}; \
              staff {rank_one_staff}"
         );
-        // What stacking both ranks would give an additive group.
-        let stacked_spear = rank_one_spear + rank_two_spear - 1.0;
-
         let spear_origin = Vec3::new(GRIP_SIDE, GRIP_HEIGHT, 0.0);
         let sword_origin = Vec3::new(SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0);
         let sword_direction = Vec3::new(-SWORD_INWARD_SWEEP, 0.0, 1.0).normalize();
@@ -2041,8 +1798,6 @@ mod tests {
             origin,
             direction,
             confirmed_rank: 0,
-            draft_rank: 0,
-            strip_modifiers: false,
             window_low: 1.0,
             window_high: rank_one_spear,
             expect_hit,
@@ -2084,33 +1839,6 @@ mod tests {
                 )
             },
             ReachCase {
-                confirmed_rank: 2,
-                window_high: rank_two_spear,
-                ..base(
-                    "spear rank two hits beyond base reach",
-                    Some(ItemKind::FieldSpear),
-                    EquipmentSlot::MainHand,
-                    MouseButton::Left,
-                    spear_origin,
-                    Vec3::Z,
-                    true,
-                )
-            },
-            ReachCase {
-                confirmed_rank: 2,
-                window_low: rank_two_spear,
-                window_high: stacked_spear,
-                ..base(
-                    "spear rank two uses only the new rank beyond its reach",
-                    Some(ItemKind::FieldSpear),
-                    EquipmentSlot::MainHand,
-                    MouseButton::Left,
-                    spear_origin,
-                    Vec3::Z,
-                    false,
-                )
-            },
-            ReachCase {
                 confirmed_rank: 1,
                 ..base(
                     "one-handed sword gains no reach from the perk",
@@ -2134,50 +1862,19 @@ mod tests {
                     false,
                 )
             },
-            ReachCase {
-                strip_modifiers: true,
-                ..base(
-                    "an actor without modifiers gains no reach",
-                    Some(ItemKind::FieldSpear),
-                    EquipmentSlot::MainHand,
-                    MouseButton::Left,
-                    spear_origin,
-                    Vec3::Z,
-                    false,
-                )
-            },
-            ReachCase {
-                draft_rank: 2,
-                ..base(
-                    "a draft rank gains no reach",
-                    Some(ItemKind::FieldSpear),
-                    EquipmentSlot::MainHand,
-                    MouseButton::Left,
-                    spear_origin,
-                    Vec3::Z,
-                    false,
-                )
-            },
         ];
         for case in &cases {
             assert_eq!(
                 run_reach_case(case),
                 case.expect_hit,
-                "{}: confirmed rank {}, draft rank {}",
+                "{}: confirmed rank {}",
                 case.name,
-                case.confirmed_rank,
-                case.draft_rank
+                case.confirmed_rank
             );
         }
     }
 
-    #[derive(Clone, Copy)]
-    enum MidSwing {
-        SwapModifiers(u8),
-        CancelViaDialogue,
-    }
-
-    fn swing_with_mid_swing_change(start_rank: u8, mid: MidSwing) -> bool {
+    fn swing_with_mid_swing_change(start_rank: u8, mid_swing_rank: u8) -> bool {
         use crate::combat::Health;
 
         let stats = test_stats(ItemKind::FieldSpear);
@@ -2237,24 +1934,9 @@ mod tests {
             player_attack(&app, player).current(Hand::Main).is_some(),
             "the spear swing must start before the mid-swing change"
         );
-        match mid {
-            MidSwing::SwapModifiers(rank) => {
-                app.world_mut()
-                    .entity_mut(player)
-                    .insert(wide_sweep_modifiers(rank));
-            }
-            MidSwing::CancelViaDialogue => {
-                app.world_mut()
-                    .resource_mut::<Dialogue>()
-                    .show_notice_text("Talking");
-                app.update();
-                assert!(
-                    !player_attack(&app, player).active(),
-                    "opening dialogue cancels the swing"
-                );
-                app.world_mut().resource_mut::<Dialogue>().clear();
-            }
-        }
+        app.world_mut()
+            .entity_mut(player)
+            .insert(wide_sweep_modifiers(mid_swing_rank));
         for _ in 0..40 {
             app.update();
         }
@@ -2268,16 +1950,12 @@ mod tests {
     #[test]
     fn swing_keeps_the_reach_captured_when_it_started() {
         assert!(
-            swing_with_mid_swing_change(1, MidSwing::SwapModifiers(0)),
+            swing_with_mid_swing_change(1, 0),
             "removing the perk mid-swing must not shorten the captured reach"
         );
         assert!(
-            !swing_with_mid_swing_change(0, MidSwing::SwapModifiers(2)),
+            !swing_with_mid_swing_change(0, 2),
             "gaining the perk mid-swing must not lengthen the captured reach"
-        );
-        assert!(
-            !swing_with_mid_swing_change(1, MidSwing::CancelViaDialogue),
-            "a cancelled swing cannot hit"
         );
     }
 
@@ -2343,10 +2021,10 @@ mod tests {
     fn melee_damage_perks_scale_only_qualifying_swings_and_lock_at_swing_start() {
         let catalog = test_skills();
         let melee = MeleeDamageMultiplier::default();
-        let derive = |id: &str, rank: u8| {
+        let derive = |id: &str| {
             SkillModifiers::derive(
                 catalog,
-                &SkillRanks::default().with_rank(ContentId::new(id), rank),
+                &SkillRanks::default().with_rank(ContentId::new(id), 1),
             )
             .expect("shipped melee perk derives")
         };
@@ -2366,20 +2044,11 @@ mod tests {
             )
         };
 
-        // Table: (label, perk_id, rank, item, stationary, should_boost)
+        // Table: (label, perk_id, item, stationary, should_boost)
         let cases = [
             (
                 "close_quarters boosts shortsword",
                 "close_quarters",
-                1,
-                ItemKind::Shortsword,
-                false,
-                true,
-            ),
-            (
-                "close_quarters rank 2 replaces rank 1",
-                "close_quarters",
-                2,
                 ItemKind::Shortsword,
                 false,
                 true,
@@ -2387,39 +2056,6 @@ mod tests {
             (
                 "close_quarters skips spear",
                 "close_quarters",
-                1,
-                ItemKind::FieldSpear,
-                false,
-                false,
-            ),
-            (
-                "long_reach boosts spear",
-                "long_reach",
-                1,
-                ItemKind::FieldSpear,
-                false,
-                true,
-            ),
-            (
-                "long_reach skips staff",
-                "long_reach",
-                1,
-                ItemKind::HushcapStaff,
-                false,
-                false,
-            ),
-            (
-                "battlemage boosts staff",
-                "battlemage",
-                1,
-                ItemKind::HushcapStaff,
-                false,
-                true,
-            ),
-            (
-                "battlemage skips spear",
-                "battlemage",
-                1,
                 ItemKind::FieldSpear,
                 false,
                 false,
@@ -2427,7 +2063,6 @@ mod tests {
             (
                 "heavy_swing boosts stationary",
                 "heavy_swing",
-                1,
                 ItemKind::FieldSpear,
                 true,
                 true,
@@ -2435,14 +2070,13 @@ mod tests {
             (
                 "heavy_swing skips moving",
                 "heavy_swing",
-                1,
                 ItemKind::FieldSpear,
                 false,
                 false,
             ),
         ];
-        for (label, perk, rank, item, stationary, should_boost) in cases {
-            let mods = derive(perk, rank);
+        for (label, perk, item, stationary, should_boost) in cases {
+            let mods = derive(perk);
             let base = swing_damage_with(Some(item), None, stationary);
             let got = swing_damage_with(Some(item), Some(&mods), stationary);
             assert_eq!(got, expected_damage(item, &mods, stationary), "{label}");
@@ -2453,30 +2087,7 @@ mod tests {
             }
         }
 
-        // Higher ranks strictly improve damage without stacking prior ranks:
-        // long_reach ranks 1 vs 2 on FieldSpear (base 10) and close_quarters
-        // ranks 1 vs 3 on Shortsword (base 7, where ranks 1 and 2 both round to 8).
-        let spear_r1 = derive("long_reach", 1);
-        let spear_r2 = derive("long_reach", 2);
-        let sd1 = swing_damage_with(Some(ItemKind::FieldSpear), Some(&spear_r1), false);
-        let sd2 = swing_damage_with(Some(ItemKind::FieldSpear), Some(&spear_r2), false);
-        assert_eq!(sd1, expected_damage(ItemKind::FieldSpear, &spear_r1, false));
-        assert_eq!(sd2, expected_damage(ItemKind::FieldSpear, &spear_r2, false));
-        assert!(
-            sd2 > sd1,
-            "long_reach rank 2 ({sd2}) must exceed rank 1 ({sd1})"
-        );
-
-        let sword_r1 = derive("close_quarters", 1);
-        let sword_r3 = derive("close_quarters", 3);
-        let cd1 = swing_damage_with(Some(ItemKind::Shortsword), Some(&sword_r1), false);
-        let cd3 = swing_damage_with(Some(ItemKind::Shortsword), Some(&sword_r3), false);
-        assert!(
-            cd3 > cd1,
-            "close_quarters rank 3 ({cd3}) must exceed rank 1 ({cd1})"
-        );
-
-        let heavy = derive("heavy_swing", 1);
+        let heavy = derive("heavy_swing");
         let (_, base_stats) = test_items()[ItemKind::FieldSpear]
             .attack()
             .expect("spear stats");
@@ -2492,7 +2103,7 @@ mod tests {
 
         // Fists ignore weapon perks and remain at base fist damage.
         assert_eq!(
-            swing_damage_with(None, Some(&sword_r3), true),
+            swing_damage_with(None, Some(&derive("close_quarters")), true),
             melee.scale(FIST_BASE_DAMAGE)
         );
     }

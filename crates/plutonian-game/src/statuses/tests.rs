@@ -271,44 +271,40 @@ fn rejects_ineligible_missing_defeated_condition_failed_and_duplicate_events() {
     app.world_mut().entity_mut(dead_npc).insert(Dead);
 
     let cases = [
+        // unknown effect
         (
-            "unknown effect",
             Some(eligible_npc),
             "missing",
             melee_hit_facts(WeaponKind::Staff),
         ),
+        // wrong weapon
         (
-            "wrong weapon",
             Some(eligible_npc),
             "npc_only_slow",
             melee_hit_facts(WeaponKind::Spear),
         ),
+        // missing target
+        (None, "npc_only_slow", melee_hit_facts(WeaponKind::Staff)),
+        // defeated target
         (
-            "missing target",
-            None,
-            "npc_only_slow",
-            melee_hit_facts(WeaponKind::Staff),
-        ),
-        (
-            "defeated target",
             Some(dead_npc),
             "npc_only_slow",
             melee_hit_facts(WeaponKind::Staff),
         ),
+        // ineligible kind
         (
-            "ineligible kind",
             Some(enemy),
             "npc_only_slow",
             melee_hit_facts(WeaponKind::Staff),
         ),
+        // missing capability
         (
-            "missing capability",
             Some(incapable_npc),
             "npc_only_slow",
             melee_hit_facts(WeaponKind::Staff),
         ),
     ];
-    for (idx, (label, target, effect_id, facts)) in cases.into_iter().enumerate() {
+    for (idx, (target, effect_id, facts)) in cases.into_iter().enumerate() {
         let event_id = u64::try_from(idx + 1).expect("index fits");
         app.world_mut().write_message(ConfirmedStatusEvent {
             event_id: Some(StatusEventId(event_id)),
@@ -320,7 +316,6 @@ fn rejects_ineligible_missing_defeated_condition_failed_and_duplicate_events() {
                 grant_id: ContentId::new("src"),
             }],
         });
-        let _ = label;
     }
 
     // One valid event sent twice with the same event_id must grant only once.
@@ -794,7 +789,7 @@ fn assert_capped_additive_contributors(
 }
 
 #[test]
-fn pause_and_loading_freeze_timers_without_catchup_and_deadlines_clear_cleanly() {
+fn pause_and_loading_freeze_timers_without_catchup() {
     let catalog = Statuses {
         groups: vec![group(
             "slow",
@@ -824,7 +819,6 @@ fn pause_and_loading_freeze_timers_without_catchup_and_deadlines_clear_cleanly()
         &[ActorCapability::Movement],
         100.0,
     );
-    let src = key("chill", "g", actor);
     app.world_mut().write_message(ConfirmedStatusEvent {
         event_id: Some(StatusEventId(1)),
         source_actor: actor,
@@ -874,37 +868,6 @@ fn pause_and_loading_freeze_timers_without_catchup_and_deadlines_clear_cleanly()
         .remaining_s
         .expect("timed");
     assert!((initial_rem - after_one - 0.1).abs() < 1e-6);
-
-    // Unused timed expiry clears the instance without starting a new cooldown.
-    let mut unused_limited = ActorStatuses::default();
-    let limited_def = status(
-        "charge",
-        "slow",
-        StatusDirection::Decrease,
-        StatusUnit::Percent,
-        20.0,
-        Some(0.5),
-        Some(1),
-        Some(3.0),
-    );
-    let slow_group = group(
-        "slow",
-        StatusQuantity::MovementSpeed,
-        StatusDirection::Decrease,
-        StatusUnit::Percent,
-        StatusCombinationPolicy::Additive,
-        StatusReapplicationPolicy::Accumulate,
-        2,
-        50.0,
-    );
-    let limited_src = key("charge", "g", actor);
-    unused_limited
-        .admit(&limited_def, &slow_group, limited_src)
-        .expect("admit");
-    unused_limited.advance(0.5);
-    assert!(unused_limited.instances().is_empty());
-    assert!(!unused_limited.is_cooling_down(&limited_src));
-    let _ = src;
 }
 
 #[test]

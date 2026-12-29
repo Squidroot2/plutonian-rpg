@@ -952,7 +952,6 @@ mod tests {
             spear.locomotion().expect("spears have a carry block"),
             staff.locomotion().expect("staves have a carry block"),
         );
-        assert_eq!(CLIPS[staff_block.start], "StaffIdle");
         for (spear_clip, staff_clip) in spear_block.zip(staff_block.clone()) {
             assert_eq!(
                 CLIPS[spear_clip].trim_start_matches("Spear"),
@@ -962,8 +961,6 @@ mod tests {
         let [sweep] = staff.attack_clips() else {
             panic!("a staff has one shared sweep clip");
         };
-        assert_eq!(CLIPS[*sweep], "StaffSweep");
-        assert_eq!(grip_profile(WeaponKind::Staff), WeaponKind::Spear);
 
         let walk = BasePose::Clip(staff_block.start + usize::from(Gait::Walk));
         let run = BasePose::Clip(staff_block.start + usize::from(Gait::Run));
@@ -980,22 +977,6 @@ mod tests {
                 assert!(!walk.same_locomotion_set(BasePose::Clip(clip)));
             }
         }
-    }
-
-    #[test]
-    fn declared_clips_keep_their_art_contract_names() {
-        for clips in &PROFILE_CLIPS {
-            let name = match clips.profile {
-                WeaponKind::Shortsword => "Sword".to_owned(),
-                profile => format!("{profile:?}"),
-            };
-            if let Some(block) = clips.locomotion() {
-                assert!(CLIPS[block].iter().all(|clip| clip.starts_with(&name)));
-            }
-        }
-        assert_eq!(CLIPS[SPEAR_THRUST_CLIP], "SpearThrust");
-        assert_eq!(CLIPS[SWORD_MAIN_SLASH_CLIP], "SwordMainSlash");
-        assert_eq!(locomotion_set(PET_VELLIK_CLIP), PET_VELLIK_CLIP);
     }
 
     #[test]

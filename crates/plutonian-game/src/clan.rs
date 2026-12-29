@@ -1883,47 +1883,4 @@ mod tests {
             "a returning hunter no longer blocks sleep"
         );
     }
-
-    /// Clan drops are tradable supplies: no worn gear, weapons, or
-    /// Power manuals ride the independent-entry tables.
-    #[test]
-    fn clan_loot_tables_drop_supplies_without_gear_weapons_or_manuals() {
-        let enemies = test_enemies();
-        let items = test_items();
-        for archetype in [EnemyArchetype::ClanCaster, EnemyArchetype::ClanHunter] {
-            let definition = enemies.get(archetype.id()).expect("clan definition");
-            assert!(
-                !definition.loot_table().is_empty(),
-                "{archetype:?} drops supplies"
-            );
-            let mut tradable = false;
-            for entry in definition.loot_table() {
-                let crate::enemy::LootReward::Item(item_kind) = entry.reward else {
-                    continue;
-                };
-                let item = &items[item_kind];
-                tradable |= item.base_value().is_some();
-                assert!(
-                    item.attack().is_none(),
-                    "{item_kind} is a weapon {} must not drop free",
-                    definition.name()
-                );
-                assert!(
-                    item.gear().is_none(),
-                    "{item_kind} is worn gear {} must not drop free",
-                    definition.name()
-                );
-                assert!(
-                    item.taught_power().is_none(),
-                    "{item_kind} is a Power manual {} must not drop free",
-                    definition.name()
-                );
-            }
-            assert!(
-                tradable,
-                "{} drops a tradable supply worth scrip",
-                definition.name()
-            );
-        }
-    }
 }

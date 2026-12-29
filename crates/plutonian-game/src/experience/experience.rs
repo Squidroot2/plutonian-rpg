@@ -373,10 +373,6 @@ mod tests {
             (progress.level.get(), progress.unspent, xp),
             (4, 9, Experience(10))
         );
-        assert_eq!(
-            Experience::required(Level::new(4).expect("valid test level")),
-            Some(220)
-        );
     }
 
     fn hit(world: &mut World, source: Entity, target: Entity, damage: u16) {

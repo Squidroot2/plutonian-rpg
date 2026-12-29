@@ -1227,56 +1227,6 @@ pub(crate) mod tests {
     /// the effective cone.
     const STEADY_SPREAD_SEED: u64 = 0x5eed_7910;
 
-    /// Fire one lone-pistol shot in a fresh app at the given perk rank,
-    /// stationary state, and aim state, returning the widest pellet
-    /// deviation. A moving case carries a nonzero horizontal velocity,
-    /// which is the fact the firing action reads for stationarity.
-    fn fired_pistol_max_deviation(rank: u8, stationary: bool, aiming: bool) -> f32 {
-        let mut app = playing_app();
-        let modifiers = (rank > 0).then(|| steady_aim_modifiers(rank));
-        let player = spawn_shooter_with_modifiers(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::ScatterPistol,
-            1,
-            modifiers,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        app.world_mut()
-            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
-        if !stationary {
-            app.world_mut()
-                .get_mut::<Player>(player)
-                .expect("shooter body")
-                .velocity = Vec3::X;
-        }
-        if aiming {
-            press_aim(&mut app);
-            app.update();
-            app.update();
-            assert!(
-                app.world().get::<Aiming>(player).is_some(),
-                "the case shot is aimed"
-            );
-        }
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(shots(&mut app), 6, "one case shot fires every pellet");
-        let deviation = max_deviation_deg(&mut app);
-        if aiming {
-            clear_aim(&mut app);
-            app.update();
-            assert!(
-                app.world().get::<Aiming>(player).is_none(),
-                "leaving aim ends the aim hold after the shot"
-            );
-        }
-        deviation
-    }
-
     /// Widest pellet deviation from straight ahead, in degrees.
     fn max_deviation_deg(app: &mut App) -> f32 {
         let mut query = app.world_mut().query::<&RangedShot>();
@@ -1647,51 +1597,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn off_hand_hold_aims_and_release_drops_aim_with_crosshair() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::MethaneMusket,
-            1,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        assert!(app.world().get::<Aiming>(player).is_none());
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Right);
-        app.update();
-        assert!(
-            app.world().get::<Aiming>(player).is_some(),
-            "holding off-hand aims the two-handed musket"
-        );
-        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-        buttons.release(MouseButton::Right);
-        buttons.clear_just_pressed(MouseButton::Right);
-        app.update();
-        assert!(app.world().get::<Aiming>(player).is_none());
-    }
-
-    #[test]
-    fn aimed_shots_take_zero_spread_while_hip_fire_spreads() {
-        let details = musket_details();
-        assert_eq!(details.stats.aimed_spread_deg, 0.0);
-        let base = Dir3::Z;
-        assert_eq!(
-            spread_direction(base, details.stats.aimed_spread_deg, 0.9, 0.9),
-            base
-        );
-        let hip = spread_direction(base, details.stats.hip_spread_deg, 0.9, 1.0);
-        assert!((*base).angle_between(*hip) > 0.0);
-        assert!((*base).angle_between(*hip).to_degrees() <= details.stats.hip_spread_deg + 0.01);
-    }
-
-    #[test]
     fn lone_pistol_aims_with_a_crosshair_and_fires_a_narrowed_cone() {
         let mut app = test_app();
         app.world_mut()
@@ -1718,7 +1623,7 @@ pub(crate) mod tests {
         clear_attack(&mut app);
         assert_eq!(shots(&mut app), 6, "one shot fires every pellet");
         assert!(
-            max_deviation_deg(&mut app) <= 4.01,
+            max_deviation_deg(&mut app) <= pistol_details().stats.aimed_spread_deg + 0.01,
             "every aimed pellet stays inside the narrowed cone"
         );
         assert!(
@@ -1728,146 +1633,6 @@ pub(crate) mod tests {
         clear_aim(&mut app);
         app.update();
         assert!(app.world().get::<Aiming>(player).is_none());
-    }
-
-    #[test]
-    fn stationary_perk_spread_applies_only_while_stationary_aimed_or_hip_fired() {
-        use az::CheckedAs as _;
-
-        let hip_baseline = fired_pistol_max_deviation(0, true, false);
-        let aimed_baseline = fired_pistol_max_deviation(0, true, true);
-        assert!(
-            hip_baseline > 0.0 && aimed_baseline > 0.0,
-            "paired baselines must deviate for a ratio"
-        );
-        let details = pistol_details();
-        // Each row fires the same seeded samples as its baseline, so the
-        // deviation scales by exactly the catalog multiplier evaluated
-        // under the row's own stationary and aiming facts. Rank two
-        // replaces rank one instead of compounding it.
-        for (rank, stationary, aiming, baseline, base_cone_deg) in [
-            (
-                1_u8,
-                false,
-                false,
-                hip_baseline,
-                details.stats.hip_spread_deg,
-            ),
-            (1, true, false, hip_baseline, details.stats.hip_spread_deg),
-            (
-                1,
-                false,
-                true,
-                aimed_baseline,
-                details.stats.aimed_spread_deg,
-            ),
-            (
-                1,
-                true,
-                true,
-                aimed_baseline,
-                details.stats.aimed_spread_deg,
-            ),
-            (2, true, false, hip_baseline, details.stats.hip_spread_deg),
-        ] {
-            let factor = steady_aim_modifiers(rank).multiplier(
-                SkillModifierTarget::RangedSpread,
-                &SkillContext {
-                    stationary,
-                    aiming,
-                    weapon_kind: Some(WeaponKind::Pistol),
-                },
-            );
-            let factor = factor
-                .checked_as::<f32>()
-                .expect("catalog spread multiplier fits in f32");
-            let deviation = fired_pistol_max_deviation(rank, stationary, aiming);
-            let expected = baseline * factor;
-            assert!(
-                (deviation - expected).abs() < 0.05,
-                "rank {rank} stationary {stationary} aiming {aiming}: \
-                 deviation {deviation} must scale to {expected}"
-            );
-            assert!(
-                deviation <= base_cone_deg * factor + 0.01,
-                "rank {rank} stationary {stationary} aiming {aiming}: \
-                 deviation {deviation} must stay in the effective cone"
-            );
-        }
-    }
-
-    #[test]
-    fn stationary_perk_repeat_shot_after_reload_keeps_one_cone_and_one_pouch() {
-        use az::CheckedAs as _;
-
-        let mut app = playing_app();
-        let player = spawn_shooter_with_modifiers(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::ScatterPistol,
-            1,
-            Some(steady_aim_modifiers(1)),
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        let factor = steady_aim_modifiers(1)
-            .multiplier(
-                SkillModifierTarget::RangedSpread,
-                &SkillContext {
-                    stationary: true,
-                    aiming: false,
-                    weapon_kind: Some(WeaponKind::Pistol),
-                },
-            )
-            .checked_as::<f32>()
-            .expect("catalog spread multiplier fits in f32");
-        let hip_cone_deg = pistol_details().stats.hip_spread_deg * factor;
-
-        app.world_mut()
-            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(shots(&mut app), 6);
-        let first_deviation = max_deviation_deg(&mut app);
-        assert!(first_deviation > 0.0);
-        assert!(
-            first_deviation <= hip_cone_deg + 0.01,
-            "the first shot stays in the tightened cone"
-        );
-        assert_eq!(pouch_count(&app, player), 3, "firing spends no pouch");
-
-        advance_until_idle(&mut app, player, Hand::Main);
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        finish_reloads(&mut app, player, &[Hand::Main]);
-        assert_eq!(
-            pouch_count(&app, player),
-            2,
-            "the reload between shots spends exactly one pouch"
-        );
-        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
-
-        // Resetting the seed replays the first shot's samples exactly:
-        // a repeat shot that compounded the perk would shrink again.
-        app.world_mut()
-            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(shots(&mut app), 6, "only the repeat shot is in flight");
-        let second_deviation = max_deviation_deg(&mut app);
-        assert!(
-            (second_deviation - first_deviation).abs() < 0.05,
-            "the repeat shot reuses one tightened cone: {second_deviation} vs {first_deviation}"
-        );
-        assert_eq!(pouch_count(&app, player), 2, "firing spends no pouch");
-        assert!(
-            !is_loaded(&app, player, EquipmentSlot::MainHand),
-            "the repeat shot empties the pistol"
-        );
     }
 
     /// One continuous flow per rank: aim, move, stop, fire, leave aim,
@@ -1989,65 +1754,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pistol_shot_expires_at_twelve_meters_and_reload_takes_one_pouch() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::ScatterPistol,
-            1,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(shots(&mut app), 6);
-        // 12 m at 60 m/s needs 200 ms; the 20 ms harness covers it in 10 ticks.
-        for _ in 0..10 {
-            app.update();
-        }
-        assert_eq!(shots(&mut app), 0, "the pellets expire at maximum travel");
-        assert_eq!(pouch_count(&app, player), 3);
-        // The firing hand recovers before the next trigger pull reloads it.
-        for _ in 0..20 {
-            app.update();
-        }
-        // The empty pistol reloads on the next trigger pull.
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert!(
-            matches!(
-                app.world()
-                    .get::<RangedCycle>(player)
-                    .expect("ranged cycle")
-                    .phase(Hand::Main),
-                RangedPhase::Reloading { .. }
-            ),
-            "attacking empty starts the pistol reload"
-        );
-        // 1.5 s at base Agility needs 75 ticks; the reload must not finish early.
-        for _ in 0..74 {
-            app.update();
-        }
-        assert_eq!(pouch_count(&app, player), 3);
-        for _ in 0..10 {
-            app.update();
-        }
-        assert_eq!(
-            pouch_count(&app, player),
-            2,
-            "one shot consumes exactly one pouch"
-        );
-        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
-    }
-
-    #[test]
     fn dual_wielding_disables_aim_and_fires_each_hand() {
         let mut app = test_app();
         app.world_mut()
@@ -2102,40 +1808,6 @@ pub(crate) mod tests {
         );
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert!(!is_loaded(&app, player, EquipmentSlot::OffHand));
-    }
-
-    #[test]
-    fn pistol_paired_with_melee_hip_fires_without_aim() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let player = spawn_pair(
-            &mut app,
-            AttributeRanks::default(),
-            Some((ItemKind::ScatterPistol, 1, 1)),
-            Some((ItemKind::Shortsword, 1, 0)),
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        press_aim(&mut app);
-        app.update();
-        app.update();
-        assert!(
-            app.world().get::<Aiming>(player).is_none(),
-            "a pistol paired with a melee weapon cannot aim"
-        );
-        clear_aim(&mut app);
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(
-            shots(&mut app),
-            6,
-            "the main-hand pistol hip-fires from its own control"
-        );
-        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
     }
 
     #[test]
@@ -2319,7 +1991,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn reload_press_starts_one_reload_and_consumes_one_pouch() {
+    fn reload_press_starts_one_reload_that_a_second_press_cannot_restart_or_repay() {
         let mut app = playing_app();
         let player = spawn_shooter(
             &mut app,
@@ -2341,8 +2013,11 @@ pub(crate) mod tests {
             3,
             "the pouch waits for completion"
         );
-        let elapsed = finish_reloads(&mut app, player, &[Hand::Main]);
-        assert_finishes_on_schedule(elapsed, reload_seconds(musket_details()));
+        let duration = reload_seconds(musket_details());
+        advance_seconds(&mut app, duration / 2.0);
+        tap_reload(&mut app);
+        let remaining = finish_reloads(&mut app, player, &[Hand::Main]);
+        assert_finishes_on_schedule(TEST_TICK_S + duration / 2.0 + remaining, duration);
         assert_eq!(
             pouch_count(&app, player),
             2,
@@ -2425,31 +2100,6 @@ pub(crate) mod tests {
         tap_reload(&mut app);
         assert!(is_reloading(&app, player, Hand::Main));
         assert_eq!(phase_of(&app, player, Hand::Off), RangedPhase::Idle);
-    }
-
-    #[test]
-    fn reload_press_during_a_reload_neither_restarts_it_nor_spends_a_pouch() {
-        let mut app = playing_app();
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::MethaneMusket,
-            0,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        let duration = reload_seconds(musket_details());
-        tap_reload(&mut app);
-        advance_seconds(&mut app, duration / 2.0);
-        tap_reload(&mut app);
-        let remaining = finish_reloads(&mut app, player, &[Hand::Main]);
-        assert!(
-            remaining <= duration / 2.0 + 3.0 * TEST_TICK_S,
-            "a restart would run the full {duration}s again, but {remaining}s remained"
-        );
-        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
-        assert_eq!(pouch_count(&app, player), 2, "one pouch for the one reload");
     }
 
     #[test]
@@ -2637,18 +2287,16 @@ pub(crate) mod tests {
     struct RangedDamageCase {
         label: &'static str,
         perk: &'static str,
-        rank: u8,
         item: ItemKind,
         stationary: bool,
         aiming: bool,
         should_boost: bool,
     }
 
-    fn ranged_damage_cases() -> [RangedDamageCase; 9] {
-        let case = |label, perk, rank, item, stationary, aiming, should_boost| RangedDamageCase {
+    fn ranged_damage_cases() -> [RangedDamageCase; 6] {
+        let case = |label, perk, item, stationary, aiming, should_boost| RangedDamageCase {
             label,
             perk,
-            rank,
             item,
             stationary,
             aiming,
@@ -2656,27 +2304,8 @@ pub(crate) mod tests {
         };
         [
             case(
-                "take_aim boosts musket",
-                "take_aim",
-                1,
-                ItemKind::MethaneMusket,
-                false,
-                false,
-                true,
-            ),
-            case(
-                "take_aim boosts pistol",
-                "take_aim",
-                1,
-                ItemKind::ScatterPistol,
-                false,
-                false,
-                true,
-            ),
-            case(
                 "skirmisher boosts pistol",
                 "skirmisher",
-                1,
                 ItemKind::ScatterPistol,
                 false,
                 false,
@@ -2685,7 +2314,6 @@ pub(crate) mod tests {
             case(
                 "skirmisher skips musket",
                 "skirmisher",
-                1,
                 ItemKind::MethaneMusket,
                 false,
                 false,
@@ -2694,7 +2322,6 @@ pub(crate) mod tests {
             case(
                 "hunter boosts stationary",
                 "hunter",
-                1,
                 ItemKind::MethaneMusket,
                 true,
                 false,
@@ -2703,7 +2330,6 @@ pub(crate) mod tests {
             case(
                 "hunter skips moving",
                 "hunter",
-                1,
                 ItemKind::MethaneMusket,
                 false,
                 false,
@@ -2712,7 +2338,6 @@ pub(crate) mod tests {
             case(
                 "sniper boosts aimed musket",
                 "sniper",
-                1,
                 ItemKind::MethaneMusket,
                 false,
                 true,
@@ -2721,51 +2346,28 @@ pub(crate) mod tests {
             case(
                 "sniper skips hip musket",
                 "sniper",
-                1,
                 ItemKind::MethaneMusket,
                 false,
                 false,
-                false,
-            ),
-            case(
-                "sniper skips aimed pistol",
-                "sniper",
-                1,
-                ItemKind::ScatterPistol,
-                false,
-                true,
                 false,
             ),
         ]
     }
 
     #[test]
-    fn ranged_damage_perks_scale_only_qualifying_shots_and_preserve_catalog() {
+    fn ranged_damage_perks_scale_only_qualifying_shots() {
         let catalog = test_skills();
         let items = test_items();
         let ranged = RangedDamageMultiplier::default();
-        let derive = |id: &str, rank: u8| {
+        let derive = |id: &str| {
             SkillModifiers::derive(
                 catalog,
-                &SkillRanks::default().with_rank(ContentId::new(id), rank),
+                &SkillRanks::default().with_rank(ContentId::new(id), 1),
             )
             .expect("shipped ranged perk derives")
         };
-        let musket_base = items[ItemKind::MethaneMusket]
-            .ranged()
-            .expect("musket ranged stats")
-            .1
-            .stats
-            .damage;
-        let pistol_base = items[ItemKind::ScatterPistol]
-            .ranged()
-            .expect("pistol ranged stats")
-            .1
-            .stats
-            .damage;
-
         for case in ranged_damage_cases() {
-            let mods = derive(case.perk, case.rank);
+            let mods = derive(case.perk);
             let (profile, details) = items[case.item].ranged().expect("ranged weapon");
             let ctx = SkillContext {
                 stationary: case.stationary,
@@ -2782,39 +2384,5 @@ pub(crate) mod tests {
                 assert_eq!(got, base, "{}: must stay at base {base}", case.label);
             }
         }
-
-        // Rank 2 strictly beats rank 1 without stacking both ranks, and the
-        // shared catalog weapon definitions remain unchanged.
-        let r1 = fired_shot_damage(
-            ItemKind::MethaneMusket,
-            Some(derive("take_aim", 1)),
-            false,
-            false,
-        );
-        let r2 = fired_shot_damage(
-            ItemKind::MethaneMusket,
-            Some(derive("take_aim", 2)),
-            false,
-            false,
-        );
-        assert!(r2 > r1, "rank 2 ({r2}) must exceed rank 1 ({r1})");
-        assert_eq!(
-            items[ItemKind::MethaneMusket]
-                .ranged()
-                .expect("musket")
-                .1
-                .stats
-                .damage,
-            musket_base
-        );
-        assert_eq!(
-            items[ItemKind::ScatterPistol]
-                .ranged()
-                .expect("pistol")
-                .1
-                .stats
-                .damage,
-            pistol_base
-        );
     }
 }

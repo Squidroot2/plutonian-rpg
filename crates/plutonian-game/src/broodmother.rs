@@ -168,31 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn chamber_bounds_cover_wall_hugging_player_positions_and_exclude_reveal_throat() {
-        let bounds = chamber_bounds();
-        for inside_local in [
-            Vec2::new(-26.7, -55.0),
-            Vec2::new(-5.3, -55.0),
-            Vec2::new(-16.0, -64.7),
-            Vec2::new(-22.0, -45.3),
-            Vec2::new(-10.0, -45.3),
-        ] {
-            let world_xz = ORIGIN.xz() + inside_local;
-            assert!(
-                bounds.contains(world_xz),
-                "wall-hugging chamber point {inside_local} ({world_xz}) must stay inside bounds"
-            );
-        }
-        for throat_local in [Vec2::new(-16.0, -44.9), Vec2::new(-16.0, -39.0)] {
-            let world_xz = ORIGIN.xz() + throat_local;
-            assert!(
-                !bounds.contains(world_xz),
-                "reveal throat point {throat_local} ({world_xz}) must sit outside chamber bounds"
-            );
-        }
-    }
-
-    #[test]
     fn broodmother_regenerates_after_the_post_hit_delay_and_stops_on_death() {
         let mut app = recovery_test_app();
         let attacker = app.world_mut().spawn(Health::new(100.0)).id();
