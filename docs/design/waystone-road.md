@@ -34,7 +34,7 @@ Its cloth glows amber from the lamp inside, making it the first warm shape after
 The camp holds:
 
 - **A crafting station**, so repairs never require a walk back to Nivalis.
-- **A methane ice seam**, which renews with Nivalis Basin
+- **A methane ice seam**, which regrows on its own gathered-day cooldown
   and keeps the repair independent of Tovan's shop, or of Tovan being alive.
 - **His count book**, readable in the tent:
   years of nightly tallies in the same careful hand.

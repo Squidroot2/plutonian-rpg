@@ -2,8 +2,8 @@ use super::outpost;
 
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    DEFAULT_PLAYER_NAME, encounter, gather_pickup, load_session, place_player, placed_pickups,
-    save_at_checkpoint_bed, tap_key, tent_bed,
+    DEFAULT_PLAYER_NAME, SleepMenuChoice, encounter, gather_pickup, load_session, place_player,
+    placed_pickups, save_at_checkpoint_bed, sleep_through_menu, tap_key, tent_bed,
 };
 use crate::{
     GameState,
@@ -896,17 +896,8 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         .map(|(placement, ..)| placement.id)
         .expect("a renewable frost crystal seam in the shipped world");
     let clock_day = |app: &App| app.world().resource::<crate::save::RespawnClock>().day();
-    let gathered_day = |app: &App, id: crate::content::ContentId| {
-        app.world()
-            .resource::<crate::save::RespawnClock>()
-            .gathered_pickup_day(id)
-    };
-    let present = |app: &mut App, id: crate::content::ContentId| {
-        placed_pickups(app.world_mut())
-            .iter()
-            .filter(|(placement, ..)| placement.id == id)
-            .count()
-    };
+    let gathered_day = gathered_day_of;
+    let present = placed_count;
 
     // Gather one tuber and sleep at the tent bed, away from the source.
     // No enemy is killed at any point in this test.
@@ -965,44 +956,42 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
             "{id} must stay gathered after leaving and revisiting"
         );
     }
-    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
-    step_until(&mut app, 600, |world| {
-        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
-    });
-
-    // The first tuber returns on its own earlier deadline, while the
-    // later-gathered sources are still absent.
+    // Sleep away in Clara Abbey, with Nivalis Basin unloaded, using
+    // plain Sleep until the first tuber's deadline passes. The prior
+    // checkpoint is preserved; coming back, the first tuber returns
+    // exactly once on the visit while the later sources stay absent.
     let mut renewals = app
         .world()
         .resource::<Messages<crate::save::RenewArea>>()
         .get_cursor_current();
-    let mut sleeps = 0;
-    while present(&mut app, first) == 0 {
-        assert!(
-            sleeps < max_sleeps,
-            "a gathered plant must regrow without any kill"
-        );
-        save_at_checkpoint_bed(&mut app);
-        sleeps += 1;
-    }
+    let first_deadline = first_day + crate::save::RESPAWN_DAYS;
+    sleep_away_in_clara_abbey(&mut app, first_deadline);
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("plain sleep preserved the checkpoint")
+        .collected_pickups
+        .clone();
+    assert!(
+        checkpoint.contains(&first) && checkpoint.contains(&second) && checkpoint.contains(&seam),
+        "the prior checkpoint still records every gathered source"
+    );
+    assert_eq!(
+        present(&mut app, first),
+        1,
+        "the first tuber returns exactly once when its Area is next visited"
+    );
     assert_eq!(
         present(&mut app, second),
         0,
         "the later-gathered tuber must wait for its own later deadline"
     );
     assert_eq!(present(&mut app, seam), 0, "the seam is not due yet");
-    let checkpoint = app
-        .world()
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("the renewing sleep saved")
-        .collected_pickups
-        .clone();
-    assert!(!checkpoint.contains(&first), "the first plant renewed");
-    assert!(
-        checkpoint.contains(&second) && checkpoint.contains(&seam),
-        "the later sources are still gathered in the checkpoint"
-    );
+    place_player(&mut app, Vec3::new(9.45, 0.08, -3.55));
+    step_until(&mut app, 600, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+    });
 
     let mut sleeps = 0;
     while present(&mut app, second) == 0 || present(&mut app, seam) == 0 {
@@ -1013,6 +1002,19 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         save_at_checkpoint_bed(&mut app);
         sleeps += 1;
     }
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("the renewing sleep saved")
+        .collected_pickups
+        .clone();
+    assert!(
+        !checkpoint.contains(&first)
+            && !checkpoint.contains(&second)
+            && !checkpoint.contains(&seam),
+        "the checkpoint agrees every source renewed"
+    );
     let emitted: Vec<_> = renewals
         .read(app.world().resource::<Messages<crate::save::RenewArea>>())
         .map(|renewal| renewal.0)
@@ -1450,6 +1452,39 @@ fn area_ground_rejects_an_old_relay_roof() {
         &locations,
         &crate::content::test_areas(),
     );
+}
+
+fn gathered_day_of(app: &App, id: crate::content::ContentId) -> Option<u32> {
+    app.world()
+        .resource::<crate::save::RespawnClock>()
+        .gathered_pickup_day(id)
+}
+
+fn placed_count(app: &mut App, id: crate::content::ContentId) -> usize {
+    placed_pickups(app.world_mut())
+        .iter()
+        .filter(|(placement, ..)| placement.id == id)
+        .count()
+}
+
+/// Take the Clara pass to the abbey, plain-sleep at the guest bed until
+/// `deadline`, and take the pass back to Nivalis Basin.
+fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
+    super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
+    super::wait_for_transfer(app, AreaId::ClaraAbbey);
+    let arrival = crate::save::checkpoint_origin(crate::save::CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint")
+        .arrival;
+    while app.world().resource::<crate::save::RespawnClock>().day() < deadline {
+        sleep_through_menu(
+            app,
+            arrival,
+            "Clara Abbey guest bed",
+            SleepMenuChoice::Sleep,
+        );
+    }
+    super::use_portal(app, ShippedMouth::CLARA_PASS_EXIT);
+    super::wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
 fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {

@@ -608,8 +608,18 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     );
 }
 
-#[test]
-fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential() {
+/// Stage one absent Nivalis Basin record set (a dead disposable, a dead
+/// consequential guard, a wounded NPC, and a restocked-due merchant)
+/// plus the collected set holding one renewing and one one-time pickup.
+fn staged_absent_basin() -> (
+    LiveAreaRecords,
+    CollectedPickups,
+    Placements,
+    ContentId,
+    ContentId,
+    EncounterId,
+    EncounterId,
+) {
     let mut world = live_world();
     let placements = crate::content::test_placements().clone();
     let disposable_id = EncounterId::Added(ContentId::new("near_trail_worm"));
@@ -660,7 +670,6 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     for entity in [disposable, guard, npc, trader] {
         world.despawn(entity);
     }
-    let mut records = world.resource::<LiveAreaRecords>().clone();
     let renewing = placements
         .renewing_pickups(AreaId::NivalisBasin)
         .next()
@@ -671,8 +680,69 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
         .find(|entry| !entry.renews)
         .expect("a non-renewing pickup")
         .id;
-    let mut collected = CollectedPickups(BTreeSet::from([renewing, kept]));
+    (
+        world.resource::<LiveAreaRecords>().clone(),
+        CollectedPickups(BTreeSet::from([renewing, kept])),
+        placements,
+        renewing,
+        kept,
+        disposable_id,
+        guard_id,
+    )
+}
 
+#[test]
+fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential() {
+    // The two due sets are independent: a due pickup is forgotten (so
+    // the next visit regrows it) whether or not its Area renews, and a
+    // renewed Area's disposable records drop whether or not any pickup
+    // is due.
+    for (area_due, pickup_due) in [(true, true), (false, true), (true, false)] {
+        let (mut records, mut collected, placements, renewing, kept, disposable_id, _) =
+            staged_absent_basin();
+        let due_areas: &[AreaId] = if area_due {
+            &[AreaId::NivalisBasin]
+        } else {
+            &[]
+        };
+        let due_pickups: &[ContentId] = if pickup_due { &[renewing] } else { &[] };
+        records.apply_sleep(
+            RESTOCK_DAYS,
+            due_areas,
+            due_pickups,
+            &placements,
+            &mut collected,
+        );
+        assert_eq!(
+            collected.0.contains(&renewing),
+            !pickup_due,
+            "area_due={area_due} pickup_due={pickup_due}: due pickups are forgotten"
+        );
+        assert!(
+            collected.0.contains(&kept),
+            "area_due={area_due} pickup_due={pickup_due}: one-time pickups stay collected"
+        );
+        assert_eq!(
+            records
+                .state(AreaId::NivalisBasin)
+                .encounters
+                .contains_key(&disposable_id),
+            !area_due,
+            "area_due={area_due} pickup_due={pickup_due}: disposable records follow Area renewal"
+        );
+    }
+
+    // With both due, consequential records, NPC healing, and merchant
+    // restock keep their existing behavior.
+    let (mut records, mut collected, placements, renewing, kept, disposable_id, guard_id) =
+        staged_absent_basin();
+    assert!(collected.0.contains(&renewing) && collected.0.contains(&kept));
+    assert!(
+        records
+            .state(AreaId::NivalisBasin)
+            .encounters
+            .contains_key(&disposable_id)
+    );
     records.apply_sleep(
         RESTOCK_DAYS,
         &[AreaId::NivalisBasin],
