@@ -235,6 +235,7 @@ Quests advance on:
 | `SessionStart` | A new game begins. |
 
 `Event`, `Action`, `Ate`, `LearnedPower`, and `CastPower` only count while the quest is waiting for them and are never remembered.
+Validation rejects `LearnedPower` and `CastPower` in `starts_when` or with `credit_early: true`.
 To give credit for something done early, add a transition on the remembered form
 (`HasFact`, `LocationDiscovered`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
 `Always` or `FromQuestStart`) with `credit_early: true`,

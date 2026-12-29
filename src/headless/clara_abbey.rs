@@ -983,10 +983,13 @@ fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
     let saved_next_key = app.world().actor_data::<Inventory>().next_key;
     app.world_mut().actor_data_mut::<Inventory>().next_key = u32::MAX;
     let reply = talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
-    assert!(
-        reply.to_lowercase().contains("full"),
-        "expected full-pack refusal, got {reply:?}"
-    );
+    let expected = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .profile(NpcId::Brannoc)
+        .expect("Brannoc dialogue profile")
+        .outcome_text("accept_frost_pulse", "bag_full");
+    assert_eq!(reply, expected, "expected full-pack refusal");
     assert_eq!(quest_status(&app, "outward_frost_pulse"), None);
     assert_eq!(manual_count(&app, "frost_pulse_manual"), 0);
 
@@ -1016,10 +1019,13 @@ fn mystic_background_is_acknowledged_when_joining_via_outward_elder_without_skip
         .entity_mut(player)
         .insert(BackgroundId::Mystic);
     let reply = talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
-    assert!(
-        reply.contains("steady your sight") || reply.contains("past training"),
-        "expected Mystic flavor acknowledgment, got {reply:?}"
-    );
+    let expected = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .profile(NpcId::Brannoc)
+        .expect("Brannoc dialogue profile")
+        .outcome_text("join_order", "join_mystic");
+    assert_eq!(reply, expected, "expected Mystic flavor acknowledgment");
     assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
     assert!(
         offered_topics(&mut app, NpcId::Brannoc).contains(&"accept_frost_pulse".to_owned()),
