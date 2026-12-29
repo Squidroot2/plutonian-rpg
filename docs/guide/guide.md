@@ -35,7 +35,9 @@ Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's c
 Sleeping clears unlooted corpses of ordinary creatures (worms, roaches, Hushcaps),
 while consequential one-of-a-kind corpses remain until looted.
 After six quiet days without killing ordinary creatures in an area,
-that area's ordinary creatures and gathered plants replenish.
+that area's ordinary creatures replenish.
+Gathered plants and material outcrops regrow six days after you gather each one,
+on its own schedule and whether or not you kill anything.
 
 When defeated, **Continue** restores your latest **Sleep and Save** checkpoint (or restarts a new run if you have not saved yet).
 Ordinary **Sleep** does not update your checkpoint.

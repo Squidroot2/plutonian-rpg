@@ -1,6 +1,6 @@
 use super::{clock, plugin, save_io, slot, snapshot, systems, types};
 
-pub use clock::{PlutonianDate, RenewArea, RespawnClock, Weekday};
+pub use clock::{PlutonianDate, RenewArea, RenewPickup, RespawnClock, Weekday};
 pub(crate) use plugin::SAVE_NOTICE_DURATION_SECONDS;
 pub use plugin::{SaveNotice, SavePlugin};
 pub(crate) use save_io::read_save;
@@ -24,7 +24,7 @@ pub(crate) use types::{CheckpointOrigin, SavedExperience, SavedNpc, SavedPickup,
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x44\x00";
+pub(super) const HEADER: &[u8; 6] = b"PLUT\x45\x00";
 pub const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 

@@ -366,6 +366,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
             PlacedPickup {
                 id: ContentId::new("worm_nest_batteries"),
                 area: AreaId::WormNest,
+                renews: false,
             },
             Transform::from_xyz(5.0, 2.0, 3.0),
         ))
@@ -406,6 +407,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
             PlacedPickup {
                 id: ContentId::new("worm_nest_batteries"),
                 area: AreaId::WormNest,
+                renews: false,
             },
             Transform::from_xyz(5.0, 2.0, 3.0),
         ))
@@ -674,6 +676,7 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     records.apply_sleep(
         RESTOCK_DAYS,
         &[AreaId::NivalisBasin],
+        &[renewing],
         &placements,
         &mut collected,
     );

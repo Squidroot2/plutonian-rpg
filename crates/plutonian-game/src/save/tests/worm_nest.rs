@@ -159,6 +159,7 @@ fn assert_threshold_bed_save_survives_title_load(
             (AreaId::OldRelay, 4),
             (AreaId::WormNest, 0),
         ]),
+        gathered_pickup_days: BTreeMap::new(),
         auditor_meeting_day: None,
     };
     let mut bed_renewals = rolled_back

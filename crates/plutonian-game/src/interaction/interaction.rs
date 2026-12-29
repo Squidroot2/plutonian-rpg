@@ -28,7 +28,10 @@ use crate::{
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
-    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, SaveNotice, checkpoint_origin},
+    save::{
+        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice,
+        checkpoint_origin,
+    },
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -724,6 +727,17 @@ type LessonFacts<'w, 's> = Single<
     With<Player>,
 >;
 
+/// A renewing source starts its own regrowth cooldown on the day it was
+/// gathered; nothing else moves that day. Worlds without the save clock
+/// have no checkpoints to persist a cooldown into.
+fn record_renewing_gather(clock: &mut Option<ResMut<RespawnClock>>, placement: &PlacedPickup) {
+    if placement.renews
+        && let Some(clock) = clock.as_deref_mut()
+    {
+        clock.record_gathered_pickup(placement.id);
+    }
+}
+
 fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: WaystoneState) {
     commands.trigger(RepairWaystone {
         waystone: entity,
@@ -767,10 +781,11 @@ fn interact(
         MessageWriter<BedRequest>,
     ),
     spatial: SpatialQuery,
-    (mut next, log, hostility): (
+    (mut next, log, hostility, mut clock): (
         ResMut<NextState<GameState>>,
         Option<Res<PlayerMenu>>,
         Option<Res<Hostility>>,
+        Option<ResMut<RespawnClock>>,
     ),
 ) {
     if dialogue.is_open()
@@ -858,6 +873,7 @@ fn interact(
                 {
                     if let Some(placement) = placement {
                         collected.0.insert(placement.id);
+                        record_renewing_gather(&mut clock, placement);
                     }
                     finish_pickup(&mut commands, entity);
                 }

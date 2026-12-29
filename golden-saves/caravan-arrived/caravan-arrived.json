@@ -761,7 +761,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 68,
+  "format_version": 69,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -1054,6 +1054,7 @@
     "last_kill_days": {
       "nivalis_basin": 0
     },
+    "gathered_pickup_days": {},
     "day": 1,
     "hostile_groups": {},
     "unlocked_shops": [

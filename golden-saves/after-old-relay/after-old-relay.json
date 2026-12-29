@@ -415,7 +415,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 68,
+  "format_version": 69,
   "inventory": {
     "entries": [
       {
@@ -603,6 +603,7 @@
   "world": {
     "auditor_meeting_day": null,
     "last_kill_days": {},
+    "gathered_pickup_days": {},
     "day": 0,
     "hostile_groups": {},
     "unlocked_shops": []

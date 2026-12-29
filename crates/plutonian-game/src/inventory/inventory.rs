@@ -375,6 +375,7 @@ fn spawn_placed_pickup(
     commands.entity(entity).insert(PlacedPickup {
         id: placement.id,
         area: placement.area,
+        renews: placement.renews,
     });
     entity
 }
@@ -503,10 +504,13 @@ fn ground_pickups(
     }
 }
 
-/// Return the gathered pickups that renew with their area and forget that they
-/// were collected, so the next checkpoint and the live world agree.
+/// Regrow each gathered renewing pickup whose own cooldown ended and
+/// forget that it was collected, so the live world and the next
+/// checkpoint agree. Encounter renewal neither triggers nor is triggered
+/// by this: a pickup fires exactly once because its collected ID (and
+/// its clock entry, cleared at sleep) is gone after the first regrowth.
 pub(crate) fn renew_pickups(
-    mut renewals: MessageReader<crate::save::RenewArea>,
+    mut renewals: MessageReader<crate::save::RenewPickup>,
     items: Res<Items>,
     mut commands: Commands,
     assets: Res<GameAssets>,
@@ -516,17 +520,18 @@ pub(crate) fn renew_pickups(
     spatial: SpatialQuery,
 ) {
     for renewal in renewals.read() {
-        for placement in placements.renewing_pickups(renewal.0) {
-            if !collected.0.remove(&placement.id) {
-                continue;
-            }
-            let position = ground_position(
-                &spatial,
-                placement.position.into(),
-                &SpatialQueryFilter::default(),
-            );
-            spawn_placed_pickup(&items, &mut commands, &assets, &gltfs, placement, position);
+        let Some(placement) = placements.pickup(renewal.0).filter(|entry| entry.renews) else {
+            continue;
+        };
+        if !collected.0.remove(&placement.id) {
+            continue;
         }
+        let position = ground_position(
+            &spatial,
+            placement.position.into(),
+            &SpatialQueryFilter::default(),
+        );
+        spawn_placed_pickup(&items, &mut commands, &assets, &gltfs, placement, position);
     }
 }
 pub fn find_drop_position(

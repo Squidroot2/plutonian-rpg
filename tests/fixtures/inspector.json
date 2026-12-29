@@ -70,7 +70,9 @@
       "next_key": 3
     }
   },
-  "collected_pickups": [],
+  "collected_pickups": [
+    "south_basin_tuber_east"
+  ],
   "corpse_loot": {
     "guard_west": [
       {
@@ -422,7 +424,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 68,
+  "format_version": 69,
   "inventory": {
     "entries": [
       {
@@ -959,6 +961,9 @@
   "world": {
     "auditor_meeting_day": null,
     "last_kill_days": {},
+    "gathered_pickup_days": {
+      "south_basin_tuber_east": 0
+    },
     "day": 0,
     "hostile_groups": {
       "nivalis_outpost": "Permanent"
