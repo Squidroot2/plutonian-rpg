@@ -715,3 +715,75 @@ pub fn test_items() -> &'static Items {
         items
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::test_support::RELAY_PIKE;
+
+    #[test]
+    fn invalid_item_definitions_are_rejected_naming_the_entry() {
+        let duplicated = format!("[{RELAY_PIKE}{RELAY_PIKE}]");
+        let Err(error) = ron::from_str::<Items>(&duplicated) else {
+            panic!("duplicate item IDs must be rejected");
+        };
+        assert!(error.to_string().contains("Duplicate item ID relay_pike"));
+
+        let cases: [(ItemKind, fn(&mut ItemDefinition)); 6] = [
+            (ItemKind::Scrap, |item| item.base_value = Some(0)),
+            (ItemKind::BeaconCore, |item| item.base_value = Some(1)),
+            (ItemKind::Trident, |item| {
+                let ItemType::Weapon {
+                    melee: Some(form), ..
+                } = &mut item.kind
+                else {
+                    panic!("the trident is a melee weapon");
+                };
+                form.stats.reach_m = -1.0;
+            }),
+            (ItemKind::HealingPotion, |item| {
+                item.kind = ItemType::Consumable {
+                    effect: ConsumableEffect::Heal { strength: 0 },
+                    duration_s: 1.0,
+                };
+            }),
+            (ItemKind::HealingPotion, |item| {
+                item.kind = ItemType::Consumable {
+                    effect: ConsumableEffect::Heal { strength: 1 },
+                    duration_s: 0.0,
+                };
+            }),
+            (ItemKind::FrostCrystal, |item| {
+                item.outcrop_model = Some("textures/not_a_model.png".into());
+            }),
+        ];
+        for (id, mutate) in cases {
+            let mut items = test_items().clone();
+            mutate(items.definitions.get_mut(&id).expect("a required item"));
+            let error = items.validate().expect_err("an invalid item must fail");
+            assert!(
+                error.contains(Items::PATH) && error.contains(id.as_str()),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_manual_teaching_an_unknown_power_is_rejected() {
+        let mut items = test_items().clone();
+        items
+            .definitions
+            .get_mut(&ItemKind::HealManual)
+            .expect("a required item")
+            .kind = ItemType::Manual {
+            power: ContentId::new("missing_power"),
+        };
+        let error = items
+            .validate_powers(crate::content::test_powers())
+            .expect_err("an unknown taught Power must fail");
+        assert!(
+            error.contains("heal_manual") && error.contains("missing_power"),
+            "{error}"
+        );
+    }
+}

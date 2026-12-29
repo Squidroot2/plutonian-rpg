@@ -403,15 +403,20 @@ mod tests {
         test_backgrounds()
     }
 
-    fn file() -> String {
-        include_str!("../../../../data/backgrounds/catalog.background.ron").to_owned()
-    }
-
-    fn invalid(reason: &str, file: String) -> String {
-        let catalog: Backgrounds = ron::from_str(&file).expect("an invalid entry still parses");
+    fn invalid(reason: &str, mutate: impl FnOnce(&mut Backgrounds)) -> String {
+        let mut catalog = catalog();
+        mutate(&mut catalog);
         catalog
             .validate(test_items(), test_powers(), test_recipes())
             .expect_err(reason)
+    }
+
+    fn entry(catalog: &mut Backgrounds, id: BackgroundId) -> &mut BackgroundDefinition {
+        catalog
+            .backgrounds
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("every background ships in the catalog")
     }
 
     #[test]
@@ -450,47 +455,49 @@ mod tests {
 
     #[test]
     fn background_entries_need_known_items_powers_recipes_and_ranks_in_range() {
-        let error = invalid(
-            "unknown gear must be rejected",
-            file().replacen("\"longsword\"", "\"missing_blade\"", 1),
-        );
+        use BackgroundId::{Mystic, Rogue, Soldier};
+
+        let error = invalid("unknown gear must be rejected", |catalog| {
+            entry(catalog, Soldier).gear.push(Gear {
+                slot: EquipmentSlot::Helmet,
+                item: ItemKind::parse("missing_blade").expect("a valid key"),
+            });
+        });
         assert!(error.contains("soldier") && error.contains("missing_blade"));
 
-        let error = invalid(
-            "unknown powers must be rejected",
-            file().replacen("\"crystal_bolt\"", "\"missing_power\"", 1),
-        );
+        let error = invalid("unknown powers must be rejected", |catalog| {
+            entry(catalog, Mystic)
+                .powers
+                .push(ContentId::new("missing_power"));
+        });
         assert!(error.contains("mystic") && error.contains("missing_power"));
 
-        let error = invalid(
-            "unknown starting recipes must be rejected",
-            file().replacen(
-                "recipes: [\"methane_pouch\"]",
-                "recipes: [\"missing_recipe\"]",
-                1,
-            ),
-        );
+        let error = invalid("unknown starting recipes must be rejected", |catalog| {
+            entry(catalog, Rogue)
+                .recipes
+                .push(ContentId::new("missing_recipe"));
+        });
         assert!(error.contains("rogue") && error.contains("missing_recipe"));
 
-        let error = invalid(
-            "out-of-range ranks must be rejected",
-            file().replacen("vitality: 17", "vitality: 0", 1),
-        );
+        let error = invalid("out-of-range ranks must be rejected", |catalog| {
+            entry(catalog, Soldier).ranks.vitality = 0;
+        });
         assert!(error.contains("soldier") && error.contains("Vitality"));
 
         let error = invalid(
             "two-handed main hands must leave the off hand empty",
-            file().replacen(
-                "(slot: Body, item: \"robes\")",
-                "(slot: Body, item: \"robes\"), (slot: OffHand, item: \"light_shield\")",
-                1,
-            ),
+            |catalog| {
+                entry(catalog, Mystic).gear.push(Gear {
+                    slot: EquipmentSlot::OffHand,
+                    item: ItemKind::CarapaceShield,
+                });
+            },
         );
         assert!(error.contains("mystic") && error.contains("both hands"));
 
         let error = invalid(
             "gear above the background's Strength must be rejected",
-            file().replacen("strength: 17", "strength: 1", 1),
+            |catalog| entry(catalog, Soldier).ranks.strength = 1,
         );
         assert!(error.contains("soldier") && error.contains("Strength"));
     }
@@ -522,16 +529,14 @@ mod tests {
 
     #[test]
     fn scrip_tiers_that_grant_for_none_or_decrease_are_rejected() {
-        let error = invalid(
-            "the None tier must grant nothing",
-            file().replacen("none: 0", "none: 5", 1),
-        );
+        let error = invalid("the None tier must grant nothing", |catalog| {
+            catalog.scrip.none = 1;
+        });
         assert!(error.contains("None"));
 
-        let error = invalid(
-            "tiers must not decrease",
-            file().replacen("medium: 75", "medium: 10", 1),
-        );
+        let error = invalid("tiers must not decrease", |catalog| {
+            catalog.scrip.low = catalog.scrip.medium + 1;
+        });
         assert!(error.contains("Low") || error.contains("decrease"));
     }
 }

@@ -4424,12 +4424,10 @@ mod tests {
         catalog.0[1]
             .starts_when
             .push(Condition::QuestCompleted(QuestId::new("missing")));
-        assert!(
-            catalog
-                .validate()
-                .expect_err("unknown ID")
-                .contains("missing")
-        );
+        let error = catalog.validate().expect_err("unknown ID");
+        for needle in [catalog.0[1].id.key(), "starts_when", "missing"] {
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
 
         let mut catalog = shipped.clone();
         catalog.0[0].completion_xp = 0;
@@ -4469,7 +4467,9 @@ mod tests {
                 crate::content::test_powers(),
             )
             .expect_err("unknown NPC dependency must fail validation");
-        assert!(error.contains("nonexistent_npc"));
+        for needle in [catalog.0[0].id.key(), "depends_on", "nonexistent_npc"] {
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
     }
 
     #[test]
