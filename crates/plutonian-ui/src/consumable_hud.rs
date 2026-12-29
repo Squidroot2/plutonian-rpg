@@ -29,8 +29,11 @@ const EMPTY_COUNT_COLOR: Color = Color::srgba(0.62, 0.66, 0.70, 0.65);
 /// Canonical mapping from consumable item kind to its HUD icon asset path.
 /// Each consumable carries its own glyph derived from the item;
 /// a Power's faceted glyph is never reused here.
-const CONSUMABLE_ICONS: &[(ItemKind, &str)] =
-    &[(ItemKind::HealingPotion, "ui/consumable_healing_potion.png")];
+const CONSUMABLE_ICONS: &[(ItemKind, &str)] = &[
+    (ItemKind::HealingPotion, "ui/consumable_healing_potion.png"),
+    (ItemKind::MethaneBomb, "ui/consumable_methane_bomb.png"),
+    (ItemKind::FrostBomb, "ui/consumable_frost_bomb.png"),
+];
 
 pub(crate) struct ConsumableHudPlugin;
 

@@ -1,5 +1,5 @@
 use super::{
-    arbitrary, cast, checkpoint, crafting, creation, dialogue, inn_cellar, map, orbit,
+    arbitrary, bombs, cast, checkpoint, crafting, creation, dialogue, inn_cellar, map, orbit,
     outdoor_area, power_cavern, quest_hud, relay, roster, settings, sleep_allocation, worm_nest,
 };
 
@@ -47,9 +47,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --trapper-ridge | --relay | --power-cavern | --roster | --outfits | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --bombs | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --trapper-ridge | --relay | --power-cavern | --roster | --outfits | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).\n\
+    --bombs Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --creation  Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
@@ -96,6 +97,7 @@ pub(super) enum ShotSuite {
     Documentation,
     Map,
     Cast,
+    Bombs,
     Crafting,
     WormNest,
     InnCellar,
@@ -167,6 +169,7 @@ pub(super) enum ShotStep {
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
     Cast(cast::Step),
+    Bombs(bombs::Step),
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
@@ -236,7 +239,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     if suite != ShotSuite::Documentation && suite != ShotSuite::QuestHud {
         crate::ui::settings::hide_fps_for_capture(&mut app);
     }
-    if suite == ShotSuite::Cast || uncapped {
+    if matches!(suite, ShotSuite::Cast | ShotSuite::Bombs) || uncapped {
         app.insert_resource(WinitSettings::continuous());
     }
     if suite == ShotSuite::Crafting {
@@ -301,6 +304,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 drive_world.run_if(resource_equals(ShotSuite::Documentation)),
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
+                bombs::drive_input.run_if(resource_equals(ShotSuite::Bombs)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
                 inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
                 outdoor_area::drive.run_if(
@@ -326,8 +330,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         )
         .add_systems(
             PostUpdate,
-            cast::drive_captures
-                .run_if(resource_equals(ShotSuite::Cast))
+            (
+                cast::drive_captures.run_if(resource_equals(ShotSuite::Cast)),
+                bombs::drive_captures.run_if(resource_equals(ShotSuite::Bombs)),
+            )
                 .run_if(in_state(GameState::Playing)),
         );
 
@@ -395,6 +401,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             return Ok(None);
         } else if arg == "--map"
             || arg == "--cast"
+            || arg == "--bombs"
             || arg == "--crafting"
             || arg == "--creation"
             || arg == "--worm-nest"
@@ -415,6 +422,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
                 Some("--cast") => ShotSuite::Cast,
+                Some("--bombs") => ShotSuite::Bombs,
                 Some("--worm-nest") => ShotSuite::WormNest,
                 Some("--inn-cellar") => ShotSuite::InnCellar,
                 Some("--clara-abbey") => ShotSuite::ClaraAbbey,
@@ -576,6 +584,7 @@ fn drive_title(
                         }
                         ShotSuite::Map
                         | ShotSuite::Cast
+                        | ShotSuite::Bombs
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
                         | ShotSuite::InnCellar

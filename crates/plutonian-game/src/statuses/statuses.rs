@@ -9,10 +9,11 @@ use crate::{
     attributes::PowerStrengthMultiplier,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::{
-        ActorCapability, ActorKind, ContentId, ItemKind, Powers, StatusAttackKind,
-        StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
-        StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient,
-        StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
+        ActorCapability, ActorKind, ConsumableEffect, ContentId, ItemKind, Items, Powers,
+        StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
+        StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
+        StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses,
+        weapon_attack_kind,
     },
     dialogue::Dialogue,
     equipment::{Handedness, WeaponKind},
@@ -855,6 +856,9 @@ pub enum ConfirmedEventFacts {
     PowerHit {
         power_id: ContentId,
     },
+    ConsumableHit {
+        item: ItemKind,
+    },
     Cast {
         power_id: ContentId,
         /// The caster's Power strength when the cast completed.
@@ -868,7 +872,7 @@ impl ConfirmedEventFacts {
     fn grant_scale(&self) -> Option<PowerStrengthMultiplier> {
         match *self {
             Self::Cast { strength, .. } => Some(strength),
-            Self::Hit { .. } | Self::PowerHit { .. } => None,
+            Self::Hit { .. } | Self::PowerHit { .. } | Self::ConsumableHit { .. } => None,
         }
     }
 }
@@ -946,6 +950,9 @@ fn event_matches_definition(facts: &ConfirmedEventFacts, definition: &StatusDefi
         ) | (
             ConfirmedEventFacts::PowerHit { .. },
             StatusTriggerEvent::ConfirmedPowerHit
+        ) | (
+            ConfirmedEventFacts::ConsumableHit { .. },
+            StatusTriggerEvent::ConfirmedConsumableHit
         ) | (
             ConfirmedEventFacts::Cast { .. },
             StatusTriggerEvent::ConfirmedCast
@@ -1120,6 +1127,7 @@ fn confirmed_hit_facts(attacks: Option<&WeaponAttack>) -> Option<(ItemKind, Conf
 fn route_confirmed_hits(
     catalog: Option<Res<Statuses>>,
     powers: Option<Res<Powers>>,
+    items: Option<Res<Items>>,
     attacks: Query<&WeaponAttack>,
     mut hits: MessageReader<ConfirmedHit>,
     mut events: MessageWriter<ConfirmedStatusEvent>,
@@ -1146,6 +1154,31 @@ fn route_confirmed_hits(
                     }],
                 });
             }
+            continue;
+        }
+        if let Some(item) = hit.consumable {
+            let status = items
+                .as_ref()
+                .filter(|items| items.require(item).is_ok())
+                .and_then(|items| match items[item].consumable_effect() {
+                    Some(ConsumableEffect::ThrownBomb { on_hit_status, .. }) => on_hit_status,
+                    _ => None,
+                });
+            if let Some(effect_id) = status {
+                events.write(ConfirmedStatusEvent {
+                    event_id: None,
+                    source_actor: hit.source,
+                    target_actor: Some(hit.target),
+                    facts: ConfirmedEventFacts::ConsumableHit { item },
+                    candidates: vec![StatusGrantCandidate {
+                        effect_id,
+                        grant_id: item.id(),
+                    }],
+                });
+            }
+            continue;
+        }
+        if hit.source == hit.target {
             continue;
         }
         let Some((item, facts)) = confirmed_hit_facts(attacks.get(hit.source).ok()) else {

@@ -41,7 +41,9 @@ use crate::{
         AttributeId, AttributeRanks, DerivedPools, DerivedPoolsItem, ValidatedAllocation,
     },
     camera::Orbit,
-    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit, PowerHit},
+    combat::{
+        ActorDefeated, CombatSystems, ConfirmedHit, ConsumableHit, Dead, Health, Hit, PowerHit,
+    },
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
         SaveCatalogs, ShopId, Skills,
