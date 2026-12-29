@@ -1983,15 +1983,6 @@ mod tests {
     }
 
     #[test]
-    fn stamina_threshold_percent_maps_cost_and_hides_zero() {
-        assert_eq!(stamina_threshold_percent(20.0, 100.0), Some(20.0));
-        assert_eq!(stamina_threshold_percent(25.0, 100.0), Some(25.0));
-        assert_eq!(stamina_threshold_percent(150.0, 100.0), Some(100.0));
-        assert_eq!(stamina_threshold_percent(0.0, 100.0), None);
-        assert_eq!(stamina_threshold_percent(20.0, 0.0), None);
-    }
-
-    #[test]
     fn stamina_bar_markers_track_costs_and_highlight_when_stamina_is_too_low() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))

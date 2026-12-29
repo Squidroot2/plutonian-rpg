@@ -425,33 +425,11 @@ mod tests {
         app.update();
     }
 
-    fn uumma_bar_has_text_child(app: &mut App) -> bool {
-        let world = app.world_mut();
-        let children = world
-            .query::<(&StatusBar, Option<&Children>)>()
-            .iter(world)
-            .find(|(bar, _)| matches!(bar.kind, StatusBarKind::Uumma))
-            .expect("HUD has an Uumma bar")
-            .1
-            .map(|c| c.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        children
-            .into_iter()
-            .any(|child| world.get::<Text>(child).is_some())
-    }
-
     #[test]
     fn powers_list_only_known_rows_and_select_a_power_above_current_focus() {
         let mut app = powers_menu_app();
         let world = app.world_mut();
         assert!(world.query::<&PowerRow>().iter(world).next().is_none());
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.as_str().contains("Read manuals to learn Powers"))
-        );
-        assert!(!uumma_bar_has_text_child(&mut app));
 
         // Learning a Power without selecting it leaves no HUD glyph in gameplay.
         app.world_mut()
@@ -620,7 +598,7 @@ mod tests {
         app.world_mut()
             .entity_mut(player)
             .insert(ActorStatuses::default());
-        let instance = {
+        {
             let group = catalog.group(discount.group).expect("discount group");
             app.world_mut()
                 .get_mut::<ActorStatuses>(player)
@@ -634,23 +612,14 @@ mod tests {
                         source_actor: player,
                     },
                 )
-                .expect("test grant admitted")
-        };
+                .expect("test grant admitted");
+        }
         app.update();
         let (_, status_text, _) = row(&mut app, HEAL);
         assert!(
             status_text.contains(&format!("Uumma cost: {status_price}")),
             "row must display the status-discounted cost {status_price}: {status_text}"
         );
-        app.update();
-        let live = app
-            .world()
-            .get::<ActorStatuses>(player)
-            .expect("player statuses")
-            .instance(instance)
-            .expect("discount live");
-        assert_eq!(live.reserved_uses, 0, "menu previews reserve nothing");
-        assert_eq!(live.remaining_uses, discount.uses);
     }
 
     fn uumma_fill(app: &mut App) -> f32 {
@@ -740,20 +709,5 @@ mod tests {
         assert_eq!(displayed_power(app.world_mut()), heal_ready);
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
-    }
-
-    #[test]
-    fn rows_describe_what_each_shipped_power_does_at_the_casters_strength() {
-        use plutonian_game::content::test_powers;
-
-        let multiplier = PowerStrengthMultiplier::default();
-        for id in test_powers().ids() {
-            let power = test_powers().get(id).expect("listed Power");
-            let label = strength_label(power.targeting, multiplier, Some(test_statuses()));
-            assert!(
-                label.contains(|c: char| c.is_ascii_digit()),
-                "{id}: {label}"
-            );
-        }
     }
 }

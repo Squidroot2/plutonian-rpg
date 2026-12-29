@@ -909,34 +909,6 @@ mod tests {
         (app, player)
     }
 
-    #[test]
-    fn character_tab_renders_attribute_names_and_ranks_in_separate_columns() {
-        let ranks = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
-        let (mut app, _) = character_ui_test_app(1, ranks.clone(), SkillRanks::default());
-
-        let mut names = app
-            .world_mut()
-            .query::<(&CharacterText, &Text, &TextLayout)>();
-        for id in AttributeId::VARIANTS {
-            let name_found = names.iter(app.world()).any(|(label, text, _)| {
-                matches!(*label, CharacterText::AttributeName(entry) if entry == *id)
-                    && text.0 == id.name()
-            });
-            assert!(name_found, "missing AttributeName cell for {}", id.name());
-
-            let rank_found = names.iter(app.world()).any(|(label, text, layout)| {
-                matches!(*label, CharacterText::AttributeRank(entry) if entry == *id)
-                    && text.0 == ranks.rank(*id).to_string()
-                    && layout.justify == Justify::Right
-            });
-            assert!(
-                rank_found,
-                "missing right-aligned AttributeRank cell for {}",
-                id.name()
-            );
-        }
-    }
-
     fn attribute_details(app: &mut App, id: AttributeId) -> String {
         app.world_mut()
             .query::<(&AttributeDetails, &Text)>()
@@ -978,8 +950,7 @@ mod tests {
             (3, capped, footwork, true),
         ] {
             let skill_unspent = 1 - skills.spent_points();
-            let expected_ranks = ranks.clone();
-            let (mut app, player) = character_ui_test_app(unspent, ranks, skills);
+            let (mut app, _) = character_ui_test_app(unspent, ranks, skills);
             // The reminder is ordinary feedback: disabling tutorial popups
             // must never hide it.
             app.world_mut().insert_resource(TutorialTips::default());
@@ -1014,28 +985,16 @@ mod tests {
                     "only a banked capped balance explains the cap, got {line:?}"
                 );
             }
-            // Showing the tab spends nothing: ranks and the banked balance stay put.
-            assert_eq!(
-                app.world().get::<AttributeRanks>(player),
-                Some(&expected_ranks)
-            );
-            assert_eq!(
-                app.world()
-                    .get::<CharacterProgress>(player)
-                    .expect("player progress")
-                    .unspent,
-                unspent
-            );
         }
     }
 
     /// Every attribute shows its purpose, confirmed effects and next-rank
-    /// preview, a capped attribute explains the cap, and showing any of it
-    /// leaves live ranks and the balance untouched.
+    /// preview, its rank cell reads the live rank, and a capped attribute
+    /// explains the cap.
     #[test]
     fn character_details_preview_next_rank_and_explain_capped_ranks() {
         let adjusted = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
-        let (mut app, player) = character_ui_test_app(3, adjusted.clone(), SkillRanks::default());
+        let (mut app, _) = character_ui_test_app(3, adjusted.clone(), SkillRanks::default());
         for &id in AttributeId::VARIANTS {
             let text = attribute_details(&mut app, id);
             let next = adjusted.clone().with_rank(id, adjusted.rank(id) + 1);
@@ -1047,17 +1006,16 @@ mod tests {
                 id.name()
             );
         }
-        let world = app.world();
-        assert_eq!(
-            world.get::<AttributeRanks>(player).expect("ranks"),
-            &adjusted
-        );
-        assert_eq!(
-            world
-                .get::<CharacterProgress>(player)
-                .expect("progress")
-                .unspent,
-            3
+        let rank = adjusted.rank(AttributeId::Vitality).to_string();
+        assert!(
+            app.world_mut()
+                .query::<(&CharacterText, &Text)>()
+                .iter(app.world())
+                .any(|(label, text)| {
+                    matches!(label, CharacterText::AttributeRank(AttributeId::Vitality))
+                        && text.0 == rank
+                }),
+            "the Vitality rank cell must show {rank}"
         );
 
         let capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);

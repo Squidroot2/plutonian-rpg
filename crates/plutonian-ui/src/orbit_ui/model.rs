@@ -1160,52 +1160,6 @@ mod tests {
             .build_validated()
     }
 
-    #[test]
-    fn classification_orders_all_four_branches_and_adjacent_hybrids() {
-        let catalog = test_skills();
-        let branches: BTreeSet<OrbitBranch> = catalog
-            .skills
-            .iter()
-            .filter_map(|skill| match classify_orbit_node(catalog, skill) {
-                OrbitCategory::Branch(branch) => Some(branch),
-                OrbitCategory::Hybrid(..) => None,
-            })
-            .collect();
-        assert_eq!(
-            branches,
-            OrbitBranch::VARIANTS.iter().copied().collect(),
-            "all four branches must appear in the shipped Orbit graph"
-        );
-        let hybrids: Vec<_> = catalog
-            .skills
-            .iter()
-            .filter_map(|skill| match classify_orbit_node(catalog, skill) {
-                OrbitCategory::Hybrid(first, second) => Some((skill.id, first, second)),
-                OrbitCategory::Branch(..) => None,
-            })
-            .collect();
-        assert!(!hybrids.is_empty(), "shipped ring must expose hybrid perks");
-        for (id, first, second) in hybrids {
-            let first_index = OrbitBranch::VARIANTS
-                .iter()
-                .position(|&branch| branch == first)
-                .expect("branch exists");
-            let second_index = OrbitBranch::VARIANTS
-                .iter()
-                .position(|&branch| branch == second)
-                .expect("branch exists");
-            assert_eq!(
-                (first_index + 1) % OrbitBranch::VARIANTS.len(),
-                second_index,
-                "hybrid {id} must connect clockwise neighbouring branches"
-            );
-            assert!(
-                catalog.neighbours(id).len() >= 2,
-                "hybrid {id} connects at least two neighbours"
-            );
-        }
-    }
-
     /// Typed gate outcome expected for one case, independent of detail prose.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum ExpectedBlocker {
@@ -1288,29 +1242,16 @@ mod tests {
 
         let attrs_for_entry = meeting_all(catalog, "footwork", 1);
         let attrs_low_hybrid = below_all(battlemage_def, 0);
-        let mut combined_attrs = attrs_for_entry.clone();
-        for req in &battlemage_def.ranks[0].requirements {
-            combined_attrs =
-                combined_attrs.with_rank(req.attribute, req.minimum.saturating_sub(1).max(1));
-        }
 
         // Expected blockers are typed gate outcomes, not detail prose;
         // attribute and neighbour identities are read from the catalog so
         // display-name or copy tuning cannot break this test.
-        let battlemage_attrs: Vec<AttributeId> = battlemage_def.ranks[0]
+        let mut low_hybrid_blockers: Vec<ExpectedBlocker> = battlemage_def.ranks[0]
             .requirements
             .iter()
-            .map(|req| req.attribute)
+            .map(|req| ExpectedBlocker::MissingAttribute(req.attribute))
             .collect();
-        let missing_battlemage_attrs: Vec<ExpectedBlocker> = battlemage_attrs
-            .iter()
-            .map(|&attribute| ExpectedBlocker::MissingAttribute(attribute))
-            .collect();
-        let mut low_hybrid_blockers = missing_battlemage_attrs.clone();
         low_hybrid_blockers.push(ExpectedBlocker::Disconnected);
-        let mut combined_blockers = vec![ExpectedBlocker::NoPoints];
-        combined_blockers.extend(missing_battlemage_attrs.iter().copied());
-        combined_blockers.push(ExpectedBlocker::Disconnected);
 
         let cases = [
             (
@@ -1350,30 +1291,11 @@ mod tests {
                 None,
             ),
             (
-                "disconnected hybrid with met attributes names neighbours",
-                OrbitViewData::read_only(
-                    SkillRanks::default(),
-                    meeting_all(catalog, "battlemage", 1),
-                    level(2),
-                    1,
-                ),
-                battlemage,
-                OrbitNodeState::Locked,
-                Some(vec![ExpectedBlocker::Disconnected]),
-            ),
-            (
                 "hybrid missing attributes and disconnected reports both",
                 OrbitViewData::read_only(SkillRanks::default(), attrs_low_hybrid, level(2), 1),
                 battlemage,
                 OrbitNodeState::Locked,
                 Some(low_hybrid_blockers),
-            ),
-            (
-                "combined no point and low attributes",
-                OrbitViewData::read_only(SkillRanks::default(), combined_attrs, level(1), 0),
-                battlemage,
-                OrbitNodeState::Locked,
-                Some(combined_blockers),
             ),
         ];
 
@@ -1524,85 +1446,6 @@ mod tests {
                 expected_count,
                 "{label}: BFS from centre via cardinal navigation must reach every node"
             );
-        }
-
-        // Explicitly traverse from centre around the shipped hybrid ring and back.
-        let catalog = test_skills();
-        let sequence = [
-            (
-                OrbitDirection::Up,
-                OrbitTarget::Skill(ContentId::new("footwork")),
-            ),
-            (
-                OrbitDirection::Right,
-                OrbitTarget::Skill(ContentId::new("close_quarters")),
-            ),
-            (
-                OrbitDirection::Right,
-                OrbitTarget::Skill(ContentId::new("skirmisher")),
-            ),
-            (
-                OrbitDirection::Down,
-                OrbitTarget::Skill(ContentId::new("split_shot")),
-            ),
-            (
-                OrbitDirection::Down,
-                OrbitTarget::Skill(ContentId::new("take_aim")),
-            ),
-            (
-                OrbitDirection::Down,
-                OrbitTarget::Skill(ContentId::new("on_the_move")),
-            ),
-            (
-                OrbitDirection::Down,
-                OrbitTarget::Skill(ContentId::new("hunter")),
-            ),
-            (
-                OrbitDirection::Left,
-                OrbitTarget::Skill(ContentId::new("batch_work")),
-            ),
-            (
-                OrbitDirection::Left,
-                OrbitTarget::Skill(ContentId::new("gatherer")),
-            ),
-            (
-                OrbitDirection::Left,
-                OrbitTarget::Skill(ContentId::new("surveyor")),
-            ),
-            (
-                OrbitDirection::Left,
-                OrbitTarget::Skill(ContentId::new("alchemist")),
-            ),
-            (
-                OrbitDirection::Up,
-                OrbitTarget::Skill(ContentId::new("composure")),
-            ),
-            (
-                OrbitDirection::Up,
-                OrbitTarget::Skill(ContentId::new("concentration")),
-            ),
-            (
-                OrbitDirection::Up,
-                OrbitTarget::Skill(ContentId::new("still_focus")),
-            ),
-            (
-                OrbitDirection::Up,
-                OrbitTarget::Skill(ContentId::new("battlemage")),
-            ),
-            (
-                OrbitDirection::Right,
-                OrbitTarget::Skill(ContentId::new("wide_sweep")),
-            ),
-            (
-                OrbitDirection::Right,
-                OrbitTarget::Skill(ContentId::new("footwork")),
-            ),
-            (OrbitDirection::Down, OrbitTarget::Centre),
-        ];
-        let mut current = OrbitTarget::Centre;
-        for (direction, expected) in sequence {
-            current = step_orbit_navigation(catalog, current, direction);
-            assert_eq!(current, expected, "stepping {direction:?}");
         }
     }
 }

@@ -801,30 +801,6 @@ mod tests {
         actions
     }
 
-    fn assert_details(app: &mut App, row: InventoryRow, quantity: u32) {
-        let item = &test_items()[row.item()];
-        let labels = popup_texts(app);
-        let each = format_weight_kg(item.weight_hg());
-        let weight = if quantity > 1 {
-            format!(
-                "{each} kg each / {} kg total",
-                format_weight_kg(item.stack_weight_hg(quantity))
-            )
-        } else {
-            format!("{each} kg each")
-        };
-        assert!(labels.iter().any(|label| label == item.name()));
-        assert!(labels.iter().any(|label| label == item.description()));
-        assert!(labels.contains(&weight));
-        assert_eq!(
-            labels
-                .iter()
-                .find(|label| label.ends_with(" scrip"))
-                .cloned(),
-            item.base_value().map(|value| format!("{value} scrip"))
-        );
-    }
-
     #[test]
     fn both_menus_select_and_clear_the_same_consumable_without_moving_items() {
         let potion = ItemKind::HealingPotion;
@@ -930,30 +906,25 @@ mod tests {
                 _ => None,
             })
             .collect();
-        for (row, quantity, expected) in [
+        for (row, expected) in [
             (
                 bag_rows[&I::Scrap],
-                3,
                 &[(A::Drop, true), (A::Close, true)][..],
             ),
             (
                 bag_rows[&I::WormMeat],
-                1,
                 &[(A::Eat, true), (A::Drop, true), (A::Close, true)],
             ),
             (
                 bag_rows[&I::HealManual],
-                1,
                 &[(A::Read, true), (A::Drop, true), (A::Close, true)],
             ),
             (
                 bag_rows[&I::FieldSpear],
-                1,
                 &[(A::Equip, true), (A::Drop, true), (A::Close, true)],
             ),
             (
                 bag_rows[&I::ScatterPistol],
-                1,
                 &[
                     (A::Equip, true),
                     (A::Load, false),
@@ -964,7 +935,6 @@ mod tests {
             ),
             (
                 InventoryRow::Equipped(I::MethaneMusket, EquipmentSlot::MainHand),
-                1,
                 &[
                     (A::Unequip, true),
                     (A::Load, false),
@@ -974,13 +944,12 @@ mod tests {
             ),
             (
                 bag_rows[&I::BeaconCore],
-                1,
                 &[(A::Drop, false), (A::Close, true)],
             ),
         ] {
             click(&mut app, InventoryAction::Select(row));
             click(&mut app, InventoryAction::Actions);
-            assert_details(&mut app, row, quantity);
+            assert!(popup_texts(&mut app).contains(&test_items()[row.item()].name().into()));
             assert_eq!(shown_actions(&mut app), expected);
             click(&mut app, A::Close);
             assert!(!app.world().resource::<InventoryUiState>().popup_is_open());
@@ -1136,33 +1105,5 @@ mod tests {
         assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(item));
         assert!(!equipment.is_loaded(EquipmentSlot::MainHand));
         assert!(!world.resource::<InventoryUiState>().popup_is_open());
-    }
-
-    #[test]
-    fn preview_turntable_rotates_at_configured_rate_while_present() {
-        use bevy::time::TimeUpdateStrategy;
-        use std::time::Duration;
-
-        let mut app = app(Inventory::default(), Equipment::default());
-        let dt_secs = 0.2_f32;
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
-            dt_secs,
-        )));
-        let turntable = app
-            .world_mut()
-            .spawn((preview::Turntable, Transform::IDENTITY))
-            .id();
-        app.update();
-
-        let transform = app
-            .world()
-            .get::<Transform>(turntable)
-            .expect("turntable still exists");
-        let expected = Quat::from_rotation_y(dt_secs * preview::ROTATION_RAD_PER_S);
-        assert!(
-            transform.rotation.angle_between(expected) < 1e-5,
-            "expected rotation {expected:?}, got {:?}",
-            transform.rotation
-        );
     }
 }

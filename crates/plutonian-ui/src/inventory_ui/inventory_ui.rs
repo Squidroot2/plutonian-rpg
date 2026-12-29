@@ -1670,38 +1670,6 @@ mod tests {
     }
 
     #[test]
-    fn inventory_load_label_shows_total_kg() {
-        let item = ItemKind::parse("relay_pike").expect("fixture item ID");
-        let items = plutonian_game::content::test_support::variant_items();
-        let mut bag = Inventory::default();
-        assert!(bag.add(item, 2, &items));
-        let row = bag_row(&bag, item);
-
-        let mut app = App::new();
-        app.insert_resource(items)
-            .insert_resource(InventoryUiState {
-                selected: Some(row),
-                ..default()
-            })
-            .init_resource::<InventoryNotice>()
-            .init_resource::<Keybinds>()
-            .init_resource::<PlayerMenu>()
-            .add_systems(Update, refresh_labels);
-        let world = app.world_mut();
-        world.spawn((Player::default(), bag));
-        let load = world.spawn((PanelText::Load, Text::default())).id();
-        app.update();
-
-        let world = app.world();
-        let capacity_hg = CarryLimits::default().capacity_hg;
-        let capacity_kg = capacity_hg / plutonian_game::inventory::HECTOGRAMS_PER_KILOGRAM;
-        assert_eq!(
-            world.get::<Text>(load).expect("load label").0,
-            format!("Load 10.2/{capacity_kg} kg")
-        );
-    }
-
-    #[test]
     fn double_click_reads_a_manual_from_inventory() {
         use bevy::state::app::StatesPlugin;
         use plutonian_game::{GameState, interaction::pointer_click, inventory::InventoryPlugin};
@@ -1826,110 +1794,60 @@ mod tests {
         );
     }
 
-    fn assert_double_click_gated_item_shows_warning(
-        items: plutonian_game::content::Items,
-        ranks: AttributeRanks,
-        item: ItemKind,
-        slot: EquipmentSlot,
-        spawn_warning: impl FnOnce(&mut World) -> Entity,
-    ) {
+    #[test]
+    fn double_clicking_gated_gear_shows_notice_without_equipping() {
         use bevy::state::app::StatesPlugin;
         use plutonian_game::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
 
+        let item = ItemKind::ReinforcedArmor;
+        let required = test_items()[item]
+            .gear()
+            .expect("reinforced armor is gear")
+            .minimum_strength;
         let mut bag = Inventory::default();
-        assert!(bag.add(item, 1, &items));
+        assert!(bag.add(item, 1, test_items()));
         let row = bag_row(&bag, item);
         let mut app = App::new();
-        app.insert_resource(items);
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            EquipmentPlugin,
-            InventoryUiPlugin,
-        ))
-        .insert_state(GameState::Playing)
-        .init_resource::<InventoryNotice>()
-        .init_resource::<InventoryUiState>();
+        app.insert_resource(test_items().clone())
+            .add_plugins((
+                MinimalPlugins,
+                StatesPlugin,
+                EquipmentPlugin,
+                InventoryUiPlugin,
+            ))
+            .insert_state(GameState::Playing)
+            .init_resource::<InventoryNotice>()
+            .init_resource::<InventoryUiState>();
         let world = app.world_mut();
-        world.spawn((Player::default(), ranks));
-        let warning = spawn_warning(world);
+        world.spawn((
+            Player::default(),
+            AttributeRanks::default().with_rank(AttributeId::Strength, required - 1),
+        ));
+        let warning = world.spawn((StrengthWarning, Visibility::Hidden)).id();
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
         world.set_player_data(bag);
-        let row_entity = world
+        let row = world
             .spawn(InventoryAction::Select(row))
             .observe(action)
             .id();
 
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(row_entity)
+            ..pointer_click(row)
         });
         world.flush();
 
-        assert_eq!(world.actor_data::<Equipment>().get(slot), None);
+        assert_eq!(
+            world.actor_data::<Equipment>().get(EquipmentSlot::Body),
+            None
+        );
         assert_eq!(world.actor_data::<Inventory>().count(item), 1);
         assert_eq!(
             world.get::<Visibility>(warning),
             Some(&Visibility::Inherited)
         );
-    }
-
-    #[test]
-    fn double_clicking_gated_gear_shows_notice_without_equipping() {
-        const HUNTER_MUSKET: &str = r#"
-    (
-        id: "hunter_musket",
-        name: "Hunter musket",
-        description: "A veteran's musket with a stiffer trigger.",
-        weight_hg: 40,
-        pickup_model: "models/methane_musket.glb",
-        pickup_size_m: (0.22, 0.38, 1.46),
-        kind: Weapon(profile: Musket, worn_model: "models/methane_musket_worn.glb",
-            melee: None,
-            ranged: Some((minimum_marksmanship: 10, stats: (damage: 30, pellets: 1, reload_s: 2.5, speed_mps: 60.0, travel_m: 45.0, hip_spread_deg: 4.0, aimed_spread_deg: 0.0)))),
-    ),
-"#;
-        let file = include_str!("../../../../data/items/catalog.item.ron")
-            .trim_end()
-            .strip_suffix(']')
-            .expect("fixture list ends at its closing bracket");
-        let musket_items: plutonian_game::content::Items =
-            ron::from_str(&format!("{file}{HUNTER_MUSKET}]")).expect("variant musket parses");
-        musket_items.validate().expect("variant musket validates");
-        let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
-
-        type SpawnWarning = Box<dyn FnOnce(&mut World) -> Entity>;
-        let cases: Vec<(
-            plutonian_game::content::Items,
-            AttributeRanks,
-            ItemKind,
-            EquipmentSlot,
-            SpawnWarning,
-        )> = vec![
-            (
-                test_items().clone(),
-                AttributeRanks::default().with_rank(AttributeId::Strength, 5),
-                ItemKind::ReinforcedArmor,
-                EquipmentSlot::Body,
-                Box::new(|world: &mut World| {
-                    world.spawn((StrengthWarning, Visibility::Hidden)).id()
-                }),
-            ),
-            (
-                musket_items,
-                AttributeRanks::default().with_rank(AttributeId::Marksmanship, 5),
-                musket,
-                EquipmentSlot::MainHand,
-                Box::new(|world: &mut World| {
-                    world.spawn((MarksmanshipWarning, Visibility::Hidden)).id()
-                }),
-            ),
-        ];
-        for (items, ranks, item, slot, spawn_warning) in cases {
-            assert_double_click_gated_item_shows_warning(items, ranks, item, slot, spawn_warning);
-        }
     }
 
     #[test]

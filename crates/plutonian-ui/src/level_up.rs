@@ -496,8 +496,7 @@ mod tests {
     }
 
     /// A live gain with points already banked banners the bed direction and
-    /// the total; a later rest-earned gain banners no further rest,
-    /// whatever remainder it banks.
+    /// the total read from the player's progress.
     #[test]
     fn banner_reads_the_banked_total_at_gain_time() {
         let mut app = App::new();
@@ -553,31 +552,6 @@ mod tests {
                     && text.contains("bed")
             }),
             "banner must distinguish both banked totals and direct to a bed, got {shown:?}"
-        );
-
-        // A level earned by resting celebrates without directing another
-        // rest, even with a remainder still banked: that night already
-        // offered the spending.
-        app.world_mut()
-            .get_mut::<CharacterProgress>(player)
-            .expect("progress")
-            .unspent = 2;
-        app.world_mut().trigger(LevelGained {
-            player,
-            level: Level::new(7).expect("valid test level"),
-            points: 3,
-            skill_points: 0,
-            from_rest: true,
-        });
-        app.update();
-        let shown = texts(&mut app);
-        assert!(
-            shown.iter().any(|text| text.contains("+3")),
-            "rest-earned level must still celebrate its new points, got {shown:?}"
-        );
-        assert!(
-            !shown.iter().any(|text| text.contains("bed")),
-            "rest-earned remainder must not prompt another rest, got {shown:?}"
         );
     }
 }

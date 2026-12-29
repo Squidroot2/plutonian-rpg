@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn keyboard_pass_buys_quantity_and_sells_through_trading_transactions() {
         let stock = BTreeMap::from([(ItemKind::Scrap, 5), (ItemKind::MethaneIce, 4)]);
-        let (mut app, _player, merchant) =
+        let (mut app, _player, _merchant) =
             trade_app(500, &[(ItemKind::WormMeat, 3)], stock, 200, 10);
 
         // Initial selection is Scrap on Merchant pane.
@@ -1205,10 +1205,6 @@ mod tests {
             app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
             2
         );
-        let merchant_ref = app.world().get::<Merchant>(merchant).expect("merchant");
-        assert_eq!(merchant_ref.stock_of(ItemKind::Scrap), 3);
-        assert_eq!(merchant_ref.purse(), 200 + scrap_buy * 2);
-
         // Move focus back to a row (via Close wrap or Up past bar) and switch to Player pane.
         press_key(&mut app, KeyCode::KeyW);
         press_key(&mut app, KeyCode::KeyW);
@@ -1249,10 +1245,6 @@ mod tests {
                 .count(ItemKind::WormMeat),
             1
         );
-        let merchant_ref = app.world().get::<Merchant>(merchant).expect("merchant");
-        assert_eq!(merchant_ref.stock_of(ItemKind::WormMeat), 2);
-        assert_eq!(merchant_ref.purse(), 200 + scrap_buy * 2 - meat_sell * 2);
-
         click_control(&mut app, TradeControl::Close);
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),

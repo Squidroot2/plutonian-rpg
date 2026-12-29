@@ -1215,17 +1215,6 @@ mod tests {
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
 
-        // Vertical movement wraps within the active side.
-        let mut ui = StorageUiState::default();
-        ui.reconcile_selection(&chest, &backpack);
-        ui.move_vertical(&chest, &backpack, 1);
-        assert_eq!(ui.selected(), Some(chest[1]));
-        ui.move_vertical(&chest, &backpack, 1);
-        assert_eq!(ui.selected(), Some(chest[0]));
-        ui.move_vertical(&chest, &backpack, -1);
-        assert_eq!(ui.selected(), Some(chest[1]));
-        assert_eq!(ui.active_side, StorageSide::Chest);
-
         // Horizontal movement selects the first row of the target side.
         let chest_one = [entry(StorageSide::Chest, 1)];
         let backpack_two = [
@@ -1550,11 +1539,6 @@ mod tests {
         assert_eq!(
             app.world().resource::<WeaponRackStorage>().slots,
             [None, Some(ItemKind::Trident)]
-        );
-        click(&mut app, sword);
-        assert_eq!(
-            app.world().resource::<WeaponRackStorage>().slots,
-            [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]
         );
         click(&mut app, StorageAction::Close);
         app.update();

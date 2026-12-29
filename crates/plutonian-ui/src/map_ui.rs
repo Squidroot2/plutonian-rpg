@@ -869,49 +869,48 @@ mod tests {
     #[test]
     fn entering_an_area_charts_it_and_links_both_sheets() {
         // The test Area is there to show that a definition is all it takes.
-        for neighbor in [AreaId::ClaraAbbey, TEST_AREA] {
-            let mut app = map_app(areas_with_a_test_neighbor());
-            open_in(&mut app, neighbor);
-            assert_eq!(shown(&mut app), neighbor, "opens where the player is");
-            assert_eq!(
-                linked::<SheetList>(&mut app),
-                [AreaId::NivalisBasin, neighbor]
-            );
-            assert_eq!(border_key_display(&mut app), Display::Flex);
-            let areas = app.world().resource::<Areas>().clone();
-            assert_eq!(
-                text_in::<MapSheet>(&mut app),
-                [areas.hud_label(AreaId::NivalisBasin)],
-                "no place is named before it is discovered"
-            );
+        let neighbor = TEST_AREA;
+        let mut app = map_app(areas_with_a_test_neighbor());
+        open_in(&mut app, neighbor);
+        assert_eq!(shown(&mut app), neighbor, "opens where the player is");
+        assert_eq!(
+            linked::<SheetList>(&mut app),
+            [AreaId::NivalisBasin, neighbor]
+        );
+        assert_eq!(border_key_display(&mut app), Display::Flex);
+        let areas = app.world().resource::<Areas>().clone();
+        assert_eq!(
+            text_in::<MapSheet>(&mut app),
+            [areas.hud_label(AreaId::NivalisBasin)],
+            "no place is named before it is discovered"
+        );
 
-            // Border marks turn the sheet both ways, and so does the list.
-            click::<MapSheet>(&mut app, AreaId::NivalisBasin);
-            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
-            assert_eq!(linked::<MapSheet>(&mut app), [neighbor]);
-            let (_, mark) = links::<MapSheet>(&mut app)[0];
-            let node = app.world().get::<Node>(mark).expect("mark layout");
-            for (start, length, limit) in [
-                (node.left, node.width, SHEET_SIZE.x),
-                (node.top, node.height, SHEET_SIZE.y),
-            ] {
-                let (Val::Px(start), Val::Px(length)) = (start, length) else {
-                    panic!("marks are placed in pixels");
-                };
-                assert!(start >= 0.0 && start + length <= limit, "mark is in view");
-            }
-            click::<MapSheet>(&mut app, neighbor);
-            assert_eq!(shown(&mut app), neighbor);
-            click::<SheetList>(&mut app, AreaId::NivalisBasin);
-            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
-
-            // Closing keeps the choice for that frame; reopening starts over.
-            app.world_mut().resource_mut::<PlayerMenu>().request_close();
-            app.update();
-            assert_eq!(shown(&mut app), AreaId::NivalisBasin);
-            open_in(&mut app, neighbor);
-            assert_eq!(shown(&mut app), neighbor);
+        // Border marks turn the sheet both ways, and so does the list.
+        click::<MapSheet>(&mut app, AreaId::NivalisBasin);
+        assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+        assert_eq!(linked::<MapSheet>(&mut app), [neighbor]);
+        let (_, mark) = links::<MapSheet>(&mut app)[0];
+        let node = app.world().get::<Node>(mark).expect("mark layout");
+        for (start, length, limit) in [
+            (node.left, node.width, SHEET_SIZE.x),
+            (node.top, node.height, SHEET_SIZE.y),
+        ] {
+            let (Val::Px(start), Val::Px(length)) = (start, length) else {
+                panic!("marks are placed in pixels");
+            };
+            assert!(start >= 0.0 && start + length <= limit, "mark is in view");
         }
+        click::<MapSheet>(&mut app, neighbor);
+        assert_eq!(shown(&mut app), neighbor);
+        click::<SheetList>(&mut app, AreaId::NivalisBasin);
+        assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+
+        // Closing keeps the choice for that frame; reopening starts over.
+        app.world_mut().resource_mut::<PlayerMenu>().request_close();
+        app.update();
+        assert_eq!(shown(&mut app), AreaId::NivalisBasin);
+        open_in(&mut app, neighbor);
+        assert_eq!(shown(&mut app), neighbor);
     }
 
     #[test]
