@@ -31,14 +31,14 @@ never an empty body the player has to open and close just to dismiss.
 
 ## Clan scrip tuning
 
-Clan Casters (`8..=16` scrip at `0.7`, expected `~8.4`)
-and Clan Hunters (`6..=14` scrip at `0.7`, expected `~7.0`)
-carry modest pocket scrip alongside their practical supplies and reagents.
-These values are comparable to selling a couple of common salvaged items
-(base values of `10`–`22`, selling at `0.35x` before Charm),
+Clan Casters and Clan Hunters carry modest pocket scrip
+alongside their practical supplies and reagents.
+The scrip share is comparable to selling a couple of common salvaged items,
 keeping Clan camps rewarding to loot without eclipsing trade or quest payouts.
-Casters carry slightly more than Hunters to reflect their higher XP reward (`140` vs `120`),
-and the `0.7` chance leaves room for supply-only kills as well as mixed drops.
+Casters carry slightly more scrip than Hunters to reflect their higher XP reward,
+and the scrip chance is less than guaranteed,
+leaving room for supply-only kills as well as mixed drops.
+Exact ranges and chances live in `data/enemies/catalog.enemy.ron`.
 
 ## Corpses and sleep
 
