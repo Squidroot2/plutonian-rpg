@@ -6,7 +6,7 @@
     (
         id: "ilo_rounds_after_waystone_repair",
         when: QuestCompleted("waystone_repair"),
-        applies: NpcRoute(npc: "ilo", route: IloRounds),
+        applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds"),
     ),
     (
         id: "auditor_door_open_at_inn",

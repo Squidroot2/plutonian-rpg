@@ -150,10 +150,54 @@ a topic is offered while every condition in its `when` holds.
 
 The [world rule catalog](../../data/world/catalog.world.ron) can change two things:
 whether the auditor-room door is open,
-and whether Ilo walks their rounds (`IloRounds` accepts only Ilo).
+and whether an NPC walks a patrol route.
 Each already has a rule, and one rule owns each thing it changes,
-so validation rejects a second rule for the same door or route.
+so validation rejects a second rule for the same door or NPC route.
 To add a condition, edit the owning rule and combine conditions with `Any` or `All`.
+
+A patrol route is a reusable definition in the placement catalog's `npc_routes`:
+an id, the Area it walks in, an optional `start_stop`, and ordered stops.
+Assign it with an `NpcRoute(npc: ..., route: ...)` rule.
+The same definition can carry any placed civilian in its Area —
+guards and people a dedicated mechanic spawns cannot patrol,
+and an assignment in the wrong Area fails validation.
+A stop is either `Home(pause_seconds: ...)`,
+which resolves to the assigned NPC's own placement
+(so moving their placement moves the return stop),
+or `Point(position: (x, z), facing_xz: (x, z), pause_seconds: ...)`.
+For example, a second person can patrol the shipped waystone rounds by rule alone:
+
+```ron
+(
+    id: "ilo_waystone_rounds",
+    area: "nivalis_basin",
+    start_stop: 1,
+    stops: [
+        Home(pause_seconds: 20.0),
+        Point(position: (-105.3, 132.5), facing_xz: (-1.0, 0.0), pause_seconds: 20.0),
+        Point(position: (-79.4, 180.4), facing_xz: (0.7, -1.1), pause_seconds: 20.0),
+    ],
+),
+```
+
+```ron
+(
+    id: "someone_rounds_when_repaired",
+    when: QuestCompleted("waystone_repair"),
+    applies: NpcRoute(npc: "someone", route: "ilo_waystone_rounds"),
+),
+```
+
+Validation checks the route reference, the Area match,
+finite stop coordinates, nonzero facings, valid pauses, and a usable start stop.
+It cannot check that every stop is reachable in the world:
+authors must place stops on ground the navigation mesh covers
+and confirm the walk in-game or headless,
+since an unreachable stop only logs a warning at runtime and the walker waits there.
+Movement, collision, interruption and route reconciliation stay in Rust;
+a calm living patroller restarts at their placement post on load
+because route progress is transient,
+while corpses and mid-flight poses are preserved.
 For example, this also opens the door once your quest is complete:
 
 ```ron

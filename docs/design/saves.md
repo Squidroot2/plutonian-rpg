@@ -70,7 +70,8 @@ While the player is in one Area, the run keeps in-memory live records
 for absent Areas (exact actor health, poses, loot, merchants, pickups,
 and caravan/homeward progress).
 Repeating `NpcRoute` progress is transient and not recorded;
-a calm, living Ilo resets to his camp post on re-entry.
+a calm, living NPC a world rule assigns a patrol route resets to their placement post on re-entry,
+while corpses and mid-flight poses are preserved.
 Normal area transitions refill naturally recovering actors on re-entry,
 day turnover applies to both resident entities and absent records,
 and bed saves merge resident state with the checkpoint view of absent records.

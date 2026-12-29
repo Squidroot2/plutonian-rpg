@@ -4,6 +4,7 @@ use crate::{
     guard::GuardPost,
     inventory::Pickup,
     loading::EnemyVisuals,
+    npc_route::{NpcRoute, RouteStop},
     save::EncounterId,
     storage::{ChestId, ChestStorage},
     terrain::ground_heading,
@@ -25,7 +26,81 @@ pub struct Placements {
     #[serde(default)]
     npc_placements: Vec<NpcPlacement>,
     #[serde(default)]
+    npc_routes: Vec<NpcRouteDefinition>,
+    #[serde(default)]
     sawjaw_chambers: Vec<SawjawChamber>,
+}
+
+super::ids::catalog_id!(
+    /// A reusable patrol route's stable identity. Membership comes from
+    /// the placement catalog's `npc_routes`; a world rule assigns the
+    /// route to an NPC, never the definition itself.
+    NpcRouteId
+);
+
+/// One stop of a reusable patrol route, as authored in the placement
+/// catalog. Movement between stops stays in Rust navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum NpcRouteStopDefinition {
+    /// The assigned NPC's own placement, resolved when the route is
+    /// built for them, so moving their placement moves the return stop.
+    Home {
+        /// Seconds to wait at home before walking on.
+        pause_seconds: f32,
+    },
+    /// An authored standing point in the route's Area.
+    Point {
+        /// Horizontal ground point in world XZ coordinates.
+        position: [f32; 2],
+        /// Horizontal direction faced while paused here.
+        facing_xz: [f32; 2],
+        /// Seconds to wait here before walking to the next stop.
+        pause_seconds: f32,
+    },
+}
+
+/// A reusable patrol definition: ordered stops in one Area, assigned to
+/// an NPC by a world rule. The definition names no person, so the same
+/// route can carry any placed civilian whose home the route builds from.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NpcRouteDefinition {
+    pub id: NpcRouteId,
+    pub area: AreaId,
+    /// Index of the first stop targeted when the route starts.
+    #[serde(default)]
+    pub start_stop: usize,
+    pub stops: Vec<NpcRouteStopDefinition>,
+}
+
+impl NpcRouteDefinition {
+    /// Build the route for `placement`'s NPC: the home stop (if any)
+    /// resolves to that placement's pose, every other stop stands as
+    /// authored.
+    pub fn build(&self, placement: &NpcPlacement) -> NpcRoute {
+        let stops = self
+            .stops
+            .iter()
+            .map(|stop| match *stop {
+                NpcRouteStopDefinition::Home { pause_seconds } => RouteStop::new(
+                    Vec3::from(placement.position).xz(),
+                    Vec3::new(placement.facing_xz[0], 0.0, placement.facing_xz[1]),
+                    pause_seconds,
+                ),
+                NpcRouteStopDefinition::Point {
+                    position,
+                    facing_xz,
+                    pause_seconds,
+                } => RouteStop::new(
+                    Vec2::from_array(position),
+                    Vec3::new(facing_xz[0], 0.0, facing_xz[1]),
+                    pause_seconds,
+                ),
+            })
+            .collect();
+        NpcRoute::starting_at(self.area, stops, self.start_stop)
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -254,9 +329,19 @@ impl Placements {
         self.npc_placement(npc).map(|entry| entry.position.into())
     }
 
+    /// The reusable patrol definition named `id`, if the catalog has one.
+    pub fn npc_route(&self, id: NpcRouteId) -> Option<&NpcRouteDefinition> {
+        self.npc_routes.iter().find(|entry| entry.id == id)
+    }
+
     #[cfg(test)]
     pub(crate) fn npc_placements_mut(&mut self) -> &mut Vec<NpcPlacement> {
         &mut self.npc_placements
+    }
+
+    #[cfg(test)]
+    pub(crate) fn npc_routes_mut(&mut self) -> &mut Vec<NpcRouteDefinition> {
+        &mut self.npc_routes
     }
 
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
@@ -301,6 +386,9 @@ impl Placements {
                 &format!("NPC placement {} field area", entry.id),
             )?;
         }
+        for entry in &self.npc_routes {
+            areas.require(entry.area, &format!("Patrol route {} field area", entry.id))?;
+        }
         Ok(())
     }
 
@@ -313,10 +401,75 @@ impl Placements {
         let mut encounter_ids = BTreeSet::new();
         self.stock(items)
             .and_then(|_| self.validate_sawjaw_chambers())
+            .and_then(|()| self.validate_npc_routes())
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_npc_placements(npcs))
             .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
+    }
+
+    /// A patrol definition must be buildable for any assignee: at least
+    /// one usable stop, at most one home stop, finite coordinates,
+    /// nonzero finite facings, finite nonnegative pauses, and a start
+    /// stop inside the list. Whether a route's stops are actually
+    /// reachable in the world is a navigation question validation
+    /// cannot answer; see `content_authoring.md`.
+    fn validate_npc_routes(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for entry in &self.npc_routes {
+            let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate patrol route ID {id}"));
+            }
+            if entry.stops.is_empty() {
+                return Err(format!(
+                    "Patrol route {id} field stops must name at least one stop"
+                ));
+            }
+            if entry.start_stop >= entry.stops.len() {
+                return Err(format!(
+                    "Patrol route {id} field start_stop {} is outside its {} stops",
+                    entry.start_stop,
+                    entry.stops.len()
+                ));
+            }
+            let mut homes = 0_usize;
+            for (index, stop) in entry.stops.iter().enumerate() {
+                let pause = match *stop {
+                    NpcRouteStopDefinition::Home { pause_seconds } => {
+                        homes += 1;
+                        pause_seconds
+                    }
+                    NpcRouteStopDefinition::Point {
+                        position,
+                        facing_xz,
+                        pause_seconds,
+                    } => {
+                        let facing = Vec2::from_array(facing_xz);
+                        if !Vec2::from_array(position).is_finite()
+                            || !facing.is_finite()
+                            || facing == Vec2::ZERO
+                        {
+                            return Err(format!(
+                                "Patrol route {id} field stops[{index}] requires a finite position and a nonzero finite facing_xz"
+                            ));
+                        }
+                        pause_seconds
+                    }
+                };
+                if !pause.is_finite() || pause < 0.0 {
+                    return Err(format!(
+                        "Patrol route {id} field stops[{index}].pause_seconds must be finite and nonnegative, found {pause}"
+                    ));
+                }
+            }
+            if homes > 1 {
+                return Err(format!(
+                    "Patrol route {id} field stops names {homes} home stops; a patrol returns to one home"
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn validate_sawjaw_chambers(&self) -> Result<(), String> {
@@ -759,6 +912,127 @@ mod tests {
         roach,
     };
     use bevy::ecs::system::RunSystemOnce;
+
+    fn route_with(stops: Vec<NpcRouteStopDefinition>, start_stop: usize) -> NpcRouteDefinition {
+        NpcRouteDefinition {
+            id: NpcRouteId::new("test_rounds"),
+            area: AreaId::NivalisBasin,
+            start_stop,
+            stops,
+        }
+    }
+
+    fn point(
+        position: [f32; 2],
+        facing_xz: [f32; 2],
+        pause_seconds: f32,
+    ) -> NpcRouteStopDefinition {
+        NpcRouteStopDefinition::Point {
+            position,
+            facing_xz,
+            pause_seconds,
+        }
+    }
+
+    #[test]
+    fn shipped_patrol_definition_builds_the_ilo_rounds() {
+        let placements = test_placements();
+        let definition = placements
+            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+            .expect("the shipped patrol definition");
+        let route = definition.build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
+        assert_eq!(route.current_stop(), 1, "the definition's start stop");
+        let stops = route.stops();
+        assert_eq!(stops.len(), 3);
+        assert_eq!(stops[0].position, Vec2::new(-109.2, 161.2), "home stop");
+        assert!(stops.iter().all(|stop| stop.pause_seconds == 20.0));
+    }
+
+    #[test]
+    fn unusable_patrol_definitions_are_rejected_naming_the_route_and_field() {
+        let home = NpcRouteStopDefinition::Home { pause_seconds: 1.0 };
+        let good_point = point([1.0, 2.0], [1.0, 0.0], 1.0);
+        let cases: Vec<(&str, Vec<NpcRouteDefinition>, &[&str])> = vec![
+            (
+                "a duplicate route ID",
+                vec![route_with(vec![home], 0), route_with(vec![home], 0)],
+                &["Duplicate patrol route ID test_rounds"],
+            ),
+            (
+                "no stops",
+                vec![route_with(vec![], 0)],
+                &["test_rounds", "field stops"],
+            ),
+            (
+                "a start stop outside the list",
+                vec![route_with(vec![good_point], 1)],
+                &["test_rounds", "field start_stop"],
+            ),
+            (
+                "two home stops",
+                vec![route_with(vec![home, home], 0)],
+                &["test_rounds", "home stops"],
+            ),
+            (
+                "a zero facing",
+                vec![route_with(vec![point([1.0, 2.0], [0.0, 0.0], 1.0)], 0)],
+                &["test_rounds", "stops[0]", "facing"],
+            ),
+            (
+                "a non-finite position",
+                vec![route_with(
+                    vec![point([f32::INFINITY, 2.0], [1.0, 0.0], 1.0)],
+                    0,
+                )],
+                &["test_rounds", "stops[0]", "finite"],
+            ),
+            (
+                "a negative pause",
+                vec![route_with(
+                    vec![NpcRouteStopDefinition::Home {
+                        pause_seconds: -1.0,
+                    }],
+                    0,
+                )],
+                &["test_rounds", "pause_seconds"],
+            ),
+            (
+                "a NaN pause",
+                vec![route_with(vec![point([1.0, 2.0], [1.0, 0.0], f32::NAN)], 0)],
+                &["test_rounds", "pause_seconds"],
+            ),
+        ];
+        for (label, routes, needles) in cases {
+            let mut placements = test_placements().clone();
+            *placements.npc_routes_mut() = routes;
+            let error = placements
+                .validate(
+                    super::super::test_items(),
+                    super::super::test_enemies(),
+                    &super::super::test_npcs(),
+                )
+                .expect_err("an unusable patrol definition must be rejected");
+            for needle in needles {
+                assert!(
+                    error.contains(needle),
+                    "{label} must name {needle}: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_patrol_route_in_an_unknown_area_is_rejected() {
+        let mut placements = test_placements().clone();
+        placements.npc_routes_mut()[0].area = AreaId::new("no_such_area");
+        let error = placements
+            .validate_area_references(&crate::content::test_areas())
+            .expect_err("an unknown route Area must be rejected");
+        assert!(
+            error.contains("ilo_waystone_rounds") && error.contains("field area"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn ron_enemy_spawns_attacks_and_awards_its_configured_loot_and_experience() {

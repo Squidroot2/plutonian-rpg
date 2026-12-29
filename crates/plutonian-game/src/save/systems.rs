@@ -984,6 +984,7 @@ pub fn reset_session(world: &mut World) {
         checkpoint.as_deref(),
         world.resource::<Npcs>(),
         world.resource::<Placements>(),
+        world.get_resource::<crate::content::WorldRules>(),
         &area_ids,
         &due,
         startup,
@@ -1016,6 +1017,7 @@ pub fn reset_session(world: &mut World) {
 pub(super) fn restore_actors(
     run: Res<RunSave>,
     (journal, npcs, placements): (Res<QuestJournal>, Res<Npcs>, Res<Placements>),
+    rules: Option<Res<crate::content::WorldRules>>,
     mut hostility: ResMut<Hostility>,
     mut nemi: Query<
         (
@@ -1096,7 +1098,9 @@ pub(super) fn restore_actors(
         if npcs.persists_in_checkpoint(id)
             && !NpcId::CARAVAN.contains(&id)
             && let Some(saved) = save.npcs.get(&id)
-            && saved.authored_post(id, &placements).is_none()
+            && saved
+                .authored_post(id, &placements, rules.as_deref())
+                .is_none()
         {
             saved.restore(
                 &mut transform,

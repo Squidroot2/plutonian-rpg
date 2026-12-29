@@ -26,6 +26,6 @@ These need a small mechanic first.
 | `NpcId` constants and the NPC catalog's required hooks | Validation that each mechanic has the person it needs |
 | Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |
 | The auditor arrival camera shot, Nemi's opening greeting and the beacon-core notices | Bespoke readers of fact expectation versus history (`ExpectsFact`/`HasFact` on `spoke_to_auditor` and `talked_to_nemi`): pending and recorded are different timing questions the catalog does not compose, while the facts themselves are authored data |
-| World rule behaviors and routes | A new behavior is a new way of moving or changing, which needs collision and restoration rules |
+| World rule behaviors | A new behavior is a new way of moving or changing, which needs collision and restoration rules; patrol routes themselves are data (typed route definitions in the placement catalog, assigned by world rules) |
 | The guard alarm and its journal mirror | The alarm owner stays Rust; quests opt in by declaring `guard_hostility` in data (start blocked while hostile, active quest fails with the authored reason) |
 | Nemi and guards cannot own shops | Their spawn paths attach no merchant; lift it when a story needs it |

@@ -188,6 +188,7 @@ impl LiveAreaRecords {
         checkpoint: Option<&Snapshot>,
         npcs: &Npcs,
         placements: &Placements,
+        rules: Option<&crate::content::WorldRules>,
         area_ids: &[AreaId],
         due: &[AreaId],
         startup: AreaId,
@@ -250,7 +251,7 @@ impl LiveAreaRecords {
             let area = npcs.area(id);
             if area != startup {
                 let contributed = save.experience.npc_contributions.contains(&id);
-                records.seed_npc(area, (id, saved), contributed, placements);
+                records.seed_npc(area, (id, saved), contributed, placements, rules);
             }
         }
         // Seed merchants in absent Areas before their first build restores them.
@@ -274,6 +275,7 @@ impl LiveAreaRecords {
         (id, saved): (NpcId, &SavedNpc),
         player_contributed: bool,
         placements: &Placements,
+        rules: Option<&crate::content::WorldRules>,
     ) {
         let state = self.state_mut(area);
         state.checkpoint_npcs.insert(id);
@@ -282,7 +284,7 @@ impl LiveAreaRecords {
             LiveNpc {
                 actor: LiveActor {
                     position: saved
-                        .authored_post(id, placements)
+                        .authored_post(id, placements, rules)
                         .map_or(saved.actor.position, |post| post.to_array()),
                     rotation: saved.actor.rotation,
                     scale: Vec3::ONE.to_array(),

@@ -8,15 +8,14 @@ use super::{
 use crate::dungeon::ShippedMouth;
 use crate::{
     combat::{Dead, Hit},
-    content::{NpcId, WorldRules, test_placements},
-    crossing::{ILO_NORTH_WAYSTONE_STOP, ILO_ROUNDS_PAUSE_SECONDS, ILO_SOUTH_WAYSTONE_STOP},
+    content::{NpcId, NpcRouteId, WorldRules, test_placements},
     dialogue::{Dialogue, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
         SleepMenuChoice, load_session, place_player, sleep_through_menu, step_until, tap_key,
     },
     npc_flight::FleeState,
-    npc_route::NpcRoute,
+    npc_route::{NpcRoute, RouteStop},
     player::{CharacterProgress, NpcGait, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
     save::{ILO_CAMP_BED, checkpoint_origin},
@@ -211,7 +210,7 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         &mut app,
         ilo,
         1,
-        ILO_NORTH_WAYSTONE_STOP,
+        north_waystone_stop(),
         "camp -> north waystone",
     );
     assert_eq!(
@@ -265,8 +264,9 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
     });
     let paused_secs = app.world().resource::<Time<Fixed>>().elapsed_secs() - pause_start;
     assert!(
-        (paused_secs - ILO_ROUNDS_PAUSE_SECONDS).abs() < 0.5,
-        "expected ~{ILO_ROUNDS_PAUSE_SECONDS}s pause at north waystone, got {paused_secs:.2}s"
+        (paused_secs - rounds_pause_seconds()).abs() < 0.5,
+        "expected ~{}s pause at north waystone, got {paused_secs:.2}s",
+        rounds_pause_seconds()
     );
 
     // Stop 2: first-basin waystone south of camp.
@@ -274,7 +274,7 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         &mut app,
         ilo,
         2,
-        ILO_SOUTH_WAYSTONE_STOP,
+        south_waystone_stop(),
         "north waystone -> south waystone",
     );
 
@@ -305,7 +305,7 @@ fn ilo_walks_a_full_loop_between_camp_and_nearby_waystones_out_of_the_cave() {
         &mut app,
         ilo,
         1,
-        ILO_NORTH_WAYSTONE_STOP,
+        north_waystone_stop(),
         "camp -> north waystone after rollback",
     );
     assert_eq!(
@@ -366,7 +366,7 @@ fn ilo_rounds_resume_after_dialogue_hit_and_blocking_player() {
 
     // 2. Stand directly in Ilo's path toward the north waystone and confirm he passes around.
     let after_talk = ilo_position(app.world(), ilo);
-    let to_north = (ILO_NORTH_WAYSTONE_STOP - after_talk.xz()).normalize_or_zero();
+    let to_north = (north_waystone_stop() - after_talk.xz()).normalize_or_zero();
     let blocker_xz = after_talk.xz() + to_north * 2.0;
     place_player(
         &mut app,
@@ -380,7 +380,7 @@ fn ilo_rounds_resume_after_dialogue_hit_and_blocking_player() {
         &mut app,
         ilo,
         1,
-        ILO_NORTH_WAYSTONE_STOP,
+        north_waystone_stop(),
         "pass blocking player to north waystone",
     );
 
@@ -391,7 +391,7 @@ fn ilo_rounds_resume_after_dialogue_hit_and_blocking_player() {
             && !route.is_paused()
             && ilo_position(world, ilo)
                 .xz()
-                .distance(ILO_NORTH_WAYSTONE_STOP)
+                .distance(north_waystone_stop())
                 > 6.0
     });
 
@@ -428,7 +428,7 @@ fn ilo_rounds_resume_after_dialogue_hit_and_blocking_player() {
         &mut app,
         ilo,
         2,
-        ILO_SOUTH_WAYSTONE_STOP,
+        south_waystone_stop(),
         "resume rounds after fleeing",
     );
 }
@@ -458,7 +458,7 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
         &mut app,
         ilo,
         1,
-        ILO_NORTH_WAYSTONE_STOP,
+        north_waystone_stop(),
         "continue rounds after mid-route reload",
     );
 
@@ -503,6 +503,31 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
         corpse_pos,
         "dead Ilo must stay motionless after reload"
     );
+}
+
+/// The shipped patrol definition the world rule assigns to Ilo, built
+/// against his placement: expectations below read the data rather than
+/// duplicating it in Rust.
+fn ilo_route_stops() -> Vec<RouteStop> {
+    let placements = test_placements();
+    placements
+        .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+        .expect("the shipped route definition")
+        .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"))
+        .stops()
+        .to_vec()
+}
+
+fn north_waystone_stop() -> Vec2 {
+    ilo_route_stops()[1].position
+}
+
+fn south_waystone_stop() -> Vec2 {
+    ilo_route_stops()[2].position
+}
+
+fn rounds_pause_seconds() -> f32 {
+    ilo_route_stops()[1].pause_seconds
 }
 
 fn ilo_post() -> Vec3 {

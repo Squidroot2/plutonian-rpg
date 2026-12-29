@@ -121,6 +121,22 @@
         (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
         (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
     ],
+    npc_routes: [
+        // Ilo's rounds: camp (resolved from his placement), the lit
+        // waystone north of camp, and the first-basin waystone south of
+        // camp, pausing 20 seconds at every stop. Assigned to Ilo by
+        // the world rule in catalog.world.ron.
+        (
+            id: "ilo_waystone_rounds",
+            area: "nivalis_basin",
+            start_stop: 1,
+            stops: [
+                Home(pause_seconds: 20.0),
+                Point(position: (-105.3, 132.5), facing_xz: (-1.0, 0.0), pause_seconds: 20.0),
+                Point(position: (-79.4, 180.4), facing_xz: (0.7, -1.1), pause_seconds: 20.0),
+            ],
+        ),
+    ],
     npc_placements: [
         (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
         (id: "road_camp", npc: "ilo", area: "nivalis_basin", position: (-109.2, -1.46, 161.2), facing_xz: (0.45, -0.89)),

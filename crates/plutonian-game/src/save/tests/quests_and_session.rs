@@ -95,6 +95,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         Some(&snapshot),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
+        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::WormNest,
