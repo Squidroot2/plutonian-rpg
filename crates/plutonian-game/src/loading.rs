@@ -549,16 +549,13 @@ fn journal_for_run(
     };
     let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts)?;
     journal.set_auto_track_enabled(false);
-    // Seed checkpoint hostility before anything settles: a restored
-    // journal defaults to friendly, and settling deaths or
-    // discoveries first could start a hostility-declaring quest
-    // from its saved acceptance fact only for the restored alarm
-    // to fail it permanently a frame later.
-    journal.sync_guard_hostility(hostile);
-    // Seed checkpoint deaths before discoveries settle: a restored
-    // journal starts with none recorded, and settling discoveries
-    // first could start a quest whose dependency is already dead.
-    journal.sync_dead_npcs(dead_npcs.iter().copied());
+    // Seed checkpoint hostility and deaths together before anything
+    // settles: a restored journal defaults to friendly with no deaths
+    // recorded, and settling either set first could start a quest
+    // the other set blocks — a declared quest from its saved
+    // acceptance fact (failed a frame later by the restored alarm),
+    // or any quest whose dependency is already dead.
+    journal.seed_hostility_and_dead_npcs(hostile, dead_npcs.iter().copied());
     journal.sync_discovered_locations(discovered.0.iter().copied());
     journal.set_auto_track_enabled(auto_track_new_quests);
     Ok(journal)

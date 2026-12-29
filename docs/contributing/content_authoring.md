@@ -132,6 +132,10 @@ The [caravan quests](../../data/quests/caravan.quest.ron) show each part:
   Clearing the alarm restores eligibility for a quest not yet taken
   and leaves a failed quest failed.
   Quests without the declaration are unaffected by hostility.
+  Dialogue topics that offer or report such a quest should also carry `Not(GuardsHostile)`:
+  it reads the live alarm,
+  so the topic closes in the same frame the alarm rises,
+  before the journal mirror has settled the failure.
 - `starts_when` starts the quest when any listed condition holds.
 - Each transition advances to another objective, completes the quest or fails it with a reason.
   Completion awards `completion_xp` once.
@@ -243,6 +247,7 @@ Dialogue topics and outcomes use `when` lists:
 | `Defeated(quest: "key", objective: "key")` | That objective's defeat requirement is satisfied. |
 | `HasItem(item: "key", count: 3)`, `CanCarry(item: "key", count: 1)` | The backpack. |
 | `UniqueItemIssued("key")` | That item's single copy has been issued to the player (see the initial-holder items below). |
+| `GuardsHostile` | The guard alarm currently stands, read live rather than from the journal mirror. |
 | `CanTrade` | The speaker's shop is open. |
 | `Not(...)`, `Any([...])`, `All([...])` | Combinations. |
 
