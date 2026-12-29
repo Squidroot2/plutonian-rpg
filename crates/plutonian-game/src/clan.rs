@@ -1621,24 +1621,24 @@ mod tests {
             );
             let mut tradable = false;
             for entry in definition.loot_table() {
-                let item = &items[entry.item];
+                let crate::enemy::LootReward::Item(item_kind) = entry.reward else {
+                    continue;
+                };
+                let item = &items[item_kind];
                 tradable |= item.base_value().is_some();
                 assert!(
                     item.attack().is_none(),
-                    "{} is a weapon {} must not drop free",
-                    entry.item,
+                    "{item_kind} is a weapon {} must not drop free",
                     definition.name()
                 );
                 assert!(
                     item.gear().is_none(),
-                    "{} is worn gear {} must not drop free",
-                    entry.item,
+                    "{item_kind} is worn gear {} must not drop free",
                     definition.name()
                 );
                 assert!(
                     item.taught_power().is_none(),
-                    "{} is a Power manual {} must not drop free",
-                    entry.item,
+                    "{item_kind} is a Power manual {} must not drop free",
                     definition.name()
                 );
             }

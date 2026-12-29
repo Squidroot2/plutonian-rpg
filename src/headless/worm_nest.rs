@@ -1602,7 +1602,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
     );
     assert_eq!(stacks.len(), centiworm.body.loot.len());
     for (stack, expected) in stacks.iter().zip(&centiworm.body.loot) {
-        assert_eq!(stack.item, expected.item);
+        assert_eq!(crate::enemy::LootReward::Item(stack.item), expected.reward);
         assert!((expected.min..=expected.max).contains(&stack.quantity));
     }
     assert_eq!(
@@ -2123,9 +2123,12 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .body
         .loot
         .iter()
-        .map(|entry| {
-            let before = app.world().actor_data::<Inventory>().count(entry.item);
-            (entry.item, before, entry.min..=entry.max)
+        .filter_map(|entry| match entry.reward {
+            crate::enemy::LootReward::Item(item) => {
+                let before = app.world().actor_data::<Inventory>().count(item);
+                Some((item, before, entry.min..=entry.max))
+            }
+            crate::enemy::LootReward::Scrip => None,
         })
         .collect();
     tap_key(app, KeyCode::KeyE, "e");
@@ -2719,7 +2722,7 @@ fn assert_moth_death_drop_fade_loot(
     );
     assert_eq!(stacks.len(), moth_def.body.loot.len());
     for (stack, expected) in stacks.iter().zip(&moth_def.body.loot) {
-        assert_eq!(stack.item, expected.item);
+        assert_eq!(crate::enemy::LootReward::Item(stack.item), expected.reward);
         assert!((expected.min..=expected.max).contains(&stack.quantity));
     }
 
