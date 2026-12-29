@@ -149,18 +149,31 @@ impl Hostility {
     }
 }
 
+/// A defending group's alarm raised by an AI controller that sighted
+/// the player (see [`DefenseGroup::engage_on_sight`]). Controllers
+/// trigger this instead of writing [`Hostility`] themselves, keeping
+/// the record single-writer through its observers and hit reactor.
+#[derive(Event)]
+pub struct RaiseAlarm(pub DefenseGroup);
+
+fn raise_alarm(event: On<RaiseAlarm>, mut hostility: ResMut<Hostility>) {
+    hostility.raise(event.0);
+}
+
 /// Owns the [`Hostility`] record and raises alarms from confirmed player hits.
 pub struct HostilityPlugin;
 
 impl Plugin for HostilityPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Hostility>().add_systems(
-            Update,
-            react_to_player_hit
-                .in_set(CombatSystems::React)
-                .before(crate::save::BedSaveSet)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.init_resource::<Hostility>()
+            .add_observer(raise_alarm)
+            .add_systems(
+                Update,
+                react_to_player_hit
+                    .in_set(CombatSystems::React)
+                    .before(crate::save::BedSaveSet)
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
 

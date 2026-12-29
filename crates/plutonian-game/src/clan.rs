@@ -26,7 +26,7 @@ use crate::{
     equipment::{Equipment, bind_equipment_attachments},
     experience::ExperienceReward,
     guard::{StrikeState, advance_strike, choose_strike, gait_for},
-    hostility::{DefenseGroup, Faction, Hostility},
+    hostility::{DefenseGroup, Faction, Hostility, RaiseAlarm},
     interaction::{CorpseLoot, InteractionSystems},
     inventory::Inventory,
     loading::{GameAssets, PendingScene, scene_ready},
@@ -249,8 +249,12 @@ fn spawn_clan_camp(
         let group = entry
             .defense_group()
             .expect("validated clan encounters name their camp");
-        let home = Transform::from_translation(entry.position.into())
-            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+        // Placement positions sit on the floor; a fighter's origin
+        // rests PLAYER_GROUND_OFFSET above its floor.
+        let home = Transform::from_translation(
+            Vec3::from_array(entry.position) + Vec3::Y * PLAYER_GROUND_OFFSET,
+        )
+        .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
         spawn_fighter(
             &mut commands,
             scene.as_ref(),
@@ -295,8 +299,10 @@ pub(crate) fn renew_clan_encounters(
             for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
                 commands.entity(entity).despawn();
             }
-            let home = Transform::from_translation(entry.position.into())
-                .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+            let home = Transform::from_translation(
+                Vec3::from_array(entry.position) + Vec3::Y * PLAYER_GROUND_OFFSET,
+            )
+            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
             let entity = spawn_fighter(
                 &mut commands,
                 scene.as_ref(),
@@ -314,6 +320,9 @@ pub(crate) fn renew_clan_encounters(
 }
 
 /// Spawn one Clan fighter at `home` under its camp's `group`.
+/// `home` is the fighter's actor-origin Transform: placement floors
+/// sit [`PLAYER_GROUND_OFFSET`] below it, and every planner treats
+/// `action.home` as that same actor-origin anchor.
 pub(crate) fn spawn_fighter(
     commands: &mut Commands,
     scene: Option<&Handle<bevy::world_serialization::WorldAsset>>,
@@ -499,7 +508,7 @@ fn plan_hunters(
     crowd: Res<enemy::PursuitCrowd>,
     time: Res<Time<Fixed>>,
     items: Res<Items>,
-    mut hostility: ResMut<Hostility>,
+    hostility: Res<Hostility>,
     spatial: SpatialQuery,
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
@@ -519,6 +528,7 @@ fn plan_hunters(
         ),
         (Without<Player>, Without<Dead>),
     >,
+    mut commands: Commands,
 ) {
     let Ok((player, target)) = players.single() else {
         return;
@@ -559,13 +569,13 @@ fn plan_hunters(
             if group.engage_on_sight
                 && sighting.can_reacquire(matches!(action.phase, HunterPhase::Returning))
             {
-                hostility.raise(*group);
+                commands.trigger(RaiseAlarm(*group));
             } else {
                 action.phase = HunterPhase::Waiting;
                 action.last_seen = None;
                 let home = action.home;
                 if position.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                    movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
+                    movement.homeward = Some(home.translation);
                 } else {
                     pose.set_if_neq(pose.with_rotation(home.rotation));
                 }
@@ -758,7 +768,7 @@ fn plan_casters(
     crowd: Res<enemy::PursuitCrowd>,
     time: Res<Time<Fixed>>,
     powers: Res<Powers>,
-    mut hostility: ResMut<Hostility>,
+    hostility: Res<Hostility>,
     spatial: SpatialQuery,
     mut queue: ResMut<PathQueue>,
     layout: Option<Res<WorldLayout>>,
@@ -807,7 +817,7 @@ fn plan_casters(
             action.last_seen = None;
             action.recovery = 0.0;
             if position.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                movement.homeward = Some(action.home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
+                movement.homeward = Some(action.home.translation);
             } else {
                 pose.set_if_neq(pose.with_rotation(action.home.rotation));
             }
@@ -827,14 +837,13 @@ fn plan_casters(
             if group.engage_on_sight
                 && sighting.can_reacquire(matches!(action.phase, CasterPhase::Returning))
             {
-                hostility.raise(*group);
+                commands.trigger(RaiseAlarm(*group));
             } else {
                 action.phase = CasterPhase::Waiting;
                 action.last_seen = None;
                 action.recovery = 0.0;
                 if position.xz().distance(action.home.translation.xz()) > HOME_STOP_DISTANCE_M {
-                    movement.homeward =
-                        Some(action.home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
+                    movement.homeward = Some(action.home.translation);
                 } else {
                     pose.set_if_neq(pose.with_rotation(action.home.rotation));
                 }
