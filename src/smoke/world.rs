@@ -566,9 +566,9 @@ fn drive_wake_check(ctx: &mut WorldDrive) {
         .checkpoint()
         .expect("a successful night must leave a checkpoint expectation");
     assert_checkpoint_bed(&ctx.run_save, STARTING_TENT_BED);
-    assert_eq!(checkpoint.progression.ranks(), expected_ranks);
-    assert_eq!(checkpoint.progression.skill_ranks(), expected_skills);
-    assert_eq!(checkpoint.progression.progress(), expected_progress);
+    assert_eq!(checkpoint.progression().ranks(), expected_ranks);
+    assert_eq!(checkpoint.progression().skill_ranks(), expected_skills);
+    assert_eq!(checkpoint.progression().progress(), expected_progress);
     ctx.baseline.confirmed = Some((expected_ranks, expected_skills, expected_progress));
     *ctx.phase = WorldCheck::CastPress;
 }
@@ -1150,7 +1150,7 @@ pub(super) fn assert_checkpoint_bed(run_save: &RunSave, bed: ContentId) {
         run_save
             .checkpoint()
             .expect("a bed save must record a checkpoint")
-            .checkpoint_bed,
+            .checkpoint_bed(),
         bed,
         "the rollback target must be the {bed} checkpoint"
     );

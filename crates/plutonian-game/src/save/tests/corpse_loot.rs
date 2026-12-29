@@ -173,17 +173,11 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // Custody of the single copy is catalog-aware: structural
     // decoding accepts the shape, `apply_catalogs` rejects the
     // inconsistent checkpoints before live state is replaced.
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
     let apply_catalogs = |snapshot: &mut Snapshot| {
-        snapshot.apply_catalogs(SaveCatalogs {
-            areas: &crate::content::test_areas(),
-            items: test_items(),
-            shops: crate::content::test_shops(),
-            npcs: &crate::content::test_npcs(),
-            placements: crate::content::test_placements(),
-            powers: crate::content::test_powers(),
-            recipes: crate::content::test_recipes(),
-            skills: crate::content::test_skills(),
-        })
+        let skills = crate::content::test_skills();
+        snapshot.apply_catalogs(test_save_catalogs(&areas, &npcs, skills))
     };
 
     // A dead keeper holding the unlooted key is the one valid carrier,
@@ -230,6 +224,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     assert!(
         duplicated
+            .gear
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
@@ -242,6 +237,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     let mut handed_over = base.clone();
     assert!(
         handed_over
+            .gear
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
@@ -252,9 +248,9 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             quantity: 2,
         }]),
     );
-    let mut journal = crate::quest::restore_test_journal(&handed_over.journal);
+    let mut journal = crate::quest::restore_test_journal(&handed_over.player.journal);
     journal.record_unique_item_issued(ItemKind::CellarKey);
-    handed_over.journal = journal.snapshot();
+    handed_over.player.journal = journal.snapshot();
     assert!(handed_over.is_valid(), "handover state must save");
     apply_catalogs(&mut handed_over).expect("handover custody must load");
 
@@ -264,9 +260,10 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // is retrieved), and a second copy in either place is a
     // duplicate.
     let mut stored = handed_over.clone();
-    assert!(stored.inventory.remove(ItemKind::CellarKey, 1));
+    assert!(stored.gear.inventory.remove(ItemKind::CellarKey, 1));
     assert!(
         stored
+            .gear
             .chests
             .get_mut(ChestId::Lamp)
             .add(ItemKind::CellarKey, 1, test_items())
@@ -275,6 +272,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     let mut duplicated_chest = stored.clone();
     assert!(
         duplicated_chest
+            .gear
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
@@ -285,8 +283,8 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // The lantern's owned flag likewise counts chest storage as
     // carrying: owned with the copy only in a chest still saves.
     let mut stored_lantern = handed_over.clone();
-    stored_lantern.lantern.owned = true;
-    assert!(stored_lantern.chests.get_mut(ChestId::Lamp).add(
+    stored_lantern.gear.lantern.owned = true;
+    assert!(stored_lantern.gear.chests.get_mut(ChestId::Lamp).add(
         ItemKind::IlosLantern,
         1,
         test_items()
@@ -302,6 +300,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     let mut carried_unissued = base.clone();
     assert!(
         carried_unissued
+            .gear
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
@@ -313,9 +312,9 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     issued_on_corpse
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
-    let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.journal);
+    let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.player.journal);
     journal.record_unique_item_issued(ItemKind::CellarKey);
-    issued_on_corpse.journal = journal.snapshot();
+    issued_on_corpse.player.journal = journal.snapshot();
     let error =
         apply_catalogs(&mut issued_on_corpse).expect_err("an issued key must sit with the player");
     assert!(error.contains("cellar_key"), "{error}");

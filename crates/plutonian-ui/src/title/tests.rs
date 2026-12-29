@@ -16,7 +16,9 @@ use plutonian_game::{
     quest::QuestJournal,
     save::{
         CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
-        test_support::{TestDirectory, bed_world, decoded_saves, interact_with, set_save_modified},
+        test_support::{
+            TestDirectory, bed_world, decoded_saves, interact_with, learn_recipe, set_save_modified,
+        },
     },
 };
 use std::{fs, path::Path};
@@ -304,7 +306,7 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
             .resource::<RunSave>()
             .checkpoint()
             .expect("loaded checkpoint");
-        assert_eq!(save.inventory.count(ItemKind::Battery), 3);
+        assert_eq!(save.inventory().count(ItemKind::Battery), 3);
 
         let world = app.world_mut();
         world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
@@ -358,15 +360,15 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
 
     // The pause picker opens on the newest file: the inn checkpoint.
     let newer = picker_loaded_checkpoint(&dir.0, false, false);
-    assert_eq!(newer.checkpoint_bed, CROSSING_INN_BED);
-    assert_eq!(newer.inventory.count(ItemKind::Battery), 0);
-    assert!(newer.inventory.count(ItemKind::Scrap) >= 2);
+    assert_eq!(newer.checkpoint_bed(), CROSSING_INN_BED);
+    assert_eq!(newer.inventory().count(ItemKind::Battery), 0);
+    assert!(newer.inventory().count(ItemKind::Scrap) >= 2);
 
     // The title picker steps down to the older file: the tent checkpoint.
     let older = picker_loaded_checkpoint(&dir.0, true, true);
-    assert_eq!(older.checkpoint_bed, STARTING_TENT_BED);
-    assert_eq!(older.inventory.count(ItemKind::Battery), 3);
-    assert_eq!(older.inventory.count(ItemKind::Scrap), 0);
+    assert_eq!(older.checkpoint_bed(), STARTING_TENT_BED);
+    assert_eq!(older.inventory().count(ItemKind::Battery), 3);
+    assert_eq!(older.inventory().count(ItemKind::Scrap), 0);
 }
 
 /// Open the picker, highlight the row `index`, and press Menu Action.
@@ -425,7 +427,7 @@ fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
             .checkpoint()
             .expect("active checkpoint")
             .clone();
-        unresolved.recipes.learn(ContentId::new("removed_recipe"));
+        learn_recipe(&mut unresolved, ContentId::new("removed_recipe"));
         let mut writer = SaveSlot::open(Some(dir.0.clone()));
         writer
             .save(unresolved, &mut RunSave::default())

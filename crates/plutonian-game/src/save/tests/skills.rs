@@ -63,13 +63,16 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
             let npcs = crate::content::test_npcs();
             assert!(slot.load_into(0, &mut run, test_save_catalogs(&areas, &npcs, candidate),));
             let loaded = run.checkpoint().expect("loaded checkpoint");
-            assert_eq!(loaded.progression.skill_ranks(), skills);
-            assert_eq!(loaded.progression.skill_balance(), expected_balance);
+            assert_eq!(loaded.player.progression.skill_ranks(), skills);
+            assert_eq!(loaded.player.progression.skill_balance(), expected_balance);
 
             let mut check = World::new();
             let restored = check.spawn((
                 Player::default(),
-                loaded.progression.player_components(loaded.meal, candidate),
+                loaded
+                    .player
+                    .progression
+                    .player_components(loaded.player.meal, candidate),
             ));
             let expected_modifiers =
                 SkillModifiers::derive(catalog, &skills).expect("valid modifiers");
@@ -124,19 +127,19 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         .clone();
 
     let mut unknown = baseline_checkpoint.clone();
-    unknown.progression = SavedProgress::capture(
+    unknown.player.progression = SavedProgress::capture(
         &baseline_ranks,
         baseline_progress,
         &SkillRanks::default().with_rank(ContentId::new("removed_perk"), 1),
     );
     let mut over_cap = baseline_checkpoint.clone();
-    over_cap.progression = SavedProgress::capture(
+    over_cap.player.progression = SavedProgress::capture(
         &baseline_ranks,
         baseline_progress,
         &SkillRanks::default().with_rank(footwork, footwork_over_cap),
     );
     let mut unmet = baseline_checkpoint.clone();
-    unmet.progression = SavedProgress::capture(
+    unmet.player.progression = SavedProgress::capture(
         &baseline_ranks
             .clone()
             .with_rank(footwork_req.attribute, footwork_req.minimum - 1),
@@ -145,14 +148,14 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     );
     let bm_skills = SkillRanks::default().with_rank(battlemage, 1);
     let mut disconnected = baseline_checkpoint.clone();
-    disconnected.progression = SavedProgress::capture(
+    disconnected.player.progression = SavedProgress::capture(
         &attribute_ranks_meeting(catalog, &bm_skills),
         baseline_progress,
         &bm_skills,
     );
     let overspent_skills = SkillRanks::default().with_rank(footwork, 2);
     let mut overspent = baseline_checkpoint.clone();
-    overspent.progression = SavedProgress::capture(
+    overspent.player.progression = SavedProgress::capture(
         &attribute_ranks_meeting(catalog, &overspent_skills),
         CharacterProgress {
             level: crate::level::Level::new(2).expect("valid level"),
@@ -168,7 +171,7 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     let mut inflated_pool = baseline_checkpoint.clone();
     let mut inflated_progress = baseline_progress;
     inflated_progress.skill_unspent += 1;
-    inflated_pool.progression =
+    inflated_pool.player.progression =
         SavedProgress::capture(&baseline_ranks, inflated_progress, &baseline_skills);
 
     assert_bypassed_builds_load(
@@ -226,8 +229,11 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
         }
         assert_eq!(fs::read(&bad_path).expect("invalid file untouched"), before);
         assert_eq!(
-            run.checkpoint().expect("baseline retained").progression,
-            baseline_checkpoint.progression
+            run.checkpoint()
+                .expect("baseline retained")
+                .player
+                .progression,
+            baseline_checkpoint.player.progression
         );
         assert_eq!(world.get::<SkillRanks>(player), Some(&baseline_skills));
         assert_eq!(world.get::<SkillModifiers>(player), Some(&baseline_mods));

@@ -63,7 +63,7 @@ fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
         .resource::<RunSave>()
         .checkpoint()
         .expect("tent checkpoint");
-    assert_eq!(saved.checkpoint_bed, STARTING_TENT_BED);
+    assert_eq!(saved.checkpoint_bed(), STARTING_TENT_BED);
     let tent_scrip = saved.player_scrip();
     let checkpoint = ptr::from_ref(saved);
     let day = world.resource::<RespawnClock>().day();
@@ -109,7 +109,7 @@ fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
         let (run, file_day) = read_save_file(&directory, file);
         assert_eq!(file_day, Some(saved_day));
         let checkpoint = run.checkpoint().expect("loaded checkpoint");
-        assert_eq!(checkpoint.checkpoint_bed, bed);
+        assert_eq!(checkpoint.checkpoint_bed(), bed);
         assert_eq!(checkpoint.player_scrip(), scrip);
     }
     fs::remove_dir_all(directory).expect("remove test saves");
@@ -157,7 +157,7 @@ fn save_at_inn_and_die_to_it(
         .checkpoint()
         .expect("inn checkpoint")
         .clone();
-    assert_eq!(checkpoint.checkpoint_bed, CROSSING_INN_BED);
+    assert_eq!(checkpoint.checkpoint_bed(), CROSSING_INN_BED);
     assert_eq!(checkpoint.player_scrip(), Scrip(77));
     assert_eq!(fs::read(tent_save).expect("tent save file"), tent_bytes);
     let inn_save = fs::read_dir(directory)
@@ -939,7 +939,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
         .checkpoint()
         .expect("interior checkpoint")
         .clone();
-    assert_eq!(checkpoint.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(checkpoint.checkpoint_bed(), TEST_WORM_NEST_BED);
     assert_eq!(checkpoint.player_scrip(), Scrip(42));
     assert!(checkpoint.player_loadout().0.count(ItemKind::Scrap) >= 2);
     let dead_npcs: Vec<_> = checkpoint.dead_npcs().collect();
@@ -1128,7 +1128,9 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
         "fabricated checkpoint loads through the slot"
     );
     assert_eq!(
-        run.checkpoint().expect("loaded checkpoint").checkpoint_bed,
+        run.checkpoint()
+            .expect("loaded checkpoint")
+            .checkpoint_bed(),
         bed
     );
     *app.world_mut().resource_mut::<RunSave>() = run;
@@ -1994,7 +1996,7 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
         .checkpoint()
         .expect("inn checkpoint")
         .clone();
-    assert_eq!(saved.checkpoint_bed, CROSSING_INN_BED);
+    assert_eq!(saved.checkpoint_bed(), CROSSING_INN_BED);
     let checkpoint = ptr::from_ref(
         app.world()
             .resource::<RunSave>()

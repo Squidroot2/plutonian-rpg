@@ -88,7 +88,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
             .resource::<RunSave>()
             .checkpoint()
             .expect("the arrival checkpoint")
-            .journal
+            .journal()
             .has_occurred(QuestAction::CaravanArrived)
     );
     assert_waiting_residents(world);

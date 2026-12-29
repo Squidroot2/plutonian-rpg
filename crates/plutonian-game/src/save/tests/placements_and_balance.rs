@@ -77,7 +77,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     assert_eq!(saved.pickups.len(), 1, "authored pickups are reconstructed");
     assert_eq!(saved.pickups[0].stack, pickup.stack);
     assert_eq!(
-        saved.equipment.get(EquipmentSlot::MainHand),
+        saved.gear.equipment.get(EquipmentSlot::MainHand),
         Some(pickup.stack.item)
     );
     assert!(saved.encounters[&encounter].actor.dead);
@@ -129,20 +129,32 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
     interact_with(&mut world, bed);
     let mut saved = read_save(&dir.path()).expect("read pre-edit checkpoint");
     let items = test_items().with_test_minimum_strength(ItemKind::FieldArmor, 50);
-    saved
-        .apply_catalogs(SaveCatalogs {
-            areas: &crate::content::test_areas(),
-            items: &items,
-            shops: crate::content::test_shops(),
-            npcs: &crate::content::test_npcs(),
-            placements: crate::content::test_placements(),
-            powers: crate::content::test_powers(),
-            recipes: crate::content::test_recipes(),
-            skills: crate::content::test_skills(),
-        })
-        .expect("gear can go into the bag");
-    assert!(saved.equipment.get(EquipmentSlot::Body).is_none());
-    assert_eq!(saved.inventory.count(ItemKind::FieldArmor), 1);
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
+    let edited = || SaveCatalogs {
+        items: &items,
+        ..test_save_catalogs(&areas, &npcs, crate::content::test_skills())
+    };
+
+    // A bag that cannot take the gear fails the load and keeps it worn.
+    let mut full = saved.clone();
+    full.gear.inventory.next_key = u32::MAX;
+    full.apply_catalogs(edited())
+        .expect_err("the bag cannot accept the armor");
+    assert_eq!(
+        full.gear.equipment.get(EquipmentSlot::Body),
+        Some(ItemKind::FieldArmor)
+    );
+    assert_eq!(full.gear.inventory.count(ItemKind::FieldArmor), 0);
+
+    // Resolving twice returns the gear once.
+    for _ in 0..2 {
+        saved
+            .apply_catalogs(edited())
+            .expect("gear can go into the bag");
+        assert!(saved.gear.equipment.get(EquipmentSlot::Body).is_none());
+        assert_eq!(saved.gear.inventory.count(ItemKind::FieldArmor), 1);
+    }
 
     let (mut rebuilt, _, _, dead_roach) = bed_world(dir.path());
     let worm = encounter_entity(

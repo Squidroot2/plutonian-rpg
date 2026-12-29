@@ -116,7 +116,7 @@ fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
         "Orren stands alive in the hostile checkpoint"
     );
 
-    let mut restored = restore_test_journal(&saved.journal);
+    let mut restored = restore_test_journal(&saved.player.journal);
     restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
     restored.sync_guard_hostility(saved.guards_hostile());
     assert_eq!(
@@ -164,6 +164,7 @@ fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps()
     );
     assert!(
         saved
+            .player
             .journal
             .tracked
             .iter()
@@ -171,7 +172,7 @@ fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps()
         "tracking is captured beside the credited steps"
     );
 
-    let mut restored = restore_test_journal(&saved.journal);
+    let mut restored = restore_test_journal(&saved.player.journal);
     restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
     restored.sync_guard_hostility(saved.guards_hostile());
     assert_eq!(
@@ -239,7 +240,7 @@ fn dead_orren_guard_checkpoint_hides_the_footing_drill_on_restore() {
     assert!(rebuilt.get::<Dead>(east).is_some());
     assert!(rebuilt.get::<Collider>(east).is_none());
 
-    let mut restored = restore_test_journal(&saved.journal);
+    let mut restored = restore_test_journal(&saved.player.journal);
     restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
     restored.sync_guard_hostility(saved.guards_hostile());
     assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
@@ -284,7 +285,7 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
             .iter()
             .any(|id| id == first_id)
     );
-    let mut restored = restore_test_journal(&checkpoint.journal);
+    let mut restored = restore_test_journal(&checkpoint.player.journal);
     assert_eq!(
         restored.defeat_count(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE),
         4
@@ -325,7 +326,7 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     interact_with(&mut world, bed);
 
     let checkpoint = read_save(&dir.path()).expect("read the completed cave quest checkpoint");
-    let mut restored = restore_test_journal(&checkpoint.journal);
+    let mut restored = restore_test_journal(&checkpoint.player.journal);
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
     assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
     assert_eq!(

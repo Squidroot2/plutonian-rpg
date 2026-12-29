@@ -174,7 +174,7 @@ fn assert_checkpoint_bed(app: &App, bed: ContentId) {
             .resource::<RunSave>()
             .checkpoint()
             .expect("expected active checkpoint")
-            .checkpoint_bed,
+            .checkpoint_bed(),
         bed,
         "checkpoint bed must match {bed}"
     );
@@ -619,7 +619,7 @@ fn check_tent_plain_sleep_rolls_back(
                 .resource::<RunSave>()
                 .checkpoint()
                 .expect("tent checkpoint survives plain sleep")
-                .progression
+                .progression()
                 .ranks(),
             *tent_ranks
         );
@@ -628,7 +628,7 @@ fn check_tent_plain_sleep_rolls_back(
                 .resource::<RunSave>()
                 .checkpoint()
                 .expect("tent checkpoint survives plain sleep")
-                .progression
+                .progression()
                 .progress(),
             *tent_progress
         );
@@ -637,7 +637,7 @@ fn check_tent_plain_sleep_rolls_back(
                 .resource::<RunSave>()
                 .checkpoint()
                 .expect("tent checkpoint survives plain sleep")
-                .progression
+                .progression()
                 .skill_ranks(),
             *tent_skills,
             "plain sleep must leave the checkpoint skill ranks untouched"
@@ -771,7 +771,7 @@ fn check_inn_bed_dismissal_plain_sleep_and_save(
             .resource::<RunSave>()
             .checkpoint()
             .expect("tent checkpoint stays active")
-            .checkpoint_bed,
+            .checkpoint_bed(),
         STARTING_TENT_BED
     );
     die_and_continue(app);
@@ -988,8 +988,8 @@ fn assert_failed_save_preserves_prior_checkpoint(
         .resource::<RunSave>()
         .checkpoint()
         .expect("prior Day 1 checkpoint must survive failed write");
-    assert_eq!(prior_checkpoint.progression.ranks(), *baseline_ranks);
-    assert_eq!(prior_checkpoint.progression.progress().unspent, 0);
+    assert_eq!(prior_checkpoint.progression().ranks(), *baseline_ranks);
+    assert_eq!(prior_checkpoint.progression().progress().unspent, 0);
 
     app.world_mut()
         .insert_resource(SaveSlot::open(Some(save_dir)));

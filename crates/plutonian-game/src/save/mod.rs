@@ -28,6 +28,7 @@ use header::FileHeader;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
 use save_io::{SaveFile, invalid_save, next_save_path, write_save};
+use sections::{GearCheckpoint, PlayerCheckpoint};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
@@ -40,9 +41,7 @@ use strum::VariantArray;
 
 use crate::{
     GameState,
-    attributes::{
-        AttributeId, AttributeRanks, DerivedPools, DerivedPoolsItem, ValidatedAllocation,
-    },
+    attributes::{AttributeRanks, DerivedPools, DerivedPoolsItem, ValidatedAllocation},
     camera::Orbit,
     combat::{
         ActorDefeated, CombatSystems, ConfirmedHit, ConsumableHit, Dead, Health, Hit, PowerHit,
@@ -55,7 +54,7 @@ use crate::{
     dialogue::{Dialogue, DialogueClick},
     dungeon::DungeonProgress,
     enemy::EncounterClass,
-    equipment::{Equipment, EquipmentSlot},
+    equipment::Equipment,
     experience::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
         LastDiscovery, LevelGained, VisitedAreas,

@@ -3999,15 +3999,15 @@ fn assert_loaded_discovered_checkpoint_activates_without_repaying_xp() {
         .expect("saved bed checkpoint");
     assert!(
         !snapshot
-            .discovered_locations
+            .discovered_locations()
             .0
             .contains(&crate::worm_nest::LOCATION_ID),
         "baseline checkpoint must not already list the worm nest as discovered"
     );
-    snapshot
-        .discovered_locations
-        .0
-        .insert(crate::worm_nest::LOCATION_ID);
+    plutonian_game::save::test_support::discover_location(
+        &mut snapshot,
+        crate::worm_nest::LOCATION_ID,
+    );
     let saved_xp = snapshot.player_experience().0;
     app.world_mut()
         .resource_mut::<RunSave>()

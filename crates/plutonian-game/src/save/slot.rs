@@ -169,7 +169,7 @@ impl SaveSlot {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let path = next_save_path(directory, &snapshot.player_name, seconds);
+        let path = next_save_path(directory, &snapshot.player.player_name, seconds);
         write_save(&path, &snapshot)?;
         let snapshot = Arc::new(snapshot);
         self.active = Some(path);

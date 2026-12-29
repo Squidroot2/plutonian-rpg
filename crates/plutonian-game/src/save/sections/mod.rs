@@ -8,6 +8,8 @@ mod world;
 
 pub(super) use actors::StoredActors;
 pub(super) use checkpoint::{Checkpoint, StoredCheckpoint};
+pub(crate) use gear::GearCheckpoint;
 pub(super) use gear::StoredGear;
-pub(super) use player::{StoredPlayer, WireAppearance};
+pub(crate) use player::PlayerCheckpoint;
+pub(super) use player::StoredPlayer;
 pub(super) use world::StoredWorld;
