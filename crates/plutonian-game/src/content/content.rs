@@ -6,7 +6,7 @@ use super::{
 };
 
 pub(crate) use super::ids::catalog_id;
-pub use crate::world_rules::{NpcRouteKind, WorldBehavior, WorldRuleId, WorldRules};
+pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use areas::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
@@ -28,8 +28,8 @@ pub use npcs::test_npcs;
 pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
 pub(crate) use placements::GuardPostPlacement;
 pub use placements::{
-    CollectedPickups, Footprint, NpcPlacement, PickupPlacement, PlacedPickup, Placements,
-    SawjawChamber,
+    CollectedPickups, Footprint, NpcPlacement, NpcRouteDefinition, NpcRouteId,
+    NpcRouteStopDefinition, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub use plutonian_appearance::{
@@ -686,7 +686,7 @@ pub fn load_catalogs_with_report(
         .transpose()?;
     if let (Some(world_rules), Some(quests), Some(facts)) = (&world_rules, &quests, &facts) {
         world_rules
-            .validate_references(quests, &npcs, facts, location_catalog)
+            .validate_references(quests, &npcs, facts, location_catalog, &placements)
             .map_err(CatalogDiagnostic::error)?;
     }
 

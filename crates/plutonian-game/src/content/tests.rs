@@ -475,6 +475,9 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
                     area: "nivalis_basin", position: (0.0, 0.0, 0.0)),
                     {named_encounters}],
                 guard_posts: [{posts}],
+                npc_routes: [
+                    (id: "ilo_waystone_rounds", area: "nivalis_basin", stops: [Home(pause_seconds: 1.0)]),
+                ],
                 npc_placements: [
                     (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
                     (id: "road_camp", npc: "ilo", area: "nivalis_basin", position: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),

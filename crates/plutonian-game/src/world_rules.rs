@@ -19,10 +19,10 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        Locations, NpcId, Npcs, Placements, catalog_id,
+        Locations, NpcId, NpcRole, NpcRouteId, Npcs, Placements, catalog_id,
         composition::{ModularCatalog, SourcePath, register_modular},
     },
-    crossing::{ilo_rounds, village},
+    crossing::village,
     enemy::GroundMovement,
     npc_route::NpcRoute,
     quest::{FactCatalog, QuestCatalog, QuestJournal, QuestPredicate},
@@ -50,35 +50,6 @@ impl Plugin for WorldRulesPlugin {
     }
 }
 
-/// The closed set of repeating routes a rule may start. A new route through
-/// existing terrain is a new variant here plus its construction in Rust;
-/// authors choose among variants in data and never describe movement steps.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum NpcRouteKind {
-    /// Ilo's rounds between his camp and the nearby lit waystones.
-    IloRounds,
-}
-
-impl NpcRouteKind {
-    fn build(self, placements: &Placements) -> NpcRoute {
-        match self {
-            Self::IloRounds => ilo_rounds(
-                placements
-                    .npc_placement(NpcId::Ilo)
-                    .expect("placement validation keeps Ilo placed"),
-            ),
-        }
-    }
-
-    /// The only NPC the named route is defined for, if the route is
-    /// person-specific. Rules for other NPCs need a route defined for them.
-    const fn required_npc(self) -> Option<NpcId> {
-        match self {
-            Self::IloRounds => Some(NpcId::Ilo),
-        }
-    }
-}
-
 /// One existing world behavior a rule can assign. Adding a behavior means
 /// adding a variant here, naming its ownership slot, and applying its
 /// desired state in the owning feature's reconciler (route rules in
@@ -87,8 +58,9 @@ impl NpcRouteKind {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub enum WorldBehavior {
-    /// While the rule holds and the NPC lives, the NPC walks the named route.
-    NpcRoute { npc: NpcId, route: NpcRouteKind },
+    /// While the rule holds and the NPC lives, the NPC walks the named
+    /// patrol route from the placement catalog.
+    NpcRoute { npc: NpcId, route: NpcRouteId },
     /// While the rule holds, the Crossing Inn auditor-room door stands open.
     // When a second door shares this behavior, generalize to DoorOpen { door: DoorId }
     // with one ownership slot per door. Keep open and closed poses on the fixture
@@ -119,19 +91,6 @@ impl WorldBehavior {
             Self::NpcRoute { npc, .. } => BehaviorSlot::NpcRoute(npc),
             Self::AuditorDoorOpen => BehaviorSlot::AuditorDoor,
         }
-    }
-
-    fn validate_compatibility(self, rule: &WorldRuleDefinition) -> Result<(), String> {
-        if let Self::NpcRoute { npc, route } = self
-            && let Some(required) = route.required_npc()
-            && npc != required
-        {
-            return Err(format!(
-                "{}: World rule {} field applies.route: route {route:?} is defined for {required}, not {npc}",
-                rule.source, rule.id
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -195,7 +154,6 @@ impl WorldRules {
                     rule.source, rule.id
                 )
             })?;
-            rule.applies.validate_compatibility(rule)?;
             let slot = rule.applies.slot();
             if let Some(first) = owners.insert(slot, rule) {
                 return Err(format!(
@@ -205,18 +163,16 @@ impl WorldRules {
                 ));
             }
         }
-        // The migrated behaviors must keep an owner: losing a rule would
-        // silently freeze its fixture instead of failing validation.
-        for slot in [
-            BehaviorSlot::NpcRoute(NpcId::Ilo),
-            BehaviorSlot::AuditorDoor,
-        ] {
-            if !owners.contains_key(&slot) {
-                return Err(format!(
-                    "{}: The world rule catalog is missing a rule assigning {slot}",
-                    Self::PATH
-                ));
-            }
+        // The auditor-door fixture must keep an owner: losing its rule
+        // would silently freeze it instead of failing validation.
+        // Route slots need no named owner — any placed civilian may
+        // patrol, and having no route rule is a valid catalog.
+        let slot = BehaviorSlot::AuditorDoor;
+        if !owners.contains_key(&slot) {
+            return Err(format!(
+                "{}: The world rule catalog is missing a rule assigning {slot}",
+                Self::PATH
+            ));
         }
         Ok(())
     }
@@ -229,13 +185,28 @@ impl WorldRules {
             .find(|rule| rule.applies == WorldBehavior::AuditorDoorOpen)
     }
 
-    /// Check every ID a rule borrows from the quest, NPC, and fact catalogs.
+    /// Whether any rule assigns a patrol route to `npc`. Checkpoint
+    /// restore reads this to restart calm patrollers at their authored
+    /// post; it says nothing about whether the assigning rule's
+    /// predicate currently holds.
+    pub(crate) fn assigns_route_to(&self, npc: NpcId) -> bool {
+        self.0.iter().any(|rule| {
+            matches!(rule.applies, WorldBehavior::NpcRoute { npc: assigned, .. } if assigned == npc)
+        })
+    }
+
+    /// Check every ID a rule borrows from the quest, NPC, fact, and
+    /// placement catalogs. A route assignment must name a defined
+    /// patrol route in the route's Area and a placed civilian who can
+    /// walk it: guards hold posts instead, and people spawned by a
+    /// dedicated mechanic have no placement to patrol from.
     pub(crate) fn validate_references(
         &self,
         quests: &QuestCatalog,
         npcs: &Npcs,
         facts: &FactCatalog,
         locations: &Locations,
+        placements: &Placements,
     ) -> Result<(), String> {
         for rule in &self.0 {
             rule.when
@@ -246,13 +217,37 @@ impl WorldRules {
                         rule.source, rule.id
                     )
                 })?;
-            if let WorldBehavior::NpcRoute { npc, .. } = rule.applies
-                && !npcs.contains(npc)
-            {
-                return Err(format!(
-                    "{}: World rule {} field applies.npc names unknown NPC {npc}",
-                    rule.source, rule.id
-                ));
+            if let WorldBehavior::NpcRoute { npc, route } = rule.applies {
+                if !npcs.contains(npc) {
+                    return Err(format!(
+                        "{}: World rule {} field applies.npc names unknown NPC {npc}",
+                        rule.source, rule.id
+                    ));
+                }
+                let Some(definition) = placements.npc_route(route) else {
+                    return Err(format!(
+                        "{}: World rule {} field applies.route names unknown patrol route {route}",
+                        rule.source, rule.id
+                    ));
+                };
+                if npcs.role(npc) != NpcRole::Civilian {
+                    return Err(format!(
+                        "{}: World rule {} field applies.npc: {npc} is a guard and cannot walk a patrol route; guards hold their posts",
+                        rule.source, rule.id
+                    ));
+                }
+                let Some(placement) = placements.npc_placement(npc) else {
+                    return Err(format!(
+                        "{}: World rule {} field applies.npc: {npc} has no placement to patrol from",
+                        rule.source, rule.id
+                    ));
+                };
+                if definition.area != npcs.area(npc) || definition.area != placement.area {
+                    return Err(format!(
+                        "{}: World rule {} field applies.route: patrol route {route} walks in {:?}, but {npc} lives and is placed in {:?}",
+                        rule.source, rule.id, definition.area, placement.area
+                    ));
+                }
             }
         }
         Ok(())
@@ -260,11 +255,16 @@ impl WorldRules {
 }
 
 /// Marks a route a world rule started, with the rule that currently owns
-/// its slot. Reconciliation removes only routes carrying this marker, so
-/// a route another mechanic started is never treated as a rule's to stop,
-/// and a renamed rule takes over by refreshing the marker in place.
+/// its slot and the route definition it assigned. Reconciliation removes
+/// only routes carrying this marker, so a route another mechanic started
+/// is never treated as a rule's to stop; a renamed rule takes over by
+/// refreshing the marker in place, while an assignment change to a
+/// different route rebuilds the marked route from the new definition.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RuleRoute(pub WorldRuleId);
+pub(crate) struct RuleRoute {
+    pub(crate) rule: WorldRuleId,
+    pub(crate) route: NpcRouteId,
+}
 
 /// Stop a route a world rule started and clear its walking orders, so a
 /// corpse or a rolled-back actor never keeps moving.
@@ -292,9 +292,11 @@ fn remove_owned_route(entity: Entity, commands: &mut Commands) {
 /// Ownership follows the slot, not the rule that happened to start the
 /// route: a marked route whose slot the current catalog no longer assigns,
 /// whose predicate stops holding, or whose NPC dies is removed; a marked
-/// route the current rule still wants keeps its progress and is re-marked
-/// with the current rule's ID, which is how a renamed rule takes over. A
-/// route with no marker belongs to another mechanic and is left alone.
+/// route still assigned the same definition keeps its progress and is
+/// re-marked with the current rule's ID, which is how a renamed rule takes
+/// over; a marked route whose assignment switched definitions is rebuilt
+/// from the new one. A route with no marker belongs to another mechanic
+/// and is left alone.
 pub(crate) fn sync_route_rules(
     journal: Res<QuestJournal>,
     (rules, placements): (Option<Res<WorldRules>>, Option<Res<Placements>>),
@@ -337,21 +339,59 @@ pub(crate) fn sync_route_rules(
             if marker.is_some() {
                 remove_owned_route(entity, &mut commands);
             }
+        } else if has_route && let Some(marker) = marker {
+            let WorldBehavior::NpcRoute { route, .. } = rule.applies else {
+                unreachable!("route assignments only index NpcRoute rules");
+            };
+            if marker.route != route {
+                // The assignment switched definitions: rebuild the
+                // marked route from the new definition rather than
+                // leaving the NPC walking the old one.
+                let definition = placements
+                    .npc_route(route)
+                    .expect("reference validation keeps assigned routes defined");
+                let placement = placements
+                    .npc_placement(id)
+                    .expect("reference validation keeps patrollers placed");
+                if !has_movement {
+                    commands.entity(entity).insert(village::travel());
+                }
+                commands.entity(entity).insert((
+                    definition.build(placement),
+                    RuleRoute {
+                        rule: rule.id,
+                        route,
+                    },
+                ));
+            } else if marker.rule != rule.id {
+                // The route still matches the desired state; only the
+                // owning rule changed (e.g. a catalog rename).
+                // Replacing just the marker preserves route progress.
+                commands.entity(entity).insert(RuleRoute {
+                    rule: rule.id,
+                    route,
+                });
+            }
         } else if !has_route {
             let WorldBehavior::NpcRoute { route, .. } = rule.applies else {
                 unreachable!("route assignments only index NpcRoute rules");
             };
+            let definition = placements
+                .npc_route(route)
+                .expect("reference validation keeps assigned routes defined");
+            let placement = placements
+                .npc_placement(id)
+                .expect("reference validation keeps patrollers placed");
             if !has_movement {
                 commands.entity(entity).insert(village::travel());
             }
-            commands
-                .entity(entity)
-                .insert((route.build(&placements), RuleRoute(rule.id)));
-        } else if marker.is_some_and(|marker| marker.0 != rule.id) {
-            // The route already matches the desired state; only the
-            // owning rule changed (e.g. a catalog rename or replacement).
-            // Replacing just the marker preserves route progress.
-            commands.entity(entity).insert(RuleRoute(rule.id));
+            commands.entity(entity).insert((
+                definition.build(placement),
+                RuleRoute {
+                    rule: rule.id,
+                    route,
+                },
+            ));
         }
     }
 }
@@ -362,9 +402,7 @@ mod tests {
     use crate::{
         combat::Dead,
         content::{composition, test_locations, test_npcs, test_placements},
-        crossing::{
-            AuditorDoor, auditor_door_closed, auditor_door_open, ilo_rounds, sync_auditor_door,
-        },
+        crossing::{AuditorDoor, auditor_door_closed, auditor_door_open, sync_auditor_door},
         npc_route::NpcRoute,
         quest::{FactId, QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
@@ -375,7 +413,7 @@ mod tests {
         ron::from_str(rules).expect("fixture world rules parse")
     }
 
-    const ILO_RULE: &str = r#"(id: "ilo_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: IloRounds))"#;
+    const ILO_RULE: &str = r#"(id: "ilo_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds"))"#;
     const DOOR_RULE: &str =
         r#"(id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen)"#;
 
@@ -388,6 +426,7 @@ mod tests {
                 &test_npcs(),
                 &composition::shipped(),
                 test_locations(),
+                test_placements(),
             )
             .expect("shipped world rules reference shipped catalogs");
         let ilo = rules
@@ -426,16 +465,9 @@ mod tests {
             (
                 "two rules assigning Ilo's route",
                 format!(
-                    "[{ILO_RULE}, (id: \"ilo_again\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"ilo\", route: IloRounds)), {DOOR_RULE}]"
+                    "[{ILO_RULE}, (id: \"ilo_again\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"ilo\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
                 ),
                 &["ilo_rounds", "ilo_again", "conflicts", "route of ilo"],
-            ),
-            (
-                "Ilo's route assigned to another NPC",
-                format!(
-                    "[(id: \"sella_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"sella\", route: IloRounds)), {DOOR_RULE}]"
-                ),
-                &["sella_rounds", "applies.route", "IloRounds", "sella"],
             ),
             (
                 "an empty predicate",
@@ -469,16 +501,49 @@ mod tests {
             (
                 "an unknown route NPC",
                 format!(
-                    "[(id: \"ghost_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"nobody\", route: IloRounds)), {DOOR_RULE}]"
+                    "[(id: \"ghost_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"nobody\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
                 ),
                 &["ghost_rounds", "applies.npc", "nobody"],
             ),
             (
                 "an unknown predicate quest",
                 format!(
-                    "[(id: \"ilo_rounds\", when: QuestCompleted(\"missing_quest\"), applies: NpcRoute(npc: \"ilo\", route: IloRounds)), {DOOR_RULE}]"
+                    "[(id: \"ilo_rounds\", when: QuestCompleted(\"missing_quest\"), applies: NpcRoute(npc: \"ilo\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
                 ),
                 &["ilo_rounds", "field when", "missing_quest"],
+            ),
+            (
+                "an unknown patrol route",
+                format!(
+                    "[(id: \"ilo_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"ilo\", route: \"no_such_rounds\")), {DOOR_RULE}]"
+                ),
+                &["ilo_rounds", "applies.route", "no_such_rounds"],
+            ),
+            (
+                "a route in another Area than its walker's",
+                format!(
+                    "[(id: \"aumer_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"aumer\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
+                ),
+                &[
+                    "aumer_rounds",
+                    "applies.route",
+                    "ilo_waystone_rounds",
+                    "aumer",
+                ],
+            ),
+            (
+                "a guard assigned to walk a patrol",
+                format!(
+                    "[(id: \"sella_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"sella\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
+                ),
+                &["sella_rounds", "applies.npc", "sella", "guard"],
+            ),
+            (
+                "a civilian with no placement assigned to patrol",
+                format!(
+                    "[(id: \"nemi_rounds\", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: \"nemi\", route: \"ilo_waystone_rounds\")), {DOOR_RULE}]"
+                ),
+                &["nemi_rounds", "applies.npc", "nemi", "no placement"],
             ),
         ];
         for (label, fixture, needles) in cases {
@@ -488,6 +553,7 @@ mod tests {
                     &test_npcs(),
                     &composition::shipped(),
                     test_locations(),
+                    test_placements(),
                 )
                 .expect_err("a rule with a dangling reference must be rejected");
             for needle in needles {
@@ -521,7 +587,7 @@ mod tests {
     fn fixture_catalog(ilo_id: &str, ilo_when: &str) -> WorldRules {
         let rules = parse(&format!(
             r#"[
-                (id: "{ilo_id}", when: {ilo_when}, applies: NpcRoute(npc: "ilo", route: IloRounds)),
+                (id: "{ilo_id}", when: {ilo_when}, applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds")),
                 (id: "fixture_door", when: QuestActive("waystone_repair"), applies: AuditorDoorOpen),
             ]"#
         ));
@@ -530,7 +596,9 @@ mod tests {
     }
 
     fn marker_id(app: &App, entity: Entity) -> Option<WorldRuleId> {
-        app.world().get::<RuleRoute>(entity).map(|marker| marker.0)
+        app.world()
+            .get::<RuleRoute>(entity)
+            .map(|marker| marker.rule)
     }
 
     fn reconcile_app(ilo_id: &str, ilo_when: &str) -> (App, Entity, Entity) {
@@ -600,6 +668,224 @@ mod tests {
             .stops()[0];
         assert_eq!(camp_stop.position, Vec2::new(-100.0, 150.0));
         assert_eq!(camp_stop.facing, Vec3::X);
+    }
+
+    /// The shipped route definition is reusable data: a second rule
+    /// assigning it to a second placed civilian starts that NPC's patrol
+    /// with the home stop resolved from their own placement, no Rust
+    /// naming either person.
+    #[test]
+    fn second_placed_npc_patrols_the_reusable_route_from_data_alone() {
+        let mut placements = test_placements().clone();
+        let innkeeper = placements
+            .npc_placements_mut()
+            .iter_mut()
+            .find(|entry| entry.npc == NpcId::Innkeeper)
+            .expect("the innkeeper is placed");
+        innkeeper.position = [-100.0, -1.46, 150.0];
+        innkeeper.facing_xz = [1.0, 0.0];
+
+        let rules = parse(
+            r#"[
+                (id: "fixture_ilo_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds")),
+                (id: "fixture_innkeeper_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "innkeeper", route: "ilo_waystone_rounds")),
+                (id: "fixture_door", when: QuestActive("waystone_repair"), applies: AuditorDoorOpen),
+            ]"#,
+        );
+        rules.validate().expect("the fixture catalog validates");
+        rules
+            .validate_references(
+                &composition::shipped(),
+                &test_npcs(),
+                &composition::shipped(),
+                test_locations(),
+                &placements,
+            )
+            .expect("assigning the reusable route to the innkeeper validates");
+
+        let mut app = base_app(STEP);
+        app.insert_resource(rules);
+        app.insert_resource(test_journal());
+        app.insert_resource(placements);
+        app.add_systems(Update, sync_route_rules);
+        let innkeeper_entity = app
+            .world_mut()
+            .spawn((NpcId::Innkeeper, Transform::default()))
+            .id();
+        let ilo = app
+            .world_mut()
+            .spawn((NpcId::Ilo, Transform::default()))
+            .id();
+        finish_app(&mut app, 1);
+
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
+        record(&mut app, QuestAction::LitRoadWaystones);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
+        app.update();
+
+        let route = app
+            .world()
+            .get::<NpcRoute>(innkeeper_entity)
+            .expect("the second placed NPC patrols from data alone");
+        assert_eq!(route.current_stop(), 1, "the definition's start stop");
+        assert_eq!(
+            route.stops()[0].position,
+            Vec2::new(-100.0, 150.0),
+            "home resolves from the assigned NPC's placement"
+        );
+        assert_eq!(route.stops()[0].facing, Vec3::X);
+        assert_eq!(route.stops()[1].position, Vec2::new(-105.3, 132.5));
+        assert_eq!(
+            marker_id(&app, innkeeper_entity),
+            Some(WorldRuleId::new("fixture_innkeeper_rounds"))
+        );
+        let ilo_route = app
+            .world()
+            .get::<NpcRoute>(ilo)
+            .expect("Ilo patrols the same definition");
+        assert_eq!(
+            ilo_route.stops()[0].position,
+            Vec2::new(-109.2, 161.2),
+            "each assignee's home is their own placement"
+        );
+    }
+
+    /// No route slot is mandatory: a catalog patrolling only another
+    /// placed civilian (plus the auditor door) validates and assigns.
+    #[test]
+    fn a_catalog_patrolling_only_another_civilian_validates() {
+        let rules = parse(
+            r#"[
+                (id: "innkeeper_rounds", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "innkeeper", route: "ilo_waystone_rounds")),
+                (id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen),
+            ]"#,
+        );
+        rules.validate().expect("no Ilo route slot is required");
+        rules
+            .validate_references(
+                &composition::shipped(),
+                &test_npcs(),
+                &composition::shipped(),
+                test_locations(),
+                test_placements(),
+            )
+            .expect("the innkeeper assignment references validate");
+        assert!(rules.assigns_route_to(NpcId::Innkeeper));
+        assert!(!rules.assigns_route_to(NpcId::Ilo));
+    }
+
+    /// Switching an assignment to a different route definition rebuilds
+    /// the marked route; renaming its rule preserves progress; an
+    /// unmarked route is left alone throughout.
+    #[test]
+    fn switching_the_assigned_route_rebuilds_and_renaming_preserves_progress() {
+        use crate::content::{NpcRouteDefinition, NpcRouteStopDefinition};
+
+        let mut placements = test_placements().clone();
+        placements.npc_routes_mut().push(NpcRouteDefinition {
+            id: NpcRouteId::new("gate_rounds"),
+            area: AreaId::NivalisBasin,
+            start_stop: 0,
+            stops: vec![
+                NpcRouteStopDefinition::Home { pause_seconds: 3.0 },
+                NpcRouteStopDefinition::Point {
+                    position: [0.0, 5.0],
+                    facing_xz: [0.0, 1.0],
+                    pause_seconds: 7.0,
+                },
+            ],
+        });
+        let catalog = |id: &str, route: &str| {
+            parse(&format!(
+                r#"[
+                    (id: "{id}", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: "{route}")),
+                    (id: "fixture_door", when: QuestActive("waystone_repair"), applies: AuditorDoorOpen),
+                ]"#
+            ))
+        };
+
+        let mut app = base_app(STEP);
+        app.insert_resource(catalog("fixture_rounds", "ilo_waystone_rounds"));
+        app.insert_resource(test_journal());
+        app.insert_resource(placements);
+        app.add_systems(Update, sync_route_rules);
+        let ilo = app
+            .world_mut()
+            .spawn((NpcId::Ilo, Transform::default()))
+            .id();
+        finish_app(&mut app, 1);
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
+        record(&mut app, QuestAction::LitRoadWaystones);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
+        app.update();
+        assert_eq!(route_stop(&app, ilo), Some(1));
+        assert_eq!(
+            app.world().get::<RuleRoute>(ilo).expect("marked").route,
+            NpcRouteId::new("ilo_waystone_rounds")
+        );
+
+        // Progress to the last stop, then switch the same rule to the
+        // other definition: the route rebuilds from it.
+        let stops = app
+            .world()
+            .get::<NpcRoute>(ilo)
+            .expect("rounds under way")
+            .stops()
+            .to_vec();
+        app.world_mut()
+            .entity_mut(ilo)
+            .insert(NpcRoute::starting_at(AreaId::NivalisBasin, stops, 2));
+        app.world_mut()
+            .insert_resource(catalog("fixture_rounds", "gate_rounds"));
+        app.update();
+        let route = app.world().get::<NpcRoute>(ilo).expect("rebuilt route");
+        assert_eq!(route.stops().len(), 2, "the new definition's stops");
+        assert_eq!(route.current_stop(), 0, "the new definition's start stop");
+        assert_eq!(route.stops()[0].position, Vec2::new(-109.2, 161.2));
+        assert_eq!(route.stops()[1].position, Vec2::new(0.0, 5.0));
+        assert_eq!(
+            app.world().get::<RuleRoute>(ilo).expect("marked").route,
+            NpcRouteId::new("gate_rounds")
+        );
+
+        // Renaming the rule (same definition) preserves progress.
+        let rebuilt_stops = route.stops().to_vec();
+        app.world_mut()
+            .entity_mut(ilo)
+            .insert(NpcRoute::starting_at(
+                AreaId::NivalisBasin,
+                rebuilt_stops,
+                1,
+            ));
+        app.world_mut()
+            .insert_resource(catalog("renamed_rounds", "gate_rounds"));
+        app.update();
+        assert_eq!(
+            route_stop(&app, ilo),
+            Some(1),
+            "a pure rename preserves progress"
+        );
+        assert_eq!(
+            marker_id(&app, ilo),
+            Some(WorldRuleId::new("renamed_rounds"))
+        );
+
+        // An unmarked route belongs to another mechanic: switching the
+        // assignment leaves it alone and does not adopt it.
+        let placements = app.world().resource::<Placements>().clone();
+        let unowned = placements
+            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+            .expect("the shipped route definition")
+            .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
+        app.world_mut().entity_mut(ilo).remove::<RuleRoute>();
+        app.world_mut().entity_mut(ilo).insert(unowned);
+        app.world_mut()
+            .insert_resource(catalog("renamed_rounds", "gate_rounds"));
+        app.update();
+        app.update();
+        let route = app.world().get::<NpcRoute>(ilo).expect("unowned route");
+        assert_eq!(route.stops().len(), 3, "the unmarked route is untouched");
+        assert!(app.world().get::<RuleRoute>(ilo).is_none());
     }
 
     /// A catalog written in data alone starts Ilo's existing route only
@@ -732,12 +1018,11 @@ mod tests {
 
         // A route with no marker belongs to another mechanic: a true
         // assignment leaves it alone and does not adopt it.
-        let unowned = ilo_rounds(
-            app.world()
-                .resource::<Placements>()
-                .npc_placement(NpcId::Ilo)
-                .expect("Ilo is placed"),
-        );
+        let placements = app.world().resource::<Placements>().clone();
+        let unowned = placements
+            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+            .expect("the shipped route definition")
+            .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
         app.world_mut().entity_mut(ilo).insert(unowned);
         replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
         app.update();

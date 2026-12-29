@@ -796,6 +796,7 @@ fn validate_loaded_references(
         powers,
         facts,
         locations,
+        placements,
     )
 }
 
@@ -813,6 +814,7 @@ fn validate_references(
     powers: &crate::content::Powers,
     facts: &FactCatalog,
     locations: &crate::content::Locations,
+    placements: &Placements,
 ) -> Result<(), String> {
     dialogue_catalog
         .validate_references(DialogueReferences {
@@ -828,7 +830,7 @@ fn validate_references(
         })
         .map_err(|error| format!("Invalid dialogue catalogue: {error}"))?;
     world_rules
-        .validate_references(quests, npcs, facts, locations)
+        .validate_references(quests, npcs, facts, locations, placements)
         .map_err(|error| format!("Invalid world rule catalog: {error}"))
 }
 

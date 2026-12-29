@@ -406,7 +406,7 @@ fn quartermaster_data_root() -> (
         temp.path().join("world/catalog.world.ron"),
         r#"[
             (id: "ilo_rounds_after_waystone_repair", when: QuestCompleted("waystone_repair"),
-                applies: NpcRoute(npc: "ilo", route: IloRounds)),
+                applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds")),
             (id: "auditor_door_open_at_inn",
                 when: Any([Occurred(AuditorAtInn), QuestCompleted("quartermaster_stores")]),
                 applies: AuditorDoorOpen),
@@ -830,6 +830,7 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
         Some(&checkpoint),
         &npcs,
         test_placements(),
+        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::default(),

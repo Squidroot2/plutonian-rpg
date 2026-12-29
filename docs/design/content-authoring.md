@@ -326,7 +326,9 @@ Loading an earlier checkpoint restores the earlier eligibility without undoing o
 The shipped rules live in [`catalog.world.ron`](../../data/world/catalog.world.ron).
 Each rule names a shared predicate and one existing behavior.
 Ilo's rounds are the `NpcRoute` rule for Ilo,
-active while `waystone_repair` is completed.
+active while `waystone_repair` is completed,
+walking the `ilo_waystone_rounds` patrol definition from the placement catalog,
+whose home stop resolves from Ilo's placement.
 The auditor-room door at the Crossing Inn is the `AuditorDoorOpen` fixture rule,
 active once the auditor is recorded at the inn.
 Spawns start routes absent and doors closed;
@@ -378,6 +380,8 @@ A new behavior is Rust work:
 a variant, its slot, and its application.
 Authors then select it in RON alone,
 as the fixture rules in the engine tests do for a door predicate the shipped catalog does not use.
-New route shapes are likewise Rust variants:
-a rule names the route,
-never its stops or movement steps.
+A new patrol path is data work:
+authors define its stops in the placement catalog
+and a rule names the route for an NPC.
+Movement between stops, collision, interruption and reconciliation stay Rust;
+authors describe where the patrol pauses, never how it walks.

@@ -188,6 +188,7 @@ impl LiveAreaRecords {
         checkpoint: Option<&Snapshot>,
         npcs: &Npcs,
         placements: &Placements,
+        rules: Option<&crate::content::WorldRules>,
         area_ids: &[AreaId],
         due: &[AreaId],
         startup: AreaId,
@@ -250,7 +251,7 @@ impl LiveAreaRecords {
             let area = npcs.area(id);
             if area != startup {
                 let contributed = save.experience.npc_contributions.contains(&id);
-                records.seed_npc(area, (id, saved), contributed, placements);
+                records.seed_npc(area, (id, saved), contributed, placements, rules);
             }
         }
         // Seed merchants in absent Areas before their first build restores them.
@@ -274,6 +275,7 @@ impl LiveAreaRecords {
         (id, saved): (NpcId, &SavedNpc),
         player_contributed: bool,
         placements: &Placements,
+        rules: Option<&crate::content::WorldRules>,
     ) {
         let state = self.state_mut(area);
         state.checkpoint_npcs.insert(id);
@@ -282,7 +284,7 @@ impl LiveAreaRecords {
             LiveNpc {
                 actor: LiveActor {
                     position: saved
-                        .authored_post(id, placements)
+                        .authored_post(id, placements, rules)
                         .map_or(saved.actor.position, |post| post.to_array()),
                     rotation: saved.actor.rotation,
                     scale: Vec3::ONE.to_array(),
@@ -744,11 +746,17 @@ fn restore_npc_entity(
     mode: LiveRestoreMode,
 ) {
     let actor = &record.actor;
-    let reset_ilo_to_camp = mode == LiveRestoreMode::Reentry
-        && id == NpcId::Ilo
+    // A calm living patroller restarts at their authored post on
+    // re-entry (the fresh spawn pose), as on checkpoint restore:
+    // route progress is transient. Corpses, mid-flight poses, and
+    // NPCs no world rule assigns a route keep the captured pose.
+    let reset_to_authored_post = mode == LiveRestoreMode::Reentry
         && !actor.dead
-        && record.flee.is_calm();
-    if !reset_ilo_to_camp && let Some(mut transform) = world.get_mut::<Transform>(entity) {
+        && record.flee.is_calm()
+        && world
+            .get_resource::<crate::content::WorldRules>()
+            .is_some_and(|rules| rules.assigns_route_to(id));
+    if !reset_to_authored_post && let Some(mut transform) = world.get_mut::<Transform>(entity) {
         *transform = actor_transform(actor);
     }
     if let Some(mut health) = world.get_mut::<Health>(entity) {
@@ -768,7 +776,7 @@ fn restore_npc_entity(
         recovery.set_wait(wait);
     }
     let mut behaviors = world.resource::<Npcs>().hit_behaviors(id);
-    if !reset_ilo_to_camp {
+    if !reset_to_authored_post {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
             flee.restore(&record.flee);
         } else if let Some(flee) = &mut behaviors.flee {
