@@ -6,19 +6,20 @@ use super::{
 use crate::{
     GameState,
     camera::Orbit,
-    combat::{Dead, Health},
+    combat::{Dead, Health, LootedCorpseFade},
     combat_feedback::{AttackImpact, BitePulse},
     content::{Enemies, EnemyArchetype},
     enemy::{MeleePhase, MeleePursuit},
-    interaction::{InteractionTarget, Nearby},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     loading::EnemyVisuals,
     player::PlayerRead,
     player::{DODGE_KEY, Player},
+    trading::Scrip,
     ui::loot_ui::LootAction,
     ui::{HealthBar, HealthBarFill},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::AreaId,
+    world::{AreaId, AreaMember},
     worm::{self, GROUND_OFFSET, MOUTH_MATERIAL, Worm},
 };
 use avian3d::prelude::Collider;
@@ -42,8 +43,23 @@ pub(super) enum Encounter {
     },
     Loot,
     CloseLoot,
+    OpenScripLoot {
+        corpse: Entity,
+        before: u64,
+    },
+    TakeScripLoot {
+        corpse: Entity,
+        before: u64,
+    },
+    CloseScripLoot {
+        corpse: Entity,
+        before: u64,
+    },
     Finish,
 }
+
+/// Seeded scrip balance on the smoke scrip-only corpse.
+const SMOKE_CORPSE_SCRIP: u64 = 25;
 
 /// Downstream arena phases were tuned from where the removed encounter
 /// chain left the player; ending elsewhere shifts walks onto incidental pickups.
@@ -62,16 +78,18 @@ pub(super) fn fight(
             &Health,
             Has<Dead>,
             Option<&Collider>,
+            Option<&AreaMember>,
         ),
         With<Worm>,
     >,
-    (state, time, nearby, bag): (
+    (state, time, nearby, (bag, scrip)): (
         Res<State<GameState>>,
         Res<Time>,
         Res<Nearby>,
-        PlayerRead<Inventory>,
+        (PlayerRead<Inventory>, PlayerRead<Scrip>),
     ),
     actions: Query<(Entity, &LootAction)>,
+    corpses: Query<(&CorpseLoot, Has<LootedCorpseFade>)>,
     health_bar: Query<&Node, With<HealthBarFill>>,
     bar_visibility: Query<&Visibility, With<HealthBar>>,
     feedback: (
@@ -118,7 +136,7 @@ pub(super) fn fight(
         orbit.distance = 3.8;
         return;
     }
-    let (entity, worm, enemy, worm_health, dead, collider) = worms
+    let (entity, worm, enemy, worm_health, dead, collider, area_member) = worms
         .single()
         .expect("the encounter worm must remain spawned");
     if matches!(*phase, Encounter::Fight { captured: false }) && !dead {
@@ -152,24 +170,30 @@ pub(super) fn fight(
             worm_health,
             collider,
         ),
-        Encounter::Collapse { .. } | Encounter::Loot | Encounter::CloseLoot | Encounter::Finish => {
-            check_worm_loot(
-                phase,
-                smoke,
-                state,
-                time,
-                nearby,
-                bag,
-                actions,
-                orbit,
-                keys,
-                commands,
-                &mut transform,
-                enemy,
-                dead,
-                collider,
-            )
-        }
+        Encounter::Collapse { .. }
+        | Encounter::Loot
+        | Encounter::CloseLoot
+        | Encounter::OpenScripLoot { .. }
+        | Encounter::TakeScripLoot { .. }
+        | Encounter::CloseScripLoot { .. }
+        | Encounter::Finish => check_worm_loot(
+            phase,
+            smoke,
+            state,
+            time,
+            nearby,
+            (bag, scrip),
+            actions,
+            corpses,
+            orbit,
+            keys,
+            commands,
+            &mut transform,
+            enemy,
+            dead,
+            collider,
+            area_member.copied(),
+        ),
         _ => {}
     }
 }
@@ -322,8 +346,9 @@ fn check_worm_loot(
     state: Res<State<GameState>>,
     time: Res<Time>,
     nearby: Res<Nearby>,
-    bag: PlayerRead<Inventory>,
+    (bag, scrip): (PlayerRead<Inventory>, PlayerRead<Scrip>),
     actions: Query<(Entity, &LootAction)>,
+    corpses: Query<(&CorpseLoot, Has<LootedCorpseFade>)>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
@@ -331,6 +356,7 @@ fn check_worm_loot(
     enemy: &Transform,
     dead: bool,
     collider: Option<&Collider>,
+    area_member: Option<AreaMember>,
 ) {
     match *phase {
         Encounter::Collapse {
@@ -367,11 +393,60 @@ fn check_worm_loot(
         Encounter::CloseLoot => {
             assert_eq!(bag.count(ItemKind::WormMeat), 1);
             keys.press(KeyCode::Escape);
+            let before = scrip.get();
+            let mut spawned = commands.ecs.spawn((
+                Dead,
+                Name::new("Scrip corpse"),
+                Transform::from_translation(enemy.translation),
+                CorpseLoot {
+                    stacks: Vec::new(),
+                    scrip: SMOKE_CORPSE_SCRIP,
+                    area: AreaId::NivalisBasin,
+                },
+            ));
+            if let Some(member) = area_member {
+                spawned.insert(member);
+            }
+            let corpse = spawned.id();
+            *phase = Encounter::OpenScripLoot { corpse, before };
+        }
+        Encounter::OpenScripLoot { corpse, before }
+            if *state.get() == GameState::Playing
+                && !keys.just_pressed(KeyCode::Escape)
+                && matches!(nearby.0, Some((entity, InteractionTarget::Corpse)) if entity == corpse) =>
+        {
+            keys.press(KeyCode::KeyE);
+            *phase = Encounter::TakeScripLoot { corpse, before };
+        }
+        Encounter::TakeScripLoot { corpse, before } if *state.get() == GameState::Looting => {
+            assert!(
+                actions
+                    .iter()
+                    .any(|(_, action)| *action == LootAction::TakeScrip),
+                "scrip-only corpse must expose TakeScrip"
+            );
+            assert!(
+                !actions
+                    .iter()
+                    .any(|(_, action)| matches!(action, LootAction::Take(_))),
+                "scrip-only corpse must not expose item Take rows"
+            );
+            click(&mut commands.ecs, LootAction::TakeScrip, &actions);
+            *phase = Encounter::CloseScripLoot { corpse, before };
+        }
+        Encounter::CloseScripLoot { corpse, before } => {
+            assert_eq!(scrip.get(), before + SMOKE_CORPSE_SCRIP);
+            let (loot, fading) = corpses
+                .get(corpse)
+                .expect("scrip-only corpse remains while fading");
+            assert!(loot.is_empty());
+            assert!(fading, "taking the last scrip must start the corpse fade");
+            keys.press(KeyCode::Escape);
             *phase = Encounter::Finish;
         }
         Encounter::Finish if *state.get() == GameState::Playing => {
             assert!(dead && collider.is_none());
-            info!("WORM SMOKE PASS: dodged, fought, and looted a persistent corpse");
+            info!("WORM SMOKE PASS: dodged, fought, and looted persistent item and scrip corpses");
             transform.translation.x = DOWNSTREAM_START.x;
             transform.translation.z = DOWNSTREAM_START.z;
             orbit.pitch = 0.22;
