@@ -1,5 +1,3 @@
-//! Temporary data roots and file helpers for catalog tests.
-
 use std::path::{Path, PathBuf};
 
 /// Temporary data root for testing loader failures and subset isolation,

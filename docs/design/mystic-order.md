@@ -113,7 +113,7 @@ the lesson recognizes it without wasting a duplicate manual and advances straigh
 ## Pointers
 
 - Core Power mechanics, Focus derivations, and manual study rules live in [powers.md](powers.md),
-  `crates/plutonian-game/src/powers.rs`, and `crates/plutonian-game/src/content/powers.rs`.
+  `crates/plutonian-game/src/powers.rs`, and `crates/plutonian-content/src/powers.rs`.
 - Clara Abbey's layout, roster, and main quest live in [Clara Abbey](monastery.md) and [Story](Story.md).
 - Shared status lifecycles and Orbit perk rules live in [status-effects.md](status-effects.md) and [skill-trees.md](skill-trees.md).
 - Dialogue conditions, quest actions, and save state live in `crates/plutonian-game/src/dialogue/rules.rs`,

@@ -280,7 +280,7 @@ impl SkillStage<'_> {
         let Self { skills, recipes } = self;
         owned_by::<Skills>(skills.validate())?;
         owned_by::<Recipes>(recipes.validate_skill_requirements(skills))?;
-        owned_by::<Skills>(crate::dungeon::validate_skill_inspects(skills))
+        owned_by::<Skills>(plutonian_content::validate_skill_inspects(skills))
     }
 }
 

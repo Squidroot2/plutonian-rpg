@@ -14,79 +14,12 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::{ecs::query::QueryData, prelude::*};
+pub use plutonian_content::{AttributeId, MAX_RANK, MIN_RANK};
 use std::collections::BTreeMap;
 use strum::VariantArray;
 
-pub const MIN_RANK: u8 = 1;
 pub const DEFAULT_RANK: u8 = 10;
-pub const MAX_RANK: u8 = 100;
 const WEAPON_SPEED_PER_AGILITY_RANK: f32 = 0.01;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, VariantArray, serde::Deserialize)]
-pub enum AttributeId {
-    Vitality,
-    Endurance,
-    Agility,
-    Strength,
-    Marksmanship,
-    Focus,
-    Charm,
-}
-
-impl From<AttributeId> for usize {
-    fn from(id: AttributeId) -> Self {
-        match id {
-            AttributeId::Vitality => 0,
-            AttributeId::Endurance => 1,
-            AttributeId::Agility => 2,
-            AttributeId::Strength => 3,
-            AttributeId::Marksmanship => 4,
-            AttributeId::Focus => 5,
-            AttributeId::Charm => 6,
-        }
-    }
-}
-
-impl AttributeId {
-    /// Return the stable lowercase key used to save and restore this rank.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Vitality => "vitality",
-            Self::Endurance => "endurance",
-            Self::Agility => "agility",
-            Self::Strength => "strength",
-            Self::Marksmanship => "marksmanship",
-            Self::Focus => "focus",
-            Self::Charm => "charm",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Vitality => "Vitality",
-            Self::Endurance => "Endurance",
-            Self::Agility => "Agility",
-            Self::Strength => "Strength",
-            Self::Marksmanship => "Marksmanship",
-            Self::Focus => "Focus",
-            Self::Charm => "Charm",
-        }
-    }
-
-    /// Plain-language summary of what this attribute governs, shown on the
-    /// sleep allocation screen and future character inspection panels.
-    pub fn purpose(self) -> &'static str {
-        match self {
-            Self::Vitality => "Maximum health and passive healing",
-            Self::Endurance => "Maximum stamina, stamina recovery, and carry capacity",
-            Self::Agility => "Action speed and lower jump and dodge stamina costs",
-            Self::Strength => "Melee damage, cheaper shield blocks, and heavy gear",
-            Self::Marksmanship => "Ranged weapon damage",
-            Self::Focus => "Maximum Uumma, Uumma recovery, and Power strength",
-            Self::Charm => "Merchant prices and dialogue options",
-        }
-    }
-}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct AttributeRanks([u8; AttributeId::VARIANTS.len()]);

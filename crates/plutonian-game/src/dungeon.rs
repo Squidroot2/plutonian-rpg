@@ -1,13 +1,12 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{Areas, ContentId, Skills},
+    content::{Areas, ContentId},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
     loading::GameAssets,
     player::Player,
     quest::{QuestAction, QuestJournal},
-    skills::HasSkill,
     world::{
         AreaId, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
         transfer::{Arrival, Transfer},
@@ -15,6 +14,7 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use plutonian_content::HATCH_INSPECT_REQUIREMENT;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub const ORIGIN: Vec3 = Vec3::new(0.0, -10.0, -8.0);
@@ -36,18 +36,10 @@ const GATE_LIFT: f32 = 3.9;
 pub const HATCH_INSPECT: SkillInspect = SkillInspect {
     area: AreaId::NivalisBasin,
     height: HATCH_INTERACTION_OFFSET,
-    label: "Inspect hatch markings",
-    requires: HasSkill {
-        id: ContentId::new("gatherer"),
-        minimum_rank: 1,
-    },
+    label: HATCH_INSPECT_REQUIREMENT.label,
+    requires: HATCH_INSPECT_REQUIREMENT.requires,
     notice: NoticeId::OldRelayHatchMarkings,
 };
-
-/// Check every code-authored skill inspection against the Orbit catalog.
-pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
-    HATCH_INSPECT.validate(catalog)
-}
 
 /// One shipped transition mouth: its catalog key and the Area its fixture
 /// stands in. Spawning sites, interaction hooks and catalog validation all
