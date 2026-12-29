@@ -731,6 +731,15 @@ fn fall_outside_map_on_a_new_run_returns_to_the_start() {
 #[test]
 fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     let mut app = playing_campaign();
+    // A checkpoint on disk for every transfer outcome below to leave alone.
+    crate::headless_harness::sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
+    let save = only_save_file(app.world());
+    let saved_bytes = std::fs::read(&save).expect("tent save");
     let world = app.world_mut();
     power_relay(world);
     let source = instance(world, AreaId::NivalisBasin);
@@ -817,6 +826,23 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
         "return transfer restores no temporary statuses on source actors"
     );
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
+    assert_eq!(only_save_file(app.world()), save);
+    assert_eq!(std::fs::read(&save).expect("tent save"), saved_bytes);
+}
+
+fn only_save_file(world: &World) -> std::path::PathBuf {
+    let directory = world
+        .resource::<crate::save::SaveSlot>()
+        .directory()
+        .expect("test save directory");
+    let mut saves = std::fs::read_dir(directory)
+        .expect("save directory")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "save"));
+    let save = saves.next().expect("one save");
+    assert!(saves.next().is_none(), "a transfer writes no save");
+    save
 }
 
 fn outgoing_shot(world: &mut World) -> Entity {
