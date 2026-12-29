@@ -9,6 +9,7 @@
                 (visual: "models/outpost.glb", collision: "models/outpost_collision.glb"),
                 (visual: "models/south_basin.glb", collision: "models/south_basin_collision.glb"),
                 (visual: "models/clara_pass.glb", collision: "models/clara_pass_collision.glb"),
+                (visual: "models/trapper_pass.glb", collision: "models/trapper_pass_collision.glb"),
             ],
             lighting: surface_trail,
             sheltered_lighting: Some(surface_cavern),
@@ -60,6 +61,18 @@
             sheltered_lighting: Some(abbey_interior),
             map_sheet: true,
         ),
+        (
+            id: "trapper_ridge",
+            hud_label: "THE TRAPPER'S RIDGE",
+            kind: Outdoor,
+            origin: (-47.0, 0.0, 481.0),
+            scenes: [
+                (visual: "models/trapper_ridge.glb", collision: "models/trapper_ridge_collision.glb"),
+            ],
+            backdrop: Some("models/outpost.glb"),
+            lighting: fractured_ice,
+            map_sheet: true,
+        ),
     ],
     transitions: [
         (
@@ -88,6 +101,13 @@
             ends: [
                 (area: "nivalis_basin", portal: "clara_pass_entrance", landing: (-110.0, 3.0, 545.0), yaw: 3.1415927),
                 (area: "clara_abbey", portal: "clara_pass_exit", landing: (-110.0, 1.54, 524.6), yaw: 0.0),
+            ],
+        ),
+        (
+            id: "trapper_pass",
+            ends: [
+                (area: "nivalis_basin", portal: "trapper_pass_entrance", landing: (-47.0, 3.0, 481.0), yaw: -1.5707964),
+                (area: "trapper_ridge", portal: "trapper_pass_exit", landing: (-69.0, 1.54, 481.0), yaw: 1.5707964),
             ],
         ),
     ],

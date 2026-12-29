@@ -201,5 +201,6 @@ The sequence through the inn debrief is currently authored in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
 [dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
 while the monastery chapter, the order's side questline, the methane mine,
-and the Trapper's camp / Clan snare site are planned next;
+and the Trapper's camp / Clan snare site chapter are planned next
+(the ridge it takes place on can already be explored);
 see [Quests](quests.md) for runtime behavior.

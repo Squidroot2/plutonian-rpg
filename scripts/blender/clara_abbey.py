@@ -17,11 +17,9 @@ import math
 import random
 from itertools import pairwise
 
-import bmesh
 import bpy
 from asset_helpers import material
-from mathutils import Euler, Matrix, Vector
-from mathutils.geometry import delaunay_2d_cdt
+from high_ice import Batch, IceField, beside, distant_peaks, fixture, nearest_on, smoothstep
 
 SOLID_PREFIX = 'Abbey solid '
 TRIM_PREFIX = 'Abbey trim '
@@ -94,8 +92,6 @@ RIM = [
     (3.2, -7),
 ]
 MASONRY = {(-23.7, 156), (-23.7, 187.7), (23.7, 187.7)}
-WALL_RUN = 1.2
-SOLID_REACH = 7.0
 # Broad ice masses behind the rim: (x, z, spread, height).
 MASSIFS = [
     (-24, 2, 16, 17),
@@ -105,107 +101,6 @@ MASSIFS = [
     (12, 222, 20, 25),
     (82, 160, 16, 11),
 ]
-
-
-class Batch:
-    """Collect primitives into one mesh, addressed in local Bevy coordinates."""
-
-    def __init__(self, name, materials):
-        self.name = name
-        self.materials = materials
-        self.mesh = bmesh.new()
-
-    def _paint(self, verts, mat):
-        index = self.materials.index(mat)
-        for face in {face for vert in verts for face in vert.link_faces}:
-            face.material_index = index
-
-    @staticmethod
-    def _place(at, size, tilt):
-        x, y, z = at
-        width, height, depth = size
-        turn = Euler(tilt).to_matrix().to_4x4()
-        return Matrix.Translation((x, -z, y)) @ turn @ Matrix.Diagonal((width, depth, height, 1))
-
-    def box(self, at, size, mat, tilt=(0, 0, 0)):
-        made = bmesh.ops.create_cube(self.mesh, size=1, matrix=self._place(at, size, tilt))
-        self._paint(made['verts'], mat)
-
-    def span(self, x, y, z, mat):
-        """Fill the box between (low, high) pairs."""
-        centre = [(low + high) / 2 for low, high in (x, y, z)]
-        self.box(centre, [high - low for low, high in (x, y, z)], mat)
-
-    def taper(self, at, size, top, mat, *, sides=8, tilt=(0, 0, 0)):
-        """An upright cone frustum; `size` is (width, height, depth) and `top` its taper."""
-        made = bmesh.ops.create_cone(
-            self.mesh,
-            cap_ends=True,
-            segments=sides,
-            radius1=0.5,
-            radius2=0.5 * top,
-            depth=1,
-            matrix=self._place(at, size, tilt),
-        )
-        self._paint(made['verts'], mat)
-
-    def block(self, at, size, top, mat, tilt=(0, 0, 0)):
-        """A box whose upper face shrinks to `top` of its (width, depth)."""
-        made = bmesh.ops.create_cube(self.mesh, size=1)
-        for vert in made['verts']:
-            if vert.co.z > 0:
-                vert.co.x *= top[0]
-                vert.co.y *= top[1]
-        bmesh.ops.transform(self.mesh, matrix=self._place(at, size, tilt), verts=made['verts'])
-        self._paint(made['verts'], mat)
-
-    def stone(self, at, size, mat, rng, tilt=(0, 0, 0)):
-        made = bmesh.ops.create_icosphere(self.mesh, subdivisions=1, radius=0.5)
-        for vert in made['verts']:
-            vert.co *= rng.uniform(0.88, 1.1)
-        bmesh.ops.transform(self.mesh, matrix=self._place(at, size, tilt), verts=made['verts'])
-        self._paint(made['verts'], mat)
-
-    def spar(self, start, end, width, mat):
-        """A square beam between two points."""
-        a, b = (Vector((x, -z, y)) for x, y, z in (start, end))
-        run = b - a
-        turn = run.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        matrix = (
-            Matrix.Translation((a + b) / 2) @ turn @ Matrix.Diagonal((width, width, run.length, 1))
-        )
-        made = bmesh.ops.create_cube(self.mesh, size=1, matrix=matrix)
-        self._paint(made['verts'], mat)
-
-    def finish(self):
-        data = bpy.data.meshes.new(self.name)
-        self.mesh.to_mesh(data)
-        self.mesh.free()
-        for mat in self.materials:
-            data.materials.append(mat)
-        obj = bpy.data.objects.new(self.name, data)
-        bpy.context.scene.collection.objects.link(obj)
-        return obj
-
-
-def fixture(name, at, size, mat):
-    """A glowing part with its origin at its centre, where the game binds a light."""
-    x, y, z = at
-    width, height, depth = size
-    mesh = bmesh.new()
-    bmesh.ops.create_icosphere(
-        mesh,
-        subdivisions=1,
-        radius=0.5,
-        matrix=Matrix.Diagonal((width, depth, height, 1)),
-    )
-    data = bpy.data.meshes.new(name)
-    mesh.to_mesh(data)
-    mesh.free()
-    data.materials.append(mat)
-    obj = bpy.data.objects.new(name, data)
-    obj.location = (x, -z, y)
-    bpy.context.scene.collection.objects.link(obj)
 
 
 def palette():
@@ -231,21 +126,6 @@ def palette():
     }
 
 
-def smoothstep(low, high, value):
-    t = min(max((value - low) / (high - low), 0), 1)
-    return t * t * (3 - 2 * t)
-
-
-def nearest_on(path, x, z):
-    """Closest point on a path as (distance, height)."""
-    best = (math.inf, 0)
-    for (ax, az, ah), (bx, bz, bh) in pairwise(path):
-        dx, dz = bx - ax, bz - az
-        t = min(max(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0), 1)
-        best = min(best, (math.hypot(x - ax - dx * t, z - az - dz * t), ah + (bh - ah) * t))
-    return best
-
-
 def trail_distance(x, z):
     return min(nearest_on(RIDGE_TRAIL, x, z)[0], nearest_on(FELLOW_TRAIL, x, z)[0])
 
@@ -268,190 +148,24 @@ def ground(x, z):
     return height + (CAMP_Y - height) * (1 - smoothstep(0, 9, camp))
 
 
-def sample_rim(rng):
-    """Subdivide the rim; natural edges wander while masonry edges stay straight."""
-    points = []
-    for start, end in zip(RIM, [*RIM[1:], RIM[0]]):
-        run = Vector(end) - Vector(start)
-        count = math.ceil(run.length / 3.2)
-        straight = start in MASONRY or start == RIM[-1]
-        side = Vector((run.y, -run.x)).normalized()
-        for step in range(count):
-            wander = 0 if straight or step == 0 else rng.uniform(-0.4, 0.4)
-            points.append(Vector(start) + run * step / count + side * wander)
-    return points
-
-
-class Outline:
-    def __init__(self, points):
-        self.points = points
-        self.edges = list(zip(points, [*points[1:], points[0]]))
-
-    def distance(self, x, z):
-        best = math.inf
-        for a, b in self.edges:
-            dx, dz = b.x - a.x, b.y - a.y
-            t = min(max(((x - a.x) * dx + (z - a.y) * dz) / (dx * dx + dz * dz), 0), 1)
-            best = min(best, (x - a.x - dx * t) ** 2 + (z - a.y - dz * t) ** 2)
-        return math.sqrt(best)
-
-    def contains(self, x, z):
-        inside = False
-        for a, b in self.edges:
-            if (a.y > z) != (b.y > z) and x < (b.x - a.x) * (z - a.y) / (b.y - a.y) + a.x:
-                inside = not inside
-        return inside
-
-
-def cliff(x, z, distance, rng):
-    """Height of the ice at a distance outside the rim."""
-    wall = 3.4 + 0.7 * math.sin(x * 0.31 + z * 0.17) + 0.5 * math.sin(z * 0.43)
-    rise = wall * min(distance / WALL_RUN, 1)
-    if distance > WALL_RUN + 0.2:
-        rise += rng.uniform(-0.3, 0.9) * min(distance / 5, 2.2)
-    for cx, cz, spread, height in MASSIFS:
-        gap = math.hypot(x - cx, z - cz) / spread
-        rise += height * math.exp(-gap * gap) * smoothstep(WALL_RUN, 13, distance)
-    return ground(x, z) + rise - 30 * smoothstep(9, 48, distance)
+def surface(x, z, mat):
+    """The abbey's own ground is old, dark ice."""
+    return 'shadow ice' if abs(x) < 24 and z > 147 else mat
 
 
 def terrain(mats):
-    """One triangulated sheet: level walking ice inside the rim and cliffs outside it."""
-    rng = random.Random(1087)
-    outline = Outline(sample_rim(rng))
-    rim_count = len(outline.points)
-    points = list(outline.points)
-    heights = [ground(p.x, p.y) for p in points]
-    offsets = [0.0] * rim_count
-    left, right, near, far = -90, 130, -75, 325
-
-    def scatter(spacing, keep):
-        for column in range(int((right - left) / spacing)):
-            for row in range(int((far - near) / spacing)):
-                x = left + (column + rng.uniform(0.2, 0.8)) * spacing
-                z = near + (row + rng.uniform(0.2, 0.8)) * spacing
-                distance = outline.distance(x, z)
-                if keep(outline.contains(x, z), distance):
-                    yield x, z, distance
-
-    for x, z, _ in scatter(2.0, lambda inside, d: inside and d > 0.9):
-        points.append(Vector((x, z)))
-        heights.append(ground(x, z))
-        offsets.append(0.0)
-    # The first ring fixes the slope of the wall; its height follows the true distance,
-    # so tight corners stay as steep as straight runs.
-    for ring in (WALL_RUN, 3.2):
-        for index, point in enumerate(outline.points):
-            incoming = (point - outline.points[index - 1]).normalized()
-            outgoing = (outline.points[(index + 1) % rim_count] - point).normalized()
-            normal = Vector((incoming.y + outgoing.y, -incoming.x - outgoing.x)).normalized()
-            for side in (-1, 1):
-                at = point + normal * side * ring
-                distance = outline.distance(at.x, at.y)
-                if outline.contains(at.x, at.y) or distance < ring * 0.6:
-                    continue
-                points.append(at)
-                heights.append(cliff(at.x, at.y, distance, rng))
-                offsets.append(distance)
-    for spacing, low, high in ((3.4, 4.6, 14), (9, 14, 62)):
-        for x, z, distance in scatter(
-            spacing, lambda inside, d, low=low, high=high: not inside and low < d <= high
-        ):
-            points.append(Vector((x, z)))
-            heights.append(cliff(x, z, distance, rng))
-            offsets.append(distance)
-
-    edges = [(index, (index + 1) % rim_count) for index in range(rim_count)]
-    verts, _, faces, origins, _, _ = delaunay_2d_cdt(points, edges, [], 0, 0.0001)
-    placed = []
-    for vert, origin in zip(verts, origins):
-        if not origin:
-            raise RuntimeError(f'Rim crosses itself at {vert}')
-        placed.append((vert.x, heights[origin[0]], vert.y, offsets[origin[0]]))
-
-    solid, distant = [], []
-    for face in faces:
-        corners = [placed[index] for index in face]
-        x, z = (sum(corner[axis] for corner in corners) / 3 for axis in (0, 2))
-        longest = max(math.dist(a[::2], b[::2]) for a, b in pairwise([*corners, corners[0]]))
-        inside = outline.contains(x, z)
-        if not inside and longest > 30:
-            continue
-        a, b, c = (Vector((px, -pz, py)) for px, py, pz, _ in corners)
-        steepness = (b - a).cross(c - a).normalized().z
-        if inside:
-            mat = 'trail' if trail_distance(x, z) < 1.7 else rng.choice(['ice', 'ice', 'frost'])
-            if abs(x) < 24 and z > 147:
-                mat = 'shadow ice'
-        elif abs(steepness) > 0.78:
-            mat = 'frost'
-        else:
-            mat = rng.choice(['shadow ice', 'shadow ice', 'ice'])
-        reach = min(corner[3] for corner in corners)
-        if not inside and reach < 0.5 and abs(steepness) > 0.6:
-            raise RuntimeError(f'Climbable wall at ({x:.1f}, {z:.1f}): {steepness:.2f}')
-        (solid if inside or reach < SOLID_REACH else distant).append((face, mat))
-    names = ['ice', 'shadow ice', 'frost', 'trail']
-    for name, chosen in ((SOLID_PREFIX + 'High ice', solid), ('Abbey far ice', distant)):
-        used = sorted({index for face, _ in chosen for index in face})
-        remap = {index: new for new, index in enumerate(used)}
-        data = bpy.data.meshes.new(name)
-        data.from_pydata(
-            [(placed[i][0], -placed[i][2], placed[i][1]) for i in used],
-            [],
-            [[remap[index] for index in face] for face, _ in chosen],
-        )
-        for mat in names:
-            data.materials.append(mats[mat])
-        for polygon, (_, mat) in zip(data.polygons, chosen):
-            polygon.material_index = names.index(mat)
-        surface = bmesh.new()
-        surface.from_mesh(data)
-        for face in surface.faces:
-            face.normal_update()
-            if face.normal.z < 0:
-                face.normal_flip()
-        surface.to_mesh(data)
-        surface.free()
-        bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, data))
-
-
-def distant_peaks(mats):
-    rng = random.Random(81)
-    peaks = Batch('Abbey far peaks', [mats['shadow ice'], mats['ice']])
-    for index in range(16):
-        angle = math.tau * index / 16 + rng.uniform(-0.12, 0.12)
-        reach = rng.uniform(190, 250)
-        height = rng.uniform(55, 105)
-        at = (20 + reach * math.cos(angle), height / 2 - 34, 120 + reach * math.sin(angle))
-        size = (rng.uniform(50, 85), height, rng.uniform(45, 75))
-        peaks.taper(
-            at,
-            size,
-            rng.uniform(0.05, 0.25),
-            rng.choice(peaks.materials),
-            sides=6,
-            tilt=(rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(0, 3)),
-        )
-    peaks.finish()
-
-
-def beside(path, spacing, offset, start=0.0):
-    """Alternate sides of a path, yielding (x, z, side) at even spacing."""
-    side, due = 1, start
-    walked = 0
-    for (ax, az, _), (bx, bz, _) in pairwise(path):
-        length = math.hypot(bx - ax, bz - az)
-        while due <= walked + length:
-            t = (due - walked) / length
-            nx, nz = (bz - az) / length, -(bx - ax) / length
-            yield (
-                ax + (bx - ax) * t + nx * offset * side,
-                az + (bz - az) * t + nz * offset * side,
-                side,
-            )
-            side, due = -side, due + spacing
-        walked += length
+    IceField(
+        solid_name=SOLID_PREFIX + 'High ice',
+        far_name='Abbey far ice',
+        rim=RIM,
+        straight=MASONRY,
+        massifs=MASSIFS,
+        bounds=(-90, 130, -75, 325),
+        seed=1087,
+        ground=ground,
+        trail_distance=trail_distance,
+        surface=surface,
+    ).build(mats)
 
 
 def cairn(stones, at, mats, rng, *, scale=1.0, ember='Abbey cairn ember', glow='ember'):
@@ -1015,7 +729,7 @@ def build():
     """Build the Area and return the names its collision companion keeps."""
     mats = palette()
     terrain(mats)
-    distant_peaks(mats)
+    distant_peaks(mats, 'Abbey far peaks', 81, (20, 120), (190, 250))
     pass_mouth(mats, SOLID_PREFIX, (0, 0, -6.0), 1)
     trail_markers(mats)
     abbey_shell(mats)

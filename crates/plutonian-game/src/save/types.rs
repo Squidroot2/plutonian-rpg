@@ -17,6 +17,9 @@ pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 /// The stable authored identity of Clara Abbey's travelers' guest bed,
 /// which is open from arrival and asks for no quest or favor.
 pub const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
+/// The stable authored identity of the cot in the Trapper's camp,
+/// open from arrival whether or not anyone is left alive there.
+pub const TRAPPER_CAMP_BED: ContentId = ContentId::new("trapper_camp_bed");
 /// The stable authored identity of the travelers' cot in Ilo's camp,
 /// open from the start without any quest.
 pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
@@ -56,6 +59,12 @@ pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         return Some(CheckpointOrigin {
             area: AreaId::ClaraAbbey,
             arrival: crate::clara_abbey::guest_bed_arrival(),
+        });
+    }
+    if bed == TRAPPER_CAMP_BED {
+        return Some(CheckpointOrigin {
+            area: AreaId::TrapperRidge,
+            arrival: crate::trapper_ridge::camp_cot_arrival(),
         });
     }
     if bed == ILO_CAMP_BED {

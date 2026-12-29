@@ -6,6 +6,7 @@ use plutonian_game::runtime::{
     crossing::FLATS_MODEL,
     inn_cellar::INN_CELLAR_MODEL,
     loading::{OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL},
+    trapper_ridge::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL},
 };
 
 pub(super) const DURATION_TOLERANCE_S: f32 = 0.001;
@@ -212,6 +213,33 @@ pub(super) const AREAS: &[AreaRequirements] = &[
     AreaRequirements {
         visual: CLARA_PASS_MODEL,
         bodies: &["Pass solid Pass fins"],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: TRAPPER_RIDGE_MODEL,
+        bodies: &[
+            "Ridge solid Fractured ice",
+            "Ridge solid Pass slabs",
+            "Ridge solid Ice fins",
+            "Ridge solid Trapper camp",
+            "Ridge solid Trapper cot",
+            "Ridge solid Methane seam",
+            "Ridge solid Salvage sled",
+            "Ridge solid Burrow mouth",
+            "Ridge solid Haul pylons",
+            "Ridge solid Flanking ledges",
+            "Ridge solid Basin cover",
+            "Ridge solid Basin pylons",
+            "Ridge solid Snare rig base",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: TRAPPER_PASS_MODEL,
+        bodies: &[
+            "Trapper pass solid Pass slabs",
+            "Trapper pass solid Turnoff mast",
+        ],
         homes: &[],
     },
 ];
