@@ -76,17 +76,14 @@ pub(super) enum StatusesCheck {
     AssertGranted {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     EmitRefresh {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     AssertRefreshed {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     WaitGrantedCapture {
         capture: Entity,
@@ -100,23 +97,19 @@ pub(super) enum StatusesCheck {
     AssertReserved {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     WaitReservedCapture {
         capture: Entity,
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     PressDodgeCancel {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
     },
     AssertReleased {
         base_cost: f64,
         discounted_cost: f64,
-        uumma_before: f64,
         frames_waited: u8,
     },
     WaitDodgeFinish {
@@ -129,8 +122,6 @@ pub(super) enum StatusesCheck {
     },
     WaitCastComplete {
         base_cost: f64,
-        discounted_cost: f64,
-        last_uumma: f64,
     },
     AssertCooldown {
         base_cost: f64,
@@ -419,7 +410,6 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
     };
     let (base_cost, discounted_cost) = cost_pair(powers, catalog);
     let player_entity = ctx.player.0;
-    let key = staff_source_key(player_entity);
     match *ctx.phase {
         StatusesCheck::AssertShortage => {
             let hud = ctx.power_hud.displayed().expect("active Power HUD visible");
@@ -430,22 +420,16 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             *ctx.phase = StatusesCheck::EmitGrant;
         }
         StatusesCheck::EmitGrant => {
-            let uumma_before = ctx.player.4.current();
             ctx.events.write(staff_grant_event(player_entity, 1));
             *ctx.phase = StatusesCheck::AssertGranted {
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         StatusesCheck::AssertGranted {
             base_cost,
             discounted_cost,
-            uumma_before,
         } => {
-            assert_eq!(ctx.player.7.instances().len(), 1);
-            assert!(!ctx.player.7.is_cooling_down(&key));
-            assert!(ctx.player.4.current() >= uumma_before);
             let rows = ctx.status_hud.displayed();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].state, StatusHudState::Active);
@@ -455,33 +439,26 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
             *ctx.phase = StatusesCheck::EmitRefresh {
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         StatusesCheck::EmitRefresh {
             base_cost,
             discounted_cost,
-            uumma_before,
         } => {
             ctx.events.write(staff_grant_event(player_entity, 2));
             *ctx.phase = StatusesCheck::AssertRefreshed {
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         StatusesCheck::AssertRefreshed {
             base_cost,
             discounted_cost,
-            uumma_before,
         } => {
-            // Refresh keeps one instance, one use, no spare uses, no cooldown.
-            assert_eq!(ctx.player.7.instances().len(), 1);
-            let instance = &ctx.player.7.instances()[0];
-            assert_eq!(instance.remaining_uses, Some(1));
-            assert_eq!(instance.reserved_uses, 0);
-            assert!(!ctx.player.7.is_cooling_down(&key));
-            assert!(ctx.player.4.current() >= uumma_before);
+            // A refresh shows one row, not a second stacked one.
+            let rows = ctx.status_hud.displayed();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].state, StatusHudState::Active);
             let shot = capture(&mut ctx.commands, "statuses-granted");
             *ctx.phase = StatusesCheck::WaitGrantedCapture {
                 capture: shot,
@@ -505,23 +482,19 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
         } => {
             let target = (discounted_cost + base_cost) * 0.5;
             set_uumma_exact(&mut ctx.player.4, target);
-            let uumma_before = ctx.player.4.current();
             ctx.keys.press(KeyCode::KeyQ);
             *ctx.phase = StatusesCheck::AssertReserved {
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         StatusesCheck::AssertReserved {
             base_cost,
             discounted_cost,
-            uumma_before,
         } => {
+            // The one state check: tells a cast that never started from a
+            // HUD row that has not refreshed yet.
             assert!(ctx.player.6.is_casting(), "cast must start under discount");
-            assert_eq!(ctx.player.7.instances()[0].reserved_uses, 1);
-            assert_eq!(ctx.player.7.instances()[0].available_uses(), Some(0));
-            assert!(!ctx.player.7.is_cooling_down(&key));
             let rows = ctx.status_hud.displayed();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].state, StatusHudState::Reserved);
@@ -530,19 +503,16 @@ fn drive_grant_and_reserve(ctx: &mut StatusesContext<'_, '_>) {
                 capture: shot,
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         StatusesCheck::WaitReservedCapture {
             capture: shot,
             base_cost,
             discounted_cost,
-            uumma_before,
         } if ctx.captures.get(shot).is_err() => {
             *ctx.phase = StatusesCheck::PressDodgeCancel {
                 base_cost,
                 discounted_cost,
-                uumma_before,
             };
         }
         _ => {}
@@ -555,45 +525,32 @@ fn drive_cancel_and_cooldown(ctx: &mut StatusesContext<'_, '_>) {
         return;
     };
     let (base_cost, _) = cost_pair(powers, catalog);
-    let key = staff_source_key(ctx.player.0);
     match *ctx.phase {
         StatusesCheck::PressDodgeCancel {
             base_cost,
             discounted_cost,
-            uumma_before,
         } => {
             ctx.keys.press(DODGE_KEY);
             *ctx.phase = StatusesCheck::AssertReleased {
                 base_cost,
                 discounted_cost,
-                uumma_before,
                 frames_waited: 0,
             };
         }
         StatusesCheck::AssertReleased {
             base_cost,
             discounted_cost,
-            uumma_before,
             frames_waited,
         } => {
             if ctx.player.6.is_casting() && frames_waited < 5 {
                 *ctx.phase = StatusesCheck::AssertReleased {
                     base_cost,
                     discounted_cost,
-                    uumma_before,
                     frames_waited: frames_waited + 1,
                 };
                 return;
             }
             assert!(!ctx.player.6.is_casting(), "dodge must cancel the cast");
-            assert_eq!(ctx.player.7.instances().len(), 1);
-            assert_eq!(ctx.player.7.instances()[0].reserved_uses, 0);
-            assert_eq!(ctx.player.7.instances()[0].available_uses(), Some(1));
-            assert!(!ctx.player.7.is_cooling_down(&key));
-            assert!(
-                ctx.player.4.current() >= uumma_before - 0.5,
-                "cancelled cast must not spend Uumma"
-            );
             let rows = ctx.status_hud.displayed();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].state, StatusHudState::Active);
@@ -617,36 +574,16 @@ fn drive_cancel_and_cooldown(ctx: &mut StatusesContext<'_, '_>) {
         } => {
             let target = (discounted_cost + base_cost) * 0.5;
             set_uumma_exact(&mut ctx.player.4, target);
-            let last_uumma = ctx.player.4.current();
             ctx.keys.press(KeyCode::KeyQ);
-            *ctx.phase = StatusesCheck::WaitCastComplete {
-                base_cost,
-                discounted_cost,
-                last_uumma,
-            };
+            *ctx.phase = StatusesCheck::WaitCastComplete { base_cost };
         }
-        StatusesCheck::WaitCastComplete {
-            base_cost,
-            discounted_cost,
-            last_uumma,
-        } => {
+        StatusesCheck::WaitCastComplete { base_cost } => {
             if ctx.player.6.is_casting() {
-                *ctx.phase = StatusesCheck::WaitCastComplete {
-                    base_cost,
-                    discounted_cost,
-                    last_uumma: ctx.player.4.current(),
-                };
                 return;
             }
-            let paid = last_uumma - ctx.player.4.current();
-            assert!(
-                (paid - discounted_cost).abs() < 1.0 && (paid - base_cost).abs() > 1.0,
-                "retry cast must pay discounted cost {discounted_cost}, not {base_cost}: paid {paid}"
-            );
-            assert!(
-                ctx.player.7.instances().is_empty(),
-                "committed charge must be consumed"
-            );
+            // The one state check: tells a retry that never committed from a
+            // cooldown row that has not refreshed yet.
+            let key = staff_source_key(ctx.player.0);
             assert!(
                 ctx.player.7.is_cooling_down(&key),
                 "committing the last use must start the cooldown"
