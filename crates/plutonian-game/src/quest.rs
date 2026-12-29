@@ -77,6 +77,26 @@ pub const TALKED_TO_NEMI: FactId = FactId::new("talked_to_nemi");
 /// Recorded as a fact; the conversation camera reads its pending
 /// expectation to keep the arrival shot scripted.
 pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
+
+/// Require the dialogue-milestone facts the bespoke Rust readers
+/// depend on. Authored references can stay internally consistent
+/// under a rename while these readers silently stop matching, so
+/// catalog validation names the affected hooks instead.
+pub(crate) fn validate_milestone_facts(facts: &FactCatalog) -> Result<(), String> {
+    facts.require(TALKED_TO_NEMI).map_err(|error| {
+        format!(
+            "{}: {error} required by the Nemi opening greeting and beacon-core notices",
+            FactCatalog::PATH
+        )
+    })?;
+    facts.require(SPOKE_TO_AUDITOR).map_err(|error| {
+        format!(
+            "{}: {error} required by the auditor arrival camera shot",
+            FactCatalog::PATH
+        )
+    })?;
+    Ok(())
+}
 #[derive(
     Clone,
     Copy,
@@ -727,6 +747,10 @@ impl QuestCatalog {
                 })?;
             }
         }
+        // The dialogue-milestone facts bespoke Rust readers depend
+        // on must be declared even though no quest condition is
+        // the only reference to them.
+        validate_milestone_facts(facts)?;
         Ok(())
     }
 
@@ -2540,6 +2564,35 @@ mod tests {
             bitcode::decode::<Vec<QuestAction>>(&encoded).expect("current actions decode"),
             current
         );
+    }
+
+    /// A consistent rename of either milestone across the authored
+    /// catalogs leaves every authored reference valid, but the
+    /// Rust readers would silently stop matching: validation must
+    /// fail, naming the affected hooks.
+    #[test]
+    fn milestone_facts_are_required_by_their_readers() {
+        let renamed: FactCatalog = ron::from_str(
+            r#"[(id: "talked_at_nemi", description: "Renamed."), (id: "spoke_with_auditor", description: "Renamed.")] "#,
+        )
+        .expect("fixture facts parse");
+        let error = validate_milestone_facts(&renamed).expect_err("renamed milestones must fail");
+        assert!(
+            error.contains("talked_to_nemi") && error.contains("Nemi opening greeting"),
+            "{error}"
+        );
+
+        let only_nemi: FactCatalog =
+            ron::from_str(r#"[(id: "talked_to_nemi", description: "Kept.")] "#)
+                .expect("fixture facts parse");
+        let error =
+            validate_milestone_facts(&only_nemi).expect_err("a missing milestone must fail");
+        assert!(
+            error.contains("spoke_to_auditor") && error.contains("camera shot"),
+            "{error}"
+        );
+
+        validate_milestone_facts(&test_facts()).expect("shipped facts declare both milestones");
     }
 
     #[test]

@@ -346,59 +346,99 @@ mod tests {
         assert!(returned.translation.abs_diff_eq(own.translation, 1e-4));
     }
 
-    #[test]
-    fn overlook_arrival_keeps_its_scripted_shot() {
-        let (mut app, speaker) = framing_app();
-        let mut journal = crate::quest::test_journal();
-        journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
-        app.insert_resource(journal);
-        let own = settle(&mut app);
-        let catalog = test_catalog();
-        let profile = catalog
-            .profile(NpcId::Auditor)
-            .expect("shipped Auditor profile");
-        app.world_mut().resource_mut::<Dialogue>().start(
-            speaker,
-            &Speaker::new(NpcId::Auditor, AreaId::NivalisBasin, 0.35),
-            profile,
-            None,
-        );
-        assert_eq!(settle(&mut app), own);
-    }
-
     /// The arrival shot is suppressed only while the meeting is
-    /// pending: before the quest starts, and again after it is
-    /// recorded (including from a restored checkpoint), the
-    /// auditor frames like any other speaker.
+    /// pending: before it starts, after it completes live, after
+    /// a checkpoint restore, and on a live repeat visit in the
+    /// same session, the auditor frames like any other speaker.
     #[test]
-    fn auditor_framing_engages_before_and_after_the_meeting() {
-        for restored in [false, true] {
+    fn auditor_framing_is_suppressed_only_while_the_meeting_is_pending() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Case {
+            Before,
+            Pending,
+            LiveCompleted,
+            RestoredCompleted,
+            LiveRepeat,
+        }
+
+        for case in [
+            Case::Before,
+            Case::Pending,
+            Case::LiveCompleted,
+            Case::RestoredCompleted,
+            Case::LiveRepeat,
+        ] {
             let (mut app, speaker) = framing_app();
             let mut journal = crate::quest::test_journal();
-            if restored {
-                journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
-                journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
-                let saved = journal.snapshot();
-                app.insert_resource(crate::quest::restore_test_journal(&saved));
-            } else {
+            match case {
+                Case::Before => {}
+                Case::Pending | Case::LiveRepeat => {
+                    journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
+                }
+                Case::LiveCompleted => {
+                    journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
+                    journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
+                }
+                Case::RestoredCompleted => {
+                    journal.sync_discovered_locations([crate::content::ContentId::new("overlook")]);
+                    journal.record_fact(crate::quest::SPOKE_TO_AUDITOR);
+                    let saved = journal.snapshot();
+                    app.insert_resource(crate::quest::restore_test_journal(&saved));
+                }
+            }
+            if case != Case::RestoredCompleted {
                 app.insert_resource(journal);
             }
             let own = settle(&mut app);
-            let catalog = test_catalog();
-            let profile = catalog
-                .profile(NpcId::Auditor)
-                .expect("shipped Auditor profile");
-            app.world_mut().resource_mut::<Dialogue>().start(
-                speaker,
-                &Speaker::new(NpcId::Auditor, AreaId::NivalisBasin, 0.35),
-                profile,
-                None,
-            );
-            assert_ne!(
-                settle(&mut app),
-                own,
-                "framing engages when no meeting is pending (restored={restored})"
-            );
+            let start_auditor = |app: &mut App| {
+                let catalog = test_catalog();
+                let profile = catalog
+                    .profile(NpcId::Auditor)
+                    .expect("shipped Auditor profile");
+                app.world_mut().resource_mut::<Dialogue>().start(
+                    speaker,
+                    &Speaker::new(NpcId::Auditor, AreaId::NivalisBasin, 0.35),
+                    profile,
+                    None,
+                );
+            };
+            start_auditor(&mut app);
+            match case {
+                Case::Pending => {
+                    assert_eq!(
+                        settle(&mut app),
+                        own,
+                        "pending meeting keeps the scripted arrival shot"
+                    );
+                }
+                Case::LiveRepeat => {
+                    assert_eq!(
+                        settle(&mut app),
+                        own,
+                        "first visit while pending keeps the scripted shot"
+                    );
+                    // Speak in this session, then visit again: the
+                    // repeat conversation frames normally.
+                    app.world_mut()
+                        .resource_mut::<QuestJournal>()
+                        .record_fact(crate::quest::SPOKE_TO_AUDITOR);
+                    app.world_mut().resource_mut::<Dialogue>().clear();
+                    app.update();
+                    start_auditor(&mut app);
+                    assert_ne!(
+                        settle(&mut app),
+                        own,
+                        "live repeat visit after speaking frames normally"
+                    );
+                }
+                engaged => {
+                    assert_ne!(
+                        settle(&mut app),
+                        own,
+                        "{engaged:?}: framing engages when no meeting is pending"
+                    );
+                }
+            }
         }
     }
 
