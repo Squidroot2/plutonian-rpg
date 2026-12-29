@@ -484,6 +484,7 @@ fn run_dialogue_topic(
                     shop_unlocks,
                     can_trade: false,
                     guards_hostile: false,
+                    pending_alarms: None,
                 };
                 choose_topic(dialogue, speaker, topic, &mut context)
             })

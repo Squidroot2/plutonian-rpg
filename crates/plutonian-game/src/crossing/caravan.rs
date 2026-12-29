@@ -1280,6 +1280,7 @@ mod tests {
                     shop_unlocks,
                     can_trade: false,
                     guards_hostile: false,
+                    pending_alarms: None,
                 };
 
                 assert!(
@@ -1370,6 +1371,7 @@ mod tests {
                         shop_unlocks,
                         can_trade: false,
                         guards_hostile: false,
+                        pending_alarms: None,
                     };
                     run(&mut context);
                 });

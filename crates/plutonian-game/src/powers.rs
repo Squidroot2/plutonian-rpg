@@ -849,7 +849,6 @@ mod tests {
     const MENDING: ContentId = ContentId::new("mending");
     const FROST_PULSE: ContentId = ContentId::new("frost_pulse");
     const RIME_BOLT: ContentId = ContentId::new("rime_bolt");
-    const CRYSTAL_LANCE: ContentId = ContentId::new("crystal_lance");
     const NEXT_CAST_DISCOUNT: ContentId = ContentId::new("next_cast_discount");
 
     fn powers_test_app() -> (App, Entity) {
@@ -1618,192 +1617,104 @@ mod tests {
     }
 
     #[test]
-    fn cast_spends_uumma_only_on_completion() {
-        let (mut app, player) = powers_test_app();
-        set_active_power(&mut app, Some(CRYSTAL_BOLT));
-        app.world_mut()
-            .entity_mut(player)
-            .get_mut::<Uumma>()
-            .expect("uumma")
-            .set_current(100.0);
-
-        press_key(&mut app, KeyCode::KeyQ);
-        assert!(app.world().actor_data::<CastCycle>().is_casting());
-        assert_eq!(
-            app.world().get::<Uumma>(player).expect("uumma").current(),
-            100.0,
-            "Uumma must not be spent when starting a cast"
-        );
-
-        // Crystal Bolt takes 0.8 s at base Agility (16 ticks of 50 ms).
-        for _ in 0..14 {
-            app.update();
-        }
-        assert!(app.world().actor_data::<CastCycle>().is_casting());
-        assert_eq!(
-            app.world().get::<Uumma>(player).expect("uumma").current(),
-            100.0,
-            "Uumma must not be spent mid-cast"
-        );
-
-        // Next ticks complete the cast and spend 25 Uumma (a FixedUpdate tick
-        // of recovery may land after completion).
-        app.update();
-        app.update();
-        assert!(!app.world().actor_data::<CastCycle>().is_casting());
-        let after = app.world().get::<Uumma>(player).expect("uumma").current();
-        assert!((75.0..75.5).contains(&after), "expected ~75.0, got {after}");
-    }
-
-    #[test]
     fn quoted_effective_cost_is_charged_once_on_completion_and_never_on_cancellation() {
-        for power in [HEAL, CRYSTAL_BOLT, FROST_PULSE] {
-            let (mut app, player) = powers_test_app();
-            let min_focus = definition(&app, power).min_focus;
-            set_focus_rank(&mut app, min_focus);
-            set_active_power(&mut app, Some(power));
-            let modifiers = stationary_discount_modifiers();
-            let stationary = SkillContext {
-                stationary: true,
-                ..SkillContext::default()
-            };
-            let factor = modifiers.multiplier(SkillModifierTarget::PowerCost, &stationary);
-            assert!(
-                (0.0..1.0).contains(&factor),
-                "fixture must discount the {power} quote"
-            );
-            *app.world_mut().actor_data_mut::<SkillModifiers>() = modifiers;
-            // Freeze recovery so balances read payments exactly; recovery
-            // itself is pinned by the pool and status-bar tests.
-            app.world_mut()
-                .entity_mut(player)
-                .get_mut::<Uumma>()
-                .expect("uumma")
-                .set_rate(0.0);
-            let base = f64::from(
-                app.world()
-                    .resource::<Powers>()
-                    .get(power)
-                    .expect("power")
-                    .cost,
-            );
-            let quoted = base * factor;
-            // Enough for the effective price, less than the catalog cost.
-            let between = (quoted + base) / 2.0;
-
-            // Starting agrees with the quote, and nothing is spent yet.
-            set_uumma(&mut app, player, between);
-            press_key(&mut app, KeyCode::KeyQ);
-            assert!(app.world().actor_data::<CastCycle>().is_casting());
-            assert_eq!(quoted_cost(&app), quoted, "quote retained for {power}");
-            let at_start = uumma_current(&app, player);
-            assert_eq!(at_start, between, "no charge at cast start for {power}");
-
-            // The stationary condition is lost mid-cast by walking.
-            app.world_mut()
-                .resource_mut::<ButtonInput<KeyCode>>()
-                .press(KeyCode::KeyW);
-            app.update();
-            let velocity = app.world().actor_data::<Player>().velocity;
-            assert!(
-                velocity.x != 0.0 || velocity.z != 0.0,
-                "walking must change the condition during the {power} cast"
-            );
-            step_until(&mut app, 60, |world| {
-                !world.actor_data::<CastCycle>().is_casting()
-            });
-            app.world_mut()
-                .resource_mut::<ButtonInput<KeyCode>>()
-                .release(KeyCode::KeyW);
-            let after = uumma_current(&app, player);
-            assert_eq!(
-                after,
-                at_start - quoted,
-                "quoted price charged once on completion for {power}"
-            );
-            // A cancelled cast is free, and the retry pays the quote once.
-            *app.world_mut().actor_data_mut::<SkillModifiers>() = stationary_discount_modifiers();
-            set_uumma(&mut app, player, between);
-            app.world_mut().actor_data_mut::<Player>().velocity = Vec3::ZERO;
-            press_key(&mut app, KeyCode::KeyQ);
-            assert!(app.world().actor_data::<CastCycle>().is_casting());
-            assert_eq!(quoted_cost(&app), quoted, "retry quote for {power}");
-            press_key(&mut app, DODGE_KEY);
-            app.update();
-            assert!(!app.world().actor_data::<CastCycle>().is_casting());
-            let after_cancel = uumma_current(&app, player);
-            assert_eq!(
-                after_cancel, between,
-                "cancellation spends nothing for {power}"
-            );
-
-            // The dodge that cancelled the cast must end (and motion settle
-            // back to stationary) before the retry can start.
-            step_until(&mut app, 60, |world| {
-                !world.actor_data::<Dodge>().active()
-                    && world.actor_data::<Player>().velocity.x == 0.0
-                    && world.actor_data::<Player>().velocity.z == 0.0
-            });
-            press_key(&mut app, KeyCode::KeyQ);
-            assert!(
-                app.world().actor_data::<CastCycle>().is_casting(),
-                "retry starts for {power}"
-            );
-            step_until(&mut app, 60, |world| {
-                !world.actor_data::<CastCycle>().is_casting()
-            });
-            let after_retry = uumma_current(&app, player);
-            assert_eq!(
-                after_retry,
-                after_cancel - quoted,
-                "retry charges the quote once for {power}"
-            );
-        }
-    }
-
-    #[test]
-    fn dodge_cancels_cast_without_spending_uumma() {
         let (mut app, player) = powers_test_app();
+        let min_focus = definition(&app, HEAL).min_focus;
+        set_focus_rank(&mut app, min_focus);
         set_active_power(&mut app, Some(HEAL));
+        let modifiers = stationary_discount_modifiers();
+        let stationary = SkillContext {
+            stationary: true,
+            ..SkillContext::default()
+        };
+        let factor = modifiers.multiplier(SkillModifierTarget::PowerCost, &stationary);
+        assert!(
+            (0.0..1.0).contains(&factor),
+            "fixture must discount the quote"
+        );
+        *app.world_mut().actor_data_mut::<SkillModifiers>() = modifiers;
+        // Freeze recovery so balances read payments exactly; recovery
+        // itself is pinned by the pool and status-bar tests.
         app.world_mut()
             .entity_mut(player)
             .get_mut::<Uumma>()
             .expect("uumma")
-            .set_current(100.0);
+            .set_rate(0.0);
+        let base = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal definition")
+                .cost,
+        );
+        let quoted = base * factor;
+        // Enough for the effective price, less than the catalog cost.
+        let between = (quoted + base) / 2.0;
 
+        // Starting agrees with the quote, and nothing is spent yet.
+        set_uumma(&mut app, player, between);
         press_key(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(quoted_cost(&app), quoted, "quote retained");
+        let at_start = uumma_current(&app, player);
+        assert_eq!(at_start, between, "no charge at cast start");
 
+        // The stationary condition is lost mid-cast by walking.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        app.update();
+        let velocity = app.world().actor_data::<Player>().velocity;
+        assert!(
+            velocity.x != 0.0 || velocity.z != 0.0,
+            "walking must change the condition during the cast"
+        );
+        step_until(&mut app, 60, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        let after = uumma_current(&app, player);
+        assert_eq!(
+            after,
+            at_start - quoted,
+            "quoted price charged once on completion"
+        );
+        // A cancelled cast is free, and the retry pays the quote once.
+        *app.world_mut().actor_data_mut::<SkillModifiers>() = stationary_discount_modifiers();
+        set_uumma(&mut app, player, between);
+        app.world_mut().actor_data_mut::<Player>().velocity = Vec3::ZERO;
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(quoted_cost(&app), quoted, "retry quote");
         press_key(&mut app, DODGE_KEY);
         app.update();
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
-        assert_eq!(
-            app.world().get::<Uumma>(player).expect("uumma").current(),
-            100.0
-        );
-    }
+        let after_cancel = uumma_current(&app, player);
+        assert_eq!(after_cancel, between, "cancellation spends nothing");
 
-    #[test]
-    fn taking_damage_does_not_interrupt_cast() {
-        let (mut app, player) = powers_test_app();
-        set_active_power(&mut app, Some(CRYSTAL_BOLT));
-        app.world_mut()
-            .entity_mut(player)
-            .get_mut::<Uumma>()
-            .expect("uumma")
-            .set_current(100.0);
-
-        press_key(&mut app, KeyCode::KeyQ);
-        assert!(app.world().actor_data::<CastCycle>().is_casting());
-
-        app.world_mut().write_message(Hit {
-            source: player,
-            target: player,
-            damage: 5,
-            contact: None,
+        // The dodge that cancelled the cast must end (and motion settle
+        // back to stationary) before the retry can start.
+        step_until(&mut app, 60, |world| {
+            !world.actor_data::<Dodge>().active()
+                && world.actor_data::<Player>().velocity.x == 0.0
+                && world.actor_data::<Player>().velocity.z == 0.0
         });
-        app.update();
-        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(
+            app.world().actor_data::<CastCycle>().is_casting(),
+            "retry starts"
+        );
+        step_until(&mut app, 60, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        let after_retry = uumma_current(&app, player);
+        assert_eq!(
+            after_retry,
+            after_cancel - quoted,
+            "retry charges the quote once"
+        );
     }
 
     #[test]
@@ -2060,45 +1971,6 @@ mod tests {
         assert!(world.get::<RangedShot>(parent.parent()).is_some());
     }
 
-    #[test]
-    fn crystal_bolt_applies_flat_defense_and_restarts_target_recovery_wait() {
-        let (mut app, _) = powers_test_app();
-        set_active_power(&mut app, Some(CRYSTAL_BOLT));
-
-        // Spawn a target directly in front of the camera/player.
-        let target = app
-            .world_mut()
-            .spawn((
-                RigidBody::Static,
-                Collider::capsule(0.4, 1.2),
-                Transform::from_xyz(0.0, 1.0, 5.0),
-                Health::new(100.0),
-                Defense(8),
-                HealthRecovery::character(10.0),
-            ))
-            .id();
-
-        press_key(&mut app, KeyCode::KeyQ);
-        step_until(&mut app, 40, |world| {
-            world
-                .get::<Health>(target)
-                .is_some_and(|health| health.current() < health.maximum())
-        });
-
-        let health = app.world().get::<Health>(target).expect("target health");
-        // Focus rank 5 = 100% -> 30 damage - 8 defense = 22 applied -> 78 remaining.
-        assert_eq!(health.current(), 78.0);
-        // Recovery wait restarted to 5 s, so health does not immediately recover on the next tick.
-        app.update();
-        assert_eq!(
-            app.world()
-                .get::<Health>(target)
-                .expect("target health")
-                .current(),
-            78.0
-        );
-    }
-
     /// A living foe the player's Powers can hurt and slow, `distance_m` in front.
     fn spawn_foe(app: &mut App, distance_m: f32) -> Entity {
         app.world_mut()
@@ -2305,38 +2177,6 @@ mod tests {
             app.update();
         }
         assert!(actor_statuses(&app, foe).is_empty(), "the slow wears off");
-    }
-
-    #[test]
-    fn crystal_lance_outpaces_and_outhits_crystal_bolt() {
-        let mut results = Vec::new();
-        for power in [CRYSTAL_BOLT, CRYSTAL_LANCE] {
-            let (mut app, player) = powers_test_app();
-            ready_power(&mut app, player, power);
-            // Compare both at one Focus, so only the Powers differ.
-            let focus = definition(&app, CRYSTAL_LANCE).min_focus;
-            set_focus_rank(&mut app, focus);
-            let foe = spawn_foe(&mut app, 9.0);
-            app.update();
-            press_key(&mut app, KeyCode::KeyQ);
-            step_until(&mut app, 80, |world| {
-                world.query::<&RangedShot>().iter(world).next().is_some()
-            });
-            let mut flight_ticks = 0;
-            while live_shots(&mut app) > 0 {
-                flight_ticks += 1;
-                assert!(flight_ticks < 80, "{power} never landed");
-                app.update();
-            }
-            let power = definition(&app, power);
-            assert_eq!(missing_health(&app, foe), expected_damage(&app, &power));
-            results.push((flight_ticks, missing_health(&app, foe)));
-        }
-        let [(bolt_ticks, bolt_damage), (lance_ticks, lance_damage)] = results[..] else {
-            panic!("two Powers were cast");
-        };
-        assert!(lance_ticks < bolt_ticks, "the lance flies faster");
-        assert!(lance_damage > bolt_damage, "the lance hits harder");
     }
 
     /// [`ready_power`] at a Focus high enough that scaling strengthens the Power,

@@ -861,6 +861,7 @@ fn validate_references(
             quests,
             facts,
             locations,
+            placements,
         })
         .map_err(|error| format!("Invalid dialogue catalogue: {error}"))?;
     world_rules

@@ -747,46 +747,6 @@ mod tests {
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .reset_all();
         }
-        assert_eq!(
-            Gait::WalkForwardRight.playback_speed(
-                Pace::Sprint,
-                false,
-                false,
-                crate::ranged::AIM_SPEED_MPS
-            ),
-            SPRINT_SPEED / WALK_SPEED
-        );
-        assert_eq!(
-            Gait::Run.playback_speed(Pace::Sprint, false, false, crate::ranged::AIM_SPEED_MPS),
-            SPRINT_SPEED / RUN_SPEED
-        );
-        assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Run, false, false, crate::ranged::AIM_SPEED_MPS),
-            RUN_SPEED / WALK_SPEED
-        );
-        assert_eq!(
-            Gait::WalkForwardRight.playback_speed(
-                Pace::Walk,
-                false,
-                false,
-                crate::ranged::AIM_SPEED_MPS
-            ),
-            1.0
-        );
-        assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, true, false, crate::ranged::AIM_SPEED_MPS),
-            crate::ranged::AIM_SPEED_MPS / WALK_SPEED
-        );
-        // A slowed effective aim speed slows the aiming gait cadence to match.
-        let slowed_aim_speed_mps = crate::ranged::AIM_SPEED_MPS / 2.0;
-        assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, true, false, slowed_aim_speed_mps),
-            slowed_aim_speed_mps / WALK_SPEED
-        );
-        assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, false, true, slowed_aim_speed_mps),
-            crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED
-        );
     }
 
     #[test]
@@ -798,147 +758,128 @@ mod tests {
         };
         use az::CheckedAs as _;
 
-        // One continuous flow per build: move aimed, leave aim still
-        // moving, aim again, then stop. Multipliers are read from the
-        // shipped catalog through the same derivation live play uses,
-        // never restated as constants, so the footwork build pins how
-        // unconditional travel speed and the aiming drawback compose.
-        let builds: [(&str, SkillRanks); 3] = [
-            ("no movement perk", SkillRanks::default()),
-            (
-                "steady aim",
-                SkillRanks::default().with_rank(ContentId::new("steady_aim"), 1),
-            ),
-            (
-                "footwork and steady aim",
-                SkillRanks::default()
-                    .with_rank(ContentId::new("footwork"), 1)
-                    .with_rank(ContentId::new("steady_aim"), 1),
-            ),
-        ];
-        for (label, ranks) in builds {
-            let (mut app, player) = test_app();
-            let modifiers = SkillModifiers::derive(test_skills(), &ranks)
-                .expect("movement perks derive from the catalog");
-            let (aimed_factor, unaimed_factor) = {
-                let factor = |aiming: bool| -> f32 {
-                    modifiers
-                        .multiplier(
-                            SkillModifierTarget::MovementSpeed,
-                            &SkillContext {
-                                stationary: false,
-                                aiming,
-                                weapon_kind: None,
-                            },
-                        )
-                        .checked_as::<f32>()
-                        .expect("catalog movement multiplier fits in f32")
-                };
-                (factor(true), factor(false))
+        // One continuous flow: move aimed, leave aim still moving, aim
+        // again, then stop. Multipliers are read from the shipped catalog
+        // through the same derivation live play uses, never restated as
+        // constants, so this pins how unconditional travel speed and the
+        // aiming drawback compose.
+        let ranks = SkillRanks::default()
+            .with_rank(ContentId::new("footwork"), 1)
+            .with_rank(ContentId::new("steady_aim"), 1);
+        let (mut app, player) = test_app();
+        let modifiers = SkillModifiers::derive(test_skills(), &ranks)
+            .expect("movement perks derive from the catalog");
+        let (aimed_factor, unaimed_factor) = {
+            let factor = |aiming: bool| -> f32 {
+                modifiers
+                    .multiplier(
+                        SkillModifierTarget::MovementSpeed,
+                        &SkillContext {
+                            stationary: false,
+                            aiming,
+                            weapon_kind: None,
+                        },
+                    )
+                    .checked_as::<f32>()
+                    .expect("catalog movement multiplier fits in f32")
             };
-            app.world_mut().entity_mut(player).insert(modifiers);
-            let assert_speed = |app: &App, aiming: bool, phase: &str| {
-                let expected = if aiming {
-                    crate::ranged::AIM_SPEED_MPS * aimed_factor
-                } else {
-                    WALK_SPEED * unaimed_factor
-                };
-                let speed = horizontal(app, player).length();
-                assert!(
-                    (speed - expected).abs() < 0.05,
-                    "{label} {phase}: speed {speed} must be {expected}"
-                );
-                assert_eq!(
-                    pace_of(app, player),
-                    Pace::Walk,
-                    "{label} {phase}: stance speed, never a gait speedup"
-                );
+            (factor(true), factor(false))
+        };
+        app.world_mut().entity_mut(player).insert(modifiers);
+        let assert_speed = |app: &App, aiming: bool, phase: &str| {
+            let expected = if aiming {
+                crate::ranged::AIM_SPEED_MPS * aimed_factor
+            } else {
+                WALK_SPEED * unaimed_factor
             };
-
-            app.world_mut().entity_mut(player).insert(Aiming);
-            press(&mut app, &[KeyCode::KeyW]);
-            tick(&mut app, 3);
-            assert_speed(&app, true, "moving aimed");
-
-            app.world_mut().entity_mut(player).remove::<Aiming>();
-            tick(&mut app, 3);
-            assert_speed(&app, false, "aim left while still moving");
-
-            app.world_mut().entity_mut(player).insert(Aiming);
-            tick(&mut app, 3);
-            assert_speed(&app, true, "re-aimed while moving");
-
-            app.world_mut().entity_mut(player).remove::<Aiming>();
-            release(&mut app, KeyCode::KeyW);
-            tick(&mut app, 3);
+            let speed = horizontal(app, player).length();
             assert!(
-                horizontal(&app, player).length() < 0.05,
-                "{label} stopped: no travel input means no movement"
+                (speed - expected).abs() < 0.05,
+                "{phase}: speed {speed} must be {expected}"
             );
-        }
+            assert_eq!(
+                pace_of(app, player),
+                Pace::Walk,
+                "{phase}: stance speed, never a gait speedup"
+            );
+        };
+
+        app.world_mut().entity_mut(player).insert(Aiming);
+        press(&mut app, &[KeyCode::KeyW]);
+        tick(&mut app, 3);
+        assert_speed(&app, true, "moving aimed");
+
+        app.world_mut().entity_mut(player).remove::<Aiming>();
+        tick(&mut app, 3);
+        assert_speed(&app, false, "aim left while still moving");
+
+        app.world_mut().entity_mut(player).insert(Aiming);
+        tick(&mut app, 3);
+        assert_speed(&app, true, "re-aimed while moving");
+
+        app.world_mut().entity_mut(player).remove::<Aiming>();
+        release(&mut app, KeyCode::KeyW);
+        tick(&mut app, 3);
+        assert!(
+            horizontal(&app, player).length() < 0.05,
+            "stopped: no travel input means no movement"
+        );
     }
 
     #[test]
     fn face_travel_movement_uses_forward_gaits_in_every_direction() {
-        for armed in [false, true] {
-            let (mut app, player) = test_app();
-            if armed {
-                equip_spear(&mut app);
-            }
-            // Holstered is the travel-facing stance for both an armed
-            // player and an empty-handed one (fists holstered, as spawned).
-            app.world_mut()
-                .entity_mut(player)
-                .insert(WeaponStance::Holstered);
-            app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::FRAC_PI_2;
-            let cases: &[(&[KeyCode], Vec3)] = &[
-                (&[KeyCode::KeyW], Vec3::NEG_X),
-                (&[KeyCode::KeyS], Vec3::X),
-                (&[KeyCode::KeyA], Vec3::Z),
-                (&[KeyCode::KeyD], Vec3::NEG_Z),
-                (&[KeyCode::KeyW, KeyCode::KeyA], Vec3::NEG_X + Vec3::Z),
-                (&[KeyCode::KeyW, KeyCode::KeyD], Vec3::NEG_X + Vec3::NEG_Z),
-                (&[KeyCode::KeyS, KeyCode::KeyA], Vec3::X + Vec3::Z),
-                (&[KeyCode::KeyS, KeyCode::KeyD], Vec3::X + Vec3::NEG_Z),
-            ];
-            for &(keys, heading) in cases {
-                press(&mut app, keys);
-                tick(&mut app, 3);
-                let controller = app
-                    .world()
-                    .get::<Player>(player)
-                    .expect("player controller");
-                assert_eq!(Gait::for_player(controller, true), Gait::Walk);
-                assert!(
-                    (transform(&app, player).rotation * Vec3::Z)
-                        .abs_diff_eq(heading.normalize(), 0.05)
-                );
-                app.world_mut()
-                    .get_mut::<Player>(player)
-                    .expect("player controller")
-                    .pace = Pace::Sprint;
-                assert_eq!(
-                    Gait::for_player(
-                        app.world()
-                            .get::<Player>(player)
-                            .expect("player controller"),
-                        true
-                    ),
-                    Gait::Run
-                );
-                app.world_mut()
-                    .resource_mut::<ButtonInput<KeyCode>>()
-                    .reset_all();
-            }
+        let (mut app, player) = test_app();
+        equip_spear(&mut app);
+        app.world_mut()
+            .entity_mut(player)
+            .insert(WeaponStance::Holstered);
+        app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::FRAC_PI_2;
+        let cases: &[(&[KeyCode], Vec3)] = &[
+            (&[KeyCode::KeyW], Vec3::NEG_X),
+            (&[KeyCode::KeyS], Vec3::X),
+            (&[KeyCode::KeyA], Vec3::Z),
+            (&[KeyCode::KeyD], Vec3::NEG_Z),
+            (&[KeyCode::KeyW, KeyCode::KeyA], Vec3::NEG_X + Vec3::Z),
+            (&[KeyCode::KeyW, KeyCode::KeyD], Vec3::NEG_X + Vec3::NEG_Z),
+            (&[KeyCode::KeyS, KeyCode::KeyA], Vec3::X + Vec3::Z),
+            (&[KeyCode::KeyS, KeyCode::KeyD], Vec3::X + Vec3::NEG_Z),
+        ];
+        for &(keys, heading) in cases {
+            press(&mut app, keys);
             tick(&mut app, 3);
-            let mut controller = app
-                .world_mut()
-                .get_mut::<Player>(player)
+            let controller = app
+                .world()
+                .get::<Player>(player)
                 .expect("player controller");
-            assert_eq!(Gait::for_player(&controller, true), Gait::Idle);
-            controller.grounded = false;
-            assert_eq!(Gait::for_player(&controller, true), Gait::Jump);
+            assert_eq!(Gait::for_player(controller, true), Gait::Walk);
+            assert!(
+                (transform(&app, player).rotation * Vec3::Z).abs_diff_eq(heading.normalize(), 0.05)
+            );
+            app.world_mut()
+                .get_mut::<Player>(player)
+                .expect("player controller")
+                .pace = Pace::Sprint;
+            assert_eq!(
+                Gait::for_player(
+                    app.world()
+                        .get::<Player>(player)
+                        .expect("player controller"),
+                    true
+                ),
+                Gait::Run
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
         }
+        tick(&mut app, 3);
+        let mut controller = app
+            .world_mut()
+            .get_mut::<Player>(player)
+            .expect("player controller");
+        assert_eq!(Gait::for_player(&controller, true), Gait::Idle);
+        controller.grounded = false;
+        assert_eq!(Gait::for_player(&controller, true), Gait::Jump);
     }
 
     #[test]

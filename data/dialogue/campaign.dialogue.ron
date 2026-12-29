@@ -641,6 +641,34 @@
                 (id: "bearings", label: "What should I know about the house?", reply: Text("The hall is where the Master receives people. Slates and desks are on the west side, with the study behind them. Stores and our cots are on the east. From the gate, the cairns lead back down the ridge to the pass and the inn.")),
             ],
         ),
+        (
+            id: "clara_camp_leader",
+            name: "Clan Caster",
+            topics: [
+                (
+                    id: "this_camp",
+                    label: "What are these rigs?",
+                    opening: "You walked into the wrong camp, traveler. State your business and leave before we decide you are worth the trouble.",
+                    reply: Text("Light-snares. The abbey fools up the ridge sing to their Creator and wait for the sky to love them back. Power does not answer prayers. Whatever walks out on the ice can be caught, measured, and taken by whoever is strong enough to hold it."),
+                ),
+                (
+                    id: "the_fellow",
+                    label: "Release the Fellow you are holding.",
+                    reply: Text("He walked onto our shelf looking for a light he does not have the spine to use. We assumed the Order kept something useful behind those robes. Every question costs us nothing; turning him loose costs us leverage. Unless you have a reason worth weighing, turn around and walk back to the abbey."),
+                ),
+                (
+                    id: "refuse_to_leave",
+                    label: "I'm not leaving without him.",
+                    reply: Outcomes([
+                        (
+                            id: "camp_provoked",
+                            effects: [RaiseAlarm("clan_hunting_camp")],
+                            text: "Then you are wasting my breath. The strong take what they can hold, and the weak get cleared off the ice. Hunters — drop them.",
+                        ),
+                    ]),
+                ),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs are NoticeId variants authored as their snake_case keys.
@@ -727,6 +755,10 @@
         (
             id: trapper_pass_obstructed,
             text: "The far side of the cutting is obstructed.",
+        ),
+        (
+            id: clan_hunting_note,
+            text: "CLAN TALLY — OUTER SHELF\n\nThree snares strung. Two focus lenses cracked on the third night when the cold shifted.\n\nThe light keeps its distance just past the shelf drop. It neither flees nor charges. We tried pulling it with a steady draw from the north tripod and caught only frost burn.\n\nThe robed one knows nothing useful. Stop wasting rations on him once the next rig is cold.",
         ),
         (
             id: quest_main_thread_broken,

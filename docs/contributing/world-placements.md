@@ -13,6 +13,9 @@ For example, a new entry in `pickups` can look like this:
 Check ground clearance in the game.
 Keep the ID when adjusting the position.
 Guard posts use their Nivalis Basin home and share the encounter ID namespace.
+A consequential Clan encounter in a non-aggro story camp may set `speaker: Some("profile_id")`
+so approaching opens a confrontation dialogue profile from `data/dialogue/`
+without registering a civilian NPC entry in `data/npcs/catalog.npc.ron`.
 Data-only civilian (and merchant) NPCs live in `npc_placements`,
 referencing an existing civilian NPC in `data/npcs/catalog.npc.ron` with matching Area,
 position, facing direction, and optional `interaction_height_m`.

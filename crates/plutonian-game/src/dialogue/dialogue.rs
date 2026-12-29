@@ -131,6 +131,7 @@ pub enum NoticeId {
     ClaraPassObstructed,
     TrapperPassObstructed,
     IloCountBook,
+    ClanHuntingNote,
     QuestMainThreadBroken,
 }
 
@@ -161,6 +162,7 @@ impl NoticeId {
             Self::ClaraPassObstructed => "clara_pass_obstructed",
             Self::TrapperPassObstructed => "trapper_pass_obstructed",
             Self::IloCountBook => "ilo_count_book",
+            Self::ClanHuntingNote => "clan_hunting_note",
             Self::QuestMainThreadBroken => "quest_main_thread_broken",
         }
     }
@@ -358,13 +360,22 @@ impl DialogueCatalog {
         references: DialogueReferences<'_>,
     ) -> Result<(), String> {
         let npcs = references.npcs;
-        if let Some(profile) = self.profiles.iter().find(|p| !npcs.contains(p.id)) {
+        let encounter_speakers: BTreeSet<_> = references.placements.encounter_speakers().collect();
+        if let Some(profile) = self
+            .profiles
+            .iter()
+            .find(|p| !npcs.contains(p.id) && !encounter_speakers.contains(&p.id))
+        {
             return Err(format!(
-                "{}: Speaker {} field id names unknown NPC {}",
+                "{}: Speaker {} field id names unknown NPC or encounter speaker {}",
                 profile.source, profile.name, profile.id
             ));
         }
-        if let Some(id) = npcs.ids().find(|&id| self.profile(id).is_none()) {
+        if let Some(id) = npcs
+            .ids()
+            .chain(encounter_speakers.iter().copied())
+            .find(|&id| self.profile(id).is_none())
+        {
             return Err(format!("{}: Missing speaker profile for {id}", Self::PATH));
         }
         for refusal in &self.bed_refusals {
@@ -467,6 +478,10 @@ pub struct DialogueContextMut<'a> {
     pub can_trade: bool,
     /// Whether the shared guard alarm stands; see `DialogueContextRef`.
     pub guards_hostile: bool,
+    /// Alarms raised by dialogue outcomes during this step, triggered
+    /// after the conversation handler finishes so `Hostility` stays
+    /// single-writer through `RaiseAlarm`.
+    pub pending_alarms: Option<&'a mut Vec<crate::hostility::DefenseGroup>>,
 }
 
 impl DialogueContextMut<'_> {
@@ -869,6 +884,7 @@ pub fn handle_input(
     >,
     spatial: SpatialQuery,
     hostility: Option<Res<crate::hostility::Hostility>>,
+    mut commands: Commands,
 ) {
     let clicked = click
         .0
@@ -973,6 +989,7 @@ pub fn handle_input(
     } else {
         None
     };
+    let mut pending_alarms = Vec::new();
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,
@@ -988,6 +1005,7 @@ pub fn handle_input(
         shop_unlocks: shop_unlocks.into(),
         can_trade,
         guards_hostile,
+        pending_alarms: Some(&mut pending_alarms),
     };
     match page {
         Page::Refusal(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
@@ -1021,6 +1039,9 @@ pub fn handle_input(
             );
         }
         _ => (),
+    }
+    for group in pending_alarms {
+        commands.trigger(crate::hostility::RaiseAlarm(group));
     }
 }
 
@@ -1190,6 +1211,7 @@ mod tests {
             quests: QUESTS.get_or_init(crate::content::composition::shipped),
             facts: FACTS.get_or_init(crate::content::composition::shipped),
             locations: crate::content::test_locations(),
+            placements: crate::content::test_placements(),
         }
     }
 
@@ -1740,6 +1762,7 @@ mod tests {
                         shop_unlocks,
                         can_trade: false,
                         guards_hostile: false,
+                        pending_alarms: None,
                     };
                     let is_mystic = rules::all_hold(&mystic, &context.as_read_only());
                     let outcome = rules::resolve(&outcomes, &mut context)
@@ -1852,6 +1875,7 @@ mod tests {
                         shop_unlocks,
                         can_trade: false,
                         guards_hostile: false,
+                        pending_alarms: None,
                     };
                     rules::resolve(&outcomes, &mut context).map(|outcome| outcome.id.clone())
                 })
@@ -2082,6 +2106,7 @@ mod tests {
                         can_trade: false,
                         guards_hostile: false,
                         charm: PriceMultiplier::default(),
+                        pending_alarms: None,
                     };
                     rules::resolve(&outcomes, &mut context)
                         .expect("the selected outcome applies")
@@ -2208,6 +2233,7 @@ mod tests {
                             can_trade: false,
                             guards_hostile: false,
                             charm: PriceMultiplier::default(),
+                            pending_alarms: None,
                         };
                         for choice in [Choice::Topic("offer".into()), Choice::Goodbye] {
                             handle_topics(
@@ -2262,6 +2288,7 @@ mod tests {
             can_trade: false,
             guards_hostile: false,
             charm,
+            pending_alarms: None,
         }
     }
 
@@ -2335,6 +2362,7 @@ mod tests {
                     shop_unlocks,
                     can_trade: false,
                     guards_hostile: false,
+                    pending_alarms: None,
                 };
                 rules::resolve(outcomes, &mut context).map(|outcome| outcome.id.clone())
             })

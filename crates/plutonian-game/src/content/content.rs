@@ -492,16 +492,19 @@ pub const fn catalog_relative_path<T: Catalog>() -> &'static str {
 }
 
 /// Data-root-relative catalog paths in the order
-/// [`load_catalogs_with_report`] validates and reports them under
+/// [`load_catalogs_with_report`] reports them under
 /// [`CatalogSelection::ALL`].
+///
+/// Reporting happens only after the complete selected request succeeds:
+/// one report per loaded catalog, in this order, filtered to the loaded
+/// selection (so other selections report the corresponding subsequence).
 ///
 /// This is the single source of truth for that order: each entry is derived
 /// from its catalog type's path, and the `plutonian-validate` CLI test
-/// `reports_catalogs_in_order_and_stops_at_the_first_failure` pins this list
+/// `reports_catalogs_in_order_only_after_complete_success` pins this list
 /// against the `Validated ...` lines the loader reports, so adding a
 /// catalog to the loader without updating this list (or vice versa) fails
-/// that test. Selections other than `ALL` report the corresponding
-/// subsequence.
+/// that test.
 pub const VALIDATED_CATALOG_PATHS: &[&str] = &[
     catalog_relative_path::<Areas>(),
     catalog_relative_path::<Items>(),
@@ -524,29 +527,29 @@ pub const VALIDATED_CATALOG_PATHS: &[&str] = &[
 fn load_asset_catalog<T: Catalog>(
     root: &std::path::Path,
     validate: impl FnOnce(&T) -> Result<(), String>,
-    on_validated: &mut impl FnMut(&str),
 ) -> Result<T, CatalogDiagnostic> {
     let relative_path = catalog_relative_path::<T>();
     let catalog: T = read_ron(root.join(relative_path))
         .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(relative_path))?;
     validate(&catalog).map_err(|error| CatalogDiagnostic::error(error).with_path(relative_path))?;
-    on_validated(relative_path);
     Ok(catalog)
 }
 
-fn load_modular_catalog<T: ModularCatalog>(
-    root: &std::path::Path,
-    on_validated: &mut impl FnMut(&str),
-) -> Result<T, CatalogDiagnostic> {
+fn load_modular_catalog<T: ModularCatalog>(root: &std::path::Path) -> Result<T, CatalogDiagnostic> {
     let catalog = compose_from_root(root).map_err(CatalogDiagnostic::error)?;
-    on_validated(T::PATH);
     Ok(catalog)
 }
 
-/// Read and validate the selected authored catalogs beneath `root`, invoking `on_validated`
-/// with each catalog's relative path as it passes validation and `on_diagnostic`
-/// with each warning as it is found. Loading stops at the first error and no
-/// partial catalogs are returned; warnings never interrupt loading.
+/// Read and validate the selected authored catalogs beneath `root`.
+///
+/// `on_validated` is invoked only once the complete request has succeeded —
+/// every selected catalog read, individually validated, and cross-checked
+/// against the others — once per loaded catalog, in
+/// [`VALIDATED_CATALOG_PATHS`] order filtered to the loaded selection, so a
+/// failed request never invokes it. `on_diagnostic` is invoked with each
+/// warning as it is found, before any later failure is returned. Loading
+/// stops at the first error and no partial catalogs are returned; warnings
+/// never interrupt loading.
 /// Under [`CatalogSelection::ALL`] the reported paths, in order, are
 /// [`VALIDATED_CATALOG_PATHS`].
 ///
@@ -564,31 +567,29 @@ pub fn load_catalogs_with_report(
     on_diagnostic: impl FnMut(&CatalogDiagnostic),
 ) -> Result<LoadedCatalogs, CatalogDiagnostic> {
     let _ = &on_diagnostic;
-    // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
-    let areas: Areas = load_asset_catalog(root, Areas::validate, &mut on_validated)?;
+    // Keep these checks in sync with `validate_catalogs`; this path buffers
+    // each loaded catalog's path and reports them only after every check in
+    // the complete request has passed.
+    let mut validated: Vec<&'static str> = Vec::new();
+    let areas: Areas = load_asset_catalog(root, Areas::validate)?;
     crate::dungeon::validate_transition_portals(&areas, &crate::dungeon::ShippedMouth::ALL)
         .map_err(|error| {
             CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Areas>())
         })?;
-    let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
-    let shops: Shops = load_asset_catalog(
-        root,
-        |catalog: &Shops| catalog.validate(&items),
-        &mut on_validated,
-    )?;
-    let enemies: Enemies = load_asset_catalog(
-        root,
-        |catalog: &Enemies| catalog.validate(&items),
-        &mut on_validated,
-    )?;
+    validated.push(catalog_relative_path::<Areas>());
+    let items: Items = load_asset_catalog(root, Items::validate)?;
+    validated.push(catalog_relative_path::<Items>());
+    let shops: Shops = load_asset_catalog(root, |catalog: &Shops| catalog.validate(&items))?;
+    validated.push(catalog_relative_path::<Shops>());
+    let enemies: Enemies = load_asset_catalog(root, |catalog: &Enemies| catalog.validate(&items))?;
+    validated.push(catalog_relative_path::<Enemies>());
     let npc_path = catalog_relative_path::<Npcs>();
     let npcs: Npcs = read_ron(root.join(npc_path))
         .map_err(|error| CatalogDiagnostic::error(error.to_string()).with_path(npc_path))?;
-    let placements = load_asset_catalog(
-        root,
-        |catalog: &Placements| catalog.validate(&items, &enemies, &npcs),
-        &mut on_validated,
-    )?;
+    let placements = load_asset_catalog(root, |catalog: &Placements| {
+        catalog.validate(&items, &enemies, &npcs)
+    })?;
+    validated.push(catalog_relative_path::<Placements>());
     npcs.validate(&items)
         .and_then(|()| npcs.validate_references(&shops))
         .and_then(|()| npcs.validate_area_references(&areas))
@@ -598,13 +599,11 @@ pub fn load_catalogs_with_report(
         .map_err(|error| {
             CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Placements>())
         })?;
-    on_validated(npc_path);
-    let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
-    let recipes: Recipes = load_asset_catalog(
-        root,
-        |recipes: &Recipes| recipes.validate(&items),
-        &mut on_validated,
-    )?;
+    validated.push(npc_path);
+    let powers: Powers = load_asset_catalog(root, Powers::validate)?;
+    validated.push(catalog_relative_path::<Powers>());
+    let recipes: Recipes = load_asset_catalog(root, |recipes: &Recipes| recipes.validate(&items))?;
+    validated.push(catalog_relative_path::<Recipes>());
     items
         .validate_powers(&powers)
         .map_err(CatalogDiagnostic::error)?;
@@ -613,34 +612,34 @@ pub fn load_catalogs_with_report(
         .map_err(CatalogDiagnostic::error)?;
     let locations = selection
         .locations
-        .then(|| load_asset_catalog(root, Locations::validate, &mut on_validated))
+        .then(|| load_asset_catalog(root, Locations::validate))
         .transpose()?;
     if let Some(locations) = &locations {
+        validated.push(catalog_relative_path::<Locations>());
         locations
             .validate_area_references(&areas)
             .map_err(|error| {
                 CatalogDiagnostic::error(error).with_path(catalog_relative_path::<Locations>())
             })?;
     }
-    let backgrounds: Backgrounds = load_asset_catalog(
-        root,
-        |catalog: &Backgrounds| catalog.validate(&items, &powers, &recipes),
-        &mut on_validated,
-    )?;
+    let backgrounds: Backgrounds = load_asset_catalog(root, |catalog: &Backgrounds| {
+        catalog.validate(&items, &powers, &recipes)
+    })?;
+    validated.push(catalog_relative_path::<Backgrounds>());
     let skills = selection
         .skills
-        .then(|| load_asset_catalog(root, Skills::validate, &mut on_validated))
+        .then(|| load_asset_catalog(root, Skills::validate))
         .transpose()?;
+    if skills.is_some() {
+        validated.push(catalog_relative_path::<Skills>());
+    }
     let statuses = selection
         .statuses
-        .then(|| {
-            load_asset_catalog(
-                root,
-                |catalog: &Statuses| catalog.validate(&powers),
-                &mut on_validated,
-            )
-        })
+        .then(|| load_asset_catalog(root, |catalog: &Statuses| catalog.validate(&powers)))
         .transpose()?;
+    if statuses.is_some() {
+        validated.push(catalog_relative_path::<Statuses>());
+    }
     if let Some(status_catalog) = &statuses {
         powers
             .validate_statuses(status_catalog)
@@ -658,19 +657,28 @@ pub fn load_catalogs_with_report(
     }
     let dialogue = selection
         .dialogue
-        .then(|| load_modular_catalog::<DialogueCatalog>(root, &mut on_validated))
+        .then(|| load_modular_catalog::<DialogueCatalog>(root))
         .transpose()?;
+    if dialogue.is_some() {
+        validated.push(<DialogueCatalog as ModularCatalog>::PATH);
+    }
     if let Some(skill_catalog) = &skills {
         crate::dungeon::validate_skill_inspects(skill_catalog).map_err(CatalogDiagnostic::error)?;
     }
     let quests = selection
         .quests
-        .then(|| load_modular_catalog::<QuestCatalog>(root, &mut on_validated))
+        .then(|| load_modular_catalog::<QuestCatalog>(root))
         .transpose()?;
+    if quests.is_some() {
+        validated.push(<QuestCatalog as ModularCatalog>::PATH);
+    }
     let facts = selection
         .quests
-        .then(|| load_modular_catalog::<FactCatalog>(root, &mut on_validated))
+        .then(|| load_modular_catalog::<FactCatalog>(root))
         .transpose()?;
+    if facts.is_some() {
+        validated.push(<FactCatalog as ModularCatalog>::PATH);
+    }
     let location_catalog = locations.as_ref().unwrap_or(&EMPTY_LOCATIONS);
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
         quests
@@ -691,19 +699,34 @@ pub fn load_catalogs_with_report(
                 quests,
                 facts,
                 locations: location_catalog,
+                placements: &placements,
             })
             .map_err(CatalogDiagnostic::error)?;
     }
     let world_rules = selection
         .world_rules
-        .then(|| load_modular_catalog::<WorldRules>(root, &mut on_validated))
+        .then(|| load_modular_catalog::<WorldRules>(root))
         .transpose()?;
+    if world_rules.is_some() {
+        validated.push(<WorldRules as ModularCatalog>::PATH);
+    }
     if let (Some(world_rules), Some(quests), Some(facts)) = (&world_rules, &quests, &facts) {
         world_rules
             .validate_references(quests, &npcs, facts, location_catalog, &placements)
             .map_err(CatalogDiagnostic::error)?;
     }
 
+    // Report in the shared order, failing loudly if a loaded catalog is
+    // missing from it instead of silently dropping that catalog.
+    validated.sort_by_key(|path| {
+        VALIDATED_CATALOG_PATHS
+            .iter()
+            .position(|candidate| candidate == path)
+            .expect("every loaded catalog is listed in VALIDATED_CATALOG_PATHS")
+    });
+    for path in validated {
+        on_validated(path);
+    }
     Ok(LoadedCatalogs {
         areas,
         items,

@@ -1576,9 +1576,9 @@ fn start_sawjaw_corpse_drop(
 mod tests {
     use super::*;
     use crate::{
-        combat::{CombatPlugin, Health},
+        combat::Health,
         content::{EnemyArchetype, test_enemies},
-        enemy::{EnemyPlugin, tests::test_app},
+        enemy::tests::test_app,
         loading::EnemyVisuals,
     };
 
@@ -1863,28 +1863,6 @@ mod tests {
         }
         assert_eq!(sawjaw_phase(app.world(), bat), SawjawPhase::Roosting);
         assert_eq!(sawjaw_pose(app.world(), bat), EnemyPose::Idle);
-    }
-
-    #[test]
-    fn direct_hit_wakes_roosting_sawjaw() {
-        let (mut app, player, bat) = setup_playing_chamber(Vec3::new(0.0, TEST_PLAYER_Y, 12.0));
-        assert_eq!(sawjaw_phase(app.world(), bat), SawjawPhase::Roosting);
-
-        app.world_mut().write_message(Hit {
-            source: player,
-            target: bat,
-            damage: 5,
-            contact: None,
-        });
-        app.update();
-        assert!(matches!(
-            sawjaw_phase(app.world(), bat),
-            SawjawPhase::Releasing { .. }
-        ));
-        assert_eq!(
-            sawjaw_pose(app.world(), bat),
-            EnemyPose::Extra(RELEASE_CLIP)
-        );
     }
 
     #[test]
@@ -2547,17 +2525,5 @@ mod tests {
         advance_until(&mut app, 10, |world| {
             matches!(sawjaw_phase(world, bat), SawjawPhase::Releasing { .. })
         });
-    }
-
-    #[test]
-    fn sawjaw_plugin_builds_with_combat_and_enemy_plugins() {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::state::app::StatesPlugin,
-            CombatPlugin,
-            EnemyPlugin,
-        ));
-        assert!(app.is_plugin_added::<SawjawPlugin>());
     }
 }

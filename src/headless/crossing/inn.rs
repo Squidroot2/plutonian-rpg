@@ -1074,6 +1074,7 @@ fn choose_keeper_topic(app: &mut App, topic: &str) -> Option<String> {
                         shop_unlocks,
                         can_trade: false,
                         guards_hostile: false,
+                        pending_alarms: None,
                     };
                     result = choose_shipped_topic(&mut context, NpcId::Innkeeper, topic);
                 });

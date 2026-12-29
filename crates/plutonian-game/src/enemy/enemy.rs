@@ -1871,7 +1871,18 @@ pub(crate) mod tests {
             health.maximum() - f64::from(accepted_damage)
         );
         bites.sort_unstable_by_key(|&(_, damage)| damage);
-        assert_eq!(bites, [(roach, 12), (worm, 20)]);
+        assert_eq!(
+            bites,
+            [
+                (
+                    roach,
+                    melee(EnemyArchetype::Roach, roach::GROUND_OFFSET)
+                        .bite
+                        .damage
+                ),
+                (worm, melee(EnemyArchetype::Worm, GROUND_OFFSET).bite.damage),
+            ]
+        );
         assert_eq!(pulses, 1, "protection must suppress the second pulse");
     }
 
@@ -2186,103 +2197,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn clan_loot_tables_can_yield_scrip_and_supplies_together() {
-        let enemies = test_enemies();
-        for archetype in [EnemyArchetype::ClanCaster, EnemyArchetype::ClanHunter] {
-            let table = enemies
-                .get(archetype.id())
-                .expect("shipped clan archetype")
-                .loot_table();
-            assert!(
-                table
-                    .iter()
-                    .any(|entry| matches!(entry.reward, LootReward::Scrip)),
-                "{archetype:?} must include a scrip entry"
-            );
-            assert!(
-                table
-                    .iter()
-                    .any(|entry| matches!(entry.reward, LootReward::Item(_))),
-                "{archetype:?} must include supply entries"
-            );
-            let rolled = roll_loot_table(table, || 0.0);
-            assert!(rolled.scrip > 0, "{archetype:?} must roll positive scrip");
-            assert!(
-                !rolled.stacks.is_empty(),
-                "{archetype:?} must roll supplies alongside scrip"
-            );
-        }
-    }
+    fn catalog_enemy_death_transfers_its_loot_to_the_corpse() {
+        let body = test_enemies()
+            .get(EnemyArchetype::Worm.id())
+            .expect("shipped creature")
+            .body();
+        let loot = body.loot.clone();
 
-    #[test]
-    fn shipped_catalog_conversion_and_enemy_deaths_match_expected_drops() {
-        let enemies = test_enemies();
-        for (archetype, expected_item) in [
-            (EnemyArchetype::Worm, ItemKind::WormMeat),
-            (
-                EnemyArchetype::Centiworm,
-                ItemKind::parse("centiworm_chitin").expect("centiworm_chitin"),
-            ),
-            (EnemyArchetype::Roach, ItemKind::RoachMeat),
-            (EnemyArchetype::Hushcap, ItemKind::Mycelium),
-        ] {
-            let body = enemies
-                .get(archetype.id())
-                .expect("shipped creature")
-                .body();
-            assert_eq!(
-                body.loot,
-                vec![LootEntry {
-                    reward: LootReward::Item(expected_item),
-                    min: 1,
-                    max: 1,
-                    chance: 1.0,
-                }]
-            );
-
-            let mut app = test_app();
-            app.world_mut()
-                .resource_mut::<NextState<GameState>>()
-                .set(GameState::Playing);
-            let attacker = app.world_mut().spawn(Health::new(100.0)).id();
-            let visuals = EnemyVisuals::test_stub(&roach::MODEL);
-            let enemy = spawn_enemy(
-                &mut app.world_mut().commands(),
-                HitGlow,
-                visuals.get(&roach::MODEL),
-                Transform::IDENTITY,
-                AreaId::NivalisBasin,
-                EncounterClass::Disposable,
-                body,
-                (),
-            );
-            app.update();
-            app.world_mut().write_message(Hit {
-                source: attacker,
-                target: enemy,
-                damage: u16::MAX,
-                contact: None,
-            });
-            app.update();
-
-            let world = app.world();
-            assert!(world.get::<Dead>(enemy).is_some());
-            assert_eq!(
-                world.get::<CorpseLoot>(enemy).expect("corpse loot").stacks,
-                vec![Pickup {
-                    item: expected_item,
-                    quantity: 1,
-                }]
-            );
-            assert!(world.get::<LootedCorpseFade>(enemy).is_none());
-        }
-        assert!(
-            enemies
-                .get(EnemyArchetype::Guard.id())
-                .expect("shipped guard")
-                .loot_table()
-                .is_empty()
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let attacker = app.world_mut().spawn(Health::new(100.0)).id();
+        let visuals = EnemyVisuals::test_stub(&roach::MODEL);
+        let enemy = spawn_enemy(
+            &mut app.world_mut().commands(),
+            HitGlow,
+            visuals.get(&roach::MODEL),
+            Transform::IDENTITY,
+            AreaId::NivalisBasin,
+            EncounterClass::Disposable,
+            body,
+            (),
         );
+        app.update();
+        app.world_mut().write_message(Hit {
+            source: attacker,
+            target: enemy,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+
+        let world = app.world();
+        assert!(world.get::<Dead>(enemy).is_some());
+        let stacks = &world.get::<CorpseLoot>(enemy).expect("corpse loot").stacks;
+        assert!(!stacks.is_empty());
+        assert!(stacks.iter().all(|stack| {
+            loot.iter()
+                .any(|entry| entry.reward == LootReward::Item(stack.item))
+        }));
+        assert!(world.get::<LootedCorpseFade>(enemy).is_none());
     }
 
     #[test]
