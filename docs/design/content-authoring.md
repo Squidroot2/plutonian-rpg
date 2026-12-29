@@ -79,7 +79,8 @@ never catalog fields.
 - `interrupt_dialogue: true` closes the actor's open conversation on hit.
   It defaults to false.
 - `protection: Some("<group>")` makes a hit provoke the named defending group.
-  The key names a registered group, today the nivalis outpost;
+  The key names a registered group,
+  today the nivalis outpost and the Clan camps in `crates/plutonian-game/src/clan.rs`;
   spawn resolves it to that group's faction and alarm lifetime,
   while validation rejects unknown keys,
   naming the NPC and the `protection` field.

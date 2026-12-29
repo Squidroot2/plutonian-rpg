@@ -452,6 +452,10 @@ impl AttributeEffects {
         self.melee
     }
 
+    pub fn power_strength(&self) -> PowerStrengthMultiplier {
+        self.power
+    }
+
     pub fn ranged_multiplier(&self) -> RangedDamageMultiplier {
         self.ranged
     }

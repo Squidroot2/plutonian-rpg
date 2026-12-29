@@ -10,7 +10,7 @@ use crate::{
     combat::mitigated_damage,
     content::{
         Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        NpcId, Npcs, Placements, Powers, Recipes, load_catalogs,
+        NpcId, Npcs, Placements, PowerTargeting, Powers, Recipes, load_catalogs,
     },
     equipment::{Equipment, EquipmentSlot},
     experience::{Experience, ExperienceReward},
@@ -114,7 +114,12 @@ fn report(
          The sustained-travel section at the end models stamina arithmetic on level ground separately;\n\
          it simulates no collisions, AI, or attack timing.\n\n",
     );
-    let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
+    let enemies = enemy_stats(
+        &catalogs.items,
+        &catalogs.enemies,
+        &catalogs.npcs,
+        &catalogs.powers,
+    )?;
     write_enemy_summary(&mut out, &enemies);
 
     let mut profiles = vec![(
@@ -225,6 +230,10 @@ struct EnemyStats {
 
 impl EnemyStats {
     fn reward(&self) -> ExperienceReward {
+        // Archetype rows carry no placement class: guards are always
+        // consequential, and clan rows model their disposable
+        // patrol placements (story camps pay the flat configured XP
+        // in the enemy summary instead).
         if self.archetype == EnemyArchetype::Guard {
             ExperienceReward::new(self.xp)
         } else {
@@ -233,11 +242,16 @@ impl EnemyStats {
     }
 }
 
-fn enemy_stats(items: &Items, enemies: &Enemies, npcs: &Npcs) -> Result<Vec<EnemyStats>, String> {
+fn enemy_stats(
+    items: &Items,
+    enemies: &Enemies,
+    npcs: &Npcs,
+    powers: &Powers,
+) -> Result<Vec<EnemyStats>, String> {
     EnemyArchetype::VARIANTS
         .iter()
         .copied()
-        .map(|archetype| enemy_stats_for(archetype, items, enemies, npcs))
+        .map(|archetype| enemy_stats_for(archetype, items, enemies, npcs, powers))
         .collect()
 }
 
@@ -246,6 +260,7 @@ fn enemy_stats_for(
     items: &Items,
     enemies: &Enemies,
     npcs: &Npcs,
+    powers: &Powers,
 ) -> Result<EnemyStats, String> {
     let definition = enemies.get(archetype.id())?;
     match archetype {
@@ -325,6 +340,12 @@ fn enemy_stats_for(
             })
         }
         EnemyArchetype::Guard => guard_stats(archetype, definition, items, npcs),
+        EnemyArchetype::ClanHunter => {
+            let (ranks, _, equipment) = definition.clan_loadout(items)?;
+            melee_humanoid_stats(archetype, definition, items, &ranks, &equipment)
+                .ok_or_else(|| "the clan hunter needs a main-hand weapon".to_owned())
+        }
+        EnemyArchetype::ClanCaster => caster_stats(archetype, definition, items, powers),
     }
 }
 
@@ -335,12 +356,24 @@ fn guard_stats(
     npcs: &Npcs,
 ) -> Result<EnemyStats, String> {
     let (ranks, _, equipment) = npcs.loadout(NpcId::Sella, items);
+    melee_humanoid_stats(archetype, definition, items, &ranks, &equipment)
+        .ok_or_else(|| "the guard needs a main-hand weapon".to_owned())
+}
+
+/// Direct-hit stats for a melee humanoid from its loadout, or `None`
+/// when the loadout carries no main-hand weapon.
+fn melee_humanoid_stats(
+    archetype: EnemyArchetype,
+    definition: &EnemyDefinition,
+    items: &Items,
+    ranks: &AttributeRanks,
+    equipment: &Equipment,
+) -> Option<EnemyStats> {
     let effects = ranks.effects();
     let (weapon, stats) = equipment
         .get(EquipmentSlot::MainHand)
-        .and_then(|item| items[item].attack())
-        .ok_or_else(|| "the guard needs a main-hand weapon".to_owned())?;
-    Ok(EnemyStats {
+        .and_then(|item| items[item].attack())?;
+    Some(EnemyStats {
         archetype,
         name: definition.name().to_owned(),
         level: definition.level(),
@@ -348,6 +381,41 @@ fn guard_stats(
         defense: equipment.total_defense(items, false),
         damage: effects.melee_multiplier().scale(stats.damage),
         cadence: Cadence::from_frames(weapon.timing().0, weapon.timing().1, ranks.weapon_speed()),
+        xp: definition.xp(),
+    })
+}
+
+/// Direct-hit stats for a Clan Caster: Crystal Bolt damage at its cast
+/// cadence, plus the planted recovery between casts.
+///
+/// Damage carries the Caster's Focus power scaling, as `finish_cast`
+/// applies it. The cadence is the opening-pool burst: sustained fire
+/// is limited by the Uumma pool and its recovery, which this
+/// direct-hit model does not simulate.
+fn caster_stats(
+    archetype: EnemyArchetype,
+    definition: &EnemyDefinition,
+    items: &Items,
+    powers: &Powers,
+) -> Result<EnemyStats, String> {
+    let (ranks, _, equipment) = definition.clan_loadout(items)?;
+    let bolt = powers.get(ContentId::new("crystal_bolt"))?;
+    let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
+        return Err("crystal_bolt must be a projectile Power".to_owned());
+    };
+    let config = definition.clan_caster_config();
+    let cast_seconds = f64::from(bolt.cast_seconds()) / f64::from(ranks.weapon_speed());
+    Ok(EnemyStats {
+        archetype,
+        name: definition.name().to_owned(),
+        level: definition.level(),
+        health: whole_health(ranks.effects().health),
+        defense: equipment.total_defense(items, false),
+        damage: ranks.effects().power_strength().scale(damage),
+        cadence: Cadence {
+            first_hit_s: cast_seconds,
+            interval_s: cast_seconds + f64::from(config.recovery_seconds),
+        },
         xp: definition.xp(),
     })
 }
@@ -682,7 +750,12 @@ struct RouteTotals {
 fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), String> {
     out.push_str("## Experience\n\n### Configured enemy XP\n\n");
     out.push_str("| Enemy | Level | Configured XP |\n|---|---:|---:|\n");
-    let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
+    let enemies = enemy_stats(
+        &catalogs.items,
+        &catalogs.enemies,
+        &catalogs.npcs,
+        &catalogs.powers,
+    )?;
     for enemy in &enemies {
         out.push_str(&format!(
             "| {} | {} | {} |\n",
@@ -728,6 +801,7 @@ fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), Stri
             &catalogs.items,
             &catalogs.enemies,
             &catalogs.npcs,
+            &catalogs.powers,
         )?;
         let kill_award = enemy.reward().amount_at(progress.level);
         let quest_award = step
@@ -1067,11 +1141,24 @@ mod tests {
                         ranged: None,
                     ),
                 ),
+                (
+                    id: "fixture_armor",
+                    name: "Fixture Armor",
+                    description: "Fixture armor",
+                    weight_hg: 10,
+                    pickup_model: "models/shortsword.glb",
+                    pickup_size_m: (0.1, 0.1, 0.1),
+                    kind: Armor(slot: Body, defense: 1, minimum_strength: 1, worn_model: "models/shortsword_worn.glb"),
+                ),
             ]"#,
         )
         .expect("fixture item catalog parses")
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one authored fixture catalog covering every archetype"
+    )]
     fn fixture_enemies(worm_health: u16) -> Enemies {
         let source = format!(
             r#"[
@@ -1217,6 +1304,41 @@ mod tests {
                     xp: 100,
                     behavior: Guard(speed_mps: 5.0),
                 ),
+                (
+                    id: "clan_caster",
+                    level: 4,
+                    name: "Fixture Clan Caster",
+                    xp: 140,
+                    behavior: ClanCaster(
+                        speed_mps: 4.5,
+                        preferred_range_m: 12.0,
+                        sight_m: 26.0,
+                        leash_m: 20.0,
+                        heal_below_health_fraction: 0.5,
+                        recovery_seconds: 1.0,
+                        attributes: (focus: 18),
+                        equipment: [
+                            (slot: Body, item: "fixture_armor"),
+                            (slot: MainHand, item: "fixture_blade"),
+                        ],
+                    ),
+                ),
+                (
+                    id: "clan_hunter",
+                    level: 4,
+                    name: "Fixture Clan Hunter",
+                    xp: 120,
+                    behavior: ClanHunter(
+                        speed_mps: 5.5,
+                        sight_m: 14.0,
+                        leash_m: 20.0,
+                        attributes: (vitality: 10),
+                        equipment: [
+                            (slot: Body, item: "fixture_armor"),
+                            (slot: MainHand, item: "fixture_blade"),
+                        ],
+                    ),
+                ),
             ]"#
         );
         ron::from_str(&source).expect("fixture enemy catalog parses")
@@ -1329,12 +1451,12 @@ mod tests {
         let npcs = fixture_npcs();
         let ranks = AttributeRanks::default();
         let baseline_enemies = fixture_enemies(30);
-        let baseline_stats =
-            enemy_stats(&items, &baseline_enemies, &npcs).expect("fixture enemy stats build");
+        let baseline_stats = enemy_stats(&items, &baseline_enemies, &npcs, test_powers())
+            .expect("fixture enemy stats build");
         let baseline = offense_table(&items, items.ids(), &baseline_stats, "fixture", &ranks);
         let tougher_enemies = fixture_enemies(45);
-        let tougher_stats =
-            enemy_stats(&items, &tougher_enemies, &npcs).expect("tougher fixture stats build");
+        let tougher_stats = enemy_stats(&items, &tougher_enemies, &npcs, test_powers())
+            .expect("tougher fixture stats build");
         let tougher = offense_table(&items, items.ids(), &tougher_stats, "fixture", &ranks);
 
         let weapon = WeaponAttack::new(
@@ -1454,7 +1576,8 @@ mod tests {
         let items = test_items();
         let enemies = test_enemies();
         let npcs = test_npcs();
-        let stats = enemy_stats(items, enemies, &npcs).expect("shipped enemy stats build");
+        let stats =
+            enemy_stats(items, enemies, &npcs, test_powers()).expect("shipped enemy stats build");
         let ranks = AttributeRanks::default();
         for (weapon_id, archetype) in [
             (ItemKind::FieldSpear, EnemyArchetype::Worm),

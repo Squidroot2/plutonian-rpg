@@ -307,12 +307,13 @@ impl NpcHitBehaviors {
 
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Ranks {
+pub(crate) struct Ranks {
     vitality: u8,
     endurance: u8,
     agility: u8,
     strength: u8,
     marksmanship: u8,
+    focus: u8,
 }
 
 impl Default for Ranks {
@@ -323,12 +324,13 @@ impl Default for Ranks {
             agility: DEFAULT_RANK,
             strength: DEFAULT_RANK,
             marksmanship: DEFAULT_RANK,
+            focus: DEFAULT_RANK,
         }
     }
 }
 
 impl Ranks {
-    fn build(&self) -> Result<AttributeRanks, String> {
+    pub(crate) fn build(&self) -> Result<AttributeRanks, String> {
         let mut ranks = AttributeRanks::default();
         for (id, rank) in [
             (AttributeId::Vitality, self.vitality),
@@ -336,6 +338,7 @@ impl Ranks {
             (AttributeId::Agility, self.agility),
             (AttributeId::Strength, self.strength),
             (AttributeId::Marksmanship, self.marksmanship),
+            (AttributeId::Focus, self.focus),
         ] {
             if !(1..=MAX_RANK).contains(&rank) {
                 return Err(format!("{id:?} must be in 1..={MAX_RANK}"));
@@ -348,9 +351,51 @@ impl Ranks {
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Gear {
-    slot: EquipmentSlot,
-    item: ItemKind,
+pub(crate) struct Gear {
+    pub(crate) slot: EquipmentSlot,
+    pub(crate) item: ItemKind,
+}
+
+/// Build the inventory and worn equipment for one authored loadout:
+/// validate every item exists, reject duplicate slots, and equip each
+/// piece under the wearer's own Strength and Marksmanship, so an
+/// authored item its wearer cannot wield fails catalog validation.
+pub(crate) fn build_equipment(
+    ranks: &AttributeRanks,
+    equipment: &[Gear],
+    items: &Items,
+) -> Result<(Inventory, Equipment), String> {
+    let mut bag = Inventory::default();
+    let mut slots = BTreeMap::new();
+    for (index, gear) in equipment.iter().enumerate() {
+        items
+            .require(gear.item)
+            .map_err(|error| format!("field equipment[{index}].item: {error}"))?;
+        if slots.insert(gear.slot, gear.item).is_some() {
+            return Err(format!(
+                "field equipment[{index}].slot: Duplicate slot {:?}",
+                gear.slot
+            ));
+        }
+    }
+    let mut worn = Equipment::default();
+    // The main hand precedes the off hand so equip_in enforces two-handed reservations.
+    for (slot, item) in slots {
+        assert!(
+            bag.add(item, 1, items),
+            "each authored gear copy is equipped in the same pass"
+        );
+        worn.equip_in(
+            &mut bag,
+            slot,
+            item,
+            ranks.rank(AttributeId::Strength),
+            ranks.rank(AttributeId::Marksmanship),
+            items,
+        )
+        .map_err(|reason| format!("field equipment: {item} in {slot:?}: {reason}"))?;
+    }
+    Ok((bag, worn))
 }
 
 /// Bounds on the uniform visual scale a profile may author. The range is
@@ -434,37 +479,7 @@ impl NpcDefinition {
 
     fn build(&self, items: &Items) -> Result<(AttributeRanks, Inventory, Equipment), String> {
         let ranks = self.attributes.build()?;
-        let mut bag = Inventory::default();
-        let mut slots = BTreeMap::new();
-        for (index, gear) in self.equipment.iter().enumerate() {
-            items
-                .require(gear.item)
-                .map_err(|error| format!("field equipment[{index}].item: {error}"))?;
-            if slots.insert(gear.slot, gear.item).is_some() {
-                return Err(format!(
-                    "field equipment[{index}].slot: Duplicate slot {:?}",
-                    gear.slot
-                ));
-            }
-        }
-        let mut equipment = Equipment::default();
-        // The main hand precedes the off hand so equip_in enforces two-handed reservations.
-        for (slot, item) in slots {
-            assert!(
-                bag.add(item, 1, items),
-                "each authored gear copy is equipped in the same pass"
-            );
-            equipment
-                .equip_in(
-                    &mut bag,
-                    slot,
-                    item,
-                    ranks.rank(AttributeId::Strength),
-                    ranks.rank(AttributeId::Marksmanship),
-                    items,
-                )
-                .map_err(|reason| format!("field equipment: {item} in {slot:?}: {reason}"))?;
-        }
+        let (mut bag, equipment) = build_equipment(&ranks, &self.equipment, items)?;
         for (index, &stack) in self.inventory.iter().enumerate() {
             // A uniquely transferable item's single copy is the one
             // ordinary-stack exception: unique quest items otherwise
