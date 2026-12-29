@@ -7,7 +7,7 @@ use crate::{
     attributes::AttributeRanks,
     charger_roach::Charge,
     combat::HealthRecovery,
-    enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
+    enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, LootReward, ranged::Spit},
     equipment::{Equipment, EquipmentSlot},
     inventory::{Inventory, Pickup},
     level::{Level, MAX_LEVEL},
@@ -456,20 +456,27 @@ impl EnemyDefinition {
                 return Err("Creatures need positive health".into());
             }
             for (index, entry) in self.loot.iter().enumerate() {
-                items
-                    .validate_stack(Pickup {
-                        item: entry.item,
-                        quantity: entry.min,
-                    })
-                    .map_err(|error| format!("loot entry {index} ({}): {error}", entry.item))?;
-                if entry.max < entry.min
+                let label = match entry.reward {
+                    LootReward::Item(item) => {
+                        items
+                            .validate_stack(Pickup {
+                                item,
+                                quantity: entry.min,
+                            })
+                            .map_err(|error| format!("loot entry {index} ({item}): {error}"))?;
+                        item.to_string()
+                    }
+                    LootReward::Scrip => "scrip".into(),
+                };
+                if entry.min == 0
+                    || entry.max < entry.min
                     || !entry.chance.is_finite()
                     || entry.chance <= 0.0
                     || entry.chance > 1.0
                 {
                     return Err(format!(
-                        "loot entry {index} ({}): invalid quantity range {}..={} or chance {}",
-                        entry.item, entry.min, entry.max, entry.chance
+                        "loot entry {index} ({label}): invalid quantity range {}..={} or chance {}",
+                        entry.min, entry.max, entry.chance
                     ));
                 }
             }

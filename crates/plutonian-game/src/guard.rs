@@ -230,6 +230,7 @@ fn spawn_guard_post(
             ExperienceReward::new(xp),
             CorpseLoot {
                 stacks: vec![Pickup { item, quantity: 1 }],
+                scrip: 0,
                 area: AreaId::NivalisBasin,
             },
             Speaker::new(npc, AreaId::NivalisBasin, entry.interaction_height_m),
@@ -509,6 +510,7 @@ fn resolve_armed_loot(
                 .get(EquipmentSlot::MainHand)
                 .map(|item| vec![Pickup { item, quantity: 1 }])
                 .unwrap_or_default();
+            loot.scrip = 0;
             if loot.is_empty() {
                 commands.entity(*entity).insert(LootedCorpseFade(0.0));
             }
@@ -603,6 +605,7 @@ mod tests {
                         item: weapon,
                         quantity: 1,
                     }],
+                    scrip: 0,
                     area: AreaId::NivalisBasin,
                 },
             ))

@@ -219,6 +219,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
         Dead,
         CorpseLoot {
             stacks: loot.clone(),
+            scrip: 9,
             area: AreaId::NivalisBasin,
         },
     ));
@@ -244,7 +245,13 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
         .clone();
     let id = EncounterId::Added(ContentId::new("near_trail_worm"));
     assert!(snapshot.encounters[&id].actor.dead);
-    assert_eq!(snapshot.corpse_loot[&id], loot);
+    assert_eq!(
+        snapshot.corpse_loot[&id],
+        SavedCorpseLoot {
+            stacks: loot.clone(),
+            scrip: 9,
+        }
+    );
 
     let fresh_dir = TestDirectory::new();
     let (mut fresh, fresh_bed, _, _) = bed_world_with_placements(fresh_dir.path(), placements);
@@ -261,13 +268,22 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
             .stacks,
         loot
     );
+    assert_eq!(
+        fresh
+            .get::<CorpseLoot>(restored)
+            .expect("restored corpse")
+            .scrip,
+        9
+    );
     assert!(fresh.get::<Visibility>(restored).is_none());
 
-    fresh
-        .get_mut::<CorpseLoot>(restored)
-        .expect("looted corpse")
-        .stacks
-        .clear();
+    {
+        let mut looted = fresh
+            .get_mut::<CorpseLoot>(restored)
+            .expect("looted corpse");
+        looted.stacks.clear();
+        looted.scrip = 0;
+    }
     interact_with(&mut fresh, fresh_bed);
     let looted = fresh
         .resource::<RunSave>()

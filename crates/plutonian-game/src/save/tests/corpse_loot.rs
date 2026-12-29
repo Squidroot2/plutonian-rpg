@@ -16,33 +16,45 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     let unknown = EncounterId::Added(ContentId::new("no_such_fight"));
     let live_disposable = EncounterId::Added(ContentId::new("far_trail_worm"));
     let dead_disposable = EncounterId::Added(ContentId::new("near_trail_worm"));
-    let scrap = vec![Pickup {
-        item: ItemKind::Scrap,
-        quantity: 1,
-    }];
-    let worm_meat = vec![Pickup {
-        item: ItemKind::WormMeat,
-        quantity: 1,
-    }];
+    let scrap = SavedCorpseLoot {
+        stacks: vec![Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1,
+        }],
+        scrip: 0,
+    };
+    let worm_meat = SavedCorpseLoot {
+        stacks: vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 1,
+        }],
+        scrip: 0,
+    };
 
     for (key, stacks) in [
         (unknown, scrap.clone()),
         (live_disposable, scrap.clone()),
         (
             guard,
-            vec![Pickup {
-                item: ItemKind::Scrap,
-                quantity: 0,
-            }],
+            SavedCorpseLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 0,
+                }],
+                scrip: 0,
+            },
         ),
         (
             guard,
-            vec![Pickup {
-                item: ItemKind::BeaconCore,
-                quantity: 1,
-            }],
+            SavedCorpseLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::BeaconCore,
+                    quantity: 1,
+                }],
+                scrip: 0,
+            },
         ),
-        (guard, Vec::new()),
+        (guard, SavedCorpseLoot::default()),
     ] {
         let mut invalid = base.clone();
         invalid.corpse_loot.insert(key, stacks);
@@ -51,6 +63,19 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
             "expected structural failure for {key:?}"
         );
     }
+    // Scrip alone (no stacks) is remaining loot, not an empty corpse.
+    let mut scrip_only = base.clone();
+    scrip_only.corpse_loot.insert(
+        guard,
+        SavedCorpseLoot {
+            stacks: Vec::new(),
+            scrip: 5,
+        },
+    );
+    assert!(
+        scrip_only.is_valid(),
+        "scrip-only corpse loot is well-formed"
+    );
 
     // Structural decoding cannot see the placement catalog, so an authored
     // dead encounter's loot is well-formed until catalog-aware loading prunes it.
@@ -117,6 +142,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
             .contains(&live_disposable)
     );
     assert!(snapshot.corpse_loot.contains_key(&guard));
+    assert_eq!(snapshot.corpse_loot[&guard].scrip, 30);
 }
 
 #[test]
@@ -141,7 +167,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             .expect("checkpoint carries Nemi")
             .clone();
         keeper.actor.dead = true;
-        keeper.corpse_loot = loot;
+        keeper.corpse_loot.stacks = loot;
         keeper
     };
     // Custody of the single copy is catalog-aware: structural
@@ -160,13 +186,16 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         })
     };
 
-    // A dead keeper holding the unlooted key is the one valid carrier.
+    // A dead keeper holding the unlooted key is the one valid carrier,
+    // with scrip alongside it surviving loading.
     let mut unlooted = base.clone();
-    unlooted
-        .npcs
-        .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
+    let mut keeper = dead_keeper(vec![key]);
+    keeper.corpse_loot.scrip = 7;
+    unlooted.npcs.insert(NpcId::Innkeeper, keeper);
     assert!(unlooted.is_valid());
     apply_catalogs(&mut unlooted).expect("the unlooted holder corpse keeps custody");
+    let saved = unlooted.npcs.get(&NpcId::Innkeeper).expect("keeper");
+    assert_eq!(saved.corpse_loot.scrip, 7);
 
     // A dead holder whose corpse does not carry the unissued copy
     // strands the only key in a rebuilt catalog bag: reject it.
@@ -178,10 +207,12 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         .expect_err("a dead holder must carry the unissued copy on the corpse");
     assert!(error.contains("cellar_key"), "{error}");
 
-    // A living keeper carrying corpse loot is not a state the game writes.
+    // A living keeper carrying corpse loot (key or scrip alone) is not a
+    // state the game writes.
     let mut living = base.clone();
-    let mut keeper = dead_keeper(vec![key]);
+    let mut keeper = dead_keeper(Vec::new());
     keeper.actor.dead = false;
+    keeper.corpse_loot.scrip = 7;
     living.npcs.insert(NpcId::Innkeeper, keeper);
     assert!(!living.is_valid());
 
@@ -291,9 +322,13 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
 
     // Encounter corpses never carry the key either.
     let mut encounter_loot = base.clone();
+    let loot = SavedCorpseLoot {
+        stacks: vec![key],
+        ..Default::default()
+    };
     encounter_loot
         .corpse_loot
-        .insert(EncounterId::Guard(GuardPost::West), vec![key]);
+        .insert(EncounterId::Guard(GuardPost::West), loot);
     assert!(!encounter_loot.is_valid());
 }
 
@@ -321,16 +356,19 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
         .clone();
     assert_eq!(
         snapshot.corpse_loot[&EncounterId::Guard(GuardPost::West)],
-        vec![
-            Pickup {
-                item: ItemKind::Scrap,
-                quantity: 2,
-            },
-            Pickup {
-                item: ItemKind::RoachMeat,
-                quantity: 1,
-            },
-        ]
+        SavedCorpseLoot {
+            stacks: vec![
+                Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 2,
+                },
+                Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 1,
+                },
+            ],
+            scrip: 30,
+        }
     );
     assert!(
         !snapshot
@@ -364,6 +402,14 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
             },
         ]
     );
+    assert_eq!(
+        fresh
+            .get::<CorpseLoot>(fresh_guard)
+            .expect("guard corpse loot")
+            .scrip,
+        30,
+        "consequential corpse retains exactly its remaining scrip"
+    );
     assert!(fresh.get::<Visibility>(fresh_guard).is_none());
     let fresh_worm = find_encounter(
         &mut fresh,
@@ -382,11 +428,13 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     );
     // Once the guard is fully looted, the next save records no loot and
     // the corpse does not return on load.
-    world
-        .get_mut::<CorpseLoot>(guard)
-        .expect("looted guard corpse")
-        .stacks
-        .clear();
+    {
+        let mut looted = world
+            .get_mut::<CorpseLoot>(guard)
+            .expect("looted guard corpse");
+        looted.stacks.clear();
+        looted.scrip = 0;
+    }
     let day = world.resource::<RespawnClock>().day;
     *world.resource_mut::<RespawnClock>() = RespawnClock {
         day: day + RESPAWN_DAYS - 1,

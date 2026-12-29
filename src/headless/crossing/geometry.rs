@@ -799,7 +799,7 @@ fn bat_cave_mouth_wakes_alone_and_drops_catalog_loot() {
         .stacks;
     assert_eq!(stacks.len(), loot_table.len());
     for (stack, expected) in stacks.iter().zip(&loot_table) {
-        assert_eq!(stack.item, expected.item);
+        assert_eq!(crate::enemy::LootReward::Item(stack.item), expected.reward);
         assert!(
             (expected.min..=expected.max).contains(&stack.quantity),
             "corpse stack {stack:?} must follow the catalog loot table"

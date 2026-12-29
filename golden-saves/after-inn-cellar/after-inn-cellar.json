@@ -81,60 +81,87 @@
   },
   "collected_pickups": [],
   "corpse_loot": {
-    "inn_cellar_entry_east_roach": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_entry_west_roach": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_fin_east_spitter": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_fin_west_spitter": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_lane_charger": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_vault_charger": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_vault_roach": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_cellar_vault_spitter": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ],
-    "inn_storeroom_roach": [
-      {
-        "item": "roach_meat",
-        "quantity": 1
-      }
-    ]
+    "inn_cellar_entry_east_roach": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_entry_west_roach": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_fin_east_spitter": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_fin_west_spitter": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_lane_charger": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_vault_charger": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_vault_roach": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_cellar_vault_spitter": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    },
+    "inn_storeroom_roach": {
+      "scrip": 0,
+      "stacks": [
+        {
+          "item": "roach_meat",
+          "quantity": 1
+        }
+      ]
+    }
   },
   "discovered_locations": [
     "hushcap_caverns",
@@ -916,7 +943,7 @@
     "npc_contributions": [],
     "player": 283
   },
-  "format_version": 69,
+  "format_version": 70,
   "inventory": {
     "entries": [
       {
@@ -933,31 +960,31 @@
   },
   "journal": {
     "defeat_credit": {
-    "contain_the_hushcaps": {
-      "defeat_hushcaps": [
-        "cave_first_east_hushcap",
-        "cave_first_west_hushcap",
-        "cave_split_east_hushcap",
-        "cave_split_far_hushcap",
-        "cave_split_west_hushcap"
-      ]
+      "contain_the_hushcaps": {
+        "defeat_hushcaps": [
+          "cave_first_east_hushcap",
+          "cave_first_west_hushcap",
+          "cave_split_east_hushcap",
+          "cave_split_far_hushcap",
+          "cave_split_west_hushcap"
+        ]
+      },
+      "inn_infestation": {
+        "clear_cellar": [
+          "inn_cellar_entry_east_roach",
+          "inn_cellar_entry_west_roach",
+          "inn_cellar_fin_east_spitter",
+          "inn_cellar_fin_west_spitter",
+          "inn_cellar_lane_charger",
+          "inn_cellar_vault_charger",
+          "inn_cellar_vault_roach",
+          "inn_cellar_vault_spitter"
+        ],
+        "clear_storeroom": [
+          "inn_storeroom_roach"
+        ]
+      }
     },
-    "inn_infestation": {
-      "clear_cellar": [
-        "inn_cellar_entry_east_roach",
-        "inn_cellar_entry_west_roach",
-        "inn_cellar_fin_east_spitter",
-        "inn_cellar_fin_west_spitter",
-        "inn_cellar_lane_charger",
-        "inn_cellar_vault_charger",
-        "inn_cellar_vault_roach",
-        "inn_cellar_vault_spitter"
-      ],
-      "clear_storeroom": [
-        "inn_storeroom_roach"
-      ]
-    }
-  },
     "facts": [
       "accepted_greet_caravan",
       "accepted_inn_infestation",
@@ -1080,7 +1107,10 @@
           -4.371138828673793e-08
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": [
@@ -1105,7 +1135,10 @@
           0.23193451762199402
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -1126,7 +1159,10 @@
           -4.371138828673793e-08
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null
@@ -1147,7 +1183,10 @@
           1.0
         ]
       },
-      "corpse_loot": [],
+      "corpse_loot": {
+        "scrip": 0,
+        "stacks": []
+      },
       "flee": {
         "behavior": "Peaceful",
         "home": null

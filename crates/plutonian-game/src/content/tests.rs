@@ -25,7 +25,7 @@ const BASIN_ROACH: &str = r#"
         name: "Basin roach",
         health: 51,
         xp: 82,
-        loot: [(item: "relay_pike", min: 2, max: 2, chance: 1.0)],
+        loot: [(reward: Item("relay_pike"), min: 2, max: 2, chance: 1.0)],
         behavior: Roach(
             speed_mps: 3.0,
             bite: (range_m: 1.7, windup_seconds: 0.5, recovery_seconds: 0.9, damage: 18),
@@ -220,7 +220,7 @@ fn frontier_materials_load_as_outcrop_materials_and_validate_in_loot_tables() {
         name: "Loot probe caster",
         health: 40,
         xp: 60,
-        loot: [(item: "frost_crystal", min: 1, max: 2, chance: 0.5)],
+        loot: [(reward: Item("frost_crystal"), min: 1, max: 2, chance: 0.5)],
         behavior: Roach(
             speed_mps: 3.0,
             bite: (range_m: 1.5, windup_seconds: 0.5, recovery_seconds: 0.9, damage: 10),
