@@ -6,6 +6,7 @@ use super::{
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
+    content::Items,
     equipment::EquipmentSlot,
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
@@ -116,7 +117,7 @@ pub(crate) fn walk(
 }
 pub(super) fn drive(
     mut smoke: ResMut<InventorySmoke>,
-    (state, menu): (Res<State<GameState>>, Res<PlayerMenu>),
+    (state, menu, items): (Res<State<GameState>>, Res<PlayerMenu>, Option<Res<Items>>),
     fixed: Res<Time<Fixed>>,
     captures: Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -158,8 +159,22 @@ pub(super) fn drive(
             smoke, menu, fixed, captures, keys, ui, views, camera, commands,
         ),
         5..=9 => recollect_battery(
-            smoke, state, menu, captures, keys, orbit, inventory, ui, nearby, pickups, actions,
-            keyboard, commands, transform, window,
+            smoke,
+            state,
+            menu,
+            captures,
+            keys,
+            orbit,
+            inventory,
+            ui,
+            nearby,
+            pickups,
+            actions,
+            keyboard,
+            commands,
+            transform,
+            window,
+            &items.expect("items are loaded during gameplay"),
         ),
         _ => {}
     }
@@ -395,6 +410,7 @@ fn recollect_battery(
     mut commands: SmokeCommands,
     transform: &Transform,
     window: Entity,
+    items: &Items,
 ) {
     match smoke.phase {
         5 => {
@@ -413,7 +429,7 @@ fn recollect_battery(
             smoke.phase = 7;
         }
         7 => {
-            assert_eq!(ui.amount(crate::content::test_items(), &inventory), Some(1));
+            assert_eq!(ui.amount(items, &inventory), Some(1));
             smoke.screenshot = Some(super::capture(&mut commands, "inventory"));
             click(&mut commands.ecs, InventoryAction::ConfirmDrop, &actions);
             smoke.phase = 8;

@@ -9,6 +9,7 @@ PowerShell 7.0 (`pwsh`) or newer on `PATH` is required for smoke scenarios and t
 cargo fmt --check                                                   # Rust formatting (`cargo fmt` applies it)
 cargo clippy --locked --workspace --all-targets --all-features      # Workspace lints (all features)
 cargo clippy --locked --workspace --all-targets                     # Workspace lints (default features)
+cargo check --locked --features smoke --lib --bins                  # Smoke and capture code without test-only helpers
 cargo test --locked                                                 # Unit and headless integration tests
 cargo test --locked -p plutonian-game                               # Gameplay crate unit tests only
 cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diagnostics overlay tests

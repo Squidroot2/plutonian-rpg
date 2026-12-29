@@ -164,6 +164,11 @@ jobs:
       - name: Clippy (default features)
         run: cargo clippy --locked --workspace --all-targets
 
+      # Test targets enable `plutonian-game/test-support` through dev-dependencies,
+      # so only a build without them catches smoke or capture code that needs it.
+      - name: Check smoke build without test targets
+        run: cargo check --locked --features smoke --lib --bins
+
   validation:
     name: Asset and save validation
     needs: changes
