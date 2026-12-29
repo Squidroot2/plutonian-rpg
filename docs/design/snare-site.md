@@ -44,7 +44,7 @@ the pass, both ends of the approach, the camp's cot, station and material source
 the burrow's closed mouth, and the snare basin with its intact rig.
 Still to come are the light ([#1139](https://github.com/Squidroot2/plutonian-rpg/issues/1139)),
 the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)),
-and the burrow's interior ([#1150](https://github.com/Squidroot2/plutonian-rpg/issues/1150)).
+and the burrow's interior and its discoverable Location ([#1150](https://github.com/Squidroot2/plutonian-rpg/issues/1150)).
 
 ## The hovering light above the Trapper's camp
 

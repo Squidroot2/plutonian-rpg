@@ -109,6 +109,9 @@ and use the [population baseline](population_baseline.md) for actor costs.
 ### Outdoor Areas against the budget
 
 Counts from one `trips` round on 2026-12-29, sampled after settling in each Area.
+They come from a dev build of the change that added the Trapper's Ridge (#1138), on the host listed above,
+not from the release build and commit behind the rest of this page.
+Counts do not depend on the build profile, but times do, so none are given here.
 Triangles are the drawn and collision terrain scenes only.
 
 | Area | Terrain triangles | Colliders | Entities | Navigation polygons |
