@@ -96,7 +96,7 @@
                         (
                             id: "crafting_taught",
                             effects: [RecordFact("accepted_tovan_crafting"), LearnRecipe("healing_potion")],
-                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nRECIPE LEARNED / HEALING POTION",
+                            text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.",
                         ),
                     ]),
                 ),
@@ -164,7 +164,7 @@
                         (
                             id: "cooking_taught",
                             effects: [RecordFact("accepted_orla_cooking"), LearnRecipe("braised_worm")],
-                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nRECIPE LEARNED / BRAISED WORM",
+                            text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.",
                         ),
                     ]),
                 ),

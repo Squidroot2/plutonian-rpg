@@ -18,7 +18,7 @@
                                 RecordFact("accepted_waystone_repair"),
                                 RecordFact("reported_waystone_repair"),
                             ],
-                            text: "You lit every last one of them? I have been watching my count slip down as the gullet membranes wore out — I used to gather shed ones off the floor of the cave east of the road, until the Sawjaws moved in, and I ran out so fast I dropped my lantern in there. I never expected a traveler to put the whole line right without being asked. Take my battery notes all the same, in case you ever need a fresh cell, and thank you — the road has its lights back.\n\nRECIPE LEARNED / BATTERY",
+                            text: "You lit every last one of them? I have been watching my count slip down as the gullet membranes wore out — I used to gather shed ones off the floor of the cave east of the road, until the Sawjaws moved in, and I ran out so fast I dropped my lantern in there. I never expected a traveler to put the whole line right without being asked. Take my battery notes all the same, in case you ever need a fresh cell, and thank you — the road has its lights back.",
                         ),
                     ]),
                 ),
@@ -57,7 +57,7 @@
                                 RecordFact("met_ilo"),
                                 RecordFact("accepted_waystone_repair"),
                             ],
-                            text: "Thank you — I hate asking a guest for help, but the road needs its lights. Here is the last working battery I have on hand, and the way I build them. Pull the spent cell from each dark waystone for the scrap casing, take gullet membranes from the Sawjaws in the cave east of the road, and gather methane ice from the seam behind my tent. The bench outside is yours to use, or any working batteries you already have will fit just as well. Tell me when every dark waystone along the road is lit.\n\nRECIPE LEARNED / BATTERY",
+                            text: "Thank you — I hate asking a guest for help, but the road needs its lights. Here is the last working battery I have on hand, and the way I build them. Pull the spent cell from each dark waystone for the scrap casing, take gullet membranes from the Sawjaws in the cave east of the road, and gather methane ice from the seam behind my tent. The bench outside is yours to use, or any working batteries you already have will fit just as well. Tell me when every dark waystone along the road is lit.",
                         ),
                         (
                             id: "waystones_bag_full",

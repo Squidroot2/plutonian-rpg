@@ -3234,12 +3234,16 @@ mod tests {
             ("outcome", "Good work.\n\nQUEST STARTED / TEST", false),
             ("outcome", "Well done.\n\nQUEST COMPLETE / TEST", false),
             ("outcome", "Too late.\n\nquest failed / test", false),
-            ("outcome", "Notes saved.\n\nRECIPE LEARNED / BATTERY", true),
+            ("outcome", "Notes saved.\n\nRECIPE LEARNED / BATTERY", false),
             ("reply", "Keep moving.\n\nQUEST STARTED / TEST", false),
             ("reply", "Done.\n\nQUEST COMPLETE / TEST", false),
+            ("reply", "Saved.\n\nrecipe learned / battery", false),
             ("opening", "Listen.\n\nQUEST STARTED / TEST", false),
+            ("opening", "Listen.\n\nRECIPE LEARNED / TEST", false),
             ("refusal", "Not now.\n\nQUEST FAILED / TEST", false),
+            ("refusal", "Not now.\n\nRECIPE LEARNED / TEST", false),
             ("notice", "Alert.\n\nQUEST COMPLETE / TEST", false),
+            ("notice", "Alert.\n\nRECIPE LEARNED / TEST", false),
             ("notice", "Clean text with no suffix.", true),
         ] {
             let mut catalog = test_catalog();
@@ -3281,8 +3285,13 @@ mod tests {
             );
             if !should_pass {
                 let error = result.expect_err("expected banner rejection");
+                let expected = if sample.to_ascii_uppercase().contains("RECIPE LEARNED /") {
+                    "hardcodes recipe banner"
+                } else {
+                    "hardcodes quest banner"
+                };
                 assert!(
-                    error.contains("hardcodes quest banner"),
+                    error.contains(expected),
                     "unexpected error for slot={slot} sample={sample:?}: {error}"
                 );
             }
