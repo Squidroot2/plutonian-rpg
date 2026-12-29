@@ -1,16 +1,17 @@
 //! Desktop smoke scenario for the developer console's skill commands (#780).
 //!
-//! Types real keystrokes into the console: help, grants, Tab completion,
-//! rank edits, both bypasses, mastering and clearing. Between edits it
-//! resumes play and walks, so Footwork's movement bonus is observed through
-//! the shipped controller. Rules and rejections are covered headlessly.
+//! Types real keystrokes into the console: help, a grant, Tab completion,
+//! a Footwork rank edit and its reset, and mastering for the status capture.
+//! Between edits it resumes play and walks, so Footwork's movement bonus is
+//! observed through the shipped controller. Balances, bypass rules, every
+//! skill's mastered rank and rejections are covered headlessly.
 //!
 //! Keystrokes, state assertions, walking and captures run on separate frames.
 use super::{SmokeCommands, capture, input::ScriptText, input::ScriptedTextInput};
 use crate::{
     GameState,
     content::{ContentId, Skills},
-    player::{CharacterProgress, Player},
+    player::Player,
     skills::SkillRanks,
 };
 use bevy::{
@@ -42,12 +43,9 @@ enum Step {
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {
-    Granted,
     Rank(&'static str, u8),
     Faster,
     BaselineSpeed,
-    Mastered,
-    Cleared,
 }
 
 const SCRIPT: &[Step] = &[
@@ -55,7 +53,6 @@ const SCRIPT: &[Step] = &[
     Step::Command("help"),
     Step::Capture("console-skill-help"),
     Step::Command("skill.grant 3"),
-    Step::Check(Expect::Granted),
     // Meet Footwork's requirements whatever their tuned minimums are.
     Step::Command("attribute strength 100"),
     Step::Command("attribute agility 100"),
@@ -68,34 +65,14 @@ const SCRIPT: &[Step] = &[
     Step::Walk,
     Step::Check(Expect::Faster),
     Step::Open,
-    Step::Command("skill.set footwork 2"),
-    Step::Close,
-    Step::Walk,
-    Step::Check(Expect::Faster),
-    Step::Open,
     Step::Command("skill.set footwork 0"),
-    Step::Check(Expect::Rank("footwork", 0)),
     Step::Close,
     Step::Walk,
     Step::Check(Expect::BaselineSpeed),
     Step::Open,
-    Step::Command("attribute strength 1"),
-    Step::Command("skill.ignore_attributes on"),
-    Step::Command("skill.set long_reach 1"),
-    Step::Check(Expect::Rank("long_reach", 0)),
-    Step::Command("skill.ignore_attributes off"),
-    Step::Command("skill.ignore_paths on"),
-    Step::Command("skill.set long_reach 1"),
-    Step::Check(Expect::Rank("long_reach", 0)),
-    Step::Command("skill.ignore_attributes on"),
-    Step::Command("skill.set long_reach 1"),
-    Step::Check(Expect::Rank("long_reach", 1)),
     Step::Command("skill.max_all"),
-    Step::Check(Expect::Mastered),
     Step::Command("skill.status"),
     Step::Capture("console-skills-mastered"),
-    Step::Command("skill.clear"),
-    Step::Check(Expect::Cleared),
 ];
 
 #[derive(Resource, Debug, Default)]
@@ -103,7 +80,7 @@ pub(super) struct ConsoleCheck {
     step: usize,
     wait: u32,
     strokes: VecDeque<Stroke>,
-    started: Option<CharacterProgress>,
+    /// Where the player stood when the script began; `None` until grounded.
     origin: Option<Vec3>,
     walked: u32,
     /// Sampled walking speeds in script order.
@@ -175,24 +152,22 @@ fn drive(
     state: Res<State<GameState>>,
     catalog: Option<Res<Skills>>,
     window: Single<Entity, With<PrimaryWindow>>,
-    mut player: Query<(&mut Transform, &Player, &SkillRanks, &CharacterProgress), With<Player>>,
+    mut player: Query<(&mut Transform, &Player, &SkillRanks), With<Player>>,
     captures: Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut keyboard: MessageWriter<ScriptedTextInput>,
     mut commands: SmokeCommands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (Some(catalog), Ok((mut pose, controller, ranks, progress))) =
-        (catalog, player.single_mut())
-    else {
+    // The catalog must be loaded before the console can resolve skill names.
+    let (Some(_), Ok((mut pose, controller, ranks))) = (catalog, player.single_mut()) else {
         return;
     };
     if !matches!(state.get(), GameState::Playing | GameState::Console) {
         return;
     }
-    if check.started.is_none() {
+    if check.origin.is_none() {
         if controller.grounded {
-            check.started = Some(*progress);
             check.origin = Some(pose.translation);
         }
         return;
@@ -243,7 +218,7 @@ fn drive(
                 GameState::Console
             };
             assert_eq!(*state.get(), wanted, "{expect:?}");
-            assert_expected(&check, expect, &catalog, ranks, progress);
+            assert_expected(&check, expect, ranks);
         }
         Step::Capture(name) => check.capture = Some(capture(&mut commands, name)),
         Step::Open | Step::Close | Step::Command(_) | Step::Complete(..) => {
@@ -254,27 +229,14 @@ fn drive(
     check.wait = SETTLE_FRAMES;
 }
 
-fn assert_expected(
-    check: &ConsoleCheck,
-    expect: Expect,
-    catalog: &Skills,
-    ranks: &SkillRanks,
-    progress: &CharacterProgress,
-) {
-    let started = check.started.expect("recorded at start");
-    assert_eq!(progress.level, started.level, "{expect:?}");
-    assert_eq!(progress.unspent, started.unspent, "{expect:?}");
-    let (baseline, latest) = (check.speeds.first(), check.speeds.last());
+fn assert_expected(check: &ConsoleCheck, expect: Expect, ranks: &SkillRanks) {
     match expect {
-        Expect::Granted => {
-            assert_eq!(progress.skill_unspent, started.skill_unspent + 3);
-        }
         Expect::Rank(id, rank) => {
             assert_eq!(ranks.rank(ContentId::new(id)), rank, "{expect:?}");
         }
         Expect::Faster => {
             let previous = check.speeds.iter().rev().nth(1).expect("two walks");
-            let latest = latest.expect("two walks");
+            let latest = check.speeds.last().expect("two walks");
             assert!(
                 *latest > previous + SPEED_TOLERANCE_MPS,
                 "Footwork must raise walking speed: {:?}",
@@ -282,25 +244,14 @@ fn assert_expected(
             );
         }
         Expect::BaselineSpeed => {
-            let (baseline, latest) = (baseline.expect("walked"), latest.expect("walked"));
+            let (baseline, latest) = (
+                check.speeds.first().expect("walked"),
+                check.speeds.last().expect("walked"),
+            );
             assert!(
                 (latest - baseline).abs() <= SPEED_TOLERANCE_MPS,
                 "removing Footwork must restore the baseline speed: {:?}",
                 check.speeds
-            );
-        }
-        Expect::Mastered => {
-            for id in catalog.ids() {
-                let max_rank = catalog.get(id).expect("listed skill").max_rank();
-                assert_eq!(usize::from(ranks.rank(id)), max_rank, "{id}");
-            }
-            assert_eq!(progress.skill_unspent, 0);
-        }
-        Expect::Cleared => {
-            assert_eq!(ranks, &SkillRanks::default());
-            assert_eq!(
-                progress.skill_unspent,
-                progress.granted_skill_points + started.skill_unspent
             );
         }
     }
