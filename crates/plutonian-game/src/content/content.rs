@@ -670,7 +670,7 @@ pub fn load_catalogs_with_report(
     let location_catalog = locations.as_ref().unwrap_or(&EMPTY_LOCATIONS);
     if let (Some(quests), Some(facts)) = (&quests, &facts) {
         quests
-            .validate_references(&npcs, facts, &items, &placements, location_catalog)
+            .validate_references(&npcs, facts, &items, &placements, location_catalog, &powers)
             .map_err(CatalogDiagnostic::error)?;
     }
     if let (Some(dialogue), Some(skills), Some(quests), Some(facts)) =

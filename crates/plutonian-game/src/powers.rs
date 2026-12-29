@@ -314,6 +314,12 @@ impl CastCycle {
     }
 }
 
+/// Fired once the player completes casting a Power and its cost has been paid.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerCast {
+    pub power: ContentId,
+}
+
 /// The authored scene each outward Power throws into the world,
 /// prepared before play by the world loader.
 #[derive(Resource)]
@@ -572,6 +578,11 @@ fn finish_cast(
     }
     if let Some(statuses) = statuses.as_deref_mut() {
         statuses.commit_reserved_uses(&trigger.status_uses);
+    }
+    if player.is_some() {
+        commands.trigger(PowerCast {
+            power: trigger.power,
+        });
     }
 }
 

@@ -16,6 +16,7 @@ mod model_stage;
 pub mod orbit_ui;
 pub mod power_hud;
 mod powers_ui;
+pub mod quest_banner;
 pub mod quest_hud;
 pub mod quest_ui;
 pub mod ranged_hud;

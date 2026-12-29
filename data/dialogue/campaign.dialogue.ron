@@ -23,7 +23,7 @@
                         (
                             id: "footing_drill_accepted",
                             effects: [RecordFact("accepted_find_your_footing")],
-                            text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.\n\nQUEST STARTED / FIND YOUR FOOTING",
+                            text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.",
                         ),
                     ]),
                 ),
@@ -35,7 +35,7 @@
                         (
                             id: "footing_drill_reported",
                             effects: [RecordFact("reported_find_your_footing")],
-                            text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
+                            text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.",
                         ),
                     ]),
                 ),
@@ -85,12 +85,12 @@
                             id: "early_core_returned",
                             when: [ExpectsFact("talked_to_nemi")],
                             effects: [RecordFact("talked_to_nemi"), TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
-                            text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                            text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.",
                         ),
                         (
                             id: "core_returned",
                             effects: [TakeItem(item: "beacon_core", count: 1), RecordFact("returned_beacon_core")],
-                            text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                            text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.",
                         ),
                     ]),
                 ),
@@ -165,12 +165,12 @@
                             id: "cavern_reported",
                             when: [CanStartOnFact(quest: "greet_the_caravan", fact: "accepted_greet_caravan")],
                             effects: [RecordFact("reported_cavern_hushcaps"), RecordFact("accepted_greet_caravan")],
-                            text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
+                            text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.",
                         ),
                         (
                             id: "cavern_reported_no_greeting",
                             effects: [RecordFact("reported_cavern_hushcaps")],
-                            text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS",
+                            text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.",
                         ),
                     ]),
                 ),
@@ -210,7 +210,7 @@
                         (
                             id: "out_of_practice_orren",
                             effects: [RecordFact("talked_to_nemi"), RecordFact("accepted_find_your_footing")],
-                            text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.\n\nQUEST STARTED / FIND YOUR FOOTING",
+                            text: "Out of practice is exactly what Orren's watch drill is for. Speak to Orren at the Barracks — he keeps a training ground behind it for anyone about to cross the ice. A little practice there will steady your footing. Tell him I've sent you, and report back to him when the drill is done.",
                         ),
                     ]),
                 ),
@@ -229,7 +229,7 @@
                         (
                             id: "auditor_met",
                             effects: [RecordFact("spoke_to_auditor")],
-                            text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK",
+                            text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to speak with Nemi and the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.",
                         ),
                     ]),
                 ),
@@ -241,7 +241,7 @@
                         (
                             id: "auditor_debriefed",
                             effects: [RecordFact("debriefed_auditor")],
-                            text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.\n\nQUEST COMPLETE / DEBRIEF AT THE INN",
+                            text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.",
                         ),
                     ]),
                 ),
@@ -277,7 +277,7 @@
                             id: "infestation_already_has_key",
                             when: [HasItem(item: "cellar_key", count: 1)],
                             effects: [RecordFact("accepted_inn_infestation")],
-                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.",
                         ),
                         // Otherwise the handover transfers the keeper's single
                         // copy atomically and records its issuance.
@@ -285,7 +285,7 @@
                             id: "infestation_accepted",
                             when: [All([Not(UniqueItemIssued("cellar_key")), CanCarry(item: "cellar_key", count: 1)])],
                             effects: [TransferUniqueItem(item: "cellar_key"), RecordFact("accepted_inn_infestation")],
-                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                            text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.",
                         ),
                         (
                             id: "infestation_key_bag_full",
@@ -302,7 +302,7 @@
                             id: "infestation_reported",
                             when: [ExpectsFact("reported_inn_infestation")],
                             effects: [RecordFact("reported_inn_infestation")],
-                            text: "Every last one? The storeroom quiet and the cellar silent... I have listened to that floor every night since they moved in. Thank you. The open guest room is yours now, free of charge, whenever you need a bed — no more talk of paying me while roaches keep house under my floor. Rest easy in it.\n\nQUEST COMPLETE / SOMETHING IN THE STORES",
+                            text: "Every last one? The storeroom quiet and the cellar silent... I have listened to that floor every night since they moved in. Thank you. The open guest room is yours now, free of charge, whenever you need a bed — no more talk of paying me while roaches keep house under my floor. Rest easy in it.",
                         ),
                         (
                             id: "infestation_still_storeroom",
@@ -321,6 +321,24 @@
             id: "aumer",
             name: "Master Aumer",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "You carry the quiet of someone who has sat with Uumma before. No wonder you found your way up the ridge.\n\nWe still begin at the beginning here. As a Novice, speak with Elder Ysolde for inward study and Elder Brannoc for outward practice. Welcome to the house.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "Then take the Novice's footing, and keep your eyes open. Elder Ysolde teaches inward Powers in the scriptorium; Elder Brannoc teaches outward Powers in the quiet study. Learn at your own pace, and welcome to the house.",
+                        ),
+                    ]),
+                ),
                 (id: "the_order", label: "What is The Order of The Creator?", reply: Text("A house of people who ask what can be known by looking carefully. Whatever has being receives it from The Creator, who is good. We did not need a light on the ice to learn that. We learned it from ice, breath, and the fact that there is anything here at all.")),
                 (id: "the_ranks", label: "How is the house ordered?", reply: Text("Four ranks. A Novice learns to keep the house before he keeps his own counsel. A Fellow studies and works. An Elder teaches. The Master answers for all of them, which is less grand than it sounds. Mostly it means being the one woken.")),
                 (id: "evil", label: "Do you believe in evil?", reply: Text("I believe in wounds. A crack in a lamp bowl is real enough to spill the oil, yet it is nothing but the bowl failing to be whole where it should. We say evil is like that: a privation of good, not a second maker. That makes it no less worth mending.")),
@@ -330,6 +348,129 @@
             id: "ysolde",
             name: "Elder Ysolde",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "You already move like someone who once listened for Uumma in the dark. We will not skip the foundations, though your earlier discipline will serve you well.\n\nConsider yourself a Novice of The Order. When you are ready, ask me for your first inward lesson.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "The house welcomes a willing mind. You begin as a Novice: patience first, then study, then practice. When you are ready, ask me for your first inward lesson.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_crystalline_ward",
+                    label: "Teach me Crystalline Ward.",
+                    when: [OrderRankAtLeast(novice), CanStartOnFact(quest: "inward_crystalline_ward", fact: "accepted_ysolde_crystalline_ward")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("crystalline_ward")],
+                            effects: [RecordFact("already_knew_crystalline_ward"), RecordFact("accepted_ysolde_crystalline_ward")],
+                            text: "You already hold the pattern for Crystalline Ward. Keep your slate — no need to copy what you know. Cast it once to show the weave is steady, then return to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "crystalline_ward_manual", count: 1)],
+                            effects: [GiveItem(item: "crystalline_ward_manual", count: 1), RecordFact("accepted_ysolde_crystalline_ward")],
+                            text: "Crystalline Ward draws Uumma into a brief shell against blows. Take this manual. If your Focus is not yet settled enough to read it, keep it safe, train, and confirm your Focus at a bed. Once you have learned it, cast it once and tell me how it held.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Make room for the Crystalline Ward manual first, and I will place it in your hands.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crystalline_ward",
+                    label: "I practiced Crystalline Ward.",
+                    when: [ExpectsFact("reported_ysolde_crystalline_ward")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_crystalline_ward")],
+                            text: "Good. A shell that steadies your breath is worth more than a louder trick. When you want to go further inward, ask me about Second Wind.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_second_wind",
+                    label: "Teach me Second Wind.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("inward_crystalline_ward"), CanStartOnFact(quest: "inward_second_wind", fact: "accepted_ysolde_second_wind")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("second_wind")],
+                            effects: [RecordFact("already_knew_second_wind"), RecordFact("accepted_ysolde_second_wind")],
+                            text: "You already know Second Wind. No need for another manual. Cast it once in practice, then return and tell me how cleanly it answered.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "second_wind_manual", count: 1)],
+                            effects: [GiveItem(item: "second_wind_manual", count: 1), RecordFact("accepted_ysolde_second_wind")],
+                            text: "Second Wind turns Uumma straight into fresh footing and breath. Carry this manual until your permanent Focus can meet it, study it, cast it once, and come back to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Clear room for the Second Wind manual first, then ask again.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_second_wind",
+                    label: "I practiced Second Wind.",
+                    when: [ExpectsFact("reported_ysolde_second_wind")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_second_wind")],
+                            text: "Well done. Knowing when to spend Uumma for breath saves more lives than pride ever has. When you are ready for the last inward Novice lesson, ask me about Mending.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_mending",
+                    label: "Teach me Mending.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("inward_second_wind"), CanStartOnFact(quest: "inward_mending", fact: "accepted_ysolde_mending")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("mending")],
+                            effects: [RecordFact("already_knew_mending"), RecordFact("accepted_ysolde_mending")],
+                            text: "You already know Mending. Keep your strength — no duplicate slate needed. Cast it once to confirm the weave holds steady, then return to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "mending_manual", count: 1)],
+                            effects: [GiveItem(item: "mending_manual", count: 1), RecordFact("accepted_ysolde_mending")],
+                            text: "Mending asks more patience than Heal, yet it stays with you while you move. Take this manual. Study it when your permanent Focus qualifies, cast it once, and report back.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Free a little space for the Mending manual before we begin.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_mending",
+                    label: "I practiced Mending.",
+                    when: [ExpectsFact("reported_ysolde_mending")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_ysolde_mending")],
+                            text: "You have kept your attention from first lesson to last. That completes the inward Novice track here at Clara Abbey. Carry it gently.",
+                        ),
+                    ]),
+                ),
                 (id: "study", label: "What do you teach here?", reply: Text("Attention, chiefly. The scriptorium holds slates on Uumma that other hands cut long ago, and every Novice wants the last chapter first. Uumma answers a settled mind better than a hungry one, so we begin with what is already inside you.")),
                 (id: "natural_religion", label: "What is natural religion?", reply: Text("What a person can reason toward without being told. Things change, and nothing gives itself what it does not have. Follow that far enough and you arrive at a source that lacks nothing. We call it The Creator. You may argue the steps. We would be disappointed if you did not.")),
                 (id: "slates", label: "What are all these slates?", reply: Text("Treatises, star counts, Focus manuals, and a great many stores ledgers that someone once filed as philosophy. Cold keeps them well. Careless hands do not.")),
@@ -339,6 +480,129 @@
             id: "brannoc",
             name: "Elder Brannoc",
             topics: [
+                (
+                    id: "join_order",
+                    label: "I would like to join The Order as a Novice.",
+                    when: [Not(OrderRankAtLeast(novice))],
+                    reply: Outcomes([
+                        (
+                            id: "join_mystic",
+                            when: [Background(mystic)],
+                            effects: [SetOrderRank(novice)],
+                            text: "You already know how to steady your sight before you act. We will still walk the Novice steps in order, but your past training should make the first slates familiar.\n\nConsider yourself a Novice of The Order. When you are ready, ask me for your first outward lesson.",
+                        ),
+                        (
+                            id: "join_plain",
+                            effects: [SetOrderRank(novice)],
+                            text: "Good. A Novice begins by looking before projecting anything into the world. Consider yourself inducted into The Order. When you are ready, ask me for your first outward lesson.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_frost_pulse",
+                    label: "Teach me Frost Pulse.",
+                    when: [OrderRankAtLeast(novice), CanStartOnFact(quest: "outward_frost_pulse", fact: "accepted_brannoc_frost_pulse")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("frost_pulse")],
+                            effects: [RecordFact("already_knew_frost_pulse"), RecordFact("accepted_brannoc_frost_pulse")],
+                            text: "You already hold Frost Pulse in memory, so keep the spare manual for someone greener. Show me the pulse once when you are ready, and then report back.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "frost_pulse_manual", count: 1)],
+                            effects: [GiveItem(item: "frost_pulse_manual", count: 1), RecordFact("accepted_brannoc_frost_pulse")],
+                            text: "Take this Frost Pulse manual. It asks for steady Focus before the words settle; if it will not yield yet, train and confirm your Focus at a bed, then read it. Cast the pulse once in practice and return to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is too full for the manual. Make room for it and come back when you can carry it.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_frost_pulse",
+                    label: "I have practiced Frost Pulse.",
+                    when: [ExpectsFact("reported_brannoc_frost_pulse")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_frost_pulse")],
+                            text: "Cleanly released. A pulse reaches everyone around you, friend or foe, so remember where you stand before you spend it. Ask when you are ready for Rime Bolt.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_rime_bolt",
+                    label: "Teach me Rime Bolt.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("outward_frost_pulse"), CanStartOnFact(quest: "outward_rime_bolt", fact: "accepted_brannoc_rime_bolt")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("rime_bolt")],
+                            effects: [RecordFact("already_knew_rime_bolt"), RecordFact("accepted_brannoc_rime_bolt")],
+                            text: "You already know Rime Bolt, so we will save the manual for another Novice. Cast it once to demonstrate control, then report back to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "rime_bolt_manual", count: 1)],
+                            effects: [GiveItem(item: "rime_bolt_manual", count: 1), RecordFact("accepted_brannoc_rime_bolt")],
+                            text: "Rime Bolt trades raw bite for a cold that slows what it strikes. Carry this manual until your permanent Focus can hold it, study it, cast the bolt once, and come back to tell me how it felt.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack has no space for the manual. Clear a slot and I will hand it over.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_rime_bolt",
+                    label: "I have practiced Rime Bolt.",
+                    when: [ExpectsFact("reported_brannoc_rime_bolt")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_rime_bolt")],
+                            text: "Well done. Patience and spacing win more fights than noise ever will. When your Focus is ready, ask me for Crystal Lance.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_crystal_lance",
+                    label: "Teach me Crystal Lance.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("outward_rime_bolt"), CanStartOnFact(quest: "outward_crystal_lance", fact: "accepted_brannoc_crystal_lance")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("crystal_lance")],
+                            effects: [RecordFact("already_knew_crystal_lance"), RecordFact("accepted_brannoc_crystal_lance")],
+                            text: "Crystal Lance is already yours. No sense wasting a second copy of the manual. Fire it once in practice and report back when it is done.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "crystal_lance_manual", count: 1)],
+                            effects: [GiveItem(item: "crystal_lance_manual", count: 1), RecordFact("accepted_brannoc_crystal_lance")],
+                            text: "Crystal Lance is the sharpest lesson we give a Novice. Take the manual, build your permanent Focus at a bed if you must, study it, cast the lance once, and return to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Make room before taking the Crystal Lance manual.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crystal_lance",
+                    label: "I have practiced Crystal Lance.",
+                    when: [ExpectsFact("reported_brannoc_crystal_lance")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_crystal_lance")],
+                            text: "Steady sight and a clean release. You have finished every outward lesson we ask of a Novice. Carry that discipline beyond the ridge.",
+                        ),
+                    ]),
+                ),
                 (id: "study", label: "What do you do in this room?", reply: Text("Sit, mostly. Then I ask the others what they noticed while sitting. A Power that reaches outward is only as true as your sight of what it reaches for. Look first. Most people find that the harder lesson.")),
                 (id: "uumma", label: "What is Uumma, to your Order?", reply: Text("Something given, like breath. There are those on the ice who treat it as a thing to seize and pile up. We think a person who only gathers power ends by being gathered up in it. Wisdom asks what the power is for.")),
                 (id: "the_ranks", label: "What does an Elder do?", reply: Text("Teaches, and is corrected by the people he teaches. The second part was not mentioned when I accepted.")),

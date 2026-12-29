@@ -13,7 +13,10 @@ use crate::{
     player::{Dodge, Player},
     save::EncounterId,
     spitter_roach::{SpitterPhase, SpitterPursuit},
-    ui::level_up::LevelBanner,
+    ui::{
+        level_up::LevelBanner,
+        quest_banner::{QuestBanner, QuestBannerQueue},
+    },
     world::AreaId,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -58,6 +61,8 @@ pub(super) struct InnCellarShotDrive<'w, 's> {
     items: Res<'w, Items>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
+    quest_banners: Query<'w, 's, (), With<QuestBanner>>,
+    quest_banner_queue: Res<'w, QuestBannerQueue>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
     enemies: Query<'w, 's, Entity, With<Enemy>>,
@@ -89,7 +94,11 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
     match *drive.step {
         ShotStep::WaitPlaying => start_common_room_wait(&mut drive, &filter),
         ShotStep::InnCellar(Step::WaitDiscoveryNotice) => {
-            if drive.banners.is_empty() && drive.notice.text.is_none() {
+            if drive.banners.is_empty()
+                && drive.notice.text.is_none()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty()
+            {
                 start_storeroom_shot(&mut drive, &filter);
             }
         }
@@ -149,7 +158,11 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
 fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
     match *drive.step {
         ShotStep::InnCellar(Step::WaitBannerBeforeCharger) => {
-            if drive.banners.is_empty() && drive.notice.text.is_none() {
+            if drive.banners.is_empty()
+                && drive.notice.text.is_none()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty()
+            {
                 start_charger_stage(drive, filter);
             }
         }
@@ -183,7 +196,11 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
             *drive.step = ShotStep::InnCellar(Step::WaitBannerBeforeSpitter);
         }
         ShotStep::InnCellar(Step::WaitBannerBeforeSpitter) => {
-            if drive.banners.is_empty() && drive.notice.text.is_none() {
+            if drive.banners.is_empty()
+                && drive.notice.text.is_none()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty()
+            {
                 start_spitter_stage(drive, filter);
             }
         }
@@ -221,7 +238,11 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
             *drive.step = ShotStep::InnCellar(Step::WaitBannerBeforeVault);
         }
         ShotStep::InnCellar(Step::WaitBannerBeforeVault) => {
-            if drive.banners.is_empty() && drive.notice.text.is_none() {
+            if drive.banners.is_empty()
+                && drive.notice.text.is_none()
+                && drive.quest_banners.is_empty()
+                && drive.quest_banner_queue.is_empty()
+            {
                 start_vault_stage(drive, filter);
             }
         }

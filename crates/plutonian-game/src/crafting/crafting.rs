@@ -11,6 +11,7 @@ use crate::{
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
     player::Player,
+    save::SessionReset,
     skills::{SkillModifiers, SkillRanks},
     world::{AreaId, AreaInstance, AreaMember},
 };
@@ -36,6 +37,59 @@ impl KnownRecipes {
     pub fn knows(&self, id: ContentId) -> bool {
         self.0.contains(&id)
     }
+}
+
+/// Emitted once when the player newly learns a recipe during play.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RecipeLearned {
+    pub recipe_id: ContentId,
+    pub title: String,
+}
+
+/// System set that emits [`RecipeLearned`] for newly learned recipes.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RecipeTransitionSystems;
+
+#[derive(Resource, Default)]
+struct KnownRecipeBaseline(Option<BTreeSet<ContentId>>);
+
+fn reset_recipe_baseline(_reset: On<SessionReset>, mut baseline: ResMut<KnownRecipeBaseline>) {
+    baseline.0 = None;
+}
+
+fn emit_recipe_learned(
+    mut baseline: ResMut<KnownRecipeBaseline>,
+    players: Query<Ref<KnownRecipes>, With<Player>>,
+    recipes: Option<Res<Recipes>>,
+    items: Option<Res<Items>>,
+    mut writer: MessageWriter<RecipeLearned>,
+) {
+    let Ok(known) = players.single() else {
+        return;
+    };
+    let Some(previous) = baseline.0.as_ref() else {
+        baseline.0 = Some(known.0.clone());
+        return;
+    };
+    if !known.is_changed() {
+        return;
+    }
+    let newly_learned: Vec<ContentId> = known.0.difference(previous).copied().collect();
+    if newly_learned.is_empty() && known.0.len() == previous.len() {
+        return;
+    }
+    for recipe_id in newly_learned {
+        let title = recipes
+            .as_deref()
+            .and_then(|recipes| recipes.get(recipe_id))
+            .zip(items.as_deref())
+            .map_or_else(
+                || recipe_id.as_str().to_owned(),
+                |(recipe, items)| items[recipe.output.item].name().to_owned(),
+            );
+        writer.write(RecipeLearned { recipe_id, title });
+    }
+    baseline.0 = Some(known.0.clone());
 }
 
 #[derive(Resource, Default)]
@@ -286,10 +340,20 @@ pub struct CraftingPlugin;
 
 impl Plugin for CraftingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(craft).add_systems(
-            OnExit(GameState::Crafting),
-            |mut active: ResMut<ActiveCraftingStation>| active.0 = None,
-        );
+        app.add_message::<RecipeLearned>()
+            .init_resource::<KnownRecipeBaseline>()
+            .add_observer(craft)
+            .add_observer(reset_recipe_baseline)
+            .add_systems(
+                Update,
+                emit_recipe_learned
+                    .in_set(RecipeTransitionSystems)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                OnExit(GameState::Crafting),
+                |mut active: ResMut<ActiveCraftingStation>| active.0 = None,
+            );
     }
 }
 
@@ -299,7 +363,10 @@ mod tests {
     use crate::{
         content::{Skills, test_items, test_recipes},
         player::PlayerWorldExt as _,
-        test_app::{base_app, finish_app, spawn_crafting_station, spawn_player},
+        save::reset_session,
+        test_app::{
+            add_session_reset_resources, base_app, finish_app, spawn_crafting_station, spawn_player,
+        },
     };
     use std::time::Duration;
 
@@ -729,5 +796,102 @@ mod tests {
                 .expect("fixture recipe remains catalogued");
             assert_eq!(recipe.ingredients[0].quantity, 4);
         }
+    }
+
+    #[test]
+    fn recipe_learned_fires_once_per_new_recipe_and_stays_silent_on_restore() {
+        #[derive(Resource, Default)]
+        struct Recorded(Vec<RecipeLearned>);
+
+        fn record(mut reader: MessageReader<RecipeLearned>, mut recorded: ResMut<Recorded>) {
+            recorded.0.extend(reader.read().cloned());
+        }
+
+        let recipes = test_recipes();
+        let items = test_items();
+        let starting = METHANE_POUCH_RECIPE;
+        let unlocked = HEALING_POTION_RECIPE;
+        let expected_title = items[recipes.get(unlocked).expect("healing potion").output.item]
+            .name()
+            .to_owned();
+
+        let mut app = base_app(Duration::from_millis(20));
+        add_session_reset_resources(&mut app);
+        app.insert_resource(recipes.clone())
+            .init_resource::<ActiveCraftingStation>()
+            .init_resource::<Recorded>()
+            .add_plugins(CraftingPlugin)
+            .add_systems(Update, record.after(RecipeTransitionSystems));
+
+        let player = spawn_player(&mut app);
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<KnownRecipes>()
+            .expect("player recipes")
+            .learn(starting);
+        finish_app(&mut app, 2);
+        assert!(
+            app.world().resource::<Recorded>().0.is_empty(),
+            "starting recipes must not emit a banner"
+        );
+
+        // Learning a new recipe emits once with the output item name.
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<KnownRecipes>()
+            .expect("player recipes")
+            .learn(unlocked);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Recorded>().0,
+            vec![RecipeLearned {
+                recipe_id: unlocked,
+                title: expected_title,
+            }]
+        );
+
+        // Re-learning an already-known recipe must not emit again.
+        app.world_mut().resource_mut::<Recorded>().0.clear();
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<KnownRecipes>()
+            .expect("player recipes")
+            .learn(unlocked);
+        app.update();
+        assert!(app.world().resource::<Recorded>().0.is_empty());
+
+        // Queue a stale message before reset_session, replace the player with a
+        // fresh entity carrying restored recipes, and verify the first Playing
+        // update neither delivers the stale message nor emits for restored recipes.
+        app.world_mut().write_message(RecipeLearned {
+            recipe_id: unlocked,
+            title: "Stale".to_owned(),
+        });
+        app.world_mut().despawn(player);
+        reset_session(app.world_mut());
+        assert_eq!(
+            app.world().resource::<Messages<RecipeLearned>>().len(),
+            0,
+            "reset_session must clear buffered RecipeLearned messages"
+        );
+        assert!(
+            app.world().resource::<KnownRecipeBaseline>().0.is_none(),
+            "reset_session must clear the recipe baseline"
+        );
+        let restored = spawn_player(&mut app);
+        {
+            let mut restored_entity = app.world_mut().entity_mut(restored);
+            let mut known = restored_entity
+                .get_mut::<KnownRecipes>()
+                .expect("restored player recipes");
+            known.learn(starting);
+            known.learn(unlocked);
+            known.learn(BRAISED_WORM_RECIPE);
+        }
+        app.update();
+        assert!(
+            app.world().resource::<Recorded>().0.is_empty(),
+            "restoring a save must not emit recipe banners"
+        );
     }
 }

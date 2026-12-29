@@ -558,6 +558,7 @@ fn journal_for_run(
     journal.seed_hostility_and_dead_npcs(hostile, dead_npcs.iter().copied());
     journal.sync_discovered_locations(discovered.0.iter().copied());
     journal.set_auto_track_enabled(auto_track_new_quests);
+    journal.clear_pending_transitions();
     Ok(journal)
 }
 
@@ -782,7 +783,7 @@ fn validate_loaded_references(
     let empty = crate::content::Locations::default();
     let locations = locations.unwrap_or(&empty);
     catalog
-        .validate_references(npcs, facts, items, placements, locations)
+        .validate_references(npcs, facts, items, placements, locations, powers)
         .map_err(|error| format!("Invalid quest catalog: {error}"))?;
     validate_references(
         catalog,
