@@ -349,13 +349,21 @@ or two copies anywhere is rejected before live state is replaced.
 
 The unique quest items (the beacon core, the cellar key and Ilo's lantern)
 and every item with an initial holder
-also cannot be duplicated into a bag, dropped, stored in a chest, sold or left as loose pickups:
+also cannot be duplicated into a bag, dropped, sold or left as loose pickups:
 they have no trade value, so no shop or `SellItem` outcome can take them,
-and the backpack offers no drop or store move for them.
+and the backpack offers no drop move for them.
+Recipes likewise cannot mint or consume them:
+validation rejects a unique quest item as a recipe output
+and a transferable item as an ingredient,
+which keeps consumption policy separate from uniqueness custody.
 No destroy action exists for bag items,
 and a quest item is not a consumable, so there is no way to spend or destroy one.
-A door that needs a particular key reads only the backpack,
-so either issuance path opens it
+Chest storage is still carrying:
+custody counts the backpack and every chest together,
+so a stored copy is accounted for exactly once,
+but a door that needs a particular key reads only the backpack,
+so a stored key opens nothing until it is retrieved,
+while a carried key opens it
 even when the quest behind it was never accepted or has failed.
 
 ## Validation

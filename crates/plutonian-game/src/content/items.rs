@@ -96,7 +96,8 @@ impl ItemKind {
     }
 
     /// Singular quest items exist at most once in any one inventory and
-    /// can neither be dropped, sold, stored, nor left as ordinary loot stacks.
+    /// can neither be dropped or sold, nor left as ordinary loot stacks.
+    /// Chest storage still counts as carrying the copy.
     pub const fn is_unique_quest_item(self) -> bool {
         matches!(self, Self::BeaconCore | Self::CellarKey | Self::IlosLantern)
     }

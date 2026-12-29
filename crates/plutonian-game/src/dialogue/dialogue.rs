@@ -1779,6 +1779,122 @@ mod tests {
         assert_eq!(run(&mut world, &unlearned, None).0, "ranked");
     }
 
+    /// A transfer followed by a grant in one outcome is checked
+    /// against their combined capacity: with a single bag entry
+    /// key left, the transfer check reserves its entry in the
+    /// projection, the grant then cannot fit, and the whole
+    /// outcome is refused with both bags, issuance and quest
+    /// state unchanged. Making room lets the retry succeed once.
+    #[test]
+    fn transfer_and_grant_that_together_overflow_the_bag_apply_nothing() {
+        let outcomes: Vec<rules::Outcome> = ron::from_str(
+            r#"[(
+                id: "handover",
+                effects: [
+                    TransferUniqueItem(item: "cellar_key"),
+                    GiveItem(item: "battery", count: 1),
+                    RecordFact("asked_about_infestation"),
+                ],
+                text: "Done.",
+            )]"#,
+        )
+        .expect("handover outcomes parse");
+        let items = crate::content::test_items();
+        let mut world = World::new();
+        world.insert_resource(crate::quest::test_journal());
+        world.init_resource::<ShopUnlocks>();
+        let player = world
+            .spawn((
+                Inventory::<ItemKind>::default(),
+                Scrip::default(),
+                KnownRecipes::default(),
+                OrderRank::None,
+            ))
+            .id();
+        let mut keeper_bag = Inventory::default();
+        assert!(keeper_bag.add(ItemKind::CellarKey, 1, items));
+        let skills = SkillRanks::default();
+        let known = KnownPowers::default();
+        let run = |world: &mut World, keeper_bag: &mut Inventory| {
+            world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
+                world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+                    let (inventory, scrip, known_recipes, order_rank) = world
+                        .query::<(
+                            &mut Inventory,
+                            &mut Scrip,
+                            &mut KnownRecipes,
+                            &mut OrderRank,
+                        )>()
+                        .get_mut(world, player)
+                        .expect("the player carries the dialogue state");
+                    let mut context = DialogueContextMut {
+                        journal,
+                        inventory,
+                        speaker_inventory: Some(keeper_bag),
+                        scrip,
+                        known_recipes,
+                        items,
+                        skills: &skills,
+                        known_powers: &known,
+                        order_rank,
+                        background: None,
+                        charm: PriceMultiplier::default(),
+                        shop_unlocks,
+                        can_trade: false,
+                        guards_hostile: false,
+                    };
+                    rules::resolve(&outcomes, &mut context).map(|outcome| outcome.id.clone())
+                })
+            })
+        };
+
+        // One entry key left: the transfer would take it, leaving
+        // no entry for the grant.
+        world
+            .get_mut::<Inventory>(player)
+            .expect("backpack")
+            .next_key = u32::MAX - 1;
+        assert_eq!(
+            run(&mut world, &mut keeper_bag),
+            None,
+            "combined capacity refuses the whole outcome"
+        );
+        assert_eq!(
+            keeper_bag.count(ItemKind::CellarKey),
+            1,
+            "the holder keeps the key"
+        );
+        let bag = world.get::<Inventory>(player).expect("backpack");
+        assert_eq!(bag.count(ItemKind::CellarKey), 0, "nothing was granted");
+        assert_eq!(bag.count(ItemKind::Battery), 0, "nothing was granted");
+        let journal = world.resource::<QuestJournal>();
+        assert!(
+            !journal.is_unique_item_issued(ItemKind::CellarKey),
+            "issuance is unchanged"
+        );
+        assert!(
+            !journal.has_fact(FactId::new("asked_about_infestation")),
+            "quest state is unchanged"
+        );
+
+        world
+            .get_mut::<Inventory>(player)
+            .expect("backpack")
+            .next_key = 1;
+        assert_eq!(
+            run(&mut world, &mut keeper_bag).as_deref(),
+            Some("handover"),
+            "making room lets the retry succeed"
+        );
+        assert_eq!(keeper_bag.count(ItemKind::CellarKey), 0);
+        let bag = world.get::<Inventory>(player).expect("backpack");
+        assert_eq!(bag.count(ItemKind::CellarKey), 1);
+        assert_eq!(bag.count(ItemKind::Battery), 1);
+        let journal = world.resource::<QuestJournal>();
+        assert!(journal.is_unique_item_issued(ItemKind::CellarKey));
+        assert!(journal.has_fact(FactId::new("asked_about_infestation")));
+    }
+
     #[test]
     fn unknown_actions_and_shops_fail_deserialization() {
         for unknown in [

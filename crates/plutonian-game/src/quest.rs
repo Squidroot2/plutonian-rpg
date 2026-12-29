@@ -1662,11 +1662,19 @@ impl QuestJournal {
     /// Record that this unique item's single copy has now been
     /// issued to the player. Callers are the transfer operation,
     /// which has already moved the copy; recording again changes
-    /// nothing.
-    pub fn record_unique_item_issued(&mut self, item: ItemKind) {
+    /// nothing. Crate-private so production callers outside
+    /// gameplay stay on the checked transfer path.
+    pub(crate) fn record_unique_item_issued(&mut self, item: ItemKind) {
         if self.issued_unique_items.insert(item) {
             self.bump_revision();
         }
+    }
+
+    /// Test-support staging only: record issuance for a fixture
+    /// that has already placed the copy by hand.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stage_unique_item_issued(&mut self, item: ItemKind) {
+        self.record_unique_item_issued(item);
     }
 
     /// Whether this NPC's death is recorded, from live reactions or a

@@ -79,13 +79,10 @@ impl Default for ChestStorage {
 
 impl ChestStorage {
     pub(crate) fn valid_entries(&self) -> bool {
-        self.0.len() == ChestId::VARIANTS.len()
-            && self.0.values().all(|inventory| {
-                inventory.valid_entries()
-                    && inventory
-                        .entries()
-                        .all(|entry| !entry.item.is_unique_quest_item())
-            })
+        // Unique quest items may be stored: they still count as
+        // carried, and save custody rejects duplicates across the
+        // backpack and every chest (see `Snapshot` custody checks).
+        self.0.len() == ChestId::VARIANTS.len() && self.0.values().all(Inventory::valid_entries)
     }
 
     pub fn get(&self, chest: ChestId) -> &Inventory {

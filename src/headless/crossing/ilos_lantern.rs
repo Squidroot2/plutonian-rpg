@@ -293,7 +293,8 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
         "Ilo's lantern must have no trade price"
     );
 
-    // Storing in a chest is refused: stand beside the Lamp chest, open it, and try to store.
+    // Storing in a chest is carrying: stand beside the Lamp chest,
+    // open it, store the lantern, and retrieve it again.
     place_player(app, Vec3::new(8.0, 0.08, -3.55));
     tap_key(app, KeyCode::KeyE, "e");
     app.update();
@@ -321,8 +322,37 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
         app.world()
             .actor_data::<Inventory>()
             .count(ItemKind::IlosLantern),
+        0,
+        "storing Ilo's lantern moves it out of the backpack"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<ChestStorage>()
+            .get(ChestId::Lamp)
+            .count(ItemKind::IlosLantern),
         1,
-        "storing Ilo's lantern must keep it in the backpack"
+        "the chest holds the single lantern copy"
+    );
+    let retrieve_button = app
+        .world_mut()
+        .query::<(Entity, &StorageAction)>()
+        .iter(app.world())
+        .find_map(|(entity, &action)| match action {
+            StorageAction::Transfer(
+                StorageRow::Entry(StorageSide::Chest, ItemKind::IlosLantern, _),
+                TransferAmount::One,
+            ) => Some(entity),
+            _ => None,
+        })
+        .expect("chest lantern transfer button exists in storage UI");
+    app.world_mut().trigger(pointer_click(retrieve_button));
+    app.update();
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::IlosLantern),
+        1,
+        "retrieving returns the lantern to the backpack"
     );
     assert_eq!(
         app.world()
@@ -330,7 +360,7 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
             .get(ChestId::Lamp)
             .count(ItemKind::IlosLantern),
         0,
-        "chest must refuse Ilo's lantern"
+        "the chest no longer holds a copy"
     );
     let close_button = app
         .world_mut()

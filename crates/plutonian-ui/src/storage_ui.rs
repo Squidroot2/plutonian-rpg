@@ -636,7 +636,6 @@ fn apply_transfer(
 ) -> Option<String> {
     match (destination, row) {
         (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => Some(transfer_chest(
-            items,
             storage.get_mut(chest),
             backpack,
             side,
@@ -845,8 +844,11 @@ fn scroll_selected_into_view(
     }
 }
 
+/// Move one entry between backpack and chest. Unique quest items
+/// store like anything else: custody counts backpack and chests
+/// together, so storing never duplicates or loses the single copy
+/// (a hatch keyed to one reads the backpack alone).
 fn transfer_chest(
-    items: &Items,
     chest: &mut Inventory,
     backpack: &mut Inventory,
     side: StorageSide,
@@ -861,11 +863,6 @@ fn transfer_chest(
     let Some(entry) = source.entry(key).filter(|entry| entry.item == item) else {
         return "That item is no longer here.".into();
     };
-    if side == StorageSide::Backpack
-        && (item.is_unique_quest_item() || items[item].is_unique_transferable())
-    {
-        return "This item cannot be stored.".into();
-    }
     let quantity = match amount {
         TransferAmount::One => 1,
         TransferAmount::Stack if entry.is_stack() => entry.quantity(),
@@ -1084,6 +1081,51 @@ fn scroll(
 mod tests {
     use super::*;
     use plutonian_game::content::test_items;
+
+    #[test]
+    fn unique_items_store_in_and_retrieve_from_chests() {
+        let mut chest = Inventory::default();
+        let mut backpack = Inventory::default();
+        assert!(backpack.add(ItemKind::CellarKey, 1, test_items()));
+        let key = backpack
+            .entries_of(ItemKind::CellarKey)
+            .next()
+            .expect("carried key")
+            .key;
+        assert_eq!(
+            transfer_chest(
+                &mut chest,
+                &mut backpack,
+                StorageSide::Backpack,
+                ItemKind::CellarKey,
+                key,
+                TransferAmount::One,
+            ),
+            "",
+            "storing the issued key succeeds"
+        );
+        assert_eq!(backpack.count(ItemKind::CellarKey), 0, "no longer carried");
+        assert_eq!(chest.count(ItemKind::CellarKey), 1, "stored exactly once");
+        let chest_key = chest
+            .entries_of(ItemKind::CellarKey)
+            .next()
+            .expect("stored key")
+            .key;
+        assert_eq!(
+            transfer_chest(
+                &mut chest,
+                &mut backpack,
+                StorageSide::Chest,
+                ItemKind::CellarKey,
+                chest_key,
+                TransferAmount::One,
+            ),
+            "",
+            "retrieving the stored key succeeds"
+        );
+        assert_eq!(backpack.count(ItemKind::CellarKey), 1);
+        assert_eq!(chest.count(ItemKind::CellarKey), 0);
+    }
 
     #[test]
     fn rack_moves_the_selected_pistol_in_both_directions() {
