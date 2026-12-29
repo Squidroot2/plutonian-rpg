@@ -46,7 +46,12 @@ SHELTER_M = 2.4
 OUTLINE_HEIGHT_M = 0.2
 WEATHER_M = 28
 
-WAGON_TRACKS = ('Polished wagon track', 'Track to the overlook', 'Track to the crossing inn')
+WAGON_TRACKS = (
+    'Polished wagon track',
+    'Track to the overlook',
+    'Track to the crossing inn',
+    'Track to the trapper pass',
+)
 OVERLOOK_CLIMB = [(-115, -100), (-118, -72)]
 COURTYARD = (0, 2)
 CAVERN_MOUTH = (0, 104)

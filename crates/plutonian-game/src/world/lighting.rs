@@ -61,6 +61,7 @@ pub enum LightingProfileId {
     InnCellar,
     HighIce,
     AbbeyInterior,
+    FracturedIce,
     SmokeArena,
 }
 
@@ -177,6 +178,7 @@ pub fn lighting_preset(id: LightingProfileId) -> LocationLighting {
         | LightingProfileId::InnInterior
         | LightingProfileId::SmokeArena => surface_preset(id),
         LightingProfileId::HighIce | LightingProfileId::AbbeyInterior => abbey_preset(id),
+        LightingProfileId::FracturedIce => ridge_preset(),
         LightingProfileId::SurfaceCavern
         | LightingProfileId::SawjawCave
         | LightingProfileId::HushcapCaverns
@@ -262,6 +264,25 @@ fn abbey_preset(id: LightingProfileId) -> LocationLighting {
             },
             bloom_scale: 1.10,
         },
+    }
+}
+
+/// The Trapper's Ridge is broken, dirtier ice than the abbey's: a green-grey haze closes
+/// in behind the splintered walls, so the camp's amber and the Clan's violet carry the way.
+fn ridge_preset() -> LocationLighting {
+    LocationLighting {
+        ambient_color: Color::srgb(0.52, 0.72, 0.78).to_linear(),
+        ambient_brightness: 80.0,
+        fog_color: Color::srgb(0.050, 0.082, 0.100).to_linear(),
+        fog_start_m: 24.0,
+        fog_end_m: 215.0,
+        color_grading: LightingColorGrading {
+            temperature: -0.030,
+            tint: -0.014,
+            post_saturation: 1.0,
+            ..LightingColorGrading::IDENTITY
+        },
+        bloom_scale: 1.14,
     }
 }
 

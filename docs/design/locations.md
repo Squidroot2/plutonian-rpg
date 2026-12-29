@@ -24,7 +24,7 @@ World geography separates four distinct concepts:
   a distinct mechanical space driving residency, respawning, interactions, and active map context
   (see [area-residency.md](area-residency.md)).
   Only one Area is resident at a time, and each Area owns a fallback HUD display name.
-  An **outdoor Area** is a large piece of the map, such as Nivalis Basin or Clara Abbey's high ice.
+  An **outdoor Area** is a large piece of the map, such as Nivalis Basin, Clara Abbey's high ice or the Trapper's Ridge.
   An **interior Area** is an enclosed space entered from another Area.
 - **Region** (*Where am I right now on the HUD?*):
   a named, bounded zone within an Area that supplies the HUD place label

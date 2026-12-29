@@ -514,7 +514,9 @@ fn advance_clock(time: Res<Time>, mut clock: ResMut<AmbientClock>) {
 fn wind_exposure(profile: LightingProfileId) -> f32 {
     const SETTLEMENT: f32 = 0.5;
     match profile {
-        LightingProfileId::SurfaceTrail | LightingProfileId::HighIce => 1.0,
+        LightingProfileId::SurfaceTrail
+        | LightingProfileId::HighIce
+        | LightingProfileId::FracturedIce => 1.0,
         LightingProfileId::NivalisCourtyard | LightingProfileId::InnThreshold => SETTLEMENT,
         LightingProfileId::NivalisShelter
         | LightingProfileId::InnInterior

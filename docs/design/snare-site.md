@@ -35,6 +35,17 @@ entered through a discrete transfer from the Crossing Inn's perimeter:
   the Trapper's camp, the Tholin Burrow, and the Clan snare site register as discoverable Locations under [locations.md](locations.md),
   awarding one-time discovery XP and revealing their map pins and compass headings once found.
 
+![The branch east of the inn, the approach, the camp, and the burrow mouth](images/trapper-ridge-camp.jpg)
+
+![The haul trail, the basin gate, and the snare rig intact and shattered](images/trapper-ridge-snare.jpg)
+
+The land itself is in place:
+the pass, both ends of the approach, the camp's cot, station and material sources,
+the burrow's closed mouth, and the snare basin with its intact rig.
+Still to come are the light ([#1139](https://github.com/Squidroot2/plutonian-rpg/issues/1139)),
+the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)),
+and the burrow's interior ([#1150](https://github.com/Squidroot2/plutonian-rpg/issues/1150)).
+
 ## The hovering light above the Trapper's camp
 
 As the player first approaches the Trapper's camp along the outer ridge,

@@ -86,7 +86,7 @@ Leave the machine otherwise idle.
 | Workload | Contents |
 | --- | --- |
 | `startup` | A new game, then a reload from the `after-inn-cellar` checkpoint. |
-| `full` | `startup`, a sprint-speed Nivalis Basin tour with reversals, then 4 round trips through each of the 4 interiors. |
+| `full` | `startup`, a sprint-speed Nivalis Basin tour with reversals, then 4 round trips through each other Area. |
 | `trips` | `full` without the tour. The long "soak" run uses it with 16 rounds. |
 
 `--copies N` adds `N` copies of Nivalis Basin terrain (scenes, colliders and navigation) east of the real one.

@@ -16,7 +16,7 @@ pub use systems::{
 pub use types::TEST_WORM_NEST_BED;
 pub use types::{
     ActiveBed, Bed, BedSaveSet, CLARA_ABBEY_BED, CROSSING_INN_BED, CheckpointBed, EncounterId,
-    ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving,
+    ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving, TRAPPER_CAMP_BED,
     checkpoint_origin,
 };
 pub(crate) use types::{CheckpointOrigin, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet};

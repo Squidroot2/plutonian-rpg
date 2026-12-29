@@ -13,6 +13,9 @@ pub mod spitter_roach {
 pub mod clara_abbey {
     pub use crate::clara_abbey::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL};
 }
+pub mod trapper_ridge {
+    pub use crate::trapper_ridge::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL};
+}
 pub mod content {
     pub use crate::content::{
         AreaId, Areas, BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,

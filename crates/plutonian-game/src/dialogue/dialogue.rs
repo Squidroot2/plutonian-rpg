@@ -129,6 +129,7 @@ pub enum NoticeId {
     WaystoneHousingEmpty,
     WaystoneScrapFull,
     ClaraPassObstructed,
+    TrapperPassObstructed,
     IloCountBook,
     QuestMainThreadBroken,
 }
@@ -158,6 +159,7 @@ impl NoticeId {
             Self::WaystoneHousingEmpty => "waystone_housing_empty",
             Self::WaystoneScrapFull => "waystone_scrap_full",
             Self::ClaraPassObstructed => "clara_pass_obstructed",
+            Self::TrapperPassObstructed => "trapper_pass_obstructed",
             Self::IloCountBook => "ilo_count_book",
             Self::QuestMainThreadBroken => "quest_main_thread_broken",
         }

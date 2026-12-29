@@ -461,6 +461,10 @@
             text: "The far side of the pass is obstructed.",
         ),
         (
+            id: trapper_pass_obstructed,
+            text: "The far side of the cutting is obstructed.",
+        ),
+        (
             id: quest_main_thread_broken,
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),

@@ -68,6 +68,7 @@ pub mod terrain;
 pub mod test_app;
 pub mod trading;
 /// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
+pub mod trapper_ridge;
 pub mod travel;
 pub mod weapon;
 pub mod workload;

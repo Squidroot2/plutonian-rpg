@@ -43,8 +43,10 @@ silver-blue ice along open trails and Nivalis (where warmth comes from fixtures 
 teal fungi against violet shadow in Hushcap Caverns,
 crisp cyan lines in the Old Relay,
 deep blue darkness with concentrated brood amber in the Worm Nest,
-and thin, clear, colder air on the high ice around Clara Abbey,
-where the spire reads from far down the ridge and low amber fills its rooms.
+thin, clear, colder air on the high ice around Clara Abbey,
+where the spire reads from far down the ridge and low amber fills its rooms,
+and darker, fractured ice on the Trapper's Ridge,
+where camp amber, burrow red and the Clan's cold violet each mark one destination.
 Blend atmosphere smoothly across walkable boundaries
 and snap immediately during an Area transfer so no stale fog leaks across loads.
 Use short contact shadows to ground boots and props in dim or flat light.
@@ -65,7 +67,7 @@ Judge colors under actual in-game lighting rather than a neutral modeling viewpo
 The sky draws the eye beyond the settlement:
 stretches of near-black space between narrow green aurora curtains and a broken violet dust lane,
 with bright stars and a distinct, cratered Charon catching the same light as the cliffs.
-The same sky hangs over every open-sky Area, the high ice around Clara Abbey as well as Nivalis Basin.
+The same sky hangs over every open-sky Area, the high ice around Clara Abbey and the Trapper's Ridge as well as Nivalis Basin.
 It stays clear of terrain fog and is gone when the player goes underground.
 Low on the horizon, [distant backdrops](area-residency.md#suggesting-what-lies-beyond) suggest neighboring outdoor Areas
 in the shadowed blues of far slopes, with at most one small accent light.

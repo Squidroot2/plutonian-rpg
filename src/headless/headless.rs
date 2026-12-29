@@ -1186,6 +1186,9 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
 fn authored_pickups_rest_on_walkable_ground() {
     let mut app = playing_game();
     assert_authored_pickups_grounded(app.world_mut());
+    super::use_portal(&mut app, ShippedMouth::TRAPPER_PASS_ENTRANCE);
+    super::wait_for_transfer(&mut app, AreaId::TrapperRidge);
+    assert_authored_pickups_grounded(app.world_mut());
 }
 
 #[test]
@@ -1201,7 +1204,7 @@ fn fresh_campaign_seeds_no_loose_ground_loot() {
     );
 }
 
-/// Assert every authored pickup is spawned, grounded, and resting on
+/// Assert every pickup authored for the player's Area is spawned, grounded, and resting on
 /// walkable terrain for its area.
 ///
 /// This generalizes the South Basin shelf check for tuber plants to the
@@ -1222,14 +1225,16 @@ fn fresh_campaign_seeds_no_loose_ground_loot() {
 fn assert_authored_pickups_grounded(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
+    let area = world.actor_data::<Player>().area;
     let authored: Vec<_> = world
         .resource::<Placements>()
         .pickups()
+        .filter(|entry| entry.area == area)
         .map(|entry| entry.id)
         .collect();
     assert!(
         !authored.is_empty(),
-        "the shipped catalog must author pickups"
+        "the shipped catalog must author pickups in {area:?}"
     );
     let placed = placed_pickups(world);
     assert_eq!(
@@ -1360,6 +1365,13 @@ fn assert_pickup_on_area_ground(
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
         );
+    } else if area == AreaId::TrapperRidge {
+        let camp_floor = crate::trapper_ridge::ORIGIN.y + crate::trapper_ridge::CAMP_LOCAL.y;
+        assert!(
+            (camp_floor - FLOOR_TOLERANCE_M..=camp_floor + FLOOR_TOLERANCE_M).contains(&position.y),
+            "{id} must rest on the Trapper's camp floor: grounded height {}",
+            position.y
+        );
     } else if area == AreaId::NivalisBasin {
         // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
         if locations.hud_label(areas, AreaId::NivalisBasin, position) == "HUSHCAP CAVERNS" {
@@ -1460,7 +1472,7 @@ fn gathered_day_of(app: &App, id: crate::content::ContentId) -> Option<u32> {
         .gathered_pickup_day(id)
 }
 
-fn placed_count(app: &mut App, id: crate::content::ContentId) -> usize {
+pub(super) fn placed_count(app: &mut App, id: crate::content::ContentId) -> usize {
     placed_pickups(app.world_mut())
         .iter()
         .filter(|(placement, ..)| placement.id == id)

@@ -842,6 +842,7 @@ fn fixture_spec(
     let cyan = Color::srgb(0.36, 0.93, 0.88);
     let amber = Color::srgb(1.0, 0.57, 0.24);
     let violet = Color::srgb(0.56, 0.44, 1.0);
+    let ember = Color::srgb(1.0, 0.30, 0.12);
     let spec = match base {
         "Inn amber pane" => (
             FixtureLightSpec::Rect {
@@ -935,6 +936,10 @@ fn fixture_spec(
                 "Abbey lamp" => (amber, 52_000.0, 10.5),
                 "Abbey spire lamp" => (amber, 60_000.0, 14.0),
                 "Clan focus shard" => (violet, 12_000.0, 7.0),
+                "Trapper camp lamp" => (amber, 58_000.0, 13.0),
+                "Burrow pitch glow" => (ember, 30_000.0, 9.0),
+                "Snare rig core" => (violet, 130_000.0, 22.0),
+                "Snare rig embers" => (ember, 16_000.0, 7.0),
                 "Ilo tent lamp" => (amber, 42_000.0, 16.0),
                 hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
                     (amber, 31_000.0, 5.0)

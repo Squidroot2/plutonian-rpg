@@ -40,6 +40,15 @@ CAVE_SECTIONS = [
 CAVE_RIM = [(x, north) for x, north, _, _ in CAVE_SECTIONS] + [
     (x, south) for x, _, south, _ in reversed(CAVE_SECTIONS)
 ]
+# A cutting east of the inn's forecourt leads to the Trapper's pass (trapper_ridge.py).
+TRAPPER_BRANCH = [
+    (-79.2, 473),
+    (-66, 474.5),
+    (-62, 478),
+    (-62, 484),
+    (-66, 487.5),
+    (-79.5, 489),
+]
 RIM = [
     (-25, 26.8),
     (-25, 47),
@@ -60,6 +69,7 @@ RIM = [
     (-22, 392),
     (-31, 427),
     (-79, 466),
+    *TRAPPER_BRANCH,
     (-80, 514),
     (-92, 532),
     (-126, 528),
@@ -130,6 +140,15 @@ def flats():
     # of the rim and the roadside ice fins keep their authored shapes.
     cave_rng = random.Random(659)
     detour = {tuple(point) for point in perimeter.sample_path(CAVE_RIM)[1:]}
+    # The jambs and the wall beyond keep the five profiles the straight run had.
+    branch_rng = random.Random(1138)
+    branch = {tuple(point) for point in perimeter.sample_path(TRAPPER_BRANCH)[1:-1]}
+
+    def rim_rng(point):
+        if tuple(point) in branch:
+            return branch_rng
+        return cave_rng if tuple(point) in detour else rng
+
     perimeter.cliff(
         'Listening Flats cliffs',
         RIM,
@@ -137,7 +156,7 @@ def flats():
         rng,
         depth_scale=lambda _: 0.45,
         crest_limit=crest_limit,
-        rng_at=lambda point: cave_rng if tuple(point) in detour else rng,
+        rng_at=rim_rng,
     )
 
     # The approach is wide enough for the wagons and leaves the crossing open after arrival.
@@ -225,6 +244,12 @@ def flats():
         ],
         track_ice,
         name='Track to the crossing inn',
+    )
+    road_mesh(
+        [(-106, 477), (-96, 480.5), (-82, 481.5), (-66, 481)],
+        track_ice,
+        name='Track to the trapper pass',
+        width=2.2,
     )
     # Alternate sides of the inn track. The dead lamps start at the first basin.
     for x, z, repair_id in ROAD_WAYSTONES:
