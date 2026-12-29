@@ -699,7 +699,7 @@ fn data_only_merchant_quest_and_world_change_lifecycle() {
     let saved = read_save(&dir.path()).expect("read checkpoint");
     assert!(saved.world.unlocked_shops.contains(&qm_shop));
     assert!(!saved.world.unlocked_shops.contains(&tovan_shop));
-    assert!(saved.encounters[&roach_id].actor.dead);
+    assert!(saved.actors.encounters[&roach_id].actor.dead);
 
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
     let mut run = RunSave::default();

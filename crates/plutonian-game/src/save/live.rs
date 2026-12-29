@@ -220,7 +220,7 @@ impl LiveAreaRecords {
             }))
             .filter(|(_, _, area)| *area != startup)
         {
-            let Some(saved) = save.encounters.get(&id) else {
+            let Some(saved) = save.actors.encounters.get(&id) else {
                 continue;
             };
             if class.is_disposable() && due.contains(&area) {
@@ -241,16 +241,25 @@ impl LiveAreaRecords {
                         recovery_wait: None,
                     },
                     class,
-                    corpse_loot: save.corpse_loot.get(&id).cloned().unwrap_or_default(),
-                    player_contributed: save.experience.encounter_contributions.contains(&id),
+                    corpse_loot: save
+                        .actors
+                        .corpse_loot
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_default(),
+                    player_contributed: save
+                        .actors
+                        .experience
+                        .encounter_contributions
+                        .contains(&id),
                     corpse_drop: None,
                 },
             );
         }
-        for (&id, saved) in &save.npcs {
+        for (&id, saved) in &save.actors.npcs {
             let area = npcs.area(id);
             if area != startup {
-                let contributed = save.experience.npc_contributions.contains(&id);
+                let contributed = save.actors.experience.npc_contributions.contains(&id);
                 records.seed_npc(area, (id, saved), contributed, placements, rules);
             }
         }
@@ -351,49 +360,45 @@ impl LiveAreaRecords {
         }
     }
 
-    /// The checkpoint view of absent encounters: disposable records in a
-    /// due area are omitted exactly as resident capture omits them, and
-    /// only consequential corpses keep their remaining loot.
-    pub(super) fn absent_encounters(
+    /// Project every absent Area's encounters and NPCs into the actor
+    /// builder without allocating intermediate maps. Call before resident
+    /// projection so resident state supersedes any overlapping ID.
+    pub(super) fn project_absent_actors(
         &self,
+        builder: &mut ActorCheckpointBuilder,
+        npcs: &Npcs,
         due: &[AreaId],
-    ) -> (
-        BTreeMap<EncounterId, SavedEncounter>,
-        BTreeMap<EncounterId, SavedCorpseLoot>,
-        BTreeSet<EncounterId>,
     ) {
-        let mut encounters = BTreeMap::new();
-        let mut corpse_loot = BTreeMap::new();
-        let mut contributions = BTreeSet::new();
         for area in self.absent.iter().copied() {
-            if !self.is_absent(area) {
+            let Some(state) = self.areas.get(&area) else {
                 continue;
-            }
-            for (id, record) in &self.state(area).encounters {
-                if record.class.is_disposable() && due.contains(&area) {
-                    continue;
-                }
-                encounters.insert(
-                    *id,
-                    SavedEncounter {
+            };
+            for (&id, record) in &state.encounters {
+                builder.project_encounter(
+                    EncounterInput {
+                        id,
                         actor: record.actor.saved(),
+                        area,
+                        class: record.class,
+                        loot: Some(LootRef::Saved(&record.corpse_loot)),
+                        player_contributed: record.player_contributed,
                     },
+                    due,
                 );
-                if record.actor.dead
-                    && record.class.is_consequential()
-                    && !record.corpse_loot.is_empty()
-                {
-                    corpse_loot.insert(*id, record.corpse_loot.clone());
-                }
-                if !record.actor.dead
-                    && record.class.is_consequential()
-                    && record.player_contributed
-                {
-                    contributions.insert(*id);
-                }
+            }
+            for (&id, record) in &state.npcs {
+                builder.project_npc(
+                    NpcInput {
+                        id,
+                        actor: record.actor.saved(),
+                        flee: std::borrow::Cow::Borrowed(&record.flee),
+                        loot: Some(LootRef::Saved(&record.corpse_loot)),
+                        player_contributed: record.player_contributed,
+                    },
+                    npcs,
+                );
             }
         }
-        (encounters, corpse_loot, contributions)
     }
 
     /// The checkpoint view of absent loose pickups, in capture order.
@@ -409,29 +414,6 @@ impl LiveAreaRecords {
         pickups
     }
 
-    pub(super) fn absent_npcs(&self, catalog: &Npcs) -> BTreeMap<NpcId, SavedNpc> {
-        let mut npcs = BTreeMap::new();
-        for area in self.absent.iter().copied() {
-            if !self.is_absent(area) {
-                continue;
-            }
-            for (&id, record) in &self.state(area).npcs {
-                if !catalog.persists_in_checkpoint(id) {
-                    continue;
-                }
-                npcs.insert(
-                    id,
-                    SavedNpc {
-                        actor: record.actor.saved(),
-                        flee: record.flee.clone(),
-                        corpse_loot: record.corpse_loot.clone(),
-                    },
-                );
-            }
-        }
-        npcs
-    }
-
     pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ShopId, SavedMerchant> {
         let mut merchants = BTreeMap::new();
         for area in self.absent.iter().copied() {
@@ -443,16 +425,6 @@ impl LiveAreaRecords {
             }
         }
         merchants
-    }
-
-    /// Whether the absent record keeps Nemi's pending contribution credit.
-    pub(super) fn absent_nemi_contributed(&self) -> bool {
-        self.is_absent(AreaId::NivalisBasin)
-            && self
-                .state(AreaId::NivalisBasin)
-                .npcs
-                .get(&NpcId::Nemi)
-                .is_some_and(|record| !record.actor.dead && record.player_contributed)
     }
 }
 
@@ -488,10 +460,7 @@ fn capture_npc_records(world: &mut World, area: AreaId, state: &mut LiveAreaStat
                 actor: LiveActor::capture(transform, health, dead, recovery),
                 flee: flee.map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
                 corpse_loot: match loot {
-                    Some(loot) if dead && !loot.is_empty() => SavedCorpseLoot {
-                        stacks: loot.stacks.clone(),
-                        scrip: loot.scrip,
-                    },
+                    Some(loot) if dead && !loot.is_empty() => SavedCorpseLoot::from_live(loot),
                     _ => SavedCorpseLoot::default(),
                 },
                 player_contributed: reward.is_some_and(|reward| reward.player_contributed),
@@ -535,10 +504,7 @@ pub fn capture_area_records(world: &mut World, area: AreaId) {
                     LiveEncounter {
                         actor: LiveActor::capture(transform, health, dead, recovery),
                         class: *class,
-                        corpse_loot: SavedCorpseLoot {
-                            stacks: loot.stacks.clone(),
-                            scrip: loot.scrip,
-                        },
+                        corpse_loot: SavedCorpseLoot::from_live(loot),
                         player_contributed: reward.player_contributed,
                         corpse_drop: drop.map(CorpseDrop::snapshot),
                     },
@@ -717,8 +683,7 @@ fn restore_encounter_entity(
         commands.remove::<(Dead, RestoredCorpse)>();
     }
     if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
-        loot.stacks.clone_from(&record.corpse_loot.stacks);
-        loot.scrip = record.corpse_loot.scrip;
+        record.corpse_loot.apply_to(&mut loot);
     }
     if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
         reward.player_contributed = record.player_contributed;
@@ -806,11 +771,9 @@ fn restore_npc_entity(
     }
     if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
         if actor.dead {
-            loot.stacks.clone_from(&record.corpse_loot.stacks);
-            loot.scrip = record.corpse_loot.scrip;
+            record.corpse_loot.apply_to(&mut loot);
         } else {
-            loot.stacks.clear();
-            loot.scrip = 0;
+            SavedCorpseLoot::default().apply_to(&mut loot);
         }
     }
     // As on checkpoint restore, a rebuilt dead holder's fresh

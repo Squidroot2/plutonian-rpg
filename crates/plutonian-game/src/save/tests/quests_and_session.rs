@@ -69,6 +69,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
     snapshot.world.hostile_groups.raise(OUTPOST_GROUP);
     snapshot
+        .actors
         .npcs
         .get_mut(&NpcId::Nemi)
         .expect("checkpointed Nemi")
@@ -152,7 +153,7 @@ fn inspector_rejects_decodable_but_invalid_saved_contents() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
-    snapshot.npcs.remove(&NpcId::Nemi);
+    snapshot.actors.npcs.remove(&NpcId::Nemi);
     write_unchecked_save(&file, &snapshot);
     let error = crate::save::read_document(&file).expect_err("invalid snapshot rejected");
     assert!(error.to_string().contains("Invalid save contents"));

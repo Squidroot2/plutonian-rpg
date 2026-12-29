@@ -29,7 +29,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         })
         .expect("new placements permit old saves");
     assert!(
-        !added.encounters.contains_key(&encounter),
+        !added.actors.encounters.contains_key(&encounter),
         "no saved actor overrides its fresh spawn"
     );
 
@@ -80,8 +80,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         saved.equipment.get(EquipmentSlot::MainHand),
         Some(pickup.stack.item)
     );
-    assert!(saved.encounters[&encounter].actor.dead);
-    assert!(!saved.corpse_loot.contains_key(&encounter));
+    assert!(saved.actors.encounters[&encounter].actor.dead);
+    assert!(!saved.actors.corpse_loot.contains_key(&encounter));
     assert!(
         saved
             .apply_catalogs(SaveCatalogs {
@@ -114,7 +114,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             skills: crate::content::test_skills(),
         })
         .expect("removed placements do not invalidate the checkpoint");
-    assert!(!saved.encounters.contains_key(&encounter));
+    assert!(!saved.actors.encounters.contains_key(&encounter));
     assert!(saved.collected_pickups.contains(&pickup.id));
 }
 

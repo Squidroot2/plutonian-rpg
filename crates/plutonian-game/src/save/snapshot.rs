@@ -20,13 +20,8 @@ pub struct Snapshot {
     pub(super) dungeons: BTreeMap<ContentId, DungeonProgress>,
     pub(super) waystones: WaystoneRepairs,
     pub pickups: Vec<SavedPickup>,
-    pub(super) encounters: BTreeMap<EncounterId, SavedEncounter>,
-    /// Remaining corpse contents, keyed by encounter id. Only dead
-    /// consequential corpses with unlooted stacks or scrip are recorded
-    /// here; live actors carry no loot and dead disposables save none.
-    pub(super) corpse_loot: BTreeMap<EncounterId, SavedCorpseLoot>,
+    pub(super) actors: ActorCheckpoint,
     pub progression: SavedProgress,
-    pub(super) experience: SavedExperience,
     pub(super) scrip: Scrip,
     pub(super) world: SavedWorld,
     pub(crate) powers: KnownPowers,
@@ -37,20 +32,16 @@ pub struct Snapshot {
     pub discovered_locations: DiscoveredLocations,
     pub visited_areas: VisitedAreas,
     pub collected_pickups: BTreeSet<ContentId>,
-    pub(super) npcs: BTreeMap<NpcId, SavedNpc>,
     pub(super) merchants: BTreeMap<ShopId, SavedMerchant>,
 }
 
 impl Snapshot {
     pub(crate) fn caravan_speaker(&self, id: NpcId) -> Option<&SavedNpc> {
-        self.npcs.get(&id)
+        self.actors.npcs.get(&id)
     }
 
     pub fn dead_npcs(&self) -> impl Iterator<Item = NpcId> + '_ {
-        self.npcs
-            .iter()
-            .filter(|(_, actor)| actor.actor.dead)
-            .map(|(&id, _)| id)
+        self.actors.dead_npcs()
     }
 
     /// The outpost guard hostility saved beside the journal, so a
@@ -65,20 +56,7 @@ impl Snapshot {
     /// deaths are recovered through the authored guard posts instead
     /// of [`Self::dead_npcs`].
     pub(crate) fn dead_guard_npcs(&self, placements: &Placements) -> Vec<NpcId> {
-        let dead_posts: Vec<GuardPost> = self
-            .encounters
-            .iter()
-            .filter(|(_, actor)| actor.actor.dead)
-            .filter_map(|(&id, _)| match id {
-                EncounterId::Guard(post) => Some(post),
-                EncounterId::Added(_) => None,
-            })
-            .collect();
-        placements
-            .guard_posts()
-            .filter(|entry| dead_posts.contains(&entry.post()))
-            .map(|entry| entry.npc())
-            .collect()
+        self.actors.dead_guard_npcs(placements)
     }
 
     /// Every death this checkpoint records: civilian NPC records
@@ -96,14 +74,7 @@ impl Snapshot {
     /// records dead, for reconciling quest progress with the world a
     /// restore rebuilds.
     pub(crate) fn dead_added_encounters(&self) -> BTreeSet<ContentId> {
-        self.encounters
-            .iter()
-            .filter(|(_, actor)| actor.actor.dead)
-            .filter_map(|(id, _)| match id {
-                EncounterId::Added(content) => Some(*content),
-                EncounterId::Guard(_) => None,
-            })
-            .collect()
+        self.actors.dead_added_encounters()
     }
 
     pub fn player_loadout(&self) -> (Inventory, Equipment) {
@@ -111,7 +82,7 @@ impl Snapshot {
     }
 
     pub fn player_experience(&self) -> Experience {
-        self.experience.player
+        self.actors.experience.player
     }
 
     pub fn player_scrip(&self) -> Scrip {
@@ -129,20 +100,10 @@ impl Snapshot {
     pub(super) fn is_valid(&self) -> bool {
         checkpoint_origin(self.checkpoint_bed).is_some()
             && self.valid_state()
-            && self.npcs.contains_key(&NpcId::Nemi)
-            && (self.npcs.keys().all(|id| !NpcId::CARAVAN.contains(id))
-                || self.journal.has_occurred(QuestAction::CaravanArrived))
-            && self
-                .npcs
-                .values()
-                .all(|actor| actor.actor.is_valid() && actor.flee.is_valid())
-            && GuardPost::VARIANTS
-                .iter()
-                .all(|&post| self.encounters.contains_key(&EncounterId::Guard(post)))
-            && self
-                .encounters
-                .values()
-                .all(|encounter| encounter.actor.is_valid())
+            && self.actors.is_valid(
+                self.progression.level(),
+                self.journal.has_occurred(QuestAction::CaravanArrived),
+            )
     }
 
     /// Custody of every uniquely transferable item's single copy
@@ -191,6 +152,7 @@ impl Snapshot {
                 .map(|pickup| pickup.stack.quantity)
                 .sum::<u32>();
             let in_encounter_corpses = self
+                .actors
                 .corpse_loot
                 .values()
                 .flat_map(|loot| loot.stacks.iter())
@@ -198,7 +160,7 @@ impl Snapshot {
                 .map(|stack| stack.quantity)
                 .sum::<u32>();
             let (mut on_holder_corpse, mut on_other_corpses) = (0, 0);
-            for (&id, npc) in &self.npcs {
+            for (&id, npc) in &self.actors.npcs {
                 for stack in npc
                     .corpse_loot
                     .stacks
@@ -233,7 +195,12 @@ impl Snapshot {
                 // over, so the corpse must be carrying it: recorded
                 // nowhere would strand the only copy in a rebuilt
                 // catalog bag no corpse-loot path can reach.
-                if on_holder_corpse != 1 && self.npcs.get(&holder).is_some_and(|npc| npc.actor.dead)
+                if on_holder_corpse != 1
+                    && self
+                        .actors
+                        .npcs
+                        .get(&holder)
+                        .is_some_and(|npc| npc.actor.dead)
                 {
                     return Err(format!(
                         "Unissued {item} must wait on its dead holder {holder}'s corpse"
@@ -277,20 +244,6 @@ impl Snapshot {
             && self.journal.tracked_is_valid()
             && self.progression.is_valid()
             && self.meal.is_valid()
-            && self.experience.player.is_valid(self.progression.level())
-            && self
-                .experience
-                .npc_contributions
-                .iter()
-                .all(|id| self.npcs.get(id).is_some_and(|npc| !npc.actor.dead))
-            && self.experience.encounter_contributions.iter().all(|id| {
-                // Structural decoding cannot see the placement catalog, so it
-                // accepts any recorded encounter that is present and alive.
-                // Catalog-aware loading prunes records for disposable placements.
-                self.encounters
-                    .get(id)
-                    .is_some_and(|encounter| !encounter.actor.dead)
-            })
             && self.chests.valid_entries()
             && self.dungeons.contains_key(&OLD_RELAY)
             && self.dungeons.values().all(DungeonProgress::is_valid)
@@ -298,32 +251,6 @@ impl Snapshot {
                 pickup.stack.quantity > 0
                     && !pickup.stack.item.is_unique_quest_item()
                     && Vec3::from_array(pickup.position).is_finite()
-            })
-            && self.npcs.iter().all(|(_, npc)| {
-                // Living NPCs carry no corpse loot; dead ones may.
-                // Which corpse may hold a uniquely transferable
-                // item's copy is catalog custody (`apply_catalogs`);
-                // the beacon core and lantern never ride corpses.
-                (npc.actor.dead || npc.corpse_loot.is_empty())
-                    && npc.corpse_loot.stacks.iter().all(|stack| {
-                        stack.quantity > 0
-                            && stack.item != ItemKind::BeaconCore
-                            && stack.item != ItemKind::IlosLantern
-                    })
-            })
-            && self.corpse_loot.iter().all(|(id, loot)| {
-                // Structural decoding cannot see the placement catalog, so it
-                // accepts any dead recorded encounter with contents. Loading
-                // prunes records for disposable placements.
-                !loot.is_empty()
-                    && loot
-                        .stacks
-                        .iter()
-                        .all(|stack| stack.quantity > 0 && !stack.item.is_unique_quest_item())
-                    && self
-                        .encounters
-                        .get(id)
-                        .is_some_and(|encounter| encounter.actor.dead)
             })
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
             && self
@@ -365,14 +292,7 @@ impl Snapshot {
         {
             return Err(format!("Save references unknown shop {id}"));
         }
-        if let Some(id) = self
-            .npcs
-            .keys()
-            .chain(&self.experience.npc_contributions)
-            .find(|&&id| !npcs.persists_in_checkpoint(id))
-        {
-            return Err(format!("Save references unknown persistent NPC {id}"));
-        }
+        self.actors.validate_npcs(npcs)?;
         self.progression.validate_skills(skills)?;
         if !self.powers.is_valid(powers) {
             return Err("Save references an unknown or unlearned power".into());
@@ -395,18 +315,7 @@ impl Snapshot {
             .values()
             .copied()
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
-            .chain(
-                self.corpse_loot
-                    .values()
-                    .flat_map(|loot| loot.stacks.iter())
-                    .map(|stack| stack.item),
-            )
-            .chain(
-                self.npcs
-                    .values()
-                    .flat_map(|npc| npc.corpse_loot.stacks.iter())
-                    .map(|stack| stack.item),
-            )
+            .chain(self.actors.loot_items())
             .chain(self.weapon_rack.slots.iter().flatten().copied())
             .chain(
                 self.merchants
@@ -478,19 +387,7 @@ impl Snapshot {
         self.world
             .gathered_pickup_days
             .retain(|id, _| placements.pickup(*id).is_some_and(|entry| entry.renews));
-        let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
-        self.encounters.retain(|id, _| classes.contains_key(id));
-        self.corpse_loot.retain(|id, _| {
-            classes.get(id) == Some(&EncounterClass::Consequential)
-                && self
-                    .encounters
-                    .get(id)
-                    .is_some_and(|encounter| encounter.actor.dead)
-        });
-        self.experience.encounter_contributions.retain(|id| {
-            classes.get(id) == Some(&EncounterClass::Consequential)
-                && self.encounters.contains_key(id)
-        });
+        self.actors.prune_placements(placements);
         Ok(())
     }
 }
