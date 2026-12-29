@@ -133,17 +133,17 @@ mod tests {
 
     #[cfg(feature = "smoke")]
     #[test]
-    fn smoke_flags_and_save_directory_are_parsed_independently() {
-        let options = parse(&["--save-dir", "golden", "--smoke-world"]).expect("smoke options");
+    fn smoke_runs_leave_directory_overrides_unresolved() {
+        let options = parse(&[
+            "--save-dir",
+            "golden",
+            "--config-dir",
+            "cfg",
+            "--smoke-world",
+        ])
+        .expect("smoke options");
         assert!(options.world);
         assert_eq!(options.save_dir, Some(PathBuf::from("golden")));
-    }
-
-    #[cfg(feature = "smoke")]
-    #[test]
-    fn smoke_runs_leave_the_config_directory_unresolved() {
-        let options = parse(&["--config-dir", "cfg", "--smoke-world"]).expect("smoke options");
-        assert!(options.world);
         assert_eq!(options.config_dir, Some(PathBuf::from("cfg")));
     }
 

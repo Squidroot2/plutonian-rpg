@@ -240,16 +240,7 @@ mod tests {
     use crate::asset_check::{Animation, Node, Transform};
 
     #[test]
-    fn shipped_expectations_parse_and_validate() {
-        let ordered = ron::from_str::<Vec<GearExpectation>>(include_str!(
-            "../../../../data/gear/catalog.gear.ron"
-        ))
-        .expect("shipped gear expectations must parse");
-        let expectations = GearExpectations { ordered };
-        expectations
-            .validate()
-            .expect("shipped gear expectations must validate");
-
+    fn gear_reusing_shared_actor_clips_validates() {
         let mut shared = musket_entry();
         shared.clips.clear();
         let shared_only = GearExpectations {

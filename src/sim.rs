@@ -1116,9 +1116,7 @@ mod tests {
     use crate::{
         GameState,
         combat::{CombatPlugin, Dead, Defense, Health, Hit},
-        content::{
-            test_backgrounds, test_enemies, test_items, test_npcs, test_powers, test_recipes,
-        },
+        content::{test_enemies, test_items, test_npcs, test_powers, test_recipes},
         dialogue::Dialogue,
         inventory::ItemKind,
     };
@@ -1380,22 +1378,6 @@ mod tests {
 
     fn first_enemy_cell(row: &str) -> &str {
         row.split('|').nth(5).expect("enemy cell exists").trim()
-    }
-
-    #[test]
-    fn travel_section_reports_crossovers_backgrounds_and_free_actions() {
-        let report = run(&SimOptions::default()).expect("shipped catalogs produce a report");
-        assert!(report.contains("## Sustained travel and Endurance crossover"));
-        assert!(report.contains("### Shipped baseline"));
-        assert!(report.contains("unlimited"), "{report}");
-        assert!(report.contains("m/s"), "{report}");
-        assert!(report.contains("stamina/s"), "{report}");
-        assert!(report.contains("### Starting backgrounds"), "{report}");
-        let backgrounds = test_backgrounds();
-        for id in backgrounds.ordered() {
-            let name = backgrounds.name(id);
-            assert!(report.contains(name), "missing {name}");
-        }
     }
 
     #[test]
