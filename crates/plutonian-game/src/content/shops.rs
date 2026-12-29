@@ -160,6 +160,20 @@ mod tests {
             "{error}"
         );
 
+        let unique: Shops = ron::from_str(
+            r#"[
+                (id: "alpha", purse: 50, stock: [(item: "cellar_key", quantity: 1)]),
+            ]"#,
+        )
+        .expect("unique item stock parses");
+        let error = unique
+            .validate(items)
+            .expect_err("unique items must not ride in ordinary stacks");
+        assert!(
+            error.contains("Invalid ordinary item stack cellar_key"),
+            "{error}"
+        );
+
         let untradable: Shops = ron::from_str(
             r#"[
                 (id: "alpha", purse: 50, stock: [(item: "battery", quantity: 1)]),

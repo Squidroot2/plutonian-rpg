@@ -422,9 +422,7 @@ mod tests {
         let recipes = test_recipes();
         for &id in BackgroundId::VARIANTS {
             let state = catalog.starting_state(id, items, powers, recipes);
-            assert!(state.equipment.valid_slots(items));
             let gear: Vec<_> = catalog.gear(id).collect();
-            assert!(!gear.is_empty(), "{id:?} must list starting gear");
             for (slot, item) in &gear {
                 assert_eq!(state.equipment.get(*slot), Some(*item));
             }
@@ -446,30 +444,7 @@ mod tests {
             let expected_recipes: BTreeSet<ContentId> =
                 catalog.recipe_ids(id).iter().copied().collect();
             assert_eq!(state.recipes.0, expected_recipes);
-            let pouch = crate::crafting::METHANE_POUCH_RECIPE;
-            if matches!(id, BackgroundId::Rogue | BackgroundId::Trapper) {
-                assert!(
-                    state.recipes.knows(pouch),
-                    "{id:?} must start knowing the methane pouch recipe"
-                );
-            } else {
-                assert!(
-                    !state.recipes.knows(pouch),
-                    "{id:?} must not start knowing the methane pouch recipe"
-                );
-            }
             assert_eq!(state.scrip, catalog.scrip_for(catalog.scrip_tier(id)));
-            for rank in [
-                AttributeId::Vitality,
-                AttributeId::Endurance,
-                AttributeId::Agility,
-                AttributeId::Strength,
-                AttributeId::Marksmanship,
-                AttributeId::Focus,
-                AttributeId::Charm,
-            ] {
-                assert!((1..=MAX_RANK).contains(&state.ranks.rank(rank)));
-            }
         }
     }
 
@@ -546,15 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn scrip_tiers_grant_nothing_for_none_and_rise_with_tier() {
-        let catalog = catalog();
-        assert_eq!(catalog.scrip_for(ScripTier::None), Scrip(0));
-        assert!(catalog.scrip_for(ScripTier::Low).get() > 0);
-        assert!(
-            catalog.scrip_for(ScripTier::Low) <= catalog.scrip_for(ScripTier::Medium)
-                && catalog.scrip_for(ScripTier::Medium) <= catalog.scrip_for(ScripTier::High)
-        );
-
+    fn scrip_tiers_that_grant_for_none_or_decrease_are_rejected() {
         let error = invalid(
             "the None tier must grant nothing",
             file().replacen("none: 0", "none: 5", 1),

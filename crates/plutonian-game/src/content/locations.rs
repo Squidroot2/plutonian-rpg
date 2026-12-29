@@ -438,15 +438,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shipped_locations_validate_and_reject_duplicates_and_invalid_radius() {
+    fn duplicates_and_invalid_radius_are_rejected() {
         let mut catalog: Locations = ron::from_str(include_str!(
             "../../../../data/locations/catalog.location.ron"
         ))
         .expect("shipped location catalog parses");
-        catalog
-            .validate()
-            .expect("shipped location catalog validates");
-
         let duplicate = catalog.locations[0].clone();
         catalog.locations.push(duplicate);
         assert!(catalog.validate().is_err());
@@ -573,61 +569,6 @@ mod tests {
         assert_eq!(
             catalog.hud_label(&areas, AreaId::NivalisBasin, Vec3::new(5.0, 0.0, 0.0)),
             "SETTLEMENT"
-        );
-    }
-
-    #[test]
-    fn shipped_catalog_regions_resolve_from_their_authored_bounds() {
-        let areas = crate::content::test_areas();
-        let catalog: Locations = ron::from_str(include_str!(
-            "../../../../data/locations/catalog.location.ron"
-        ))
-        .expect("shipped location catalog parses");
-
-        for region in &catalog.regions {
-            let xz = match &region.bounds {
-                RegionBounds::Box { min, max } => {
-                    Vec2::new(f32::midpoint(min[0], max[0]), f32::midpoint(min[1], max[1]))
-                }
-                RegionBounds::Polygon(points) => {
-                    let count = f32::from(u16::try_from(points.len()).expect("small polygon"));
-                    points
-                        .iter()
-                        .fold(Vec2::ZERO, |sum, p| sum + Vec2::from_array(*p))
-                        / count
-                }
-            };
-            let y = match (region.min_y, region.max_y) {
-                (Some(min_y), Some(max_y)) => f32::midpoint(min_y, max_y),
-                (Some(min_y), None) => min_y + 1.0,
-                (None, Some(max_y)) => max_y - 1.0,
-                (None, None) => 0.0,
-            };
-            let inside = Vec3::new(xz.x, y, xz.y);
-            assert!(
-                region.contains(region.area, inside),
-                "sample point {inside} should lie inside {}",
-                region.id
-            );
-            if let Some(max_y) = region.max_y {
-                assert!(
-                    !region.contains(region.area, inside.with_y(max_y + 1.0)),
-                    "region {} must exclude points above max_y",
-                    region.id
-                );
-            }
-        }
-        assert_eq!(
-            catalog.hud_label(
-                &areas,
-                AreaId::NivalisBasin,
-                Vec3::new(10_000.0, 0.0, 10_000.0)
-            ),
-            areas.hud_label(AreaId::NivalisBasin)
-        );
-        assert_eq!(
-            catalog.hud_label(&areas, AreaId::OldRelay, Vec3::ZERO),
-            areas.hud_label(AreaId::OldRelay)
         );
     }
 

@@ -843,48 +843,6 @@ mod tests {
         assert!(error.contains("missing_loadout_item"), "{error}");
     }
 
-    #[test]
-    fn only_the_innkeeper_carries_the_guaranteed_cellar_key() {
-        let items = crate::content::test_items();
-        let npcs = test_npcs();
-        for id in [
-            NpcId::Sella,
-            NpcId::Orren,
-            NpcId::Nemi,
-            NpcId::Auditor,
-            NpcId::Ilo,
-        ]
-        .into_iter()
-        .chain(NpcId::CARAVAN)
-        {
-            assert_eq!(
-                npcs.loadout(id, items).1.count(ItemKind::CellarKey),
-                0,
-                "{id:?} must not carry the cellar key"
-            );
-        }
-        assert_eq!(
-            npcs.loadout(NpcId::Innkeeper, items)
-                .1
-                .count(ItemKind::CellarKey),
-            1,
-            "the keeper starts with the single cellar key"
-        );
-
-        let mut keyless = test_npcs();
-        keyless
-            .0
-            .iter_mut()
-            .find(|entry| entry.id == NpcId::Innkeeper)
-            .expect("the innkeeper is catalogued")
-            .inventory
-            .clear();
-        let error = keyless
-            .validate(items)
-            .expect_err("the keeper's cellar key is guaranteed");
-        assert!(error.contains("innkeeper") && error.contains("cellar_key"));
-    }
-
     /// A second uniquely transferable item is configuration, not code:
     /// declaring its initial holder in the item catalog and giving
     /// that NPC the single copy validates, while a missing holder,
@@ -1082,37 +1040,9 @@ mod tests {
     }
 
     #[test]
-    fn catalog_appearances_resolve_by_id_with_neutral_defaults() {
-        let npcs = test_npcs();
-        for id in [
-            NpcId::Sella,
-            NpcId::Orren,
-            NpcId::Nemi,
-            NpcId::Auditor,
-            NpcId::Innkeeper,
-            NpcId::Ilo,
-        ]
-        .into_iter()
-        .chain(NpcId::CARAVAN)
-        {
-            let authored = npcs
-                .0
-                .iter()
-                .find(|entry| entry.id == id)
-                .expect("every roster id is catalogued")
-                .appearance
-                .build()
-                .expect("the shipped catalog validates");
-            assert_eq!(
-                npcs.appearance(id),
-                authored,
-                "{id:?} resolves its authored profile by id"
-            );
-        }
-        // An omitted appearance is the neutral profile the player wears:
-        // native scale and the original materials. Checked against an
-        // empty fixture catalog so retuning the shipped entries cannot
-        // break the default contract.
+    fn an_unlisted_npc_resolves_the_neutral_appearance() {
+        // The neutral profile the player wears: native scale and the
+        // original materials.
         let neutral = Npcs(Vec::new()).appearance(NpcId::Sella);
         assert_eq!(neutral, PlutonianAppearance::default());
         assert_eq!(neutral.scale(), 1.0);

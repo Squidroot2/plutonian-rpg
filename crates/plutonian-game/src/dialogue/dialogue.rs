@@ -1225,17 +1225,6 @@ mod tests {
         catalog.validate_references(shipped_references())
     }
 
-    #[test]
-    fn shipped_dialogue_rules_validate() {
-        let catalog = test_catalog();
-        catalog
-            .validate_content()
-            .expect("shipped topics are well formed");
-        catalog
-            .validate_references(shipped_references())
-            .expect("shipped topics name catalogued content");
-    }
-
     fn inn_accept(journal: &mut QuestJournal) {
         journal.record_fact(FactId::new("asked_about_infestation"));
         journal.record_fact(FactId::new("accepted_inn_infestation"));

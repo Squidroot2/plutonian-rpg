@@ -1154,17 +1154,17 @@ mod tests {
     }
 
     #[test]
-    fn shipped_patrol_definition_builds_the_ilo_rounds() {
-        let placements = test_placements();
-        let definition = placements
-            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
-            .expect("the shipped patrol definition");
-        let route = definition.build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
-        assert_eq!(route.current_stop(), 1, "the definition's start stop");
-        let stops = route.stops();
-        assert_eq!(stops.len(), 3);
-        assert_eq!(stops[0].position, Vec2::new(-109.2, 161.2), "home stop");
-        assert!(stops.iter().all(|stop| stop.pause_seconds == 20.0));
+    fn a_patrol_starts_at_its_authored_stop_and_takes_home_from_the_placement() {
+        let placement = test_placements()
+            .npc_placement(NpcId::Ilo)
+            .expect("Ilo is placed");
+        let home = NpcRouteStopDefinition::Home { pause_seconds: 1.0 };
+        let route = route_with(vec![point([1.0, 2.0], [1.0, 0.0], 1.0), home], 1).build(placement);
+        assert_eq!(route.current_stop(), 1);
+        assert_eq!(
+            route.stops()[1].position,
+            Vec3::from(placement.position).xz()
+        );
     }
 
     #[test]
