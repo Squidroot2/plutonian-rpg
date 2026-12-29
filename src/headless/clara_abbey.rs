@@ -8,20 +8,31 @@ use super::{
     *,
 };
 use crate::{
+    GameState,
+    attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     clara_abbey::{
         CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
         PASS_MOUTH, PASS_RETURN,
     },
-    content::{ContentId, NpcId, ROBE_WEAVE_MATERIAL},
-    dialogue::{Dialogue, NoticeId},
+    combat::Uumma,
+    content::{BackgroundId, ContentId, ItemKind, NpcId, Powers, ROBE_WEAVE_MATERIAL},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId},
     experience::DiscoveredLocations,
-    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
+    headless_harness::{
+        SleepMenuChoice, click_allocation_control, open_allocation_at_bed, place_player,
+        sleep_through_menu,
+    },
     interaction::{InteractionTarget, Nearby},
+    inventory::{Inventory, InventoryNotice, ReadManual},
     navigation::AgentSize,
     npc_flight::FleeState,
-    player::{PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
-    save::CLARA_ABBEY_BED,
+    order::OrderRank,
+    player::{CharacterProgress, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
+    powers::{CastCycle, KnownPowers},
+    quest::{QuestId, QuestJournal, QuestStatus},
+    save::{CLARA_ABBEY_BED, checkpoint_origin},
+    ui::sleep_allocation::{AllocationAction, AllocationControl},
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName};
 
@@ -345,4 +356,395 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
     strike_down(&mut app, person);
     reload(&mut app);
     assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis, NpcId::Pim]);
+}
+
+/// Stand in front of an abbey member and open dialogue with `E`.
+fn open_dialogue_with(app: &mut App, id: NpcId) {
+    let world = app.world_mut();
+    let person = member(world, id);
+    let pose = *world.get::<Transform>(person).expect("posed");
+    let front = pose.translation + pose.rotation * Vec3::Z * 1.3;
+    place_player(app, front + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    app.world_mut().resource_mut::<Orbit>().yaw =
+        (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
+    app.update();
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((person, InteractionTarget::Talk)),
+        "expected {id:?} to be talkable"
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    app.update();
+}
+
+/// Choose `topic` from an open dialogue and return the reply text shown.
+fn choose_open_topic(app: &mut App, topic: &str) -> String {
+    let mut found = false;
+    for _ in 0..24 {
+        if app.world().resource::<Dialogue>().selected_topic() == Some(topic) {
+            tap_key(app, KeyCode::Enter, "");
+            app.update();
+            found = true;
+            break;
+        }
+        tap_key(app, KeyCode::ArrowDown, "");
+        app.update();
+    }
+    assert!(found, "expected topic {topic:?} to be offered");
+    let reply = app
+        .world()
+        .resource::<Dialogue>()
+        .text()
+        .expect("topic reply")
+        .to_owned();
+    tap_key(app, KeyCode::Escape, "");
+    app.update();
+    reply
+}
+
+fn talk_and_choose(app: &mut App, id: NpcId, topic: &str) -> String {
+    open_dialogue_with(app, id);
+    choose_open_topic(app, topic)
+}
+
+fn offered_topics(app: &mut App, id: NpcId) -> Vec<String> {
+    open_dialogue_with(app, id);
+    let mut topics = Vec::new();
+    for _ in 0..24 {
+        let Some(current) = app
+            .world()
+            .resource::<Dialogue>()
+            .selected_topic()
+            .map(str::to_owned)
+        else {
+            break;
+        };
+        if topics.contains(&current) {
+            break;
+        }
+        topics.push(current);
+        tap_key(app, KeyCode::ArrowDown, "");
+        app.update();
+    }
+    tap_key(app, KeyCode::Escape, "");
+    app.update();
+    topics
+}
+
+fn wait_for_playing(app: &mut App) {
+    step_until(app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+}
+
+fn read_item_manual(app: &mut App, manual: ItemKind) {
+    let key = app
+        .world()
+        .actor_data::<Inventory>()
+        .entries()
+        .find(|entry| entry.item == manual)
+        .expect("manual in backpack")
+        .key;
+    app.world_mut().resource_mut::<InventoryNotice>().0.clear();
+    app.world_mut().trigger(ReadManual(key));
+    app.world_mut().flush();
+}
+
+fn save_at_guest_bed(app: &mut App) {
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    sleep_through_menu(
+        app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+}
+
+fn confirm_focus_at_guest_bed(app: &mut App, points: u32) {
+    let mut progress = *app.world().actor_data::<CharacterProgress>();
+    progress.unspent = progress.unspent.saturating_add(points);
+    *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
+    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    open_allocation_at_bed(
+        app,
+        origin.arrival,
+        "Clara Abbey guest bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    for _ in 0..points {
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Focus),
+        );
+    }
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+}
+
+fn cast_active_power(app: &mut App, power: ContentId) {
+    app.world_mut()
+        .actor_data_mut::<KnownPowers>()
+        .set_active(Some(power))
+        .expect("power is known");
+    let mut uumma = app.world_mut().actor_data_mut::<Uumma>();
+    let max = uumma.maximum();
+    uumma.recover(max);
+    tap_key(app, KeyCode::KeyQ, "q");
+    assert!(
+        app.world().actor_data::<CastCycle>().is_casting(),
+        "expected {power} cast to begin"
+    );
+    step_until(app, 200, |world| {
+        !world.actor_data::<CastCycle>().is_casting()
+    });
+}
+
+fn active_objective_id(app: &App, quest: QuestId) -> Option<&str> {
+    app.world()
+        .resource::<QuestJournal>()
+        .current_objective(quest)
+}
+
+#[test]
+fn inward_novice_ladder_plays_from_joining_through_mending_with_bed_focus_and_reloads() {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+
+    // Join as Novice via Elder Ysolde.
+    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
+    talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
+    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+
+    let lessons = [
+        (
+            QuestId::new("inward_crystalline_ward"),
+            "accept_crystalline_ward",
+            "report_crystalline_ward",
+            "study_crystalline_ward",
+            "practice_crystalline_ward",
+            "report_crystalline_ward",
+            ItemKind::parse("crystalline_ward_manual").expect("manual item"),
+            ContentId::new("crystalline_ward"),
+            Some(QuestId::new("inward_second_wind")),
+            Some("accept_second_wind"),
+        ),
+        (
+            QuestId::new("inward_second_wind"),
+            "accept_second_wind",
+            "report_second_wind",
+            "study_second_wind",
+            "practice_second_wind",
+            "report_second_wind",
+            ItemKind::parse("second_wind_manual").expect("manual item"),
+            ContentId::new("second_wind"),
+            Some(QuestId::new("inward_mending")),
+            Some("accept_mending"),
+        ),
+        (
+            QuestId::new("inward_mending"),
+            "accept_mending",
+            "report_mending",
+            "study_mending",
+            "practice_mending",
+            "report_mending",
+            ItemKind::parse("mending_manual").expect("manual item"),
+            ContentId::new("mending"),
+            None,
+            None,
+        ),
+    ];
+
+    for (
+        quest,
+        accept_topic,
+        report_topic,
+        study_obj,
+        practice_obj,
+        report_obj,
+        manual,
+        power,
+        _next_quest,
+        next_accept,
+    ) in lessons
+    {
+        let min_focus = app
+            .world()
+            .resource::<Powers>()
+            .get(power)
+            .expect("authored power")
+            .min_focus;
+        let current_focus = app
+            .world()
+            .actor_data::<AttributeRanks>()
+            .rank(AttributeId::Focus);
+        assert!(
+            current_focus < min_focus,
+            "test expects current Focus {current_focus} below {power} requirement {min_focus}"
+        );
+
+        talk_and_choose(&mut app, NpcId::Ysolde, accept_topic);
+        assert_eq!(active_objective_id(&app, quest), Some(study_obj));
+        assert_eq!(app.world().actor_data::<Inventory>().count(manual), 1);
+
+        // Next lesson stays locked until this one is reported.
+        if let Some(next_topic) = next_accept {
+            assert!(!offered_topics(&mut app, NpcId::Ysolde).contains(&next_topic.to_owned()));
+        }
+
+        // Reading below permanent Focus refuses without consuming the manual.
+        read_item_manual(&mut app, manual);
+        assert_eq!(app.world().actor_data::<Inventory>().count(manual), 1);
+        assert!(!app.world().actor_data::<KnownPowers>().knows(power));
+        assert_eq!(active_objective_id(&app, quest), Some(study_obj));
+        assert!(
+            app.world()
+                .resource::<InventoryNotice>()
+                .0
+                .contains(&min_focus.to_string())
+        );
+
+        // Checkpoint reload preserves the study objective and manual.
+        save_at_guest_bed(&mut app);
+        reload(&mut app);
+        assert_eq!(active_objective_id(&app, quest), Some(study_obj));
+        assert_eq!(app.world().actor_data::<Inventory>().count(manual), 1);
+
+        // Allocate Focus at the guest bed, read manual, and reload.
+        let needed = u32::from(min_focus - current_focus);
+        confirm_focus_at_guest_bed(&mut app, needed);
+        read_item_manual(&mut app, manual);
+        assert!(app.world().actor_data::<KnownPowers>().knows(power));
+        assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
+        assert_eq!(active_objective_id(&app, quest), Some(practice_obj));
+
+        save_at_guest_bed(&mut app);
+        reload(&mut app);
+        assert_eq!(active_objective_id(&app, quest), Some(practice_obj));
+
+        // Practice the Power and reload.
+        cast_active_power(&mut app, power);
+        assert_eq!(active_objective_id(&app, quest), Some(report_obj));
+
+        save_at_guest_bed(&mut app);
+        reload(&mut app);
+        assert_eq!(active_objective_id(&app, quest), Some(report_obj));
+
+        // Report back to Elder Ysolde to complete the lesson.
+        talk_and_choose(&mut app, NpcId::Ysolde, report_topic);
+        assert!(app.world().resource::<QuestJournal>().is_complete(quest));
+    }
+}
+
+#[test]
+fn inward_lesson_refuses_full_backpack_and_early_credits_known_power() {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
+
+    let ward = QuestId::new("inward_crystalline_ward");
+    let manual = ItemKind::parse("crystalline_ward_manual").expect("manual item");
+    let power = ContentId::new("crystalline_ward");
+
+    // Fill the backpack so a manual cannot fit.
+    let saved_next_key = {
+        let mut inv = app.world_mut().actor_data_mut::<Inventory>();
+        let saved = inv.next_key;
+        inv.next_key = u32::MAX;
+        saved
+    };
+
+    talk_and_choose(&mut app, NpcId::Ysolde, "accept_crystalline_ward");
+    assert_eq!(app.world().resource::<QuestJournal>().status(ward), None);
+    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
+
+    // Restore space, teach the Power beforehand, then accept for early credit.
+    app.world_mut().actor_data_mut::<Inventory>().next_key = saved_next_key;
+    app.world_mut().actor_data_mut::<KnownPowers>().learn(power);
+    talk_and_choose(&mut app, NpcId::Ysolde, "accept_crystalline_ward");
+    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
+    assert_eq!(
+        active_objective_id(&app, ward),
+        Some("practice_crystalline_ward")
+    );
+}
+
+#[test]
+fn mystic_background_is_acknowledged_when_joining_without_skipping_lessons() {
+    // Compare plain vs Mystic join replies from each NPC so the assertion
+    // genuinely fails if any `when: [Background(mystic)]` branch is dropped.
+    for npc in [NpcId::Aumer, NpcId::Ysolde, NpcId::Brannoc] {
+        let mut plain = playing_game();
+        CLARA.enter(&mut plain);
+        let plain_reply = talk_and_choose(&mut plain, npc, "join_order");
+        assert_eq!(plain.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+        assert!(!offered_topics(&mut plain, npc).contains(&"join_order".to_owned()));
+
+        let mut mystic = playing_game();
+        CLARA.enter(&mut mystic);
+        let player = mystic.world().player_entity();
+        mystic
+            .world_mut()
+            .entity_mut(player)
+            .insert(BackgroundId::Mystic);
+        let mystic_reply = talk_and_choose(&mut mystic, npc, "join_order");
+        assert_eq!(mystic.world().actor_data::<OrderRank>(), &OrderRank::Novice);
+        assert_ne!(
+            mystic_reply, plain_reply,
+            "expected {npc:?} to acknowledge the Mystic background"
+        );
+        assert!(
+            offered_topics(&mut mystic, NpcId::Ysolde)
+                .contains(&"accept_crystalline_ward".to_owned())
+        );
+    }
+}
+
+#[test]
+fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
+ {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
+
+    let ward = QuestId::new("inward_crystalline_ward");
+    let second = QuestId::new("inward_second_wind");
+    let manual = ItemKind::parse("crystalline_ward_manual").expect("manual item");
+    let power = ContentId::new("crystalline_ward");
+    talk_and_choose(&mut app, NpcId::Ysolde, "accept_crystalline_ward");
+    assert_eq!(
+        app.world().resource::<QuestJournal>().status(ward),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 1);
+
+    let ysolde = member(app.world_mut(), NpcId::Ysolde);
+    strike_down(&mut app, ysolde);
+
+    assert_eq!(
+        app.world().resource::<QuestJournal>().status(ward),
+        Some(QuestStatus::Failed)
+    );
+    let broken_text = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .notice_text(NoticeId::QuestMainThreadBroken);
+    assert_ne!(app.world().resource::<Dialogue>().text(), Some(broken_text));
+    assert_eq!(app.world().resource::<QuestJournal>().status(second), None);
+
+    // Carried manual stays readable once permanent Focus qualifies.
+    let min_focus = app
+        .world()
+        .resource::<Powers>()
+        .get(power)
+        .expect("authored power")
+        .min_focus;
+    let ranks = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .clone()
+        .with_rank(AttributeId::Focus, min_focus);
+    *app.world_mut().actor_data_mut::<AttributeRanks>() = ranks;
+    read_item_manual(&mut app, manual);
+    assert!(app.world().actor_data::<KnownPowers>().knows(power));
+    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
 }

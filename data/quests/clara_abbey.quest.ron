@@ -1,0 +1,114 @@
+// Clara Abbey's optional Order of The Creator Novice lessons.
+[
+    (
+        id: "inward_crystalline_ward",
+        title: "Crystalline Ward",
+        completion_xp: 50,
+        summary: "Elder Ysolde began your inward Novice training with Crystalline Ward, a brief defensive shell woven from Uumma.",
+        depends_on: ["ysolde"],
+        starts_when: [HasFact("accepted_ysolde_crystalline_ward")],
+        first_objective: "study_crystalline_ward",
+        objectives: [
+            (
+                id: "study_crystalline_ward",
+                title: "Study the Crystalline Ward manual",
+                directions: "Read the Crystalline Ward manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("crystalline_ward"), to: Objective("practice_crystalline_ward")),
+                    (when: HasFact("already_knew_crystalline_ward"), to: Objective("practice_crystalline_ward"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_crystalline_ward",
+                title: "Cast Crystalline Ward",
+                directions: "Demonstrate Crystalline Ward by casting it once. Select it in your Powers wheel and hold the cast key until the shell forms.",
+                transitions: [
+                    (when: CastPower("crystalline_ward"), to: Objective("report_crystalline_ward")),
+                ],
+            ),
+            (
+                id: "report_crystalline_ward",
+                title: "Report back to Elder Ysolde",
+                directions: "Return to Elder Ysolde in Clara Abbey's scriptorium and let her know you practiced Crystalline Ward.",
+                transitions: [
+                    (when: HasFact("reported_ysolde_crystalline_ward"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Crystalline Ward and reported back to Elder Ysolde.",
+    ),
+    (
+        id: "inward_second_wind",
+        title: "Second Wind",
+        completion_xp: 70,
+        summary: "Elder Ysolde taught you Second Wind, turning Uumma into immediate stamina.",
+        depends_on: ["ysolde"],
+        starts_when: [HasFact("accepted_ysolde_second_wind")],
+        first_objective: "study_second_wind",
+        objectives: [
+            (
+                id: "study_second_wind",
+                title: "Study the Second Wind manual",
+                directions: "Read the Second Wind manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("second_wind"), to: Objective("practice_second_wind")),
+                    (when: HasFact("already_knew_second_wind"), to: Objective("practice_second_wind"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_second_wind",
+                title: "Cast Second Wind",
+                directions: "Demonstrate Second Wind by casting it once. Select it in your Powers wheel and hold the cast key until the casting completes.",
+                transitions: [
+                    (when: CastPower("second_wind"), to: Objective("report_second_wind")),
+                ],
+            ),
+            (
+                id: "report_second_wind",
+                title: "Report back to Elder Ysolde",
+                directions: "Return to Elder Ysolde in Clara Abbey's scriptorium and let her know you practiced Second Wind.",
+                transitions: [
+                    (when: HasFact("reported_ysolde_second_wind"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Second Wind and reported back to Elder Ysolde.",
+    ),
+    (
+        id: "inward_mending",
+        title: "Mending",
+        completion_xp: 90,
+        summary: "Elder Ysolde taught you Mending, a sustained weave of Uumma that restores health as you move.",
+        depends_on: ["ysolde"],
+        starts_when: [HasFact("accepted_ysolde_mending")],
+        first_objective: "study_mending",
+        objectives: [
+            (
+                id: "study_mending",
+                title: "Study the Mending manual",
+                directions: "Read the Mending manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("mending"), to: Objective("practice_mending")),
+                    (when: HasFact("already_knew_mending"), to: Objective("practice_mending"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_mending",
+                title: "Cast Mending",
+                directions: "Demonstrate Mending by casting it once. Select it in your Powers wheel and hold the cast key until the weave settles.",
+                transitions: [
+                    (when: CastPower("mending"), to: Objective("report_mending")),
+                ],
+            ),
+            (
+                id: "report_mending",
+                title: "Report back to Elder Ysolde",
+                directions: "Return to Elder Ysolde in Clara Abbey's scriptorium and let her know you practiced Mending.",
+                transitions: [
+                    (when: HasFact("reported_ysolde_mending"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Mending and reported back to Elder Ysolde, completing the inward Novice track.",
+    ),
+]

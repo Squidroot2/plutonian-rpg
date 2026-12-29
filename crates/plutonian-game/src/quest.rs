@@ -6,12 +6,15 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::composition::{ModularCatalog, SourcePath, register_modular},
     content::{
-        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, catalog_id,
+        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, Powers,
+        catalog_id,
     },
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
+    inventory::PowerLearned,
+    powers::PowerCast,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
@@ -176,6 +179,12 @@ enum Condition {
     /// eating succeeds. Like `Crafted`, it counts only while its
     /// objective is current and is never remembered or replayed.
     Ate(ItemKind),
+    /// Studying a manual for this Power succeeded while this objective
+    /// was current. Never remembered; early credit uses a dialogue fact.
+    LearnedPower(ContentId),
+    /// The player completed casting this Power while this objective
+    /// was current. Never remembered.
+    CastPower(ContentId),
     Crafted {
         item: ItemKind,
         quantity: u32,
@@ -449,32 +458,21 @@ impl QuestDefinition {
                 self.id
             ));
         }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Crafted { .. }))
-        {
-            return Err(format!(
-                "Quest {} uses Crafted as an activation rule",
-                self.id
-            ));
-        }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Ate(_)))
-        {
-            return Err(format!("Quest {} uses Ate as an activation rule", self.id));
-        }
-        if self
-            .starts_when
-            .iter()
-            .any(|condition| matches!(condition, Condition::Defeated { .. }))
-        {
-            return Err(format!(
-                "Quest {} uses Defeated as an activation rule",
-                self.id
-            ));
+        for condition in &self.starts_when {
+            let disallowed = match condition {
+                Condition::Crafted { .. } => Some("Crafted"),
+                Condition::Ate(_) => Some("Ate"),
+                Condition::LearnedPower(_) => Some("LearnedPower"),
+                Condition::CastPower(_) => Some("CastPower"),
+                Condition::Defeated { .. } => Some("Defeated"),
+                _ => None,
+            };
+            if let Some(name) = disallowed {
+                return Err(format!(
+                    "Quest {} uses {name} as an activation rule",
+                    self.id
+                ));
+            }
         }
         let mut objectives = BTreeSet::new();
         for objective in &self.objectives {
@@ -698,6 +696,7 @@ impl QuestCatalog {
         items: &Items,
         placements: &Placements,
         locations: &Locations,
+        powers: &Powers,
     ) -> Result<(), String> {
         let encounter_ids: BTreeSet<ContentId> =
             placements.encounters().map(|entry| entry.id).collect();
@@ -747,6 +746,9 @@ impl QuestCatalog {
                             Err(format!("names {item}, which cannot be eaten"))
                         }
                     }),
+                    Condition::LearnedPower(power) | Condition::CastPower(power) => {
+                        powers.get(power).map(|_| ())
+                    }
                     _ => condition
                         .with_predicate(|predicate| {
                             predicate.validate(self, npcs, facts, locations)
@@ -2103,6 +2105,18 @@ impl QuestJournal {
         self.apply_trigger(Condition::Ate(item), false);
     }
 
+    /// Record studying a manual for `power`. Nothing is remembered;
+    /// early credit when a Power is already known uses a dialogue fact.
+    pub(crate) fn record_learned_power(&mut self, power: ContentId) {
+        self.apply_trigger(Condition::LearnedPower(power), false);
+    }
+
+    /// Record a completed player cast of `power`. Nothing is remembered,
+    /// so casting before the practice objective does not pre-credit it.
+    pub(crate) fn record_cast_power(&mut self, power: ContentId) {
+        self.apply_trigger(Condition::CastPower(power), false);
+    }
+
     fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
         let mut entered = Vec::new();
         for quest in &self.catalog.0 {
@@ -2385,6 +2399,8 @@ impl Plugin for QuestPlugin {
             .add_message::<ConfirmedHit>()
             .add_observer(spawn_lens)
             .add_observer(credit_crafted_output)
+            .add_observer(record_power_learned)
+            .add_observer(record_power_cast)
             .add_systems(
                 OnTransition {
                     exited: GameState::Loading,
@@ -2422,6 +2438,14 @@ impl Plugin for QuestPlugin {
 
 fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) {
     journal.record_craft(event.item, event.quantity);
+}
+
+fn record_power_learned(event: On<PowerLearned>, mut journal: ResMut<QuestJournal>) {
+    journal.record_learned_power(event.power);
+}
+
+fn record_power_cast(event: On<PowerCast>, mut journal: ResMut<QuestJournal>) {
+    journal.record_cast_power(event.power);
 }
 
 /// Credit each confirmed defeat of a placed encounter to every authored
@@ -3076,6 +3100,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect("fixture references resolve");
 
@@ -3664,6 +3689,7 @@ mod tests {
                     crate::content::test_items(),
                     crate::content::test_placements(),
                     crate::content::test_locations(),
+                    crate::content::test_powers(),
                 )
                 .expect_err("a dangling location or food reference must fail validation");
             assert_eq!(catalog.0.last().expect("fixture quest").id, id);
@@ -3936,6 +3962,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect_err("an unknown named placement must fail validation");
         for needle in [
@@ -3984,6 +4011,7 @@ mod tests {
                     crate::content::test_items(),
                     crate::content::test_placements(),
                     crate::content::test_locations(),
+                    crate::content::test_powers(),
                 )
                 .expect_err("a Defeated predicate must name a defeat objective");
             for needle in [
@@ -4692,6 +4720,7 @@ mod tests {
                 crate::content::test_items(),
                 crate::content::test_placements(),
                 crate::content::test_locations(),
+                crate::content::test_powers(),
             )
             .expect_err("unknown NPC dependency must fail validation");
         assert!(error.contains("nonexistent_npc"));

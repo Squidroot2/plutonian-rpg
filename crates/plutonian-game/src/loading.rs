@@ -782,7 +782,7 @@ fn validate_loaded_references(
     let empty = crate::content::Locations::default();
     let locations = locations.unwrap_or(&empty);
     catalog
-        .validate_references(npcs, facts, items, placements, locations)
+        .validate_references(npcs, facts, items, placements, locations, powers)
         .map_err(|error| format!("Invalid quest catalog: {error}"))?;
     validate_references(
         catalog,
