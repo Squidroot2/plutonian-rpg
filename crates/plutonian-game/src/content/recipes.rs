@@ -65,13 +65,34 @@ impl Recipes {
                     ));
                 }
             }
-            for stack in &recipe.ingredients {
+            for (index, stack) in recipe.ingredients.iter().enumerate() {
                 if !seen.insert(stack.item) {
                     return Err(format!(
                         "Recipe {} repeats ingredient {}",
                         recipe.id, stack.item
                     ));
                 }
+                // A uniquely transferable copy is never a consumable
+                // ingredient: spending it would strand its issuance
+                // record with no copy anywhere. Consumption policy
+                // lives here in recipe validation, separate from the
+                // uniqueness custody checks in the save layer.
+                if items[stack.item].is_unique_transferable() {
+                    return Err(format!(
+                        "Recipe {} field ingredients[{index}].item: {} is uniquely transferable and cannot be consumed by crafting",
+                        recipe.id, stack.item
+                    ));
+                }
+            }
+            // Nor can crafting mint one: unique quest items (and
+            // transferable ones) are never recipe outputs.
+            if recipe.output.item.is_unique_quest_item()
+                || items[recipe.output.item].is_unique_transferable()
+            {
+                return Err(format!(
+                    "Recipe {} field output.item: {} is a unique quest item and cannot be crafted",
+                    recipe.id, recipe.output.item
+                ));
             }
         }
         Ok(())
@@ -180,6 +201,18 @@ mod tests {
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1),(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1))]"#,
                 "repeats ingredient scrap",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"cellar_key",quantity:1)],output:(item:"scrap",quantity:1))]"#,
+                "cellar_key is uniquely transferable and cannot be consumed",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"cellar_key",quantity:1))]"#,
+                "cellar_key is a unique quest item and cannot be crafted",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"beacon_core",quantity:1))]"#,
+                "beacon_core is a unique quest item and cannot be crafted",
             ),
         ] {
             let recipes: Recipes = ron::from_str(ron).expect("valid recipe syntax");

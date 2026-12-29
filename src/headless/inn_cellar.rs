@@ -314,7 +314,7 @@ fn issue_key_by_handover(app: &mut App) {
     ));
     world
         .resource_mut::<QuestJournal>()
-        .record_unique_item_issued(ItemKind::CellarKey);
+        .stage_unique_item_issued(ItemKind::CellarKey);
 }
 
 fn assert_hatch_prompt(app: &mut App) {

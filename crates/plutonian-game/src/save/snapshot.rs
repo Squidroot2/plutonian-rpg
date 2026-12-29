@@ -253,7 +253,17 @@ impl Snapshot {
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_entries()
             && self.lantern.is_valid()
-            && self.lantern.owned == (self.inventory.count(ItemKind::IlosLantern) > 0)
+            // Owned once picked up, wherever the copy is carried:
+            // backpack or a chest (storage still counts as carrying).
+            && self.lantern.owned
+                == (self.inventory.count(ItemKind::IlosLantern)
+                    + self
+                        .chests
+                        .0
+                        .values()
+                        .map(|chest| chest.count(ItemKind::IlosLantern))
+                        .sum::<u32>()
+                    > 0)
             && self.journal.tracked_is_valid()
             && self.progression.is_valid()
             && self.meal.is_valid()

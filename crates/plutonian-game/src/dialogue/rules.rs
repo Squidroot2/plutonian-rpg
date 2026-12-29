@@ -406,6 +406,11 @@ impl Effect {
     fn can_apply(&self, projected: &mut Inventory, context: &DialogueContextMut<'_>) -> bool {
         match *self {
             Self::TransferUniqueItem { item } => {
+                // Reserve the bag entry the transfer will take, so a
+                // later effect in the same outcome is checked against
+                // the combined capacity, not the pre-transfer bag:
+                // otherwise both checks pass, the transfer commits,
+                // and the later grant panics on a bag with no entries left.
                 context.speaker_inventory.as_deref().is_some_and(|holder| {
                     crate::inventory::can_transfer_unique_item_from_inventory(
                         item,
@@ -415,7 +420,7 @@ impl Effect {
                         projected,
                     )
                     .is_ok()
-                })
+                }) && projected.add(item, 1, context.items)
             }
             Self::SellItem { item, .. } => {
                 item_prices(context.items, item, context.charm).is_some()

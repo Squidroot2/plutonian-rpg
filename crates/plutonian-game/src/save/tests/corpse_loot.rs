@@ -227,6 +227,45 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     assert!(handed_over.is_valid(), "handover state must save");
     apply_catalogs(&mut handed_over).expect("handover custody must load");
 
+    // Storing the issued key in a chest is still carrying it:
+    // custody counts the backpack and every chest together (the
+    // hatch, reading the backpack alone, stays shut until the key
+    // is retrieved), and a second copy in either place is a
+    // duplicate.
+    let mut stored = handed_over.clone();
+    assert!(stored.inventory.remove(ItemKind::CellarKey, 1));
+    assert!(
+        stored
+            .chests
+            .get_mut(ChestId::Lamp)
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    apply_catalogs(&mut stored).expect("a stored issued key keeps custody");
+    let mut duplicated_chest = stored.clone();
+    assert!(
+        duplicated_chest
+            .inventory
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    let error = apply_catalogs(&mut duplicated_chest)
+        .expect_err("one copy across backpack and chests, never two");
+    assert!(error.contains("cellar_key"), "{error}");
+
+    // The lantern's owned flag likewise counts chest storage as
+    // carrying: owned with the copy only in a chest still saves.
+    let mut stored_lantern = handed_over.clone();
+    stored_lantern.lantern.owned = true;
+    assert!(stored_lantern.chests.get_mut(ChestId::Lamp).add(
+        ItemKind::IlosLantern,
+        1,
+        test_items()
+    ));
+    assert!(
+        stored_lantern.is_valid(),
+        "stored lantern keeps owned consistent"
+    );
+    apply_catalogs(&mut stored_lantern).expect("stored lantern loads");
+
     // A carried key without the issuance record would rebuild a
     // second copy beside the living keeper's catalog key.
     let mut carried_unissued = base.clone();
