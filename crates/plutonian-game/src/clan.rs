@@ -519,27 +519,80 @@ fn clan_appearance() -> PlutonianAppearance {
 
 fn record_clan_attackers(
     mut hits: MessageReader<ConfirmedHit>,
+    hostility: Res<Hostility>,
     players: Query<(), (With<Player>, Without<Dead>)>,
     allies: Query<&AlliedFighter, Without<Dead>>,
     mut hunters: Query<(&DefenseGroup, &mut ClanHunterAction), (With<ClanHunter>, Without<Dead>)>,
     mut casters: Query<(&DefenseGroup, &mut ClanCasterAction), (With<ClanCaster>, Without<Dead>)>,
+    mut commands: Commands,
 ) {
     for hit in hits.read() {
-        let valid_attacker = |group: DefenseGroup| {
-            players.contains(hit.source)
-                || allies
-                    .get(hit.source)
-                    .is_ok_and(|ally| ally.faction != group.faction)
+        let valid_ally = |group: DefenseGroup| {
+            allies
+                .get(hit.source)
+                .is_ok_and(|ally| ally.faction != group.faction)
         };
-        if let Ok((&group, mut action)) = hunters.get_mut(hit.target)
-            && valid_attacker(group)
-        {
-            action.last_attacker = Some(hit.source);
+        let is_player = players.contains(hit.source);
+        if let Ok((&group, mut action)) = hunters.get_mut(hit.target) {
+            let ally_hit = valid_ally(group);
+            if is_player || ally_hit {
+                action.last_attacker = Some(hit.source);
+            }
+            if ally_hit && !hostility.is_hostile(group) {
+                commands.trigger(RaiseAlarm(group));
+            }
         }
-        if let Ok((&group, mut action)) = casters.get_mut(hit.target)
-            && valid_attacker(group)
-        {
-            action.last_attacker = Some(hit.source);
+        if let Ok((&group, mut action)) = casters.get_mut(hit.target) {
+            let ally_hit = valid_ally(group);
+            if is_player || ally_hit {
+                action.last_attacker = Some(hit.source);
+            }
+            if ally_hit && !hostility.is_hostile(group) {
+                commands.trigger(RaiseAlarm(group));
+            }
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one focused helper with explicit ECS dependencies"
+)]
+fn tracked_target_sighting(
+    spatial: &SpatialQuery,
+    crowd: &enemy::PursuitCrowd,
+    position: Vec3,
+    home: Vec3,
+    sight_m: f32,
+    leash_m: f32,
+    tracked: Option<Entity>,
+    player: Option<(Entity, &Transform)>,
+    player_sighting: enemy::TargetSighting,
+    allies: &Query<
+        (Entity, &Transform, &AlliedFighter),
+        (Without<Player>, Without<Enemy>, Without<Dead>),
+    >,
+) -> enemy::TargetSighting {
+    let Some(target) = tracked else {
+        return player_sighting;
+    };
+    if player.is_some_and(|(player_entity, _)| player_entity == target) {
+        return player_sighting;
+    }
+    if let Ok((_, ally_pose, _)) = allies.get(target) {
+        enemy::sight_target(
+            spatial,
+            &crowd.sight,
+            position,
+            Some(ally_pose.translation),
+            home,
+            sight_m,
+            leash_m,
+        )
+    } else {
+        enemy::TargetSighting {
+            near_home: player_sighting.near_home,
+            ..default()
         }
     }
 }
@@ -566,8 +619,9 @@ fn gather_clan_targets(
         (Entity, &Transform, &AlliedFighter),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
-) -> (Vec<TargetCandidate>, bool) {
-    let mut sighted = Vec::new();
+    sighted: &mut Vec<TargetCandidate>,
+) -> bool {
+    sighted.clear();
     if let Some((player_entity, player_pose)) = player
         && (group_hostile || group.engage_on_sight)
         && player_sighting.can_reacquire(returning)
@@ -604,12 +658,14 @@ fn gather_clan_targets(
                 sighted.push(TargetCandidate {
                     entity: ally_entity,
                     position: ally_pose.translation,
-                    ground: enemy::ground_under(spatial, &crowd.sight, ally_pose.translation),
+                    ground: crowd.actor_ground(ally_entity, || {
+                        enemy::ground_under(spatial, &crowd.sight, ally_pose.translation)
+                    }),
                 });
             }
         }
     }
-    (sighted, ally_provoked)
+    ally_provoked
 }
 
 #[expect(
@@ -645,6 +701,7 @@ fn plan_hunters(
         (Without<Player>, Without<AlliedFighter>, Without<Dead>),
     >,
     mut commands: Commands,
+    mut sighted: Local<Vec<TargetCandidate>>,
 ) {
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
@@ -682,7 +739,7 @@ fn plan_hunters(
             action.config.leash_m,
         );
         let group_hostile = hostility.is_hostile(*group);
-        let (sighted, ally_provoked) = gather_clan_targets(
+        let ally_provoked = gather_clan_targets(
             &spatial,
             &crowd,
             position,
@@ -697,6 +754,7 @@ fn plan_hunters(
             shared_target_ground,
             player_sighting,
             &allies,
+            &mut sighted,
         );
         if !group_hostile {
             if group.engage_on_sight && player.is_some() && player_sighting.can_reacquire(returning)
@@ -716,9 +774,12 @@ fn plan_hunters(
                 continue;
             }
         }
-        if let Some(chosen) =
-            select_best_target(position, sighted, action.target, action.last_attacker)
-        {
+        if let Some(chosen) = select_best_target(
+            position,
+            sighted.iter().copied(),
+            action.target,
+            action.last_attacker,
+        ) {
             action.target = Some(chosen.entity);
             action.last_seen = Some(chosen.ground);
             action.phase = HunterPhase::Engaged;
@@ -755,10 +816,22 @@ fn plan_hunters(
             }
             continue;
         }
+        let tracked_sighting = tracked_target_sighting(
+            &spatial,
+            &crowd,
+            position,
+            action.home.translation,
+            action.config.sight_m,
+            action.config.leash_m,
+            action.target,
+            player,
+            player_sighting,
+            &allies,
+        );
         search_hunter(
             entity,
             position,
-            player_sighting,
+            tracked_sighting,
             delta,
             &mut queue,
             layout,
@@ -918,6 +991,50 @@ fn reset_caster_home(
     }
 }
 
+/// Decide whether an engaged Caster casts `Heal` or `CrystalBolt` this tick.
+fn choose_caster_cast(
+    spatial: &SpatialQuery,
+    crowd: &enemy::PursuitCrowd,
+    entity: Entity,
+    position: Vec3,
+    chosen: TargetCandidate,
+    config: ClanCasterConfig,
+    health: &Health,
+    uumma: &Uumma,
+    heal_cost: f64,
+    bolt_cost: f64,
+    movement: &GroundMovement,
+) -> Option<(ContentId, Dir3, Quat)> {
+    let distance = (chosen.position - position).with_y(0.0).length();
+    let heading = Dir3::new(chosen.position - position).unwrap_or(Dir3::NEG_Z);
+    // Wounded with breathing room and the Uumma to pay: mend
+    // instead of trading casts. The shared observer still
+    // refuses silently if the pool falls short at payment time.
+    if health.current() <= health.maximum() * f64::from(config.heal_below_health_fraction)
+        && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
+        && uumma.current() >= heal_cost
+    {
+        return Some((HEAL, heading, ground_heading(chosen.position - position)));
+    }
+    let point = firing_point(position, chosen.position, config.preferred_range_m);
+    let crowded = distance < config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M;
+    let cornered = crowded && !movement.can_pass(spatial, &crowd.sight, position, point);
+    let in_band =
+        distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M && (!crowded || cornered);
+    if in_band && uumma.current() >= bolt_cost {
+        let muzzle = power_release_point(position, heading);
+        let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
+        if enemy::clear_path(spatial, &filter, muzzle, chosen.position) {
+            return Some((
+                CRYSTAL_BOLT,
+                heading,
+                ground_heading(chosen.position - position),
+            ));
+        }
+    }
+    None
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one focused system with explicit ECS dependencies"
@@ -950,6 +1067,7 @@ fn plan_casters(
         (Without<Player>, Without<AlliedFighter>, Without<Dead>),
     >,
     mut commands: Commands,
+    mut sighted: Local<Vec<TargetCandidate>>,
 ) {
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
@@ -985,7 +1103,7 @@ fn plan_casters(
             config.leash_m,
         );
         let group_hostile = hostility.is_hostile(*group);
-        let (sighted, ally_provoked) = gather_clan_targets(
+        let ally_provoked = gather_clan_targets(
             &spatial,
             &crowd,
             position,
@@ -1000,6 +1118,7 @@ fn plan_casters(
             shared_target_ground,
             player_sighting,
             &allies,
+            &mut sighted,
         );
         if player.is_none() && sighted.is_empty() {
             reset_caster_home(&mut action, &mut pose, &mut movement);
@@ -1024,49 +1143,28 @@ fn plan_casters(
             action.recovery = (action.recovery - delta).max(0.0);
             continue;
         }
-        if let Some(chosen) =
-            select_best_target(position, sighted, action.target, action.last_attacker)
-        {
+        if let Some(chosen) = select_best_target(
+            position,
+            sighted.iter().copied(),
+            action.target,
+            action.last_attacker,
+        ) {
             action.target = Some(chosen.entity);
             action.last_seen = Some(chosen.ground);
             action.phase = CasterPhase::Engaged;
-            let distance = (chosen.position - position).with_y(0.0).length();
-            let heading = Dir3::new(chosen.position - position).unwrap_or(Dir3::NEG_Z);
-            // Wounded with breathing room and the Uumma to pay: mend
-            // instead of trading casts. The shared observer still
-            // refuses silently if the pool falls short at payment time.
-            if health.current() <= health.maximum() * f64::from(config.heal_below_health_fraction)
-                && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
-                && uumma.current() >= heal_cost
-            {
-                pose.rotation = ground_heading(chosen.position - position);
+            if let Some((power, heading, facing)) = choose_caster_cast(
+                &spatial, &crowd, entity, position, chosen, config, health, uumma, heal_cost,
+                bolt_cost, &movement,
+            ) {
+                pose.rotation = facing;
                 commands.trigger(RequestCast {
                     caster: entity,
-                    power: HEAL,
+                    power,
                     heading,
                 });
                 continue;
             }
-            // Hold the comfortable casting band: inside it with a clear
-            // muzzle (or cornered there), commit to an aim-locked bolt.
             let point = firing_point(position, chosen.position, config.preferred_range_m);
-            let crowded = distance < config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M;
-            let cornered = crowded && !movement.can_pass(&spatial, &crowd.sight, position, point);
-            let in_band = distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M
-                && (!crowded || cornered);
-            if in_band && uumma.current() >= bolt_cost {
-                let muzzle = power_release_point(position, heading);
-                let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
-                if enemy::clear_path(&spatial, &filter, muzzle, chosen.position) {
-                    pose.rotation = ground_heading(chosen.position - position);
-                    commands.trigger(RequestCast {
-                        caster: entity,
-                        power: CRYSTAL_BOLT,
-                        heading,
-                    });
-                    continue;
-                }
-            }
             movement.destination = Some(enemy::pursue_destination(
                 entity,
                 position,
@@ -1083,10 +1181,22 @@ fn plan_casters(
             ));
             continue;
         }
+        let tracked_sighting = tracked_target_sighting(
+            &spatial,
+            &crowd,
+            position,
+            action.home.translation,
+            config.sight_m,
+            config.leash_m,
+            action.target,
+            player,
+            player_sighting,
+            &allies,
+        );
         search_caster(
             entity,
             position,
-            player_sighting,
+            tracked_sighting,
             delta,
             &mut queue,
             layout,

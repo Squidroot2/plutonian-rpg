@@ -306,6 +306,7 @@ fn plan_allied_fighters(
         ),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
+    mut sighted: Local<Vec<TargetCandidate>>,
 ) {
     let delta = time.delta_secs();
     let layout = layout.as_deref().copied();
@@ -329,9 +330,10 @@ fn plan_allied_fighters(
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), ally.speed_mps);
         action.strike.ready = None;
         let position = pose.translation;
-        let hostile_to_player = group.is_some_and(|g| hostility.is_hostile(*g));
+        let hostile_to_player = group.is_some_and(|g| hostility.is_hostile(*g))
+            || player.is_some_and(|(p, _)| action.last_attacker == Some(p));
         let returning = action.phase == AlliedPhase::Returning;
-        let mut sighted = Vec::new();
+        sighted.clear();
         if hostile_to_player {
             if let Some((player_entity, player_pose)) = player {
                 let sighting = enemy::sight_target(
@@ -372,14 +374,19 @@ fn plan_allied_fighters(
                     sighted.push(TargetCandidate {
                         entity: enemy_entity,
                         position: enemy_pose.translation,
-                        ground: enemy::ground_under(&spatial, &crowd.sight, enemy_pose.translation),
+                        ground: crowd.actor_ground(enemy_entity, || {
+                            enemy::ground_under(&spatial, &crowd.sight, enemy_pose.translation)
+                        }),
                     });
                 }
             }
         }
-        let Some(chosen) =
-            select_best_target(position, sighted, action.target, action.last_attacker)
-        else {
+        let Some(chosen) = select_best_target(
+            position,
+            sighted.iter().copied(),
+            action.target,
+            action.last_attacker,
+        ) else {
             action.target = None;
             action.last_attacker = None;
             if position.xz().distance(ally.home.translation.xz()) > HOME_STOP_DISTANCE_M {
@@ -799,6 +806,13 @@ mod tests {
             Some(OUTPOST_GROUP),
             200.0,
         );
+        let ungrouped = spawn_ally(
+            &mut app,
+            "test_ally_ungrouped",
+            Vec3::new(-1.5, PLAYER_GROUND_OFFSET, 2.0),
+            None,
+            200.0,
+        );
 
         for _ in 0..30 {
             app.update();
@@ -830,6 +844,64 @@ mod tests {
         step_until(&mut app, 60, |world| {
             world.resource::<Hostility>().is_hostile(OUTPOST_GROUP)
                 && world.get::<AlliedAction>(ally_a).expect("action").target == Some(player)
+        });
+
+        // Player intentionally strikes an ungrouped ally -> it still retaliates.
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: ungrouped,
+            damage: 5,
+            contact: None,
+        });
+        step_until(&mut app, 60, |world| {
+            world.get::<AlliedAction>(ungrouped).expect("action").target == Some(player)
+        });
+    }
+
+    #[test]
+    fn ally_hit_raises_whole_clan_camp_alarm() {
+        use crate::clan::HUNTING_CAMP_GROUP;
+
+        let mut app = allied_test_app();
+        spawn_static_floor(&mut app);
+        let _player = spawn_player(&mut app, Vec3::new(0.0, PLAYER_GROUND_OFFSET, -18.0));
+        let ally = spawn_ally(
+            &mut app,
+            "test_ally_provoker",
+            Vec3::new(0.0, PLAYER_GROUND_OFFSET, 0.0),
+            None,
+            200.0,
+        );
+        let struck = spawn_clan(
+            &mut app,
+            EnemyArchetype::ClanHunter,
+            Vec3::new(0.0, PLAYER_GROUND_OFFSET, 3.0),
+            "test_camp_struck",
+            EncounterClass::Consequential,
+            HUNTING_CAMP_GROUP,
+        );
+        let _bystander = spawn_clan(
+            &mut app,
+            EnemyArchetype::ClanCaster,
+            Vec3::new(4.0, PLAYER_GROUND_OFFSET, 6.0),
+            "test_camp_bystander",
+            EncounterClass::Consequential,
+            HUNTING_CAMP_GROUP,
+        );
+        assert!(
+            !app.world()
+                .resource::<Hostility>()
+                .is_hostile(HUNTING_CAMP_GROUP)
+        );
+
+        app.world_mut().write_message(Hit {
+            source: ally,
+            target: struck,
+            damage: 5,
+            contact: None,
+        });
+        step_until(&mut app, 20, |world| {
+            world.resource::<Hostility>().is_hostile(HUNTING_CAMP_GROUP)
         });
     }
 

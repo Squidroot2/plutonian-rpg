@@ -45,8 +45,8 @@ Another enemy crossing line of sight does not break pursuit,
 though terrain still blocks sight and bodies still block movement and strikes.
 
 When a pursuing ground enemy loses sight behind terrain within its leash,
-it follows its [navigation mesh](navigation.md) path to the player's last seen position
-rather than giving up immediately or tracking the hidden player live.
+it follows its [navigation mesh](navigation.md) path to the target's last seen position
+rather than giving up immediately or tracking a hidden target live.
 Attacks still require sight and contact checks,
 and search state counts as active combat while remaining transient and unsaved.
 Reaching the last seen position without sight, running out of search time,

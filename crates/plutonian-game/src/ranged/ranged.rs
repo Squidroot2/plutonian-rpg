@@ -820,7 +820,8 @@ fn aim_direction_to(
 
 /// Fly shots into the first body or world surface, like enemy spit.
 /// The shared resolver turns a hit on a healthless target into feedback.
-/// A [`PowerCaster`]'s shot harms only the player; anything else just stops it.
+/// A [`PowerCaster`]'s shot harms the player and opposing allied fighters;
+/// terrain and fellow camp members stop it without friendly fire.
 fn advance_shots(
     time: Res<Time>,
     spatial: SpatialQuery,
