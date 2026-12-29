@@ -12,7 +12,7 @@ pub use areas::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
 };
 pub use backgrounds::{BackgroundId, Backgrounds};
-pub use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
+pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::is_model_path;
 pub(crate) use items::{ConsumableEffect, RangedDetails, WeaponStats};
 pub use items::{ItemKind, Items};
@@ -27,6 +27,8 @@ pub use locations::{RegionBounds, RegionDefinition};
 pub use npcs::test_npcs;
 pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
 pub(crate) use placements::GuardPostPlacement;
+#[cfg(test)]
+pub(crate) use placements::PlacedEncounter;
 pub use placements::{
     CollectedPickups, Footprint, NpcPlacement, NpcRouteDefinition, NpcRouteId,
     NpcRouteStopDefinition, PickupPlacement, PlacedPickup, Placements, SawjawChamber,

@@ -2,6 +2,7 @@ use super::{Areas, Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Np
 use crate::{
     enemy,
     guard::GuardPost,
+    hostility::DefenseGroup,
     inventory::Pickup,
     loading::EnemyVisuals,
     npc_route::{NpcRoute, RouteStop},
@@ -205,11 +206,22 @@ pub struct PlacedEncounter {
     /// placements and disallowed for other archetypes.
     #[serde(default)]
     pub chamber: Option<ContentId>,
+    /// The defending camp a hit on this encounter provokes, resolved to
+    /// its registered group at spawn. Required for Clan encounters,
+    /// whose engagement is camp-scoped; omitted for wildlife, who
+    /// engage on sight.
+    #[serde(default)]
+    pub(crate) defense_group: Option<ContentId>,
 }
 
 impl PlacedEncounter {
     pub(crate) const fn class(&self) -> enemy::EncounterClass {
         enemy::EncounterClass::from_consequential(self.consequential)
+    }
+
+    pub(crate) fn defense_group(&self) -> Option<crate::hostility::DefenseGroup> {
+        let id = self.defense_group?;
+        crate::hostility::DefenseGroup::by_id(id)
     }
 }
 
@@ -703,6 +715,33 @@ impl Placements {
                     "Encounter {id} must use an archetype that can spawn outside a guard post"
                 ));
             }
+            match (enemy.archetype().is_clan(), entry.defense_group) {
+                (true, None) => {
+                    return Err(format!(
+                        "Clan encounter {id} field defense_group is required: a camp must \
+                         name the group a hit on its members provokes"
+                    ));
+                }
+                (_, Some(group_id)) => {
+                    let Some(group) = DefenseGroup::by_id(group_id) else {
+                        return Err(format!(
+                            "Encounter {id} field defense_group: unknown defense group {group_id}"
+                        ));
+                    };
+                    let expected =
+                        DefenseGroup::new(group.id, group.faction, entry.area, entry.class());
+                    if expected.lifetime != group.lifetime {
+                        return Err(format!(
+                            "Encounter {id} field defense_group {group_id}: its alarm lifetime \
+                             {:?} does not match this placement's {:?} classification in {:?}",
+                            group.lifetime,
+                            entry.class(),
+                            entry.area
+                        ));
+                    }
+                }
+                (false, None) => {}
+            }
             if !Vec3::from_array(entry.position).is_finite() || !entry.yaw_degrees.is_finite() {
                 return Err(format!(
                     "Encounter {id} has a non-finite position or rotation"
@@ -783,11 +822,15 @@ pub(crate) fn renew_encounters(
             .encounters()
             .filter(|entry| entry.area == renewal.0 && entry.class().is_disposable())
         {
+            let definition = enemies.get(entry.enemy).expect("validated encounter enemy");
+            // Clan camps renew through the Clan plugin's own spawner.
+            if definition.archetype().is_clan() {
+                continue;
+            }
             let id = EncounterId::Added(entry.id);
             for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
                 commands.entity(entity).despawn();
             }
-            let definition = enemies.get(entry.enemy).expect("validated encounter enemy");
             let sawjaw_chamber = entry.chamber.map(|id| {
                 placements
                     .sawjaw_chamber(id)
@@ -831,6 +874,10 @@ pub(crate) fn spawn_encounters(
         let definition = enemies
             .get(entry.enemy)
             .expect("placed encounters must reference validated enemies");
+        // Clan camps spawn through the Clan plugin's own observer.
+        if definition.archetype().is_clan() {
+            continue;
+        }
         let sawjaw_chamber = entry.chamber.map(|id| {
             placements
                 .sawjaw_chamber(id)

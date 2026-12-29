@@ -1,9 +1,15 @@
-use super::{Catalog, ContentId, Items, positive};
+use super::{
+    Catalog, ContentId, Items,
+    npcs::{Gear, Ranks, build_equipment},
+    positive,
+};
 use crate::{
+    attributes::AttributeRanks,
     charger_roach::Charge,
     combat::HealthRecovery,
     enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
-    inventory::Pickup,
+    equipment::{Equipment, EquipmentSlot},
+    inventory::{Inventory, Pickup},
     level::{Level, MAX_LEVEL},
     spitter_roach::SpitterConfig,
 };
@@ -24,6 +30,8 @@ pub enum EnemyArchetype {
     SpitterRoach,
     Hushcap,
     Guard,
+    ClanCaster,
+    ClanHunter,
 }
 
 impl EnemyArchetype {
@@ -39,7 +47,15 @@ impl EnemyArchetype {
             Self::SpitterRoach => "spitter_roach",
             Self::Hushcap => "hushcap",
             Self::Guard => "outpost_guard",
+            Self::ClanCaster => "clan_caster",
+            Self::ClanHunter => "clan_hunter",
         })
+    }
+
+    /// Whether this archetype is a camp fighter spawned by the Clan
+    /// module rather than by the creature spawner.
+    pub(crate) const fn is_clan(self) -> bool {
+        matches!(self, Self::ClanCaster | Self::ClanHunter)
     }
 }
 
@@ -113,7 +129,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Behavior {
     Worm {
@@ -156,6 +172,42 @@ enum Behavior {
     Guard {
         speed_mps: f32,
     },
+    ClanCaster {
+        speed_mps: f32,
+        preferred_range_m: f32,
+        sight_m: f32,
+        leash_m: f32,
+        heal_below_health_fraction: f32,
+        recovery_seconds: f32,
+        attributes: Ranks,
+        equipment: Vec<Gear>,
+    },
+    ClanHunter {
+        speed_mps: f32,
+        attributes: Ranks,
+        equipment: Vec<Gear>,
+    },
+}
+
+/// Movement and casting tuning for one Clan Caster definition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClanCasterConfig {
+    pub speed_mps: f32,
+    /// Comfortable casting distance the Caster holds from its target.
+    pub preferred_range_m: f32,
+    pub sight_m: f32,
+    /// How far from home the Caster will pursue and search.
+    pub leash_m: f32,
+    /// Cast `Heal` only at or below this share of maximum health.
+    pub heal_below_health_fraction: f32,
+    /// Planted pause after a cast completes before the next one starts.
+    pub recovery_seconds: f32,
+}
+
+/// Movement tuning for one Clan Hunter definition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClanHunterConfig {
+    pub speed_mps: f32,
 }
 
 impl EnemyDefinition {
@@ -172,7 +224,7 @@ impl EnemyDefinition {
     }
 
     pub fn archetype(&self) -> EnemyArchetype {
-        match self.behavior {
+        match &self.behavior {
             Behavior::Worm { .. } => EnemyArchetype::Worm,
             Behavior::Centiworm { .. } => EnemyArchetype::Centiworm,
             Behavior::GulletMoth { .. } => EnemyArchetype::GulletMoth,
@@ -183,6 +235,8 @@ impl EnemyDefinition {
             Behavior::SpitterRoach { .. } => EnemyArchetype::SpitterRoach,
             Behavior::Hushcap { .. } => EnemyArchetype::Hushcap,
             Behavior::Guard { .. } => EnemyArchetype::Guard,
+            Behavior::ClanCaster { .. } => EnemyArchetype::ClanCaster,
+            Behavior::ClanHunter { .. } => EnemyArchetype::ClanHunter,
         }
     }
 
@@ -207,30 +261,30 @@ impl EnemyDefinition {
     /// Only the Broodmother regenerates; every other creature returns `None`
     /// and keeps its current no-recovery behavior.
     pub(crate) fn natural_regeneration(&self) -> Option<HealthRecovery> {
-        match self.behavior {
+        match &self.behavior {
             Behavior::Broodmother {
                 regeneration_delay_seconds,
                 regeneration_health_per_second,
                 ..
             } => Some(HealthRecovery::new(
-                Duration::try_from_secs_f32(regeneration_delay_seconds)
+                Duration::try_from_secs_f32(*regeneration_delay_seconds)
                     .expect("validated regeneration delay is positive and finite"),
-                f64::from(regeneration_health_per_second),
+                f64::from(*regeneration_health_per_second),
             )),
             _ => None,
         }
     }
 
     pub fn melee(&self, ground_offset: f32) -> GroundMelee {
-        let (speed, bite) = match self.behavior {
+        let (speed, bite) = match &self.behavior {
             Behavior::Broodmother {
                 speed_mps, bite, ..
-            } => (speed_mps, bite),
+            } => (*speed_mps, *bite),
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
             | Behavior::Sawjaw { speed_mps, bite }
-            | Behavior::Roach { speed_mps, bite } => (speed_mps, bite),
+            | Behavior::Roach { speed_mps, bite } => (*speed_mps, *bite),
             _ => unreachable!("only biting creatures use this attack configuration"),
         };
         GroundMelee {
@@ -241,37 +295,92 @@ impl EnemyDefinition {
     }
 
     pub(crate) fn guard_role(&self) -> (&str, f32, u16) {
-        match self.behavior {
-            Behavior::Guard { speed_mps } => (&self.name, speed_mps, self.xp),
+        match &self.behavior {
+            Behavior::Guard { speed_mps } => (&self.name, *speed_mps, self.xp),
             _ => unreachable!("the placement must assign a validated guard role"),
         }
     }
 
+    pub fn clan_caster_config(&self) -> ClanCasterConfig {
+        match &self.behavior {
+            Behavior::ClanCaster {
+                speed_mps,
+                preferred_range_m,
+                sight_m,
+                leash_m,
+                heal_below_health_fraction,
+                recovery_seconds,
+                ..
+            } => ClanCasterConfig {
+                speed_mps: *speed_mps,
+                preferred_range_m: *preferred_range_m,
+                sight_m: *sight_m,
+                leash_m: *leash_m,
+                heal_below_health_fraction: *heal_below_health_fraction,
+                recovery_seconds: *recovery_seconds,
+            },
+            _ => unreachable!("only Clan Casters use casting tuning"),
+        }
+    }
+
+    pub fn clan_hunter_config(&self) -> ClanHunterConfig {
+        match &self.behavior {
+            Behavior::ClanHunter { speed_mps, .. } => ClanHunterConfig {
+                speed_mps: *speed_mps,
+            },
+            _ => unreachable!("only Clan Hunters use melee escort tuning"),
+        }
+    }
+
+    /// The starting attributes and worn equipment of a Clan fighter,
+    /// built under the same equip rules as an NPC loadout.
+    pub fn clan_loadout(
+        &self,
+        items: &Items,
+    ) -> Result<(AttributeRanks, Inventory, Equipment), String> {
+        let (attributes, equipment) = match &self.behavior {
+            Behavior::ClanCaster {
+                attributes,
+                equipment,
+                ..
+            }
+            | Behavior::ClanHunter {
+                attributes,
+                equipment,
+                ..
+            } => (attributes, equipment),
+            _ => unreachable!("only Clan fighters carry an authored loadout"),
+        };
+        let ranks = attributes.build()?;
+        let (bag, worn) = build_equipment(&ranks, equipment, items)?;
+        Ok((ranks, bag, worn))
+    }
+
     pub fn spitter_config(&self) -> SpitterConfig {
-        match self.behavior {
+        match &self.behavior {
             Behavior::SpitterRoach {
                 speed_mps,
                 preferred_range_m,
                 spit,
             } => SpitterConfig {
-                speed: speed_mps,
-                preferred_range: preferred_range_m,
-                spit,
+                speed: *speed_mps,
+                preferred_range: *preferred_range_m,
+                spit: *spit,
             },
             _ => unreachable!("only Spitter roaches use mobile spit attacks"),
         }
     }
 
     pub fn spit(&self) -> Spit {
-        match self.behavior {
-            Behavior::Hushcap { spit } => spit,
+        match &self.behavior {
+            Behavior::Hushcap { spit } => *spit,
             _ => unreachable!("only Hushcaps use spit attacks"),
         }
     }
 
     pub fn charge(&self) -> Charge {
-        match self.behavior {
-            Behavior::ChargerRoach { charge } => charge,
+        match &self.behavior {
+            Behavior::ChargerRoach { charge } => *charge,
             _ => unreachable!("only Charger roaches use charge attacks"),
         }
     }
@@ -290,7 +399,11 @@ impl EnemyDefinition {
                 );
             }
         } else {
-            if self.health.is_none_or(|health| health == 0) {
+            if self.archetype().is_clan() {
+                if self.health.is_some() {
+                    return Err("Clan health comes from the authored attributes".into());
+                }
+            } else if self.health.is_none_or(|health| health == 0) {
                 return Err("Creatures need positive health".into());
             }
             for (index, entry) in self.loot.iter().enumerate() {
@@ -312,36 +425,65 @@ impl EnemyDefinition {
                 }
             }
         }
-        let valid = match self.behavior {
+        let valid = match &self.behavior {
             Behavior::Broodmother {
                 speed_mps,
                 bite,
                 regeneration_delay_seconds,
                 regeneration_health_per_second,
             } => {
-                positive(speed_mps)
+                positive(*speed_mps)
                     && bite.is_valid()
-                    && positive(regeneration_delay_seconds)
-                    && positive(regeneration_health_per_second)
+                    && positive(*regeneration_delay_seconds)
+                    && positive(*regeneration_health_per_second)
             }
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
             | Behavior::Sawjaw { speed_mps, bite }
-            | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
+            | Behavior::Roach { speed_mps, bite } => positive(*speed_mps) && bite.is_valid(),
             Behavior::ChargerRoach { charge } => charge.is_valid(),
             Behavior::SpitterRoach {
                 speed_mps,
                 preferred_range_m,
                 spit,
             } => SpitterConfig {
-                speed: speed_mps,
-                preferred_range: preferred_range_m,
-                spit,
+                speed: *speed_mps,
+                preferred_range: *preferred_range_m,
+                spit: *spit,
             }
             .is_valid(),
-            Behavior::Guard { speed_mps } => positive(speed_mps),
+            Behavior::Guard { speed_mps } => positive(*speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),
+            Behavior::ClanCaster {
+                speed_mps,
+                preferred_range_m,
+                sight_m,
+                leash_m,
+                heal_below_health_fraction,
+                recovery_seconds,
+                ..
+            } => {
+                positive(*speed_mps)
+                    && positive(*preferred_range_m)
+                    && positive(*sight_m)
+                    && positive(*leash_m)
+                    && preferred_range_m < sight_m
+                    && preferred_range_m < leash_m
+                    && *heal_below_health_fraction > 0.0
+                    && *heal_below_health_fraction <= 1.0
+                    && positive(*recovery_seconds)
+                    && self
+                        .clan_loadout(items)
+                        .is_ok_and(|(_, _, worn)| worn.get(EquipmentSlot::Body).is_some())
+            }
+            Behavior::ClanHunter { speed_mps, .. } => {
+                positive(*speed_mps)
+                    && self.clan_loadout(items).is_ok_and(|(_, _, worn)| {
+                        worn.get(EquipmentSlot::MainHand)
+                            .is_some_and(|item| items[item].attack().is_some())
+                    })
+            }
         };
         valid
             .then_some(())

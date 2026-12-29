@@ -164,6 +164,12 @@ impl PowerTargeting {
 }
 
 impl PowerDefinition {
+    /// Seconds one committed cast of this Power takes to complete,
+    /// before any caster weapon-speed scaling.
+    pub fn cast_seconds(&self) -> f32 {
+        self.cast_s
+    }
+
     fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("Power name must not be empty".into());

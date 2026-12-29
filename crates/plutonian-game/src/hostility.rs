@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     GameState,
+    clan::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP},
     combat::{CombatSystems, ConfirmedHit},
     content::ContentId,
     enemy::EncounterClass,
@@ -82,6 +83,8 @@ impl DefenseGroup {
 /// A new camp is added here, or a checkpoint with its alarm is refused.
 const KNOWN_GROUPS: &[DefenseGroup] = &[
     OUTPOST_GROUP,
+    HUNTING_CAMP_GROUP,
+    BASIN_PATROL_GROUP,
     #[cfg(test)]
     tests::STORY_CAMP,
     #[cfg(test)]

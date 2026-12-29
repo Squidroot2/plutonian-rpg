@@ -1,5 +1,6 @@
 mod background_locations_ranks;
 mod bed_target_and_errors;
+mod clan_camps;
 pub(crate) mod common;
 mod corpse_loot;
 mod guard_and_cavern;
