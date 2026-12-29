@@ -489,12 +489,117 @@
                             id: "join_mystic",
                             when: [Background(mystic)],
                             effects: [SetOrderRank(novice)],
-                            text: "I thought I recognized the habit of someone who has trained before. Good — we can start from firm ground without pretending you are new to the cold.\n\nYou stand as a Novice of The Order now. Speak with Elder Ysolde in the scriptorium for inward study, or return to me when you wish to look outward.",
+                            text: "You already know how to steady your sight before you act. We will still walk the Novice steps in order, but your past training should make the first slates familiar.\n\nConsider yourself a Novice of The Order. When you are ready, ask me for your first outward lesson.",
                         ),
                         (
                             id: "join_plain",
                             effects: [SetOrderRank(novice)],
-                            text: "Then you are a Novice of The Order. Look first, act second. Elder Ysolde teaches inward Powers in the scriptorium, and I keep the outward study here.",
+                            text: "Good. A Novice begins by looking before projecting anything into the world. Consider yourself inducted into The Order. When you are ready, ask me for your first outward lesson.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_frost_pulse",
+                    label: "Teach me Frost Pulse.",
+                    when: [OrderRankAtLeast(novice), CanStartOnFact(quest: "outward_frost_pulse", fact: "accepted_brannoc_frost_pulse")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("frost_pulse")],
+                            effects: [RecordFact("already_knew_frost_pulse"), RecordFact("accepted_brannoc_frost_pulse")],
+                            text: "You already hold Frost Pulse in memory, so keep the spare manual for someone greener. Show me the pulse once when you are ready, and then report back.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "frost_pulse_manual", count: 1)],
+                            effects: [GiveItem(item: "frost_pulse_manual", count: 1), RecordFact("accepted_brannoc_frost_pulse")],
+                            text: "Take this Frost Pulse manual. It asks for steady Focus before the words settle; if it will not yield yet, train and confirm your Focus at a bed, then read it. Cast the pulse once in practice and return to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is too full for the manual. Make room for it and come back when you can carry it.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_frost_pulse",
+                    label: "I have practiced Frost Pulse.",
+                    when: [ExpectsFact("reported_brannoc_frost_pulse")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_frost_pulse")],
+                            text: "Cleanly released. A pulse reaches everyone around you, friend or foe, so remember where you stand before you spend it. Ask when you are ready for Rime Bolt.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_rime_bolt",
+                    label: "Teach me Rime Bolt.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("outward_frost_pulse"), CanStartOnFact(quest: "outward_rime_bolt", fact: "accepted_brannoc_rime_bolt")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("rime_bolt")],
+                            effects: [RecordFact("already_knew_rime_bolt"), RecordFact("accepted_brannoc_rime_bolt")],
+                            text: "You already know Rime Bolt, so we will save the manual for another Novice. Cast it once to demonstrate control, then report back to me.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "rime_bolt_manual", count: 1)],
+                            effects: [GiveItem(item: "rime_bolt_manual", count: 1), RecordFact("accepted_brannoc_rime_bolt")],
+                            text: "Rime Bolt trades raw bite for a cold that slows what it strikes. Carry this manual until your permanent Focus can hold it, study it, cast the bolt once, and come back to tell me how it felt.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack has no space for the manual. Clear a slot and I will hand it over.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_rime_bolt",
+                    label: "I have practiced Rime Bolt.",
+                    when: [ExpectsFact("reported_brannoc_rime_bolt")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_rime_bolt")],
+                            text: "Well done. Patience and spacing win more fights than noise ever will. When your Focus is ready, ask me for Crystal Lance.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "accept_crystal_lance",
+                    label: "Teach me Crystal Lance.",
+                    when: [OrderRankAtLeast(novice), QuestComplete("outward_rime_bolt"), CanStartOnFact(quest: "outward_crystal_lance", fact: "accepted_brannoc_crystal_lance")],
+                    reply: Outcomes([
+                        (
+                            id: "already_knows",
+                            when: [KnowsPower("crystal_lance")],
+                            effects: [RecordFact("already_knew_crystal_lance"), RecordFact("accepted_brannoc_crystal_lance")],
+                            text: "Crystal Lance is already yours. No sense wasting a second copy of the manual. Fire it once in practice and report back when it is done.",
+                        ),
+                        (
+                            id: "accept",
+                            when: [CanCarry(item: "crystal_lance_manual", count: 1)],
+                            effects: [GiveItem(item: "crystal_lance_manual", count: 1), RecordFact("accepted_brannoc_crystal_lance")],
+                            text: "Crystal Lance is the sharpest lesson we give a Novice. Take the manual, build your permanent Focus at a bed if you must, study it, cast the lance once, and return to me.",
+                        ),
+                        (
+                            id: "bag_full",
+                            text: "Your pack is full. Make room before taking the Crystal Lance manual.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_crystal_lance",
+                    label: "I have practiced Crystal Lance.",
+                    when: [ExpectsFact("reported_brannoc_crystal_lance")],
+                    reply: Outcomes([
+                        (
+                            id: "reported",
+                            effects: [RecordFact("reported_brannoc_crystal_lance")],
+                            text: "Steady sight and a clean release. You have finished every outward lesson we ask of a Novice. Carry that discipline beyond the ridge.",
                         ),
                     ]),
                 ),

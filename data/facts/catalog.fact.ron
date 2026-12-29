@@ -33,4 +33,13 @@
     (id: "accepted_ysolde_mending", description: "The player accepted Elder Ysolde's Mending lesson."),
     (id: "already_knew_mending", description: "The player already knew Mending when accepting Elder Ysolde's lesson."),
     (id: "reported_ysolde_mending", description: "The player reported practicing Mending to Elder Ysolde."),
+    (id: "accepted_brannoc_frost_pulse", description: "Elder Brannoc started the player's Frost Pulse lesson."),
+    (id: "already_knew_frost_pulse", description: "The player already knew Frost Pulse when accepting Elder Brannoc's lesson."),
+    (id: "reported_brannoc_frost_pulse", description: "The player reported practicing Frost Pulse to Elder Brannoc."),
+    (id: "accepted_brannoc_rime_bolt", description: "Elder Brannoc started the player's Rime Bolt lesson."),
+    (id: "already_knew_rime_bolt", description: "The player already knew Rime Bolt when accepting Elder Brannoc's lesson."),
+    (id: "reported_brannoc_rime_bolt", description: "The player reported practicing Rime Bolt to Elder Brannoc."),
+    (id: "accepted_brannoc_crystal_lance", description: "Elder Brannoc started the player's Crystal Lance lesson."),
+    (id: "already_knew_crystal_lance", description: "The player already knew Crystal Lance when accepting Elder Brannoc's lesson."),
+    (id: "reported_brannoc_crystal_lance", description: "The player reported practicing Crystal Lance to Elder Brannoc."),
 ]

@@ -111,4 +111,115 @@
         ],
         completion: "You studied and cast Mending and reported back to Elder Ysolde, completing the inward Novice track.",
     ),
+    (
+        id: "outward_frost_pulse",
+        title: "Frost Pulse",
+        completion_xp: 50,
+        summary: "Elder Brannoc began your outward Novice training with Frost Pulse, a short-range shockwave that slows nearby targets.",
+        depends_on: ["brannoc"],
+        starts_when: [HasFact("accepted_brannoc_frost_pulse")],
+        first_objective: "study_frost_pulse",
+        objectives: [
+            (
+                id: "study_frost_pulse",
+                title: "Study the Frost Pulse manual",
+                directions: "Read the Frost Pulse manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("frost_pulse"), to: Objective("practice_frost_pulse")),
+                    (when: HasFact("already_knew_frost_pulse"), to: Objective("practice_frost_pulse"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_frost_pulse",
+                title: "Cast Frost Pulse",
+                directions: "Demonstrate Frost Pulse by casting it once. Select it in your Powers wheel and hold the cast key until the pulse releases.",
+                transitions: [
+                    (when: CastPower("frost_pulse"), to: Objective("report_frost_pulse")),
+                ],
+            ),
+            (
+                id: "report_frost_pulse",
+                title: "Report back to Elder Brannoc",
+                directions: "Return to Elder Brannoc in Clara Abbey's quiet study and let him know you practiced Frost Pulse.",
+                transitions: [
+                    (when: HasFact("reported_brannoc_frost_pulse"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Frost Pulse and reported back to Elder Brannoc.",
+    ),
+    (
+        id: "outward_rime_bolt",
+        title: "Rime Bolt",
+        completion_xp: 70,
+        summary: "Elder Brannoc taught you Rime Bolt, a crystalline projectile that chills and slows whatever it strikes.",
+        depends_on: ["brannoc"],
+        starts_when: [HasFact("accepted_brannoc_rime_bolt")],
+        first_objective: "study_rime_bolt",
+        objectives: [
+            (
+                id: "study_rime_bolt",
+                title: "Study the Rime Bolt manual",
+                directions: "Read the Rime Bolt manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("rime_bolt"), to: Objective("practice_rime_bolt")),
+                    (when: HasFact("already_knew_rime_bolt"), to: Objective("practice_rime_bolt"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_rime_bolt",
+                title: "Cast Rime Bolt",
+                directions: "Demonstrate Rime Bolt by casting it once. Select it in your Powers wheel and hold the cast key until the bolt releases.",
+                transitions: [
+                    (when: CastPower("rime_bolt"), to: Objective("report_rime_bolt")),
+                ],
+            ),
+            (
+                id: "report_rime_bolt",
+                title: "Report back to Elder Brannoc",
+                directions: "Return to Elder Brannoc in Clara Abbey's quiet study and let him know you practiced Rime Bolt.",
+                transitions: [
+                    (when: HasFact("reported_brannoc_rime_bolt"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Rime Bolt and reported back to Elder Brannoc.",
+    ),
+    (
+        id: "outward_crystal_lance",
+        title: "Crystal Lance",
+        completion_xp: 90,
+        summary: "Elder Brannoc taught you Crystal Lance, a fast, heavy projectile at the top of the Novice Focus band.",
+        depends_on: ["brannoc"],
+        starts_when: [HasFact("accepted_brannoc_crystal_lance")],
+        first_objective: "study_crystal_lance",
+        objectives: [
+            (
+                id: "study_crystal_lance",
+                title: "Study the Crystal Lance manual",
+                directions: "Read the Crystal Lance manual in your backpack. If your permanent Focus is not yet high enough, train and confirm Focus at a bed before studying it.",
+                transitions: [
+                    (when: LearnedPower("crystal_lance"), to: Objective("practice_crystal_lance")),
+                    (when: HasFact("already_knew_crystal_lance"), to: Objective("practice_crystal_lance"), credit_early: true),
+                ],
+            ),
+            (
+                id: "practice_crystal_lance",
+                title: "Cast Crystal Lance",
+                directions: "Demonstrate Crystal Lance by casting it once. Select it in your Powers wheel and hold the cast key until the lance fires.",
+                transitions: [
+                    (when: CastPower("crystal_lance"), to: Objective("report_crystal_lance")),
+                ],
+            ),
+            (
+                id: "report_crystal_lance",
+                title: "Report back to Elder Brannoc",
+                directions: "Return to Elder Brannoc in Clara Abbey's quiet study and let him know you practiced Crystal Lance.",
+                transitions: [
+                    (when: HasFact("reported_brannoc_crystal_lance"), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You studied and cast Crystal Lance and reported back to Elder Brannoc, completing the outward Novice track.",
+    ),
 ]
