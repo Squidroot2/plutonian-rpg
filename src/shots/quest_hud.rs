@@ -81,7 +81,9 @@ pub(super) fn drive(mut drive: Drive) {
         ShotStep::QuestHud(Step::Settle(frames)) if frames > 0 => {
             *drive.step = ShotStep::QuestHud(Step::Settle(frames - 1));
         }
-        ShotStep::QuestHud(Step::Settle(_)) => {
+        ShotStep::QuestHud(Step::Settle(_))
+            if drive.quest_banners.is_empty() && drive.quest_banner_queue.is_empty() =>
+        {
             inspect(&drive);
             let entity = capture_to(&mut drive.commands, &drive.out.0, CAPTURE_FILE);
             *drive.step = ShotStep::QuestHud(Step::WaitCapture(entity));

@@ -53,6 +53,7 @@ impl QuestBannerQueue {
 pub struct QuestBanner {
     pub transition: QuestTransition,
     elapsed: f32,
+    duration: f32,
 }
 
 /// Full-width positioning wrapper for an active [`QuestBanner`].
@@ -148,15 +149,10 @@ fn update_banner(
     mut text: Query<&mut TextColor>,
 ) {
     let level_banner_active = !level_banners.is_empty();
-    let duration = if queue.is_empty() {
-        BANNER_SECONDS
-    } else {
-        QUEUED_BANNER_SECONDS
-    };
     let mut active = false;
     for (overlay, labels, mut banner, mut transform, mut panel, mut border) in &mut banners {
         banner.elapsed += time.delta_secs();
-        if banner.elapsed >= duration {
+        if banner.elapsed >= banner.duration {
             commands.entity(overlay.parent()).despawn();
             continue;
         }
@@ -169,7 +165,7 @@ fn update_banner(
         }
         let accent = accent_color(banner.transition.kind);
         let enter = 1.0 - (1.0 - (banner.elapsed / BANNER_ENTER_SECONDS).min(1.0)).powi(3);
-        let exit = (1.0 - (duration - banner.elapsed) / BANNER_EXIT_SECONDS).max(0.0);
+        let exit = (1.0 - (banner.duration - banner.elapsed) / BANNER_EXIT_SECONDS).max(0.0);
         let opacity = enter * (1.0 - exit);
         transform.set_if_neq(banner_pose(enter, exit));
         panel.set_if_neq(BackgroundColor(PANEL_COLOR.with_alpha(0.94 * opacity)));
@@ -185,11 +181,21 @@ fn update_banner(
         && !queue.is_empty()
         && let Some(transition) = queue.pending.pop_front()
     {
-        spawn_banner(&mut commands, transition, level_banner_active);
+        let duration = if queue.is_empty() {
+            BANNER_SECONDS
+        } else {
+            QUEUED_BANNER_SECONDS
+        };
+        spawn_banner(&mut commands, transition, level_banner_active, duration);
     }
 }
 
-fn spawn_banner(commands: &mut Commands, transition: QuestTransition, level_banner_active: bool) {
+fn spawn_banner(
+    commands: &mut Commands,
+    transition: QuestTransition,
+    level_banner_active: bool,
+    duration: f32,
+) {
     let accent = accent_color(transition.kind);
     let heading = banner_heading(transition.kind);
     let title = transition.title.clone();
@@ -214,6 +220,7 @@ fn spawn_banner(commands: &mut Commands, transition: QuestTransition, level_bann
                     QuestBanner {
                         transition,
                         elapsed: 0.0,
+                        duration,
                     },
                     Node {
                         flex_direction: FlexDirection::Column,
@@ -257,6 +264,20 @@ mod tests {
     use plutonian_game::quest::QuestId;
     use std::time::Duration;
 
+    const TICK: Duration = Duration::from_millis(20);
+
+    fn ticks_for(seconds: f32) -> usize {
+        let mut elapsed = Duration::ZERO;
+        let target = Duration::from_secs_f32(seconds);
+        let mut ticks = 0usize;
+        while elapsed <= target {
+            elapsed += TICK;
+            ticks += 1;
+        }
+        // Account for f32 accumulation across ticks and the despawn check occurring on the next frame.
+        ticks + 2
+    }
+
     fn test_app() -> App {
         let mut app = App::new();
         app.add_plugins((
@@ -265,9 +286,7 @@ mod tests {
             QuestBannerPlugin,
         ))
         .insert_state(GameState::Playing);
-        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            Duration::from_millis(20),
-        ));
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));
         app
     }
 
@@ -337,7 +356,10 @@ mod tests {
             active_banner(app.world_mut()).expect("first queued banner shows immediately");
         assert_eq!(shown, started);
         assert_eq!(top, percent(BANNER_TOP_PERCENT));
-        assert_eq!(labels, ["QUEST STARTED", "Alpha Quest"]);
+        assert_eq!(
+            labels,
+            [banner_heading(QuestTransitionKind::Started), "Alpha Quest"]
+        );
         assert!(ignores_pointer, "banner must not block pointer input");
         assert_eq!(
             app.world().resource::<QuestBannerQueue>().pending().len(),
@@ -358,13 +380,16 @@ mod tests {
         assert_eq!(restored_top, percent(BANNER_TOP_PERCENT));
 
         // Advancing past QUEUED_BANNER_SECONDS expires the first banner and shows the next.
-        for _ in 0..105 {
+        for _ in 0..ticks_for(QUEUED_BANNER_SECONDS) {
             app.update();
         }
         let (next_shown, _, next_labels, _) =
             active_banner(app.world_mut()).expect("second queued banner follows FIFO");
         assert_eq!(next_shown, completed);
-        assert_eq!(next_labels, ["QUEST COMPLETE", "Beta Quest"]);
+        assert_eq!(
+            next_labels,
+            [banner_heading(QuestTransitionKind::Completed), "Beta Quest"]
+        );
         assert_eq!(
             app.world().resource::<QuestBannerQueue>().pending().len(),
             1
@@ -382,8 +407,11 @@ mod tests {
         let (last_shown, _, last_labels, _) =
             active_banner(app.world_mut()).expect("failed transition displays");
         assert_eq!(last_shown, failed);
-        assert_eq!(last_labels, ["QUEST FAILED", "Gamma Quest"]);
-        for _ in 0..145 {
+        assert_eq!(
+            last_labels,
+            [banner_heading(QuestTransitionKind::Failed), "Gamma Quest"]
+        );
+        for _ in 0..ticks_for(BANNER_SECONDS) {
             app.update();
         }
         assert!(active_banner(app.world_mut()).is_none());

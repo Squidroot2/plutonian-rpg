@@ -490,6 +490,7 @@ impl Topic {
         if self.label.trim().is_empty() {
             return Err("needs a label".into());
         }
+        rules::reject_hardcoded_quest_banner(&self.opening)?;
         if self
             .min_charm
             .is_some_and(|rank| !(1..=MAX_RANK).contains(&rank))
@@ -3236,6 +3237,7 @@ mod tests {
             ("outcome", "Notes saved.\n\nRECIPE LEARNED / BATTERY", true),
             ("reply", "Keep moving.\n\nQUEST STARTED / TEST", false),
             ("reply", "Done.\n\nQUEST COMPLETE / TEST", false),
+            ("opening", "Listen.\n\nQUEST STARTED / TEST", false),
             ("refusal", "Not now.\n\nQUEST FAILED / TEST", false),
             ("notice", "Alert.\n\nQUEST COMPLETE / TEST", false),
             ("notice", "Clean text with no suffix.", true),
@@ -3259,6 +3261,9 @@ mod tests {
                         .find(|topic| matches!(topic.reply, Reply::Text(_)))
                         .expect("text reply topic");
                     topic.reply = Reply::Text(sample.into());
+                }
+                "opening" => {
+                    profile_mut(&mut catalog, NpcId::Nemi).topics[0].opening = sample.into();
                 }
                 "refusal" => {
                     profile_mut(&mut catalog, NpcId::Nemi).refusal = Some(sample.into());
