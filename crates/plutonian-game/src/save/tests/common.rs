@@ -1191,8 +1191,12 @@ pub(crate) fn reload_with_placements(
         let item = definition
             .body()
             .loot
-            .first()
-            .map_or(ItemKind::Scrap, |loot| loot.item);
+            .iter()
+            .find_map(|loot| match loot.reward {
+                crate::enemy::LootReward::Item(item) => Some(item),
+                crate::enemy::LootReward::Scrip => None,
+            })
+            .unwrap_or(ItemKind::Scrap);
         fresh.spawn((
             crate::world::SessionEntity,
             EncounterId::Added(entry.id),
