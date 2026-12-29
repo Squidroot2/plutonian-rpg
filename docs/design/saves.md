@@ -76,6 +76,34 @@ Normal area transitions refill naturally recovering actors on re-entry,
 day turnover applies to both resident entities and absent records,
 and bed saves merge resident state with the checkpoint view of absent records.
 
+## Checkpoint file
+
+A save is a small fixed-size header followed by one payload.
+
+The payload is the whole checkpoint, encoded once, in four sections named for the domain that owns them:
+player, gear, actors, and world.
+The JSON inspector shows the same record with the sections flattened into one object,
+so there is no second schema to keep in step.
+
+The header carries the format version, the payload codec and lengths,
+and a preview of the player name and day.
+It exists so listing saves costs the same however large a checkpoint grows:
+saves accumulate every night without a slot limit,
+so the picker reads only headers and keeps no cache, index, or sidecar file.
+The preview is derived from the checkpoint being written, and the checkpoint stays authoritative.
+The exact layout lives in
+[`header.rs`](../../crates/plutonian-game/src/save/header.rs).
+
+Errors are reported as early as the bytes read can show them:
+
+- A save with a malformed or unsupported header, or a length that disagrees with its file,
+  is listed as unreadable and can be deleted.
+- A readable preview does not promise that the save loads.
+  Choosing it reopens that one file, decodes its payload,
+  and checks it against the preview and every load rule.
+- A failed load explains itself and changes nothing:
+  the picker stays open, and the active save, rollback checkpoint, and paused world are kept.
+
 ## No backward compatibility
 
 The save format has no backward compatibility and no migrations.

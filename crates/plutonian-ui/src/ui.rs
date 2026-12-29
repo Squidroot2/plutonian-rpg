@@ -824,7 +824,7 @@ fn confirm_buttons(
     settings: Res<SettingsMenu>,
     mut picker: ResMut<SavePicker>,
     mut confirm: ResMut<PauseConfirm>,
-    mut slot: ResMut<SaveSlot>,
+    slot: Res<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -841,7 +841,7 @@ fn confirm_buttons(
             *choice,
             &mut confirm,
             &mut picker,
-            &mut slot,
+            &slot,
             &mut next,
             &mut exit,
         );
@@ -875,7 +875,7 @@ fn activate_confirm(
     choice: ConfirmChoice,
     confirm: &mut PauseConfirm,
     picker: &mut SavePicker,
-    slot: &mut SaveSlot,
+    slot: &SaveSlot,
     next: &mut NextState<GameState>,
     exit: &mut MessageWriter<AppExit>,
 ) {
@@ -886,7 +886,7 @@ fn activate_confirm(
     }
     match pending {
         Some(Action::Load) => {
-            slot.refresh();
+            // Choosing Load already refreshed the list before this prompt.
             if slot.available() {
                 picker.open();
             }

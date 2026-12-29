@@ -1286,25 +1286,19 @@ pub(crate) fn reordered_skills(catalog: &Skills) -> Skills {
     reordered
 }
 
+/// Write a correctly framed save whose contents skip the writer's validation.
+pub(crate) fn write_unchecked_save(path: &Path, snapshot: &Snapshot) {
+    save_io::write_checkpoint(path, &content_ids::to_stored(snapshot))
+        .expect("write unchecked save");
+}
+
 pub(crate) fn write_raw_skill_save(path: &Path, snapshot: &Snapshot, raw_id: &str, rank: u8) {
-    let mut progress_json =
-        serde_json::to_value(snapshot.progression.to_wire()).expect("wire progress JSON");
-    progress_json["skills"] = serde_json::json!({ raw_id: rank });
-    let mut wire_json =
-        serde_json::to_value(content_ids::wire_snapshot(snapshot)).expect("wire JSON");
-    wire_json["progression"] = progress_json;
-    let wire: content_ids::WireSnapshot =
-        serde_json::from_value(wire_json).expect("mutated wire snapshot");
-    let collected: BTreeSet<String> = snapshot
-        .collected_pickups
-        .iter()
-        .map(|id| id.as_str().to_owned())
-        .collect();
-    let base = bitcode::encode(&(wire, collected));
-    let npcs = content_ids::wire_npcs(&snapshot.npcs);
-    let mut bytes = HEADER.to_vec();
-    bytes.extend(bitcode::encode(&(base, npcs)));
-    fs::write(path, bytes).expect("write raw skill save");
+    let mut json =
+        serde_json::to_value(content_ids::to_stored(snapshot)).expect("stored checkpoint JSON");
+    json["progression"]["skills"] = serde_json::json!({ raw_id: rank });
+    let stored: sections::StoredCheckpoint =
+        serde_json::from_value(json).expect("mutated stored checkpoint");
+    save_io::write_checkpoint(path, &stored).expect("write raw skill save");
 }
 
 /// Console bypasses can leave attribute minimums unmet or perks cut off

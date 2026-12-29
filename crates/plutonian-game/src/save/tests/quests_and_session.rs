@@ -9,15 +9,8 @@ fn tracked_quests_survive_the_save_codec() {
     let mut checkpoint = read_save(&file).expect("bed checkpoint");
     assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.key().to_owned()]);
 
-    let write_checkpoint = |snapshot: &Snapshot| {
-        let npcs = content_ids::wire_npcs(&snapshot.npcs);
-        let mut bytes = HEADER.to_vec();
-        bytes.extend(bitcode::encode(&(content_ids::encode(snapshot), npcs)));
-        fs::write(&file, bytes).expect("rewrite checkpoint");
-    };
-
     checkpoint.journal.tracked.clear();
-    write_checkpoint(&checkpoint);
+    write_unchecked_save(&file, &checkpoint);
     let loaded = read_save(&file).expect("empty tracked list checkpoint");
     assert!(
         loaded.journal.tracked.is_empty(),
@@ -50,7 +43,7 @@ fn tracked_quests_survive_the_save_codec() {
         "the fixture journal tracks a full list of active quests"
     );
     checkpoint.journal = journal.snapshot();
-    write_checkpoint(&checkpoint);
+    write_unchecked_save(&file, &checkpoint);
     let loaded = read_save(&file).expect("full tracked list checkpoint");
     assert_eq!(
         loaded.journal.tracked,
@@ -117,10 +110,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
     snapshot.checkpoint_bed = ContentId::new("no_such_bed");
-    let npcs = content_ids::wire_npcs(&snapshot.npcs);
-    let mut bytes = HEADER.to_vec();
-    bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
-    fs::write(&file, bytes).expect("write snapshot naming an unknown bed");
+    write_unchecked_save(&file, &snapshot);
 
     let error = read_save(&file)
         .err()
@@ -128,10 +118,9 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
     assert!(error.to_string().contains("no_such_bed"), "{error}");
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
     assert!(
-        slot.entries[0].name.is_none(),
-        "unknown checkpoint bed is listed as unreadable"
+        slot.entries[0].name.is_some(),
+        "listing previews the header without judging the payload"
     );
-    assert_eq!(slot.entries[0].day, None);
     let mut run = RunSave::default();
     assert!(
         !slot.load_into(
@@ -163,11 +152,8 @@ fn inspector_rejects_decodable_but_invalid_saved_contents() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
-    snapshot.player_name.clear();
-    let npcs = content_ids::wire_npcs(&snapshot.npcs);
-    let mut bytes = HEADER.to_vec();
-    bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
-    fs::write(&file, bytes).expect("write invalid snapshot");
+    snapshot.npcs.remove(&NpcId::Nemi);
+    write_unchecked_save(&file, &snapshot);
     let error = crate::save::read_document(&file).expect_err("invalid snapshot rejected");
     assert!(error.to_string().contains("Invalid save contents"));
 }

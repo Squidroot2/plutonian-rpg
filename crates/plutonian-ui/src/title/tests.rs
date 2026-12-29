@@ -6,6 +6,7 @@ use super::{
 };
 use crate::settings::SettingsMenu;
 use bevy::{asset::AssetPlugin, prelude::*, state::app::StatesPlugin};
+use plutonian_game::content::ContentId;
 use plutonian_game::{
     GameState,
     content::{AppearanceChoices, SurfaceRole, test_items},
@@ -15,15 +16,13 @@ use plutonian_game::{
     quest::QuestJournal,
     save::{
         CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
-        test_support::{TestDirectory, bed_world, interact_with, set_save_modified},
+        test_support::{TestDirectory, bed_world, decoded_saves, interact_with, set_save_modified},
     },
 };
-use std::path::Path;
+use std::{fs, path::Path};
 
-/// Open the save picker on the title or pause screen, optionally step
-/// down to the older file, confirm with Menu Action, and return the
-/// checkpoint the picker loaded.
-fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
+/// A title or pause screen whose picker lists the saves in `dir`.
+fn picker_app(dir: &Path, title: bool) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
         .init_asset::<Image>()
@@ -53,6 +52,14 @@ fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
             .insert_resource(plutonian_game::content::test_backgrounds().clone());
     }
     app.update();
+    app
+}
+
+/// Open the save picker on the title or pause screen, optionally step
+/// down to the older file, confirm with Menu Action, and return the
+/// checkpoint the picker loaded.
+fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
+    let mut app = picker_app(dir, title);
     app.world_mut().resource_mut::<SavePicker>().open();
     app.update();
     if older {
@@ -360,6 +367,130 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
     assert_eq!(older.checkpoint_bed, STARTING_TENT_BED);
     assert_eq!(older.inventory.count(ItemKind::Battery), 3);
     assert_eq!(older.inventory.count(ItemKind::Scrap), 0);
+}
+
+/// Open the picker, highlight the row `index`, and press Menu Action.
+fn choose_save(app: &mut App, index: usize) {
+    app.world_mut().resource_mut::<SavePicker>().open();
+    app.update();
+    for _ in 0..index {
+        tap(app, KeyCode::ArrowDown);
+        app.update();
+    }
+    tap(app, KeyCode::Enter);
+    app.update();
+}
+
+#[test]
+fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
+    for title in [true, false] {
+        let screen = if title {
+            GameState::Title
+        } else {
+            GameState::Paused
+        };
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        interact_with(&mut world, bed);
+        let second = dir.path();
+        set_save_modified(&second, 100);
+        interact_with(&mut world, bed);
+        let first = dir.path();
+        set_save_modified(&first, 200);
+        let valid = fs::read(&second).expect("read a bed save");
+
+        let mut app = picker_app(&dir.0, title);
+        assert!(decoded_saves(&dir.0).is_empty(), "listing decodes nothing");
+        choose_save(&mut app, 0);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(screen);
+        app.update();
+        choose_save(&mut app, 1);
+        assert_eq!(decoded_saves(&dir.0), [first.clone(), second.clone()]);
+
+        // Make `first` the active save again, then fail on a third one.
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(screen);
+        app.update();
+        choose_save(&mut app, 0);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(screen);
+        app.update();
+        let mut unresolved = app
+            .world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("active checkpoint")
+            .clone();
+        unresolved.recipes.learn(ContentId::new("removed_recipe"));
+        let mut writer = SaveSlot::open(Some(dir.0.clone()));
+        writer
+            .save(unresolved, &mut RunSave::default())
+            .expect("write a save with a retired reference");
+        let unresolved = fs::read(writer.active_path().expect("written path"))
+            .expect("read the unresolved save");
+        fs::remove_file(writer.active_path().expect("written path")).expect("remove it");
+
+        // Byte 8 starts the header day and byte 20 the header name.
+        let edited = |at: usize| {
+            let mut bytes = valid.clone();
+            bytes[at] ^= 1;
+            bytes
+        };
+        let mut garbled = valid.clone();
+        garbled[128..].fill(0xFF);
+        let third = dir.0.join("third.save");
+        // (label, bytes when listed, bytes when chosen, expected error)
+        let cases = [
+            ("missing file", valid.clone(), None, "missing"),
+            ("changed preview", valid.clone(), Some(edited(8)), "changed"),
+            ("malformed body", garbled.clone(), Some(garbled), ""),
+            ("day mismatch", edited(8), Some(edited(8)), "does not match"),
+            (
+                "name mismatch",
+                edited(20),
+                Some(edited(20)),
+                "does not match",
+            ),
+            (
+                "rejected reference",
+                unresolved.clone(),
+                Some(unresolved),
+                "removed_recipe",
+            ),
+        ];
+        for (label, listed, chosen, expected) in cases {
+            fs::write(&third, listed).expect("write the third save");
+            set_save_modified(&third, 300);
+            app.world_mut().resource_mut::<SaveSlot>().refresh();
+            match chosen {
+                Some(bytes) => fs::write(&third, bytes).expect("rewrite the third save"),
+                None => fs::remove_file(&third).expect("remove the third save"),
+            }
+            let before: *const Snapshot = app
+                .world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("active checkpoint");
+            choose_save(&mut app, 0);
+            let world = app.world();
+            let slot = world.resource::<SaveSlot>();
+            let error = slot.error().expect("load error");
+            assert!(error.contains(expected), "{label}: {error}");
+            assert_eq!(slot.active_path(), Some(first.as_path()), "{label}");
+            let after = world.resource::<RunSave>().checkpoint().expect("retained");
+            assert!(std::ptr::eq(before, after), "{label}");
+            assert_eq!(
+                *world.resource::<State<GameState>>().get(),
+                screen,
+                "{label}"
+            );
+            assert!(world.resource::<SavePicker>().is_open(), "{label}");
+        }
+    }
 }
 
 /// A title screen with the catalogs the whole new-game flow reads.

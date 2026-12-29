@@ -536,7 +536,7 @@ fn navigate(
     mut settings: ResMut<SettingsMenu>,
     next: Res<NextState<GameState>>,
     mut exit: MessageWriter<AppExit>,
-    slot: Res<SaveSlot>,
+    mut slot: ResMut<SaveSlot>,
     mut entry: ResMut<NameEntry>,
     mut name: ResMut<plutonian_game::player::NewPlayerName>,
     mut input: MessageReader<KeyboardInput>,
@@ -624,7 +624,7 @@ fn navigate(
     if bindings.just_pressed(Control::MenuAction, &keys) {
         activate(
             selection.0,
-            &slot,
+            &mut slot,
             &mut settings,
             &mut exit,
             (&mut entry, &mut creation),
@@ -657,7 +657,7 @@ fn click(
     mut settings: ResMut<SettingsMenu>,
     next: Res<NextState<GameState>>,
     mut exit: MessageWriter<AppExit>,
-    slot: Res<SaveSlot>,
+    mut slot: ResMut<SaveSlot>,
     mut entry: ResMut<NameEntry>,
     mut picker: ResMut<picker::SavePicker>,
     profession: Res<ProfessionPicker>,
@@ -675,7 +675,7 @@ fn click(
     {
         activate(
             action,
-            &slot,
+            &mut slot,
             &mut settings,
             &mut exit,
             (&mut entry, &mut creation),
@@ -686,7 +686,7 @@ fn click(
 
 fn activate(
     action: MenuAction,
-    slot: &SaveSlot,
+    slot: &mut SaveSlot,
     settings: &mut SettingsMenu,
     exit: &mut MessageWriter<AppExit>,
     (entry, creation): (&mut NameEntry, &mut CharacterCreation),
@@ -698,7 +698,13 @@ fn activate(
             *entry = NameEntry::default();
             creation.start();
         }
-        MenuAction::Load if slot.available() => picker.open(),
+        // List again so a save changed on disk can be picked after a refusal.
+        MenuAction::Load if slot.available() => {
+            slot.refresh();
+            if slot.available() {
+                picker.open();
+            }
+        }
         MenuAction::Load => {}
         MenuAction::Settings => settings.open(),
         MenuAction::Quit => {

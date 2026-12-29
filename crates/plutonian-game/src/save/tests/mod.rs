@@ -2,6 +2,7 @@ mod bed_target_and_errors;
 mod clan_camps;
 pub(crate) mod common;
 mod corpse_loot;
+mod file_format;
 mod guard_and_cavern;
 mod interior;
 mod live_records;

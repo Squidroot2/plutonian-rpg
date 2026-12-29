@@ -1,11 +1,13 @@
 mod capture;
 mod clock;
 mod content_ids;
+mod header;
 mod live;
 mod plugin;
 mod save;
 #[path = "io.rs"]
 mod save_io;
+mod sections;
 mod slot;
 mod snapshot;
 mod systems;
@@ -22,14 +24,15 @@ use capture::{
     collected_pickups_after_renewal,
 };
 use clock::next_sleep_clock;
+use header::FileHeader;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
-use save_io::{invalid_save, next_save_path, write_save};
+use save_io::{SaveFile, invalid_save, next_save_path, write_save};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
 #[cfg(test)]
-use save_io::validate_fixture_placements;
+use save_io::{read_save, validate_fixture_placements};
 
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;

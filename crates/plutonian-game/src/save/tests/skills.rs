@@ -216,11 +216,13 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
             !slot.load_into(0, &mut run, test_save_catalogs(&areas, &npcs, catalog)),
             "{label} must be rejected"
         );
+        assert!(
+            slot.entries[0].name.is_some(),
+            "{label} still previews from its header"
+        );
+        let error = slot.error().expect("load rejection error");
         if let Some(expected) = expected_error {
-            let error = slot.error().expect("catalog rejection error");
             assert!(error.contains(expected), "{label}: {error}");
-        } else {
-            assert!(slot.entries[0].name.is_none(), "{label} is unreadable");
         }
         assert_eq!(fs::read(&bad_path).expect("invalid file untouched"), before);
         assert_eq!(

@@ -25,8 +25,27 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{Duration, UNIX_EPOCH},
 };
+
+static DECODED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub(super) fn record_decode(path: &Path) {
+    DECODED.lock().expect("decode log").push(path.to_owned());
+}
+
+/// Every save under `directory` whose payload has been decoded, in order.
+/// Tests own unique directories, so parallel tests do not interfere.
+pub fn decoded_saves(directory: &Path) -> Vec<PathBuf> {
+    DECODED
+        .lock()
+        .expect("decode log")
+        .iter()
+        .filter(|path| path.starts_with(directory))
+        .cloned()
+        .collect()
+}
 
 pub struct TestDirectory(pub PathBuf);
 
