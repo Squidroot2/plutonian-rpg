@@ -1,4 +1,4 @@
-use crate::content::{AreaPointLightDefinition, Areas, PointLightProfileDefinition};
+use crate::content::{AreaId, AreaPointLightDefinition, Areas, PointLightProfileDefinition};
 use bevy::prelude::*;
 
 use super::{SessionEntity, SpawnAreaContent, WorldLayout};
@@ -18,6 +18,30 @@ pub(super) fn build_point_light(
     }
 }
 
+fn spawn_point_light(
+    commands: &mut Commands,
+    areas: &Areas,
+    area_id: AreaId,
+    site: &AreaPointLightDefinition,
+) {
+    let profile = areas
+        .point_light_profiles
+        .iter()
+        .find(|profile| profile.id == site.profile)
+        .expect("validated point-light profile reference");
+    let position = areas
+        .local_to_world(area_id, site.position_local)
+        .expect("validated point-light world position");
+    let mut entity = commands.spawn((
+        SessionEntity,
+        build_point_light(profile, site),
+        Transform::from_xyz(position[0], position[1], position[2]),
+    ));
+    if let Some(name) = &site.name {
+        entity.insert(Name::new(name.clone()));
+    }
+}
+
 /// Spawn the authored static lights as owned members of each Campaign Area.
 pub(super) fn spawn_area_point_lights(
     event: On<SpawnAreaContent>,
@@ -32,29 +56,24 @@ pub(super) fn spawn_area_point_lights(
         return;
     };
     for site in &area.point_lights {
-        let profile = areas
-            .point_light_profiles
-            .iter()
-            .find(|profile| profile.id == site.profile)
-            .expect("validated point-light profile reference");
-        let position = areas
-            .local_to_world(event.area, site.position_local)
-            .expect("validated point-light world position");
-        let mut entity = commands.spawn((
-            SessionEntity,
-            build_point_light(profile, site),
-            Transform::from_xyz(position[0], position[1], position[2]),
-        ));
-        if let Some(name) = &site.name {
-            entity.insert(Name::new(name.clone()));
-        }
+        spawn_point_light(&mut commands, &areas, event.area, site);
+    }
+}
+
+/// Spawn the marked Nivalis outpost subset for standalone exterior art previews.
+pub fn spawn_outpost_preview_lights(commands: &mut Commands, areas: &Areas) {
+    let Some(area) = areas.get(AreaId::NivalisBasin) else {
+        return;
+    };
+    for site in area.point_lights.iter().filter(|site| site.outpost_preview) {
+        spawn_point_light(commands, areas, AreaId::NivalisBasin, site);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{AreaId, ContentId};
+    use crate::content::ContentId;
 
     #[test]
     fn newly_authored_profile_and_site_follow_a_shifted_area_origin() {
@@ -79,6 +98,7 @@ mod tests {
             lumens: 23_000.0,
             range_m: 9.0,
             name: Some("Data-only test light".to_owned()),
+            outpost_preview: false,
         });
 
         let mut app = App::new();

@@ -386,7 +386,6 @@ fn spawn_surface(
         return;
     }
     if assets.area_scenes(AreaId::NivalisBasin).is_some() {
-        spawn_outpost_lights(&mut commands);
         crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
     } else {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
@@ -402,51 +401,10 @@ fn spawn_surface(
         *layout,
         journal.beacon_powered(),
     );
-    if *layout == WorldLayout::Campaign {
-        spawn_surface_point_lights(&mut commands, *layout);
-    } else {
-        spawn_lights(&mut commands, *layout);
+    if *layout == WorldLayout::SmokeArena {
+        spawn_smoke_arena_lights(&mut commands);
     }
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
-}
-
-pub fn spawn_outpost_lights(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        Name::new("Starting tent lantern"),
-        PointLight {
-            color: Color::srgb(1.0, 0.57, 0.28),
-            intensity: 7_500.0,
-            range: 6.0,
-            ..default()
-        },
-        Transform::from_xyz(7.82, 0.32, -4.50),
-    ));
-    crate::crossing::village::light_homes(commands);
-    for x in [-36.55, -23.45] {
-        commands.spawn((
-            SessionEntity,
-            Name::new("Perimeter gate lamp"),
-            PointLight {
-                color: Color::srgb(1.0, 0.53, 0.22),
-                intensity: 32_000.0,
-                range: 16.0,
-                ..default()
-            },
-            Transform::from_xyz(x, 3.6, 23.5),
-        ));
-    }
-    commands.spawn((
-        SessionEntity,
-        Name::new("Perimeter gate skylight"),
-        PointLight {
-            color: Color::srgb(0.42, 0.60, 0.88),
-            intensity: 55_000.0,
-            range: 24.0,
-            ..default()
-        },
-        Transform::from_xyz(-30.0, 7.0, 20.0),
-    ));
 }
 
 fn spawn_player(
@@ -771,7 +729,7 @@ pub fn apply_directional_shadows(
 }
 
 /// The key light and the aurora fill, shared by every Area under open sky.
-pub(crate) fn spawn_sky_lights(commands: &mut Commands) {
+pub fn spawn_sky_lights(commands: &mut Commands) {
     // The key light spawns at the High defaults; the directional-shadows
     // preference is applied on the next frame by `apply_directional_shadows`,
     // which keeps this spawn helper shared with the art preview unchanged.
@@ -803,43 +761,23 @@ pub(crate) fn spawn_sky_lights(commands: &mut Commands) {
     ));
 }
 
-/// Spawn the standalone directional sky pair and Nivalis surface point lights.
-/// Campaign outdoor Areas receive their directional pair from
-/// [`sky::spawn_outdoor_sky`] instead.
-pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
+/// Spawn the standalone SmokeArena directional sky pair and two courtyard fills.
+pub(crate) fn spawn_smoke_arena_lights(commands: &mut Commands) {
     spawn_sky_lights(commands);
-    spawn_surface_point_lights(commands, layout);
-}
-
-/// Spawn Nivalis Basin's static courtyard point lights.
-pub fn spawn_surface_point_lights(commands: &mut Commands, layout: WorldLayout) {
     for (position, color, intensity, range) in [
         (
             Vec3::new(-7.0, 3.0, 2.0),
             Color::srgb(1.0, 0.63, 0.33),
-            52000.0,
+            52_000.0,
             13.0,
         ),
         (
-            if layout == WorldLayout::Campaign {
-                Vec3::new(4.5, 3.0, -1.5)
-            } else {
-                Vec3::new(8.0, 3.0, -2.0)
-            },
+            Vec3::new(8.0, 3.0, -2.0),
             Color::srgb(1.0, 0.63, 0.33),
-            52000.0,
+            52_000.0,
             13.0,
-        ),
-        (
-            Vec3::new(0.0, 4.5, -117.0),
-            Color::srgb(0.15, 0.8, 1.0),
-            40000.0,
-            20.0,
         ),
     ] {
-        if layout == WorldLayout::SmokeArena && position.z < -20.0 {
-            continue;
-        }
         commands.spawn((
             SessionEntity,
             PointLight {
@@ -1252,11 +1190,11 @@ mod tests {
     }
 
     #[test]
-    fn spawn_lights_marks_only_the_key_light_at_the_high_defaults() {
+    fn smoke_arena_lights_spawn_only_sky_pair_and_two_courtyard_fills() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_systems(Startup, |mut commands: Commands| {
-                spawn_lights(&mut commands, WorldLayout::Campaign)
+                spawn_smoke_arena_lights(&mut commands)
             });
         app.update();
 
@@ -1266,7 +1204,7 @@ mod tests {
         let mut marked_iter = marked.iter(app.world());
         let (key_entity, key_light, key_cascade) = marked_iter
             .next()
-            .expect("spawn_lights marks exactly the surface key light");
+            .expect("spawn_smoke_arena_lights marks exactly the surface key light");
         assert!(marked_iter.next().is_none(), "only one key light spawns");
         assert!(
             key_light.shadow_maps_enabled && key_light.contact_shadows_enabled,
@@ -1284,7 +1222,7 @@ mod tests {
         let (fill_entity, _, fill_light) = fills
             .iter(app.world())
             .find(|(_, name, _)| name.as_str() == "Aurora fill")
-            .expect("spawn_lights spawns the aurora fill");
+            .expect("spawn_smoke_arena_lights spawns the aurora fill");
         assert!(
             !app.world()
                 .entity(fill_entity)
@@ -1298,6 +1236,17 @@ mod tests {
         assert_ne!(
             fill_entity, key_entity,
             "the fill is not the marked key light"
+        );
+
+        let mut points = app.world_mut().query::<(&PointLight, &Transform)>();
+        let mut positions: Vec<Vec3> = points
+            .iter(app.world())
+            .map(|(_, transform)| transform.translation)
+            .collect();
+        positions.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(
+            positions,
+            vec![Vec3::new(-7.0, 3.0, 2.0), Vec3::new(8.0, 3.0, -2.0)]
         );
     }
 

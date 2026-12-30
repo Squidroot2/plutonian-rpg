@@ -9,18 +9,19 @@ pub(crate) use plutonian_game::test_app;
 /// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
 pub use plutonian_game::travel;
 pub(crate) use plutonian_game::{
-    GameState, allied, appearance, attributes, audio_mix, blocking, camera, cave, clan,
-    clara_abbey, combat, combat_audio, combat_feedback, config, consumables, content, crafting,
-    crossing, dialogue, dungeon, enemy, equipment, experience, footing_drill, guard, hostility,
-    inn_cellar, interaction, inventory, lantern, level, loading, music, navigation, nemi,
-    npc_flight, npc_route, paths, player, powers, practice_dummy, quest, ranged, save,
-    simulation_level, skills, statuses, storage, trading, trapper_ridge, weapon, world,
-    world_rules, worm, worm_nest,
+    GameState, allied, appearance, attributes, audio_mix, blocking, camera, clan, clara_abbey,
+    combat, combat_audio, combat_feedback, config, consumables, content, crafting, crossing,
+    dialogue, dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
+    interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight, npc_route,
+    paths, player, powers, practice_dummy, quest, ranged, save, simulation_level, skills, statuses,
+    storage, trading, trapper_ridge, weapon, world, world_rules, worm, worm_nest,
 };
 #[cfg(test)]
 pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
 #[cfg(any(test, feature = "smoke"))]
-pub(crate) use plutonian_game::{charger_roach, controls, player_menu, spitter_roach, terrain};
+pub(crate) use plutonian_game::{
+    cave, charger_roach, controls, player_menu, spitter_roach, terrain,
+};
 #[cfg(any(test, feature = "headless"))]
 pub mod golden_capture;
 #[cfg(test)]
@@ -332,7 +333,6 @@ fn add_game_plugins(
             nemi::NemiPlugin,
             guard::GuardPlugin,
             ui::loot_ui::LootUiPlugin,
-            cave::CavePlugin,
             crossing::CrossingPlugin,
             worm_nest::WormNestPlugin,
         ))

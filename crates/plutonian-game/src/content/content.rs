@@ -46,6 +46,7 @@ pub use plutonian_appearance::{
     SurfaceRole, marking_fit,
 };
 pub(crate) use plutonian_content::catalog_id;
+use plutonian_content::parse_ron;
 pub use plutonian_content::{
     ActorCapability, ActorKind, AreaBackdropDefinition, AreaDefinition, AreaId, AreaKind,
     AreaPointLightDefinition, AreaScene, AreaTransition, Areas, BedDefinition, CROSSING_INN_BED,
@@ -59,7 +60,7 @@ pub use plutonian_content::{
     StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
     StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
     Statuses, StoryEffect, TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path,
-    positive, read_ron,
+    positive, read_catalog, read_ron,
 };
 pub use plutonian_content::{
     BackgroundId, Backgrounds, Recipe, RecipeStack, RecipeStation, Recipes, ShopDefinition, ShopId,
@@ -73,7 +74,6 @@ pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };
 pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
-use plutonian_content::{parse_ron, read_catalog};
 use std::{io, marker::PhantomData, time::Instant};
 
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.
