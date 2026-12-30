@@ -63,13 +63,13 @@ Never saved; cleared or rebuilt on load and committed nights:
 
 ### Resident → absent → checkpoint → disk → load → first visit
 
-| Transition | Entry point | Strongest test |
-| --- | --- | --- |
-| Resident → absent | [`capture_area_records`](../../crates/plutonian-game/src/save/live.rs) snapshots the departing Area into `LiveAreaRecords` and marks it absent | `equivalent_resident_and_absent_inputs_produce_identical_checkpoints` ([`sections/actors.rs`](../../crates/plutonian-game/src/save/sections/actors.rs)) |
-| Absent + resident → checkpoint | [`coordinate_rest`](../../crates/plutonian-game/src/save/rest.rs) prepares a night and builds the snapshot via [`assemble_bed_snapshot`](../../crates/plutonian-game/src/save/systems.rs), projecting absent sources first so resident state wins by stable ID | `morning_matches_reloaded_checkpoint_across_resident_and_absent_areas` ([`tests/live_records.rs`](../../crates/plutonian-game/src/save/tests/live_records.rs)) |
-| Checkpoint → disk | [`SaveSlot::save`](../../crates/plutonian-game/src/save/slot.rs) validates on a copy, writes atomically via [`write_save`](../../crates/plutonian-game/src/save/io.rs), and only then updates `RunSave` so the night can commit | `bed_save_merges_absent_records_and_failed_save_preserves_live_state` ([`tests/live_records.rs`](../../crates/plutonian-game/src/save/tests/live_records.rs)) |
-| Disk → load | [`SaveSlot::refresh`](../../crates/plutonian-game/src/save/slot.rs) reads headers only; [`SaveSlot::load_into`](../../crates/plutonian-game/src/save/slot.rs) decodes and resolves the selected file before replacing `RunSave` | `loading_rejects_unknown_recipes_without_replacing_checkpoint` ([`tests/player_checkpoint.rs`](../../crates/plutonian-game/src/save/tests/player_checkpoint.rs)) |
-| Load → startup & first visit | [`reset_session`](../../crates/plutonian-game/src/save/systems.rs) seeds absent Areas from the checkpoint; [`restore_checkpoint_actors`](../../crates/plutonian-game/src/save/live.rs) and [`restore_area_records`](../../crates/plutonian-game/src/save/live.rs) apply the same policy in [`actor_restore.rs`](../../crates/plutonian-game/src/save/sections/actor_restore.rs) | `checkpoint_actors_rebuild_alike_on_startup_and_first_visit_until_recaptured` ([`tests/live_records.rs`](../../crates/plutonian-game/src/save/tests/live_records.rs)) |
+| Transition | Entry point |
+| --- | --- |
+| Resident → absent | [`capture_area_records`](../../crates/plutonian-game/src/save/live.rs) snapshots the departing Area into `LiveAreaRecords` and marks it absent |
+| Absent + resident → checkpoint | [`coordinate_rest`](../../crates/plutonian-game/src/save/rest.rs) prepares a night and builds the snapshot via [`assemble_bed_snapshot`](../../crates/plutonian-game/src/save/systems.rs), projecting absent sources first so resident state wins by stable ID |
+| Checkpoint → disk | [`SaveSlot::save`](../../crates/plutonian-game/src/save/slot.rs) validates on a copy, writes atomically via [`write_save`](../../crates/plutonian-game/src/save/io.rs), and only then updates `RunSave` so the night can commit |
+| Disk → load | [`SaveSlot::refresh`](../../crates/plutonian-game/src/save/slot.rs) reads headers only; [`SaveSlot::load_into`](../../crates/plutonian-game/src/save/slot.rs) decodes and resolves the selected file before replacing `RunSave` |
+| Load → startup & first visit | [`reset_session`](../../crates/plutonian-game/src/save/systems.rs) seeds absent Areas from the checkpoint; [`restore_checkpoint_actors`](../../crates/plutonian-game/src/save/live.rs) and [`restore_area_records`](../../crates/plutonian-game/src/save/live.rs) apply the same policy in [`actor_restore.rs`](../../crates/plutonian-game/src/save/sections/actor_restore.rs) |
 
 ### Failed transfer (exact recovery)
 
@@ -79,24 +79,12 @@ with `LiveRestoreMode::Recovery` instead of `LiveRestoreMode::Reentry`.
 Recovery preserves the exact captured pose, scale, wounded health, and remaining recovery delay,
 while normal re-entry applies post resets and natural regeneration.
 
-Strongest tests:
-`live_recovery_restores_exact_health_and_pose_without_reentry_resets`
-([`tests/live_records.rs`](../../crates/plutonian-game/src/save/tests/live_records.rs))
-and `a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back`
-([`area_instances.rs`](../../src/headless/area_instances.rs)).
-
 ### Death reload
 
 [`request_game_over`](../../crates/plutonian-game/src/player/player.rs) takes priority over queued bed requests.
 Continuing from the death screen ([`death_screen.rs`](../../crates/plutonian-ui/src/death_screen.rs))
 re-enters `GameState::Loading`, reloading the active `RunSave` checkpoint —
 or restarting fresh if no save has been made yet.
-
-Strongest tests:
-`death_takes_priority_over_a_bed_request`
-([`tests/bed_target_and_errors.rs`](../../crates/plutonian-game/src/save/tests/bed_target_and_errors.rs))
-and `fresh_run_death_before_first_save_reloads_at_the_starting_point`
-([`inn.rs`](../../src/headless/crossing/inn.rs)).
 
 ## Key boundaries
 
@@ -110,9 +98,6 @@ and `fresh_run_death_before_first_save_reloads_at_the_starting_point`
   It revalidates live state, prepares one owned morning outcome (`PreparedNight`),
   saves and validates first when saving, and consumes that same outcome once for live turnover.
 
-Strongest test: `preview_refuses_exactly_what_the_coordinator_refuses`
-([`tests/rest_preview.rs`](../../crates/plutonian-game/src/save/tests/rest_preview.rs)).
-
 ### Load adjustment versus strict fixture validation
 
 One catalog-resolution pass ([`Snapshot::apply_catalogs`](../../crates/plutonian-game/src/save/snapshot.rs))
@@ -125,9 +110,6 @@ serves every entry point with explicit differences:
   while preserving the prepared morning as written.
 - **Fixture creation** rejects retired or non-renewing placements strictly before running the bed-write check,
   then verifies the decoded JSON matches the input verbatim.
-
-Strongest test: `entry_points_resolve_saved_references_under_their_own_rules`
-([`tests/resolution.rs`](../../crates/plutonian-game/src/save/tests/resolution.rs)).
 
 ### Header changes and no migrations
 
