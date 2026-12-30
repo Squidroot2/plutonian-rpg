@@ -1,5 +1,5 @@
 use crate::{
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_body},
     enemy::{
         self, EnemyClip, EnemyModel,
         ranged::{ChargeLight, RangedAttack, SpitSource},
@@ -53,7 +53,7 @@ pub(crate) fn spawn(
         home,
         area,
         class,
-        definition.body(),
+        enemy_body(definition),
         (
             RangedAttack::new(area, spit),
             SpitSource,
@@ -74,7 +74,7 @@ pub(crate) fn spawn(
                 ..default()
             },
             Visibility::Hidden,
-            Transform::from_translation(spit.muzzle),
+            Transform::from_translation(spit.muzzle.into()),
         ));
     });
     enemy

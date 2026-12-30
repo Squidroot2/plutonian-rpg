@@ -2,7 +2,7 @@ use crate::{
     GameState,
     combat::Dead,
     combat_feedback::DeathAnimation,
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_melee},
     enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
     navigation::AgentSize,
@@ -309,7 +309,7 @@ pub fn spawn(
         home,
         area,
         class,
-        definition.melee(GROUND_OFFSET),
+        enemy_melee(definition, GROUND_OFFSET),
         body,
         enemy::MeleeProfile {
             sight_range: SIGHT_RANGE_M,
@@ -474,7 +474,7 @@ mod tests {
         assert!(!idle_modified, "steady idle worm must not mutate material");
 
         // Halfway through the catalog windup, so progress is mid-windup at any tuning.
-        let remaining = definition.melee(GROUND_OFFSET).bite.windup * 0.5;
+        let remaining = enemy_melee(definition, GROUND_OFFSET).bite.windup * 0.5;
         app.world_mut()
             .get_mut::<enemy::MeleePursuit>(worm)
             .expect("melee pursuit")

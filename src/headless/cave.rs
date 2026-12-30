@@ -76,7 +76,7 @@ fn check_geometry(
     let home = Vec3::from_array(entrance.position);
     let covered = Vec3::new(15.3, -4.6, 102.5);
     // The enemy turns to face its target before spawning the catalogued muzzle offset.
-    let origin = home + ground_heading(covered - home) * spit.muzzle;
+    let origin = home + ground_heading(covered - home) * Vec3::from(spit.muzzle);
     let delta = covered - origin;
     let cover = spatial
         .cast_shape(
