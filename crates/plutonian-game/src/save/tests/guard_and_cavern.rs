@@ -1,4 +1,5 @@
 use super::common::*;
+use crate::guard::guard_home;
 use crate::quest::{CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId};
 
 #[test]
@@ -62,7 +63,7 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     assert_eq!(health.current(), health.maximum());
     assert_eq!(
         *rebuilt.get::<Transform>(west).expect("west pose"),
-        placements.guard_post(GuardPost::West).home()
+        guard_home(placements.guard_post(GuardPost::West))
     );
     assert!(
         rebuilt

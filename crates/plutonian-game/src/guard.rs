@@ -1,4 +1,5 @@
 //! The two outpost guards share an incident response and defend Nivalis.
+use crate::terrain::ground_heading;
 use crate::{
     GameState,
     appearance::bind_actor_appearance,
@@ -8,8 +9,8 @@ use crate::{
         RemoveColliderOnDeath,
     },
     content::{
-        ActorCapability, ActorKind, ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements,
-        guard_role,
+        ActorCapability, ActorKind, Enemies, EnemyArchetype, GuardPostPlacement, Items, Npcs,
+        Placements, guard_role,
     },
     dialogue::{Dialogue, Speaker},
     enemy::{self, Enemy, GroundMovement},
@@ -37,23 +38,13 @@ const OUTPOST_CENTER_XZ: Vec2 = Vec2::ZERO;
 const OUTPOST_RADIUS_M: f32 = 12.0;
 const HOME_STOP_DISTANCE_M: f32 = 0.2;
 
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, VariantArray)]
-pub enum GuardPost {
-    West,
-    East,
-}
+pub use plutonian_content::GuardPost;
 
-impl GuardPost {
-    pub const fn key(self) -> ContentId {
-        match self {
-            Self::West => ContentId::new("guard_west"),
-            Self::East => ContentId::new("guard_east"),
-        }
-    }
-
-    pub(crate) fn from_key(id: ContentId) -> Option<Self> {
-        Self::VARIANTS.iter().copied().find(|post| post.key() == id)
-    }
+/// Where a post's guard stands and faces.
+pub fn guard_home(post: &GuardPostPlacement) -> Transform {
+    let [x, z] = post.facing_xz;
+    Transform::from_translation(post.position.into())
+        .with_rotation(ground_heading(Vec3::new(x, 0.0, z)))
 }
 
 /// The outpost's guards and residents answer one alarm.
@@ -205,7 +196,7 @@ fn spawn_guard_post(
             Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             RigidBody::Kinematic,
             CustomPositionIntegration,
-            entry.home(),
+            guard_home(entry),
             Visibility::default(),
         ),
         (
@@ -307,7 +298,7 @@ fn plan_guard_actions(
                     path.clear();
                 }
             }
-            let home = placements.guard_post(*post).home();
+            let home = guard_home(placements.guard_post(*post));
             if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
                 // Posts are authored on the floor, a ground offset below the guard's origin.
                 movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
@@ -657,12 +648,13 @@ mod tests {
             test_app::step_until,
         };
 
-        let home = test_placements()
-            .guard_posts()
-            .find(|entry| entry.post() == GuardPost::West)
-            .expect("the west post")
-            .home()
-            .translation;
+        let home = guard_home(
+            test_placements()
+                .guard_posts()
+                .find(|entry| entry.post() == GuardPost::West)
+                .expect("the west post"),
+        )
+        .translation;
         let origin = home + Vec3::Y * PLAYER_GROUND_OFFSET;
         let mut app = walled_app(home + Vec3::Z * FROM_WALL_M, |app| {
             app.add_plugins((GuardPlugin, HostilityPlugin))
@@ -912,7 +904,7 @@ mod tests {
         assert!(!outpost_defends(&hostility, center));
         hostility.raise(OUTPOST_GROUP);
         for entry in crate::content::test_placements().guard_posts() {
-            assert!(outpost_defends(&hostility, entry.home().translation));
+            assert!(outpost_defends(&hostility, guard_home(entry).translation));
         }
         assert!(outpost_defends(&hostility, WorldLayout::Campaign.keeper()));
         assert!(outpost_defends(

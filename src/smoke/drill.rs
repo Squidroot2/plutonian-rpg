@@ -23,6 +23,7 @@ use super::{
     inventory::pointer_click,
     world::{TENT_APPROACH, assert_bed_menu_offers_save, assert_checkpoint_bed, at_bed, defeat},
 };
+use crate::guard::guard_home;
 use crate::{
     GameState,
     camera::Orbit,
@@ -759,9 +760,7 @@ fn talk_stand_point(ctx: &DrillContext, who: TalkWho) -> Vec2 {
     match who {
         TalkWho::NemiHelp => ctx.nemi.translation.xz() + Vec2::new(0.0, 1.6),
         TalkWho::OrrenAccept | TalkWho::OrrenReport => {
-            ctx.placements
-                .guard_post(GuardPost::East)
-                .home()
+            guard_home(ctx.placements.guard_post(GuardPost::East))
                 .translation
                 .xz()
                 + Vec2::new(1.2, 0.0)

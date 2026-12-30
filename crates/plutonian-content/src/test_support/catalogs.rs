@@ -1,5 +1,8 @@
 use super::read_shipped;
-use crate::{Backgrounds, Enemies, Items, Npcs, Powers, Recipes, Shops, Statuses};
+use crate::{
+    Backgrounds, ContentId, Enemies, GuardPost, Items, Npcs, Placements, Powers, Recipes, Shops,
+    Statuses,
+};
 
 /// The shipped Power catalog.
 pub fn test_powers() -> &'static Powers {
@@ -91,6 +94,46 @@ pub fn test_npcs() -> Npcs {
     let npcs: Npcs = read_shipped();
     npcs.validate(test_items()).expect("NPC loadouts validate");
     npcs
+}
+
+/// The shipped placement catalog, validated against the shipped definitions.
+pub fn test_placements() -> &'static Placements {
+    static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
+    PLACEMENTS.get_or_init(|| {
+        let placements: Placements = read_shipped();
+        placements
+            .validate(test_items(), test_enemies(), &test_npcs())
+            .expect("shipped placements must validate");
+        placements
+    })
+}
+
+/// The shipped placements with the west guard post moved and turned.
+pub fn test_relocated_guard_post() -> Placements {
+    let mut placements = test_placements().clone();
+    let west = placements
+        .guard_posts_mut()
+        .iter_mut()
+        .find(|entry| entry.id == GuardPost::West.key())
+        .expect("the west post exists");
+    west.position[0] += 0.75;
+    west.facing_xz = [-1.0, 0.0];
+    placements
+}
+
+/// The shipped placements with one existing encounter marked consequential.
+pub fn test_consequential_placements() -> &'static Placements {
+    static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
+    PLACEMENTS.get_or_init(|| {
+        let mut placements = test_placements().clone();
+        placements
+            .encounters_mut()
+            .iter_mut()
+            .find(|entry| entry.id == ContentId::new("near_trail_worm"))
+            .expect("the test encounter exists")
+            .consequential = true;
+        placements
+    })
 }
 
 /// An authored item entry that no shipped catalog carries, for variant catalogs.

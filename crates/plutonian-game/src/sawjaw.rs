@@ -1,3 +1,4 @@
+use crate::content::{Footprint, SawjawChamber};
 use crate::{
     GameState,
     combat::{CombatSystems, ConfirmedHit, Dead, Hit},
@@ -126,6 +127,20 @@ pub struct SawjawBounds {
     pub min_y: f32,
     /// Maximum airborne root altitude reserving wingbeat clearance below the ceiling.
     pub max_y: f32,
+}
+
+/// The world bounds an authored chamber confines its bats to.
+pub fn sawjaw_bounds(chamber: &SawjawChamber) -> SawjawBounds {
+    let bounds = |footprint: Footprint| ChamberBounds {
+        min_xz: Vec2::from_array(footprint.min),
+        max_xz: Vec2::from_array(footprint.max),
+    };
+    SawjawBounds {
+        chamber: bounds(chamber.chamber),
+        flight_xz: bounds(chamber.flight_xz),
+        min_y: chamber.min_y,
+        max_y: chamber.max_y,
+    }
 }
 
 impl SawjawBounds {
@@ -2127,7 +2142,7 @@ mod tests {
                 Some(chamber),
                 &areas,
             );
-            spawned.push((entry.id, entity, chamber.bounds()));
+            spawned.push((entry.id, entity, sawjaw_bounds(chamber)));
         }
         for _ in 0..3 {
             app.update();

@@ -6,6 +6,7 @@ use super::{
     crossing::defeat,
     ilo_camp::ILO_CAMP_BED,
 };
+use crate::npc_route::build_npc_route;
 use crate::{
     combat::{Dead, Hit},
     content::{NpcId, NpcRouteId, WorldRules, test_placements},
@@ -510,12 +511,14 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
 /// duplicating it in Rust.
 fn ilo_route_stops() -> Vec<RouteStop> {
     let placements = test_placements();
-    placements
-        .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
-        .expect("the shipped route definition")
-        .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"))
-        .stops()
-        .to_vec()
+    build_npc_route(
+        placements
+            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+            .expect("the shipped route definition"),
+        placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+    )
+    .stops()
+    .to_vec()
 }
 
 fn north_waystone_stop() -> Vec2 {

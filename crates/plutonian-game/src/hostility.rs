@@ -15,16 +15,7 @@ use crate::{
     world::AreaId,
 };
 use bevy::prelude::*;
-pub use plutonian_content::{AlarmLifetime, DefenseGroup, Faction};
-
-/// The alarm lifetime matching an encounter's renewal rules in `area`.
-pub const fn alarm_lifetime(area: AreaId, class: EncounterClass) -> AlarmLifetime {
-    if class.is_disposable() {
-        AlarmLifetime::UntilRenewal(area)
-    } else {
-        AlarmLifetime::Permanent
-    }
-}
+pub use plutonian_content::{AlarmLifetime, DefenseGroup, Faction, alarm_lifetime};
 
 /// Build a defending group whose alarm lasts as long as its members'
 /// deaths do under the renewal rules for `class`.
