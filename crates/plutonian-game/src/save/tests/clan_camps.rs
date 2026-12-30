@@ -85,9 +85,7 @@ fn consequential_clan_camp_persists_through_sleep_and_checkpoint() {
     world.resource_mut::<Hostility>().raise(HUNTING_CAMP_GROUP);
 
     world.write_message(SleepWithoutSaving::new(bed));
-    world
-        .run_system_once(sleep_without_saving)
-        .expect("plain sleep");
+    world.run_system_once(coordinate_rest).expect("plain sleep");
     assert!(world.get::<Dead>(caster).is_some(), "the corpse stays");
     assert_eq!(
         world.get::<CorpseLoot>(caster).expect("camp corpse").stacks,

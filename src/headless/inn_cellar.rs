@@ -11,7 +11,7 @@ use crate::{
     inn_cellar::{
         CHARGER_ANCHOR_LOCAL, HATCH_EXIT_LOCAL, HATCH_LANDING_LOCAL, INN_CELLAR_COLLISION_MODEL,
         LOWER_FLOOR_Y_LOCAL, MIXED_CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL,
-        MIXED_ROACH_ANCHOR_LOCAL, MIXED_SPITTER_ANCHOR_LOCAL, ORIGIN, SPITTER_ANCHOR_LOCAL,
+        MIXED_ROACH_ANCHOR_LOCAL, MIXED_SPITTER_ANCHOR_LOCAL, SPITTER_ANCHOR_LOCAL,
         UPPER_FLOOR_Y_LOCAL,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby},
@@ -35,6 +35,7 @@ const SPIT_RAY_HEIGHTS_M: [f32; 2] = [0.75, 1.35];
 struct PendingCellarCollision;
 
 fn load_cellar_collision_into_world(app: &mut App) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     let handle: Handle<Gltf> = app
         .world()
         .resource::<AssetServer>()
@@ -56,7 +57,7 @@ fn load_cellar_collision_into_world(app: &mut App) {
         .spawn((
             PendingCellarCollision,
             WorldAssetRoot(scene),
-            Transform::from_translation(ORIGIN),
+            Transform::from_translation(origin),
             RigidBody::Static,
             ColliderConstructorHierarchy::new(ColliderConstructor::TrimeshFromMesh),
         ))
@@ -76,10 +77,12 @@ fn load_cellar_collision_into_world(app: &mut App) {
 fn assert_anchors_and_recovery_bounds(
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
+    areas: Res<crate::content::Areas>,
 ) {
+    let origin = crate::content::world_point(&areas, AreaId::InnCellar, Vec3::ZERO);
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
-    let exit_world = ORIGIN + HATCH_EXIT_LOCAL;
+    let exit_world = origin + HATCH_EXIT_LOCAL;
     assert!(
         (exit_world.xz() - INN_CELLAR_HATCH.xz()).length() < GROUND_TOLERANCE_M,
         "cellar hatch exit {exit_world} must align horizontally beneath INN_CELLAR_HATCH {INN_CELLAR_HATCH}"
@@ -125,14 +128,14 @@ fn assert_anchors_and_recovery_bounds(
         Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
     ];
     for (label, local, expected_y, is_enemy) in anchors {
-        let world_pos = ORIGIN + local;
+        let world_pos = origin + local;
         let probe = world_pos + Vec3::Y * 2.4;
         let feet = walkable_height(&spatial, &filter, probe, 4.0, 0.0)
             .unwrap_or_else(|| panic!("{label} anchor has no walkable ground below {probe}"));
         assert!(
-            (feet - (ORIGIN.y + expected_y)).abs() < GROUND_TOLERANCE_M,
+            (feet - (origin.y + expected_y)).abs() < GROUND_TOLERANCE_M,
             "{label} floor height {feet} must match {}",
-            ORIGIN.y + expected_y
+            origin.y + expected_y
         );
         let center = world_pos.with_y(feet + PLAYER_GROUND_OFFSET + 0.10);
         assert!(
@@ -158,16 +161,18 @@ fn assert_anchors_and_recovery_bounds(
 fn assert_ramp_and_walkable_routes(
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
+    areas: Res<crate::content::Areas>,
 ) {
+    let origin = crate::content::world_point(&areas, AreaId::InnCellar, Vec3::ZERO);
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
 
     // Upper vestibule route around hatch landing and exit.
-    let upper_y = ORIGIN.y + UPPER_FLOOR_Y_LOCAL;
+    let upper_y = origin.y + UPPER_FLOOR_Y_LOCAL;
     let upper_route = [
-        (ORIGIN.x, ORIGIN.z + 2.2),
-        (ORIGIN.x, ORIGIN.z),
-        (ORIGIN.x, ORIGIN.z - 2.0),
+        (origin.x, origin.z + 2.2),
+        (origin.x, origin.z),
+        (origin.x, origin.z - 2.0),
     ];
     check_route(
         &spatial,
@@ -179,9 +184,9 @@ fn assert_ramp_and_walkable_routes(
     );
 
     // Smooth descent ramp from z = -2.0 (y = 0.0) down to z = -6.5 (y = -1.2), checked in both directions.
-    let lower_y = ORIGIN.y + LOWER_FLOOR_Y_LOCAL;
-    let ramp_top = Vec2::new(ORIGIN.x, ORIGIN.z - 2.0);
-    let ramp_bottom = Vec2::new(ORIGIN.x, ORIGIN.z - 6.5);
+    let lower_y = origin.y + LOWER_FLOOR_Y_LOCAL;
+    let ramp_top = Vec2::new(origin.x, origin.z - 2.0);
+    let ramp_bottom = Vec2::new(origin.x, origin.z - 6.5);
     for (label, start, end, start_y, end_y) in [
         ("descending", ramp_top, ramp_bottom, upper_y, lower_y),
         ("ascending", ramp_bottom, ramp_top, lower_y, upper_y),
@@ -213,21 +218,21 @@ fn assert_ramp_and_walkable_routes(
 
     // Lower route: straight charge lane -> S-weave through cold storage fins -> mixed-fight vault & flanks.
     let lower_route = [
-        (ORIGIN.x, ORIGIN.z - 6.5),
-        (ORIGIN.x, ORIGIN.z - 15.0),
-        (ORIGIN.x, ORIGIN.z - 17.5),
-        (ORIGIN.x + 1.8, ORIGIN.z - 19.8),
-        (ORIGIN.x - 1.8, ORIGIN.z - 22.2),
-        (ORIGIN.x + 1.8, ORIGIN.z - 24.6),
-        (ORIGIN.x, ORIGIN.z - 26.5),
-        (ORIGIN.x, ORIGIN.z - 31.5),
-        (ORIGIN.x, ORIGIN.z - 33.5),
-        (ORIGIN.x - 5.2, ORIGIN.z - 33.5),
-        (ORIGIN.x - 5.2, ORIGIN.z - 28.0),
-        (ORIGIN.x, ORIGIN.z - 28.0),
-        (ORIGIN.x + 5.2, ORIGIN.z - 28.0),
-        (ORIGIN.x + 5.2, ORIGIN.z - 33.5),
-        (ORIGIN.x, ORIGIN.z - 33.5),
+        (origin.x, origin.z - 6.5),
+        (origin.x, origin.z - 15.0),
+        (origin.x, origin.z - 17.5),
+        (origin.x + 1.8, origin.z - 19.8),
+        (origin.x - 1.8, origin.z - 22.2),
+        (origin.x + 1.8, origin.z - 24.6),
+        (origin.x, origin.z - 26.5),
+        (origin.x, origin.z - 31.5),
+        (origin.x, origin.z - 33.5),
+        (origin.x - 5.2, origin.z - 33.5),
+        (origin.x - 5.2, origin.z - 28.0),
+        (origin.x, origin.z - 28.0),
+        (origin.x + 5.2, origin.z - 28.0),
+        (origin.x + 5.2, origin.z - 33.5),
+        (origin.x, origin.z - 33.5),
     ];
     check_route(
         &spatial,
@@ -242,13 +247,15 @@ fn assert_ramp_and_walkable_routes(
 fn assert_charge_lane_and_cover_blocking(
     spatial: SpatialQuery,
     player: Single<Entity, With<Player>>,
+    areas: Res<crate::content::Areas>,
 ) {
+    let origin = crate::content::world_point(&areas, AreaId::InnCellar, Vec3::ZERO);
     let filter = SpatialQueryFilter::from_excluded_entities([*player]);
-    let lower_y = ORIGIN.y + LOWER_FLOOR_Y_LOCAL;
+    let lower_y = origin.y + LOWER_FLOOR_Y_LOCAL;
 
     // Straight charge lane must be unobstructed from ramp foot to Charger anchor.
-    let lane_start = ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + 0.9, -6.8);
-    let lane_end = ORIGIN + CHARGER_ANCHOR_LOCAL + Vec3::Y * 0.9;
+    let lane_start = origin + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + 0.9, -6.8);
+    let lane_end = origin + CHARGER_ANCHOR_LOCAL + Vec3::Y * 0.9;
     let lane_delta = lane_end - lane_start;
     let lane_dir = Dir3::new(lane_delta).expect("charge lane has nonzero length");
     assert!(
@@ -268,8 +275,8 @@ fn assert_charge_lane_and_cover_blocking(
     ];
     for (label, local_x, z_from, z_to) in cover_rays {
         for height in SPIT_RAY_HEIGHTS_M {
-            let from = Vec3::new(ORIGIN.x + local_x, lower_y + height, ORIGIN.z + z_from);
-            let to = Vec3::new(ORIGIN.x + local_x, lower_y + height, ORIGIN.z + z_to);
+            let from = Vec3::new(origin.x + local_x, lower_y + height, origin.z + z_from);
+            let to = Vec3::new(origin.x + local_x, lower_y + height, origin.z + z_to);
             let delta = to - from;
             let dir = Dir3::new(delta).expect("cover ray has nonzero length");
             assert!(
@@ -335,11 +342,12 @@ fn descend_into_inn_cellar(app: &mut App) {
 }
 
 fn climb_out_of_inn_cellar(app: &mut App) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     // Stand on the exit anchor itself so no nearby loose pickup can win
     // the interaction scan over the return hatch.
     super::outpost::place_player(
         app,
-        ORIGIN + HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        origin + HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
@@ -352,6 +360,7 @@ fn climb_out_of_inn_cellar(app: &mut App) {
 }
 
 fn assert_cellar_landing(app: &App) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, AreaId::InnCellar);
     assert_eq!(world.resource::<crate::camera::Orbit>().yaw, 0.0);
@@ -360,7 +369,7 @@ fn assert_cellar_landing(app: &App) {
         crate::dungeon::LANDING_CAMERA_PITCH
     );
     let landing = world.actor_data::<Transform>().translation;
-    let expected = ORIGIN + HATCH_LANDING_LOCAL;
+    let expected = origin + HATCH_LANDING_LOCAL;
     assert!(
         landing.xz().distance(expected.xz()) < GROUND_TOLERANCE_M_TRANSFER,
         "cellar landing {landing} must match hatch landing {expected}"
@@ -592,6 +601,7 @@ fn inn_cellar_key_from_keeper_corpse_opens_hatch_without_handover() {
 }
 
 fn drop_loose_pickup(app: &mut App, stack: Pickup, local: Vec3) -> Entity {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     let world = app.world_mut();
     let scene = crate::inventory::pickup_scene(
         world.resource::<crate::loading::GameAssets>(),
@@ -604,20 +614,21 @@ fn drop_loose_pickup(app: &mut App, stack: Pickup, local: Vec3) -> Entity {
         "Cellar test drop".into(),
         stack,
         AreaId::InnCellar,
-        ORIGIN + local,
+        origin + local,
     );
     world.flush();
     entity
 }
 
 fn cellar_pickups(app: &mut App, stack: Pickup) -> usize {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     let world = app.world_mut();
     world
         .query::<(&Pickup, &Transform)>()
         .iter(world)
         .filter(|(held, pose)| {
             **held == stack
-                && pose.translation.xz() == (ORIGIN + HATCH_LANDING_LOCAL + Vec3::X).xz()
+                && pose.translation.xz() == (origin + HATCH_LANDING_LOCAL + Vec3::X).xz()
         })
         .count()
 }
@@ -1184,9 +1195,10 @@ fn assert_stage1_entry_pair(
     entry_east: ContentId,
     lane_charger: ContentId,
 ) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(0.0, -0.93 + PLAYER_GROUND_OFFSET, -5.5),
+        origin + Vec3::new(0.0, -0.93 + PLAYER_GROUND_OFFSET, -5.5),
     );
     step_until(app, 60, |world| {
         [entry_west, entry_east].iter().all(|&id| {
@@ -1208,7 +1220,7 @@ fn assert_stage1_entry_pair(
 
     super::outpost::place_player(
         app,
-        ORIGIN + HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        origin + HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     step_until(app, 300, |world| {
         [entry_west, entry_east].iter().all(|&id| {
@@ -1228,9 +1240,10 @@ fn assert_stage2_lane_charger(
     fin_east: ContentId,
     fin_west: ContentId,
 ) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
+        origin + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
     );
     let charger = encounter(app.world_mut(), EncounterId::Added(lane_charger));
     step_until(app, 250, |world| {
@@ -1259,7 +1272,7 @@ fn assert_stage2_lane_charger(
     let health_before = app.world().actor_data::<Health>().current();
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(2.2, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
+        origin + Vec3::new(2.2, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
     );
     step_until(app, 180, |world| {
         matches!(
@@ -1279,7 +1292,7 @@ fn assert_stage2_lane_charger(
 
     super::outpost::place_player(
         app,
-        ORIGIN + HATCH_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        origin + HATCH_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     step_until(app, 400, |world| {
         world
@@ -1295,9 +1308,10 @@ fn assert_stage3_fin_spitters(
     fin_west: ContentId,
     vault: &[ContentId; 3],
 ) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(-0.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -21.5),
+        origin + Vec3::new(-0.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -21.5),
     );
     let east = encounter(app.world_mut(), EncounterId::Added(fin_east));
     let west = encounter(app.world_mut(), EncounterId::Added(fin_west));
@@ -1333,7 +1347,7 @@ fn assert_stage3_fin_spitters(
     let health_before = app.world().actor_data::<Health>().current();
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(2.3, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -20.5),
+        origin + Vec3::new(2.3, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -20.5),
     );
     step_until(app, 180, |world| {
         matches!(
@@ -1355,7 +1369,7 @@ fn assert_stage3_fin_spitters(
 
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(1.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -24.6),
+        origin + Vec3::new(1.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -24.6),
     );
     step_until(app, 120, |world| {
         world
@@ -1365,7 +1379,7 @@ fn assert_stage3_fin_spitters(
 
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -11.0),
+        origin + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -11.0),
     );
     step_until(app, 400, |world| {
         [east, west].iter().all(|&entity| {
@@ -1384,13 +1398,14 @@ fn assert_stage4_vault_mixed(
     vault_charger_id: ContentId,
     vault_spitter_id: ContentId,
 ) {
+    let origin = super::area_origin(app.world(), AreaId::InnCellar);
     let vault_roach = encounter(app.world_mut(), EncounterId::Added(vault_roach_id));
     let vault_charger = encounter(app.world_mut(), EncounterId::Added(vault_charger_id));
     let vault_spitter = encounter(app.world_mut(), EncounterId::Added(vault_spitter_id));
 
     super::outpost::place_player(
         app,
-        ORIGIN + MIXED_FIGHT_CENTER_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        origin + MIXED_FIGHT_CENTER_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     step_until(app, 120, |world| {
         world
@@ -1406,7 +1421,7 @@ fn assert_stage4_vault_mixed(
 
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -16.0),
+        origin + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -16.0),
     );
     step_until(app, 500, |world| {
         world
@@ -1434,7 +1449,7 @@ fn assert_stage4_vault_mixed(
     let health_before = app.world().actor_data::<Health>().current();
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -32.1),
+        origin + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -32.1),
     );
     step_until(app, 120, |world| {
         matches!(
@@ -1444,7 +1459,7 @@ fn assert_stage4_vault_mixed(
     });
     super::outpost::place_player(
         app,
-        ORIGIN + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -29.2),
+        origin + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -29.2),
     );
     step_until(app, 180, |world| {
         matches!(

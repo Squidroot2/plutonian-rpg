@@ -295,7 +295,7 @@ pub(crate) fn rest_plain_sleep_mode(
     assert!(world.resource::<RunSave>().checkpoint().is_none());
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("sleep without saving system");
     assert!(
         world
@@ -324,7 +324,7 @@ pub(crate) fn rest_plain_sleep_mode(
     assert!(!fresh.beacon_powered());
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("repeated sleep without saving system");
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
     assert_eq!(
@@ -357,7 +357,9 @@ pub(crate) fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, pla
         bed,
         allocation: Some(allocation.clone()),
     });
-    world.run_system_once(save_at_bed).expect("bed save system");
+    world
+        .run_system_once(coordinate_rest)
+        .expect("bed save system");
 
     assert_eq!(
         world.resource::<RespawnClock>().day,
@@ -450,7 +452,7 @@ pub(crate) fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, pla
         allocation: Some(allocation.clone()),
     });
     world
-        .run_system_once(save_at_bed)
+        .run_system_once(coordinate_rest)
         .expect("repeated bed save system");
     assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
     assert_eq!(world.resource::<RespawnClock>().day, 1);
@@ -501,7 +503,7 @@ pub(crate) fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, pl
         allocation: Some(allocation.clone()),
     });
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("plain allocated sleep system");
 
     assert!(world.resource::<RunSave>().checkpoint().is_none());
@@ -564,7 +566,7 @@ pub(crate) fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, pl
         allocation: Some(allocation),
     });
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("repeated plain allocated sleep system");
     assert_eq!(world.resource::<RespawnClock>().day, 1);
     assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
@@ -613,7 +615,7 @@ pub(crate) fn rest_failed_allocation_mode(
         allocation: Some(allocation.clone()),
     });
     world
-        .run_system_once(save_at_bed)
+        .run_system_once(coordinate_rest)
         .expect("failed bed save system");
     assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
     assert_eq!(world.resource::<RespawnClock>().day, 0);
@@ -651,7 +653,7 @@ pub(crate) fn rest_failed_allocation_mode(
         allocation: Some(allocation),
     });
     world
-        .run_system_once(save_at_bed)
+        .run_system_once(coordinate_rest)
         .expect("retry bed save system");
     assert!(
         world
@@ -867,6 +869,30 @@ pub(crate) fn assert_joint_morning(
     );
 }
 
+pub(crate) fn attach_rest_observers(world: &mut World) {
+    world.init_resource::<TestRestEvents>();
+    world.add_observer(
+        |event: On<SleepCommitted>, mut log: ResMut<TestRestEvents>| {
+            log.committed.push(event.0);
+        },
+    );
+    world.add_observer(|event: On<LevelGained>, mut log: ResMut<TestRestEvents>| {
+        log.leveled.push(*event);
+    });
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct TestRestEvents {
+    pub(crate) committed: Vec<PlutonianDate>,
+    pub(crate) leveled: Vec<LevelGained>,
+}
+
+pub(crate) fn clear_rest_messages(world: &mut World) {
+    world.resource_mut::<Messages<RestRequest>>().clear();
+    world.resource_mut::<Messages<SaveAtBed>>().clear();
+    world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
+}
+
 /// Send one bed request for `bed` through the matching commit system.
 pub(crate) fn joint_night(
     world: &mut World,
@@ -876,13 +902,13 @@ pub(crate) fn joint_night(
 ) {
     if save {
         world.write_message(SaveAtBed { bed, allocation });
-        world.run_system_once(save_at_bed).expect("bed save system");
     } else {
         world.write_message(SleepWithoutSaving { bed, allocation });
-        world
-            .run_system_once(sleep_without_saving)
-            .expect("plain sleep system");
     }
+    world
+        .run_system_once(coordinate_rest)
+        .expect("rest coordinator system");
+    clear_rest_messages(world);
 }
 
 /// Committed inspector fixture in inspect/create JSON form.
@@ -1438,6 +1464,7 @@ pub(crate) fn contributed_reward(amount: u16) -> ExperienceReward {
 }
 
 pub(crate) fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight {
+    let areas = crate::content::test_areas();
     crate::gullet_moth::BoundedFlight::new(
         home,
         crate::enemy::Bite {
@@ -1447,6 +1474,7 @@ pub(crate) fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight 
             damage: 5,
         },
         3.0,
+        &areas,
     )
 }
 

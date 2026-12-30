@@ -1,6 +1,7 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
+    content::Areas,
     dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
@@ -11,7 +12,7 @@ use crate::{
     world::AreaId,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,
-        INTERIOR_LANDING_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
+        INTERIOR_LANDING_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
         VAULTED_CAVERN_CENTER_LOCAL,
     },
 };
@@ -32,24 +33,16 @@ const SHOTS: [(&str, AreaId, Vec3, Vec3, f32, f32); 5] = [
     (
         "worm-nest-vestibule.png",
         AreaId::WormNest,
-        Vec3::new(
-            ORIGIN.x + INTERIOR_LANDING_LOCAL.x,
-            ORIGIN.y + 3.0,
-            ORIGIN.z + INTERIOR_LANDING_LOCAL.z,
-        ),
-        Vec3::new(ORIGIN.x, ORIGIN.y + 1.4, ORIGIN.z - 12.0),
+        Vec3::new(INTERIOR_LANDING_LOCAL.x, 3.0, INTERIOR_LANDING_LOCAL.z),
+        Vec3::new(0.0, 1.4, -12.0),
         0.18,
         3.0,
     ),
     (
         "worm-nest-gallery.png",
         AreaId::WormNest,
-        Vec3::new(
-            ORIGIN.x + GALLERY_CENTER_LOCAL.x,
-            ORIGIN.y + 3.0,
-            ORIGIN.z + GALLERY_CENTER_LOCAL.z + 4.0,
-        ),
-        Vec3::new(ORIGIN.x + 1.2, ORIGIN.y + 1.4, ORIGIN.z - 25.0),
+        Vec3::new(GALLERY_CENTER_LOCAL.x, 3.0, GALLERY_CENTER_LOCAL.z + 4.0),
+        Vec3::new(1.2, 1.4, -25.0),
         0.18,
         3.6,
     ),
@@ -57,42 +50,28 @@ const SHOTS: [(&str, AreaId, Vec3, Vec3, f32, f32); 5] = [
         "worm-nest-vaulted.png",
         AreaId::WormNest,
         Vec3::new(
-            ORIGIN.x + VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
-            ORIGIN.y + 3.0,
-            ORIGIN.z + VAULTED_CAVERN_CENTER_LOCAL.z + 4.0,
+            VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
+            3.0,
+            VAULTED_CAVERN_CENTER_LOCAL.z + 4.0,
         ),
-        Vec3::new(ORIGIN.x - 5.0, ORIGIN.y + 2.4, ORIGIN.z - 34.0),
+        Vec3::new(-5.0, 2.4, -34.0),
         0.16,
         5.5,
     ),
     (
         "worm-nest-brood-reveal.png",
         AreaId::WormNest,
-        Vec3::new(
-            ORIGIN.x + REVEAL_POINT_LOCAL.x,
-            ORIGIN.y + 3.0,
-            ORIGIN.z + REVEAL_POINT_LOCAL.z - 2.5,
-        ),
-        Vec3::new(
-            ORIGIN.x + BROODMOTHER_ANCHOR_LOCAL.x,
-            ORIGIN.y + 2.4,
-            ORIGIN.z + BROODMOTHER_ANCHOR_LOCAL.z,
-        ),
+        Vec3::new(REVEAL_POINT_LOCAL.x, 3.0, REVEAL_POINT_LOCAL.z - 2.5),
+        Vec3::new(BROODMOTHER_ANCHOR_LOCAL.x, 2.4, BROODMOTHER_ANCHOR_LOCAL.z),
         0.18,
         3.2,
     ),
 ];
 
-const ESCAPE_SPOT: Vec3 = Vec3::new(
-    ORIGIN.x + INTERIOR_EXIT_LOCAL.x,
-    ORIGIN.y + 3.0,
-    ORIGIN.z + INTERIOR_EXIT_LOCAL.z - 1.8,
-);
-const ESCAPE_TARGET: Vec3 = Vec3::new(
-    ORIGIN.x + INTERIOR_EXIT_LOCAL.x,
-    ORIGIN.y + 1.2,
-    ORIGIN.z + INTERIOR_EXIT_LOCAL.z,
-);
+/// Escape-route camera in Worm Nest local metres.
+const ESCAPE_SPOT: Vec3 = Vec3::new(INTERIOR_EXIT_LOCAL.x, 3.0, INTERIOR_EXIT_LOCAL.z - 1.8);
+/// Escape-route look point in Worm Nest local metres.
+const ESCAPE_TARGET: Vec3 = Vec3::new(INTERIOR_EXIT_LOCAL.x, 1.2, INTERIOR_EXIT_LOCAL.z);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
@@ -113,6 +92,7 @@ pub(super) struct WormNestShotDrive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
+    areas: Res<'w, Areas>,
     menu: Res<'w, PlayerMenu>,
     selection: Res<'w, QuestSelection>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
@@ -223,6 +203,9 @@ fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFi
         ShotStep::WormNest(Step::CloseQuestLog) => {
             drive.keys.release(KeyCode::Tab);
             if !drive.menu.is_open() {
+                let spot = crate::content::world_point(&drive.areas, AreaId::WormNest, ESCAPE_SPOT);
+                let target =
+                    crate::content::world_point(&drive.areas, AreaId::WormNest, ESCAPE_TARGET);
                 let (_, player, dodge, transform) = &mut *drive.player;
                 place_player(
                     &drive.spatial,
@@ -232,8 +215,8 @@ fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFi
                     transform,
                     &mut drive.orbit,
                     AreaId::WormNest,
-                    ESCAPE_SPOT,
-                    ESCAPE_TARGET,
+                    spot,
+                    target,
                     0.12,
                     3.4,
                 );
@@ -282,6 +265,16 @@ fn open_and_select_worm_nest_quest(drive: &mut WormNestShotDrive) {
 
 fn place_shot(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter, index: usize) {
     let (_, area, spot, target, pitch, distance) = SHOTS[index];
+    // Surface shots are authored in world coordinates; interior shots are in
+    // Worm Nest local metres and resolve through the Area catalog.
+    let (spot, target) = if area == AreaId::WormNest {
+        (
+            crate::content::world_point(&drive.areas, area, spot),
+            crate::content::world_point(&drive.areas, area, target),
+        )
+    } else {
+        (spot, target)
+    };
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(
         &drive.spatial,

@@ -59,6 +59,21 @@ pub struct AreaInstance {
 }
 
 impl AreaInstance {
+    #[cfg(test)]
+    pub(crate) fn for_test(area: AreaId) -> Self {
+        Self {
+            area,
+            startup: true,
+            restore_live: None,
+            restored_at: None,
+            scenes_ready: true,
+            colliders_ready: true,
+            grounded: true,
+            navigation: NavigationReadiness::default(),
+            bounds: None,
+        }
+    }
+
     pub fn ready(&self) -> bool {
         self.built() && self.navigation == NavigationReadiness::Ready
     }

@@ -6,7 +6,9 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, ShippedMouth},
+    dungeon::{
+        ArchiveGate, DungeonProgress, DungeonTarget, HATCH, RELAY_LANDING_OFFSET, ShippedMouth,
+    },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -19,12 +21,12 @@ use crate::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
         REST_BEFORE_THE_RELAY,
     },
-    save::{EncounterId, RespawnClock, RunSave},
+    save::{CheckpointBed, EncounterId, RespawnClock, RunSave, SaveAtBed, SaveNotice},
     skills::SkillRanks,
     ui::loot_ui::LootAction,
     ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{AreaId, WorldLayout},
+    world::{AreaId, SessionEntity, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -80,7 +82,8 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
             .has_occurred(QuestAction::EnteredRelay),
         "the entry effect settles after a successful transfer"
     );
-    assert!((relay_landing.y - (ORIGIN.y + 0.9)).abs() < 0.1);
+    let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
+    assert!((relay_landing.y - (relay_origin.y + 0.9)).abs() < 0.1);
     assert_eq!(
         gate_passage(&mut app),
         Some(
@@ -177,11 +180,10 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
     );
     // Requests made while this transfer is busy cannot replace its effect.
     super::use_dungeon(&mut app, DungeonTarget::Hatch);
-    let blocker = super::outdoor_pass::block_next_landing(
-        &mut app,
-        AreaId::OldRelay,
-        ORIGIN + Vec3::new(0.0, 0.9, -2.65),
-    );
+    let blocked_landing =
+        super::area_origin(app.world(), AreaId::OldRelay) + Vec3::new(0.0, 0.9, -2.65);
+    let blocker =
+        super::outdoor_pass::block_next_landing(&mut app, AreaId::OldRelay, blocked_landing);
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert!(app.world().get_entity(blocker).is_err());
     assert!(
@@ -370,14 +372,15 @@ fn earned_xp(world: &World) -> u64 {
 }
 
 pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
+    let probe = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 0.91, -16.1));
     app.world_mut()
         .run_system_once(
-            |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
                 let (entity, capsule) = *player;
                 spatial
                     .cast_shape(
                         capsule,
-                        ORIGIN + Vec3::new(0.0, 0.91, -16.1),
+                        probe,
                         Quat::IDENTITY,
                         Dir3::NEG_Z,
                         &ShapeCastConfig::from_max_distance(3.4),
@@ -577,16 +580,17 @@ fn leave_and_revisit_relay(app: &mut App) {
                 .actor_data::<Transform>()
                 .translation
                 .xz()
-                .distance((ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET).xz())
+                .distance(super::area_point(world, AreaId::OldRelay, RELAY_LANDING_OFFSET).xz())
                 < 0.15
     });
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
+    let landing = super::area_point(app.world(), AreaId::OldRelay, RELAY_LANDING_OFFSET);
     assert!(
         app.world()
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance((ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET).xz())
+            .distance(landing.xz())
             < 0.15
     );
     assert!(
@@ -1240,5 +1244,166 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
         &expected_modifiers,
         &staged_progress,
         expected_balance,
+    );
+}
+
+fn archive_gate_pose(app: &mut App) -> (Entity, Vec3) {
+    let entity = app
+        .world_mut()
+        .query_filtered::<Entity, With<ArchiveGate>>()
+        .single(app.world())
+        .expect("one archive gate");
+    let translation = app
+        .world()
+        .get::<Transform>(entity)
+        .expect("archive gate transform")
+        .translation;
+    (entity, translation)
+}
+
+#[test]
+fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
+    let mut app = playing_game();
+    crate::content::shift_area_origin(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+        AreaId::OldRelay,
+        Vec3::new(120.0, 35.0, -240.0),
+    );
+    let bed_id = ContentId::new("test_shifted_relay_bed");
+    {
+        let mut areas = app.world_mut().resource_mut::<crate::content::Areas>();
+        let relay = areas
+            .areas
+            .iter_mut()
+            .find(|definition| definition.id == AreaId::OldRelay)
+            .expect("the Old Relay is a required Area");
+        relay.beds.push(crate::content::BedDefinition {
+            id: bed_id,
+            name: "Shifted Relay test bed".into(),
+            anchor_local: [0.0, 0.45, -2.65],
+            arrival_offset: [0.0, 2.15, 0.0],
+        });
+    }
+    super::power_relay(app.world_mut());
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
+
+    let bed_anchor = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 0.45, -2.65));
+    let bed = app
+        .world_mut()
+        .spawn((
+            SessionEntity,
+            CheckpointBed(bed_id),
+            Name::new("Shifted Relay test bed"),
+            Transform::from_translation(bed_anchor),
+        ))
+        .id();
+
+    let closed = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 1.85, -17.4));
+    let (gate, initial) = archive_gate_pose(&mut app);
+    assert!(
+        (initial - closed).length() < 0.001,
+        "closed gate must anchor at the shifted catalog position {closed}, got {initial}"
+    );
+    assert_eq!(gate_passage(&mut app), Some(gate));
+
+    super::use_dungeon(&mut app, DungeonTarget::Switch);
+    for _ in 0..3 {
+        app.update();
+    }
+    for _ in 0..10 {
+        if *app.world().resource::<crate::combat::CombatState>()
+            == crate::combat::CombatState::Clear
+        {
+            break;
+        }
+        app.update();
+    }
+    let (_, saved) = archive_gate_pose(&mut app);
+    assert_eq!(
+        *app.world().resource::<crate::combat::CombatState>(),
+        crate::combat::CombatState::Clear,
+        "relay combat must be clear before the mid-animation bed save"
+    );
+    assert!(
+        saved.y > closed.y
+            && saved.y < closed.y + 3.9
+            && !app.world().resource::<DungeonProgress>().gate_open(),
+        "gate must be mid-animation before saving, got {saved:?} against closed {closed:?}"
+    );
+
+    app.world_mut().write_message(SaveAtBed::new(bed));
+    app.update();
+    let checkpoint_bed = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .map(|checkpoint| checkpoint.checkpoint_bed());
+    assert_eq!(
+        checkpoint_bed,
+        Some(bed_id),
+        "bed save failed: {:?}",
+        app.world().resource::<SaveNotice>().text
+    );
+    let (_, saved) = archive_gate_pose(&mut app);
+
+    // Reload without waiting for grounding so the gate is sampled at the
+    // restored height, before another tick of FixedUpdate can lift it far.
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
+    let (restored_gate, restored) = archive_gate_pose(&mut app);
+    assert!(
+        (restored.x - closed.x).abs() < 0.001 && (restored.z - closed.z).abs() < 0.001,
+        "restored gate must keep the shifted closed x/z {closed:?}, got {restored:?}"
+    );
+    assert!(
+        restored.y > closed.y && restored.y < closed.y + 3.9,
+        "restored gate must resume mid-animation, got {restored:?} against closed {closed:?}"
+    );
+    assert!(
+        restored.y >= saved.y - 0.001 && restored.y <= saved.y + 0.25,
+        "restored gate {restored:?} drifted from the saved height {saved:?}"
+    );
+    assert!(
+        !app.world().resource::<DungeonProgress>().gate_open(),
+        "restored mid-animation gate must not already be open"
+    );
+    assert_eq!(gate_passage(&mut app), Some(restored_gate));
+
+    step_until(&mut app, 200, |world| {
+        world.resource::<DungeonProgress>().gate_open()
+    });
+    app.update();
+    let (_, opened) = archive_gate_pose(&mut app);
+    assert!(
+        (opened.x - closed.x).abs() < 0.001 && (opened.z - closed.z).abs() < 0.001,
+        "opened gate must keep the shifted closed x/z {closed:?}, got {opened:?}"
+    );
+    assert!(
+        (opened.y - (closed.y + 3.9)).abs() < 0.001,
+        "opened gate must sit exactly one lift above closed, got {opened:?} against {closed:?}"
+    );
+    assert_eq!(gate_passage(&mut app), None);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::OpenedArchiveGate),
+        "completing the restored lift must record the gate-opening quest event"
+    );
+
+    super::use_dungeon(&mut app, DungeonTarget::Switch);
+    for _ in 0..10 {
+        app.update();
+    }
+    let (_, settled) = archive_gate_pose(&mut app);
+    assert_eq!(
+        settled, opened,
+        "retriggering the switch after opening must not accumulate lift drift"
     );
 }

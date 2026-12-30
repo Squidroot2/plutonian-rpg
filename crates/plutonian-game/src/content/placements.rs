@@ -887,6 +887,7 @@ pub(crate) fn renew_encounters(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     visuals: Res<EnemyVisuals>,
+    areas: Res<crate::content::Areas>,
     existing: Query<(Entity, &EncounterId)>,
     mut commands: Commands,
 ) {
@@ -932,6 +933,7 @@ pub(crate) fn renew_encounters(
                 id,
                 entry.class(),
                 sawjaw_chamber,
+                &areas,
             );
             commands.entity(entity).insert(enemy::RenewedEncounter);
         }
@@ -944,6 +946,7 @@ pub(crate) fn spawn_encounters(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     visuals: Res<EnemyVisuals>,
+    areas: Res<crate::content::Areas>,
     mut commands: Commands,
 ) {
     if *layout != WorldLayout::Campaign {
@@ -977,6 +980,7 @@ pub(crate) fn spawn_encounters(
             EncounterId::Added(entry.id),
             entry.class(),
             sawjaw_chamber,
+            &areas,
         );
     }
 }

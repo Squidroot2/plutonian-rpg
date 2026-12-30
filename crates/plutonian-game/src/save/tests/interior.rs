@@ -171,9 +171,7 @@ fn assert_unloaded_disposable_renews_apart_from_pickup(
             .get_cursor_current();
         world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
         world.write_message(SleepWithoutSaving::new(fixture.interior_bed));
-        world
-            .run_system_once(sleep_without_saving)
-            .expect("plain sleep");
+        world.run_system_once(coordinate_rest).expect("plain sleep");
         let areas: Vec<_> = areas
             .read(world.resource::<Messages<RenewArea>>())
             .map(|renewal| renewal.0)
@@ -282,8 +280,9 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
         world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
         world.write_message(SleepWithoutSaving::new(entity));
         world
-            .run_system_once(sleep_without_saving)
+            .run_system_once(coordinate_rest)
             .expect("plain sleep attempt");
+        clear_rest_messages(world);
     };
     let assert_untouched = |world: &World, dir: &TestDirectory, phase: &str| {
         assert_eq!(

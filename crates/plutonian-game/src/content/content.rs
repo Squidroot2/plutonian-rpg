@@ -510,6 +510,26 @@ fn prepare_catalogs(
     next.set(GameState::Title);
 }
 
+/// Resolve a local point in `area` to world space through the Area catalog.
+pub fn world_point(areas: &Areas, area: AreaId, local: Vec3) -> Vec3 {
+    let [x, y, z] = areas
+        .local_to_world(area, local.to_array())
+        .unwrap_or_else(|error| panic!("{error}"));
+    Vec3::new(x, y, z)
+}
+
+/// Test-only: move `area`'s catalog origin by `delta` so tests can prove
+/// interior fixtures resolve through the supplied catalog, not a constant.
+#[cfg(any(test, feature = "test-support"))]
+pub fn shift_area_origin(areas: &mut Areas, area: AreaId, delta: Vec3) {
+    let definition = areas
+        .areas
+        .iter_mut()
+        .find(|definition| definition.id == area)
+        .expect("the shifted Area is a required Area");
+    definition.origin = (Vec3::from_array(definition.origin) + delta).to_array();
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_areas() -> Areas {
     let mut areas: Areas = plutonian_content::test_support::read_shipped();
@@ -531,7 +551,9 @@ pub fn add_test_worm_nest_bed(areas: &mut Areas) {
         return;
     }
     let anchor = crate::worm_nest::INTERIOR_LANDING_LOCAL + bevy::math::Vec3::Y * 0.45;
-    let arrival = crate::worm_nest::interior_landing_probe() - crate::worm_nest::ORIGIN - anchor;
+    let probe = crate::worm_nest::interior_landing_probe(areas);
+    let origin = world_point(areas, AreaId::WormNest, bevy::math::Vec3::ZERO);
+    let arrival = probe - origin - anchor;
     areas
         .areas
         .iter_mut()

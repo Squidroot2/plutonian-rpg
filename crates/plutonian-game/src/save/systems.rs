@@ -76,6 +76,9 @@ pub fn project_rest(
 ) -> ProjectedRest {
     let mut journal = journal.clone();
     journal.record(QuestAction::RestedAtBed);
+    // Drain queued completion XP once even at max level so it cannot linger
+    // into the morning journal or be awarded again later.
+    let pending_xp = journal.take_completion_xp();
     let mut experience = *experience;
     let mut progress = *progress;
     let mut xp_earned = 0;
@@ -83,7 +86,7 @@ pub fn project_rest(
     let mut skill_points_earned = 0;
     if Experience::required(progress.level).is_some() {
         let previous_skill_pool = progress.skill_unspent;
-        xp_earned = journal.pending_completion_xp();
+        xp_earned = pending_xp;
         points_earned = experience.gain(xp_earned, &mut progress);
         // `advance_to` granted this rest's skill points into the projected
         // pool, so the pool delta is exactly what the rest earned.
@@ -103,11 +106,11 @@ pub fn project_rest(
 /// resulting progression (projected level with both banked remainders in
 /// the stored pools), and the skill modifiers derived from the confirmed
 /// ranks.
-struct ConfirmedRest {
-    ranks: AttributeRanks,
-    progress: CharacterProgress,
-    skills: SkillRanks,
-    modifiers: SkillModifiers,
+pub(super) struct ConfirmedRest {
+    pub(super) ranks: AttributeRanks,
+    pub(super) progress: CharacterProgress,
+    pub(super) skills: SkillRanks,
+    pub(super) modifiers: SkillModifiers,
 }
 
 /// Resolve the morning outcome for a rest. A confirmed joint allocation
@@ -115,8 +118,8 @@ struct ConfirmedRest {
 /// level against the live confirmed state and this fresh projection;
 /// without one both balances bank in full at the starting ranks, which
 /// must themselves still form a valid learned build at commit.
-fn confirmed_outcome(
-    allocation: &Option<ValidatedAllocation>,
+pub(super) fn confirmed_outcome(
+    allocation: Option<&ValidatedAllocation>,
     starting_ranks: &AttributeRanks,
     starting_skills: &SkillRanks,
     projected: &ProjectedRest,
@@ -173,75 +176,17 @@ fn confirmed_outcome(
     })
 }
 
-/// Commit a projected rest live: record it, drain the queued XP so the
-/// experience system never awards it a second time, and install the
-/// projected XP and level with both confirmed rank sets, their derived
-/// effects, and the banked remainders together. A level gained this way
-/// celebrates exactly once.
-fn apply_projected_rest(
-    journal: &mut QuestJournal,
-    ranks: &mut AttributeRanks,
-    skill_ranks: &mut SkillRanks,
-    modifiers: &mut SkillModifiers,
-    experience: &mut Experience,
-    progress: &mut CharacterProgress,
-    confirmed: &ConfirmedRest,
-    projected: &ProjectedRest,
-    experience_notice: &mut ExperienceNotice,
-    player: Entity,
-    commands: &mut Commands,
-) {
-    journal.record(QuestAction::RestedAtBed);
-    let _ = journal.take_completion_xp();
-    let previous_level = progress.level;
-    *ranks = confirmed.ranks.clone();
-    *skill_ranks = confirmed.skills.clone();
-    *modifiers = confirmed.modifiers.clone();
-    *experience = projected.experience;
-    *progress = confirmed.progress;
-    if projected.xp_earned > 0 {
-        experience_notice.show_award(projected.xp_earned);
-    }
-    if projected.points_earned > 0 && projected.progress.level > previous_level {
-        commands.trigger(LevelGained {
-            player,
-            level: projected.progress.level,
-            points: projected.points_earned,
-            skill_points: projected.skill_points_earned,
-            from_rest: true,
-        });
-    }
-}
-
-/// The first requested bed whose stable identity resolves to the
-/// player's Area, with its confirmed allocation. Mismatched and unknown
-/// beds never match, so they never apply sleep effects.
-fn select_bed(
-    requested: &[(Entity, Option<ValidatedAllocation>)],
-    beds: &Query<&CheckpointBed>,
-    areas: &Areas,
-    area: AreaId,
-) -> Option<(ContentId, Option<ValidatedAllocation>)> {
-    requested.iter().find_map(|(entity, allocation)| {
-        beds.get(*entity)
-            .ok()
-            .map(|bed| bed.0)
-            .filter(|id| areas.bed(*id).is_some_and(|bed| bed.area == area))
-            .map(|id| (id, allocation.clone()))
-    })
-}
-
-fn save_failed() -> SaveNotice {
+pub(super) fn save_failed() -> SaveNotice {
     SaveNotice {
         text: Some("Could not save."),
         remaining: SAVE_NOTICE_DURATION_SECONDS,
     }
 }
 
-fn assemble_bed_snapshot(
+pub(super) fn assemble_bed_snapshot<'a>(
     player: PlayerCheckpoint,
     gear: GearCheckpoint,
-    projected: &ProjectedRest,
+    experience: Experience,
     turnover: &Turnover,
     (dungeon, waystones, shop_unlocks, collected, npcs, live): (
         &DungeonProgress,
@@ -256,12 +201,12 @@ fn assemble_bed_snapshot(
         &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
         &Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
         Option<(&Transform, &FleeState, &ExperienceReward, bool)>,
-        &Query<&mut Merchant>,
+        impl IntoIterator<Item = &'a Merchant>,
     ),
 ) -> Snapshot {
     // Visit absent sources first so resident queries supersede any
     // overlapping ID, including clearing stale loot or credit.
-    let mut actors = ActorCheckpoint::builder(projected.experience);
+    let mut actors = ActorCheckpoint::builder(experience);
     live.project_absent_actors(&mut actors, npcs, &turnover.due_areas);
     project_resident_actors(
         &mut actors,
@@ -290,247 +235,6 @@ fn assemble_bed_snapshot(
     }
 }
 
-pub(crate) fn save_at_bed(
-    (mut requests, combat): (
-        MessageReader<SaveAtBed>,
-        Option<Res<crate::combat::CombatState>>,
-    ),
-    beds: Query<&CheckpointBed>,
-    mut player: Query<
-        (
-            Entity,
-            &Player,
-            &crate::player::PlayerName,
-            (
-                Option<&BackgroundId>,
-                &crate::player::PlayerAppearance,
-                &OrderRank,
-            ),
-            DerivedPools,
-            (
-                &mut AttributeRanks,
-                &mut CharacterProgress,
-                &mut Experience,
-                &mut SkillRanks,
-                &mut SkillModifiers,
-            ),
-            &Scrip,
-            &Inventory,
-            &Equipment,
-            (
-                &KnownPowers,
-                &crate::inventory::EquippedConsumable,
-                &crate::lantern::LanternState,
-            ),
-            &crate::crafting::KnownRecipes,
-            &mut Meal,
-            (&DiscoveredLocations, &VisitedAreas),
-            &mut LastDiscovery,
-        ),
-        (Without<Dead>, Without<Nemi>, Without<EncounterId>),
-    >,
-    nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
-    encounters: Query<EncounterToSave>,
-    pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-    caravan: Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
-    (next, mut collected, catalogs): (
-        Res<NextState<GameState>>,
-        ResMut<CollectedPickups>,
-        SaveCatalogResources,
-    ),
-    (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks, catalog): (
-        ResMut<QuestJournal>,
-        Res<ChestStorage>,
-        Res<WeaponRackStorage>,
-        Res<DungeonProgress>,
-        Res<WaystoneRepairs>,
-        ResMut<Hostility>,
-        Res<ShopUnlocks>,
-        Option<Res<DialogueCatalog>>,
-    ),
-    mut slot: ResMut<SaveSlot>,
-    mut run: ResMut<RunSave>,
-    mut notice: ResMut<SaveNotice>,
-    (
-        mut clock,
-        mut renewals,
-        mut pickup_renewals,
-        mut merchants,
-        mut live,
-        mut experience_notice,
-        mut statuses,
-        mut event_log,
-    ): (
-        ResMut<RespawnClock>,
-        MessageWriter<RenewArea>,
-        MessageWriter<RenewPickup>,
-        Query<&mut Merchant>,
-        ResMut<LiveAreaRecords>,
-        ResMut<ExperienceNotice>,
-        Query<&mut ActorStatuses>,
-        Option<ResMut<StatusEventLog>>,
-    ),
-    mut commands: Commands,
-    corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
-    mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
-) {
-    let save_catalogs = catalogs.save_catalogs();
-    let SaveCatalogs {
-        areas,
-        placements,
-        npcs,
-        skills,
-        ..
-    } = save_catalogs;
-    if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
-        requests.clear();
-        return;
-    }
-    let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
-        .read()
-        .map(|request| (request.bed, request.allocation.clone()))
-        .collect();
-    if !matches!(*next, NextState::Unchanged) {
-        return;
-    }
-    let Ok((
-        player_entity,
-        player,
-        name,
-        (background, appearance, &order_rank),
-        player_pools,
-        (mut ranks, mut progress, mut experience, mut skill_ranks, mut modifiers),
-        scrip,
-        inventory,
-        equipment,
-        (known_powers, equipped_consumable, lantern),
-        known_recipes,
-        player_meal,
-        exploration,
-        mut last_discovery,
-    )) = player.single_mut()
-    else {
-        return;
-    };
-    let Some((checkpoint_bed, allocation)) = select_bed(&requested, &beds, areas, player.area)
-    else {
-        return;
-    };
-    if inn_bed_refuses_sleep(checkpoint_bed, &journal, catalog.as_deref()) {
-        return;
-    }
-    // Project the rest on copies so the checkpoint includes its outcome
-    // without mutating live state: if validation or the write below fails,
-    // the projection is dropped and the live journal, XP, and progression
-    // still show the night unfinished. Revalidate the confirmed allocation
-    // against this fresh projection before anything is captured.
-    let projected = project_rest(&journal, &experience, &progress);
-    let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, skills)
-    else {
-        warn!("Confirmed sleep allocation rejected at the bed save");
-        *notice = save_failed();
-        return;
-    };
-    let progression =
-        SavedProgress::capture(&confirmed.ranks, confirmed.progress, &confirmed.skills);
-    let player_section = match PlayerCheckpoint::capture(
-        name,
-        checkpoint_bed,
-        background,
-        appearance,
-        order_rank,
-        projected.journal.snapshot(),
-        progression,
-        known_powers,
-        known_recipes,
-        exploration,
-        skills,
-    ) {
-        Ok(section) => section,
-        Err(error) => {
-            warn!("Could not save game: {error}");
-            *notice = save_failed();
-            return;
-        }
-    };
-    let gear = GearCheckpoint::capture(
-        inventory,
-        equipment,
-        &chests,
-        &weapon_rack,
-        *scrip,
-        equipped_consumable,
-        *lantern,
-    );
-    let turnover = Turnover::for_sleep(&clock, &hostility);
-    // Nemi may be absent with her Area; her checkpoint state then comes
-    // from the absent records inside `assemble_bed_snapshot` instead of a
-    // resident capture. When neither source has her, snapshot validation
-    // rejects the save and the player gets the normal "Could not save."
-    // notice below.
-    let snapshot = assemble_bed_snapshot(
-        player_section,
-        gear,
-        &projected,
-        &turnover,
-        (&dungeon, &waystones, &shop_unlocks, &collected, npcs, &live),
-        (
-            &encounters,
-            &pickups,
-            &caravan,
-            nemi.single().ok(),
-            &merchants,
-        ),
-    );
-    let saved = slot.save(snapshot, &mut run, save_catalogs);
-    let text = match saved {
-        Ok(()) => {
-            commit_sleep_effects(
-                turnover,
-                &mut clock,
-                &mut renewals,
-                &mut pickup_renewals,
-                (player_pools, &confirmed.ranks, player_meal),
-                &mut last_discovery,
-                &mut merchants,
-                &mut commands,
-                &corpses,
-                &mut living_npcs,
-                &mut live,
-                placements,
-                &mut collected,
-                &mut hostility,
-                &mut statuses,
-                &mut event_log,
-            );
-            // The write succeeded, so commit the same projected rest and
-            // confirmed joint allocation live that the checkpoint captured.
-            apply_projected_rest(
-                &mut journal,
-                &mut ranks,
-                &mut skill_ranks,
-                &mut modifiers,
-                &mut experience,
-                &mut progress,
-                &confirmed,
-                &projected,
-                &mut experience_notice,
-                player_entity,
-                &mut commands,
-            );
-            "Game saved."
-        }
-        Err(error) => {
-            warn!("Could not save game: {error}");
-            "Could not save."
-        }
-    };
-    *notice = SaveNotice {
-        text: Some(text),
-        remaining: SAVE_NOTICE_DURATION_SECONDS,
-    };
-}
-
 /// Shared sleep turnover used by both Sleep and Sleep and Save, alongside
 /// area renewal and the respawn clock: every disposable corpse is cleared
 /// (its unlooted loot is lost) and hidden, while consequential corpses
@@ -539,7 +243,7 @@ pub(crate) fn save_at_bed(
 /// records the kill; area renewal replaces them when due. The turnover
 /// also expires the meal and clears every resident actor's temporary
 /// statuses, reservations, and cooldowns for the morning.
-fn commit_sleep_effects(
+pub(super) fn commit_sleep_effects(
     turnover: Turnover,
     clock: &mut RespawnClock,
     renewals: &mut MessageWriter<RenewArea>,
@@ -639,145 +343,6 @@ pub fn bed_area(
     member
         .and_then(|member| instances.get(member.0).ok())
         .map(|instance| instance.area)
-}
-
-pub(super) fn sleep_without_saving(
-    (mut requests, combat): (
-        MessageReader<SleepWithoutSaving>,
-        Option<Res<crate::combat::CombatState>>,
-    ),
-    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: Query<&AreaInstance>,
-    mut player: Query<
-        (
-            Entity,
-            &Player,
-            DerivedPools,
-            &mut AttributeRanks,
-            &mut CharacterProgress,
-            &mut Experience,
-            &mut SkillRanks,
-            &mut SkillModifiers,
-            &mut Meal,
-            &mut LastDiscovery,
-        ),
-        (Without<Dead>, Without<Nemi>, Without<EncounterId>),
-    >,
-    skills: Res<Skills>,
-    mut clock: ResMut<RespawnClock>,
-    mut renewals: MessageWriter<RenewArea>,
-    mut merchants: Query<&mut Merchant>,
-    mut notice: ResMut<SaveNotice>,
-    mut experience_notice: ResMut<ExperienceNotice>,
-    mut commands: Commands,
-    corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
-    mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
-    (
-        areas,
-        placements,
-        mut collected,
-        mut live,
-        mut statuses,
-        mut event_log,
-        mut hostility,
-        mut pickup_renewals,
-    ): (
-        Res<Areas>,
-        Res<Placements>,
-        ResMut<CollectedPickups>,
-        ResMut<LiveAreaRecords>,
-        Query<&mut ActorStatuses>,
-        Option<ResMut<StatusEventLog>>,
-        ResMut<Hostility>,
-        MessageWriter<RenewPickup>,
-    ),
-    mut journal: ResMut<QuestJournal>,
-    catalog: Option<Res<DialogueCatalog>>,
-) {
-    if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
-        requests.clear();
-        return;
-    }
-    let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
-        .read()
-        .map(|request| (request.bed, request.allocation.clone()))
-        .collect();
-    let Ok((
-        player_entity,
-        player,
-        pools,
-        mut ranks,
-        mut progress,
-        mut experience,
-        mut skill_ranks,
-        mut modifiers,
-        meal,
-        mut last_discovery,
-    )) = player.single_mut()
-    else {
-        return;
-    };
-    // Only a bed in the player's current Area may apply sleep effects.
-    let Some((request, allocation)) = requested
-        .iter()
-        .find(|(entity, _)| bed_area(*entity, &areas, &beds, &instances) == Some(player.area))
-    else {
-        return;
-    };
-    let gated = beds
-        .get(*request)
-        .ok()
-        .and_then(|(checkpoint, _)| checkpoint)
-        .is_some_and(|checkpoint| {
-            inn_bed_refuses_sleep(checkpoint.0, &journal, catalog.as_deref())
-        });
-    if gated {
-        return;
-    }
-    // Project this rest and revalidate any confirmed joint allocation
-    // against the fresh projection before committing anything live.
-    let projected = project_rest(&journal, &experience, &progress);
-    let Some(confirmed) = confirmed_outcome(allocation, &ranks, &skill_ranks, &projected, &skills)
-    else {
-        warn!("Confirmed sleep allocation rejected for plain sleep");
-        return;
-    };
-    let turnover = Turnover::for_sleep(&clock, &hostility);
-    commit_sleep_effects(
-        turnover,
-        &mut clock,
-        &mut renewals,
-        &mut pickup_renewals,
-        (pools, &confirmed.ranks, meal),
-        &mut last_discovery,
-        &mut merchants,
-        &mut commands,
-        &corpses,
-        &mut living_npcs,
-        &mut live,
-        &placements,
-        &mut collected,
-        &mut hostility,
-        &mut statuses,
-        &mut event_log,
-    );
-    apply_projected_rest(
-        &mut journal,
-        &mut ranks,
-        &mut skill_ranks,
-        &mut modifiers,
-        &mut experience,
-        &mut progress,
-        &confirmed,
-        &projected,
-        &mut experience_notice,
-        player_entity,
-        &mut commands,
-    );
-    *notice = SaveNotice {
-        text: Some("A new day dawns."),
-        remaining: SAVE_NOTICE_DURATION_SECONDS,
-    };
 }
 
 pub fn reset_session(world: &mut World) {

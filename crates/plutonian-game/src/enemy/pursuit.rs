@@ -256,14 +256,13 @@ mod tests {
     use crate::{
         GameState, centiworm,
         combat::{ConfirmedHit, Health},
-        content::{EnemyArchetype, test_enemies},
+        content::{EnemyArchetype, test_areas, test_enemies, world_point},
         enemy::{EncounterClass, tests::test_app},
         gullet_moth,
         loading::EnemyVisuals,
         player::PLAYER_GROUND_OFFSET,
         roach,
         world::AreaId,
-        worm_nest::ORIGIN,
     };
 
     fn arena(floor: Vec3) -> (App, Entity) {
@@ -403,7 +402,9 @@ mod tests {
 
     #[test]
     fn trailing_moth_flanks_another_moth_and_lands_its_swoop() {
-        let floor = ORIGIN + Vec3::new(0.0, 0.0, -34.0);
+        let areas = test_areas();
+        let origin = world_point(&areas, AreaId::WormNest, Vec3::ZERO);
+        let floor = origin + Vec3::new(0.0, 0.0, -34.0);
         let (mut app, player) = arena(floor);
         let mut spawn = |z| {
             gullet_moth::spawn(
@@ -415,6 +416,7 @@ mod tests {
                 Transform::from_translation(floor + Vec3::new(0.0, gullet_moth::HOVER_OFFSET, z)),
                 AreaId::WormNest,
                 EncounterClass::Disposable,
+                &areas,
             )
         };
         spawn(-1.5);
@@ -422,8 +424,8 @@ mod tests {
         assert_trailing_hit(&mut app, player, follower);
 
         // A moth can also bite in a chamber corner beyond its patrol box.
-        let corner = gullet_moth::chamber_bounds().max_xz - Vec2::splat(0.01);
-        let floor = Vec3::new(corner.x, ORIGIN.y, corner.y);
+        let corner = gullet_moth::chamber_bounds(&areas).max_xz - Vec2::splat(0.01);
+        let floor = Vec3::new(corner.x, origin.y, corner.y);
         let (mut app, player) = arena(floor);
         let moth = gullet_moth::spawn(
             &mut app.world_mut().commands(),
@@ -434,6 +436,7 @@ mod tests {
             Transform::from_translation(floor + Vec3::new(-3.0, gullet_moth::HOVER_OFFSET, -3.0)),
             AreaId::WormNest,
             EncounterClass::Disposable,
+            &areas,
         );
         assert_trailing_hit(&mut app, player, moth);
     }

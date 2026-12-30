@@ -1,6 +1,7 @@
 use super::{
-    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RenewPickup, RespawnClock, RunSave,
-    STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, save_at_bed,
+    CheckpointBed, EncounterId, LiveAreaRecords, RenewArea, RenewPickup, RespawnClock, RestRequest,
+    RunSave, STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving,
+    coordinate_rest,
 };
 use crate::{
     GameState,
@@ -142,6 +143,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<SaveNotice>();
     world.init_resource::<ExperienceNotice>();
     world.init_resource::<NextState<GameState>>();
+    world.init_resource::<Messages<RestRequest>>();
     world.init_resource::<Messages<SaveAtBed>>();
     world.init_resource::<Messages<SleepWithoutSaving>>();
     world.init_resource::<Messages<RenewArea>>();
@@ -258,9 +260,13 @@ pub fn bed_world_with_placements(
 }
 
 pub fn interact_with(world: &mut World, entity: Entity) {
-    world.resource_mut::<Messages<SaveAtBed>>().clear();
     world.write_message(SaveAtBed::new(entity));
-    world.run_system_once(save_at_bed).expect("bed save system");
+    world
+        .run_system_once(coordinate_rest)
+        .expect("bed save system");
+    world.resource_mut::<Messages<RestRequest>>().clear();
+    world.resource_mut::<Messages<SaveAtBed>>().clear();
+    world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
 }
 
 pub fn set_save_modified(path: &Path, seconds: u64) {

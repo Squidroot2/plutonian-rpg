@@ -130,20 +130,18 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
 #[test]
 fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
     let mut app = playing_game();
-    for (area, landing) in [
-        (
-            AreaId::OldRelay,
-            crate::dungeon::ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET,
-        ),
+    for (area, local) in [
+        (AreaId::OldRelay, crate::dungeon::RELAY_LANDING_OFFSET),
         (
             AreaId::WormNest,
-            crate::worm_nest::ORIGIN + crate::worm_nest::INTERIOR_LANDING_LOCAL + Vec3::Y,
+            crate::worm_nest::INTERIOR_LANDING_LOCAL + Vec3::Y,
         ),
         (
             AreaId::InnCellar,
-            crate::inn_cellar::ORIGIN + crate::inn_cellar::HATCH_LANDING_LOCAL + Vec3::Y,
+            crate::inn_cellar::HATCH_LANDING_LOCAL + Vec3::Y,
         ),
     ] {
+        let landing = super::area_point(app.world(), area, local);
         super::area_instances::prepare_area(&mut app, area);
         let instance = build_area(app.world_mut(), area, LiveRestoreMode::Reentry)
             .expect("the area builds with warm assets");
@@ -337,12 +335,13 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     power_relay(first.world_mut());
     use_dungeon(&mut first, DungeonTarget::Hatch);
     wait_for_transfer(&mut first, AreaId::OldRelay);
-    let relay = instance_of(first.world_mut(), AreaId::OldRelay);
-    let relay_start = ground(
-        first.world_mut(),
-        relay,
-        crate::dungeon::ORIGIN + crate::dungeon::RELAY_LANDING_OFFSET,
+    let relay_landing = super::area_point(
+        first.world(),
+        AreaId::OldRelay,
+        crate::dungeon::RELAY_LANDING_OFFSET,
     );
+    let relay = instance_of(first.world_mut(), AreaId::OldRelay);
+    let relay_start = ground(first.world_mut(), relay, relay_landing);
     let relay_goal_probe = first
         .world_mut()
         .query_filtered::<(&Transform, &AreaMember), With<GroundMovement>>()

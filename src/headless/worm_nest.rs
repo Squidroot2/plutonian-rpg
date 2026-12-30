@@ -17,10 +17,9 @@ use crate::{
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
         BROODMOTHER_SIGHT_TARGET_LOCAL, DESCENT_BURROW_NAME, EAST_SIDE_POCKET_LOCAL,
-        GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, ORIGIN,
-        PLAYER_EYE_HEIGHT_M, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
-        VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
-        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
+        GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, PLAYER_EYE_HEIGHT_M,
+        REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE, VAULTED_CAVERN_CENTER_LOCAL,
+        VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -59,6 +58,109 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
     app.world_mut()
         .run_system_once(assert_broodmother_sightline_reveal)
         .expect("broodmother sightline reveal check must run");
+}
+
+#[test]
+fn worm_nest_interior_resolves_through_shifted_origin() {
+    let delta = Vec3::new(240.0, 45.0, -210.0);
+    let mut app = playing_game();
+    crate::content::shift_area_origin(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+        AreaId::WormNest,
+        delta,
+    );
+    descend_into_worm_nest_from_cove(&mut app);
+
+    let origin = super::area_origin(app.world(), AreaId::WormNest);
+    let landing = app.world().actor_data::<Transform>().translation;
+    let expected_landing = origin + INTERIOR_LANDING_LOCAL;
+    assert!(
+        landing.xz().distance(expected_landing.xz()) < 0.5,
+        "player must land at the translated vestibule {expected_landing}, got {landing}"
+    );
+    assert!(
+        (landing.y - (origin.y + PLAYER_GROUND_OFFSET)).abs() < 0.25,
+        "player must land on the translated floor, got {landing} against origin {origin}"
+    );
+
+    app.world_mut()
+        .run_system_once(assert_interior_route_and_clearances)
+        .expect("translated interior route and clearance check must run");
+    app.world_mut()
+        .run_system_once(assert_broodmother_sightline_reveal)
+        .expect("translated broodmother sightline reveal check must run");
+
+    // The Broodmother's containment chamber resolves through the shifted
+    // catalog: relocated to her translated anchor, she engages a player
+    // standing in the translated chamber, which the authored chamber
+    // bounds would have rejected.
+    let queen = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
+    );
+    let queen_anchor = origin + BROODMOTHER_ANCHOR_LOCAL;
+    app.world_mut()
+        .get_mut::<Transform>(queen)
+        .expect("broodmother transform")
+        .translation = queen_anchor + Vec3::Y * crate::broodmother::GROUND_OFFSET;
+    super::outpost::place_player(
+        &mut app,
+        queen_anchor + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+    );
+    step_until(&mut app, 200, |world| {
+        matches!(
+            world
+                .get::<MeleePursuit>(queen)
+                .map(|pursuit| pursuit.phase),
+            Some(MeleePhase::Pursuing | MeleePhase::Windup(_))
+        )
+    });
+
+    // Gullet Moth flight bounds resolve through the same shifted catalog.
+    let areas = app.world().resource::<crate::content::Areas>().clone();
+    let bounds = crate::gullet_moth::flight_bounds(&areas);
+    let center = origin + VAULTED_CAVERN_CENTER_LOCAL;
+    assert!(
+        bounds.contains(center.xz()),
+        "shifted flight bounds must contain the translated cavern center {center}"
+    );
+    assert!(
+        !bounds.contains((center - delta).xz()),
+        "shifted flight bounds must reject the authored cavern center"
+    );
+    let moths: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<GulletMoth>>()
+        .iter(app.world())
+        .collect();
+    assert!(!moths.is_empty(), "translated nest must spawn gullet moths");
+    {
+        let world = app.world_mut();
+        let mut transforms = world.query_filtered::<&mut Transform, With<GulletMoth>>();
+        for mut transform in transforms.iter_mut(world) {
+            if !bounds.contains(transform.translation.xz()) {
+                transform.translation = Vec3::new(
+                    center.x,
+                    origin.y + crate::gullet_moth::HOVER_OFFSET,
+                    center.z,
+                );
+            }
+        }
+    }
+    for _ in 0..30 {
+        app.update();
+    }
+    for moth in moths {
+        let position = app
+            .world()
+            .get::<Transform>(moth)
+            .expect("gullet moth transform")
+            .translation;
+        assert!(
+            bounds.contains(position.xz()),
+            "moth at {position} escaped the shifted flight bounds"
+        );
+    }
 }
 
 #[test]
@@ -681,6 +783,7 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
     surface_counts: (usize, usize),
 ) {
     use crate::world::lighting::LightingProfileId;
+    let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
     super::outpost::place_player(
         app,
         crate::dungeon::HATCH + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0),
@@ -706,7 +809,7 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
             crate::world::AreaMember(destination),
             RigidBody::Static,
             Collider::cuboid(1.0, 3.0, 1.0),
-            Transform::from_translation(crate::dungeon::ORIGIN + Vec3::new(0.0, 1.5, -2.65)),
+            Transform::from_translation(relay_origin + Vec3::new(0.0, 1.5, -2.65)),
         ))
         .id();
     wait_for_transfer(app, AreaId::NivalisBasin);
@@ -719,6 +822,7 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
 #[test]
 fn fall_outside_map_resumes_on_ground_at_the_area_entry_without_a_transfer() {
     let mut app = playing_game();
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     descend_into_worm_nest_from_cove(&mut app);
     let world = app.world_mut();
     let source = world
@@ -741,7 +845,7 @@ fn fall_outside_map_resumes_on_ground_at_the_area_entry_without_a_transfer() {
                 .actor_data::<Transform>()
                 .translation
                 .xz()
-                .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
+                .distance((area_origin + INTERIOR_LANDING_LOCAL).xz())
                 < 0.15
     });
     let world = app.world();
@@ -755,6 +859,7 @@ fn fall_outside_map_resumes_on_ground_at_the_area_entry_without_a_transfer() {
 #[test]
 fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
     let mut app = playing_game();
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // A checkpoint for the round trip to leave alone.
     crate::headless_harness::sleep_through_menu(
         &mut app,
@@ -801,7 +906,7 @@ fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
         assert!(!loot.stacks.is_empty());
         loot.stacks.clone()
     };
-    let loose_position = ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::X;
+    let loose_position = area_origin + INTERIOR_LANDING_LOCAL + Vec3::X;
     let loose_stack = crate::inventory::Pickup {
         item: ItemKind::Battery,
         quantity: 3,
@@ -1006,6 +1111,7 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
 }
 
 fn assert_descend_cycle_and_reset(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     use bevy::input::ButtonState;
 
     let mut renewals = app
@@ -1049,7 +1155,7 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);
     app.update();
     let landing = app.world().actor_data::<Transform>().translation;
-    let expected = ORIGIN + INTERIOR_LANDING_LOCAL;
+    let expected = area_origin + INTERIOR_LANDING_LOCAL;
     assert!(
         landing.xz().distance(expected.xz()) < 0.15,
         "descend landing {landing} must match interior landing {expected}"
@@ -1059,6 +1165,7 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
 }
 
 fn assert_interior_rejections_and_return(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Out of range at interior landing (distance 4.5 m from return shaft).
     assert_eq!(app.world().resource::<Nearby>().0, None);
     tap_key(app, KeyCode::KeyE, "e");
@@ -1070,7 +1177,7 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     app.update();
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
 
-    let approach = ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8);
+    let approach = area_origin + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8);
     super::outpost::place_player(app, approach);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
@@ -1085,7 +1192,9 @@ fn assert_interior_rejections_and_return(app: &mut App) {
         .spawn((
             RigidBody::Static,
             Collider::cuboid(3.0, 3.0, 0.3),
-            Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, 0.8, -0.9)),
+            Transform::from_translation(
+                area_origin + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, 0.8, -0.9),
+            ),
         ))
         .id();
     for _ in 0..3 {
@@ -1158,7 +1267,17 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     assert_eq!(hud_region_label(app), "WORM NEST");
 }
 
+fn player_at_interior_landing(world: &World, area_origin: Vec3) -> bool {
+    world
+        .actor_data::<Transform>()
+        .translation
+        .xz()
+        .distance((area_origin + INTERIOR_LANDING_LOCAL).xz())
+        < 0.15
+}
+
 fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Reenter via KeyE and verify second interior landing is also stable.
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
@@ -1169,19 +1288,12 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::WormNest);
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::WormNest);
-    assert!(
-        app.world()
-            .actor_data::<Transform>()
-            .translation
-            .xz()
-            .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
-            < 0.15
-    );
+    assert!(player_at_interior_landing(app.world(), area_origin));
 
     // Return to surface before removing interior floor collision.
     super::outpost::place_player(
         app,
-        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+        area_origin + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::NivalisBasin);
@@ -1208,7 +1320,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             crate::world::AreaMember(destination.expect("destination build started")),
             RigidBody::Static,
             Collider::cuboid(1.0, 2.0, 1.0),
-            Transform::from_translation(ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y),
+            Transform::from_translation(area_origin + INTERIOR_LANDING_LOCAL + Vec3::Y),
         ))
         .id();
     wait_for_transfer(app, AreaId::NivalisBasin);
@@ -1274,31 +1386,18 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         BROODMOTHER_ANCHOR_LOCAL,
     ] {
         assert!(
-            !crate::world::fallen_outside(bounds, ORIGIN + local + Vec3::Y),
+            !crate::world::fallen_outside(bounds, area_origin + local + Vec3::Y),
             "interior point {local} must sit inside the Worm Nest terrain bounds"
         );
     }
     app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
     step_until(app, 200, |world| {
         let player = world.actor_data::<Player>();
-        player.area == AreaId::WormNest
-            && world
-                .actor_data::<Transform>()
-                .translation
-                .xz()
-                .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
-                < 0.15
+        player.area == AreaId::WormNest && player_at_interior_landing(world, area_origin)
     });
     let world = app.world_mut();
     assert_eq!(world.actor_data::<Player>().area, AreaId::WormNest);
-    assert!(
-        world
-            .actor_data::<Transform>()
-            .translation
-            .xz()
-            .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
-            < 0.15
-    );
+    assert!(player_at_interior_landing(world, area_origin));
     assert!(
         world
             .actor_data::<crate::experience::DiscoveredLocations>()
@@ -1314,7 +1413,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
     // still dead when the player returns without a reload.
     super::outpost::place_player(
         app,
-        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+        area_origin + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::NivalisBasin);
@@ -1347,6 +1446,7 @@ fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
 }
 
 fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let placements = [
         "worm_nest_west_alcove_centiworm",
         "worm_nest_east_pocket_centiworm",
@@ -1365,7 +1465,7 @@ fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
             .translation
             .y;
         assert!(
-            (y - (ORIGIN.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1,
+            (y - (area_origin.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1,
             "centiworm {id} at y={y} must rest cleanly on the Worm Nest floor"
         );
     }
@@ -1415,7 +1515,7 @@ fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
                     spatial
                         .cast_shape(
                             &centiworm_body,
-                            ORIGIN + WEST_ALCOVE_LOCAL + step_y,
+                            area_origin + WEST_ALCOVE_LOCAL + step_y,
                             Quat::IDENTITY,
                             Dir3::NEG_X,
                             &ShapeCastConfig::from_max_distance(4.0),
@@ -1429,8 +1529,8 @@ fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
                         &spatial,
                         &filter,
                         &centiworm_body,
-                        ORIGIN + from + step_y,
-                        ORIGIN + to + step_y,
+                        area_origin + from + step_y,
+                        area_origin + to + step_y,
                         name,
                     );
                 }
@@ -1444,6 +1544,7 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
     west: Entity,
     centiworm: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     use bevy::input::ButtonState;
 
     // Isolate the Centiworm fight from the vestibule worms, whose longer sight and leash reach the gallery.
@@ -1475,7 +1576,8 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
         .expect("west centiworm home")
         .translation;
     app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
-    super::outpost::place_player(app, ORIGIN + Vec3::new(-0.5, PLAYER_GROUND_OFFSET, -16.0));
+    let gallery = area_origin + Vec3::new(-0.5, PLAYER_GROUND_OFFSET, -16.0);
+    super::outpost::place_player(app, gallery);
     app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
 
     step_until(app, 200, |world| {
@@ -1574,7 +1676,7 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
         .spawn((
             RigidBody::Static,
             Collider::cuboid(3.0, 2.5, 0.2),
-            Transform::from_translation(midpoint.with_y(ORIGIN.y + 1.0))
+            Transform::from_translation(midpoint.with_y(area_origin.y + 1.0))
                 .with_rotation(wall_rotation),
         ))
         .id();
@@ -1594,7 +1696,7 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
     // Disengaging beyond leash returns the Centiworm home to Waiting.
     super::outpost::place_player(
         app,
-        ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + INTERIOR_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     step_until(app, 300, |world| {
         world.get::<MeleePursuit>(west).map(|p| p.phase) == Some(MeleePhase::Waiting)
@@ -1614,6 +1716,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
     home: Vec3,
     centiworm: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let throat_material = app
         .world()
         .get::<WormMouth>(west)
@@ -1688,7 +1791,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
         .expect("renewed centiworm transform")
         .translation;
     assert!(renewed_pos.xz().distance(home.xz()) < 0.35);
-    assert!((renewed_pos.y - (ORIGIN.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1);
+    assert!((renewed_pos.y - (area_origin.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1);
     assert_eq!(
         world
             .get::<Health>(renewed)
@@ -1741,6 +1844,7 @@ fn assert_broodmother_and_drones_spawn_grounded(
     broodmother: Entity,
     drones: &[Entity; 3],
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let world = app.world();
     assert!(
         world
@@ -1757,11 +1861,12 @@ fn assert_broodmother_and_drones_spawn_grounded(
         .get::<Transform>(broodmother)
         .expect("broodmother transform");
     assert!(
-        (queen_pose.translation.y - (ORIGIN.y + crate::broodmother::GROUND_OFFSET)).abs() < 0.1
+        (queen_pose.translation.y - (area_origin.y + crate::broodmother::GROUND_OFFSET)).abs()
+            < 0.1
     );
     assert!(
         crate::broodmother::sight_target(&queen_pose)
-            .distance(ORIGIN + BROODMOTHER_SIGHT_TARGET_LOCAL)
+            .distance(area_origin + BROODMOTHER_SIGHT_TARGET_LOCAL)
             < 0.1
     );
 
@@ -1782,7 +1887,7 @@ fn assert_broodmother_and_drones_spawn_grounded(
             .expect("drone worm transform")
             .translation
             .y;
-        assert!((y - (ORIGIN.y + crate::worm::GROUND_OFFSET)).abs() < 0.1);
+        assert!((y - (area_origin.y + crate::worm::GROUND_OFFSET)).abs() < 0.1);
     }
 
     let spawned = [
@@ -1831,7 +1936,8 @@ fn assert_broodmother_and_drones_spawn_grounded(
                         pose.translation
                     );
                 }
-                let occluded = ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                let occluded =
+                    area_origin + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
                 let occluded_dir = Dir3::new(sight_point - occluded).expect("nonzero occluded ray");
                 assert!(
                     spatial
@@ -1845,7 +1951,7 @@ fn assert_broodmother_and_drones_spawn_grounded(
                         .is_some(),
                     "broodmother sight_target must remain occluded from the bend"
                 );
-                let visible = ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                let visible = area_origin + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
                 let visible_dir = Dir3::new(sight_point - visible).expect("nonzero reveal ray");
                 assert!(
                     spatial
@@ -1869,6 +1975,7 @@ fn assert_broodmother_chamber_combat(
     broodmother: Entity,
     broodmother_def: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     use bevy::input::ButtonState;
 
     // Equip field spear to verify real shared melee retaliation during recovery.
@@ -1901,7 +2008,7 @@ fn assert_broodmother_chamber_combat(
     app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(
         app,
-        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+        area_origin + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
     );
     app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
 
@@ -1989,10 +2096,11 @@ fn assert_broodmother_chamber_combat(
 }
 
 fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: Entity) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Retreating into the reveal throat cancels an active windup and resets to her chamber post.
     super::outpost::place_player(
         app,
-        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+        area_origin + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
     );
     app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
     step_until(app, 180, |world| {
@@ -2002,7 +2110,10 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
         )
     });
     // Hugging the chamber's south-west shoulder wall during windup must not count as leaving.
-    super::outpost::place_player(app, ORIGIN + Vec3::new(-20.0, PLAYER_GROUND_OFFSET, -45.35));
+    super::outpost::place_player(
+        app,
+        area_origin + Vec3::new(-20.0, PLAYER_GROUND_OFFSET, -45.35),
+    );
     for _ in 0..2 {
         app.update();
     }
@@ -2015,7 +2126,7 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
     let health_before_reveal_retreat = app.world().actor_data::<Health>().current();
     super::outpost::place_player(
         app,
-        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     assert!(!matches!(
         app.world()
@@ -2035,14 +2146,14 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
     assert!(
         queen_pos
             .xz()
-            .distance((ORIGIN + BROODMOTHER_ANCHOR_LOCAL).xz())
+            .distance((area_origin + BROODMOTHER_ANCHOR_LOCAL).xz())
             < 0.35
     );
 
     // Retreating to Area::NivalisBasin mid-windup also cancels and resets cleanly.
     super::outpost::place_player(
         app,
-        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+        area_origin + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
     );
     step_until(app, 180, |world| {
         matches!(
@@ -2091,6 +2202,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     drones: &[Entity; 3],
     broodmother_def: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let throat_material = app
         .world()
         .get::<WormMouth>(broodmother)
@@ -2113,7 +2225,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     health.set_current(maximum);
     super::outpost::place_player(
         app,
-        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
 
     // Defeat the Broodmother while all 3 perimeter drones remain alive.
@@ -2155,7 +2267,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .translation;
     super::outpost::place_player(
         app,
-        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.5,
+        corpse_pos.with_y(area_origin.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.5,
     );
     assert_eq!(
         app.world().resource::<Nearby>().0,
@@ -2289,7 +2401,9 @@ fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
 }
 
 fn assert_moths_hover_weave_in_bounds_and_stay_clear(app: &mut App, moths: [Entity; 2]) {
-    let bounds = crate::gullet_moth::flight_bounds();
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
+    let areas = app.world().resource::<crate::content::Areas>().clone();
+    let bounds = crate::gullet_moth::flight_bounds(&areas);
     for entity in moths {
         let world = app.world();
         assert!(world.get::<GulletMoth>(entity).is_some());
@@ -2305,7 +2419,7 @@ fn assert_moths_hover_weave_in_bounds_and_stay_clear(app: &mut App, moths: [Enti
             .translation;
         assert!(bounds.contains(pos.xz()));
         assert!(
-            (pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < GROUND_TOLERANCE_M,
+            (pos.y - (area_origin.y + crate::gullet_moth::HOVER_OFFSET)).abs() < GROUND_TOLERANCE_M,
             "moth hover height y={}",
             pos.y
         );
@@ -2327,10 +2441,10 @@ fn assert_moths_hover_weave_in_bounds_and_stay_clear(app: &mut App, moths: [Enti
                 .translation;
             assert!(bounds.contains(pos.xz()), "moth patrol {pos} left bounds");
             assert!(
-                (ORIGIN.y + 0.90..=ORIGIN.y + 1.45).contains(&pos.y),
+                (area_origin.y + 0.90..=area_origin.y + 1.45).contains(&pos.y),
                 "moth hover altitude {pos} stayed outside low melee range"
             );
-            assert!(pos.y + 0.5 < ORIGIN.y + VAULTED_MIN_CEILING_M);
+            assert!(pos.y + 0.5 < area_origin.y + VAULTED_MIN_CEILING_M);
         }
         let pos = app
             .world()
@@ -2425,14 +2539,15 @@ fn aim_toward_entity(app: &mut App, entity: Entity) {
 }
 
 fn place_player_in_cavern_facing(app: &mut App, target: Entity, distance: f32) -> Vec3 {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let moth_pos = app
         .world()
         .get::<Transform>(target)
         .expect("moth transform")
         .translation;
-    let clamped_xz = (moth_pos.xz() - ORIGIN.xz() + Vec2::new(0.0, distance))
+    let clamped_xz = (moth_pos.xz() - area_origin.xz() + Vec2::new(0.0, distance))
         .clamp(Vec2::new(-6.0, -40.0), Vec2::new(6.0, -28.0));
-    let spawn = ORIGIN + Vec3::new(clamped_xz.x, PLAYER_GROUND_OFFSET, clamped_xz.y);
+    let spawn = area_origin + Vec3::new(clamped_xz.x, PLAYER_GROUND_OFFSET, clamped_xz.y);
     app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(app, spawn);
     aim_toward_entity(app, target);
@@ -2577,6 +2692,7 @@ fn assert_moth_shield_block_and_barrier(
     west: Entity,
     moth_def: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let items = app.world().resource::<crate::content::Items>().clone();
     let base_defense = app.world().actor_data::<crate::combat::Defense>().0;
     let unblocked_hit = f64::from(crate::combat::mitigated_damage(
@@ -2664,7 +2780,8 @@ fn assert_moth_shield_block_and_barrier(
         .spawn((
             RigidBody::Static,
             Collider::cuboid(3.0, 2.5, 0.2),
-            Transform::from_translation(midpoint.with_y(ORIGIN.y + 1.0)).with_rotation(wall_rot),
+            Transform::from_translation(midpoint.with_y(area_origin.y + 1.0))
+                .with_rotation(wall_rot),
         ))
         .id();
     for _ in 0..3 {
@@ -2683,6 +2800,7 @@ fn assert_moth_shield_block_and_barrier(
 }
 
 fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_home: Vec3) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Retreating outside vaulted cavern into narrow gallery cancels windup and returns home.
     place_player_in_cavern_facing(app, west, 1.5);
     step_until(app, 180, |world| {
@@ -2691,7 +2809,10 @@ fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_hom
             Some(FlightPhase::Windup { .. })
         )
     });
-    super::outpost::place_player(app, ORIGIN + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -24.5));
+    super::outpost::place_player(
+        app,
+        area_origin + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -24.5),
+    );
     assert!(!matches!(
         app.world().get::<BoundedFlight>(west).map(|f| f.phase),
         Some(FlightPhase::Windup { .. })
@@ -2735,6 +2856,7 @@ fn assert_moth_death_drop_fade_loot(
     west: Entity,
     moth_def: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     let throat_material = app
         .world()
         .get::<WormMouth>(west)
@@ -2776,7 +2898,7 @@ fn assert_moth_death_drop_fade_loot(
                 .expect("corpse transform")
                 .translation
                 .y
-                - (ORIGIN.y + crate::gullet_moth::CORPSE_GROUND_OFFSET))
+                - (area_origin.y + crate::gullet_moth::CORPSE_GROUND_OFFSET))
                 .abs()
                 < GROUND_TOLERANCE_M
     });
@@ -2796,7 +2918,7 @@ fn assert_moth_death_drop_fade_loot(
     app.world_mut().actor_data_mut::<Player>().area = AreaId::WormNest;
     super::outpost::place_player(
         app,
-        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
+        corpse_pos.with_y(area_origin.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
     );
     assert_eq!(
         app.world().resource::<Nearby>().0,
@@ -2837,6 +2959,7 @@ fn assert_moth_renewal_and_checkpoint_reload(
     west_home: Vec3,
     moth_def: &crate::enemy::GroundMelee,
 ) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Sleep through due renewal and verify renewed Gullet Moth resets to its home hover point.
     climb_out_of_worm_nest(app);
     sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
@@ -2865,7 +2988,7 @@ fn assert_moth_renewal_and_checkpoint_reload(
         .expect("renewed moth transform")
         .translation;
     assert!(renewed_pos.xz().distance(west_home.xz()) < 0.35);
-    assert!((renewed_pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
+    assert!((renewed_pos.y - (area_origin.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
     assert_eq!(
         world
             .get::<Health>(renewed)
@@ -2889,7 +3012,7 @@ fn assert_moth_renewal_and_checkpoint_reload(
         .expect("reloaded moth transform")
         .translation;
     assert!(reloaded_pos.xz().distance(west_home.xz()) < 0.35);
-    assert!((reloaded_pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
+    assert!((reloaded_pos.y - (area_origin.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
     assert_eq!(
         world
             .get::<Health>(reloaded)
@@ -3019,7 +3142,10 @@ fn assert_interior_route_and_clearances(
         )>,
     >,
     player_capsule: Single<&Collider, With<Player>>,
+
+    areas: Res<crate::content::Areas>,
 ) {
+    let area_origin = crate::content::world_point(&areas, AreaId::WormNest, Vec3::ZERO);
     let filter = static_filter_query(&actors);
     let anchors = [
         ("exit", INTERIOR_EXIT_LOCAL),
@@ -3036,16 +3162,16 @@ fn assert_interior_route_and_clearances(
         ("brood perimeter east", Vec3::new(-9.5, 0.0, -54.0)),
     ];
     for (label, local) in anchors {
-        let world_pos = ORIGIN + local;
+        let world_pos = area_origin + local;
         let probe = world_pos + Vec3::Y * 2.0;
         let hit = spatial
             .cast_ray(probe, Dir3::NEG_Y, 4.0, true, &filter)
             .unwrap_or_else(|| panic!("{label} must have a solid floor"));
         let floor_y = probe.y - hit.distance;
         assert!(
-            (floor_y - ORIGIN.y).abs() < GROUND_TOLERANCE_M,
-            "{label} floor y={floor_y} deviated from ORIGIN.y={}",
-            ORIGIN.y
+            (floor_y - area_origin.y).abs() < GROUND_TOLERANCE_M,
+            "{label} floor y={floor_y} deviated from area_origin.y={}",
+            area_origin.y
         );
         let capsule_center = Vec3::new(world_pos.x, floor_y + PLAYER_GROUND_OFFSET, world_pos.z);
         assert!(
@@ -3129,14 +3255,14 @@ fn assert_interior_route_and_clearances(
             &spatial,
             &filter,
             *player_capsule,
-            ORIGIN + from + step_y,
-            ORIGIN + to + step_y,
+            area_origin + from + step_y,
+            area_origin + to + step_y,
             name,
         );
     }
 
     // Verify vaulted cavern vertical ceiling clearance and obstacle-free Gullet Moth flight box.
-    let vault_floor = ORIGIN + VAULTED_CAVERN_CENTER_LOCAL + Vec3::Y * 0.5;
+    let vault_floor = area_origin + VAULTED_CAVERN_CENTER_LOCAL + Vec3::Y * 0.5;
     let ceiling_hit = spatial
         .cast_ray(vault_floor, Dir3::Y, 10.0, true, &filter)
         .expect("vaulted cavern must have a ceiling");
@@ -3146,7 +3272,7 @@ fn assert_interior_route_and_clearances(
         0.5 + ceiling_hit.distance
     );
     let flight_size = VAULTED_CAVERN_CLEAR_MAX_LOCAL - VAULTED_CAVERN_CLEAR_MIN_LOCAL;
-    let flight_center = ORIGIN
+    let flight_center = area_origin
         + (VAULTED_CAVERN_CLEAR_MIN_LOCAL + VAULTED_CAVERN_CLEAR_MAX_LOCAL) * 0.5
         + Vec3::Y * 0.1;
     let flight_box = Collider::cuboid(flight_size.x, flight_size.y - 0.2, flight_size.z);
@@ -3168,9 +3294,12 @@ fn assert_broodmother_sightline_reveal(
             With<crate::nemi::Nemi>,
         )>,
     >,
+
+    areas: Res<crate::content::Areas>,
 ) {
+    let area_origin = crate::content::world_point(&areas, AreaId::WormNest, Vec3::ZERO);
     let filter = static_filter_query(&actors);
-    let target = ORIGIN + BROODMOTHER_SIGHT_TARGET_LOCAL;
+    let target = area_origin + BROODMOTHER_SIGHT_TARGET_LOCAL;
 
     for occluded in [
         VAULTED_CAVERN_CENTER_LOCAL,
@@ -3178,7 +3307,7 @@ fn assert_broodmother_sightline_reveal(
         Vec3::new(-7.5, 0.0, -34.0),
         APPROACH_BEND_MID_LOCAL,
     ] {
-        let eye = ORIGIN + occluded + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+        let eye = area_origin + occluded + Vec3::Y * PLAYER_EYE_HEIGHT_M;
         let delta = target - eye;
         let dir = Dir3::new(delta).expect("nonzero occluded sight ray");
         assert!(
@@ -3190,7 +3319,7 @@ fn assert_broodmother_sightline_reveal(
     }
 
     for visible in [REVEAL_POINT_LOCAL, Vec3::new(-16.0, 0.0, -48.0)] {
-        let eye = ORIGIN + visible + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+        let eye = area_origin + visible + Vec3::Y * PLAYER_EYE_HEIGHT_M;
         let delta = target - eye;
         let dir = Dir3::new(delta).expect("nonzero reveal sight ray");
         assert!(
@@ -3346,9 +3475,10 @@ fn descend_into_worm_nest_from_cove(app: &mut App) {
 }
 
 fn climb_out_of_worm_nest(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     super::outpost::place_player(
         app,
-        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+        area_origin + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
@@ -3760,10 +3890,11 @@ fn assert_discovery_and_entry_progression(app: &mut App) {
 }
 
 fn assert_sightline_occlusion_non_facing_and_decoys(app: &mut App) {
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     // Behind the authored bend, passive sight stays blocked even while killing other burrowers.
     super::outpost::place_player(
         app,
-        ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     for _ in 0..4 {
         app.update();
@@ -3795,7 +3926,7 @@ fn assert_sightline_occlusion_non_facing_and_decoys(app: &mut App) {
     app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
     super::outpost::place_player(
         app,
-        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     app.world_mut().actor_data_mut::<Transform>().rotation =
         Quat::from_rotation_y(std::f32::consts::PI);
@@ -3896,6 +4027,8 @@ fn worm_nest_early_damage_single_hit_kill_and_loaded_discovery_checkpoint() {
 
 fn assert_undesignated_broodmother_hit_grants_no_credit() {
     let (mut app, _) = prepare_occluded_nest_explore();
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
+    let areas = app.world().resource::<crate::content::Areas>().clone();
     let definition = app
         .world()
         .resource::<crate::content::Enemies>()
@@ -3915,10 +4048,11 @@ fn assert_undesignated_broodmother_hit_grants_no_credit() {
             &mut commands,
             &visuals,
             &definition,
-            Transform::from_translation(ORIGIN + Vec3::new(-40.0, 0.0, -58.5)),
+            Transform::from_translation(area_origin + Vec3::new(-40.0, 0.0, -58.5)),
             AreaId::WormNest,
             other_id,
             crate::enemy::EncounterClass::Disposable,
+            &areas,
         );
         system_state.apply(app.world_mut());
         entity
@@ -3949,12 +4083,13 @@ fn assert_undesignated_broodmother_hit_grants_no_credit() {
 
 fn prepare_occluded_nest_explore() -> (App, Entity) {
     let mut app = playing_game();
+    let area_origin = super::area_origin(app.world(), AreaId::WormNest);
     descend_into_worm_nest_from_cove(&mut app);
     assert_worm_nest_stage(app.world(), 1, &[0]);
 
     super::outpost::place_player(
         &mut app,
-        ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+        area_origin + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     for _ in 0..4 {
         app.update();

@@ -2,7 +2,7 @@ pub(crate) use crate::enemy::CorpseDrop;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Hit},
-    content::EnemyDefinition,
+    content::{Areas, EnemyDefinition},
     enemy::{
         self, ChamberBounds, ENCOUNTER_GROUND_PROBE_HEIGHT, ENCOUNTER_GROUND_PROBE_RANGE, Enemy,
         EnemyClip, EnemyModel, EnemyPose, RenewedEncounter,
@@ -11,7 +11,7 @@ use crate::{
     player::Player,
     terrain::{ground_heading, walkable_height},
     world::AreaId,
-    worm_nest::{ORIGIN, VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL},
+    worm_nest::{VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -105,7 +105,7 @@ pub struct BoundedFlight {
 }
 
 impl BoundedFlight {
-    pub(crate) fn new(home: Transform, bite: enemy::Bite, speed: f32) -> Self {
+    pub(crate) fn new(home: Transform, bite: enemy::Bite, speed: f32, areas: &Areas) -> Self {
         let floor_y = home.translation.y - HOVER_OFFSET;
         let phase_offset = home.translation.x * 0.7 + home.translation.z * 0.3;
         Self {
@@ -115,8 +115,8 @@ impl BoundedFlight {
             bite,
             speed,
             sight_range: CHAMBER_SIGHT_RANGE_M,
-            chamber: chamber_bounds(),
-            flight_bounds: flight_bounds(),
+            chamber: chamber_bounds(areas),
+            flight_bounds: flight_bounds(areas),
             weave_time_s: 0.0,
             phase_offset,
             destination: None,
@@ -192,30 +192,28 @@ impl Plugin for GulletMothPlugin {
     }
 }
 
-pub(crate) const fn chamber_bounds() -> ChamberBounds {
-    ChamberBounds {
-        min_xz: Vec2::new(
-            ORIGIN.x + CHAMBER_MIN_LOCAL_XZ.x,
-            ORIGIN.z + CHAMBER_MIN_LOCAL_XZ.y,
-        ),
-        max_xz: Vec2::new(
-            ORIGIN.x + CHAMBER_MAX_LOCAL_XZ.x,
-            ORIGIN.z + CHAMBER_MAX_LOCAL_XZ.y,
-        ),
-    }
+pub(crate) fn chamber_bounds(areas: &Areas) -> ChamberBounds {
+    ChamberBounds::from_local(
+        areas,
+        AreaId::WormNest,
+        CHAMBER_MIN_LOCAL_XZ,
+        CHAMBER_MAX_LOCAL_XZ,
+    )
 }
 
-pub const fn flight_bounds() -> ChamberBounds {
-    ChamberBounds {
-        min_xz: Vec2::new(
-            ORIGIN.x + VAULTED_CAVERN_CLEAR_MIN_LOCAL.x,
-            ORIGIN.z + VAULTED_CAVERN_CLEAR_MIN_LOCAL.z,
+pub fn flight_bounds(areas: &Areas) -> ChamberBounds {
+    ChamberBounds::from_local(
+        areas,
+        AreaId::WormNest,
+        Vec2::new(
+            VAULTED_CAVERN_CLEAR_MIN_LOCAL.x,
+            VAULTED_CAVERN_CLEAR_MIN_LOCAL.z,
         ),
-        max_xz: Vec2::new(
-            ORIGIN.x + VAULTED_CAVERN_CLEAR_MAX_LOCAL.x,
-            ORIGIN.z + VAULTED_CAVERN_CLEAR_MAX_LOCAL.z,
+        Vec2::new(
+            VAULTED_CAVERN_CLEAR_MAX_LOCAL.x,
+            VAULTED_CAVERN_CLEAR_MAX_LOCAL.z,
         ),
-    }
+    )
 }
 
 pub(crate) fn collider() -> Collider {
@@ -245,6 +243,7 @@ pub(crate) fn spawn(
     home: Transform,
     area: AreaId,
     class: enemy::EncounterClass,
+    areas: &Areas,
 ) -> Entity {
     let config = definition.melee(HOVER_OFFSET);
     enemy::spawn_enemy(
@@ -256,7 +255,7 @@ pub(crate) fn spawn(
         class,
         config.body,
         (
-            BoundedFlight::new(home, config.bite, config.movement.speed),
+            BoundedFlight::new(home, config.bite, config.movement.speed, areas),
             crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST),
             RigidBody::Kinematic,
             CustomPositionIntegration,
@@ -701,9 +700,11 @@ mod tests {
 
     #[test]
     fn patrol_and_combat_weave_stay_inside_flight_bounds_and_low_melee_altitude() {
-        let bounds = flight_bounds();
-        let floor_y = ORIGIN.y;
-        let home = ORIGIN + Vec3::new(-5.8, HOVER_OFFSET, -28.0);
+        let areas = crate::content::test_areas();
+        let bounds = flight_bounds(&areas);
+        let origin = crate::content::world_point(&areas, AreaId::WormNest, Vec3::ZERO);
+        let floor_y = origin.y;
+        let home = origin + Vec3::new(-5.8, HOVER_OFFSET, -28.0);
         for step in 0..40 {
             let t = f32::from(u16::try_from(step).expect("step fits u16")) * 0.2;
             let patrol = patrol_target(home, floor_y, t, 0.5, bounds);
@@ -717,7 +718,7 @@ mod tests {
                 patrol.y
             );
 
-            let target = ORIGIN + Vec3::new(6.2, 0.905, -40.2);
+            let target = origin + Vec3::new(6.2, 0.905, -40.2);
             let combat = combat_weave_target(home, target, floor_y, t, 0.5, 2.0, bounds);
             assert!(
                 bounds.contains(combat.xz()),
@@ -773,5 +774,131 @@ mod tests {
             .y;
         assert!((final_y - (floor_y + CORPSE_GROUND_OFFSET)).abs() < 0.001);
         assert!(app.world().get::<CorpseDrop>(moth).is_none());
+    }
+
+    #[test]
+    fn shifted_worm_nest_bounds_translate_chamber_flight_and_restore_home() {
+        let delta = Vec3::new(120.0, 35.0, -75.0);
+        let authored = crate::content::test_areas();
+        let mut shifted = authored.clone();
+        crate::content::shift_area_origin(&mut shifted, AreaId::WormNest, delta);
+
+        let shifted_origin = crate::content::world_point(&shifted, AreaId::WormNest, Vec3::ZERO);
+        let translated_home = crate::content::world_point(
+            &shifted,
+            AreaId::WormNest,
+            Vec3::new(-5.8, HOVER_OFFSET, -28.0),
+        );
+        let authored_home = translated_home - delta;
+
+        let chamber = chamber_bounds(&shifted);
+        let bounds = flight_bounds(&shifted);
+        assert!(
+            chamber.contains(translated_home.xz()),
+            "shifted chamber must contain translated home {translated_home}"
+        );
+        assert!(
+            !chamber.contains(authored_home.xz()),
+            "shifted chamber must reject authored home {authored_home}"
+        );
+        let translated_center = crate::content::world_point(
+            &shifted,
+            AreaId::WormNest,
+            crate::worm_nest::VAULTED_CAVERN_CENTER_LOCAL,
+        );
+        assert!(bounds.contains(translated_center.xz()));
+        assert!(!bounds.contains((translated_center - delta).xz()));
+
+        let definition = crate::content::test_enemies()
+            .get(crate::content::EnemyArchetype::GulletMoth.id())
+            .expect("shipped gullet moth definition");
+        let config = definition.melee(HOVER_OFFSET);
+        let flight = BoundedFlight::new(
+            Transform::from_translation(translated_home),
+            config.bite,
+            config.movement.speed,
+            &shifted,
+        );
+        assert_eq!(flight.chamber, chamber);
+        assert_eq!(flight.flight_bounds, bounds);
+        assert!(
+            (flight.floor_y() - shifted_origin.y).abs() < 0.001,
+            "restored floor_y {} must follow the shifted origin {}",
+            flight.floor_y(),
+            shifted_origin.y
+        );
+
+        for step in 0..40 {
+            let t = f32::from(u16::try_from(step).expect("step fits u16")) * 0.2;
+            let patrol = patrol_target(translated_home, shifted_origin.y, t, 0.5, bounds);
+            assert!(bounds.contains(patrol.xz()), "patrol {patrol} escaped");
+            let target = crate::content::world_point(
+                &shifted,
+                AreaId::WormNest,
+                Vec3::new(6.2, 0.905, -40.2),
+            );
+            let combat = combat_weave_target(
+                translated_home,
+                target,
+                shifted_origin.y,
+                t,
+                0.5,
+                2.0,
+                bounds,
+            );
+            assert!(bounds.contains(combat.xz()), "combat {combat} escaped");
+        }
+    }
+
+    #[test]
+    fn move_moths_clamps_into_shifted_flight_bounds() {
+        let delta = Vec3::new(120.0, 35.0, -75.0);
+        let authored = crate::content::test_areas();
+        let authored_origin = crate::content::world_point(&authored, AreaId::WormNest, Vec3::ZERO);
+        let authored_home = authored_origin + Vec3::new(-5.8, HOVER_OFFSET, -28.0);
+        let mut shifted = authored.clone();
+        crate::content::shift_area_origin(&mut shifted, AreaId::WormNest, delta);
+
+        let definition = crate::content::test_enemies()
+            .get(crate::content::EnemyArchetype::GulletMoth.id())
+            .expect("shipped gullet moth definition");
+        let config = definition.melee(HOVER_OFFSET);
+        let mut flight = BoundedFlight::new(
+            Transform::from_translation(authored_home),
+            config.bite,
+            config.movement.speed,
+            &shifted,
+        );
+        flight.phase = FlightPhase::Patrol;
+        flight.destination = Some(authored_home + Vec3::new(-20.0, 0.0, -20.0));
+
+        let mut app = crate::enemy::tests::test_app_builder();
+        app.add_systems(FixedUpdate, move_moths);
+        crate::test_app::finish_app(&mut app, 0);
+        let moth = app
+            .world_mut()
+            .spawn((
+                GulletMoth,
+                Transform::from_translation(authored_home),
+                collider(),
+                flight,
+            ))
+            .id();
+        for _ in 0..3 {
+            app.update();
+        }
+        let position = app
+            .world()
+            .get::<Transform>(moth)
+            .expect("moth transform")
+            .translation;
+        assert!(
+            flight_bounds(&shifted).contains(position.xz()),
+            "moth at {position} must be clamped into the shifted flight bounds"
+        );
+        assert!(
+            !flight_bounds(&authored).contains(position.xz()),
+            "moth at {position} must not remain in the authored flight bounds"
+        );
     }
 }

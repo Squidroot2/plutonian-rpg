@@ -215,10 +215,12 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
     for id in cellar {
         defeat_placed(app, id);
     }
-    place_player(
-        app,
-        inn_cellar::ORIGIN + inn_cellar::HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    let cellar_exit = crate::content::world_point(
+        app.world().resource::<crate::content::Areas>(),
+        AreaId::InnCellar,
+        inn_cellar::HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
+    place_player(app, cellar_exit);
     interact(app);
     wait_for_playable_area(app, AreaId::NivalisBasin);
     step_until(app, 50, |world| {
