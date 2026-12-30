@@ -33,6 +33,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
         .checkpoint()
         .expect("sleep saved")
         .world
+        .world
         .day;
     assert_eq!(saved_day, 6);
     assert_eq!(
@@ -40,6 +41,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
             .resource::<RunSave>()
             .checkpoint()
             .expect("sleep saved")
+            .world
             .world
             .last_kill_days
             .get(&AreaId::NivalisBasin)
@@ -98,6 +100,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
             .resource::<RunSave>()
             .checkpoint()
             .expect("sleep-only must preserve checkpoint")
+            .world
             .world
             .day,
         saved_day
@@ -323,8 +326,8 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
         Arc::ptr_eq(&active, &retained_arc),
         "plain sleep replaced the checkpoint"
     );
-    assert_eq!(active.world.day, morning.world.day);
-    assert!(world.resource::<RespawnClock>().day > morning.world.day);
+    assert_eq!(active.world.world.day, morning.world.world.day);
+    assert!(world.resource::<RespawnClock>().day > morning.world.world.day);
 
     // The morning checkpoint likewise restores no temporary effects.
     assert_checkpoint_restoration_starts_clean(&dir, morning);
@@ -355,7 +358,10 @@ fn group_alarms_follow_renewal_through_sleep_reload_and_a_new_game() {
             .checkpoint()
             .expect("sleep saved");
         let saved = read_save(&dir.path()).expect("written checkpoint");
-        assert_eq!(checkpoint.world.hostile_groups, saved.world.hostile_groups);
+        assert_eq!(
+            checkpoint.world.world.hostile_groups,
+            saved.world.world.hostile_groups
+        );
         let (mut rebuilt, ..) = bed_world(dir.path());
         rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
         rebuilt
@@ -454,10 +460,10 @@ fn pickup_regrowth_and_encounter_renewal_never_reset_each_other() {
         .0
         .clone()
         .expect("bed checkpoint");
-    assert!(saved_arc.collected_pickups.contains(&renewing));
-    assert!(saved_arc.collected_pickups.contains(&kept));
+    assert!(saved_arc.world.collected_pickups.contains(&renewing));
+    assert!(saved_arc.world.collected_pickups.contains(&kept));
     assert_eq!(
-        saved_arc.world.gathered_pickup_days.get(&renewing),
+        saved_arc.world.world.gathered_pickup_days.get(&renewing),
         Some(&2)
     );
 
@@ -504,7 +510,7 @@ fn pickup_regrowth_and_encounter_renewal_never_reset_each_other() {
         .clone()
         .expect("checkpoint preserved by plain sleep");
     assert!(Arc::ptr_eq(&preserved, &saved_arc));
-    assert_eq!(preserved.world.day, RESPAWN_DAYS);
+    assert_eq!(preserved.world.world.day, RESPAWN_DAYS);
 
     // Reloading the earlier checkpoint restores its original progress:
     // the pickup is gathered again on its day-2 cooldown.
@@ -523,7 +529,11 @@ fn pickup_regrowth_and_encounter_renewal_never_reset_each_other() {
     // once: the session reset spends the cooldown before any Area
     // spawns, while one-time pickups stay collected.
     let mut due_save = (*saved_arc).clone();
-    due_save.world.gathered_pickup_days.insert(renewing, 0);
+    due_save
+        .world
+        .world
+        .gathered_pickup_days
+        .insert(renewing, 0);
     let (mut fresh, _, _, _) = bed_world(dir.path());
     init_session_reset_resources(&mut fresh);
     fresh.insert_resource(RunSave(Some(Arc::new(due_save))));

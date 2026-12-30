@@ -111,7 +111,11 @@ fn consequential_clan_camp_persists_through_sleep_and_checkpoint() {
         camp_loot()
     );
     assert!(
-        snapshot.world.hostile_groups.is_hostile(HUNTING_CAMP_GROUP),
+        snapshot
+            .world
+            .world
+            .hostile_groups
+            .is_hostile(HUNTING_CAMP_GROUP),
         "the checkpoint records the camp alarm"
     );
 

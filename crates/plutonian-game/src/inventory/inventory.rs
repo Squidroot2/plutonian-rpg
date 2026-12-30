@@ -279,7 +279,7 @@ fn spawn_loot(
         // duplicate the authored copy spawning above, so the authored
         // entry supersedes it while it remains uncollected.
         let remaining: Vec<SavedPickup> = save
-            .pickups
+            .pickups()
             .iter()
             .filter(|pickup| !superseded_by_authored(&placements, &collected, pickup))
             .cloned()

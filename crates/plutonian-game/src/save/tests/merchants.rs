@@ -59,7 +59,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
         assert_eq!(saved_merchant.stock.get(&ItemKind::MethanePouch), Some(&2));
         assert_eq!(saved_merchant.purse, initial_purse + pouch_cost * 2);
         assert_eq!(saved_merchant.restock_started_day, Some(0));
-        assert_eq!(saved.world.day, day);
+        assert_eq!(saved.world.world.day, day);
 
         let live_merchant = world
             .get::<Merchant>(merchant_entity)
@@ -125,7 +125,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
         .checkpoint()
         .expect("checkpoint preserved")
         .clone();
-    assert_eq!(checkpoint.world.day, 5);
+    assert_eq!(checkpoint.world.world.day, 5);
     assert_eq!(
         checkpoint
             .merchant(merchant_id)
@@ -164,13 +164,15 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
 
     let mut future_restock = snapshot.clone();
     future_restock
+        .world
         .merchants
         .get_mut(&merchant_id)
         .expect("saved merchant")
-        .restock_started_day = Some(snapshot.world.day + 1);
+        .restock_started_day = Some(snapshot.world.world.day + 1);
     assert!(!future_restock.is_valid());
 
     snapshot
+        .world
         .merchants
         .get_mut(&merchant_id)
         .expect("saved merchant")
@@ -235,7 +237,13 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
 
     interact_with(&mut world, bed);
     let saved = read_save(&dir.path()).expect("read sale checkpoint");
-    assert!(saved.world.unlocked_shops.contains(&ShopId::new("tovan")));
+    assert!(
+        saved
+            .world
+            .world
+            .unlocked_shops
+            .contains(&ShopId::new("tovan"))
+    );
     assert_eq!(saved.player_scrip(), Scrip(expected_payout));
 
     // Reload into a wiped live session and restore from the checkpoint.
@@ -697,8 +705,8 @@ fn data_only_merchant_quest_and_world_change_lifecycle() {
 
     interact_with(&mut world, bed);
     let saved = read_save(&dir.path()).expect("read checkpoint");
-    assert!(saved.world.unlocked_shops.contains(&qm_shop));
-    assert!(!saved.world.unlocked_shops.contains(&tovan_shop));
+    assert!(saved.world.world.unlocked_shops.contains(&qm_shop));
+    assert!(!saved.world.world.unlocked_shops.contains(&tovan_shop));
     assert!(saved.actors.encounters[&roach_id].actor.dead);
 
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
@@ -799,7 +807,7 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
     assert_eq!(npcs.shop_owner(id), Some(npc));
     let merchant = Merchant::new(id, BTreeMap::from([(ItemKind::Scrap, 3)]), 77);
     let saved = merchant.saved_after_sleep(0);
-    checkpoint.merchants.insert(id, saved.clone());
+    checkpoint.world.merchants.insert(id, saved.clone());
     world.insert_resource(npcs.clone());
     world.spawn(merchant);
 

@@ -466,7 +466,7 @@ pub(crate) fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, pla
         .resource::<RunSave>()
         .checkpoint()
         .expect("checkpoint survives the rejected repeat");
-    assert_eq!(checkpoint_after.world.day, checkpoint.world.day);
+    assert_eq!(checkpoint_after.world.world.day, checkpoint.world.world.day);
     assert_eq!(
         checkpoint_after.player.progression.ranks(),
         *allocation.ranks()
@@ -1302,13 +1302,11 @@ pub(crate) fn reordered_skills(catalog: &Skills) -> Skills {
 
 /// Write a correctly framed save whose contents skip the writer's validation.
 pub(crate) fn write_unchecked_save(path: &Path, snapshot: &Snapshot) {
-    save_io::write_checkpoint(path, &content_ids::to_stored(snapshot))
-        .expect("write unchecked save");
+    save_io::write_checkpoint(path, &snapshot.to_stored()).expect("write unchecked save");
 }
 
 pub(crate) fn write_raw_skill_save(path: &Path, snapshot: &Snapshot, raw_id: &str, rank: u8) {
-    let mut json =
-        serde_json::to_value(content_ids::to_stored(snapshot)).expect("stored checkpoint JSON");
+    let mut json = serde_json::to_value(snapshot.to_stored()).expect("stored checkpoint JSON");
     json["progression"]["skills"] = serde_json::json!({ raw_id: rank });
     let stored: sections::StoredCheckpoint =
         serde_json::from_value(json).expect("mutated stored checkpoint");

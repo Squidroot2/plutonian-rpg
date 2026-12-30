@@ -1,6 +1,5 @@
 mod capture;
 mod clock;
-mod content_ids;
 mod header;
 mod live;
 mod plugin;
@@ -19,16 +18,16 @@ mod types;
 pub use save::*;
 
 use crate::paths::unique_suffix;
-use capture::{collected_pickups_after_renewal, project_resident_actors};
-use clock::next_sleep_clock;
+use capture::project_resident_actors;
+use clock::Turnover;
 use header::FileHeader;
 pub use live::LiveAreaRecords;
 use live::restore_checkpoint_actors;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
 use save_io::{SaveFile, invalid_save, next_save_path, write_save};
 use sections::{
-    ActorCheckpoint, ActorCheckpointBuilder, EncounterInput, GearCheckpoint, LootRef, NpcInput,
-    PlayerCheckpoint,
+    ActorCheckpoint, ActorCheckpointBuilder, Checkpoint, EncounterInput, GearCheckpoint, LootRef,
+    NpcInput, PlayerCheckpoint, WorldCheckpoint,
 };
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
@@ -51,7 +50,7 @@ use crate::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
         SaveCatalogs, ShopId, Skills,
     },
-    crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
+    crossing::WaystoneRepairs,
     dialogue::{Dialogue, DialogueClick},
     dungeon::DungeonProgress,
     enemy::EncounterClass,

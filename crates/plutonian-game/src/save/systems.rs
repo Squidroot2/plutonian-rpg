@@ -241,14 +241,11 @@ fn assemble_bed_snapshot(
     player: PlayerCheckpoint,
     gear: GearCheckpoint,
     projected: &ProjectedRest,
-    dungeon: &DungeonProgress,
-    waystones: &WaystoneRepairs,
-    (hostility, shop_unlocks, next_clock, due, due_pickups, collected, npcs, live): (
-        &Hostility,
+    turnover: &Turnover,
+    (dungeon, waystones, shop_unlocks, collected, npcs, live): (
+        &DungeonProgress,
+        &WaystoneRepairs,
         &ShopUnlocks,
-        &RespawnClock,
-        &[AreaId],
-        &[ContentId],
         &CollectedPickups,
         &Npcs,
         &LiveAreaRecords,
@@ -264,32 +261,31 @@ fn assemble_bed_snapshot(
     // Visit absent sources first so resident queries supersede any
     // overlapping ID, including clearing stale loot or credit.
     let mut actors = ActorCheckpoint::builder(projected.experience);
-    live.project_absent_actors(&mut actors, npcs, due);
-    project_resident_actors(&mut actors, npcs, encounters, caravan, resident_nemi, due);
+    live.project_absent_actors(&mut actors, npcs, &turnover.due_areas);
+    project_resident_actors(
+        &mut actors,
+        npcs,
+        encounters,
+        caravan,
+        resident_nemi,
+        &turnover.due_areas,
+    );
     let actors = actors.finish();
-    let merged_pickups = merge_loose_pickups(live, pickups);
-    let merged_merchants = merged_merchants(live, merchants, next_clock.day);
-    Snapshot {
+    let world = WorldCheckpoint::capture(
+        dungeon,
+        waystones,
+        shop_unlocks,
+        collected,
+        turnover,
+        live,
+        pickups,
+        merchants,
+    );
+    Checkpoint {
         player,
         gear,
-        dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
-        waystones: waystones.clone(),
-        pickups: merged_pickups,
         actors,
-        world: SavedWorld {
-            hostile_groups: {
-                let mut rested = hostility.clone();
-                rested.renew(|area| due.contains(&area));
-                rested
-            },
-            unlocked_shops: shop_unlocks.unlocked().collect(),
-            day: next_clock.day,
-            last_kill_days: next_clock.last_kill_days.clone(),
-            gathered_pickup_days: next_clock.gathered_pickup_days.clone(),
-            auditor_meeting_day: next_clock.auditor_meeting_day,
-        },
-        collected_pickups: collected_pickups_after_renewal(collected, due_pickups),
-        merchants: merged_merchants,
+        world,
     }
 }
 
@@ -460,7 +456,7 @@ pub(crate) fn save_at_bed(
         equipped_consumable,
         *lantern,
     );
-    let (next_clock, due, due_pickups) = next_sleep_clock(&clock);
+    let turnover = Turnover::for_sleep(&clock, &hostility);
     // Nemi may be absent with her Area; her checkpoint state then comes
     // from the absent records inside `assemble_bed_snapshot` instead of a
     // resident capture. When neither source has her, snapshot validation
@@ -470,14 +466,11 @@ pub(crate) fn save_at_bed(
         player_section,
         gear,
         &projected,
-        &dungeon,
-        &waystones,
+        &turnover,
         (
-            &hostility,
+            &dungeon,
+            &waystones,
             &shop_unlocks,
-            &next_clock,
-            &due,
-            &due_pickups,
             &collected,
             &npcs,
             &live,
@@ -501,10 +494,8 @@ pub(crate) fn save_at_bed(
     let text = match saved {
         Ok(()) => {
             commit_sleep_effects(
+                turnover,
                 &mut clock,
-                next_clock,
-                due,
-                due_pickups,
                 &mut renewals,
                 &mut pickup_renewals,
                 (player_pools, &confirmed.ranks, player_meal),
@@ -548,47 +539,6 @@ pub(crate) fn save_at_bed(
     };
 }
 
-/// Merge resident loose pickups into the absent Areas' live records.
-/// Stacks carry no key, so each resident stack supersedes at most one equal
-/// absent entry. Residents never match each other, so two identical stacks
-/// at one pose stay two stacks.
-fn merge_loose_pickups(
-    live: &LiveAreaRecords,
-    pickups: &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-) -> Vec<SavedPickup> {
-    let mut merged = live.absent_pickups();
-    let mut residents = Vec::new();
-    for (&stack, transform, owner) in pickups.iter() {
-        let resident = SavedPickup {
-            stack,
-            area: owner.0,
-            position: transform.translation.to_array(),
-        };
-        if let Some(index) = merged.iter().position(|saved| saved == &resident) {
-            merged.remove(index);
-        }
-        residents.push(resident);
-    }
-    merged.append(&mut residents);
-    merged
-}
-
-/// Absent Areas contribute their saved merchant state from the live
-/// records; resident merchants save their post-sleep state on top.
-fn merged_merchants(
-    live: &LiveAreaRecords,
-    merchants: &Query<&mut Merchant>,
-    day: u32,
-) -> BTreeMap<ShopId, SavedMerchant> {
-    let mut merged = live.absent_merchants(day);
-    merged.extend(
-        merchants
-            .iter()
-            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(day))),
-    );
-    merged
-}
-
 /// Shared sleep turnover used by both Sleep and Sleep and Save, alongside
 /// area renewal and the respawn clock: every disposable corpse is cleared
 /// (its unlooted loot is lost) and hidden, while consequential corpses
@@ -598,10 +548,8 @@ fn merged_merchants(
 /// also expires the meal and clears every resident actor's temporary
 /// statuses, reservations, and cooldowns for the morning.
 fn commit_sleep_effects(
+    turnover: Turnover,
     clock: &mut RespawnClock,
-    next: RespawnClock,
-    due: Vec<AreaId>,
-    due_pickups: Vec<ContentId>,
     renewals: &mut MessageWriter<RenewArea>,
     pickup_renewals: &mut MessageWriter<RenewPickup>,
     (mut pools, ranks, mut meal): (DerivedPoolsItem, &AttributeRanks, Mut<Meal>),
@@ -617,9 +565,15 @@ fn commit_sleep_effects(
     statuses: &mut Query<&mut ActorStatuses>,
     event_log: &mut Option<ResMut<StatusEventLog>>,
 ) {
-    *clock = next;
+    let Turnover {
+        next_clock,
+        due_areas,
+        due_pickups,
+        hostility: next_hostility,
+    } = turnover;
+    *clock = next_clock;
     commands.trigger(SleepCommitted(PlutonianDate::from_day(clock.day)));
-    for &area in &due {
+    for &area in &due_areas {
         if !live.is_absent(area) {
             renewals.write(RenewArea(area));
         }
@@ -635,8 +589,8 @@ fn commit_sleep_effects(
             pickup_renewals.write(RenewPickup(id));
         }
     }
-    live.apply_sleep(clock.day, &due, &due_pickups, placements, collected);
-    hostility.renew(|area| due.contains(&area));
+    live.apply_sleep(clock.day, &due_areas, &due_pickups, placements, collected);
+    *hostility = next_hostility;
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
     }
@@ -793,12 +747,10 @@ pub(super) fn sleep_without_saving(
         warn!("Confirmed sleep allocation rejected for plain sleep");
         return;
     };
-    let (next, due, due_pickups) = next_sleep_clock(&clock);
+    let turnover = Turnover::for_sleep(&clock, &hostility);
     commit_sleep_effects(
+        turnover,
         &mut clock,
-        next,
-        due,
-        due_pickups,
         &mut renewals,
         &mut pickup_renewals,
         (pools, &confirmed.ranks, meal),
@@ -859,7 +811,7 @@ pub fn reset_session(world: &mut World) {
     let mut clock = checkpoint
         .as_ref()
         .map_or_else(RespawnClock::default, |save| {
-            RespawnClock::from_world(&save.world)
+            RespawnClock::from_world(&save.world.world)
         });
     let due: Vec<AreaId> = clock
         .last_kill_days
@@ -889,16 +841,17 @@ pub fn reset_session(world: &mut World) {
         // same collected set — in absent Areas on their next visit. The
         // checkpoint snapshot itself is untouched, so reloading an
         // earlier checkpoint still restores its original progress.
-        let mut collected = save.collected_pickups.clone();
+        let mut collected = save.world.collected_pickups.clone();
         for id in &due_pickups {
             collected.remove(id);
         }
         world.insert_resource(CollectedPickups(collected));
         world.insert_resource(save.gear.chests.clone());
         world.insert_resource(save.gear.weapon_rack.clone());
-        world.insert_resource(save.waystones.clone());
+        world.insert_resource(save.world.waystones.clone());
         world.insert_resource(
             *save
+                .world
                 .dungeons
                 .get(&OLD_RELAY)
                 .expect("validated save contains Old Relay progress"),
@@ -994,14 +947,14 @@ pub(super) fn restore_actors(world: &mut World) {
 fn restore_checkpoint(world: &mut World, save: &Snapshot) {
     world
         .resource_mut::<ShopUnlocks>()
-        .replace(save.world.unlocked_shops.clone());
+        .replace(save.world.world.unlocked_shops.clone());
     restore_checkpoint_actors(world, save);
-    let clock = RespawnClock::from_world(&save.world);
+    let clock = RespawnClock::from_world(&save.world.world);
     let mut hostility = world.resource_mut::<Hostility>();
-    hostility.clone_from(&save.world.hostile_groups);
+    hostility.clone_from(&save.world.world.hostile_groups);
     hostility.renew(|area| clock.due(area));
     for mut merchant in world.query::<&mut Merchant>().iter_mut(world) {
-        if let Some(saved) = save.merchants.get(&merchant.id()) {
+        if let Some(saved) = save.world.merchants.get(&merchant.id()) {
             merchant.apply_saved(saved);
         }
     }

@@ -70,7 +70,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
     let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
-    snapshot.world.hostile_groups.raise(OUTPOST_GROUP);
+    snapshot.world.world.hostile_groups.raise(OUTPOST_GROUP);
     snapshot
         .actors
         .npcs
@@ -79,7 +79,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         .actor
         .dead = true;
     let merchant_id = ShopId::new("tovan");
-    snapshot.merchants.insert(
+    snapshot.world.merchants.insert(
         merchant_id,
         crate::trading::SavedMerchant {
             stock: BTreeMap::from([(ItemKind::Scrap, 3)]),
@@ -217,7 +217,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         run.checkpoint().expect("loaded save").player.checkpoint_bed,
         STARTING_TENT_BED
     );
-    assert_eq!(run.checkpoint().expect("loaded save").world.day, 1);
+    assert_eq!(run.checkpoint().expect("loaded save").world.world.day, 1);
     assert_eq!(
         run.checkpoint()
             .expect("loaded save")

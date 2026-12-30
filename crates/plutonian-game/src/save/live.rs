@@ -105,7 +105,7 @@ impl LiveAreaRecords {
         self.areas.get(&area).unwrap_or_else(|| default_state())
     }
 
-    fn state_mut(&mut self, area: AreaId) -> &mut LiveAreaState {
+    pub(super) fn state_mut(&mut self, area: AreaId) -> &mut LiveAreaState {
         self.areas.entry(area).or_default()
     }
 
@@ -165,7 +165,7 @@ impl LiveAreaRecords {
         let Some(save) = checkpoint else {
             return records;
         };
-        for pickup in &save.pickups {
+        for pickup in &save.world.pickups {
             if pickup.area != startup {
                 records.state_mut(pickup.area).pickups.push(pickup.clone());
             }
@@ -198,7 +198,7 @@ impl LiveAreaRecords {
             }
         }
         // Seed merchants in absent Areas before their first build restores them.
-        for (&id, saved) in &save.merchants {
+        for (&id, saved) in &save.world.merchants {
             let area = merchant_home(npcs, id);
             if area != startup {
                 records
@@ -540,7 +540,7 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
 pub(super) fn restore_checkpoint_actors(world: &mut World, save: &Snapshot) {
     // The mode only affects captured records, never a checkpoint seed.
     let mode = LiveRestoreMode::Reentry;
-    let clock = RespawnClock::from_world(&save.world);
+    let clock = RespawnClock::from_world(&save.world.world);
     let encounters: Vec<(Entity, EncounterId, EncounterClass, bool)> = world
         .query_filtered::<(
             Entity,
