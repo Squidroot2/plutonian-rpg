@@ -1,6 +1,8 @@
 use super::composition::ModularCatalog;
 pub(crate) use super::test_support::variant_items;
-use super::test_support::{RELAY_PIKE, TempDataRoot, append_entry, validate_data_root};
+use super::test_support::{
+    RELAY_PIKE, TempDataRoot, UNKNOWN_AREA_LOCATIONS, append_entry, validate_data_root,
+};
 use super::*;
 use crate::dialogue::DialogueCatalog;
 
@@ -226,18 +228,8 @@ fn validated_callbacks_fire_only_after_the_complete_selected_request_succeeds() 
     // locations file itself validates, so no buffered path may be reported.
     let failing = TempDataRoot::copy_shipped("validated-callback-failure");
     let locations_path = catalog_relative_path::<Locations>();
-    std::fs::write(
-        failing.path().join(locations_path),
-        r#"(
-            locations: [
-                (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
-                (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
-            ],
-            landmarks: [],
-            regions: [],
-        )"#,
-    )
-    .expect("write minimal locations catalog");
+    std::fs::write(failing.path().join(locations_path), UNKNOWN_AREA_LOCATIONS)
+        .expect("write minimal locations catalog");
     let mut reported: Vec<String> = Vec::new();
     let error = load_catalogs_with_report(
         failing.path(),

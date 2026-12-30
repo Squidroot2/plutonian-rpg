@@ -764,8 +764,6 @@ fn data_only_merchant_quest_and_world_change_lifecycle() {
 
 #[test]
 fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
-    use crate::content::{CatalogSelection, load_catalogs, test_support::TempDataRoot};
-
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
@@ -774,36 +772,12 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
         .checkpoint()
         .expect("bed save")
         .clone();
-    let temp = TempDataRoot::copy_shipped("merchant-stock-home");
-    let shops_path = temp.path().join("shops/catalog.shop.ron");
-    let shops_file = std::fs::read_to_string(&shops_path).expect("read shops fixture");
-    let shops_list = shops_file
-        .trim_end()
-        .strip_suffix(']')
-        .expect("list closes");
-    std::fs::write(
-        shops_path,
-        format!(
-            r#"{shops_list}(id: "aumer_shop", purse: 77, stock: [(item: "scrap", quantity: 3)]),]"#
-        ),
-    )
-    .expect("write shops fixture");
-    let npcs_path = temp.path().join("npcs/catalog.npc.ron");
-    let npcs_file = std::fs::read_to_string(&npcs_path).expect("read npcs fixture");
-    let normalized = npcs_file.replace("\r\n", "\n");
-    let patched_npcs = replace_once(
-        &normalized,
-        "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: \"clara_abbey\",",
-        "id: \"aumer\",\n        name: \"Master Aumer\",\n        area: \"clara_abbey\",\n        shop: Some(\"aumer_shop\"),",
-    );
-    std::fs::write(npcs_path, patched_npcs).expect("write npcs fixture");
-    let catalogs =
-        load_catalogs(temp.path(), CatalogSelection::ALL).expect("merchant home fixture validates");
-    let npcs = catalogs.npcs;
     let npc = NpcId::Aumer;
+    let id = ShopId::new("aumer_shop");
+    let mut npcs = crate::content::test_npcs();
+    npcs.assign_test_shop(npc, id);
     let area = npcs.area(npc);
     assert_eq!(area, AreaId::ClaraAbbey);
-    let id = ShopId::new("aumer_shop");
     assert_eq!(npcs.shop_owner(id), Some(npc));
     let merchant = Merchant::new(id, BTreeMap::from([(ItemKind::Scrap, 3)]), 77);
     let saved = merchant.saved_after_sleep(0);
@@ -824,14 +798,13 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
     );
     for records in [captured, &loaded] {
         assert!(!records.state(AreaId::default()).merchants.contains_key(&id));
-        assert_eq!(
-            records
-                .state(area)
-                .merchants
-                .get(&id)
-                .expect("merchant at NPC home")
-                .saved_after_sleep(0),
-            saved,
-        );
+        let at_home = records
+            .state(area)
+            .merchants
+            .get(&id)
+            .expect("merchant at NPC home");
+        assert_eq!(at_home.saved_after_sleep(0), saved);
+        assert_eq!(at_home.stock_of(ItemKind::Scrap), 3);
+        assert_eq!(at_home.purse(), 77);
     }
 }

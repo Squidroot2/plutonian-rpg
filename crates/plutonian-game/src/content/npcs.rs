@@ -740,6 +740,20 @@ impl Npcs {
         })
     }
 
+    /// Give `id` the test shop `shop`, failing clearly when the fixture
+    /// catalog names no such NPC. Test fixtures assign shops by ID here
+    /// instead of patching shipped catalog text, so an authored rename,
+    /// field order, or indentation change cannot break fixture setup.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assign_test_shop(&mut self, id: NpcId, shop: ShopId) {
+        let npc = self
+            .0
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .unwrap_or_else(|| panic!("test shop assignment names unknown NPC {id}"));
+        npc.shop = Some(shop);
+    }
+
     /// Give everybody the neutral profile, so no growth or marking is referenced.
     #[cfg(any(test, feature = "test-support"))]
     pub fn clear_appearances(&mut self) {

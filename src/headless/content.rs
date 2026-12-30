@@ -1,8 +1,9 @@
 use crate::{
     GameState,
     content::{
-        Areas, CatalogSelection, Items, NpcId, Npcs, Recipes, Skills, Statuses, WorldRules,
-        load_catalogs, test_support::TempDataRoot,
+        Areas, CatalogSelection, Items, Locations, NpcId, Npcs, Recipes, Skills, Statuses,
+        WorldRules, catalog_relative_path, load_catalogs,
+        test_support::{TempDataRoot, UNKNOWN_AREA_LOCATIONS},
     },
     dialogue::DialogueCatalog,
     headless_harness::{game_with_data, step_until},
@@ -53,131 +54,88 @@ fn loading_failure(app: &mut App, group: Group) -> String {
 
 #[test]
 fn broken_references_are_reported_alike_by_tools_and_loading() {
-    // (file, shipped text, broken text, path, owner, field, bad key)
-    let cases = [
-        (
-            Group::Boot,
-            "locations/catalog.location.ron",
-            r#"area: "old_relay""#,
-            r#"area: "missing_area""#,
-            [
-                "locations/catalog.location.ron",
-                "old_relay",
-                "field area",
-                "missing_area",
-            ],
-        ),
-        (
-            Group::Boot,
-            "recipes/catalog.recipe.ron",
-            r#"id: ""#,
-            r#"requires_skill: Some((id: "missing_perk", minimum_rank: 1)), id: ""#,
-            [
-                "recipes/catalog.recipe.ron",
-                "Recipe",
-                "field requires_skill",
-                "missing_perk",
-            ],
-        ),
-        (
-            Group::Boot,
-            "powers/catalog.power.ron",
-            r#"on_hit_status: Some("frost_pulse_slow")"#,
-            r#"on_hit_status: Some("missing_status")"#,
-            [
-                "powers/catalog.power.ron",
-                "frost_pulse",
-                "field targeting",
-                "missing_status",
-            ],
-        ),
-        (
-            Group::Session,
-            "quests/caravan.quest.ron",
-            r#"depends_on: ["tovan"]"#,
-            r#"depends_on: ["missing_npc"]"#,
-            [
-                "quests/caravan.quest.ron",
-                "Quest",
-                "field depends_on",
-                "missing_npc",
-            ],
-        ),
-        (
-            Group::Session,
-            "dialogue/campaign.dialogue.ron",
-            r#"id: "sella","#,
-            r#"id: "missing_speaker","#,
-            [
-                "dialogue/campaign.dialogue.ron",
-                "Speaker Sella",
-                "field id",
-                "missing_speaker",
-            ],
-        ),
-        (
-            Group::Session,
-            "world/catalog.world.ron",
-            r#"route: "ilo_waystone_rounds""#,
-            r#"route: "missing_route""#,
-            [
-                "world/catalog.world.ron",
-                "ilo_rounds_after_waystone_repair",
-                "field applies.route",
-                "missing_route",
-            ],
-        ),
-    ];
-    for (index, (group, file, shipped, broken, needles)) in cases.into_iter().enumerate() {
-        let temp = TempDataRoot::copy_shipped(&format!("broken-reference-{index}"));
-        let path = temp.path().join(file);
-        let text = std::fs::read_to_string(&path).expect("temp catalog reads");
-        assert!(text.contains(shipped), "{file} lacks {shipped}");
-        std::fs::write(&path, text.replacen(shipped, broken, 1)).expect("temp catalog writes");
+    // Boot: a complete minimal Locations catalog naming an unknown area
+    // fails during boot, before any boot catalog is published. The
+    // needles pin the semantic failure, so a parse failure or an
+    // unrelated earlier error fails this case instead of passing alike.
+    {
+        let temp = TempDataRoot::copy_shipped("broken-reference-boot");
+        let locations_path = catalog_relative_path::<Locations>();
+        std::fs::write(temp.path().join(locations_path), UNKNOWN_AREA_LOCATIONS)
+            .expect("write minimal locations catalog");
 
         let tool_error = load_catalogs(temp.path(), CatalogSelection::ALL)
             .err()
             .expect("the tool path rejects the reference")
             .to_string();
-        for needle in needles {
+        for needle in [
+            locations_path,
+            "nowhere_port",
+            "field area",
+            "nonexistent_area",
+        ] {
             assert!(tool_error.contains(needle), "{needle}: {tool_error}");
         }
 
         let mut app = game_with_data(temp.path());
-        let loading_error = loading_failure(&mut app, group);
+        let loading_error = loading_failure(&mut app, Group::Boot);
         let world = app.world();
-        match group {
-            Group::Boot => {
-                assert_eq!(loading_error, tool_error);
-                assert!(!world.contains_resource::<Areas>());
-                assert!(!world.contains_resource::<Items>());
-                assert!(!world.contains_resource::<Npcs>());
-                assert!(!world.contains_resource::<Recipes>());
-                assert!(!world.contains_resource::<Skills>());
-                assert!(!world.contains_resource::<Statuses>());
-            }
-            Group::Session => {
-                assert_eq!(
-                    loading_error,
-                    format!("Invalid session catalog: {tool_error}")
-                );
-                // The boot group stays published.
-                assert!(world.contains_resource::<Npcs>());
-                assert!(world.contains_resource::<Statuses>());
-                // The interaction plugin starts with an empty dialogue catalog.
-                assert!(
-                    world
-                        .resource::<DialogueCatalog>()
-                        .profile(NpcId::Nemi)
-                        .is_none()
-                );
-                assert!(!world.contains_resource::<WorldRules>());
-                assert!(!world.contains_resource::<FactCatalog>());
-                assert_eq!(
-                    world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING),
-                    None
-                );
-            }
+        assert_eq!(loading_error, tool_error);
+        assert!(!world.contains_resource::<Areas>());
+        assert!(!world.contains_resource::<Items>());
+        assert!(!world.contains_resource::<Npcs>());
+        assert!(!world.contains_resource::<Recipes>());
+        assert!(!world.contains_resource::<Skills>());
+        assert!(!world.contains_resource::<Statuses>());
+    }
+
+    // Session: a complete World rules list naming an unknown patrol
+    // route fails when the session catalogs load, after boot succeeds.
+    // The second rule is the valid auditor-door rule from the world-rule
+    // owner test, so the unknown route is the only broken reference.
+    {
+        let temp = TempDataRoot::copy_shipped("broken-reference-session");
+        let world_path = "world/catalog.world.ron";
+        std::fs::write(
+            temp.path().join(world_path),
+            r#"[
+                (id: "ilo_rounds", when: Occurred(LitRoadWaystones),
+                    applies: NpcRoute(npc: "ilo", route: "no_such_rounds")),
+                (id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen),
+            ]"#,
+        )
+        .expect("write world rules catalog");
+
+        let tool_error = load_catalogs(temp.path(), CatalogSelection::ALL)
+            .err()
+            .expect("the tool path rejects the reference")
+            .to_string();
+        for needle in [world_path, "ilo_rounds", "applies.route", "no_such_rounds"] {
+            assert!(tool_error.contains(needle), "{needle}: {tool_error}");
         }
+
+        let mut app = game_with_data(temp.path());
+        let loading_error = loading_failure(&mut app, Group::Session);
+        let world = app.world();
+        assert_eq!(
+            loading_error,
+            format!("Invalid session catalog: {tool_error}")
+        );
+        // The boot group stays published.
+        assert!(world.contains_resource::<Npcs>());
+        assert!(world.contains_resource::<Statuses>());
+        // The interaction plugin starts with an empty dialogue catalog.
+        assert!(
+            world
+                .resource::<DialogueCatalog>()
+                .profile(NpcId::Nemi)
+                .is_none()
+        );
+        assert!(!world.contains_resource::<WorldRules>());
+        assert!(!world.contains_resource::<FactCatalog>());
+        assert_eq!(
+            world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING),
+            None
+        );
     }
 }

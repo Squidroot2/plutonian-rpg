@@ -223,4 +223,18 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn skill_requirement_names_the_recipe_field_and_missing_skill() {
+        let recipes: Recipes = ron::from_str(
+            r#"[(id:"gated",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1),requires_skill:Some((id:"missing_perk",minimum_rank:1)))]"#,
+        )
+        .expect("valid recipe syntax");
+        let error = recipes
+            .validate_skill_requirements(crate::content::test_skills())
+            .expect_err("a recipe requiring an unknown skill must be rejected");
+        for needle in ["gated", "requires_skill", "missing_perk"] {
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
+    }
 }

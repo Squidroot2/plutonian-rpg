@@ -96,6 +96,7 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
         u64::from(plutonian_game::runtime::save::SAVE_FORMAT_VERSION)
     );
     assert_eq!(data["player_name"], "Smoke");
+    assert_eq!(data["background"], "guard");
     assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("dead"));
     assert!(data["journal"]["progress"].get("last_light").is_some());
     assert_eq!(

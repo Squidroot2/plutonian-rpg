@@ -1969,12 +1969,16 @@ mod tests {
         assert!(error.contains("Missing") && error.contains("vey"));
 
         let mut catalog = test_catalog();
-        profile_mut(&mut catalog, NpcId::Vey).id = NpcId::new("missing_speaker");
+        let vey = profile_mut(&mut catalog, NpcId::Vey);
+        let speaker_name = vey.name.clone();
+        vey.id = NpcId::new("missing_speaker");
         let error = catalog
             .validate_references(shipped_references())
             .expect_err("a profile for nobody must fail loading");
         assert!(
-            error.contains("field id") && error.contains("missing_speaker"),
+            error.contains(&format!("Speaker {speaker_name}"))
+                && error.contains("field id")
+                && error.contains("missing_speaker"),
             "{error}"
         );
     }
