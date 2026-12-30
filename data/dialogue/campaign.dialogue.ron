@@ -719,6 +719,10 @@
             text: "The archive gate is open.",
         ),
         (
+            id: passage_obstructed,
+            text: "The way through is blocked.",
+        ),
+        (
             id: old_relay_hatch_obstructed,
             text: "The hatch landing is obstructed.",
         ),

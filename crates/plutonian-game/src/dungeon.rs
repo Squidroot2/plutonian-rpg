@@ -1,14 +1,17 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{Areas, ContentId, ResolvedTransition},
+    content::{
+        Areas, ContentId, MouthHook, MouthInteraction, MouthObstruction, MouthVisual,
+        ResolvedTransition,
+    },
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
     loading::GameAssets,
     player::Player,
     quest::{QuestAction, QuestJournal},
     world::{
-        AreaId, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
+        AreaId, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent, WorldLayout,
         transfer::{Arrival, Transfer},
     },
 };
@@ -20,7 +23,6 @@ pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub(crate) const GATE_LOCAL: Vec3 = Vec3::new(0.0, 1.85, -17.4);
 pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(9.9, 0.0, -10.75);
 pub(crate) const LOG_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -27.3);
-const EXIT_LOCAL: Vec3 = Vec3::new(-1.25, 0.0, -1.15);
 const GATE_OPEN_SECONDS: f32 = 0.6;
 const HATCH_GROUND_PROBE_HEIGHT: f32 = 3.0;
 const HATCH_GROUND_PROBE_RANGE: f32 = 6.0;
@@ -40,10 +42,20 @@ pub const HATCH_INSPECT: SkillInspect = SkillInspect {
     notice: NoticeId::OldRelayHatchMarkings,
 };
 
-pub use crate::content::{ShippedMouth, validate_transition_portals};
+/// Map an authored obstruction selector exhaustively to its dialogue notice.
+pub const fn obstruction_notice(obstruction: MouthObstruction) -> NoticeId {
+    match obstruction {
+        MouthObstruction::Passage => NoticeId::PassageObstructed,
+        MouthObstruction::OldRelayHatch => NoticeId::OldRelayHatchObstructed,
+        MouthObstruction::WormNestBurrow => NoticeId::WormNestBurrowObstructed,
+        MouthObstruction::InnCellarHatch => NoticeId::InnCellarHatchObstructed,
+        MouthObstruction::ClaraPass => NoticeId::ClaraPassObstructed,
+        MouthObstruction::TrapperPass => NoticeId::TrapperPassObstructed,
+    }
+}
 
 /// Portal fixtures with unique Rust behavior. Ordinary mouths use
-/// [`PortalMouth`] with a [`ShippedMouth`] key instead of a variant here.
+/// [`PortalMouth`] spawned from the Area catalog's transition ends.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DungeonTarget {
     Hatch,
@@ -55,8 +67,19 @@ impl DungeonTarget {
     /// The portal key the Area catalog's transitions name this mouth by.
     pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Hatch => ShippedMouth::HATCH.key,
-            Self::InnCellarEntrance => ShippedMouth::INN_CELLAR_ENTRANCE.key,
+            Self::Hatch => match MouthHook::RelayHatch.required_binding().source_portal {
+                id if id == ContentId::new("hatch") => "hatch",
+                _ => unreachable!("RelayHatch hook portal is validated at compile time"),
+            },
+            Self::InnCellarEntrance => {
+                match MouthHook::InnCellarEntrance
+                    .required_binding()
+                    .source_portal
+                {
+                    id if id == ContentId::new("inn_cellar_entrance") => "inn_cellar_entrance",
+                    _ => unreachable!("InnCellarEntrance hook portal is validated at compile time"),
+                }
+            }
             Self::Switch => "switch",
             Self::SurveyLog => "survey_log",
         }
@@ -64,18 +87,9 @@ impl DungeonTarget {
 
     pub(crate) fn area(self) -> AreaId {
         match self {
-            Self::Hatch | Self::InnCellarEntrance => AreaId::NivalisBasin,
+            Self::Hatch => MouthHook::RelayHatch.required_binding().source_area,
+            Self::InnCellarEntrance => MouthHook::InnCellarEntrance.required_binding().source_area,
             Self::Switch | Self::SurveyLog => AreaId::OldRelay,
-        }
-    }
-
-    /// The hook fixture for mouths with unique Rust behavior, if any.
-    /// Ordinary mouths spawn a generic [`PortalMouth`] instead.
-    pub fn for_mouth(mouth: ShippedMouth) -> Option<Self> {
-        match mouth {
-            ShippedMouth::HATCH => Some(Self::Hatch),
-            ShippedMouth::INN_CELLAR_ENTRANCE => Some(Self::InnCellarEntrance),
-            _ => None,
         }
     }
 }
@@ -83,22 +97,11 @@ impl DungeonTarget {
 /// An ordinary transition mouth with no unique Rust behavior: the
 /// catalog key names its transition end, `notice` is shown when the
 /// landing is obstructed, and `label` is the prompt the player reads.
-/// Spawn one per catalog portal end from its [`ShippedMouth`] entry.
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct PortalMouth {
     pub key: ContentId,
     pub notice: NoticeId,
-    pub label: &'static str,
-}
-
-impl PortalMouth {
-    pub fn new(mouth: ShippedMouth, notice: NoticeId, label: &'static str) -> Self {
-        Self {
-            key: ContentId::new(mouth.key),
-            notice,
-            label,
-        }
-    }
+    pub label: String,
 }
 
 #[derive(Event)]
@@ -207,6 +210,7 @@ pub struct DungeonPlugin;
 impl Plugin for DungeonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DungeonProgress>()
+            .add_observer(spawn_transition_mouths)
             .add_observer(spawn_relay)
             .add_observer(use_target)
             .add_systems(crate::world::GroundArea, ground_surface_targets)
@@ -219,50 +223,9 @@ impl Plugin for DungeonPlugin {
     }
 }
 
-fn spawn_relay(
-    event: On<SpawnAreaContent>,
-    progress: Res<DungeonProgress>,
-    assets: Res<GameAssets>,
-    areas: Res<Areas>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut commands: Commands,
-) {
-    if event.area == AreaId::NivalisBasin && assets.area_scenes(AreaId::NivalisBasin).is_some() {
-        spawn_relay_fixtures(
-            &mut commands,
-            &mut meshes,
-            &mut materials,
-            &areas,
-            progress.gate,
-            event.area,
-        );
-    }
-    if event.area != AreaId::OldRelay {
-        return;
-    }
-    if assets.area_scenes(AreaId::OldRelay).is_none() {
-        return;
-    }
-    spawn_relay_fixtures(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &areas,
-        progress.gate,
-        event.area,
-    );
-    spawn_relay_lights(&mut commands, &areas);
-}
-
-fn spawn_relay_fixtures(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
+fn relay_hatch_materials(
     materials: &mut Assets<StandardMaterial>,
-    areas: &Areas,
-    gate: GateState,
-    requested: AreaId,
-) {
+) -> (Handle<StandardMaterial>, Handle<StandardMaterial>) {
     let alloy = materials.add(StandardMaterial {
         base_color: Color::srgb(0.14, 0.23, 0.28),
         metallic: 0.65,
@@ -274,77 +237,121 @@ fn spawn_relay_fixtures(
         emissive: LinearRgba::rgb(0.13, 1.2, 1.65),
         ..default()
     });
+    (alloy, cyan)
+}
+
+fn spawn_relay_hatch_children(
+    root: &mut EntityCommands<'_>,
+    meshes: &mut Assets<Mesh>,
+    alloy: &Handle<StandardMaterial>,
+    cyan: &Handle<StandardMaterial>,
+) {
+    root.with_children(|hatch| {
+        let lid = meshes.add(Cylinder::new(1.02, 0.14));
+        hatch.spawn((
+            Mesh3d(lid),
+            MeshMaterial3d(alloy.clone()),
+            Transform::from_xyz(0.0, 0.07, 0.0),
+        ));
+        hatch.spawn((
+            Mesh3d(meshes.add(Torus::new(0.82, 0.9))),
+            MeshMaterial3d(cyan.clone()),
+            Transform::from_xyz(0.0, 0.14, 0.0),
+        ));
+        hatch.spawn((
+            Mesh3d(meshes.add(Cuboid::new(0.22, 0.12, 0.78))),
+            MeshMaterial3d(alloy.clone()),
+            Transform::from_xyz(0.0, 0.15, 0.0),
+        ));
+    });
+}
+
+fn spawn_transition_mouths(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    assets: Res<GameAssets>,
+    areas: Res<Areas>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut commands: Commands,
+) {
+    if *layout != WorldLayout::Campaign || assets.area_scenes(event.area).is_none() {
+        return;
+    }
+    let mut hatch_materials = None;
+    for (end, anchor) in areas.transition_ends_in(event.area) {
+        let mut root = commands.spawn((
+            SessionEntity,
+            Name::new(end.mouth.name.clone()),
+            Transform::from_translation(Vec3::from_array(anchor)),
+        ));
+        match &end.mouth.interaction {
+            MouthInteraction::Ordinary {
+                label,
+                obstruction,
+                visual,
+            } => {
+                root.insert(PortalMouth {
+                    key: end.portal,
+                    notice: obstruction_notice(*obstruction),
+                    label: label.clone(),
+                });
+                if *visual == MouthVisual::RelayHatch {
+                    let (alloy, cyan) = hatch_materials
+                        .get_or_insert_with(|| relay_hatch_materials(&mut materials));
+                    root.insert(Visibility::default());
+                    spawn_relay_hatch_children(&mut root, &mut meshes, alloy, cyan);
+                }
+            }
+            MouthInteraction::Hook(MouthHook::RelayHatch) => {
+                let (alloy, cyan) =
+                    hatch_materials.get_or_insert_with(|| relay_hatch_materials(&mut materials));
+                root.insert((DungeonTarget::Hatch, HATCH_INSPECT, Visibility::default()));
+                spawn_relay_hatch_children(&mut root, &mut meshes, alloy, cyan);
+            }
+            MouthInteraction::Hook(MouthHook::InnCellarEntrance) => {
+                root.insert(DungeonTarget::InnCellarEntrance);
+            }
+        }
+    }
+}
+
+fn spawn_relay(
+    event: On<SpawnAreaContent>,
+    progress: Res<DungeonProgress>,
+    assets: Res<GameAssets>,
+    areas: Res<Areas>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut commands: Commands,
+) {
+    if event.area != AreaId::OldRelay || assets.area_scenes(AreaId::OldRelay).is_none() {
+        return;
+    }
+    spawn_relay_fixtures(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &areas,
+        progress.gate,
+    );
+    spawn_relay_lights(&mut commands, &areas);
+}
+
+fn spawn_relay_fixtures(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    areas: &Areas,
+    gate: GateState,
+) {
+    let (alloy, cyan) = relay_hatch_materials(materials);
     let amber = materials.add(StandardMaterial {
         base_color: Color::srgb(0.99, 0.49, 0.19),
         emissive: LinearRgba::rgb(1.6, 0.48, 0.10),
         ..default()
     });
 
-    for (hook, mouth, name, anchor) in [
-        (
-            true,
-            PortalMouth::new(
-                ShippedMouth::HATCH,
-                NoticeId::OldRelayHatchObstructed,
-                "Enter the Old Relay",
-            ),
-            "Old Relay hatch",
-            HATCH,
-        ),
-        (
-            false,
-            PortalMouth::new(
-                ShippedMouth::EXIT,
-                NoticeId::OldRelayHatchObstructed,
-                "Return to Nivalis",
-            ),
-            "Nivalis return hatch",
-            crate::content::world_point(areas, AreaId::OldRelay, EXIT_LOCAL),
-        ),
-    ] {
-        let area = if hook {
-            AreaId::NivalisBasin
-        } else {
-            AreaId::OldRelay
-        };
-        if area != requested {
-            continue;
-        }
-        let mut fixture = commands.spawn((
-            SessionEntity,
-            Name::new(name),
-            Transform::from_translation(anchor),
-            Visibility::default(),
-        ));
-        if hook {
-            fixture.insert(DungeonTarget::Hatch);
-            fixture.insert(HATCH_INSPECT);
-        } else {
-            fixture.insert(mouth);
-        }
-        fixture.with_children(|hatch| {
-            let lid = meshes.add(Cylinder::new(1.02, 0.14));
-            hatch.spawn((
-                Mesh3d(lid),
-                MeshMaterial3d(alloy.clone()),
-                Transform::from_xyz(0.0, 0.07, 0.0),
-            ));
-            hatch.spawn((
-                Mesh3d(meshes.add(Torus::new(0.82, 0.9))),
-                MeshMaterial3d(cyan.clone()),
-                Transform::from_xyz(0.0, 0.14, 0.0),
-            ));
-            hatch.spawn((
-                Mesh3d(meshes.add(Cuboid::new(0.22, 0.12, 0.78))),
-                MeshMaterial3d(alloy.clone()),
-                Transform::from_xyz(0.0, 0.15, 0.0),
-            ));
-        });
-    }
-
-    if requested == AreaId::NivalisBasin {
-        return;
-    }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
     let closed = crate::content::world_point(areas, AreaId::OldRelay, GATE_LOCAL);
     let archive_gate = ArchiveGate::new(closed);
@@ -615,5 +622,122 @@ mod tests {
         assert!(progress.gate_open());
         assert_eq!(progress.read_log(), Some(NoticeId::OldRelaySurveyLog));
         assert_eq!(progress.read_log(), Some(NoticeId::OldRelaySurveyLog));
+    }
+
+    #[test]
+    fn obstruction_notices_resolve_exhaustively_and_passage_loads() {
+        let catalog = crate::dialogue::test_catalog();
+        for (obstruction, expected) in [
+            (MouthObstruction::Passage, NoticeId::PassageObstructed),
+            (
+                MouthObstruction::OldRelayHatch,
+                NoticeId::OldRelayHatchObstructed,
+            ),
+            (
+                MouthObstruction::WormNestBurrow,
+                NoticeId::WormNestBurrowObstructed,
+            ),
+            (
+                MouthObstruction::InnCellarHatch,
+                NoticeId::InnCellarHatchObstructed,
+            ),
+            (MouthObstruction::ClaraPass, NoticeId::ClaraPassObstructed),
+            (
+                MouthObstruction::TrapperPass,
+                NoticeId::TrapperPassObstructed,
+            ),
+        ] {
+            assert_eq!(obstruction_notice(obstruction), expected);
+            assert!(!catalog.notice_text(expected).trim().is_empty());
+        }
+        assert_eq!(
+            catalog.notice_text(NoticeId::PassageObstructed),
+            "The way through is blocked."
+        );
+    }
+
+    #[test]
+    fn campaign_observer_spawns_one_root_per_end_without_backdrop_or_pickups() {
+        let areas = crate::content::test_areas();
+        let mut assets = GameAssets::test_stub(crate::content::test_items(), Handle::default());
+        assets.set_test_scenes(AreaId::NivalisBasin, vec![]);
+        assets.set_test_scenes(AreaId::OldRelay, vec![]);
+        assets.set_test_scenes(AreaId::ClaraAbbey, vec![]);
+
+        let mut app = App::new();
+        app.insert_resource(areas.clone())
+            .insert_resource(assets)
+            .insert_resource(WorldLayout::Campaign)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_observer(spawn_transition_mouths);
+
+        for area in [AreaId::NivalisBasin, AreaId::OldRelay, AreaId::ClaraAbbey] {
+            app.world_mut().trigger(SpawnAreaContent {
+                area,
+                seed_pickups: false,
+            });
+            app.world_mut().flush();
+        }
+        let world = app.world_mut();
+        let expected_total: usize = [AreaId::NivalisBasin, AreaId::OldRelay, AreaId::ClaraAbbey]
+            .into_iter()
+            .map(|area| areas.transition_ends_in(area).count())
+            .sum();
+        let roots: Vec<Entity> = world
+            .query_filtered::<Entity, (
+                With<SessionEntity>,
+                Or<(With<PortalMouth>, With<DungeonTarget>)>,
+            )>()
+            .iter(world)
+            .collect();
+        assert_eq!(roots.len(), expected_total);
+        // Both Relay hatches (surface hook + interior ordinary) have lid, ring, and handle.
+        let surface_hatch = world
+            .query::<(Entity, &DungeonTarget)>()
+            .iter(world)
+            .find_map(|(e, t)| (*t == DungeonTarget::Hatch).then_some(e))
+            .expect("surface hatch spawns");
+        let return_hatch = world
+            .query::<(Entity, &PortalMouth)>()
+            .iter(world)
+            .find_map(|(e, m)| (m.key.as_str() == "exit").then_some(e))
+            .expect("return hatch spawns");
+        assert_eq!(
+            world
+                .get::<Children>(surface_hatch)
+                .map_or(0, Children::len),
+            3
+        );
+        assert_eq!(
+            world.get::<Children>(return_hatch).map_or(0, Children::len),
+            3
+        );
+
+        // SmokeArena never spawns campaign transition mouths.
+        let mut smoke = App::new();
+        smoke
+            .insert_resource(areas)
+            .insert_resource(GameAssets::test_stub(
+                crate::content::test_items(),
+                Handle::default(),
+            ))
+            .insert_resource(WorldLayout::SmokeArena)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_observer(spawn_transition_mouths);
+        smoke.world_mut().trigger(SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: true,
+        });
+        smoke.world_mut().flush();
+        assert_eq!(
+            smoke
+                .world_mut()
+                .query::<&PortalMouth>()
+                .iter(smoke.world())
+                .count(),
+            0
+        );
     }
 }

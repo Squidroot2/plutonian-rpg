@@ -8,7 +8,6 @@
 
 use crate::{
     content::{AreaId, Areas, world_point},
-    dungeon::DungeonTarget,
     loading::GameAssets,
     world::SpawnAreaContent,
 };
@@ -56,16 +55,6 @@ pub const MIXED_SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(4.5, LOWER_FLOOR_Y_LOCAL,
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -33.5);
 
-/// Spawn the surface cellar hatch target inside the inn's east storeroom.
-pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
-    commands.spawn((
-        crate::world::SessionEntity,
-        DungeonTarget::InnCellarEntrance,
-        Name::new("Inn cellar hatch"),
-        Transform::from_translation(crate::crossing::INN_CELLAR_HATCH),
-    ));
-}
-
 pub struct InnCellarPlugin;
 
 impl Plugin for InnCellarPlugin {
@@ -89,16 +78,6 @@ fn spawn_interior(
     {
         return;
     }
-    commands.spawn((
-        crate::world::SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::INN_CELLAR_EXIT,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-            "Climb to the storeroom",
-        ),
-        Name::new("Inn cellar return hatch"),
-        Transform::from_translation(world_point(&areas, AreaId::InnCellar, HATCH_EXIT_LOCAL)),
-    ));
     spawn_interior_lights(&mut commands, &areas);
 }
 

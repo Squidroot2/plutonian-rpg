@@ -333,7 +333,6 @@ fn spawn_inn_fixtures(
             }
         });
     spawn_checkpoint_bed(commands, areas, CROSSING_INN_BED);
-    crate::inn_cellar::spawn_surface_entrance(commands);
     commands.spawn((
         SessionEntity,
         InnAuditorStation,

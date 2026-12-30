@@ -4,13 +4,27 @@ fn shipped() -> Areas {
     crate::test_support::read_shipped()
 }
 
+fn ordinary_mouth(name: &str, label: &str) -> TransitionMouth {
+    TransitionMouth {
+        anchor_local: [0.0, 0.0, 0.0],
+        name: name.to_owned(),
+        interaction: MouthInteraction::Ordinary {
+            label: label.to_owned(),
+            obstruction: MouthObstruction::Passage,
+            visual: MouthVisual::Scene,
+        },
+    }
+}
+
 #[test]
 fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
     let areas = shipped();
     areas.validate().expect("shipped Area catalog validates");
-    areas
-        .validate_transition_portals(&ShippedMouth::ALL)
-        .expect("shipped mouth fixtures match transitions");
+    let total_ends: usize = areas
+        .ids()
+        .map(|id| areas.transition_ends_in(id).count())
+        .sum();
+    assert_eq!(total_ends, 10);
 
     let nivalis_borders: Vec<_> = areas.sheet_borders(AreaId::NivalisBasin).collect();
     assert_eq!(nivalis_borders.len(), 2);
@@ -38,14 +52,14 @@ fn story_effects_match_only_the_required_directed_routes() {
     let areas = shipped();
     for binding in REQUIRED_STORY_BINDINGS {
         let route = areas
-            .transition_from(binding.source.area, binding.source.key)
+            .transition_from(binding.source_area, binding.source_portal.as_str())
             .expect("required story route resolves");
         assert_eq!(route.transition_id, binding.transition_id);
         assert_eq!(route.destination, binding.destination);
         assert_eq!(areas.story_effect_for(&route), Some(binding.effect));
     }
     let worm_nest_return = areas
-        .transition_from(AreaId::WormNest, ShippedMouth::WORM_NEST_EXIT.key)
+        .transition_from(AreaId::WormNest, "worm_nest_exit")
         .expect("Worm Nest return resolves");
     assert_eq!(
         areas.story_effect_for(&worm_nest_return),
@@ -63,7 +77,7 @@ fn story_effects_match_only_the_required_directed_routes() {
         .iter_mut()
         .find(|end| end.area == AreaId::TrapperRidge)
         .expect("trapper pass exit");
-    unrelated_end.portal = "exit".to_owned();
+    unrelated_end.portal = ContentId::new("exit");
     let same_name_from_another_area = areas_with_unrelated_exit
         .transition_from(AreaId::TrapperRidge, "exit")
         .expect("unrelated exit resolves");
@@ -74,7 +88,7 @@ fn story_effects_match_only_the_required_directed_routes() {
     );
 
     let unrelated_route = areas
-        .transition_from(AreaId::ClaraAbbey, ShippedMouth::CLARA_PASS_EXIT.key)
+        .transition_from(AreaId::ClaraAbbey, "clara_pass_exit")
         .expect("Clara pass return resolves");
     assert_eq!(areas.story_effect_for(&unrelated_route), None);
 }
@@ -95,7 +109,7 @@ fn required_story_routes_reject_renamed_removed_or_redirected_ends() {
                     .iter_mut()
                     .find(|end| end.area == AreaId::NivalisBasin)
                     .expect("Nivalis end");
-                end.portal = "renamed_hatch".to_owned();
+                end.portal = ContentId::new("renamed_hatch");
             }),
             &["old_relay_hatch", "nivalis_basin", "hatch"],
         ),
@@ -243,9 +257,10 @@ fn validation_and_portal_fixture_cases() {
                         duplicate,
                         TransitionEnd {
                             area: AreaId::ClaraAbbey,
-                            portal: "duplicate_other_end".to_owned(),
+                            portal: ContentId::new("duplicate_other_end"),
                             landing_local: [0.0, 0.0, 0.0],
                             yaw: 0.0,
+                            mouth: ordinary_mouth("Duplicate other", "Take the passage"),
                         },
                     ],
                 });
@@ -266,68 +281,156 @@ fn validation_and_portal_fixture_cases() {
         }
     }
 
-    assert_portal_fixture_cases(&base);
+    assert_mouth_validation_cases(&base);
 }
 
-fn assert_portal_fixture_cases(base: &Areas) {
-    enum PortalCase {
-        TransitionWithoutFixture,
-        FixtureWithoutTransition,
-        WrongOwner,
-    }
-
-    for (label, case, needles) in [
+fn assert_mouth_validation_cases(base: &Areas) {
+    let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
         (
-            "transition without fixture",
-            PortalCase::TransitionWithoutFixture,
-            &["clara_abbey", "clara_pass_exit"][..],
+            "malformed portal key",
+            Box::new(|areas| {
+                areas.transitions[1].ends[0].portal = ContentId::new("Bad-Key");
+            }),
+            &["portal"],
         ),
         (
-            "fixture without transition",
-            PortalCase::FixtureWithoutTransition,
-            &["clara_abbey", "clara_pass_exit"][..],
+            "empty mouth name",
+            Box::new(|areas| {
+                areas.transitions[1].ends[0].mouth.name = "  ".to_owned();
+            }),
+            &["mouth.name"],
         ),
         (
-            "wrong owner",
-            PortalCase::WrongOwner,
-            &["old_relay", "clara_pass_exit"][..],
+            "empty ordinary label",
+            Box::new(|areas| {
+                if let MouthInteraction::Ordinary { label, .. } =
+                    &mut areas.transitions[1].ends[0].mouth.interaction
+                {
+                    *label = " \t ".to_owned();
+                }
+            }),
+            &["mouth.interaction.label"],
         ),
-    ] {
-        let mut areas = base.clone();
-        let mut fixtures = ShippedMouth::ALL.to_vec();
-        match case {
-            PortalCase::TransitionWithoutFixture => {
-                fixtures.retain(|mouth| *mouth != ShippedMouth::CLARA_PASS_EXIT);
-            }
-            PortalCase::FixtureWithoutTransition => {
-                let exit = areas
+        (
+            "nonfinite anchor_local",
+            Box::new(|areas| {
+                areas.transitions[1].ends[0].mouth.anchor_local[0] = f32::NAN;
+            }),
+            &["mouth.anchor_local"],
+        ),
+        (
+            "overflowing anchor_local",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::WormNest).origin[2] = f32::MAX;
+                areas.transitions[1].ends[1].mouth.anchor_local[2] = f32::MAX;
+            }),
+            &["mouth.anchor_local", "overflow"],
+        ),
+        (
+            "ordinary substitution for required gate",
+            Box::new(|areas| {
+                areas
                     .transitions
                     .iter_mut()
-                    .find(|transition| transition.id.as_str() == "clara_pass")
-                    .expect("clara pass transition")
-                    .ends
+                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
+                    .expect("inn cellar transition")
+                    .ends[0]
+                    .mouth
+                    .interaction = MouthInteraction::Ordinary {
+                    label: "Open the cellar hatch".to_owned(),
+                    obstruction: MouthObstruction::InnCellarHatch,
+                    visual: MouthVisual::Scene,
+                };
+            }),
+            &["inn_cellar_hatch", "InnCellarEntrance", "Ordinary"],
+        ),
+        (
+            "lost hook via removed transition",
+            Box::new(|areas| {
+                areas
+                    .transitions
+                    .retain(|transition| transition.id.as_str() != "inn_cellar_hatch");
+            }),
+            &["inn_cellar_hatch", "InnCellarEntrance", "missing"],
+        ),
+        (
+            "double hook",
+            Box::new(|areas| {
+                areas.transitions[1].ends[0].mouth.interaction =
+                    MouthInteraction::Hook(MouthHook::InnCellarEntrance);
+            }),
+            &["InnCellarEntrance", "duplicate"],
+        ),
+        (
+            "misplaced hook on wrong portal",
+            Box::new(|areas| {
+                areas
+                    .transitions
                     .iter_mut()
-                    .find(|end| end.portal == "clara_pass_exit")
-                    .expect("clara exit end");
-                exit.portal = "clara_pass_exitt".to_owned();
-            }
-            PortalCase::WrongOwner => {
-                let fixture = fixtures
+                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
+                    .expect("inn cellar transition")
+                    .ends[0]
+                    .mouth
+                    .interaction = MouthInteraction::Ordinary {
+                    label: "Open".to_owned(),
+                    obstruction: MouthObstruction::InnCellarHatch,
+                    visual: MouthVisual::Scene,
+                };
+                areas
+                    .transitions
                     .iter_mut()
-                    .find(|mouth| **mouth == ShippedMouth::CLARA_PASS_EXIT)
-                    .expect("clara exit fixture");
-                fixture.area = AreaId::OldRelay;
-            }
-        }
-        let error = areas
-            .validate_transition_portals(&fixtures)
-            .expect_err(label);
+                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
+                    .expect("inn cellar transition")
+                    .ends[1]
+                    .mouth
+                    .interaction = MouthInteraction::Hook(MouthHook::InnCellarEntrance);
+            }),
+            &["InnCellarEntrance", "expected"],
+        ),
+    ];
+
+    for (label, mutate, needles) in cases {
+        let mut broken = base.clone();
+        mutate(&mut broken);
+        let error = broken.validate().expect_err(label);
         for needle in needles {
             assert!(
                 error.contains(needle),
                 "{label}: expected {needle:?} in {error}"
             );
         }
+    }
+
+    for (label, snippet) in [
+        (
+            "unknown obstruction variant",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Nope, visual: Scene)))"#,
+        ),
+        (
+            "unknown visual variant",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Passage, visual: Nope)))"#,
+        ),
+        (
+            "unknown hook variant",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Hook(Nope)))"#,
+        ),
+        (
+            "unknown mouth field",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", extra: 1, interaction: Ordinary(label: "Go", obstruction: Passage, visual: Scene)))"#,
+        ),
+        (
+            "missing mouth record",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0)"#,
+        ),
+        (
+            "malformed portal key in RON",
+            r#"(area: "nivalis_basin", portal: "BadKey", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Passage, visual: Scene)))"#,
+        ),
+    ] {
+        assert!(
+            ron::from_str::<TransitionEnd>(snippet).is_err(),
+            "{label} should be rejected"
+        );
     }
 }
 
@@ -345,30 +448,24 @@ fn a_small_test_area_needs_only_a_definition() {
         ends: vec![
             TransitionEnd {
                 area: AreaId::NivalisBasin,
-                portal: "test_border".to_owned(),
+                portal: ContentId::new("test_border"),
                 landing_local: [0.0, 3.0, 0.0],
                 yaw: 0.0,
+                mouth: ordinary_mouth("Test border", "Take the test border"),
             },
             TransitionEnd {
                 area: AreaId::new("test_area"),
-                portal: "test_border_return".to_owned(),
+                // Reuse an existing portal key from another Area (`exit` in Old Relay).
+                portal: ContentId::new("exit"),
                 landing_local: [0.0, 3.0, 0.0],
                 yaw: std::f32::consts::PI,
+                mouth: ordinary_mouth("Test border return", "Return from the test area"),
             },
         ],
     });
-    areas.validate().expect("test Area validates");
-    let mut fixtures = ShippedMouth::ALL.to_vec();
-    fixtures.push(ShippedMouth {
-        key: "test_border",
-        area: AreaId::NivalisBasin,
-    });
-    fixtures.push(ShippedMouth {
-        key: "test_border_return",
-        area: AreaId::new("test_area"),
-    });
-    validate_transition_portals(&areas, &fixtures)
-        .expect("test Area passes the boot validation path");
+    areas.validate().expect(
+        "new ordinary pair and reused key in another Area validate without Rust registration",
+    );
     let test_area = AreaId::new("test_area");
     assert!(areas.is_outdoor(test_area));
     assert_eq!(areas.hud_label(test_area), "TEST AREA");
@@ -377,9 +474,14 @@ fn a_small_test_area_needs_only_a_definition() {
         .expect("test border resolves");
     assert_eq!(route.destination, test_area);
     let back = areas
-        .transition_from(test_area, "test_border_return")
-        .expect("test border resolves from its far end");
+        .transition_from(test_area, "exit")
+        .expect("reused key resolves independently in its own Area");
     assert_eq!(back.destination, AreaId::NivalisBasin);
+    assert_eq!(
+        areas.story_effect_for(&back),
+        None,
+        "reusing Old Relay's `exit` key in another Area triggers no story effect"
+    );
 }
 
 fn assert_vec3_close(actual: [f32; 3], expected: [f32; 3], label: &str) {
@@ -414,15 +516,17 @@ fn nonzero_origins_resolve_both_directions_and_moving_one_only_moves_arrivals_th
         ends: vec![
             TransitionEnd {
                 area: alpha,
-                portal: "to_beta".to_owned(),
+                portal: ContentId::new("to_beta"),
                 landing_local: [1.0, 2.0, 3.0],
                 yaw: 0.5,
+                mouth: ordinary_mouth("To beta", "Cross to beta"),
             },
             TransitionEnd {
                 area: beta,
-                portal: "to_alpha".to_owned(),
+                portal: ContentId::new("to_alpha"),
                 landing_local: [-2.0, 4.0, -6.0],
                 yaw: -1.25,
+                mouth: ordinary_mouth("To alpha", "Cross to alpha"),
             },
         ],
     });

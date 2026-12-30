@@ -662,7 +662,10 @@ mod tests {
     use super::*;
     use plutonian_game::{
         camera::orbit_forward,
-        content::{AreaTransition, ContentId, TransitionEnd, test_areas, test_locations},
+        content::{
+            AreaTransition, ContentId, MouthInteraction, MouthObstruction, MouthVisual,
+            TransitionEnd, TransitionMouth, test_areas, test_locations,
+        },
         interaction::pointer_click,
     };
 
@@ -830,10 +833,19 @@ mod tests {
         areas.areas.push(definition);
         let end = |area, portal: &str| TransitionEnd {
             area,
-            portal: portal.to_owned(),
+            portal: ContentId::parse(portal).expect("valid portal ID"),
             // Beyond every charted point, so the marks must be kept in view.
             landing_local: [9_000.0, 0.0, 0.0],
             yaw: 0.0,
+            mouth: TransitionMouth {
+                anchor_local: [0.0, 0.0, 0.0],
+                name: format!("Test mouth {portal}"),
+                interaction: MouthInteraction::Ordinary {
+                    label: "Take the passage".to_owned(),
+                    obstruction: MouthObstruction::Passage,
+                    visual: MouthVisual::Scene,
+                },
+            },
         };
         areas.transitions.push(AreaTransition {
             id: ContentId::new("test_border"),

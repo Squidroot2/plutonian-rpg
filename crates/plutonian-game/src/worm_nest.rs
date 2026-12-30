@@ -75,20 +75,6 @@ pub fn surface_return_probe() -> Vec3 {
     SURFACE_RETURN_LEDGE + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT
 }
 
-/// Spawn the surface descent target at the hidden cove burrow.
-pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            "Descend into the Worm Nest",
-        ),
-        Name::new("Worm Nest entrance"),
-        Transform::from_translation(SURFACE_ENTRANCE),
-    ));
-}
-
 pub struct WormNestPlugin;
 
 impl Plugin for WormNestPlugin {
@@ -169,16 +155,6 @@ fn spawn_interior(
     if assets.area_scenes(crate::world::AreaId::WormNest).is_none() {
         return;
     }
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_EXIT,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            "Climb to the surface",
-        ),
-        Name::new("Worm Nest return shaft"),
-        Transform::from_translation(world_point(&areas, AreaId::WormNest, INTERIOR_EXIT_LOCAL)),
-    ));
     spawn_interior_lights(&mut commands, &areas);
 }
 
