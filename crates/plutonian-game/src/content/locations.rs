@@ -171,10 +171,7 @@ impl RegionCache {
 pub fn test_locations() -> &'static Locations {
     static LOCATIONS: std::sync::OnceLock<Locations> = std::sync::OnceLock::new();
     LOCATIONS.get_or_init(|| {
-        let locations: Locations = ron::from_str(include_str!(
-            "../../../../data/locations/catalog.location.ron"
-        ))
-        .expect("shipped location catalog parses");
+        let locations: Locations = plutonian_content::test_support::read_shipped();
         locations.validate().expect("shipped locations validate");
         locations
     })
@@ -188,10 +185,7 @@ mod tests {
     #[test]
     fn region_cache_matches_linear_scan_across_shipped_regions_and_boundaries() {
         let areas = crate::content::test_areas();
-        let catalog: Locations = ron::from_str(include_str!(
-            "../../../../data/locations/catalog.location.ron"
-        ))
-        .expect("shipped location catalog parses");
+        let catalog = test_locations();
         let mut cache = RegionCache::default();
 
         for area in [AreaId::NivalisBasin, AreaId::OldRelay, AreaId::WormNest] {
@@ -202,13 +196,13 @@ mod tests {
                         let z = f32::from(i16::try_from(z_step).expect("small step")) * 10.0;
                         let pos = Vec3::new(x, y, z);
                         assert_eq!(
-                            cache.hud_label(&areas, &catalog, area, pos),
+                            cache.hud_label(&areas, catalog, area, pos),
                             catalog.hud_label(&areas, area, pos.to_array()),
                             "mismatch at {area:?} {pos}"
                         );
                         // Repeat same query to exercise stationary cache hit.
                         assert_eq!(
-                            cache.region_at(&catalog, area, pos).map(|r| r.id),
+                            cache.region_at(catalog, area, pos).map(|r| r.id),
                             catalog.region_at(area, pos.to_array()).map(|r| r.id),
                             "stationary hit mismatch at {area:?} {pos}"
                         );
@@ -225,7 +219,7 @@ mod tests {
             Vec3::new(f32::NAN, 0.0, 0.0),
         ] {
             assert_eq!(
-                cache.hud_label(&areas, &catalog, AreaId::NivalisBasin, pos),
+                cache.hud_label(&areas, catalog, AreaId::NivalisBasin, pos),
                 catalog.hud_label(&areas, AreaId::NivalisBasin, pos.to_array()),
                 "boundary mismatch at {pos}"
             );
