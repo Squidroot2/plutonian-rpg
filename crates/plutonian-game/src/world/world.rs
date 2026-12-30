@@ -402,7 +402,11 @@ fn spawn_surface(
         *layout,
         journal.beacon_powered(),
     );
-    spawn_lights(&mut commands, *layout);
+    if *layout == WorldLayout::Campaign {
+        spawn_surface_point_lights(&mut commands, *layout);
+    } else {
+        spawn_lights(&mut commands, *layout);
+    }
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
 }
 
@@ -799,8 +803,16 @@ pub(crate) fn spawn_sky_lights(commands: &mut Commands) {
     ));
 }
 
+/// Spawn the standalone directional sky pair and Nivalis surface point lights.
+/// Campaign outdoor Areas receive their directional pair from
+/// [`sky::spawn_outdoor_sky`] instead.
 pub fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     spawn_sky_lights(commands);
+    spawn_surface_point_lights(commands, layout);
+}
+
+/// Spawn Nivalis Basin's static courtyard point lights.
+pub fn spawn_surface_point_lights(commands: &mut Commands, layout: WorldLayout) {
     for (position, color, intensity, range) in [
         (
             Vec3::new(-7.0, 3.0, 2.0),

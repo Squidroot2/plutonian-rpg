@@ -80,7 +80,7 @@ pub(super) fn model_paths(
                     paths.insert(scene.collision.clone());
                 }
                 if let Some(backdrop) = &definition.backdrop {
-                    paths.insert(backdrop.clone());
+                    paths.insert(backdrop.model.clone());
                 }
             }
         }

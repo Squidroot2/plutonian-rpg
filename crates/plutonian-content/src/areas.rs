@@ -200,6 +200,17 @@ pub struct ResolvedBed<'a> {
     pub arrival: [f32; 3],
 }
 
+/// Visual-only backdrop scene (no collision) supplying a sky panorama and moon
+/// centered over an outdoor Area.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AreaBackdropDefinition {
+    /// GLB asset path supplying the `Polar night` and `Charon` nodes.
+    pub model: String,
+    /// Sky center in metres relative to the owning Area's `origin`.
+    pub center_local: [f32; 3],
+}
+
 /// The facts that make one Area different from another. Shared code reads
 /// these instead of matching on the Area; unique behavior stays in Rust
 /// and selects Areas by the constants above.
@@ -220,10 +231,10 @@ pub struct AreaDefinition {
     /// Aligned visual/collision scene pairs, in spawn order. The Crossing
     /// terrain loads with Nivalis Basin's own fixture set, not here.
     pub scenes: Vec<AreaScene>,
-    /// Optional visual-only backdrop scene (no collision), suggested from
-    /// inside this Area toward a neighbor.
+    /// Optional visual-only backdrop scene (no collision) supplying sky
+    /// geometry centered over an outdoor Area.
     #[serde(default)]
-    pub backdrop: Option<String>,
+    pub backdrop: Option<AreaBackdropDefinition>,
     /// The lighting profile this Area uses by default.
     pub lighting: LightingProfileId,
     /// The profile under a roof or in shelter, where it differs.
@@ -914,10 +925,26 @@ impl Areas {
                     }
                 }
             }
-            if let Some(backdrop) = &definition.backdrop
-                && !is_model_path(backdrop)
-            {
-                return Err(format!("Area {area}: invalid backdrop {backdrop:?}"));
+            if let Some(backdrop) = &definition.backdrop {
+                if definition.kind != AreaKind::Outdoor {
+                    return Err(format!(
+                        "Area {area}: backdrop is only allowed on outdoor Areas"
+                    ));
+                }
+                if !is_model_path(&backdrop.model) {
+                    return Err(format!(
+                        "Area {area}: invalid backdrop.model {:?}",
+                        backdrop.model
+                    ));
+                }
+                if !is_finite_array(backdrop.center_local) {
+                    return Err(format!("Area {area}: invalid backdrop.center_local"));
+                }
+                if definition.local_to_world(backdrop.center_local).is_none() {
+                    return Err(format!(
+                        "Area {area}: backdrop.center_local world position overflowed"
+                    ));
+                }
             }
             if !is_finite_array(definition.origin) {
                 return Err(format!("Area {area}: invalid origin"));
