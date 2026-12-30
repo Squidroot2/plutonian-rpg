@@ -88,7 +88,7 @@
             scenes: [
                 (visual: "models/clara_abbey.glb", collision: "models/clara_abbey_collision.glb"),
             ],
-            backdrop: Some("models/outpost.glb"),
+            backdrop: Some((model: "models/outpost.glb", center_local: (20.0, 0.0, 120.0))),
             lighting: high_ice,
             sheltered_lighting: Some(abbey_interior),
             map_sheet: true,
@@ -104,7 +104,7 @@
             scenes: [
                 (visual: "models/trapper_ridge.glb", collision: "models/trapper_ridge_collision.glb"),
             ],
-            backdrop: Some("models/outpost.glb"),
+            backdrop: Some((model: "models/outpost.glb", center_local: (100.0, 0.0, 15.0))),
             lighting: fractured_ice,
             map_sheet: true,
             beds: [

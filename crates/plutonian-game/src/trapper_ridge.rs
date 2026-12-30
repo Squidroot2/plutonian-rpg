@@ -10,9 +10,9 @@ use crate::{
     dungeon::{PortalMouth, ShippedMouth},
     loading::GameAssets,
     save::{TRAPPER_CAMP_BED, spawn_checkpoint_bed},
-    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 /// Visual scene for the approach, camp, haul trail, and snare site.
 pub const TRAPPER_RIDGE_MODEL: &str = "models/trapper_ridge.glb";
@@ -36,9 +36,6 @@ pub const CAMP_BENCH_LOCAL: Vec3 = Vec3::new(101.6, 7.0, -26.0);
 pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
 pub const SNARE_RIG_LOCAL: Vec3 = Vec3::new(190.0, 1.0, 46.0);
-
-/// Local center of the horizon over the walkable ground.
-pub const SKY_CENTER_LOCAL: Vec3 = Vec3::new(100.0, 0.0, 15.0);
 
 /// Which of the rig's two authored visuals is on show. Both stand on the same
 /// footings, so their collision does not change.
@@ -97,8 +94,6 @@ fn spawn_surface_pass(
 fn spawn_ridge(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    sky: NightSky,
     (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -107,19 +102,9 @@ fn spawn_ridge(
     if event.area != AreaId::TrapperRidge || *layout != WorldLayout::Campaign {
         return;
     }
-    let (Some(_scenes), Some(outpost)) = (
-        assets.area_scenes(AreaId::TrapperRidge),
-        assets.backdrop(AreaId::TrapperRidge),
-    ) else {
+    if assets.area_scenes(AreaId::TrapperRidge).is_none() {
         return;
-    };
-    sky.spawn(
-        &mut commands,
-        &models,
-        outpost,
-        crate::content::world_point(&areas, AreaId::TrapperRidge, SKY_CENTER_LOCAL),
-    );
-    crate::world::spawn_sky_lights(&mut commands);
+    }
     crate::crafting::stations::spawn_benches(
         &mut commands,
         &mut meshes,
