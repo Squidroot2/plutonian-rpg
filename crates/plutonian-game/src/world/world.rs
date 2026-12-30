@@ -178,6 +178,7 @@ impl Plugin for WorldPlugin {
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
+            .add_observer(super::area_point_lights::spawn_area_point_lights)
             .add_plugins((
                 super::AreaInstancesPlugin,
                 super::transfer::TransferPlugin,
