@@ -832,7 +832,7 @@ mod tests {
             area,
             portal: portal.to_owned(),
             // Beyond every charted point, so the marks must be kept in view.
-            landing: [9_000.0, 0.0, 0.0],
+            landing_local: [9_000.0, 0.0, 0.0],
             yaw: 0.0,
         };
         areas.transitions.push(AreaTransition {

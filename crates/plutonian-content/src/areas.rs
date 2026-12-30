@@ -151,17 +151,48 @@ pub struct AreaDefinition {
 }
 
 /// One end of a border or doorway: using `portal`'s mouth while in `area`
-/// lands in the other end's Area at `landing`, facing `yaw`.
+/// lands in the other end's Area at `landing_local` (relative to that
+/// destination Area's `origin`), facing `yaw`.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransitionEnd {
     pub area: AreaId,
     /// The Rust portal fixture key at this end's mouth.
     pub portal: String,
-    /// Probe origin in the destination Area, above the landing ground.
-    pub landing: [f32; 3],
+    /// Probe origin in the destination Area's local metres, above the landing ground.
+    pub landing_local: [f32; 3],
     /// Arrival camera yaw in the destination Area, radians.
     pub yaw: f32,
+}
+
+/// A resolved one-way transition route with the landing probe translated
+/// into world space using the destination Area's `origin`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedTransition<'a> {
+    pub transition_id: ContentId,
+    pub source_area: AreaId,
+    pub source_portal: &'a str,
+    pub destination: AreaId,
+    /// World-space probe origin above the landing ground in `destination`.
+    pub landing_world: [f32; 3],
+    /// Arrival camera yaw in `destination`, radians.
+    pub yaw: f32,
+}
+
+impl AreaDefinition {
+    /// Translate an Area-local metre coordinate into world space using this
+    /// Area's `origin`. Returns `None` if either input or the sum is non-finite.
+    pub fn local_to_world(&self, local: [f32; 3]) -> Option<[f32; 3]> {
+        if !is_finite_array(self.origin) || !is_finite_array(local) {
+            return None;
+        }
+        let world = [
+            self.origin[0] + local[0],
+            self.origin[1] + local[1],
+            self.origin[2] + local[2],
+        ];
+        is_finite_array(world).then_some(world)
+    }
 }
 
 /// A border or doorway joining two Areas, authored as both ends together
@@ -312,18 +343,32 @@ impl Areas {
         current
     }
 
+    /// Translate an Area-local metre coordinate into world space using `area`'s
+    /// `origin`.
+    pub fn local_to_world(&self, area: AreaId, local: [f32; 3]) -> Result<[f32; 3], String> {
+        let definition = self
+            .get(area)
+            .ok_or_else(|| format!("Area {area}: not defined"))?;
+        if !is_finite_array(definition.origin) {
+            return Err(format!("Area {area}: invalid origin"));
+        }
+        if !is_finite_array(local) {
+            return Err(format!("Area {area}: invalid local coordinate"));
+        }
+        definition
+            .local_to_world(local)
+            .ok_or_else(|| format!("Area {area}: local-to-world translation overflowed"))
+    }
+
     /// The ways from `area` to neighbors that have their own map sheet.
     /// Mouth fixtures live in Rust, so each border sits where the way back
     /// lands, a few steps from the mouth.
     pub fn sheet_borders(&self, area: AreaId) -> impl Iterator<Item = SheetBorder> + '_ {
-        self.transitions
-            .iter()
-            .filter(move |transition| transition.ends.iter().any(|end| end.area == area))
-            .flat_map(|transition| &transition.ends)
-            .filter(move |end| end.area != area && self.has_map_sheet(end.area))
-            .map(|far_end| SheetBorder {
-                neighbor: far_end.area,
-                position: far_end.landing,
+        self.resolved_transitions()
+            .filter(move |route| route.destination == area && self.has_map_sheet(route.source_area))
+            .map(|route| SheetBorder {
+                neighbor: route.source_area,
+                position: route.landing_world,
             })
     }
 
@@ -332,25 +377,75 @@ impl Areas {
         self.expect(area).hud_label.as_str()
     }
 
-    /// The transition end reached by using `portal` while in `area`, with
-    /// the destination Area it lands in.
-    pub fn transition_from(&self, area: AreaId, portal: &str) -> Option<(&TransitionEnd, AreaId)> {
+    /// Resolve the route reached by using `portal` while in `area`.
+    pub fn transition_from(&self, area: AreaId, portal: &str) -> Option<ResolvedTransition<'_>> {
         let transition = self.transitions.iter().find(|transition| {
             transition
                 .ends
                 .iter()
                 .any(|end| end.area == area && end.portal == portal)
         })?;
-        let from = transition
+        let end = transition
             .ends
             .iter()
             .find(|end| end.area == area && end.portal == portal)?;
+        self.resolve_end(transition, end).ok()
+    }
+
+    /// Resolve every transition direction in catalog order.
+    pub fn resolved_transitions(&self) -> impl Iterator<Item = ResolvedTransition<'_>> + '_ {
+        self.transitions.iter().flat_map(|transition| {
+            transition
+                .ends
+                .iter()
+                .filter_map(|end| self.resolve_end(transition, end).ok())
+        })
+    }
+
+    fn resolve_end<'a>(
+        &self,
+        transition: &'a AreaTransition,
+        end: &'a TransitionEnd,
+    ) -> Result<ResolvedTransition<'a>, String> {
         let destination = transition
             .ends
             .iter()
-            .find(|end| end.area != area)
-            .map(|end| end.area)?;
-        Some((from, destination))
+            .find(|other| other.area != end.area)
+            .map(|other| other.area)
+            .ok_or_else(|| {
+                format!(
+                    "Transition {} in Area {} portal {:?}: missing destination end",
+                    transition.id, end.area, end.portal
+                )
+            })?;
+        if !is_finite_array(end.landing_local) {
+            return Err(format!(
+                "Transition {} in Area {} portal {:?}: invalid ends.landing_local",
+                transition.id, end.area, end.portal
+            ));
+        }
+        if !end.yaw.is_finite() {
+            return Err(format!(
+                "Transition {} in Area {} portal {:?}: invalid ends.yaw",
+                transition.id, end.area, end.portal
+            ));
+        }
+        let landing_world = self
+            .local_to_world(destination, end.landing_local)
+            .map_err(|err| {
+                format!(
+                    "Transition {} in Area {} portal {:?}: invalid ends.landing_local ({err})",
+                    transition.id, end.area, end.portal
+                )
+            })?;
+        Ok(ResolvedTransition {
+            transition_id: transition.id,
+            source_area: end.area,
+            source_portal: end.portal.as_str(),
+            destination,
+            landing_world,
+            yaw: end.yaw,
+        })
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -530,12 +625,7 @@ impl Areas {
                         transition.id, end.portal, end.area
                     ));
                 }
-                if !is_finite_array(end.landing) || !end.yaw.is_finite() {
-                    return Err(format!(
-                        "Transition {} in Area {}: invalid ends.landing or ends.yaw",
-                        transition.id, end.area
-                    ));
-                }
+                self.resolve_end(transition, end)?;
                 connected.insert(end.area);
             }
         }

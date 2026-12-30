@@ -126,7 +126,7 @@ fn validation_and_portal_fixture_cases() {
                         TransitionEnd {
                             area: AreaId::ClaraAbbey,
                             portal: "duplicate_other_end".to_owned(),
-                            landing: [0.0, 0.0, 0.0],
+                            landing_local: [0.0, 0.0, 0.0],
                             yaw: 0.0,
                         },
                     ],
@@ -227,13 +227,13 @@ fn a_small_test_area_needs_only_a_definition() {
             TransitionEnd {
                 area: AreaId::NivalisBasin,
                 portal: "test_border".to_owned(),
-                landing: [0.0, 3.0, 0.0],
+                landing_local: [0.0, 3.0, 0.0],
                 yaw: 0.0,
             },
             TransitionEnd {
                 area: AreaId::new("test_area"),
                 portal: "test_border_return".to_owned(),
-                landing: [0.0, 3.0, 0.0],
+                landing_local: [0.0, 3.0, 0.0],
                 yaw: std::f32::consts::PI,
             },
         ],
@@ -253,12 +253,260 @@ fn a_small_test_area_needs_only_a_definition() {
     let test_area = AreaId::new("test_area");
     assert!(areas.is_outdoor(test_area));
     assert_eq!(areas.hud_label(test_area), "TEST AREA");
-    let (_, destination) = areas
+    let route = areas
         .transition_from(AreaId::NivalisBasin, "test_border")
         .expect("test border resolves");
-    assert_eq!(destination, test_area);
-    let (_, back) = areas
+    assert_eq!(route.destination, test_area);
+    let back = areas
         .transition_from(test_area, "test_border_return")
         .expect("test border resolves from its far end");
-    assert_eq!(back, AreaId::NivalisBasin);
+    assert_eq!(back.destination, AreaId::NivalisBasin);
+}
+
+fn assert_vec3_close(actual: [f32; 3], expected: [f32; 3], label: &str) {
+    const EPS: f32 = 1e-4;
+    for axis in 0..3 {
+        assert!(
+            (actual[axis] - expected[axis]).abs() < EPS,
+            "{label} axis {axis}: expected {}, got {}",
+            expected[axis],
+            actual[axis]
+        );
+    }
+}
+
+#[test]
+fn nonzero_origins_resolve_both_directions_and_moving_one_only_moves_arrivals_there() {
+    let mut areas = shipped();
+    let alpha = AreaId::new("test_alpha");
+    let beta = AreaId::new("test_beta");
+    let mut alpha_def = areas.expect(AreaId::ClaraAbbey).clone();
+    alpha_def.id = alpha;
+    alpha_def.origin = [100.0, -5.0, 200.0];
+    let mut beta_def = areas.expect(AreaId::TrapperRidge).clone();
+    beta_def.id = beta;
+    beta_def.origin = [-40.0, 12.0, 80.0];
+    areas.areas.push(alpha_def);
+    areas.areas.push(beta_def);
+    areas.transitions.push(AreaTransition {
+        id: ContentId::new("alpha_beta_link"),
+        ends: vec![
+            TransitionEnd {
+                area: alpha,
+                portal: "to_beta".to_owned(),
+                landing_local: [1.0, 2.0, 3.0],
+                yaw: 0.5,
+            },
+            TransitionEnd {
+                area: beta,
+                portal: "to_alpha".to_owned(),
+                landing_local: [-2.0, 4.0, -6.0],
+                yaw: -1.25,
+            },
+        ],
+    });
+    areas.validate().expect("test Areas validate");
+
+    let to_beta = areas
+        .transition_from(alpha, "to_beta")
+        .expect("alpha -> beta resolves");
+    assert_eq!(to_beta.destination, beta);
+    assert_vec3_close(to_beta.landing_world, [-39.0, 14.0, 83.0], "to_beta");
+    let to_alpha = areas
+        .transition_from(beta, "to_alpha")
+        .expect("beta -> alpha resolves");
+    assert_eq!(to_alpha.destination, alpha);
+    assert_vec3_close(to_alpha.landing_world, [98.0, -1.0, 194.0], "to_alpha");
+
+    let beta_borders: Vec<_> = areas.sheet_borders(beta).collect();
+    assert_eq!(beta_borders.len(), 1);
+    assert_eq!(beta_borders[0].neighbor, alpha);
+    assert_vec3_close(beta_borders[0].position, [-39.0, 14.0, 83.0], "beta border");
+
+    // Move only beta's origin; only arrivals in beta and beta's border move.
+    areas
+        .areas
+        .iter_mut()
+        .find(|definition| definition.id == beta)
+        .expect("beta definition")
+        .origin = [-30.0, 22.0, 180.0];
+    let to_beta_moved = areas
+        .transition_from(alpha, "to_beta")
+        .expect("alpha -> beta after move");
+    assert_vec3_close(
+        to_beta_moved.landing_world,
+        [-29.0, 24.0, 183.0],
+        "to_beta moved",
+    );
+    let to_alpha_moved = areas
+        .transition_from(beta, "to_alpha")
+        .expect("beta -> alpha after move");
+    assert_vec3_close(
+        to_alpha_moved.landing_world,
+        [98.0, -1.0, 194.0],
+        "to_alpha unchanged",
+    );
+    let alpha_borders: Vec<_> = areas.sheet_borders(alpha).collect();
+    assert_eq!(alpha_borders.len(), 1);
+    assert_vec3_close(
+        alpha_borders[0].position,
+        [98.0, -1.0, 194.0],
+        "alpha border unchanged",
+    );
+    let beta_borders_moved: Vec<_> = areas.sheet_borders(beta).collect();
+    assert_vec3_close(
+        beta_borders_moved[0].position,
+        [-29.0, 24.0, 183.0],
+        "beta border moved",
+    );
+}
+
+#[test]
+fn landing_resolution_error_cases_name_context() {
+    let base = shipped();
+
+    let missing = base
+        .local_to_world(AreaId::new("missing_area"), [0.0, 0.0, 0.0])
+        .expect_err("missing Area fails");
+    assert!(missing.contains("missing_area"), "{missing}");
+
+    let invalid_local = base
+        .local_to_world(AreaId::OldRelay, [f32::NAN, 0.0, 0.0])
+        .expect_err("NaN local fails");
+    assert!(invalid_local.contains("old_relay"), "{invalid_local}");
+    assert!(invalid_local.contains("local"), "{invalid_local}");
+
+    let mut overflow = base.clone();
+    overflow
+        .areas
+        .iter_mut()
+        .find(|definition| definition.id == AreaId::OldRelay)
+        .expect("old_relay")
+        .origin = [f32::MAX, 0.0, 0.0];
+    overflow.transitions[0].ends[0].landing_local = [f32::MAX, 0.0, 0.0];
+    let overflow_err = overflow.validate().expect_err("overflowed sum fails");
+    assert!(overflow_err.contains("old_relay_hatch"), "{overflow_err}");
+    assert!(overflow_err.contains("landing_local"), "{overflow_err}");
+    assert!(overflow_err.contains("overflow"), "{overflow_err}");
+
+    let mut bad_landing = base.clone();
+    bad_landing.transitions[0].ends[0].landing_local[1] = f32::INFINITY;
+    let bad_err = bad_landing.validate().expect_err("infinite landing fails");
+    assert!(bad_err.contains("old_relay_hatch"), "{bad_err}");
+    assert!(bad_err.contains("landing_local"), "{bad_err}");
+
+    let stale_err = ron::from_str::<TransitionEnd>(
+        r#"(area: "nivalis_basin", portal: "hatch", landing: (0.0, 2.6, -2.65), yaw: 0.0)"#,
+    )
+    .err()
+    .expect("stale landing field is rejected")
+    .to_string();
+    assert!(stale_err.contains("landing"), "{stale_err}");
+}
+
+#[test]
+fn shipped_resolved_transitions_match_pre_migration_world_probes() {
+    let areas = shipped();
+    let expected: [(&str, AreaId, &str, AreaId, [f32; 3], f32); 10] = [
+        (
+            "old_relay_hatch",
+            AreaId::NivalisBasin,
+            "hatch",
+            AreaId::OldRelay,
+            [0.0, -7.4, -10.65],
+            0.0,
+        ),
+        (
+            "old_relay_hatch",
+            AreaId::OldRelay,
+            "exit",
+            AreaId::NivalisBasin,
+            [-3.0, 3.0, 3.1],
+            std::f32::consts::PI,
+        ),
+        (
+            "worm_nest_burrow",
+            AreaId::NivalisBasin,
+            "worm_nest_entrance",
+            AreaId::WormNest,
+            [-98.0, -9.4, -71.5],
+            0.0,
+        ),
+        (
+            "worm_nest_burrow",
+            AreaId::WormNest,
+            "worm_nest_exit",
+            AreaId::NivalisBasin,
+            [-123.2, 3.0, -81.5],
+            -std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            "inn_cellar_hatch",
+            AreaId::NivalisBasin,
+            "inn_cellar_entrance",
+            AreaId::InnCellar,
+            [-92.5, -7.6, 511.0],
+            0.0,
+        ),
+        (
+            "inn_cellar_hatch",
+            AreaId::InnCellar,
+            "inn_cellar_exit",
+            AreaId::NivalisBasin,
+            [-92.5, 1.14, 509.8],
+            0.0,
+        ),
+        (
+            "clara_pass",
+            AreaId::NivalisBasin,
+            "clara_pass_entrance",
+            AreaId::ClaraAbbey,
+            [-110.0, 3.0, 545.0],
+            std::f32::consts::PI,
+        ),
+        (
+            "clara_pass",
+            AreaId::ClaraAbbey,
+            "clara_pass_exit",
+            AreaId::NivalisBasin,
+            [-110.0, 1.54, 524.6],
+            0.0,
+        ),
+        (
+            "trapper_pass",
+            AreaId::NivalisBasin,
+            "trapper_pass_entrance",
+            AreaId::TrapperRidge,
+            [-47.0, 3.0, 481.0],
+            -1.5707964,
+        ),
+        (
+            "trapper_pass",
+            AreaId::TrapperRidge,
+            "trapper_pass_exit",
+            AreaId::NivalisBasin,
+            [-69.0, 1.54, 481.0],
+            1.5707964,
+        ),
+    ];
+
+    let resolved: Vec<_> = areas.resolved_transitions().collect();
+    assert_eq!(resolved.len(), expected.len());
+    for (route, (id, src, portal, dst, world, yaw)) in resolved.iter().zip(expected) {
+        assert_eq!(route.transition_id.as_str(), id);
+        assert_eq!(route.source_area, src);
+        assert_eq!(route.source_portal, portal);
+        assert_eq!(route.destination, dst);
+        assert_vec3_close(route.landing_world, world, portal);
+        assert!(
+            (route.yaw - yaw).abs() < 1e-6,
+            "{portal} yaw: expected {yaw}, got {}",
+            route.yaw
+        );
+
+        let single = areas
+            .transition_from(src, portal)
+            .expect("single route lookup resolves");
+        assert_eq!(&single, route);
+    }
 }

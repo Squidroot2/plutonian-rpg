@@ -465,14 +465,13 @@ fn use_target(
         let Some(mouth) = mouth else {
             return;
         };
-        let Some((end, area)) = area_catalog.transition_from(player.area, mouth.key.as_str())
-        else {
+        let Some(route) = area_catalog.transition_from(player.area, mouth.key.as_str()) else {
             return;
         };
         transfer.request(Arrival {
-            area,
-            probe: Vec3::from_array(end.landing),
-            yaw: Some(end.yaw),
+            area: route.destination,
+            probe: Vec3::from_array(route.landing_world),
+            yaw: Some(route.yaw),
             notice: mouth.notice,
             portal: mouth.key,
         });
@@ -513,13 +512,13 @@ fn use_target(
             return;
         }
     };
-    let Some((end, area)) = area_catalog.transition_from(player.area, target.key()) else {
+    let Some(route) = area_catalog.transition_from(player.area, target.key()) else {
         return;
     };
     transfer.request(Arrival {
-        area,
-        probe: Vec3::from_array(end.landing),
-        yaw: Some(end.yaw),
+        area: route.destination,
+        probe: Vec3::from_array(route.landing_world),
+        yaw: Some(route.yaw),
         notice,
         portal: ContentId::new(target.key()),
     });
