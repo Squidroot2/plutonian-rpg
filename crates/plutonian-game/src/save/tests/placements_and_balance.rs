@@ -73,9 +73,13 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     interact_with(&mut world, bed);
 
     let mut saved = read_save(&dir.path()).expect("reload authored IDs");
-    assert_eq!(saved.collected_pickups, BTreeSet::from([pickup.id]));
-    assert_eq!(saved.pickups.len(), 1, "authored pickups are reconstructed");
-    assert_eq!(saved.pickups[0].stack, pickup.stack);
+    assert_eq!(saved.world.collected_pickups, BTreeSet::from([pickup.id]));
+    assert_eq!(
+        saved.world.pickups.len(),
+        1,
+        "authored pickups are reconstructed"
+    );
+    assert_eq!(saved.world.pickups[0].stack, pickup.stack);
     assert_eq!(
         saved.gear.equipment.get(EquipmentSlot::MainHand),
         Some(pickup.stack.item)
@@ -115,7 +119,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         })
         .expect("removed placements do not invalidate the checkpoint");
     assert!(!saved.actors.encounters.contains_key(&encounter));
-    assert!(saved.collected_pickups.contains(&pickup.id));
+    assert!(saved.world.collected_pickups.contains(&pickup.id));
 }
 
 #[test]

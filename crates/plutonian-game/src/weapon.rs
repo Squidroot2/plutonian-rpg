@@ -57,17 +57,18 @@ const MAX_REACH_MULTIPLIER: f64 = 2.0;
 /// of catalog tuning.
 const MAX_MELEE_DAMAGE_MULTIPLIER: f64 = 2.0;
 
-impl WeaponKind {
-    pub const fn timing(self) -> (f32, f32) {
-        let (impact, recovery) = match self {
-            // Ranged weapons never swing: `WeaponAttack::begin` only starts
-            // melee forms, so these arms are unreachable in game.
-            Self::Spear | Self::Musket | Self::Pistol => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
-            Self::Staff => (STAFF_IMPACT_FRAME, STAFF_RECOVERY_FRAME),
-            Self::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
-        };
-        (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
-    }
+/// Seconds from the start of a swing to its impact and to the end of its recovery.
+pub const fn weapon_timing(kind: WeaponKind) -> (f32, f32) {
+    let (impact, recovery) = match kind {
+        // Ranged weapons never swing: `WeaponAttack::begin` only starts
+        // melee forms, so these arms are unreachable in game.
+        WeaponKind::Spear | WeaponKind::Musket | WeaponKind::Pistol => {
+            (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME)
+        }
+        WeaponKind::Staff => (STAFF_IMPACT_FRAME, STAFF_RECOVERY_FRAME),
+        WeaponKind::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
+    };
+    (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
@@ -116,7 +117,7 @@ pub enum SwingKind {
 impl SwingKind {
     pub fn timing(self) -> (f32, f32) {
         match self {
-            Self::Weapon(weapon) => weapon.timing(),
+            Self::Weapon(weapon) => weapon_timing(weapon),
             Self::Fist => (
                 FIST_IMPACT_FRAME / ATTACK_CLIP_FPS,
                 FIST_RECOVERY_FRAME / ATTACK_CLIP_FPS,

@@ -1,4 +1,6 @@
 use super::{StoredActors, StoredGear, StoredPlayer, StoredWorld};
+use crate::{inventory::ItemKind, save::invalid_save};
+use std::io;
 
 /// A durable morning split by owning domain.
 /// Field order is the binary payload order;
@@ -11,17 +13,25 @@ use super::{StoredActors, StoredGear, StoredPlayer, StoredWorld};
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-pub(in crate::save) struct Checkpoint<P, G, A, W> {
+pub struct Checkpoint<P, G, A, W> {
     #[serde(flatten)]
-    pub(in crate::save) player: P,
+    pub(crate) player: P,
     #[serde(flatten)]
-    pub(in crate::save) gear: G,
+    pub(crate) gear: G,
     #[serde(flatten)]
-    pub(in crate::save) actors: A,
+    pub(crate) actors: A,
     #[serde(flatten)]
-    pub(in crate::save) world: W,
+    pub(crate) world: W,
 }
 
 /// The checkpoint with authored IDs stored as stable strings.
 pub(in crate::save) type StoredCheckpoint =
     Checkpoint<StoredPlayer, StoredGear, StoredActors, StoredWorld>;
+
+pub(in crate::save) fn string_item(id: ItemKind) -> String {
+    id.as_str().to_owned()
+}
+
+pub(in crate::save) fn parse_item(id: &str) -> io::Result<ItemKind> {
+    ItemKind::parse(id).map_err(invalid_save)
+}

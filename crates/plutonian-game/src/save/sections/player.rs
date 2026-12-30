@@ -62,7 +62,7 @@ pub(in crate::save) struct WireAppearance {
 
 /// The player half of a checkpoint, with the membership of [`StoredPlayer`].
 #[derive(Clone)]
-pub(crate) struct PlayerCheckpoint {
+pub struct PlayerCheckpoint {
     pub(crate) player_name: String,
     /// Stable identity of the bed this checkpoint was saved at.
     pub(crate) checkpoint_bed: ContentId,

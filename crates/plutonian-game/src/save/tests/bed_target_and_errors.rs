@@ -77,9 +77,9 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         save.gear.chests.get(ChestId::Lamp).count(ItemKind::Battery),
         1
     );
-    assert_eq!(save.pickups[0].position, dropped_at.to_array());
-    assert_eq!(save.pickups[0].area, AreaId::NivalisBasin);
-    assert_eq!(save.pickups[0].stack.quantity, 1);
+    assert_eq!(save.world.pickups[0].position, dropped_at.to_array());
+    assert_eq!(save.world.pickups[0].area, AreaId::NivalisBasin);
+    assert_eq!(save.world.pickups[0].stack.quantity, 1);
     assert!(save.actors.encounters.contains_key(&EncounterId::Added(
         crate::content::ContentId::new("relay_roach")
     )));
@@ -258,7 +258,7 @@ fn unknown_area_references_reject_checkpoint_resolution() {
     // A loose pickup in a retired Area rejects instead of being seeded
     // and silently dropped by the next bed save.
     let mut retired_pickup = snapshot.clone();
-    retired_pickup.pickups.push(SavedPickup {
+    retired_pickup.world.pickups.push(SavedPickup {
         stack: Pickup {
             item: ItemKind::Scrap,
             quantity: 1,
@@ -277,6 +277,7 @@ fn unknown_area_references_reject_checkpoint_resolution() {
     // An unknown renewal key rejects the same way.
     let mut retired_renewal = snapshot.clone();
     retired_renewal
+        .world
         .world
         .last_kill_days
         .insert(AreaId::new("retired_area"), 0);

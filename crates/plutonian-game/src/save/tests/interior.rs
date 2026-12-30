@@ -33,13 +33,18 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         .expect("interior checkpoint")
         .clone();
     assert_eq!(checkpoint.player.checkpoint_bed, TEST_WORM_NEST_BED);
-    assert_eq!(checkpoint.world.day, RESTOCK_DAYS);
+    assert_eq!(checkpoint.world.world.day, RESTOCK_DAYS);
     assert!(
-        checkpoint.world.hostile_groups.is_hostile(OUTPOST_GROUP),
+        checkpoint
+            .world
+            .world
+            .hostile_groups
+            .is_hostile(OUTPOST_GROUP),
         "hostility while Nivalis Basin is absent"
     );
     assert!(
         checkpoint
+            .world
             .world
             .unlocked_shops
             .contains(&ShopId::new("tovan"))
@@ -51,6 +56,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(checkpoint.player.meal, Meal::default());
     assert!(
         !checkpoint
+            .world
             .collected_pickups
             .contains(&fixture.staging.renewing_pickup)
     );
@@ -128,9 +134,13 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         area: AreaId::WormNest,
         position: [-101.0, -11.0, -75.0],
     };
-    assert_eq!(checkpoint.pickups.len(), 2, "no duplicated loose stacks");
-    assert!(checkpoint.pickups.contains(&surface_drop));
-    assert!(checkpoint.pickups.contains(&nest_drop));
+    assert_eq!(
+        checkpoint.world.pickups.len(),
+        2,
+        "no duplicated loose stacks"
+    );
+    assert!(checkpoint.world.pickups.contains(&surface_drop));
+    assert!(checkpoint.world.pickups.contains(&nest_drop));
     let merchant = checkpoint
         .merchant(fixture.staging.merchant_id)
         .expect("absent merchant");
@@ -139,7 +149,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(merchant.restock_started_day, None);
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
     assert_eq!(loaded.player.checkpoint_bed, TEST_WORM_NEST_BED);
-    assert_eq!(loaded.world.day, RESTOCK_DAYS);
+    assert_eq!(loaded.world.world.day, RESTOCK_DAYS);
     assert_eq!(loaded.actors.corpse_loot[&worm_id].scrip, 14);
     assert_eq!(loaded.actors.npcs[&NpcId::Innkeeper].corpse_loot.scrip, 18);
     assert_unloaded_disposable_renews_apart_from_pickup(&mut fixture, &dir);

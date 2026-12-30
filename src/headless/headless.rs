@@ -870,7 +870,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         .resource::<RunSave>()
         .checkpoint()
         .expect("bed save")
-        .collected_pickups
+        .collected_pickups()
         .clone();
     assert!(
         checkpoint.contains(&first),
@@ -931,7 +931,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         .resource::<RunSave>()
         .checkpoint()
         .expect("plain sleep preserved the checkpoint")
-        .collected_pickups
+        .collected_pickups()
         .clone();
     assert!(
         checkpoint.contains(&first) && checkpoint.contains(&second) && checkpoint.contains(&seam),
@@ -967,7 +967,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         .resource::<RunSave>()
         .checkpoint()
         .expect("the renewing sleep saved")
-        .collected_pickups
+        .collected_pickups()
         .clone();
     assert!(
         !checkpoint.contains(&first)

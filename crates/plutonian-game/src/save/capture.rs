@@ -18,21 +18,6 @@ pub(super) type ResidentNpcToSave = (
     Option<&'static CorpseLoot>,
 );
 
-/// The collected pickup IDs the checkpoint keeps: renewing pickups whose
-/// own cooldown ends after this sleep return in the live world right
-/// after this snapshot, so the checkpoint must not remember them as
-/// gathered. Encounter renewal plays no part here.
-pub(super) fn collected_pickups_after_renewal(
-    collected: &CollectedPickups,
-    due_pickups: &[ContentId],
-) -> BTreeSet<ContentId> {
-    let mut ids = collected.0.clone();
-    for id in due_pickups {
-        ids.remove(id);
-    }
-    ids
-}
-
 /// Project every resident encounter, persistent NPC, and Nemi into the
 /// actor builder. Call after projecting absent Areas so resident state
 /// supersedes any earlier record for the same ID.

@@ -1,24 +1,40 @@
 use super::{
-    sections::{GearCheckpoint, PlayerCheckpoint},
+    sections::{
+        ActorCheckpoint, Checkpoint, GearCheckpoint, PlayerCheckpoint, StoredCheckpoint,
+        WorldCheckpoint,
+    },
     *,
 };
 
-// The runtime snapshot is never encoded directly; `content_ids` converts
-// it to the string-ID wire format before bitcode encoding.
-#[derive(Clone)]
-pub struct Snapshot {
-    pub(crate) player: PlayerCheckpoint,
-    pub(crate) gear: GearCheckpoint,
-    pub(super) dungeons: BTreeMap<ContentId, DungeonProgress>,
-    pub(super) waystones: WaystoneRepairs,
-    pub pickups: Vec<SavedPickup>,
-    pub(super) actors: ActorCheckpoint,
-    pub(super) world: SavedWorld,
-    pub collected_pickups: BTreeSet<ContentId>,
-    pub(super) merchants: BTreeMap<ShopId, SavedMerchant>,
-}
+/// The runtime checkpoint, sharing its four-section layout with
+/// [`StoredCheckpoint`].
+pub type Snapshot = Checkpoint<PlayerCheckpoint, GearCheckpoint, ActorCheckpoint, WorldCheckpoint>;
 
 impl Snapshot {
+    pub(in crate::save) fn to_stored(&self) -> StoredCheckpoint {
+        Checkpoint {
+            player: self.player.to_stored(),
+            gear: self.gear.to_stored(),
+            actors: self.actors.to_stored(),
+            world: self.world.to_stored(),
+        }
+    }
+
+    pub(in crate::save) fn from_stored(stored: StoredCheckpoint) -> io::Result<Self> {
+        let Checkpoint {
+            player,
+            gear,
+            actors,
+            world,
+        } = stored;
+        Ok(Checkpoint {
+            player: PlayerCheckpoint::from_stored(player)?,
+            gear: GearCheckpoint::from_stored(gear)?,
+            actors: ActorCheckpoint::from_stored(actors)?,
+            world: WorldCheckpoint::from_stored(world)?,
+        })
+    }
+
     pub(crate) fn caravan_speaker(&self, id: NpcId) -> Option<&SavedNpc> {
         self.actors.npcs.get(&id)
     }
@@ -31,7 +47,7 @@ impl Snapshot {
     /// restored journal re-derives its mirror of the alarm from the
     /// same checkpoint that restores the guards themselves.
     pub(crate) fn guards_hostile(&self) -> bool {
-        self.world.hostile_groups.is_hostile(OUTPOST_GROUP)
+        self.world.world.hostile_groups.is_hostile(OUTPOST_GROUP)
     }
 
     /// The NPCs behind this checkpoint's defeated guard encounters.
@@ -100,8 +116,16 @@ impl Snapshot {
         self.gear.scrip
     }
 
+    pub fn pickups(&self) -> &[SavedPickup] {
+        &self.world.pickups
+    }
+
+    pub fn collected_pickups(&self) -> &BTreeSet<ContentId> {
+        &self.world.collected_pickups
+    }
+
     pub(crate) fn merchant(&self, id: ShopId) -> Option<&SavedMerchant> {
-        self.merchants.get(&id)
+        self.world.merchants.get(&id)
     }
 
     pub(crate) fn player_powers(&self) -> KnownPowers {
@@ -111,7 +135,7 @@ impl Snapshot {
     pub(super) fn is_valid(&self) -> bool {
         self.player.is_valid()
             && self.gear.is_valid()
-            && self.valid_state()
+            && self.world.is_valid()
             && self.actors.is_valid(
                 self.player.progression.level(),
                 self.player
@@ -120,20 +144,10 @@ impl Snapshot {
             )
     }
 
-    /// Custody of every uniquely transferable item's single copy
-    /// across the snapshot, checked against the item catalog:
-    /// the player's bag and chests versus every corpse or
-    /// loose-pickup copy. Issuance is single and journaled, so a
-    /// carried copy implies issuance, an issued copy sits with the
-    /// player and never on a corpse or the ground, and before
-    /// issuance the only possible carrier besides the holder's own
-    /// bag (not recorded here) is the holder's corpse. At most one
-    /// copy is recorded anywhere. Structural validation cannot see
-    /// the catalog, so this runs in `apply_catalogs`, still before
-    /// any live state is replaced.
     /// Catalog-aware custody for uniquely transferable items: the
     /// issuance record must name catalogued transferable items,
-    /// and each single copy must sit in its one consistent place.
+    /// and each single copy must sit in its one consistent place
+    /// across player journal, gear, corpses, and loose pickups.
     /// Shared by checkpoint loading (`apply_catalogs`, before live
     /// state is replaced) and the bed-save write path, so a save
     /// that cannot load is refused at write time instead.
@@ -158,6 +172,7 @@ impl Snapshot {
             };
             let carried = self.gear.carried(item);
             let in_pickups = self
+                .world
                 .pickups
                 .iter()
                 .filter(|pickup| pickup.stack.item == item)
@@ -223,35 +238,6 @@ impl Snapshot {
         Ok(())
     }
 
-    pub(super) fn valid_state(&self) -> bool {
-        self.world.hostile_groups.is_valid()
-            && self
-                .world
-                .last_kill_days
-                .values()
-                .all(|&day| day <= self.world.day)
-            && self
-                .world
-                .gathered_pickup_days
-                .values()
-                .all(|&day| day <= self.world.day)
-            && self
-                .world
-                .auditor_meeting_day
-                .is_none_or(|day| day <= self.world.day)
-            && self.dungeons.contains_key(&OLD_RELAY)
-            && self.dungeons.values().all(DungeonProgress::is_valid)
-            && self.pickups.iter().all(|pickup| {
-                pickup.stack.quantity > 0
-                    && !pickup.stack.item.is_unique_quest_item()
-                    && Vec3::from_array(pickup.position).is_finite()
-            })
-            && self
-                .merchants
-                .values()
-                .all(|merchant| merchant.is_valid(self.world.day))
-    }
-
     pub(super) fn apply_catalogs(&mut self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
         let SaveCatalogs {
             areas,
@@ -263,64 +249,19 @@ impl Snapshot {
             recipes,
             skills,
         } = catalogs;
-        // Area keys name catalog Areas, never positions or labels: an
-        // unknown key (a retired Area) rejects the checkpoint here,
-        // during resolution, instead of seeding records that the next
-        // bed save would silently drop.
-        for pickup in &self.pickups {
-            areas.require(pickup.area, "Saved pickup field area")?;
-        }
-        for &area in self.world.last_kill_days.keys() {
-            areas.require(area, "Saved world field last_kill_days")?;
-        }
-        if let Some(id) = self
-            .world
-            .unlocked_shops
-            .iter()
-            .chain(self.merchants.keys())
-            .find(|&&id| !shops.contains(id))
-        {
-            return Err(format!("Save references unknown shop {id}"));
-        }
+        self.world.check_catalog(areas, items, shops)?;
         self.actors.validate_npcs(npcs)?;
         self.player.check_catalog(areas, skills, powers, recipes)?;
         self.gear.check_catalog(items)?;
-        let saved_items = self
-            .pickups
-            .iter()
-            .map(|pickup| pickup.stack.item)
-            .chain(self.actors.loot_items())
-            .chain(
-                self.merchants
-                    .values()
-                    .flat_map(|merchant| merchant.stock.keys().copied()),
-            );
-        for item in saved_items {
+        for item in self.actors.loot_items() {
             items.require(item)?;
         }
-        // The journal's issuance record must name catalogued items
-        // that are actually transferable, and custody of their
-        // single copies must be consistent (see
-        // `validate_unique_custody`). Both reject the checkpoint
-        // here, before live state is replaced.
+        // Cross-section custody rule spanning journal, gear, corpses, and
+        // loose pickups. Rejects the checkpoint before live state is replaced.
         self.validate_unique_custody(items)?;
-        for merchant in self.merchants.values() {
-            for &item in merchant.stock.keys() {
-                if items[item].base_value().is_none() {
-                    return Err(format!(
-                        "Saved merchant stock contains non-tradable item {item}"
-                    ));
-                }
-            }
-        }
         self.gear
             .apply_item_rules(items, &self.player.progression.ranks())?;
-        // Cooldowns for placements that no longer renew (or no longer
-        // exist) cool down nothing: prune them like removed encounter
-        // records instead of rejecting the whole checkpoint.
-        self.world
-            .gathered_pickup_days
-            .retain(|id, _| placements.pickup(*id).is_some_and(|entry| entry.renews));
+        self.world.prune_placements(placements);
         self.actors.prune_placements(placements);
         Ok(())
     }

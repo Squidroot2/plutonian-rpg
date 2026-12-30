@@ -290,7 +290,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     });
     assert!(
         checkpoint
-            .pickups
+            .pickups()
             .iter()
             .any(|pickup| pickup.area == AreaId::OldRelay)
     );

@@ -557,7 +557,7 @@ impl Topic {
     /// topic entirely instead of showing it disabled.
     pub fn skill_requirement_met(&self, skills: &SkillRanks) -> bool {
         self.requires_skill
-            .is_none_or(|required| required.matches(skills))
+            .is_none_or(|required| skills.satisfies(required))
     }
 
     pub fn display_label(&self) -> String {

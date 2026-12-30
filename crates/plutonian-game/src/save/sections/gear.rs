@@ -6,7 +6,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     inventory::{EquippedConsumable, Inventory, InventoryEntry},
     lantern::LanternState,
-    save::content_ids::{parse_item, string_item},
+    save::sections::{parse_item, string_item},
     storage::{ChestStorage, WeaponRackStorage},
     trading::Scrip,
 };
@@ -33,7 +33,7 @@ pub(in crate::save) struct StoredGear {
 
 /// The gear half of a checkpoint, with the membership of [`StoredGear`].
 #[derive(Clone)]
-pub(crate) struct GearCheckpoint {
+pub struct GearCheckpoint {
     pub(crate) inventory: Inventory,
     pub(crate) equipment: Equipment,
     pub(crate) chests: ChestStorage,

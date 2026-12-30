@@ -3,6 +3,7 @@ use crate::player::PlayerWorldExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
+pub use plutonian_content::{EquipmentSlot, Handedness, WeaponKind};
 use strum::VariantArray;
 
 use crate::{
@@ -18,68 +19,6 @@ use crate::{
     ranged::RangedCycle,
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    VariantArray,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Deserialize,
-    serde::Serialize,
-    schemars::JsonSchema,
-)]
-pub enum EquipmentSlot {
-    Body,
-    Helmet,
-    MainHand,
-    OffHand,
-}
-impl EquipmentSlot {
-    pub const HANDS: [Self; 2] = [Self::MainHand, Self::OffHand];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Body => "Body armor",
-            Self::Helmet => "Helmet",
-            Self::MainHand => "Main hand",
-            Self::OffHand => "Off hand",
-        }
-    }
-
-    fn is_hand(self) -> bool {
-        Self::HANDS.contains(&self)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize)]
-pub enum Handedness {
-    OneHanded,
-    TwoHanded,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize)]
-pub enum WeaponKind {
-    Spear,
-    Staff,
-    Shortsword,
-    Musket,
-    Pistol,
-}
-
-impl WeaponKind {
-    pub fn handedness(self) -> Handedness {
-        match self {
-            Self::Spear | Self::Staff | Self::Musket => Handedness::TwoHanded,
-            Self::Shortsword | Self::Pistol => Handedness::OneHanded,
-        }
-    }
-}
 
 #[derive(
     Component,

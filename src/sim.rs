@@ -20,6 +20,7 @@ use crate::{
     quest::{self, QuestCatalog, QuestId},
     ranged::POST_FIRE_RECOVERY_S,
     travel::{TravelCandidate, crossover, full_bar_actions, selected_ranks},
+    weapon::weapon_timing,
 };
 use az::CheckedAs;
 use std::{
@@ -380,7 +381,11 @@ fn melee_humanoid_stats(
         health: whole_health(effects.health),
         defense: equipment.total_defense(items, false),
         damage: effects.melee_multiplier().scale(stats.damage),
-        cadence: Cadence::from_frames(weapon.timing().0, weapon.timing().1, ranks.weapon_speed()),
+        cadence: Cadence::from_frames(
+            weapon_timing(weapon).0,
+            weapon_timing(weapon).1,
+            ranks.weapon_speed(),
+        ),
         xp: definition.xp(),
     })
 }
@@ -453,7 +458,11 @@ impl WeaponAttack {
                 damage: damage.to_string(),
                 damage_per_hit: damage,
                 pellets: 1,
-                cadence: Cadence::from_frames(weapon.timing().0, weapon.timing().1, speed),
+                cadence: Cadence::from_frames(
+                    weapon_timing(weapon).0,
+                    weapon_timing(weapon).1,
+                    speed,
+                ),
             });
         }
         let (weapon, details) = definition.ranged()?;
@@ -1496,7 +1505,7 @@ mod tests {
         let definition = &items[item];
         let (weapon, stats) = definition.attack().expect("fixture weapon is melee");
         let damage = state.ranks.effects().melee_multiplier().scale(stats.damage);
-        let (impact, recovery) = weapon.timing();
+        let (impact, recovery) = weapon_timing(weapon);
         let cadence = Cadence::from_frames(impact, recovery, state.ranks.weapon_speed());
         let mut table = String::new();
         write_starting_offense(&mut table, &backgrounds, powers, test_recipes(), items, &[]);

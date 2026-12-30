@@ -73,7 +73,7 @@ pub mod terrain {
     pub use crate::terrain::walkable_height;
 }
 pub mod weapon {
-    pub use crate::weapon::{ATTACK_CLIP_FPS, Hand, SwingKind};
+    pub use crate::weapon::{ATTACK_CLIP_FPS, Hand, SwingKind, weapon_timing};
 }
 pub mod world {
     pub use crate::world::{

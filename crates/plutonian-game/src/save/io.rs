@@ -54,7 +54,7 @@ impl SaveFile {
         {
             return Err(invalid_save("Save header does not match its contents"));
         }
-        let snapshot = content_ids::from_stored(stored)?;
+        let snapshot = Snapshot::from_stored(stored)?;
         snapshot
             .is_valid()
             .then_some(snapshot)
@@ -77,7 +77,7 @@ pub struct InspectorDocument {
 fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
     let document = InspectorDocument {
         format_version: SAVE_FORMAT_VERSION,
-        checkpoint: content_ids::to_stored(snapshot),
+        checkpoint: snapshot.to_stored(),
     };
     serde_json::to_value(document).map_err(io::Error::other)
 }
@@ -124,7 +124,7 @@ fn create_fixture(
         )));
     }
     let document: InspectorDocument = serde_json::from_slice(&source).map_err(invalid_save)?;
-    let snapshot = content_ids::from_stored(document.checkpoint)?;
+    let snapshot = Snapshot::from_stored(document.checkpoint)?;
     if !snapshot.is_valid() {
         return Err(invalid_save("Invalid save contents"));
     }
@@ -166,24 +166,7 @@ pub(super) fn validate_fixture_placements(
     placements: &Placements,
 ) -> io::Result<()> {
     snapshot.actors.validate_placements(placements)?;
-    let authored_pickups: BTreeSet<_> = placements.pickups().map(|pickup| pickup.id).collect();
-    if let Some(id) = snapshot
-        .collected_pickups
-        .difference(&authored_pickups)
-        .next()
-    {
-        return Err(invalid_save(format!("Unknown collected pickup ID {id}")));
-    }
-    // Loading prunes cooldowns for placements that no longer renew; the
-    // authoring tool rejects them instead of silently dropping state the
-    // fixture asked to persist.
-    for id in snapshot.world.gathered_pickup_days.keys() {
-        if !placements.pickup(*id).is_some_and(|entry| entry.renews) {
-            return Err(invalid_save(format!(
-                "Gathered cooldown for unknown or non-renewing pickup {id}"
-            )));
-        }
-    }
+    snapshot.world.validate_placements(placements)?;
     Ok(())
 }
 
@@ -195,7 +178,7 @@ pub(super) fn write_save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {
     if !snapshot.is_valid() {
         return Err(invalid_save("Invalid save contents"));
     }
-    write_checkpoint(path, &content_ids::to_stored(snapshot))
+    write_checkpoint(path, &snapshot.to_stored())
 }
 
 /// Encode and atomically write a stored checkpoint without validating it.
