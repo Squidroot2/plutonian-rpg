@@ -324,19 +324,17 @@ fn issue_key_by_handover(app: &mut App) {
         .stage_unique_item_issued(ItemKind::CellarKey);
 }
 
-fn assert_hatch_prompt(app: &mut App) {
-    assert_eq!(
-        app.world().resource::<Nearby>().0.map(|(_, target)| target),
-        Some(InteractionTarget::Dungeon(DungeonTarget::InnCellarEntrance))
-    );
-}
-
 fn descend_into_inn_cellar(app: &mut App) {
     super::outpost::place_player(
         app,
         INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
-    assert_hatch_prompt(app);
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Portal(crate::content::ContentId::new(
+            "inn_cellar_entrance"
+        )))
+    );
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_transfer(app, AreaId::InnCellar);
 }
@@ -417,24 +415,13 @@ fn assert_locked_hatch_notice(app: &App) {
 fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     let mut app = playing_game();
     let xp_before = earned_xp(app.world());
-    {
-        let world = app.world_mut();
-        assert!(
-            world
-                .query::<&DungeonTarget>()
-                .iter(world)
-                .any(|target| *target == DungeonTarget::InnCellarEntrance),
-            "surface cellar hatch must be published in normal Outpost runs"
-        );
-    }
-
     // Without the key the hatch is locked, before any cellar job acceptance:
     // nothing has been issued and no quest progress exists to consult.
     super::outpost::place_player(
         &mut app,
         INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
-    assert_hatch_prompt(&mut app);
+    assert_portal_prompt(&mut app, AreaId::NivalisBasin, "inn_cellar_entrance", true);
     let discoveries_before_cellar_entry = app
         .world()
         .actor_data::<crate::experience::DiscoveredLocations>()
@@ -467,8 +454,12 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
             .busy()
     );
 
-    // The handover-issued key opens the hatch.
+    // The handover-issued key opens the hatch, and the prompt says so
+    // without the player moving.
+    assert_portal_prompt(&mut app, AreaId::NivalisBasin, "inn_cellar_entrance", true);
     issue_key_by_handover(&mut app);
+    app.update();
+    assert_portal_prompt(&mut app, AreaId::NivalisBasin, "inn_cellar_entrance", false);
     descend_into_inn_cellar(&mut app);
     assert_cellar_landing(&app);
     assert_eq!(hud_region_label(&mut app), "THE INN CELLAR");
@@ -501,7 +492,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     // The way back always works and lands by the storeroom hatch.
     // Capture the exit entity first: leaving despawns it, so the trigger
     // below exercises a genuinely stale target from the previous visit.
-    let stale_exit = portal_entity(app.world_mut(), "inn_cellar_exit");
+    let stale_exit = portal_entity(app.world_mut(), AreaId::InnCellar, "inn_cellar_exit");
     climb_out_of_inn_cellar(&mut app);
     assert_surface_return_landing(&app);
     assert_eq!(earned_xp(app.world()), xp_before);

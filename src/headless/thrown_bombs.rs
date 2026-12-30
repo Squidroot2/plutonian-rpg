@@ -180,7 +180,7 @@ fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
     {
         let mut app = playing_game();
         launch_in_flight(&mut app);
-        use_portal(&mut app, "trapper_pass_entrance");
+        use_portal(&mut app, AreaId::NivalisBasin, "trapper_pass_entrance");
         wait_for_transfer(&mut app, AreaId::TrapperRidge);
         assert_eq!(
             app.world_mut()

@@ -49,10 +49,10 @@ pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use areas::{
     AreaBackdropDefinition, AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene,
     AreaStationDefinition, AreaTransition, Areas, BedDefinition, CROSSING_INN_BED,
-    LightingProfileId, MouthHook, MouthInteraction, MouthObstruction, MouthVisual,
-    PointLightProfileDefinition, REQUIRED_MOUTH_HOOKS, REQUIRED_STORY_BINDINGS, RequiredMouthHook,
-    RequiredStoryBinding, ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder,
-    StoryEffect, TransitionEnd, TransitionMouth,
+    LightingProfileId, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
+    PointLightProfileDefinition, RELAY_ENTRANCE, REQUIRED_STORY_BINDINGS, RequiredStoryBinding,
+    ResolvedBed, ResolvedTransition, RouteIdentity, STARTING_TENT_BED, SheetBorder, StoryEffect,
+    TransitionEnd, TransitionMouth,
 };
 pub use attacks::{Bite, Charge, SPIT_MUZZLE_OFFSET, SPIT_RELEASE_SECONDS, Spit, SpitterConfig};
 pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};

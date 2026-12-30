@@ -508,54 +508,6 @@ impl ConfigFile {
     }
 }
 
-fn load_user_config(path: Option<&Path>) -> UserConfig {
-    ConfigFile(path.map(Path::to_path_buf)).load()
-}
-
-pub fn load_master_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).master_volume
-}
-
-pub fn load_music_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).music_volume
-}
-
-pub fn load_effects_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).effects_volume
-}
-
-pub fn load_mouse_sensitivity(path: Option<&Path>) -> f32 {
-    load_user_config(path).mouse_sensitivity
-}
-
-pub fn load_vsync(path: Option<&Path>) -> bool {
-    load_user_config(path).vsync
-}
-
-pub fn load_anti_aliasing(path: Option<&Path>) -> AntiAliasing {
-    load_user_config(path).anti_aliasing
-}
-
-pub fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
-    load_user_config(path).auto_track_new_quests
-}
-
-pub fn load_tutorials(path: Option<&Path>) -> bool {
-    load_user_config(path).tutorials
-}
-
-pub fn load_ssao(path: Option<&Path>) -> bool {
-    load_user_config(path).ssao
-}
-
-pub fn load_bloom(path: Option<&Path>) -> BloomQuality {
-    load_user_config(path).bloom
-}
-
-pub fn load_directional_shadows(path: Option<&Path>) -> DirectionalShadowQuality {
-    load_user_config(path).directional_shadows
-}
-
 fn read_document(path: &Path) -> Result<toml::Table, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -588,12 +540,6 @@ pub fn select_config_file(smoke: bool, override_directory: Option<PathBuf>) -> O
         return Some(directory.join(CONFIG_FILE_NAME));
     }
     config_path()
-}
-
-/// Project the configured keybinds for callers that have not moved to
-/// `ConfigFile::load` yet.
-pub fn load_keybinds(path: Option<&Path>) -> Keybinds {
-    load_user_config(path).keybinds
 }
 
 fn broken_config(path: &Path, problem: impl std::fmt::Display) -> ! {
@@ -694,42 +640,28 @@ fn parse_binding(control: Control, name: &str) -> Result<Option<Binding>, String
     })
 }
 
-/// Rewrite the file with the full current `[keybinds]` table,
-/// preserving any other top-level tables already in the file.
-/// Does nothing when configuration is unavailable.
-/// Writes through a temporary file beside the destination so a crash
-/// during a rebind cannot leave a half-written file.
+/// Replace the complete bindings table while preserving other current values.
 pub(crate) fn save_keybinds(path: Option<&Path>, bindings: &Keybinds) {
-    let Some(path) = path else {
-        return;
-    };
-    if let Err(error) = try_save_keybinds(path, bindings) {
-        warn!("Could not save config {}: {error}", path.display());
-    }
-}
-
-fn try_save_keybinds(path: &Path, bindings: &Keybinds) -> std::io::Result<()> {
-    let mut document = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .unwrap_or_default();
-    document.insert(
-        KEYBINDS_TABLE.to_owned(),
+    save_value(
+        path,
+        KEYBINDS_TABLE,
         toml::Value::Table(keybinds_table(bindings)),
     );
-    write_document(path, document)
 }
 
+/// Replace one top-level setting in the latest on-disk document.
+/// Does nothing when configuration is unavailable.
+/// A read or parse failure leaves the file untouched and is reported to the
+/// player; successful edits use the same atomic replacement as startup writes.
 fn save_value(path: Option<&Path>, key: &str, value: toml::Value) {
     let Some(path) = path else {
         return;
     };
-    let mut document = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .unwrap_or_default();
-    document.insert(key.to_owned(), value);
-    if let Err(error) = write_document(path, document) {
+    let result = read_document(path).and_then(|mut document| {
+        document.insert(key.to_owned(), value);
+        write_document(path, document).map_err(|error| format!("could not write the file: {error}"))
+    });
+    if let Err(error) = result {
         warn!("Could not save config {}: {error}", path.display());
     }
 }
@@ -1557,6 +1489,74 @@ mod tests {
         assert!(text.contains("directional_shadows = \"low\""), "{text}");
         assert!(text.contains("music_volume = 0.3"), "{text}");
         assert!(text.contains("effects_volume = 0.8"), "{text}");
+    }
+
+    #[test]
+    fn saving_settings_preserves_external_document_edits() {
+        let dir = TestDirectory::new();
+        let config = ConfigFile(Some(dir.file()));
+        fs::write(dir.file(), "master_volume = 0.4\n").expect("write the initial config");
+        assert_eq!(config.load().master_volume, 0.4);
+
+        fs::write(
+            dir.file(),
+            "master_volume = 0.8\nvsync = false\n[other]\nfuture = \"external\"\n",
+        )
+        .expect("add external config edits after load");
+        let mut bindings = Keybinds::default();
+        bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
+
+        config.save_music_volume(0.35);
+        config.save(&bindings);
+
+        let reloaded = config.load();
+        assert_eq!(reloaded.master_volume, 0.8);
+        assert_eq!(reloaded.music_volume, 0.35);
+        assert!(!reloaded.vsync);
+        assert_eq!(reloaded.keybinds, bindings);
+        let document: toml::Table = fs::read_to_string(dir.file())
+            .expect("read saved config")
+            .parse()
+            .expect("saved config remains valid TOML");
+        assert_eq!(document["other"]["future"].as_str(), Some("external"));
+    }
+
+    #[test]
+    fn failed_settings_commits_leave_broken_document_untouched() {
+        let dir = TestDirectory::new();
+        let config = ConfigFile(Some(dir.file()));
+        fs::write(dir.file(), "master_volume = 0.4\n").expect("write the initial config");
+        assert_eq!(config.load().master_volume, 0.4);
+
+        let broken = b"master_volume = [";
+        fs::write(dir.file(), broken).expect("replace the config with malformed TOML");
+        config.save_master_volume(0.9);
+        assert_eq!(
+            fs::read(dir.file()).expect("read config after failed scalar commit"),
+            broken
+        );
+
+        let mut attempted_bindings = Keybinds::default();
+        attempted_bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
+        config.save(&attempted_bindings);
+        assert_eq!(
+            fs::read(dir.file()).expect("read config after failed binding commit"),
+            broken
+        );
+
+        fs::write(
+            dir.file(),
+            "master_volume = 0.6\nvsync = false\n[keybinds]\njump = \"KeyK\"\n",
+        )
+        .expect("repair the config");
+        config.save_vsync(true);
+        let reloaded = config.load();
+        assert_eq!(reloaded.master_volume, 0.6);
+        assert!(reloaded.vsync);
+        assert_eq!(
+            reloaded.keybinds.get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyK))
+        );
     }
 
     #[test]

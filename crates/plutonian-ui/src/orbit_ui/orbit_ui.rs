@@ -16,7 +16,8 @@ use super::{
 };
 use crate::{
     menu_ui::{
-        BUTTON, MENU_IDLE_BORDER, PANEL, binding_label, column, scroll_hovered, scrollable_pane,
+        BUTTON, ControlHint, MENU_IDLE_BORDER, PANEL, column, format_control_hint, scroll_hovered,
+        scrollable_pane,
     },
     mono_text_style, styled_text, text_style,
 };
@@ -422,10 +423,6 @@ fn spawn_mode_strip(root: &mut ChildSpawnerCommands, view: Entity) {
 }
 
 fn spawn_graph_pane(body: &mut ChildSpawnerCommands, view: Entity, bindings: &Keybinds) {
-    let up = binding_label(bindings, Control::MenuUp);
-    let left = binding_label(bindings, Control::MenuLeft);
-    let down = binding_label(bindings, Control::MenuDown);
-    let right = binding_label(bindings, Control::MenuRight);
     body.spawn((
         OrbitGraphPane { view },
         Node {
@@ -488,9 +485,8 @@ fn spawn_graph_pane(body: &mut ChildSpawnerCommands, view: Entity, bindings: &Ke
             BackgroundColor(LEGEND_BG),
         ))
         .with_child((
-            Text::new(format!(
-                "[{up}/{left}/{down}/{right}] Navigate  ·  [Click] Inspect"
-            )),
+            ControlHint::OrbitDirections,
+            Text::new(format_control_hint(ControlHint::OrbitDirections, bindings)),
             styled_text(11.5, TEXT_MUTED),
             Pickable::IGNORE,
         ));

@@ -14,7 +14,7 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
-    config::{ConfigFile, load_auto_track_new_quests},
+    config::ConfigFile,
     dialogue::{Dialogue, Page, Screen},
     dungeon::HATCH,
     interaction::{InteractionTarget, Nearby, Target},
@@ -423,10 +423,7 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
         QuestTrackingCheck::InspectHatch
             if matches!(
                 ctx.nearby.0,
-                Some((
-                    _,
-                    InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
-                ))
+                Some((_, InteractionTarget::Portal(key))) if key.as_str() == "hatch"
             ) =>
         {
             ctx.keys.press(KeyCode::KeyE);
@@ -1101,7 +1098,7 @@ pub(super) fn drive_paused(
                 "Auto-track new quests: Off"
             );
             assert!(
-                !load_auto_track_new_quests(config.0.as_deref()),
+                !ConfigFile(config.0.clone()).load().auto_track_new_quests,
                 "Settings must persist auto_track_new_quests = false to the isolated config file"
             );
             *phase = QuestTrackingCheck::CaptureSettings;
