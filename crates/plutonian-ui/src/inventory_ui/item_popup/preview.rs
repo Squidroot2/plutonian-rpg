@@ -45,7 +45,7 @@ impl PreviewAssets<'_> {
             .get(handle)
             .expect("preloaded pickup GLB is available to the item preview");
         let image = model_stage::render_target(images, UVec2::splat(TEXTURE_SIZE_PX));
-        let root = spawn_scene(commands, model, items[item].pickup_size(), &image);
+        let root = spawn_scene(commands, model, items[item].pickup_size_m().into(), &image);
         (Some(image), Some(root))
     }
 }

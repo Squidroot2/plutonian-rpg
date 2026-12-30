@@ -206,10 +206,16 @@ impl GearCheckpoint {
         let strength = ranks.rank(AttributeId::Strength);
         let marksmanship = ranks.rank(AttributeId::Marksmanship);
         for &slot in EquipmentSlot::VARIANTS {
+            let main_hand = self.equipment.get(EquipmentSlot::MainHand);
             if let Some(item) = self.equipment.get(slot)
-                && (!items[item].fits_slot(slot)
-                    || !items[item].meets_requirements(strength, marksmanship)
-                    || slot == EquipmentSlot::OffHand && self.equipment.off_hand_reserved(items))
+                && plutonian_content::check_equip(
+                    &items[item],
+                    slot,
+                    strength,
+                    marksmanship,
+                    main_hand.map(|held| &items[held]),
+                )
+                .is_err()
             {
                 self.equipment
                     .unequip(&mut self.inventory, slot, items)

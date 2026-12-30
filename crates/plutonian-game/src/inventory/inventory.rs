@@ -20,6 +20,7 @@ use crate::{
 pub use crate::content::ItemKind;
 pub use entries::InventoryEntry;
 pub use entries::{Inventory, InventoryKey};
+pub use plutonian_content::Pickup;
 
 pub const HECTOGRAMS_PER_KILOGRAM: u64 = 10;
 
@@ -57,25 +58,6 @@ impl Inventory {
         Some(Pickup { item, quantity })
     }
 }
-#[derive(
-    Component,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Deserialize,
-    serde::Serialize,
-    schemars::JsonSchema,
-)]
-#[serde(deny_unknown_fields)]
-pub struct Pickup<I = ItemKind> {
-    pub item: I,
-    pub quantity: u32,
-}
-
 /// The Area that owns a loose pickup entity.
 ///
 /// Assigned when the pickup is created — arena loot seeds on the
@@ -541,7 +523,7 @@ pub fn find_drop_position(
     transform: &Transform,
     item: ItemKind,
 ) -> Option<Vec3> {
-    let size = items[item].pickup_size();
+    let size = Vec3::from(items[item].pickup_size_m());
     let shape = Collider::cuboid(size.x, size.y, size.z);
     let forward = transform.rotation * Vec3::Z;
     let right = transform.rotation * Vec3::X;
