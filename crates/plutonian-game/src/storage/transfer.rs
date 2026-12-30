@@ -1,8 +1,9 @@
 use crate::{
     content::Items,
     inventory::{Inventory, InventoryKey, ItemKind},
-    storage::WeaponRackStorage,
+    storage::{ChestId, WeaponRackStorage},
 };
+use bevy::prelude::{Entity, Event};
 
 /// Choose whether a chest operation moves one unit or a counted stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,8 +57,54 @@ pub enum StorageError {
     DestinationRejected,
 }
 
+/// The live chest or rack associated with an open storage screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StorageDestination {
+    Chest { entity: Entity, id: ChestId },
+    Rack { entity: Entity },
+}
+
+impl StorageDestination {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Chest { id, .. } => id.name(),
+            Self::Rack { .. } => crate::storage::RACK_NAME,
+        }
+    }
+}
+
+/// A keyed request to transfer an item through the active storage screen.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StorageTransfer {
+    Chest {
+        entity: Entity,
+        id: ChestId,
+        operation: ChestMove,
+    },
+    Rack {
+        entity: Entity,
+        operation: RackMove,
+    },
+}
+
+impl StorageTransfer {
+    pub fn destination(self) -> StorageDestination {
+        match self {
+            Self::Chest { entity, id, .. } => StorageDestination::Chest { entity, id },
+            Self::Rack { entity, .. } => StorageDestination::Rack { entity },
+        }
+    }
+}
+
+/// The typed outcome of an active storage transfer attempt.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StorageTransferResolved {
+    pub request: StorageTransfer,
+    pub result: Result<(), StorageError>,
+}
+
 /// Transfer an entry between the backpack and a chosen chest.
-pub fn transfer_chest(
+pub(crate) fn transfer_chest(
     movement: ChestMove,
     chest: &mut Inventory,
     backpack: &mut Inventory,
@@ -86,7 +133,7 @@ pub fn transfer_chest(
 }
 
 /// Transfer one selected weapon between the backpack and the rack.
-pub fn transfer_rack(
+pub(crate) fn transfer_rack(
     movement: RackMove,
     items: &Items,
     rack: &mut WeaponRackStorage,

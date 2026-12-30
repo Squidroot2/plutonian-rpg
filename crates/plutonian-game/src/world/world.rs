@@ -180,6 +180,7 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_checkpoint_beds)
             .add_observer(spawn_surface)
             .add_observer(super::area_point_lights::spawn_area_point_lights)
+            .add_observer(crate::crafting::stations::spawn_area_stations)
             .add_plugins((
                 super::AreaInstancesPlugin,
                 super::transfer::TransferPlugin,
@@ -385,9 +386,7 @@ fn spawn_surface(
     if event.area != AreaId::NivalisBasin {
         return;
     }
-    if assets.area_scenes(AreaId::NivalisBasin).is_some() {
-        crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
-    } else {
+    if assets.area_scenes(AreaId::NivalisBasin).is_none() {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
     }
     spawn_nemi(&mut commands, &gltfs, &assets, *layout, &items, &npcs);

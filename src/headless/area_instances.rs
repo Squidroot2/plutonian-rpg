@@ -1270,3 +1270,304 @@ fn shifted_interior_origins_move_fixtures_and_landing_probes_once() {
         }
     }
 }
+
+#[test]
+fn area_stations_craft_walk_away_and_round_trip_without_ghost_colliders() {
+    use crate::{
+        content::{Items, RecipeStation, Recipes},
+        crafting::{BRAISED_WORM_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE},
+        inventory::Inventory,
+        player::PlayerWorldExt,
+        save::STARTING_TENT_BED,
+    };
+    use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = playing_campaign();
+    let recipes = app.world().resource::<Recipes>().clone();
+    let items = app.world().resource::<Items>().clone();
+    let tent_pos = Vec3::from_array(
+        app.world()
+            .resource::<crate::content::Areas>()
+            .bed(STARTING_TENT_BED)
+            .expect("starting tent bed")
+            .arrival,
+    );
+    let expected_station_count = app
+        .world()
+        .resource::<crate::content::Areas>()
+        .expect(AreaId::NivalisBasin)
+        .stations
+        .len();
+    let pairs = [
+        (
+            RecipeStation::CraftingStation,
+            METHANE_POUCH_RECIPE,
+            BRAISED_WORM_RECIPE,
+            Vec3::new(0.0, 0.0, 1.15),
+        ),
+        (
+            RecipeStation::CookingPot,
+            BRAISED_WORM_RECIPE,
+            METHANE_POUCH_RECIPE,
+            Vec3::new(0.0, 0.0, -1.0),
+        ),
+    ];
+
+    {
+        let world = app.world_mut();
+        for (_, allowed, _, _) in pairs {
+            let recipe = recipes.get(allowed).expect("shipped recipe");
+            world.actor_data_mut::<KnownRecipes>().learn(recipe.id);
+            for ingredient in &recipe.ingredients {
+                assert!(world.actor_data_mut::<Inventory>().add(
+                    ingredient.item,
+                    ingredient.quantity * 2,
+                    &items,
+                ));
+            }
+        }
+    }
+
+    let (initial_positions, initial_parts) = exercise_camp_stations(
+        &mut app,
+        &recipes,
+        tent_pos,
+        expected_station_count,
+        &pairs,
+        "initial",
+    );
+
+    // Unload Nivalis Basin and confirm neither stations nor ghost colliders remain.
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Paused);
+    app.update();
+    let surface = instance(app.world_mut(), AreaId::NivalisBasin);
+    capture_area_records(app.world_mut(), AreaId::NivalisBasin);
+    remove_area(app.world_mut(), surface);
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&RecipeStation>()
+            .iter(app.world())
+            .count(),
+        0,
+        "unloading removes every station entity"
+    );
+    let player = app
+        .world_mut()
+        .query_filtered::<Entity, With<Player>>()
+        .single(app.world())
+        .expect("player");
+    for pos in initial_positions {
+        let hits = app
+            .world_mut()
+            .run_system_once(move |spatial: SpatialQuery| {
+                spatial
+                    .point_intersections(pos, &SpatialQueryFilter::from_excluded_entities([player]))
+            })
+            .expect("spatial query runs");
+        assert!(
+            hits.is_empty(),
+            "unloaded station left ghost collider(s) {hits:?} at {pos}"
+        );
+    }
+
+    // Restore Nivalis Basin and repeat the full crafting pass.
+    let restored = build_area(
+        app.world_mut(),
+        AreaId::NivalisBasin,
+        LiveRestoreMode::Reentry,
+    )
+    .expect("Nivalis Basin rebuilds");
+    wait_for_area(&mut app, restored);
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Playing);
+    app.update();
+    let (_, restored_parts) = exercise_camp_stations(
+        &mut app,
+        &recipes,
+        tent_pos,
+        expected_station_count,
+        &pairs,
+        "restored",
+    );
+    assert_eq!(
+        restored_parts, initial_parts,
+        "restored stations must not duplicate child parts"
+    );
+}
+
+fn exercise_camp_stations(
+    app: &mut App,
+    recipes: &crate::content::Recipes,
+    tent_pos: Vec3,
+    expected_station_count: usize,
+    pairs: &[(
+        crate::content::RecipeStation,
+        crate::content::ContentId,
+        crate::content::ContentId,
+        Vec3,
+    )],
+    pass: &str,
+) -> (Vec<Vec3>, Vec<usize>) {
+    use crate::{
+        content::{Areas, ContentId, RecipeStation},
+        crafting::{ActiveCraftingStation, CraftAmount, CraftRequest},
+        headless_harness::place_player,
+        interaction::{InteractionTarget, Nearby},
+        inventory::Inventory,
+        player::{PLAYER_GROUND_OFFSET, PlayerWorldExt},
+        ui::crafting_ui::RecipeCounts,
+    };
+
+    let surface = instance(app.world_mut(), AreaId::NivalisBasin);
+    let all_stations: Vec<(Entity, RecipeStation, Vec3, usize)> = app
+        .world_mut()
+        .query::<(Entity, &RecipeStation, &Transform, &AreaMember, &Children)>()
+        .iter(app.world())
+        .filter(|(_, _, _, member, _)| member.0 == surface)
+        .map(|(entity, kind, transform, _, children)| {
+            (entity, *kind, transform.translation, children.len())
+        })
+        .collect();
+    assert_eq!(
+        all_stations.len(),
+        expected_station_count,
+        "{pass}: expected {expected_station_count} live Nivalis stations"
+    );
+    let mut part_counts: Vec<usize> = all_stations.iter().map(|(_, _, _, count)| *count).collect();
+    part_counts.sort_unstable();
+
+    let mut exercised_positions = Vec::new();
+    for &(kind, allowed_id, disallowed_id, approach_offset) in pairs {
+        let ground = {
+            let areas = app.world().resource::<Areas>();
+            areas
+                .expect(AreaId::NivalisBasin)
+                .stations
+                .iter()
+                .filter(|site| site.kind == kind)
+                .map(|site| {
+                    Vec3::from_array(
+                        areas
+                            .local_to_world(AreaId::NivalisBasin, site.ground_local)
+                            .expect("catalog station resolves"),
+                    )
+                })
+                .min_by(|a, b| {
+                    a.distance_squared(tent_pos)
+                        .total_cmp(&b.distance_squared(tent_pos))
+                })
+                .unwrap_or_else(|| panic!("{pass}: missing catalog {kind:?}"))
+        };
+        let (station, _, station_pos, _) = all_stations
+            .iter()
+            .copied()
+            .filter(|(_, station_kind, _, _)| *station_kind == kind)
+            .min_by(|a, b| {
+                a.2.distance_squared(tent_pos)
+                    .total_cmp(&b.2.distance_squared(tent_pos))
+            })
+            .unwrap_or_else(|| panic!("{pass}: missing live {kind:?}"));
+        exercised_positions.push(station_pos);
+
+        let stand = Vec3::new(
+            ground.x + approach_offset.x,
+            ground.y + PLAYER_GROUND_OFFSET,
+            ground.z + approach_offset.z,
+        );
+        place_player(app, stand);
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((station, InteractionTarget::Craft(kind))),
+            "{pass}: approaching {kind:?} at {stand} must offer crafting"
+        );
+
+        tap_key(app, KeyCode::KeyE, "e");
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Crafting,
+            "{pass}: pressing E opens crafting at {kind:?}"
+        );
+        assert_eq!(
+            app.world().resource::<ActiveCraftingStation>().0,
+            Some(station),
+            "{pass}: active crafting station matches {kind:?}"
+        );
+
+        let visible: Vec<ContentId> = app
+            .world_mut()
+            .query::<&RecipeCounts>()
+            .iter(app.world())
+            .map(|row| row.0)
+            .collect();
+        assert!(
+            visible.contains(&allowed_id),
+            "{pass}: {kind:?} lists allowed recipe {allowed_id}, saw {visible:?}"
+        );
+        assert!(
+            !visible.contains(&disallowed_id),
+            "{pass}: {kind:?} hides disallowed recipe {disallowed_id}, saw {visible:?}"
+        );
+
+        let disallowed = recipes.get(disallowed_id).expect("disallowed recipe");
+        let disallowed_before = app
+            .world()
+            .actor_data::<Inventory>()
+            .count(disallowed.output.item);
+        app.world_mut().trigger(CraftRequest {
+            recipe: disallowed_id,
+            amount: CraftAmount::One,
+        });
+        app.update();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(disallowed.output.item),
+            disallowed_before,
+            "{pass}: {kind:?} rejects disallowed recipe {disallowed_id}"
+        );
+
+        let allowed = recipes.get(allowed_id).expect("allowed recipe");
+        let allowed_before = app
+            .world()
+            .actor_data::<Inventory>()
+            .count(allowed.output.item);
+        app.world_mut().trigger(CraftRequest {
+            recipe: allowed_id,
+            amount: CraftAmount::One,
+        });
+        app.update();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(allowed.output.item),
+            allowed_before + allowed.output.quantity,
+            "{pass}: {kind:?} crafts allowed recipe {allowed_id}"
+        );
+
+        tap_key(app, KeyCode::Escape, "");
+        step_until(app, 60, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+        assert_eq!(
+            app.world().resource::<ActiveCraftingStation>().0,
+            None,
+            "{pass}: closing crafting clears active station"
+        );
+
+        place_player(app, tent_pos + Vec3::new(-4.0, 0.0, 6.0));
+        assert!(
+            !matches!(
+                app.world().resource::<Nearby>().0,
+                Some((entity, InteractionTarget::Craft(_))) if entity == station
+            ),
+            "{pass}: walking away ends interaction with {kind:?}"
+        );
+    }
+    (exercised_positions, part_counts)
+}

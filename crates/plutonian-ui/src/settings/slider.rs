@@ -1,7 +1,10 @@
 //! Settings sliders: one row widget and one keyboard, click and drag path
 //! shared by every continuous preference.
 
-use super::settings::{MasterVolume, Section, SelectionTarget, SettingsMenu, SettingsSelection};
+use super::{
+    pages::SettingsPages,
+    settings::{MasterVolume, SelectionTarget, SettingsMenu, SettingsSelection},
+};
 use crate::{self as ui, menu_ui};
 use az::CheckedAs;
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -29,14 +32,6 @@ impl Slider {
             Self::MusicVolume => "Music volume",
             Self::EffectsVolume => "Effects volume",
             Self::MouseSensitivity => "Mouse sensitivity",
-        }
-    }
-
-    /// The only page on which this slider accepts input.
-    pub(super) fn section(self) -> Section {
-        match self {
-            Self::MasterVolume | Self::MusicVolume | Self::EffectsVolume => Section::Sound,
-            Self::MouseSensitivity => Section::Controls,
         }
     }
 
@@ -195,6 +190,7 @@ fn set_from_pointer(
 fn click(
     event: On<PointerClick>,
     settings: Res<SettingsMenu>,
+    pages: Res<SettingsPages>,
     tracks: Tracks,
     mut selection: ResMut<SettingsSelection>,
     mut values: SliderValues,
@@ -206,7 +202,10 @@ fn click(
     let Ok((&slider, node, transform)) = tracks.get(event.entity) else {
         return;
     };
-    if settings.active_section() != slider.section() {
+    if !pages
+        .targets(settings.active_section())
+        .contains(&SelectionTarget::Slider(slider))
+    {
         return;
     }
     selection.0 = SelectionTarget::Slider(slider);
@@ -223,13 +222,16 @@ fn click(
 fn drag(
     event: On<PointerDrag>,
     settings: Res<SettingsMenu>,
+    pages: Res<SettingsPages>,
     tracks: Tracks,
     mut values: SliderValues,
 ) {
     if event.button == PointerButton::Primary
         && settings.is_open()
         && let Ok((&slider, node, transform)) = tracks.get(event.entity)
-        && settings.active_section() == slider.section()
+        && pages
+            .targets(settings.active_section())
+            .contains(&SelectionTarget::Slider(slider))
     {
         set_from_pointer(
             event.pointer.position.x,

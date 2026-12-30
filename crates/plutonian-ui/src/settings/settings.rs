@@ -1,4 +1,7 @@
-use super::slider::{self, Slider, SliderTrack, SliderValues};
+use super::{
+    pages::{SettingsNotice, SettingsPages, SettingsRow},
+    slider::{self, Slider, SliderTrack, SliderValues},
+};
 use crate::{
     self as ui,
     menu_ui::{self, set_display},
@@ -272,74 +275,6 @@ impl Default for SelectionTarget {
 #[derive(Resource, Default)]
 pub(super) struct SettingsSelection(pub(super) SelectionTarget);
 
-fn page_targets(section: Section) -> Vec<SelectionTarget> {
-    match section {
-        Section::Categories => vec![
-            SelectionTarget::Action(Action::OpenDisplay),
-            SelectionTarget::Action(Action::OpenGameplay),
-            SelectionTarget::Action(Action::OpenSound),
-            SelectionTarget::Action(Action::OpenControls),
-            SelectionTarget::Action(Action::Back),
-        ],
-        Section::Display => vec![
-            SelectionTarget::Action(Action::ToggleDisplay),
-            SelectionTarget::Action(Action::ToggleVsync),
-            SelectionTarget::Action(Action::CycleAntiAliasing),
-            SelectionTarget::Action(Action::CycleBloom),
-            SelectionTarget::Action(Action::CycleDirectionalShadows),
-            SelectionTarget::Action(Action::ToggleSsao),
-            SelectionTarget::Action(Action::CycleFps),
-            SelectionTarget::Action(Action::Back),
-        ],
-        Section::Gameplay => vec![
-            SelectionTarget::Action(Action::ToggleAutoTrack),
-            SelectionTarget::Action(Action::ToggleTutorials),
-            SelectionTarget::Action(Action::Back),
-        ],
-        Section::Sound => vec![
-            SelectionTarget::Slider(Slider::MasterVolume),
-            SelectionTarget::Slider(Slider::MusicVolume),
-            SelectionTarget::Slider(Slider::EffectsVolume),
-            SelectionTarget::Action(Action::Back),
-        ],
-        Section::Controls => vec![
-            SelectionTarget::Slider(Slider::MouseSensitivity),
-            SelectionTarget::Action(Action::Keybinds),
-            SelectionTarget::Action(Action::Back),
-        ],
-        Section::Keybinds => keybind_targets(),
-        Section::Capture => Vec::new(),
-        Section::ResetConfirm => vec![
-            SelectionTarget::Action(Action::CancelResetBindings),
-            SelectionTarget::Action(Action::ConfirmResetBindings),
-        ],
-    }
-}
-
-fn keybind_targets() -> Vec<SelectionTarget> {
-    let mut targets = Vec::new();
-    for category in [
-        KeybindCategory::Gameplay,
-        KeybindCategory::Menu,
-        KeybindCategory::MenuShortcuts,
-    ] {
-        for control in Control::VARIANTS
-            .iter()
-            .filter(|control| control.keybind_category() == category)
-        {
-            targets.extend([
-                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Primary)),
-                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Secondary)),
-            ]);
-        }
-    }
-    targets.extend([
-        SelectionTarget::Action(Action::ResetBindings),
-        SelectionTarget::Action(Action::Back),
-    ]);
-    targets
-}
-
 fn adjacent_target(
     targets: &[SelectionTarget],
     current: SelectionTarget,
@@ -391,6 +326,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
             ))
+            .insert_resource(SettingsPages::new())
             .insert_resource(FpsPosition::default())
             .insert_resource(SettingsMenu::default())
             .insert_resource(ConfigFile(path))
@@ -533,7 +469,7 @@ fn apply_tutorials(tutorials: Res<TutorialsEnabled>, mut tips: Option<ResMut<Tut
     }
 }
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, pages: Res<SettingsPages>) {
     commands.spawn((
         FpsCounter,
         Text::new("FPS: --"),
@@ -572,63 +508,52 @@ fn setup(mut commands: Commands) {
                 ui::text_style(30.0),
                 Pickable::IGNORE,
             ));
-            spawn_button_section(
-                panel,
+            for section in [
                 Section::Categories,
-                &[
-                    Action::OpenDisplay,
-                    Action::OpenGameplay,
-                    Action::OpenSound,
-                    Action::OpenControls,
-                    Action::Back,
-                ],
-            );
-            spawn_display_section(panel);
-            spawn_button_section(
-                panel,
+                Section::Display,
                 Section::Gameplay,
-                &[
-                    Action::ToggleAutoTrack,
-                    Action::ToggleTutorials,
-                    Action::Back,
-                ],
-            );
-            spawn_sound_section(panel);
-            spawn_controls_section(panel);
+                Section::Sound,
+                Section::Controls,
+            ] {
+                let rows = pages
+                    .rows(section)
+                    .expect("ordinary settings sections have row descriptions");
+                spawn_page(panel, section, rows);
+            }
             spawn_keybinds_section(panel);
             spawn_capture_section(panel);
             spawn_reset_confirm_section(panel);
         });
 }
 
-fn spawn_button_section(panel: &mut ChildSpawnerCommands, section: Section, actions: &[Action]) {
+fn spawn_page(panel: &mut ChildSpawnerCommands, section: Section, rows: &[SettingsRow]) {
     panel
         .spawn((section, section_layout()))
         .with_children(|menu| {
-            for &action in actions {
-                spawn_button(menu, action, percent(100));
-            }
-        });
-}
-
-fn spawn_display_section(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((Section::Display, section_layout()))
-        .with_children(|menu| {
-            for action in [
-                Action::ToggleDisplay,
-                Action::ToggleVsync,
-                Action::CycleAntiAliasing,
-            ] {
-                spawn_button(menu, action, percent(100));
-            }
-            spawn_notice(menu, AntiAliasingNotice, "");
-            spawn_button(menu, Action::CycleBloom, percent(100));
-            spawn_button(menu, Action::CycleDirectionalShadows, percent(100));
-            spawn_button(menu, Action::ToggleSsao, percent(100));
-            spawn_notice(menu, SsaoNotice, "");
-            for action in [Action::CycleFps, Action::Back] {
-                spawn_button(menu, action, percent(100));
+            for &row in rows {
+                match row {
+                    SettingsRow::Button(action) => {
+                        spawn_button(menu, action, percent(100));
+                    }
+                    SettingsRow::Slider(slider) => slider::spawn_row(menu, slider),
+                    SettingsRow::Notice(notice) => {
+                        match notice {
+                            SettingsNotice::AntiAliasing => {
+                                spawn_notice(menu, AntiAliasingNotice, "");
+                            }
+                            SettingsNotice::Ssao => {
+                                spawn_notice(menu, SsaoNotice, "");
+                            }
+                            SettingsNotice::SilentMusic => {
+                                spawn_notice(
+                                    menu,
+                                    SilentMusicNotice,
+                                    "No music is playing. Your Music level is saved for future playback.",
+                                );
+                            }
+                        }
+                    }
+                }
             }
         });
 }
@@ -652,33 +577,6 @@ fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component, text:
         },
         Pickable::IGNORE,
     ));
-}
-
-fn spawn_sound_section(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((Section::Sound, section_layout()))
-        .with_children(|menu| {
-            slider::spawn_row(menu, Slider::MasterVolume);
-            slider::spawn_row(menu, Slider::MusicVolume);
-            spawn_notice(
-                menu,
-                SilentMusicNotice,
-                "No music is playing. Your Music level is saved for future playback.",
-            );
-            slider::spawn_row(menu, Slider::EffectsVolume);
-            spawn_button(menu, Action::Back, percent(100));
-        });
-}
-
-fn spawn_controls_section(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((Section::Controls, section_layout()))
-        .with_children(|menu| {
-            slider::spawn_row(menu, Slider::MouseSensitivity);
-            for action in [Action::Keybinds, Action::Back] {
-                spawn_button(menu, action, percent(100));
-            }
-        });
 }
 
 fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
@@ -838,6 +736,7 @@ fn entity_section(
 fn select_hovered_target(
     mut pointer: crate::menu_ui::MenuPointer,
     settings: Res<SettingsMenu>,
+    pages: Res<SettingsPages>,
     mut selection: ResMut<SettingsSelection>,
     actions: Query<(&Action, &ComputedNode)>,
     tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
@@ -853,7 +752,7 @@ fn select_hovered_target(
         if entity_section(entity, &sections, &parents) != Some(active) {
             return None;
         }
-        let targets = page_targets(active);
+        let targets = pages.targets(active);
         if let Ok((&action, node)) = actions.get(entity) {
             let target = SelectionTarget::Action(action);
             return (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target);
@@ -1069,6 +968,7 @@ fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut settings: ResMut<SettingsMenu>,
+    pages: Res<SettingsPages>,
     mut selection: ResMut<SettingsSelection>,
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
@@ -1095,7 +995,7 @@ fn navigate(
         // title or pause menu): start on the visible screen's first row and
         // swallow the key that opened it so it cannot also activate a row.
         *was_open = true;
-        let targets = page_targets(settings.active_section());
+        let targets = pages.targets(settings.active_section());
         if let Some(&first) = targets.first() {
             selection.0 = first;
         }
@@ -1161,6 +1061,7 @@ fn navigate(
         activate(
             Action::Back,
             &mut settings,
+            &pages,
             &mut selection,
             &mut bindings,
             &mut fps,
@@ -1181,7 +1082,7 @@ fn navigate(
         }
         return;
     }
-    let targets = page_targets(settings.active_section());
+    let targets = pages.targets(settings.active_section());
     // A stale highlight (for example after a direct capture assignment in
     // tests) belongs to another screen: reset it to the first row.
     if !targets.contains(&selection.0) {
@@ -1189,7 +1090,7 @@ fn navigate(
     }
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
-        selection.0 = adjacent_target(&targets, selection.0, direction);
+        selection.0 = adjacent_target(targets, selection.0, direction);
     }
     if let SelectionTarget::Slider(slider) = selection.0 {
         let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
@@ -1211,6 +1112,7 @@ fn navigate(
         activate(
             action,
             &mut settings,
+            &pages,
             &mut selection,
             &mut bindings,
             &mut fps,
@@ -1238,6 +1140,7 @@ fn click(
     sections: Query<&Section>,
     parents: Query<&ChildOf>,
     mut settings: ResMut<SettingsMenu>,
+    pages: Res<SettingsPages>,
     mut selection: ResMut<SettingsSelection>,
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
@@ -1253,7 +1156,9 @@ fn click(
         && event.button == PointerButton::Primary
         && entity_section(event.entity, &sections, &parents) == Some(active)
         && let Ok(&action) = actions.get(event.entity)
-        && page_targets(active).contains(&SelectionTarget::Action(action))
+        && pages
+            .targets(active)
+            .contains(&SelectionTarget::Action(action))
     {
         selection.0 = SelectionTarget::Action(action);
         let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
@@ -1261,6 +1166,7 @@ fn click(
         activate(
             action,
             &mut settings,
+            &pages,
             &mut selection,
             &mut bindings,
             &mut fps,
@@ -1279,9 +1185,14 @@ fn click(
     }
 }
 
-fn open_page(settings: &mut SettingsMenu, selection: &mut SettingsSelection, page: Section) {
+fn open_page(
+    settings: &mut SettingsMenu,
+    pages: &SettingsPages,
+    selection: &mut SettingsSelection,
+    page: Section,
+) {
     settings.page = page;
-    if let Some(&first) = page_targets(page).first() {
+    if let Some(&first) = pages.targets(page).first() {
         selection.0 = first;
     }
 }
@@ -1289,6 +1200,7 @@ fn open_page(settings: &mut SettingsMenu, selection: &mut SettingsSelection, pag
 fn activate(
     action: Action,
     settings: &mut SettingsMenu,
+    pages: &SettingsPages,
     selection: &mut SettingsSelection,
     bindings: &mut Keybinds,
     fps: &mut FpsPosition,
@@ -1326,11 +1238,11 @@ fn activate(
             settings.open = false;
             settings.confirming_reset = false;
         }
-        Action::OpenDisplay => open_page(settings, selection, Section::Display),
-        Action::OpenGameplay => open_page(settings, selection, Section::Gameplay),
-        Action::OpenSound => open_page(settings, selection, Section::Sound),
-        Action::OpenControls => open_page(settings, selection, Section::Controls),
-        Action::Keybinds => open_page(settings, selection, Section::Keybinds),
+        Action::OpenDisplay => open_page(settings, pages, selection, Section::Display),
+        Action::OpenGameplay => open_page(settings, pages, selection, Section::Gameplay),
+        Action::OpenSound => open_page(settings, pages, selection, Section::Sound),
+        Action::OpenControls => open_page(settings, pages, selection, Section::Controls),
+        Action::Keybinds => open_page(settings, pages, selection, Section::Keybinds),
         Action::CycleFps => *fps = fps.next(),
         Action::Rebind(control, slot) => {
             settings.capture = Some((control, slot));
@@ -2181,6 +2093,18 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
         assert_eq!(app.world().resource::<SettingsMenu>().page, Section::Sound);
+        let hidden_display_back = section_action_button(&mut app, Section::Display, Action::Back);
+        app.world_mut().trigger(PointerClick {
+            button: PointerButton::Primary,
+            ..plutonian_game::interaction::pointer_click(hidden_display_back)
+        });
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().page,
+            Section::Sound,
+            "a hidden page's Back button cannot act on the current page"
+        );
+        assert!(app.world().resource::<SettingsMenu>().is_open());
         // Hovering a hidden Display button must not steal Sound selection.
         menu_ui::move_pointer(&mut app, display);
         app.update();
@@ -2242,9 +2166,15 @@ mod tests {
 
         // Supply layout on the navigation frame, with buttons on other pages still hidden.
         app.add_systems(PostUpdate, layout_keybinds_pane.in_set(UiSystems::Layout));
-        let targets = keybind_targets();
-        let first_binding = targets[0];
-        let last_binding = last_keybind_target();
+        let first_binding = app
+            .world()
+            .resource::<SettingsPages>()
+            .targets(Section::Keybinds)[0];
+        let last_binding = last_keybind_target(
+            app.world()
+                .resource::<SettingsPages>()
+                .targets(Section::Keybinds),
+        );
         // Menu Up wraps from the first binding through the footer buttons
         // to the last binding, far below the pane: passing the footer
         // buttons moves nothing, and the last binding scrolls into view.
@@ -2341,8 +2271,8 @@ mod tests {
     }
 
     /// The last binding in keyboard order, before the footer buttons.
-    fn last_keybind_target() -> SelectionTarget {
-        keybind_targets()
+    fn last_keybind_target(targets: &[SelectionTarget]) -> SelectionTarget {
+        targets
             .iter()
             .rev()
             .find_map(|target| match target {
@@ -2556,7 +2486,11 @@ mod tests {
         press_key(app, KeyCode::KeyW);
         assert_eq!(
             selected(app),
-            last_keybind_target(),
+            last_keybind_target(
+                app.world()
+                    .resource::<SettingsPages>()
+                    .targets(Section::Keybinds)
+            ),
             "keyboard navigation resumes after the drag"
         );
         let after_key = keybinds_scroll_y(app, pane);
@@ -2579,14 +2513,14 @@ mod tests {
         };
         candidates
             .into_iter()
-            .find(|&entity| on_keybinds_page(app.world(), entity))
+            .find(|&entity| on_section(app.world(), entity, Section::Keybinds))
             .expect("the keybinds footer button")
     }
 
-    fn on_keybinds_page(world: &World, mut entity: Entity) -> bool {
+    fn on_section(world: &World, mut entity: Entity, expected: Section) -> bool {
         loop {
             if let Some(&section) = world.get::<Section>(entity) {
-                return section == Section::Keybinds;
+                return section == expected;
             }
             let Some(parent) = world.get::<ChildOf>(entity) else {
                 return false;
@@ -2723,6 +2657,7 @@ mod tests {
 
     fn layout_keybinds_pane(
         layout: Res<KeybindsLayout>,
+        pages: Res<SettingsPages>,
         mut pane: Single<(Entity, &mut ComputedNode, &ScrollPosition), With<KeybindsPane>>,
         mut tracks: Query<
             &mut ComputedNode,
@@ -2746,12 +2681,12 @@ mod tests {
         // Only the first and last bindings get a laid-out position, above
         // and below the pane (its centre is at y 0 here); every other
         // button keeps whatever size a test phase gave it.
-        let targets = keybind_targets();
+        let targets = pages.targets(Section::Keybinds);
         let first_binding = targets.first().and_then(|target| match target {
             SelectionTarget::Action(action) => Some(*action),
             SelectionTarget::Slider(_) => None,
         });
-        let last_binding = match last_keybind_target() {
+        let last_binding = match last_keybind_target(targets) {
             SelectionTarget::Action(action) => Some(action),
             SelectionTarget::Slider(_) => None,
         };
@@ -2784,6 +2719,14 @@ mod tests {
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::ToggleDisplay)
         );
+        press(app, KeyCode::KeyS);
+        press(app, KeyCode::KeyS);
+        press(app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CycleBloom),
+            "notices do not take keyboard focus"
+        );
         press(app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2811,11 +2754,27 @@ mod tests {
         press(app, KeyCode::KeyS);
         press(app, KeyCode::Enter);
         assert_eq!(app.world().resource::<SettingsMenu>().page, Section::Sound);
+        press(app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
-            SelectionTarget::Slider(Slider::MasterVolume)
+            SelectionTarget::Slider(Slider::MusicVolume)
         );
-        press(app, KeyCode::Escape);
+        press(app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Slider(Slider::EffectsVolume),
+            "the sound notice does not take keyboard focus"
+        );
+        press(app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Back)
+        );
+        press(app, KeyCode::Enter);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().page,
+            Section::Categories
+        );
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::OpenSound)
@@ -2825,6 +2784,7 @@ mod tests {
     #[test]
     fn settings_keyboard_navigation_uses_rebound_keys_and_capture_owns_input() {
         // Wrap-around at both ends of every page's target list.
+        let pages = SettingsPages::new();
         for section in [
             Section::Categories,
             Section::Display,
@@ -2833,14 +2793,14 @@ mod tests {
             Section::Controls,
             Section::Keybinds,
         ] {
-            let targets = page_targets(section);
+            let targets = pages.targets(section);
             assert_eq!(
-                adjacent_target(&targets, targets[0], -1),
+                adjacent_target(targets, targets[0], -1),
                 SelectionTarget::Action(Action::Back),
                 "wrapping up from first target on {section:?} lands on Back"
             );
             assert_eq!(
-                adjacent_target(&targets, targets[targets.len() - 1], 1),
+                adjacent_target(targets, targets[targets.len() - 1], 1),
                 targets[0],
                 "wrapping down from Back on {section:?} lands on first target"
             );
@@ -3753,6 +3713,21 @@ mod tests {
             .iter(app.world())
             .find_map(|(entity, button)| (*button == action).then_some(entity))
             .expect("settings button for action")
+    }
+
+    fn section_action_button(app: &mut App, section: Section, action: Action) -> Entity {
+        let candidates: Vec<Entity> = {
+            let world = app.world_mut();
+            let mut buttons = world.query::<(Entity, &Action)>();
+            buttons
+                .iter(world)
+                .filter_map(|(entity, found)| (*found == action).then_some(entity))
+                .collect()
+        };
+        candidates
+            .into_iter()
+            .find(|&entity| on_section(app.world(), entity, section))
+            .expect("settings button on section")
     }
 
     fn click_settings_action(app: &mut App, action: Action, button: PointerButton) {
