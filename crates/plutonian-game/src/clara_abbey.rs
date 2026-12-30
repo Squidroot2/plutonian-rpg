@@ -7,7 +7,6 @@
 
 use crate::{
     loading::GameAssets,
-    save::{CLARA_ABBEY_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -77,7 +76,7 @@ fn spawn_high_ice(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
+    layout: Res<WorldLayout>,
     mut commands: Commands,
 ) {
     if event.area != AreaId::ClaraAbbey || *layout != WorldLayout::Campaign {
@@ -101,7 +100,6 @@ fn spawn_high_ice(
         Name::new("Clara pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));
-    spawn_checkpoint_bed(&mut commands, &areas, CLARA_ABBEY_BED);
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),

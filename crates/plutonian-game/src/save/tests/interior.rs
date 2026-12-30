@@ -271,9 +271,11 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
         fixture.resident_worm,
     );
     let world = &mut fixture.world;
-    let unknown_bed = world
-        .spawn(CheckpointBed(ContentId::new("no_such_bed")))
-        .id();
+    let unknown_bed = crate::save::test_support::spawn_owned_checkpoint_bed(
+        world,
+        AreaId::WormNest,
+        ContentId::new("no_such_bed"),
+    );
     let sleep_attempt = |world: &mut World, entity: Entity| {
         // Each run_system_once builds a fresh reader, so clear messages
         // from earlier attempts out of the buffer first.

@@ -1,6 +1,6 @@
 //! Headless integration checks for Ilo's belt lantern (#1075).
 
-use super::{super::playing_game, FLATS_FLOOR, crossing::defeat};
+use super::{super::playing_game, FLATS_FLOOR, ILO_CAMP_BED, crossing::defeat};
 use crate::{
     GameState,
     attributes::PriceMultiplier,
@@ -16,7 +16,7 @@ use crate::{
     lantern::{LANTERN_LIGHT_RANGE_M, LanternLight, LanternState, RestoreLantern, WornLantern},
     player::{PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
-    save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
+    save::{EncounterId, checkpoint_origin},
     storage::{ChestId, ChestStorage},
     trading::item_prices,
     ui::{

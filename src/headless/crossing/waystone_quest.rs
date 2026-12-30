@@ -1,4 +1,4 @@
-use super::{super::playing_game, FLATS_FLOOR, crossing::defeat, waystones};
+use super::{super::playing_game, FLATS_FLOOR, ILO_CAMP_BED, crossing::defeat, waystones};
 use crate::{
     GameState,
     combat::{CombatState, Dead, Hit},
@@ -18,7 +18,7 @@ use crate::{
     inventory::{Inventory, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
-    save::{EncounterId, ILO_CAMP_BED, checkpoint_origin},
+    save::{EncounterId, checkpoint_origin},
     ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
 };

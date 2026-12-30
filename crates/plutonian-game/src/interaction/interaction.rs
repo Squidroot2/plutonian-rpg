@@ -28,7 +28,10 @@ use crate::{
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
-    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice},
+    save::{
+        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice,
+        bed_area_from_parts,
+    },
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -313,6 +316,7 @@ impl CandidateItem<'_, '_> {
     fn interaction(
         &self,
         areas: &Areas,
+        instances: &Query<&AreaInstance>,
         area: AreaId,
         caravan_parked: bool,
         player_pos: Vec3,
@@ -395,17 +399,12 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::WeaponRack, 0.0)
         } else if let Some(&station) = self.station {
             (InteractionTarget::Craft(station), 0.0)
-        // A checkpoint bed is a candidate only in the Area its identity
-        // resolves to, matching the sleep systems' dispatch check, so
-        // the menu never opens for a bed in another Area. The crossing
-        // inn bed stays a candidate while its authored refusals refuse
-        // it, so the room stays accessible and `interact` can explain
-        // the refusal; the sleep systems refuse the execution as well.
-        // Plain beds belong to the resident instance via `belongs_to`.
+        // A bed is a candidate only while its live owning instance and
+        // checkpoint definition agree with the player's Area. Inn refusals
+        // stay in `interact` so the prompt can explain them.
         } else if self.bed
-            && self
-                .checkpoint
-                .is_none_or(|bed| areas.bed(bed.0).is_some_and(|bed| bed.area == area))
+            && bed_area_from_parts(self.checkpoint, self.owner, areas, instances)
+                .is_some_and(|bed_area| bed_area == area)
         {
             (InteractionTarget::Bed, 0.0)
         } else {
@@ -485,6 +484,7 @@ pub(crate) fn find_target(
         count(Counter::InteractionEligibilityChecks);
         let Some((interaction, point)) = candidate.interaction(
             &areas,
+            &instances,
             player.area,
             caravan_parked,
             transform.translation,
@@ -568,6 +568,7 @@ pub fn target_sightline(
                 let (_, point) = candidate
                     .interaction(
                         &areas,
+                        &instances,
                         player.area,
                         caravan_parked,
                         pose.translation,
@@ -805,6 +806,7 @@ fn interact(
             || candidate
                 .interaction(
                     &areas,
+                    &instances,
                     player_area,
                     caravan_parked,
                     player_pos,

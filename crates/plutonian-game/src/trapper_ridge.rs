@@ -9,7 +9,6 @@ use crate::{
     dialogue::NoticeId,
     dungeon::{PortalMouth, ShippedMouth},
     loading::GameAssets,
-    save::{TRAPPER_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -103,7 +102,7 @@ fn spawn_ridge(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
+    layout: Res<WorldLayout>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -135,7 +134,6 @@ fn spawn_ridge(
         Name::new("Trapper pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));
-    spawn_checkpoint_bed(&mut commands, &areas, TRAPPER_CAMP_BED);
     commands.spawn((
         SessionEntity,
         SnareRig::default(),

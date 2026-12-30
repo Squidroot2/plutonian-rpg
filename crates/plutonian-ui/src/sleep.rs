@@ -20,7 +20,7 @@ use plutonian_game::{
     quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
         ActiveBed, Bed, BedSaveSet, CheckpointBed, RestMode, SaveAtBed, SleepCommitted,
-        SleepFadeSet, SleepWithoutSaving, preview_rest,
+        SleepFadeSet, SleepWithoutSaving, check_bed_eligibility, preview_rest,
     },
     skills::SkillRanks,
     world::{AreaInstance, AreaMember},
@@ -72,11 +72,28 @@ enum SleepAction {
 }
 
 impl SleepAction {
-    fn options(can_save: bool) -> &'static [Self] {
-        if can_save {
-            &[Self::Sleep, Self::SleepAndSave, Self::Cancel]
+    fn options(can_sleep: bool, can_save: bool) -> &'static [Self] {
+        const BOTH: &[SleepAction] = &[
+            SleepAction::Sleep,
+            SleepAction::SleepAndSave,
+            SleepAction::Cancel,
+        ];
+        const SLEEP_ONLY: &[SleepAction] = &[SleepAction::Sleep, SleepAction::Cancel];
+        const CANCEL_ONLY: &[SleepAction] = &[SleepAction::Cancel];
+        match (can_sleep, can_save) {
+            (true, true) => BOTH,
+            (true, false) => SLEEP_ONLY,
+            (false, _) => CANCEL_ONLY,
+        }
+    }
+
+    fn preferred(options: &[Self]) -> Self {
+        if options.contains(&Self::SleepAndSave) {
+            Self::SleepAndSave
+        } else if options.contains(&Self::Sleep) {
+            Self::Sleep
         } else {
-            &[Self::Sleep, Self::Cancel]
+            Self::Cancel
         }
     }
 
@@ -202,18 +219,45 @@ impl Plugin for SleepPlugin {
 
 fn reset_selection(
     bed: Res<ActiveBed>,
-    checkpoints: Query<(), With<CheckpointBed>>,
+    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: Query<&AreaInstance>,
+    players: Query<&Player, Without<plutonian_game::combat::Dead>>,
+    journal: Res<QuestJournal>,
+    areas: Res<Areas>,
+    dialogue: Option<Res<DialogueCatalog>>,
     mut selection: ResMut<Selection>,
 ) {
-    selection.0 = if bed.0.is_some_and(|entity| checkpoints.contains(entity)) {
-        SleepAction::SleepAndSave
-    } else {
-        SleepAction::Sleep
-    };
+    let options = eligible_sleep_actions(
+        bed.0,
+        players.single().ok().map(|player| player.area),
+        &journal,
+        &areas,
+        &beds,
+        &instances,
+        dialogue.as_deref(),
+    );
+    selection.0 = SleepAction::preferred(options);
 }
 
-fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With<CheckpointBed>>) {
-    let options = SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
+fn open(
+    mut commands: Commands,
+    bed: Res<ActiveBed>,
+    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: Query<&AreaInstance>,
+    players: Query<&Player, Without<plutonian_game::combat::Dead>>,
+    journal: Res<QuestJournal>,
+    areas: Res<Areas>,
+    dialogue: Option<Res<DialogueCatalog>>,
+) {
+    let options = eligible_sleep_actions(
+        bed.0,
+        players.single().ok().map(|player| player.area),
+        &journal,
+        &areas,
+        &beds,
+        &instances,
+        dialogue.as_deref(),
+    );
     commands
         .spawn((
             SleepChoiceModal,
@@ -337,7 +381,6 @@ fn navigate(
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
     bed: Res<ActiveBed>,
-    checkpoints: Query<(), With<CheckpointBed>>,
     beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: Query<&AreaInstance>,
     players: Query<
@@ -369,13 +412,26 @@ fn navigate(
         next.set(GameState::Playing);
         return;
     }
+    let options = eligible_sleep_actions(
+        bed.0,
+        players.single().ok().map(|(player, ..)| player.area),
+        &journal,
+        &areas,
+        &beds,
+        &instances,
+        catalog.as_deref(),
+    );
+    if !options.contains(&selection.0) {
+        selection.0 = SleepAction::preferred(options);
+    }
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
-        let options =
-            SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
         selection.0 = adjacent(options, selection.0, direction);
     }
     if bindings.just_pressed(Control::MenuAction, &keys) {
+        if !options.contains(&selection.0) {
+            return;
+        }
         let draft = allocation_draft(
             selection.0,
             bed.0,
@@ -437,6 +493,18 @@ fn click(
         return;
     }
     if let Ok(button) = buttons.get(event.entity) {
+        let options = eligible_sleep_actions(
+            bed.0,
+            players.single().ok().map(|(player, ..)| player.area),
+            &journal,
+            &areas,
+            &beds,
+            &instances,
+            catalog.as_deref(),
+        );
+        if !options.contains(&button.0) {
+            return;
+        }
         let draft = allocation_draft(
             button.0,
             bed.0,
@@ -450,6 +518,43 @@ fn click(
         );
         activate(button.0, &mut chosen, &mut next, &mut pending, draft);
     }
+}
+
+fn eligible_sleep_actions(
+    bed: Option<Entity>,
+    player_area: Option<plutonian_game::world::AreaId>,
+    journal: &QuestJournal,
+    areas: &Areas,
+    beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: &Query<&AreaInstance>,
+    dialogue: Option<&DialogueCatalog>,
+) -> &'static [SleepAction] {
+    let (Some(bed), Some(player_area)) = (bed, player_area) else {
+        return SleepAction::options(false, false);
+    };
+    let can_sleep = check_bed_eligibility(
+        bed,
+        RestMode::Sleep,
+        player_area,
+        journal,
+        areas,
+        beds,
+        instances,
+        dialogue,
+    )
+    .is_some();
+    let can_save = check_bed_eligibility(
+        bed,
+        RestMode::SleepAndSave,
+        player_area,
+        journal,
+        areas,
+        beds,
+        instances,
+        dialogue,
+    )
+    .is_some();
+    SleepAction::options(can_sleep, can_save)
 }
 
 /// The joint allocation draft to offer for this sleep action, if any.
@@ -759,11 +864,11 @@ mod tests {
     fn selection_wraps_and_starts_on_sleep_and_save() {
         assert_eq!(Selection::default().0, SleepAction::SleepAndSave);
         assert_eq!(
-            adjacent(SleepAction::options(true), SleepAction::Sleep, -1),
+            adjacent(SleepAction::options(true, true), SleepAction::Sleep, -1),
             SleepAction::Cancel
         );
         assert_eq!(
-            adjacent(SleepAction::options(true), SleepAction::Cancel, 1),
+            adjacent(SleepAction::options(true, true), SleepAction::Cancel, 1),
             SleepAction::Sleep
         );
 

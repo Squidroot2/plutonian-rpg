@@ -2,7 +2,7 @@
 
 use super::{
     super::{playing_game, power_relay, use_dungeon, use_portal, wait_for_transfer},
-    FLATS_FLOOR,
+    FLATS_FLOOR, ILO_CAMP_BED,
     crossing::defeat,
 };
 use crate::dungeon::ShippedMouth;
@@ -18,7 +18,7 @@ use crate::{
     npc_route::{NpcRoute, RouteStop},
     player::{CharacterProgress, NpcGait, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
-    save::{ILO_CAMP_BED, checkpoint_origin},
+    save::checkpoint_origin,
     terrain::walkable_height,
     world::AreaId,
 };

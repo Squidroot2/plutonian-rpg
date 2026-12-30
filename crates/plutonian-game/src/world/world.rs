@@ -18,7 +18,7 @@ use crate::{
         PLUTONIAN_COLLIDER_RADIUS_M, Player, SavedProgress, bind_actor_animation,
     },
     quest::Beacon,
-    save::{CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin, spawn_checkpoint_bed},
+    save::{CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::SkillRanks,
     statuses::{ActorStatuses, StatusProfile},
 };
@@ -177,6 +177,7 @@ impl Plugin for WorldPlugin {
         super::ambient::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
+            .add_observer(spawn_checkpoint_beds)
             .add_observer(spawn_surface)
             .add_plugins((
                 super::AreaInstancesPlugin,
@@ -195,6 +196,40 @@ impl Plugin for WorldPlugin {
             .add_systems(super::GroundArea, ground_spawned_models);
     }
 }
+
+/// Spawn checkpoint beds from the catalog for the Area currently being built.
+///
+/// Beds are world content, not pickup seeds, so restoring an absent Area still
+/// creates them. `SessionEntity` lets the active `BuildingArea` observer attach
+/// its `AreaMember` relationship and remove the bed with that build.
+fn spawn_checkpoint_beds(
+    event: On<super::SpawnAreaContent>,
+    areas: Res<Areas>,
+    layout: Res<WorldLayout>,
+    mut commands: Commands,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    let Some(definition) = areas.get(event.area) else {
+        return;
+    };
+    for bed in &definition.beds {
+        let Some(resolved) = areas.bed(bed.id) else {
+            continue;
+        };
+        if resolved.area != event.area {
+            continue;
+        }
+        commands.spawn((
+            SessionEntity,
+            crate::save::CheckpointBed(bed.id),
+            Name::new(resolved.name.to_owned()),
+            Transform::from_translation(Vec3::from_array(resolved.anchor)),
+        ));
+    }
+}
+
 fn spawn_world(
     _: On<SpawnWorld>,
     mut commands: Commands,
@@ -341,7 +376,7 @@ fn spawn_surface(
     gltfs: Res<Assets<Gltf>>,
     layout: Res<WorldLayout>,
     journal: Res<crate::quest::QuestJournal>,
-    (items, areas): (Res<Items>, Res<Areas>),
+    items: Res<Items>,
     npcs: Res<Npcs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -350,7 +385,7 @@ fn spawn_surface(
         return;
     }
     if assets.area_scenes(AreaId::NivalisBasin).is_some() {
-        spawn_outpost(&mut commands, &areas);
+        spawn_outpost_lights(&mut commands);
         crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
         crate::worm_nest::spawn_surface_entrance(&mut commands);
     } else {
@@ -369,11 +404,6 @@ fn spawn_surface(
     );
     spawn_lights(&mut commands, *layout);
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
-}
-
-fn spawn_outpost(commands: &mut Commands, areas: &Areas) {
-    spawn_checkpoint_bed(commands, areas, STARTING_TENT_BED);
-    spawn_outpost_lights(commands);
 }
 
 pub fn spawn_outpost_lights(commands: &mut Commands) {
@@ -1117,6 +1147,70 @@ mod tests {
     use super::*;
     use crate::world::{AreaMember, lighting::InnFixtureProximity};
     use bevy::light::RectLight;
+
+    #[test]
+    fn catalog_beds_spawn_for_campaign_even_without_pickup_seeds() {
+        let id = crate::content::ContentId::new("test_catalog_bed");
+        let mut areas = crate::content::test_areas();
+        let definition = areas
+            .areas
+            .iter_mut()
+            .find(|area| area.id == AreaId::NivalisBasin)
+            .expect("Nivalis Basin definition");
+        definition.beds.push(crate::content::BedDefinition {
+            id,
+            name: "Test catalog bed".to_owned(),
+            anchor_local: [2.0, 3.0, 4.0],
+            arrival_offset: [1.0, 0.0, 0.0],
+        });
+        let expected = areas.bed(id).expect("test bed resolves");
+        let expected_name = expected.name.to_owned();
+        let expected_anchor = expected.anchor;
+
+        let mut app = App::new();
+        app.insert_resource(areas)
+            .insert_resource(WorldLayout::Campaign)
+            .add_observer(spawn_checkpoint_beds);
+        app.world_mut().trigger(crate::world::SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: false,
+        });
+        app.world_mut().flush();
+
+        let mut query = app
+            .world_mut()
+            .query::<(Entity, &crate::save::CheckpointBed, &Name, &Transform)>();
+        let spawned: Vec<_> = query
+            .iter(app.world())
+            .filter(|(_, checkpoint, _, _)| checkpoint.0 == id)
+            .collect();
+        assert_eq!(spawned.len(), 1);
+        let (entity, _, name, transform) = spawned[0];
+        assert_eq!(name.as_str(), expected_name);
+        assert_eq!(transform.translation, Vec3::from_array(expected_anchor));
+        assert!(app.world().get::<SessionEntity>(entity).is_some());
+    }
+
+    #[test]
+    fn smoke_arena_does_not_spawn_campaign_beds() {
+        let mut app = App::new();
+        app.insert_resource(crate::content::test_areas())
+            .insert_resource(WorldLayout::SmokeArena)
+            .add_observer(spawn_checkpoint_beds);
+        app.world_mut().trigger(crate::world::SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: true,
+        });
+        app.world_mut().flush();
+
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::save::CheckpointBed>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+    }
 
     fn bind_test_fixture(
         app: &mut App,

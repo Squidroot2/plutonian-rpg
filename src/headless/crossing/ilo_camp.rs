@@ -3,7 +3,7 @@ use super::{
         playing_game,
         transfer::{power_relay, use_dungeon, use_portal, wait_for_transfer},
     },
-    assert_profile_pieces,
+    ILO_CAMP_BED, assert_profile_pieces,
     crossing::defeat,
 };
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     player_menu::{MenuTab, PlayerMenu},
     quest::QuestJournal,
-    save::{ILO_CAMP_BED, RunSave, checkpoint_origin},
+    save::{RunSave, checkpoint_origin},
     skills::SkillRanks,
     ui::{compass::CompassPin, map_ui::MapSheet},
     world::AreaId,

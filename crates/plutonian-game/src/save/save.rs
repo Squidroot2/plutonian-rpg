@@ -5,6 +5,7 @@ pub use crate::content::TEST_WORM_NEST_BED;
 pub use clock::{PlutonianDate, RenewArea, RenewPickup, RespawnClock, Weekday};
 pub(crate) use plugin::SAVE_NOTICE_DURATION_SECONDS;
 pub use plugin::{SaveNotice, SavePlugin};
+pub(crate) use rest::bed_area_from_parts;
 pub(crate) use rest::coordinate_rest;
 pub use rest::{
     EligibleBed, PreparedNight, RestMode, RestRequest, check_bed_eligibility, preview_rest,
@@ -19,13 +20,11 @@ pub use systems::{
     SessionReset, SleepCommitted, bed_area, inn_bed_refuses_sleep, project_rest, reset_session,
 };
 pub use types::{
-    ActiveBed, Bed, BedSaveSet, CLARA_ABBEY_BED, CROSSING_INN_BED, CheckpointBed, EncounterId,
-    ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving, TRAPPER_CAMP_BED,
-    checkpoint_origin,
+    ActiveBed, Bed, BedSaveSet, CROSSING_INN_BED, CheckpointBed, EncounterId, STARTING_TENT_BED,
+    SaveAtBed, SleepFadeSet, SleepWithoutSaving, checkpoint_origin,
 };
 pub(crate) use types::{
     CheckpointOrigin, SavedCorpseLoot, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet,
-    spawn_checkpoint_bed,
 };
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
