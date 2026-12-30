@@ -17,7 +17,8 @@ use plutonian_game::{
     save::{
         CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
         test_support::{
-            TestDirectory, bed_world, decoded_saves, interact_with, learn_recipe, set_save_modified,
+            TestDirectory, bed_world, decoded_saves, interact_with, learn_recipe,
+            record_unknown_fact, record_unknown_objective, set_save_modified, write_edited_save,
         },
     },
 };
@@ -45,6 +46,8 @@ fn picker_app(dir: &Path, title: bool) -> App {
         .insert_resource(plutonian_game::content::test_powers().clone())
         .insert_resource(plutonian_game::content::test_recipes().clone())
         .insert_resource(plutonian_game::content::test_skills().clone())
+        .insert_resource(plutonian_game::content::test_quests().clone())
+        .insert_resource(plutonian_game::content::test_facts().clone())
         .insert_resource(SaveSlot::open(Some(dir.to_owned())))
         .add_plugins(TitlePlugin {
             game_version: "0.0.0",
@@ -238,6 +241,71 @@ fn submit_name_then_confirm_profession(app: &mut App) {
 }
 
 #[test]
+fn a_save_with_unresolved_journal_keys_is_rejected_without_replacing_the_run() {
+    type Edit = fn(&mut Snapshot);
+    let cases: [(&str, Edit); 2] = [
+        ("retired_fact", |save| {
+            record_unknown_fact(save, "retired_fact");
+        }),
+        ("retired_step", |save| {
+            record_unknown_objective(save, plutonian_game::quest::LAST_LIGHT, "retired_step");
+        }),
+    ];
+    for (key, edit) in cases {
+        for title in [true, false] {
+            let screen = if title {
+                GameState::Title
+            } else {
+                GameState::Paused
+            };
+            let dir = TestDirectory::new();
+            let (mut world, bed, _, _) = bed_world(dir.path());
+            interact_with(&mut world, bed);
+            let good = dir.path();
+            let bad = dir.0.join("unresolved.save");
+            write_edited_save(&good, &bad, edit);
+            set_save_modified(&good, 200);
+            set_save_modified(&bad, 100);
+
+            let mut app = picker_app(&dir.0, title);
+            if !title {
+                // A paused run is playing checkpoint A.
+                choose_save(&mut app, 0);
+                app.world_mut()
+                    .resource_mut::<NextState<GameState>>()
+                    .set(screen);
+                app.update();
+            }
+            let before = app
+                .world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .map(std::ptr::from_ref);
+            assert_eq!(before.is_some(), !title);
+
+            choose_save(&mut app, 1);
+            app.update();
+
+            let world = app.world();
+            assert_eq!(*world.resource::<State<GameState>>().get(), screen);
+            assert!(world.resource::<SavePicker>().is_open(), "{key}");
+            let slot = world.resource::<SaveSlot>();
+            let error = slot.error().expect("the picker explains the rejection");
+            assert!(error.contains(key), "{key}: {error}");
+            assert_eq!(slot.active_path(), (!title).then_some(good.as_path()));
+            assert_eq!(
+                world
+                    .resource::<RunSave>()
+                    .checkpoint()
+                    .map(std::ptr::from_ref),
+                before,
+                "{key}: death still restores the checkpoint it did before"
+            );
+        }
+    }
+}
+
+#[test]
 fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
@@ -264,6 +332,8 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
         .insert_resource(plutonian_game::content::test_powers().clone())
         .insert_resource(plutonian_game::content::test_recipes().clone())
         .insert_resource(plutonian_game::content::test_skills().clone())
+        .insert_resource(plutonian_game::content::test_quests().clone())
+        .insert_resource(plutonian_game::content::test_facts().clone())
         .insert_resource(plutonian_game::content::test_backgrounds().clone())
         .insert_resource(SaveSlot::open(Some(dir.0.clone())))
         .add_plugins(TitlePlugin {
@@ -421,20 +491,11 @@ fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
             .resource_mut::<NextState<GameState>>()
             .set(screen);
         app.update();
-        let mut unresolved = app
-            .world()
-            .resource::<RunSave>()
-            .checkpoint()
-            .expect("active checkpoint")
-            .clone();
-        learn_recipe(&mut unresolved, ContentId::new("removed_recipe"));
-        let mut writer = SaveSlot::open(Some(dir.0.clone()));
-        writer
-            .save(unresolved, &mut RunSave::default())
-            .expect("write a save with a retired reference");
-        let unresolved = fs::read(writer.active_path().expect("written path"))
-            .expect("read the unresolved save");
-        fs::remove_file(writer.active_path().expect("written path")).expect("remove it");
+        let staged = dir.0.join("unresolved.staged");
+        write_edited_save(&first, &staged, |snapshot| {
+            learn_recipe(snapshot, ContentId::new("removed_recipe"));
+        });
+        let unresolved = fs::read(&staged).expect("read the unresolved save");
 
         // Byte 8 starts the header day and byte 20 the header name.
         let edited = |at: usize| {

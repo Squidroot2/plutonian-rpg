@@ -81,6 +81,8 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect("validate merchant save");
     world.insert_resource(RunSave(Some(Arc::new(reloaded))));
@@ -188,6 +190,8 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect_err("non-tradable stock must be rejected");
     assert!(error.contains("non-tradable"), "{error}");
@@ -266,6 +270,8 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
                 areas: &crate::content::test_areas(),
             },
         ),
@@ -544,10 +550,14 @@ impl StoresQuest {
             true,
         ));
         world.insert_resource(catalogs.world_rules.clone().expect("world rules loaded"));
+        let facts: crate::quest::FactCatalog =
+            crate::content::composition::compose_from_root(data_root).expect("fixture facts");
+        // The bed write preflights against the session's story catalogs.
+        world.insert_resource(quests.clone());
+        world.insert_resource(facts.clone());
         Self {
             quests,
-            facts: crate::content::composition::compose_from_root(data_root)
-                .expect("fixture facts"),
+            facts,
             door: spawn_closed_door(world),
         }
     }

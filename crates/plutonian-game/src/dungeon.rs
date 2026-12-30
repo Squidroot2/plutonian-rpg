@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{Areas, ContentId},
+    content::{Areas, ContentId, ResolvedTransition},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
     loading::GameAssets,
@@ -103,6 +103,21 @@ impl PortalMouth {
 
 #[derive(Event)]
 pub struct UseDungeonTarget(pub Entity);
+
+fn request_route(
+    transfer: &mut Transfer,
+    areas: &Areas,
+    route: ResolvedTransition<'_>,
+    notice: NoticeId,
+) {
+    transfer.request(Arrival {
+        area: route.destination,
+        probe: Vec3::from_array(route.landing_world),
+        yaw: Some(route.yaw),
+        notice,
+        effect: areas.story_effect_for(&route),
+    });
+}
 
 #[derive(
     Clone,
@@ -489,13 +504,7 @@ fn use_target(
         let Some(route) = area_catalog.transition_from(player.area, mouth.key.as_str()) else {
             return;
         };
-        transfer.request(Arrival {
-            area: route.destination,
-            probe: Vec3::from_array(route.landing_world),
-            yaw: Some(route.yaw),
-            notice: mouth.notice,
-            portal: mouth.key,
-        });
+        request_route(&mut transfer, &area_catalog, route, mouth.notice);
         return;
     };
     let target = *target;
@@ -536,13 +545,7 @@ fn use_target(
     let Some(route) = area_catalog.transition_from(player.area, target.key()) else {
         return;
     };
-    transfer.request(Arrival {
-        area: route.destination,
-        probe: Vec3::from_array(route.landing_world),
-        yaw: Some(route.yaw),
-        notice,
-        portal: ContentId::new(target.key()),
-    });
+    request_route(&mut transfer, &area_catalog, route, notice);
 }
 
 fn raise_gate(

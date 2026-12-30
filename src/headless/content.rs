@@ -87,6 +87,7 @@ fn broken_references_are_reported_alike_by_tools_and_loading() {
         assert!(!world.contains_resource::<Recipes>());
         assert!(!world.contains_resource::<Skills>());
         assert!(!world.contains_resource::<Statuses>());
+        assert!(!world.contains_resource::<FactCatalog>());
     }
 
     // Session: a complete World rules list naming an unknown patrol
@@ -124,6 +125,7 @@ fn broken_references_are_reported_alike_by_tools_and_loading() {
         // The boot group stays published.
         assert!(world.contains_resource::<Npcs>());
         assert!(world.contains_resource::<Statuses>());
+        assert!(world.contains_resource::<FactCatalog>());
         // The interaction plugin starts with an empty dialogue catalog.
         assert!(
             world
@@ -132,7 +134,6 @@ fn broken_references_are_reported_alike_by_tools_and_loading() {
                 .is_none()
         );
         assert!(!world.contains_resource::<WorldRules>());
-        assert!(!world.contains_resource::<FactCatalog>());
         assert_eq!(
             world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING),
             None

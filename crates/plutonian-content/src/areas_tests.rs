@@ -34,6 +34,125 @@ fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
 }
 
 #[test]
+fn story_effects_match_only_the_required_directed_routes() {
+    let areas = shipped();
+    for binding in REQUIRED_STORY_BINDINGS {
+        let route = areas
+            .transition_from(binding.source.area, binding.source.key)
+            .expect("required story route resolves");
+        assert_eq!(route.transition_id, binding.transition_id);
+        assert_eq!(route.destination, binding.destination);
+        assert_eq!(areas.story_effect_for(&route), Some(binding.effect));
+    }
+    let worm_nest_return = areas
+        .transition_from(AreaId::WormNest, ShippedMouth::WORM_NEST_EXIT.key)
+        .expect("Worm Nest return resolves");
+    assert_eq!(
+        areas.story_effect_for(&worm_nest_return),
+        None,
+        "the reverse Worm Nest route has no entry effect"
+    );
+
+    let mut areas_with_unrelated_exit = areas.clone();
+    let unrelated_end = areas_with_unrelated_exit
+        .transitions
+        .iter_mut()
+        .find(|transition| transition.id.as_str() == "trapper_pass")
+        .expect("trapper pass")
+        .ends
+        .iter_mut()
+        .find(|end| end.area == AreaId::TrapperRidge)
+        .expect("trapper pass exit");
+    unrelated_end.portal = "exit".to_owned();
+    let same_name_from_another_area = areas_with_unrelated_exit
+        .transition_from(AreaId::TrapperRidge, "exit")
+        .expect("unrelated exit resolves");
+    assert_eq!(
+        areas_with_unrelated_exit.story_effect_for(&same_name_from_another_area),
+        None,
+        "a different source Area with the same portal name has no effect"
+    );
+
+    let unrelated_route = areas
+        .transition_from(AreaId::ClaraAbbey, ShippedMouth::CLARA_PASS_EXIT.key)
+        .expect("Clara pass return resolves");
+    assert_eq!(areas.story_effect_for(&unrelated_route), None);
+}
+
+#[test]
+fn required_story_routes_reject_renamed_removed_or_redirected_ends() {
+    let base = shipped();
+    let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
+        (
+            "renamed source mouth",
+            Box::new(|areas| {
+                let end = areas
+                    .transitions
+                    .iter_mut()
+                    .find(|transition| transition.id.as_str() == "old_relay_hatch")
+                    .expect("relay transition")
+                    .ends
+                    .iter_mut()
+                    .find(|end| end.area == AreaId::NivalisBasin)
+                    .expect("Nivalis end");
+                end.portal = "renamed_hatch".to_owned();
+            }),
+            &["old_relay_hatch", "nivalis_basin", "hatch"],
+        ),
+        (
+            "renamed transition",
+            Box::new(|areas| {
+                areas
+                    .transitions
+                    .iter_mut()
+                    .find(|transition| transition.id.as_str() == "old_relay_hatch")
+                    .expect("relay transition")
+                    .id = ContentId::new("renamed_old_relay_hatch");
+            }),
+            &["old_relay_hatch", "nivalis_basin", "hatch"],
+        ),
+        (
+            "removed transition",
+            Box::new(|areas| {
+                areas
+                    .transitions
+                    .retain(|transition| transition.id.as_str() != "old_relay_hatch");
+            }),
+            &["old_relay_hatch", "nivalis_basin", "hatch"],
+        ),
+        (
+            "redirected destination",
+            Box::new(|areas| {
+                let transition = areas
+                    .transitions
+                    .iter_mut()
+                    .find(|transition| transition.id.as_str() == "old_relay_hatch")
+                    .expect("relay transition");
+                transition
+                    .ends
+                    .iter_mut()
+                    .find(|end| end.area == AreaId::OldRelay)
+                    .expect("Old Relay end")
+                    .area = AreaId::ClaraAbbey;
+            }),
+            &["old_relay_hatch", "nivalis_basin/hatch", "old_relay"],
+        ),
+    ];
+
+    for (label, mutate, needles) in cases {
+        let mut broken = base.clone();
+        mutate(&mut broken);
+        let error = broken.validate().expect_err(label);
+        for needle in needles {
+            assert!(
+                error.contains(needle),
+                "{label}: expected {needle:?} in {error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn validation_and_portal_fixture_cases() {
     let base = shipped();
 

@@ -148,10 +148,9 @@ impl SaveSlot {
         self.error = None;
     }
 
-    /// Report that the run loaded from the active save cannot continue,
-    /// so no file stays active.
-    pub fn reject(&mut self, error: impl std::fmt::Display) {
-        self.active = None;
+    /// Leave a picker failure on show, without staging a bad file.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stage_error(&mut self, error: impl std::fmt::Display) {
         self.report(error);
     }
 
@@ -160,7 +159,14 @@ impl SaveSlot {
         self.error = Some(format!("Could not load the save file. {error}"));
     }
 
-    pub fn save(&mut self, snapshot: Snapshot, run: &mut RunSave) -> io::Result<()> {
+    /// Write `snapshot` and make it the run's checkpoint.
+    /// One that could not be loaded again writes no file and changes nothing.
+    pub fn save(
+        &mut self,
+        snapshot: Snapshot,
+        run: &mut RunSave,
+        catalogs: SaveCatalogs<'_>,
+    ) -> io::Result<()> {
         let directory = self
             .directory
             .as_deref()
@@ -169,6 +175,7 @@ impl SaveSlot {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        snapshot.check_bed_write(catalogs).map_err(invalid_save)?;
         let path = next_save_path(directory, &snapshot.player.player_name, seconds);
         write_save(&path, &snapshot)?;
         let snapshot = Arc::new(snapshot);
@@ -203,7 +210,7 @@ fn load_selected(
     if save.header.name != name || save.header.day != day {
         return Err(stale("The save changed since it was listed".into()));
     }
-    let mut snapshot = save.decode()?;
-    snapshot.apply_catalogs(catalogs).map_err(invalid_save)?;
-    Ok(snapshot)
+    save.decode()?
+        .resolve_for_load(catalogs)
+        .map_err(invalid_save)
 }

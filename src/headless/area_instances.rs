@@ -467,7 +467,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
             probe: Vec3::new(999.0, 999.0, 999.0),
             yaw: None,
             notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
-            portal: crate::content::ContentId::new("hatch"),
+            effect: None,
         });
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert_ne!(
@@ -849,7 +849,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
             probe: Vec3::new(999.0, 999.0, 999.0),
             yaw: None,
             notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
-            portal: crate::content::ContentId::new("hatch"),
+            effect: None,
         });
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let rebuilt_surface = instance(app.world_mut(), AreaId::NivalisBasin);

@@ -430,6 +430,8 @@ fn assert_restored_session(app: &mut App, case: BedHitCase, expected_reason: &st
                     powers: world.resource::<Powers>(),
                     recipes: world.resource::<Recipes>(),
                     skills: world.resource::<Skills>(),
+                    quests: crate::content::test_quests(),
+                    facts: crate::content::test_facts(),
                 },
             ),
             "written .save file loads from disk through SaveSlot"

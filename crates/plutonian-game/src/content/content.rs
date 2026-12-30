@@ -3,7 +3,8 @@ use super::{
     composition::{ModularCatalog, compose_from_root},
     enemies, locations, npcs, placements, plutonian_appearance, recipes, shops,
     validation::{
-        CatalogKey, CatalogSelection, ValidationCatalogs, validate_catalogs, validate_selected,
+        CatalogKey, CatalogSelection, StoryCatalogs, ValidationCatalogs, validate_catalogs,
+        validate_selected, validate_story_catalogs,
     },
 };
 
@@ -47,15 +48,19 @@ pub use plutonian_content::{
     ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
     BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
     Landmark, LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind,
-    Locations, ModifierPolicy, PowerDefinition, PowerTargeting, Powers, RegionBounds,
-    RegionDefinition, ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder,
-    ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
-    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
-    StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
-    StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, TransitionEnd,
-    catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
+    Locations, ModifierPolicy, PowerDefinition, PowerTargeting, Powers, REQUIRED_STORY_BINDINGS,
+    RegionBounds, RegionDefinition, RequiredStoryBinding, ResolvedBed, ResolvedTransition,
+    STARTING_TENT_BED, SheetBorder, ShippedMouth, SkillCondition, SkillDefinition, SkillEffect,
+    SkillModifierTarget, SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy,
+    StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses, StoryEffect, TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
+    validate_transition_portals,
 };
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
+pub use plutonian_content::{
+    GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
+};
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };
@@ -109,6 +114,8 @@ struct CatalogHandles {
     backgrounds: Handle<Backgrounds>,
     skills: Handle<Skills>,
     statuses: Handle<Statuses>,
+    quests: Handle<QuestCatalog>,
+    facts: Handle<FactCatalog>,
     started: Instant,
 }
 
@@ -170,12 +177,14 @@ pub struct SaveCatalogs<'a> {
     pub powers: &'a Powers,
     pub recipes: &'a Recipes,
     pub skills: &'a Skills,
+    pub quests: &'a QuestCatalog,
+    pub facts: &'a FactCatalog,
 }
 
 impl LoadedCatalogs {
     /// Bundle the catalogs a checkpoint restore needs.
     /// Returns `None` when the selection that loaded these catalogs did
-    /// not include the skill graph.
+    /// not include the skill graph, quests and facts.
     pub fn save_catalogs(&self) -> Option<SaveCatalogs<'_>> {
         let skills = self.skills.as_ref()?;
         Some(SaveCatalogs {
@@ -187,6 +196,8 @@ impl LoadedCatalogs {
             powers: &self.powers,
             recipes: &self.recipes,
             skills,
+            quests: self.quests.as_ref()?,
+            facts: self.facts.as_ref()?,
         })
     }
 
@@ -225,6 +236,8 @@ pub struct SaveCatalogResources<'w> {
     powers: Res<'w, Powers>,
     recipes: Res<'w, Recipes>,
     skills: Res<'w, Skills>,
+    quests: Res<'w, QuestCatalog>,
+    facts: Res<'w, FactCatalog>,
 }
 
 impl SaveCatalogResources<'_> {
@@ -238,6 +251,8 @@ impl SaveCatalogResources<'_> {
             powers: &self.powers,
             recipes: &self.recipes,
             skills: &self.skills,
+            quests: &self.quests,
+            facts: &self.facts,
         }
     }
 }
@@ -336,6 +351,8 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
         backgrounds: server.load(Backgrounds::PATH),
         skills: server.load(Skills::PATH),
         statuses: server.load(Statuses::PATH),
+        quests: server.load(format!("data://{}", QuestCatalog::PATH)),
+        facts: server.load(format!("data://{}", FactCatalog::PATH)),
         started: Instant::now(),
     });
 }
@@ -354,6 +371,8 @@ struct CatalogAssets<'w> {
     backgrounds: Res<'w, Assets<Backgrounds>>,
     skills: Res<'w, Assets<Skills>>,
     statuses: Res<'w, Assets<Statuses>>,
+    quests: Res<'w, Assets<QuestCatalog>>,
+    facts: Res<'w, Assets<FactCatalog>>,
 }
 
 fn prepare_catalogs(
@@ -377,6 +396,8 @@ fn prepare_catalogs(
         backgrounds: backgrounds_assets,
         skills: skills_assets,
         statuses: statuses_assets,
+        quests: quests_assets,
+        facts: facts_assets,
     } = catalogs;
     for (id, path) in [
         (handles.areas.id().untyped(), Areas::PATH),
@@ -391,6 +412,8 @@ fn prepare_catalogs(
         (handles.backgrounds.id().untyped(), Backgrounds::PATH),
         (handles.skills.id().untyped(), Skills::PATH),
         (handles.statuses.id().untyped(), Statuses::PATH),
+        (handles.quests.id().untyped(), QuestCatalog::PATH),
+        (handles.facts.id().untyped(), FactCatalog::PATH),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load {path}: {error}"));
@@ -416,6 +439,8 @@ fn prepare_catalogs(
         Some(backgrounds),
         Some(skills),
         Some(statuses),
+        Some(quests),
+        Some(facts),
     ) = (
         areas_assets.get(&handles.areas),
         items_assets.get(&handles.items),
@@ -429,6 +454,8 @@ fn prepare_catalogs(
         backgrounds_assets.get(&handles.backgrounds),
         skills_assets.get(&handles.skills),
         statuses_assets.get(&handles.statuses),
+        quests_assets.get(&handles.quests),
+        facts_assets.get(&handles.facts),
     )
     else {
         return;
@@ -446,6 +473,17 @@ fn prepare_catalogs(
         backgrounds,
         skills,
         statuses,
+    })
+    .and_then(|()| {
+        validate_story_catalogs(StoryCatalogs {
+            quests,
+            facts,
+            npcs,
+            items,
+            placements,
+            locations,
+            powers,
+        })
     }) {
         status.error = Some(error.to_string());
         next.set(GameState::Failed);
@@ -463,6 +501,8 @@ fn prepare_catalogs(
     commands.insert_resource(backgrounds.clone());
     commands.insert_resource(skills.clone());
     commands.insert_resource(statuses.clone());
+    commands.insert_resource(quests.clone());
+    commands.insert_resource(facts.clone());
     commands.remove_resource::<CatalogHandles>();
     next.set(GameState::Title);
 }
@@ -536,6 +576,20 @@ pub use plutonian_content::test_support::{
     SkillBuilder, SkillsBuilder, test_conditional_modifier, test_items, test_modifier, test_powers,
     test_requirement, test_skill_mut, test_skills, test_statuses,
 };
+/// The shipped quest catalog, composed once for read-only lookups.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_quests() -> &'static QuestCatalog {
+    static QUESTS: std::sync::OnceLock<QuestCatalog> = std::sync::OnceLock::new();
+    QUESTS.get_or_init(super::composition::shipped)
+}
+
+/// The shipped fact catalog, composed once for read-only lookups.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_facts() -> &'static FactCatalog {
+    static FACTS: std::sync::OnceLock<FactCatalog> = std::sync::OnceLock::new();
+    FACTS.get_or_init(super::composition::shipped)
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub use recipes::test_recipes;
 #[cfg(any(test, feature = "test-support"))]

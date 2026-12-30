@@ -333,14 +333,10 @@ pub(crate) fn save_at_bed(
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
     caravan: Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
-    (next, mut collected, placements, npcs, skills, items, areas): (
+    (next, mut collected, catalogs): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
-        Res<Placements>,
-        Res<Npcs>,
-        Res<Skills>,
-        Res<Items>,
-        Res<Areas>,
+        SaveCatalogResources,
     ),
     (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks, catalog): (
         ResMut<QuestJournal>,
@@ -378,6 +374,14 @@ pub(crate) fn save_at_bed(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
+    let save_catalogs = catalogs.save_catalogs();
+    let SaveCatalogs {
+        areas,
+        placements,
+        npcs,
+        skills,
+        ..
+    } = save_catalogs;
     if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
         requests.clear();
         return;
@@ -408,7 +412,7 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Some((checkpoint_bed, allocation)) = select_bed(&requested, &beds, &areas, player.area)
+    let Some((checkpoint_bed, allocation)) = select_bed(&requested, &beds, areas, player.area)
     else {
         return;
     };
@@ -421,7 +425,7 @@ pub(crate) fn save_at_bed(
     // still show the night unfinished. Revalidate the confirmed allocation
     // against this fresh projection before anything is captured.
     let projected = project_rest(&journal, &experience, &progress);
-    let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, &skills)
+    let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, skills)
     else {
         warn!("Confirmed sleep allocation rejected at the bed save");
         *notice = save_failed();
@@ -440,7 +444,7 @@ pub(crate) fn save_at_bed(
         known_powers,
         known_recipes,
         exploration,
-        &skills,
+        skills,
     ) {
         Ok(section) => section,
         Err(error) => {
@@ -469,14 +473,7 @@ pub(crate) fn save_at_bed(
         gear,
         &projected,
         &turnover,
-        (
-            &dungeon,
-            &waystones,
-            &shop_unlocks,
-            &collected,
-            &npcs,
-            &live,
-        ),
+        (&dungeon, &waystones, &shop_unlocks, &collected, npcs, &live),
         (
             &encounters,
             &pickups,
@@ -485,14 +482,7 @@ pub(crate) fn save_at_bed(
             &merchants,
         ),
     );
-    // Custody of uniquely transferable copies is catalog-aware, so
-    // the write path validates it here: a checkpoint that loading
-    // would reject must fail the save now, not replace the rollback
-    // checkpoint with an unloadable file.
-    let saved = snapshot
-        .validate_unique_custody(&items)
-        .map_err(std::io::Error::other)
-        .and_then(|()| slot.save(snapshot, &mut run));
+    let saved = slot.save(snapshot, &mut run, save_catalogs);
     let text = match saved {
         Ok(()) => {
             commit_sleep_effects(
@@ -507,7 +497,7 @@ pub(crate) fn save_at_bed(
                 &corpses,
                 &mut living_npcs,
                 &mut live,
-                &placements,
+                placements,
                 &mut collected,
                 &mut hostility,
                 &mut statuses,

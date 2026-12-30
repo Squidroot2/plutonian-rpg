@@ -186,6 +186,8 @@ pub(super) fn load_newest_save(app: &mut App) {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;

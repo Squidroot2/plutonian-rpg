@@ -435,6 +435,11 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
         INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     assert_hatch_prompt(&mut app);
+    let discoveries_before_cellar_entry = app
+        .world()
+        .actor_data::<crate::experience::DiscoveredLocations>()
+        .0
+        .clone();
     assert!(
         !app.world()
             .resource::<QuestJournal>()
@@ -468,6 +473,13 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     assert_cellar_landing(&app);
     assert_eq!(hud_region_label(&mut app), "THE INN CELLAR");
     assert_eq!(earned_xp(app.world()), xp_before);
+    assert_eq!(
+        app.world()
+            .actor_data::<crate::experience::DiscoveredLocations>()
+            .0,
+        discoveries_before_cellar_entry,
+        "entering the cellar adds no location discovery"
+    );
     assert!(
         !app.world()
             .actor_data::<crate::experience::DiscoveredLocations>()
@@ -1133,6 +1145,8 @@ fn verify_full_clear_renewal_and_disk_reload(
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;

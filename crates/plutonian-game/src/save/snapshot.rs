@@ -148,9 +148,6 @@ impl Snapshot {
     /// issuance record must name catalogued transferable items,
     /// and each single copy must sit in its one consistent place
     /// across player journal, gear, corpses, and loose pickups.
-    /// Shared by checkpoint loading (`apply_catalogs`, before live
-    /// state is replaced) and the bed-save write path, so a save
-    /// that cannot load is refused at write time instead.
     pub(crate) fn validate_unique_custody(&self, items: &Items) -> Result<(), String> {
         for key in &self.player.journal.issued_unique_items {
             let item = ItemKind::parse(key)
@@ -238,6 +235,32 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Runtime selection: the checkpoint to run, with the permitted
+    /// gear repairs and record pruning applied.
+    pub(super) fn resolve_for_load(mut self, catalogs: SaveCatalogs<'_>) -> Result<Self, String> {
+        self.apply_catalogs(catalogs)?;
+        Ok(self)
+    }
+
+    /// Fixture creation: strict placement checks, then the load checks
+    /// on a copy, so the written save still describes the fixture.
+    pub(super) fn check_fixture(&self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
+        self.actors
+            .validate_placements(catalogs.placements)
+            .and_then(|()| self.world.validate_placements(catalogs.placements))
+            .map_err(|error| error.to_string())?;
+        self.check_bed_write(catalogs)
+    }
+
+    /// Bed writes: reject a checkpoint that could not be loaded again.
+    /// Load repairs run on a copy, so the prepared morning is what is written.
+    pub(super) fn check_bed_write(&self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
+        self.clone().apply_catalogs(catalogs).map(|_| ())
+    }
+
+    /// Resolve every saved reference: section-local checks, then the
+    /// cross-section invariants, repairs and pruning.
+    /// A failure leaves `self` partly adjusted, so callers discard it.
     pub(super) fn apply_catalogs(&mut self, catalogs: SaveCatalogs<'_>) -> Result<(), String> {
         let SaveCatalogs {
             areas,
@@ -248,10 +271,13 @@ impl Snapshot {
             powers,
             recipes,
             skills,
+            quests,
+            facts,
         } = catalogs;
         self.world.check_catalog(areas, items, shops)?;
         self.actors.validate_npcs(npcs)?;
         self.player.check_catalog(areas, skills, powers, recipes)?;
+        self.player.journal.check_references(quests, npcs, facts)?;
         self.gear.check_catalog(items)?;
         for item in self.actors.loot_items() {
             items.require(item)?;
