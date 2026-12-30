@@ -560,7 +560,7 @@ fn spawn_nemi(
         .expect("the validated character rig must remain loaded")
         .scenes[0]
         .clone();
-    let (ranks, inventory, equipment) = npcs.loadout(NpcId::Nemi, items);
+    let (ranks, inventory, equipment) = crate::content::npc_loadout(npcs, NpcId::Nemi, items);
     let appearance = npcs.appearance(NpcId::Nemi);
     let mut keeper = commands.spawn((
         SessionEntity,
@@ -584,7 +584,7 @@ fn spawn_nemi(
         StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
         ActorStatuses::default(),
     ));
-    npcs.hit_behaviors(NpcId::Nemi).insert_into(&mut keeper);
+    crate::content::npc_hit_behaviors(npcs, NpcId::Nemi).insert_into(&mut keeper);
     keeper.with_children(|parent| {
         parent
             .spawn((

@@ -357,7 +357,7 @@ fn guard_stats(
     items: &Items,
     npcs: &Npcs,
 ) -> Result<EnemyStats, String> {
-    let (ranks, _, equipment) = npcs.loadout(NpcId::Sella, items);
+    let (ranks, _, equipment) = plutonian_game::content::npc_loadout(npcs, NpcId::Sella, items);
     melee_humanoid_stats(archetype, definition, items, &ranks, &equipment)
         .ok_or_else(|| "the guard needs a main-hand weapon".to_owned())
 }

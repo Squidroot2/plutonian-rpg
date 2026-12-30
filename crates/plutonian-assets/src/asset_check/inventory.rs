@@ -43,6 +43,7 @@ pub(super) fn model_paths(
     // Include those contracts without counting parser fixtures as shipped assets.
     let sources = [
         "src",
+        "crates/plutonian-content/src",
         "crates/plutonian-game/src",
         "crates/plutonian-ui/src",
         "crates/plutonian-assets/src/asset_check",

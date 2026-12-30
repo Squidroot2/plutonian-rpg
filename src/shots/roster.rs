@@ -324,13 +324,14 @@ fn stage_outfits(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(),
 fn stage_residents(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String> {
     let everyone: Vec<NpcId> = drive.npcs.ids().collect();
     let subjects = subjects(&everyone, |id| {
-        let (_, _, kit) = drive.npcs.loadout(id, &drive.items);
+        let (_, _, kit) = plutonian_game::content::npc_loadout(&drive.npcs, id, &drive.items);
         kit.get(EquipmentSlot::Helmet).is_some()
     });
     roster.actors = subjects
         .iter()
         .map(|&subject| {
-            let (_, _, mut equipment) = drive.npcs.loadout(subject.id, &drive.items);
+            let (_, _, mut equipment) =
+                plutonian_game::content::npc_loadout(&drive.npcs, subject.id, &drive.items);
             if subject.bareheaded {
                 equipment.slots.remove(&EquipmentSlot::Helmet);
             }

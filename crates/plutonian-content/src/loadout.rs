@@ -4,11 +4,95 @@
 //! containers or allocating one entry per authored unit.
 
 use crate::{
-    EquipmentSlot, ItemKind, Items, NpcId, Pickup, allows_copies, check_equip, checked_total,
-    next_key_after_add,
+    AttributeId, DEFAULT_RANK, EquipmentSlot, ItemKind, Items, MAX_RANK, MIN_RANK, NpcId, Pickup,
+    allows_copies, check_equip, checked_total, next_key_after_add,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
+
+/// Attribute ranks authored for one NPC or Clan fighter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ActorRanks {
+    vitality: u8,
+    endurance: u8,
+    agility: u8,
+    strength: u8,
+    marksmanship: u8,
+    focus: u8,
+}
+
+impl Default for ActorRanks {
+    fn default() -> Self {
+        Self {
+            vitality: DEFAULT_RANK,
+            endurance: DEFAULT_RANK,
+            agility: DEFAULT_RANK,
+            strength: DEFAULT_RANK,
+            marksmanship: DEFAULT_RANK,
+            focus: DEFAULT_RANK,
+        }
+    }
+}
+
+impl ActorRanks {
+    /// The authored rank for `id`; `Charm` uses [`DEFAULT_RANK`].
+    pub const fn rank(self, id: AttributeId) -> u8 {
+        match id {
+            AttributeId::Vitality => self.vitality,
+            AttributeId::Endurance => self.endurance,
+            AttributeId::Agility => self.agility,
+            AttributeId::Strength => self.strength,
+            AttributeId::Marksmanship => self.marksmanship,
+            AttributeId::Focus => self.focus,
+            AttributeId::Charm => DEFAULT_RANK,
+        }
+    }
+
+    /// The ranks consulted by the shared gear planner.
+    pub const fn loadout(self) -> LoadoutRanks {
+        LoadoutRanks {
+            strength: self.strength,
+            marksmanship: self.marksmanship,
+        }
+    }
+
+    /// Reject any authored rank outside `MIN_RANK..=MAX_RANK`.
+    pub fn validate(&self) -> Result<(), String> {
+        for (id, rank) in [
+            (AttributeId::Vitality, self.vitality),
+            (AttributeId::Endurance, self.endurance),
+            (AttributeId::Agility, self.agility),
+            (AttributeId::Strength, self.strength),
+            (AttributeId::Marksmanship, self.marksmanship),
+            (AttributeId::Focus, self.focus),
+        ] {
+            if !(MIN_RANK..=MAX_RANK).contains(&rank) {
+                return Err(format!("{id:?} must be in {MIN_RANK}..={MAX_RANK}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_loadout_ranks(&mut self, strength: u8, marksmanship: u8) {
+        self.strength = strength;
+        self.marksmanship = marksmanship;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_rank(&mut self, id: AttributeId, rank: u8) {
+        match id {
+            AttributeId::Vitality => self.vitality = rank,
+            AttributeId::Endurance => self.endurance = rank,
+            AttributeId::Agility => self.agility = rank,
+            AttributeId::Strength => self.strength = rank,
+            AttributeId::Marksmanship => self.marksmanship = rank,
+            AttributeId::Focus => self.focus = rank,
+            AttributeId::Charm => {}
+        }
+    }
+}
 
 /// One authored piece of worn equipment pairing a slot with an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
