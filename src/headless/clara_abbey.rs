@@ -627,12 +627,20 @@ fn read_item_manual(app: &mut App, manual: ItemKind) {
     app.world_mut().flush();
 }
 
+fn guest_bed_arrival(app: &App) -> Vec3 {
+    checkpoint_origin(
+        app.world().resource::<crate::content::Areas>(),
+        CLARA_ABBEY_BED,
+    )
+    .expect("the guest bed is a checkpoint")
+    .arrival
+}
+
 fn save_at_guest_bed(app: &mut App) {
-    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
-        .expect("the guest bed is a checkpoint");
+    let arrival = guest_bed_arrival(app);
     sleep_through_menu(
         app,
-        origin.arrival,
+        arrival,
         "Clara Abbey guest bed",
         SleepMenuChoice::SleepAndSave,
     );
@@ -642,11 +650,10 @@ fn confirm_focus_at_guest_bed(app: &mut App, points: u32) {
     let mut progress = *app.world().actor_data::<CharacterProgress>();
     progress.unspent = progress.unspent.saturating_add(points);
     *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
-    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
-        .expect("the guest bed is a checkpoint");
+    let arrival = guest_bed_arrival(app);
     open_allocation_at_bed(
         app,
-        origin.arrival,
+        arrival,
         "Clara Abbey guest bed",
         SleepMenuChoice::SleepAndSave,
     );
@@ -864,11 +871,10 @@ fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_lea
     assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
 }
 fn save_and_reload_at_abbey(app: &mut App) {
-    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
-        .expect("the guest bed is a checkpoint");
+    let arrival = guest_bed_arrival(app);
     sleep_through_menu(
         app,
-        origin.arrival,
+        arrival,
         "Clara Abbey guest bed",
         SleepMenuChoice::SleepAndSave,
     );
@@ -889,11 +895,10 @@ fn raise_focus_at_abbey_bed(app: &mut App, target_focus: u8) {
     progress.unspent = progress.unspent.saturating_add(delta);
     *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
 
-    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
-        .expect("the guest bed is a checkpoint");
+    let arrival = guest_bed_arrival(app);
     open_allocation_at_bed(
         app,
-        origin.arrival,
+        arrival,
         "Clara Abbey guest bed",
         SleepMenuChoice::SleepAndSave,
     );
