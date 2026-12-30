@@ -65,6 +65,8 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     let save = restarted.checkpoint().expect("saved run");
@@ -253,6 +255,8 @@ fn unknown_area_references_reject_checkpoint_resolution() {
         powers: crate::content::test_powers(),
         recipes: crate::content::test_recipes(),
         skills: crate::content::test_skills(),
+        quests: crate::content::test_quests(),
+        facts: crate::content::test_facts(),
     };
 
     // A loose pickup in a retired Area rejects instead of being seeded

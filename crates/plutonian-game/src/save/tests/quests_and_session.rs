@@ -138,6 +138,8 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
                 powers: crate::content::test_powers(),
                 recipes: crate::content::test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "unknown checkpoint bed cannot be loaded through the slot"
@@ -210,6 +212,8 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     assert_eq!(slot.active.as_ref(), Some(&first));
@@ -282,6 +286,8 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
             powers: test_powers(),
             recipes: test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     slot.delete(0).expect("delete the only save");
@@ -333,6 +339,8 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     slot.delete(bad).expect("delete unreadable save");
@@ -351,6 +359,8 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
 }

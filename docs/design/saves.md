@@ -107,6 +107,14 @@ Errors are reported as early as the bytes read can show them:
 - A failed load explains itself and changes nothing:
   the picker stays open, and the active save, rollback checkpoint, and paused world are kept.
 
+Load checks cover every required saved reference, the quest journal included,
+and all of them pass before the checkpoint replaces the run.
+A bed save runs the same checks before it writes,
+so a morning that could not be loaded writes no file and the night stays unfinished.
+The checks repair gear and drop retired records only on a copy during a bed save:
+the file holds the morning as prepared.
+The JSON inspector checks structure alone and shows what is stored.
+
 ## No backward compatibility
 
 The save format has no backward compatibility and no migrations.

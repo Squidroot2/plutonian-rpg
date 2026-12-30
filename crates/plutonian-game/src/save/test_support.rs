@@ -5,7 +5,10 @@ use super::{
 use crate::{
     GameState,
     combat::{Dead, Health},
-    content::{CollectedPickups, ContentId, Placements, test_enemies, test_items, test_placements},
+    content::{
+        CollectedPickups, ContentId, Placements, test_enemies, test_items, test_placements,
+        test_powers,
+    },
     crossing::WaystoneRepairs,
     dungeon::DungeonProgress,
     experience::{ExperienceNotice, ExperienceReward},
@@ -15,7 +18,7 @@ use crate::{
     nemi::Nemi,
     paths::unique_suffix,
     player::{Player, PlayerName},
-    quest::test_journal,
+    quest::{QuestId, test_journal},
     storage::WeaponRackStorage,
     trading::ShopUnlocks,
     world::AreaId,
@@ -50,6 +53,32 @@ pub fn decoded_saves(directory: &Path) -> Vec<PathBuf> {
 /// Add a recipe the catalogs may not know, to write a save that fails to load.
 pub fn learn_recipe(snapshot: &mut super::Snapshot, recipe: ContentId) {
     snapshot.player.recipes.learn(recipe);
+}
+
+/// Record a journal fact the catalog may not declare.
+pub fn record_unknown_fact(snapshot: &mut super::Snapshot, key: &str) {
+    snapshot.player.journal.insert_fact_key(key);
+}
+
+/// Record `quest` as waiting on an objective it may not author.
+pub fn record_unknown_objective(snapshot: &mut super::Snapshot, quest: QuestId, objective: &str) {
+    snapshot
+        .player
+        .journal
+        .insert_objective_key(quest, objective);
+}
+
+/// Write a copy of the save at `source` with `edit` applied, skipping every
+/// load check, so tests can stage a structurally valid file that cannot load.
+pub fn write_edited_save(
+    source: &Path,
+    destination: &Path,
+    edit: impl FnOnce(&mut super::Snapshot),
+) {
+    let mut snapshot = super::save_io::read_save(source).expect("read the source save");
+    edit(&mut snapshot);
+    super::save_io::write_checkpoint(destination, &snapshot.to_stored())
+        .expect("write the edited save");
 }
 
 /// Record a location as discovered without visiting it.
@@ -130,6 +159,12 @@ pub fn bed_world_with_placements(
     // game enforces instead of a fixture-only policy.
     world.insert_resource(crate::dialogue::test_catalog());
     world.insert_resource(crate::content::test_skills().clone());
+    world.insert_resource(crate::content::test_areas());
+    world.insert_resource(crate::content::test_shops().clone());
+    world.insert_resource(test_powers().clone());
+    world.insert_resource(crate::content::test_recipes().clone());
+    world.insert_resource(crate::content::test_quests().clone());
+    world.insert_resource(crate::content::test_facts().clone());
     world.init_resource::<DungeonProgress>();
     world.init_resource::<WaystoneRepairs>();
 

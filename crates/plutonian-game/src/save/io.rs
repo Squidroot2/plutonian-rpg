@@ -89,10 +89,7 @@ pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
 
 /// Validate a current-version fixture against the shipped catalogs before writing it atomically.
 pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
-    use crate::{
-        content::{self, CatalogSelection},
-        world::WorldLayout,
-    };
+    use crate::content::{self, CatalogSelection};
 
     let source = fs::read(input)?;
     let json: serde_json::Value = serde_json::from_slice(&source).map_err(invalid_save)?;
@@ -115,40 +112,19 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         .join(crate::paths::desktop_roots().1);
     let catalogs =
         content::load_catalogs(&data, CatalogSelection::FIXTURE).map_err(io::Error::other)?;
-    validate_fixture_placements(&snapshot, &catalogs.placements)?;
-    // Loading can move gear to the bag. Validate those changes on a copy so the
-    // written save still describes the state provided by the fixture.
     snapshot
-        .clone()
-        .apply_catalogs(
+        .check_fixture(
             catalogs
                 .save_catalogs()
-                .expect("the fixture selection loads the skill graph"),
+                .expect("the fixture selection loads the save catalogs"),
         )
         .map_err(invalid_save)?;
-    QuestJournal::from_snapshot(
-        catalogs.quests.expect("the fixture selection loads quests"),
-        WorldLayout::Campaign,
-        &snapshot.player.journal,
-        &catalogs.npcs,
-        &catalogs.facts.expect("the fixture selection loads facts"),
-    )
-    .map_err(invalid_save)?;
     if inspection_data(&snapshot)? != json {
         return Err(invalid_save(
             "Fixture differs from the inspect --json representation after decoding",
         ));
     }
     write_save(output, &snapshot)
-}
-
-pub(super) fn validate_fixture_placements(
-    snapshot: &Snapshot,
-    placements: &Placements,
-) -> io::Result<()> {
-    snapshot.actors.validate_placements(placements)?;
-    snapshot.world.validate_placements(placements)?;
-    Ok(())
 }
 
 pub(super) fn invalid_save(error: impl std::fmt::Display) -> io::Error {

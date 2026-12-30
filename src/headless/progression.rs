@@ -13,7 +13,8 @@ use crate::{
     experience::{DiscoveredLocations, Experience, ExperienceNotice, test_support::earned},
     headless_harness::{
         LevelGains, SleepMenuChoice, click_allocation_control, open_allocation_at_bed,
-        open_sleep_menu, place_player, record_level_gains, sleep_through_menu,
+        open_sleep_menu, place_player, record_level_gains, save_at_checkpoint_bed,
+        sleep_through_menu,
     },
     interaction::pointer_click,
     level::Level,
@@ -39,6 +40,7 @@ use crate::{
     },
 };
 use bevy::prelude::*;
+use plutonian_game::save::test_support::{record_unknown_fact, write_edited_save};
 use std::{fs, path::PathBuf};
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
@@ -129,6 +131,8 @@ fn reload_latest_save_from_disk(app: &mut App) {
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "latest saved checkpoint must load cleanly from disk"
@@ -1163,6 +1167,66 @@ fn check_banked_skill_point_second_night(
     assert_skill_balance(app, confirmed_progress.level, banked_skill_balance);
 }
 
+/// A selection with an unresolved journal key leaves the run on the
+/// checkpoint it had, which death then restores without paying XP again.
+#[test]
+fn a_rejected_selection_leaves_death_restoring_the_previous_checkpoint() {
+    let mut app = playing_game();
+    let dir = TempSaveDir::of(&app);
+    record_and_drain_fact(&mut app, "talked_to_nemi");
+    record_and_drain_quests(&mut app, &[QuestAction::RecoveredCore]);
+    record_and_drain_fact(&mut app, "returned_beacon_core");
+    save_at_checkpoint_bed(&mut app);
+    let saved = |app: &App| {
+        let world = app.world();
+        let progress = world.actor_data::<CharacterProgress>();
+        (
+            world.actor_data::<Experience>().0,
+            progress.level,
+            world.resource::<QuestJournal>().tracked_quests().to_vec(),
+        )
+    };
+    let at_checkpoint = saved(&app);
+    assert!(at_checkpoint.0 > 0, "the checkpoint holds a quest reward");
+
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    let good = slot.entries[0].path.clone();
+    let bad = dir.0.join("unresolved.save");
+    write_edited_save(&good, &bad, |save| {
+        record_unknown_fact(save, "retired_fact");
+    });
+    slot.refresh();
+    let index = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == bad)
+        .expect("the edited save is listed");
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    let before = run.checkpoint().map(std::ptr::from_ref);
+    assert!(!slot.load_into(
+        index,
+        &mut run,
+        crate::content::SaveCatalogs {
+            areas: &crate::content::test_areas(),
+            items: test_items(),
+            shops: plutonian_game::content::test_shops(),
+            npcs: &crate::content::test_npcs(),
+            placements: test_placements(),
+            powers: test_powers(),
+            recipes: test_recipes(),
+            skills: test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
+        },
+    ));
+    assert_eq!(run.checkpoint().map(std::ptr::from_ref), before);
+    *app.world_mut().resource_mut::<RunSave>() = run;
+
+    record_and_drain_quests(&mut app, &[QuestAction::InspectedSealedHatch]);
+    die_and_continue(&mut app);
+    assert_eq!(saved(&app), at_checkpoint);
+}
+
 #[test]
 fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points() {
     let mut app = playing_game();
@@ -1371,6 +1435,8 @@ fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSa
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "{name} fixture must load through SaveSlot"

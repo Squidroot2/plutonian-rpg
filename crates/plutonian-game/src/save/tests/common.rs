@@ -32,6 +32,8 @@ pub(crate) fn test_save_catalogs<'a>(
         powers: test_powers(),
         recipes: test_recipes(),
         skills,
+        quests: crate::content::test_quests(),
+        facts: crate::content::test_facts(),
     }
 }
 
@@ -1335,6 +1337,8 @@ pub(crate) fn assert_bypassed_builds_load(world: &World, checkpoints: &[(&str, S
                     powers: test_powers(),
                     recipes: test_recipes(),
                     skills: crate::content::test_skills(),
+                    quests: crate::content::test_quests(),
+                    facts: crate::content::test_facts(),
                 },
             ),
             "{label} must load: {:?}",

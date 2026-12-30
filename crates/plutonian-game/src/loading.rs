@@ -14,7 +14,7 @@ use crate::{
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     powers::PowerVisuals,
     quest::{AutoTrackNewQuests, FactCatalog, QuestCatalog, QuestJournal, SavedJournal},
-    save::{self, RunSave, SaveSlot},
+    save::{self, RunSave},
     world::{
         AreaId, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
     },
@@ -108,8 +108,6 @@ impl Plugin for LoadingPlugin {
 }
 #[derive(Resource)]
 pub struct GameAssets {
-    quests: Handle<QuestCatalog>,
-    facts: Handle<FactCatalog>,
     dialogue: Handle<DialogueCatalog>,
     world_rules: Handle<WorldRules>,
     pub character: Handle<Gltf>,
@@ -265,8 +263,6 @@ impl GameAssets {
     #[cfg(test)]
     pub(crate) fn test_stub(items: &Items, pickup_handle: Handle<Gltf>) -> Self {
         Self {
-            quests: Handle::default(),
-            facts: Handle::default(),
             dialogue: Handle::default(),
             world_rules: Handle::default(),
             character: pickup_handle.clone(),
@@ -471,8 +467,6 @@ fn load(
     // The previous actors are gone. Release their variants and source materials together.
     commands.insert_resource(crate::appearance::AppearanceTintCache::default());
     let mut assets = GameAssets {
-        quests: server.load(format!("data://{}", QuestCatalog::PATH)),
-        facts: server.load(format!("data://{}", FactCatalog::PATH)),
         dialogue: server.load(format!("data://{}", DialogueCatalog::PATH)),
         world_rules: server.load(format!("data://{}", WorldRules::PATH)),
         character: server.load(CHARACTER_MODEL),
@@ -591,10 +585,10 @@ fn check(
         Res<Assets<GltfMesh>>,
         ResMut<Assets<Mesh>>,
     ),
-    (catalogs, dialogue_catalogs, fact_catalogs, world_rule_catalogs): (
-        Res<Assets<QuestCatalog>>,
+    (catalog, dialogue_catalogs, facts, world_rule_catalogs): (
+        Res<QuestCatalog>,
         Res<Assets<DialogueCatalog>>,
-        Res<Assets<FactCatalog>>,
+        Res<FactCatalog>,
         Res<Assets<WorldRules>>,
     ),
     (items, shops, recipes, skills, powers, npcs, placements, locations): (
@@ -614,8 +608,7 @@ fn check(
     mut next: ResMut<NextState<GameState>>,
     pending_session: Query<(), (With<PendingScene>, Without<AreaMember>)>,
     areas: Query<&AreaInstance>,
-    mut run: ResMut<RunSave>,
-    mut slot: ResMut<SaveSlot>,
+    run: Res<RunSave>,
     auto_track_new_quests: Option<Res<AutoTrackNewQuests>>,
 ) {
     let started = *status.started.get_or_insert_with(Instant::now);
@@ -629,9 +622,7 @@ fn check(
         }
     }
     for (id, name) in [
-        (assets.quests.id().untyped(), "quest"),
         (assets.dialogue.id().untyped(), "dialogue"),
-        (assets.facts.id().untyped(), "fact"),
         (assets.world_rules.id().untyped(), "world rule"),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
@@ -684,10 +675,8 @@ fn check(
         next.set(GameState::Failed);
         return;
     }
-    let (Some(catalog), Some(dialogue_catalog), Some(facts), Some(world_rules)) = (
-        catalogs.get(&assets.quests),
+    let (Some(dialogue_catalog), Some(world_rules)) = (
         dialogue_catalogs.get(&assets.dialogue),
-        fact_catalogs.get(&assets.facts),
         world_rule_catalogs.get(&assets.world_rules),
     ) else {
         return;
@@ -702,8 +691,8 @@ fn check(
             recipes: &recipes,
             skills: &skills,
             powers: &powers,
-            quests: catalog,
-            facts,
+            quests: &catalog,
+            facts: &facts,
             locations: &locations,
             placements: &placements,
         },
@@ -725,16 +714,16 @@ fn check(
         checkpoint,
         auto_track,
         &npcs,
-        facts,
+        &facts,
         &dead_npcs,
         hostile,
     ) {
         Ok(journal) => journal,
+        // Every checkpoint is resolved before it is published,
+        // so this is a load failure rather than a rejected selection.
         Err(error) => {
-            slot.reject(error);
-            run.start_fresh();
-            commands.remove_resource::<GameAssets>();
-            next.set(GameState::Title);
+            status.error = Some(error);
+            next.set(GameState::Failed);
             return;
         }
     };
@@ -765,7 +754,6 @@ fn check(
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     commands.insert_resource(world_rules.clone());
-    commands.insert_resource(facts.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
 }
