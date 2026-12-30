@@ -16,6 +16,7 @@ Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tool
 
 This game is early in development.
 Architect code to scale, and do not be afraid to break old saves or configs.
+[Do not write fragile tests](docs/coding-standards.md#bad-tests-are-worse-than-no-tests).
 
 ## Build, Test, and Development Commands
 
