@@ -78,6 +78,10 @@ impl Recipes {
                         recipe.id, stack.item
                     ));
                 }
+                // A uniquely transferable copy is never a consumable
+                // ingredient: spending it would strand its issuance record
+                // with no copy anywhere. Consumption policy lives here,
+                // separate from uniqueness custody checks in the save layer.
                 if items[stack.item].is_unique_transferable() {
                     return Err(format!(
                         "Recipe {} field ingredients[{index}].item: {} is uniquely transferable and cannot be consumed by crafting",
@@ -85,6 +89,8 @@ impl Recipes {
                     ));
                 }
             }
+            // Crafting cannot mint a unique quest item or another copy of a
+            // uniquely transferable item.
             if recipe.output.item.is_unique_quest_item()
                 || items[recipe.output.item].is_unique_transferable()
             {

@@ -60,12 +60,15 @@ pub fn test_recipes() -> &'static Recipes {
 }
 
 /// The shipped background catalog, validated against its starting references.
-pub fn test_backgrounds() -> Backgrounds {
-    let backgrounds: Backgrounds = read_shipped();
-    backgrounds
-        .validate(test_items(), test_powers(), test_recipes())
-        .expect("bundled background catalog is valid");
-    backgrounds
+pub fn test_backgrounds() -> &'static Backgrounds {
+    static BACKGROUNDS: std::sync::OnceLock<Backgrounds> = std::sync::OnceLock::new();
+    BACKGROUNDS.get_or_init(|| {
+        let backgrounds: Backgrounds = read_shipped();
+        backgrounds
+            .validate(test_items(), test_powers(), test_recipes())
+            .expect("bundled background catalog is valid");
+        backgrounds
+    })
 }
 
 /// An authored item entry that no shipped catalog carries, for variant catalogs.

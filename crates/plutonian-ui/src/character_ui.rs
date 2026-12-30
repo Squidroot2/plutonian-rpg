@@ -760,7 +760,7 @@ mod tests {
             .insert_state(GameState::Playing)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Keybinds>()
-            .insert_resource(test_backgrounds())
+            .insert_resource(test_backgrounds().clone())
             .init_resource::<PlayerMenu>();
             let world = app.world_mut();
             world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
@@ -877,7 +877,7 @@ mod tests {
         .insert_state(GameState::Playing)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Keybinds>()
-        .insert_resource(test_backgrounds())
+        .insert_resource(test_backgrounds().clone())
         .init_resource::<PlayerMenu>();
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Character);

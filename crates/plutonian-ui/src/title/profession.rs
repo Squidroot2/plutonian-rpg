@@ -475,7 +475,7 @@ mod tests {
             .insert_resource(bindings)
             .init_resource::<RunSave>()
             .insert_resource(SaveSlot::open(None))
-            .insert_resource(test_backgrounds())
+            .insert_resource(test_backgrounds().clone())
             .insert_resource(test_items().clone())
             .insert_resource(test_powers().clone())
             .add_plugins(TitlePlugin {

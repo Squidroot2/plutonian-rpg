@@ -268,10 +268,6 @@ impl Backgrounds {
         &self.get(id).description
     }
 
-    pub fn theme(&self, id: BackgroundId) -> &str {
-        &self.get(id).theme
-    }
-
     pub fn power_ids(&self, id: BackgroundId) -> &[ContentId] {
         &self.get(id).powers
     }
@@ -376,7 +372,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     fn catalog() -> Backgrounds {
-        crate::test_support::test_backgrounds()
+        crate::test_support::test_backgrounds().clone()
     }
 
     fn invalid(mutate: impl FnOnce(&mut Backgrounds)) -> String {
@@ -402,6 +398,68 @@ mod tests {
             let powers: BTreeSet<_> = inputs.powers.iter().copied().collect();
             assert_eq!(powers.len(), inputs.powers.len());
             assert!(inputs.ranks.rank(AttributeId::Vitality) >= 1);
+        }
+    }
+
+    #[test]
+    fn starting_inputs_preserve_each_authored_background() {
+        let catalog = catalog();
+        for background in &catalog.backgrounds {
+            let inputs = catalog
+                .starting_inputs(background.id, test_items(), test_powers(), test_recipes())
+                .expect("authored background inputs validate");
+            let authored_ranks = [
+                (AttributeId::Vitality, background.ranks.vitality),
+                (AttributeId::Endurance, background.ranks.endurance),
+                (AttributeId::Agility, background.ranks.agility),
+                (AttributeId::Strength, background.ranks.strength),
+                (AttributeId::Marksmanship, background.ranks.marksmanship),
+                (AttributeId::Focus, background.ranks.focus),
+                (AttributeId::Charm, background.ranks.charm),
+            ];
+            for (attribute, authored_rank) in authored_ranks {
+                assert_eq!(
+                    inputs.ranks.rank(attribute),
+                    authored_rank,
+                    "{} {attribute:?}",
+                    background.id.key()
+                );
+            }
+
+            let expected_loadout = plan_loadout(
+                &background.gear,
+                inputs.ranks.loadout(),
+                &background.inventory,
+                test_items(),
+                "gear",
+                "inventory",
+                StackPolicy::Ordinary,
+            )
+            .expect("authored loadout plans");
+            assert_eq!(
+                inputs.loadout,
+                expected_loadout,
+                "{} loadout",
+                background.id.key()
+            );
+            assert_eq!(
+                inputs.powers,
+                background.powers,
+                "{} powers",
+                background.id.key()
+            );
+            assert_eq!(
+                inputs.recipes,
+                background.recipes,
+                "{} recipes",
+                background.id.key()
+            );
+            assert_eq!(
+                inputs.scrip,
+                catalog.scrip.grant(background.scrip),
+                "{} scrip",
+                background.id.key()
+            );
         }
     }
 

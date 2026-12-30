@@ -177,7 +177,7 @@ mod tests {
 
         let clan_id = EnemyArchetype::ClanCaster.id();
         for (label, strength, marksmanship, authored, expected) in gear_cases {
-            let mut backgrounds = test_backgrounds();
+            let mut backgrounds = test_backgrounds().clone();
             backgrounds.set_test_loadout(
                 BackgroundId::Soldier,
                 strength,
@@ -257,7 +257,7 @@ mod tests {
                 gear(MainHand, ItemKind::Shortsword),
                 gear(OffHand, ItemKind::CarapaceShield),
             ];
-            let mut backgrounds = test_backgrounds();
+            let mut backgrounds = test_backgrounds().clone();
             backgrounds.set_test_loadout(
                 BackgroundId::Soldier,
                 MAX_RANK,
