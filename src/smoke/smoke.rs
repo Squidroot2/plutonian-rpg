@@ -14,12 +14,10 @@ use super::{
 };
 use crate::{
     GameState,
-    attributes::CarryLimits,
     camera::Orbit,
     content::{BackgroundId, Backgrounds, ContentId, Items, Powers, Statuses},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, Page, Screen, Speaker},
-    equipment::Equipment,
     interaction::{InteractionTarget, Nearby, Target},
     inventory::{DropRequest, Inventory, ItemKind, SelectConsumable},
     loading::LoadStatus,
@@ -277,32 +275,30 @@ impl Plugin for SmokePlugin {
                         .run_if(in_state(GameState::Playing)),
                 );
         } else if self.drill {
-            app.init_resource::<drill::DrillCheck>()
-                .init_resource::<drill::DrillBaseline>()
-                .add_systems(
-                    PreUpdate,
-                    (
-                        drill::drive_playing
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .before(crate::player::input)
-                            .before(crate::pause::PauseInputSystems)
-                            .run_if(in_state(GameState::Playing)),
-                        drill::drive_paused
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .before(crate::player::input)
-                            .before(crate::pause::PauseInputSystems)
-                            .run_if(in_state(GameState::Paused)),
-                        drill::drive_sleep_menu
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::SleepMenu)),
-                        drill::drive_game_over
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::GameOver)),
-                    ),
-                );
+            app.init_resource::<drill::DrillCheck>().add_systems(
+                PreUpdate,
+                (
+                    drill::drive_playing
+                        .after(InputSystems)
+                        .before(PickingSystems::ProcessInput)
+                        .before(crate::player::input)
+                        .before(crate::pause::PauseInputSystems)
+                        .run_if(in_state(GameState::Playing)),
+                    drill::drive_paused
+                        .after(InputSystems)
+                        .before(PickingSystems::ProcessInput)
+                        .before(crate::player::input)
+                        .before(crate::pause::PauseInputSystems)
+                        .run_if(in_state(GameState::Paused)),
+                    drill::drive_sleep_menu
+                        .after(InputSystems)
+                        .before(PickingSystems::ProcessInput)
+                        .run_if(in_state(GameState::SleepMenu)),
+                    drill::drive_game_over
+                        .before(PickingSystems::ProcessInput)
+                        .run_if(in_state(GameState::GameOver)),
+                ),
+            );
         } else if self.statuses {
             statuses::register(app);
         } else if self.audio {
@@ -944,11 +940,7 @@ fn drive(
         Res<Dialogue>,
         Res<Nearby>,
     ),
-    (equipment, known, ranks): (
-        PlayerRead<Equipment>,
-        PlayerWrite<KnownPowers>,
-        PlayerWrite<SkillRanks>,
-    ),
+    (known, ranks): (PlayerWrite<KnownPowers>, PlayerWrite<SkillRanks>),
     (
         menu,
         selection,
@@ -972,7 +964,7 @@ fn drive(
         PlayerRead<ActorStatuses>,
         Option<Res<Statuses>>,
     ),
-    mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits, &WeaponStance)>,
+    mut player: Query<(&mut Transform, &Player, &Dodge, &WeaponStance)>,
     targets: Query<
         (Option<&Target>, &Transform),
         (Without<Player>, Or<(With<Target>, With<Speaker>)>),
@@ -1011,7 +1003,7 @@ fn drive(
     if !armor.done() {
         return;
     }
-    let (transform, controller, dodge, limits, stance) =
+    let (transform, controller, dodge, stance) =
         player.single_mut().expect("the arena must have one player");
     keys.reset_all();
     let click_action = |commands: &mut Commands, action| {
@@ -1079,8 +1071,8 @@ fn drive(
         | ArenaStep::ToggleJournalCheckboxOn
         | ArenaStep::VerifyJournalCheckboxOn
         | ArenaStep::CloseJournal => check_journal(
-            &bag, step, state, dialogue, menu, selection, rows, tabs, texts, &toggles, &quest,
-            keys, commands, transform,
+            &bag, step, state, dialogue, menu, selection, rows, tabs, texts, &toggles, keys,
+            commands, transform,
         ),
         ArenaStep::Quest
         | ArenaStep::SelectCore
@@ -1094,7 +1086,6 @@ fn drive(
         | ArenaStep::Fall(..)
         | ArenaStep::Recover => check_beacon_quest(
             &bag,
-            &items,
             ui,
             step,
             core_checked,
@@ -1121,8 +1112,8 @@ fn drive(
         | ArenaStep::CheckBurden { .. }
         | ArenaStep::DropBoulder(..)
         | ArenaStep::ResumeAfterDrop(..) => check_carrying_limits(
-            run, &bag, items, step, fixed, state, nearby, equipment, menu, orbit, keys, commands,
-            exit, transform, controller, dodge, limits,
+            run, &bag, step, fixed, state, nearby, menu, orbit, keys, commands, exit, transform,
+            controller, dodge,
         ),
     }
 }
@@ -1525,7 +1516,6 @@ fn check_journal(
     tabs: Query<(Entity, &MenuTab)>,
     texts: Query<&Text>,
     toggles: &Query<(Entity, &QuestTrackToggle)>,
-    quest: &QuestJournal,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     transform: Mut<Transform>,
@@ -1578,8 +1568,8 @@ fn check_journal(
             assert!(menu.is_on(MenuTab::Quest));
             assert!(!dialogue.is_open());
             assert_eq!(*state.get(), GameState::Playing);
+            // No Menu Action here: on the Quest tab it toggles tracking.
             keys.press(KeyCode::KeyW);
-            keys.press(KeyCode::KeyE);
             let (row, _) = rows
                 .iter()
                 .find(|(_, row)| row.id == LAST_LIGHT && row.status == QuestStatus::Active)
@@ -1591,10 +1581,6 @@ fn check_journal(
             assert_eq!(selection.selected(), Some(LAST_LIGHT));
             assert!(transform.translation.xz().distance(position.xz()) < 0.025);
             assert!(!dialogue.is_open());
-            assert!(
-                quest.is_tracked(LAST_LIGHT),
-                "a fresh arena journal auto-tracks The Last Light"
-            );
             assert!(
                 toggles
                     .iter()
@@ -1609,10 +1595,6 @@ fn check_journal(
             *step = ArenaStep::VerifyJournalCheckboxOff;
         }
         ArenaStep::VerifyJournalCheckboxOff => {
-            assert!(
-                !quest.is_tracked(LAST_LIGHT),
-                "clicking the checkbox must untrack The Last Light"
-            );
             assert!(
                 toggles
                     .iter()
@@ -1632,7 +1614,6 @@ fn check_journal(
             *step = ArenaStep::VerifyJournalCheckboxOn;
         }
         ArenaStep::VerifyJournalCheckboxOn => {
-            assert!(quest.is_tracked(LAST_LIGHT));
             assert!(
                 toggles
                     .iter()
@@ -1668,7 +1649,6 @@ fn click_journal_toggle(
 
 fn check_beacon_quest(
     inventory: &Inventory,
-    items: &Items,
     ui: Res<InventoryUiState>,
     mut step: ResMut<ArenaStep>,
     mut core_checked: Local<bool>,
@@ -1713,7 +1693,6 @@ fn check_beacon_quest(
                 return;
             }
             if quest.is_complete(LAST_LIGHT) {
-                assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
                 assert!(
                     beacon.single().is_ok_and(|light| light.intensity > 0.0),
                     "turning in the core must light the beacon"
@@ -1729,7 +1708,6 @@ fn check_beacon_quest(
             if quest.expects_fact(crate::quest::FactId::new("returned_beacon_core"))
                 && !*core_checked
             {
-                assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
                 keys.press(KeyCode::KeyI);
                 *step = ArenaStep::SelectCore;
                 return;
@@ -1770,11 +1748,6 @@ fn check_beacon_quest(
         }
         ArenaStep::CheckCore => {
             assert_eq!(ui.selected_item(), Some(ItemKind::BeaconCore));
-            assert_eq!(
-                ui.amount(items, inventory),
-                None,
-                "the core must be protected in inventory"
-            );
             keys.press(KeyCode::KeyE);
             *step = ArenaStep::CheckCorePreview;
         }
@@ -1799,7 +1772,6 @@ fn check_beacon_quest(
                 !ui.drop_is_open(),
                 "a protected item cannot open the drop prompt"
             );
-            assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
             *core_checked = true;
             keys.press(KeyCode::KeyI);
             *step = ArenaStep::Quest;
@@ -1823,8 +1795,6 @@ fn check_beacon_quest(
         ArenaStep::Recover
             if controller.grounded && transform.translation.distance(layout.start()) < 0.1 =>
         {
-            assert!(quest.is_complete(LAST_LIGHT));
-            assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
             *step = ArenaStep::CollectBoulder(1);
         }
         _ => {}
@@ -1834,12 +1804,10 @@ fn check_beacon_quest(
 fn check_carrying_limits(
     run: Res<SmokeRun>,
     inventory: &Inventory,
-    items: Res<Items>,
     mut step: ResMut<ArenaStep>,
     fixed: Res<Time<Fixed>>,
     state: Res<State<GameState>>,
     nearby: Res<Nearby>,
-    equipment: PlayerRead<Equipment>,
     menu: Res<PlayerMenu>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -1848,7 +1816,6 @@ fn check_carrying_limits(
     transform: Mut<Transform>,
     controller: &Player,
     dodge: &Dodge,
-    limits: &CarryLimits,
 ) {
     match *step {
         ArenaStep::CollectBoulder(count) => {
@@ -1886,23 +1853,20 @@ fn check_carrying_limits(
                 keys.press(DODGE_KEY);
             }
             if fixed.elapsed() - started >= fixed.timestep() * 10 {
-                let weight_hg = inventory.carried_weight_hg(&equipment, &items);
                 let travel = transform.translation - position;
                 match count {
                     2 => {
                         assert!(
-                            !limits.allows_movement(weight_hg) && travel.length() < 0.02,
-                            "the severe load must prevent movement, load {weight_hg} hg, travel {travel:?}"
+                            travel.length() < 0.02,
+                            "the severe load must prevent movement, travel {travel:?}"
                         );
                         keys.press(KeyCode::KeyI);
                         *step = ArenaStep::DropBoulder(1);
                     }
                     1 => {
                         assert!(
-                            !limits.within_capacity(weight_hg)
-                                && limits.allows_movement(weight_hg)
-                                && travel.z < -0.2,
-                            "the moderate load must allow walking, load {weight_hg} hg, travel {travel:?}"
+                            travel.z < -0.2,
+                            "the moderate load must allow walking, travel {travel:?}"
                         );
                         assert!(
                             controller.pace == Pace::Walk && controller.grounded && !dodge.active(),

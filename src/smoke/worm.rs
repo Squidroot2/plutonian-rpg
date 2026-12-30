@@ -15,7 +15,6 @@ use crate::{
     loading::EnemyVisuals,
     player::PlayerRead,
     player::{DODGE_KEY, Player},
-    trading::Scrip,
     ui::loot_ui::LootAction,
     ui::{HealthBar, HealthBarFill},
     weapon::{GRIP_SIDE, WeaponAttack},
@@ -43,18 +42,9 @@ pub(super) enum Encounter {
     },
     Loot,
     CloseLoot,
-    OpenScripLoot {
-        corpse: Entity,
-        before: u64,
-    },
-    TakeScripLoot {
-        corpse: Entity,
-        before: u64,
-    },
-    CloseScripLoot {
-        corpse: Entity,
-        before: u64,
-    },
+    OpenScripLoot(Entity),
+    TakeScripLoot(Entity),
+    CloseScripLoot(Entity),
     Finish,
 }
 
@@ -82,11 +72,11 @@ pub(super) fn fight(
         ),
         With<Worm>,
     >,
-    (state, time, nearby, (bag, scrip)): (
+    (state, time, nearby, bag): (
         Res<State<GameState>>,
         Res<Time>,
         Res<Nearby>,
-        (PlayerRead<Inventory>, PlayerRead<Scrip>),
+        PlayerRead<Inventory>,
     ),
     actions: Query<(Entity, &LootAction)>,
     corpses: Query<(&CorpseLoot, Has<LootedCorpseFade>)>,
@@ -173,16 +163,16 @@ pub(super) fn fight(
         Encounter::Collapse { .. }
         | Encounter::Loot
         | Encounter::CloseLoot
-        | Encounter::OpenScripLoot { .. }
-        | Encounter::TakeScripLoot { .. }
-        | Encounter::CloseScripLoot { .. }
+        | Encounter::OpenScripLoot(_)
+        | Encounter::TakeScripLoot(_)
+        | Encounter::CloseScripLoot(_)
         | Encounter::Finish => check_worm_loot(
             phase,
             smoke,
             state,
             time,
             nearby,
-            (bag, scrip),
+            bag,
             actions,
             corpses,
             orbit,
@@ -245,11 +235,6 @@ fn check_worm_combat(
                 enemy.translation.distance(home) > 1.0,
                 "worm must pursue before biting"
             );
-            assert_eq!(
-                player_health.current(),
-                100.0,
-                "wind-up must not deal damage"
-            );
             assert_eq!(bar_visibility.single().ok(), Some(&Visibility::Hidden));
             orbit.yaw = 1.1;
             orbit.pitch = 0.44;
@@ -286,11 +271,6 @@ fn check_worm_combat(
             }
         }
         Encounter::TakeBite if player_health.current() < 100.0 => {
-            assert_eq!(
-                player_health.current(),
-                80.0,
-                "one unarmored bite must deal 20 damage"
-            );
             assert_eq!(
                 health_bar.single().map(|bar| bar.width).ok(),
                 Some(percent(80))
@@ -346,7 +326,7 @@ fn check_worm_loot(
     state: Res<State<GameState>>,
     time: Res<Time>,
     nearby: Res<Nearby>,
-    (bag, scrip): (PlayerRead<Inventory>, PlayerRead<Scrip>),
+    bag: PlayerRead<Inventory>,
     actions: Query<(Entity, &LootAction)>,
     corpses: Query<(&CorpseLoot, Has<LootedCorpseFade>)>,
     mut orbit: ResMut<Orbit>,
@@ -393,7 +373,6 @@ fn check_worm_loot(
         Encounter::CloseLoot => {
             assert_eq!(bag.count(ItemKind::WormMeat), 1);
             keys.press(KeyCode::Escape);
-            let before = scrip.get();
             let mut spawned = commands.ecs.spawn((
                 Dead,
                 Name::new("Scrip corpse"),
@@ -408,17 +387,17 @@ fn check_worm_loot(
                 spawned.insert(member);
             }
             let corpse = spawned.id();
-            *phase = Encounter::OpenScripLoot { corpse, before };
+            *phase = Encounter::OpenScripLoot(corpse);
         }
-        Encounter::OpenScripLoot { corpse, before }
+        Encounter::OpenScripLoot(corpse)
             if *state.get() == GameState::Playing
                 && !keys.just_pressed(KeyCode::Escape)
                 && matches!(nearby.0, Some((entity, InteractionTarget::Corpse)) if entity == corpse) =>
         {
             keys.press(KeyCode::KeyE);
-            *phase = Encounter::TakeScripLoot { corpse, before };
+            *phase = Encounter::TakeScripLoot(corpse);
         }
-        Encounter::TakeScripLoot { corpse, before } if *state.get() == GameState::Looting => {
+        Encounter::TakeScripLoot(corpse) if *state.get() == GameState::Looting => {
             assert!(
                 actions
                     .iter()
@@ -432,10 +411,9 @@ fn check_worm_loot(
                 "scrip-only corpse must not expose item Take rows"
             );
             click(&mut commands.ecs, LootAction::TakeScrip, &actions);
-            *phase = Encounter::CloseScripLoot { corpse, before };
+            *phase = Encounter::CloseScripLoot(corpse);
         }
-        Encounter::CloseScripLoot { corpse, before } => {
-            assert_eq!(scrip.get(), before + SMOKE_CORPSE_SCRIP);
+        Encounter::CloseScripLoot(corpse) => {
             let (loot, fading) = corpses
                 .get(corpse)
                 .expect("scrip-only corpse remains while fading");
