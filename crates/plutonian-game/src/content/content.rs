@@ -1,13 +1,15 @@
 use super::{
     appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
-    enemies, locations, npcs, placements, plutonian_appearance, recipes, shops,
+    enemies, locations, npcs, placements, plutonian_appearance,
     validation::{
         CatalogKey, CatalogSelection, StoryCatalogs, ValidationCatalogs, validate_catalogs,
         validate_selected, validate_story_catalogs,
     },
 };
 
+#[cfg(test)]
+pub(crate) use super::shops::build_merchant;
 pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
 use crate::{
     GameState,
@@ -16,7 +18,7 @@ use crate::{
     quest::{FactCatalog, QuestCatalog},
 };
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
-pub use backgrounds::{BackgroundId, Backgrounds};
+pub use backgrounds::{StartingState, build_starting_state};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
     ecs::system::SystemParam,
@@ -57,6 +59,10 @@ pub use plutonian_content::{
     Statuses, StoryEffect, TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
     validate_transition_portals,
 };
+pub use plutonian_content::{
+    BackgroundId, Backgrounds, Recipe, RecipeStack, RecipeStation, Recipes, ShopDefinition, ShopId,
+    Shops, StartingInputs, StartingRanks,
+};
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
 pub use plutonian_content::{
     GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
@@ -66,9 +72,6 @@ pub(crate) use plutonian_content::{
 };
 pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
 use plutonian_content::{parse_ron, read_catalog};
-pub use recipes::RecipeStack;
-pub use recipes::{Recipe, RecipeStation, Recipes};
-pub use shops::{ShopDefinition, ShopId, Shops};
 use std::{io, marker::PhantomData, time::Instant};
 
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.
@@ -543,16 +546,15 @@ pub fn add_test_worm_nest_bed(areas: &mut Areas) {
         });
 }
 #[cfg(any(test, feature = "test-support"))]
-pub use backgrounds::test_backgrounds;
-#[cfg(any(test, feature = "test-support"))]
 pub use enemies::test_enemies;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
 #[cfg(any(test, feature = "test-support"))]
 pub use plutonian_content::test_support::{
-    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_items, test_modifier, test_powers,
-    test_requirement, test_skill_mut, test_skills, test_statuses,
+    SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier, test_items,
+    test_modifier, test_powers, test_recipes, test_requirement, test_shops, test_skill_mut,
+    test_skills, test_statuses,
 };
 /// The shipped quest catalog, composed once for read-only lookups.
 #[cfg(any(test, feature = "test-support"))]
@@ -567,8 +569,3 @@ pub fn test_facts() -> &'static FactCatalog {
     static FACTS: std::sync::OnceLock<FactCatalog> = std::sync::OnceLock::new();
     FACTS.get_or_init(super::composition::shipped)
 }
-
-#[cfg(any(test, feature = "test-support"))]
-pub use recipes::test_recipes;
-#[cfg(any(test, feature = "test-support"))]
-pub use shops::test_shops;

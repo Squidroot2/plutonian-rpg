@@ -130,7 +130,13 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     let items = world.resource::<Items>().clone();
     let powers = world.resource::<Powers>().clone();
     let recipes = world.resource::<crate::content::Recipes>().clone();
-    let starting = catalog.starting_state(BackgroundId::Guard, &items, &powers, &recipes);
+    let starting = crate::content::build_starting_state(
+        &catalog,
+        BackgroundId::Guard,
+        &items,
+        &powers,
+        &recipes,
+    );
     assert_eq!(world.actor_data::<BackgroundId>(), &BackgroundId::Guard);
     assert_eq!(world.actor_data::<AttributeRanks>(), &starting.ranks);
     assert_eq!(world.actor_data::<Equipment>(), &starting.equipment);

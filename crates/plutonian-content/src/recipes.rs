@@ -1,10 +1,16 @@
-use super::{Catalog, ContentId, ItemKind, Items, Skills};
-use crate::skills::{HasSkill, SkillRanks};
-use bevy::prelude::*;
+use crate::{Catalog, ContentId, HasSkill, ItemKind, Items, Skills};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Asset, TypePath, Resource, Clone)]
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone)]
 pub struct Recipes(BTreeMap<ContentId, Recipe>);
 
 impl<'de> Deserialize<'de> for Recipes {
@@ -42,7 +48,7 @@ impl Recipes {
         );
     }
 
-    pub(crate) fn validate(&self, items: &Items) -> Result<(), String> {
+    pub fn validate(&self, items: &Items) -> Result<(), String> {
         for recipe in self.0.values() {
             let mut seen = BTreeSet::new();
             if recipe.ingredients.is_empty() {
@@ -72,11 +78,6 @@ impl Recipes {
                         recipe.id, stack.item
                     ));
                 }
-                // A uniquely transferable copy is never a consumable
-                // ingredient: spending it would strand its issuance
-                // record with no copy anywhere. Consumption policy
-                // lives here in recipe validation, separate from the
-                // uniqueness custody checks in the save layer.
                 if items[stack.item].is_unique_transferable() {
                     return Err(format!(
                         "Recipe {} field ingredients[{index}].item: {} is uniquely transferable and cannot be consumed by crafting",
@@ -84,8 +85,6 @@ impl Recipes {
                     ));
                 }
             }
-            // Nor can crafting mint one: unique quest items (and
-            // transferable ones) are never recipe outputs.
             if recipe.output.item.is_unique_quest_item()
                 || items[recipe.output.item].is_unique_transferable()
             {
@@ -98,9 +97,8 @@ impl Recipes {
         Ok(())
     }
 
-    /// Cross-catalog check: every `requires_skill` must name a skill in
-    /// the Orbit catalog at a rank the perk can actually reach.
-    pub(crate) fn validate_skill_requirements(&self, skills: &Skills) -> Result<(), String> {
+    /// Cross-catalog check for skill requirements. Run this with the Skills stage.
+    pub fn validate_skill_requirements(&self, skills: &Skills) -> Result<(), String> {
         for recipe in self.0.values() {
             if let Some(requirement) = recipe.requires_skill
                 && let Err(error) = requirement.validate(skills)
@@ -115,18 +113,6 @@ impl Recipes {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_recipes() -> &'static Recipes {
-    static RECIPES: std::sync::OnceLock<Recipes> = std::sync::OnceLock::new();
-    RECIPES.get_or_init(|| {
-        let recipes: Recipes = plutonian_content::test_support::read_shipped();
-        recipes
-            .validate(crate::content::test_items())
-            .expect("bundled recipes are valid");
-        recipes
-    })
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
@@ -134,24 +120,13 @@ pub struct Recipe {
     pub station: RecipeStation,
     pub ingredients: Vec<RecipeStack>,
     pub output: RecipeStack,
-    /// Optional confirmed-rank access requirement, alongside knowing the
-    /// recipe and reaching its station. Tutorial recipes leave this unset
-    /// so every build can learn and craft them.
+    /// Optional confirmed-rank access requirement alongside recipe knowledge and station reach.
     #[serde(default)]
     pub requires_skill: Option<HasSkill>,
 }
 
-impl Recipe {
-    /// Whether `ranks` satisfy this recipe's optional confirmed-rank
-    /// requirement. The check reads confirmed ranks only — never a draft
-    /// proposal — and an ungated recipe is open to every build.
-    pub fn skill_requirement_met(&self, ranks: &SkillRanks) -> bool {
-        self.requires_skill
-            .is_none_or(|requirement| ranks.satisfies(requirement))
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum RecipeStation {
     CookingPot,
     CraftingStation,
@@ -176,9 +151,10 @@ pub struct RecipeStack {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{test_items, test_skills};
 
     #[test]
-    fn rejects_missing_items_and_zero_quantities() {
+    fn rejects_invalid_recipe_items_quantities_and_unique_items() {
         for (ron, expected) in [
             (
                 r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"missing",quantity:1)],output:(item:"scrap",quantity:1))]"#,
@@ -214,9 +190,7 @@ mod tests {
             ),
         ] {
             let recipes: Recipes = ron::from_str(ron).expect("valid recipe syntax");
-            let error = recipes
-                .validate(crate::content::test_items())
-                .expect_err("invalid recipe");
+            let error = recipes.validate(test_items()).expect_err("invalid recipe");
             assert!(
                 error.contains("Recipe bad") && error.contains(expected),
                 "{error}"
@@ -225,15 +199,22 @@ mod tests {
     }
 
     #[test]
-    fn skill_requirement_names_the_recipe_field_and_missing_skill() {
-        let recipes: Recipes = ron::from_str(
-            r#"[(id:"gated",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1),requires_skill:Some((id:"missing_perk",minimum_rank:1)))]"#,
-        )
-        .expect("valid recipe syntax");
-        let error = recipes
-            .validate_skill_requirements(crate::content::test_skills())
-            .expect_err("a recipe requiring an unknown skill must be rejected");
-        for needle in ["gated", "requires_skill", "missing_perk"] {
+    fn skill_requirements_must_name_reachable_ranks() {
+        let recipe = |minimum_rank| {
+            let ron = format!(
+                r#"[(id:"gated",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1),requires_skill:Some((id:"footwork",minimum_rank:{minimum_rank})))]"#
+            );
+            ron::from_str::<Recipes>(&ron).expect("valid recipe syntax")
+        };
+        let reachable = recipe(1);
+        reachable
+            .validate_skill_requirements(test_skills())
+            .expect("reachable recipe requirement validates");
+        let unreachable = recipe(u8::MAX);
+        let error = unreachable
+            .validate_skill_requirements(test_skills())
+            .expect_err("a rank above the skill's cap is unreachable");
+        for needle in ["gated", "requires_skill", "rank"] {
             assert!(error.contains(needle), "{needle}: {error}");
         }
     }

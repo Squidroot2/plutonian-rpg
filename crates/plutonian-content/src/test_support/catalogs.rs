@@ -1,5 +1,5 @@
 use super::read_shipped;
-use crate::{Items, Powers, Statuses};
+use crate::{Backgrounds, Items, Powers, Recipes, Shops, Statuses};
 
 /// The shipped Power catalog.
 pub fn test_powers() -> &'static Powers {
@@ -33,6 +33,39 @@ pub fn test_items() -> &'static Items {
             .expect("shipped item catalog must validate");
         items
     })
+}
+
+/// The shipped shop catalog.
+pub fn test_shops() -> &'static Shops {
+    static SHOPS: std::sync::OnceLock<Shops> = std::sync::OnceLock::new();
+    SHOPS.get_or_init(|| {
+        let shops: Shops = read_shipped();
+        shops
+            .validate(test_items())
+            .expect("bundled shop catalog is valid");
+        shops
+    })
+}
+
+/// The shipped recipe catalog.
+pub fn test_recipes() -> &'static Recipes {
+    static RECIPES: std::sync::OnceLock<Recipes> = std::sync::OnceLock::new();
+    RECIPES.get_or_init(|| {
+        let recipes: Recipes = read_shipped();
+        recipes
+            .validate(test_items())
+            .expect("bundled recipe catalog is valid");
+        recipes
+    })
+}
+
+/// The shipped background catalog, validated against its starting references.
+pub fn test_backgrounds() -> Backgrounds {
+    let backgrounds: Backgrounds = read_shipped();
+    backgrounds
+        .validate(test_items(), test_powers(), test_recipes())
+        .expect("bundled background catalog is valid");
+    backgrounds
 }
 
 /// An authored item entry that no shipped catalog carries, for variant catalogs.

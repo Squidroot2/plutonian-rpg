@@ -57,8 +57,8 @@ mod tests {
     use crate::{
         attributes::MAX_RANK,
         content::{
-            BackgroundId, EnemyArchetype, GearEntry, NpcId, test_backgrounds, test_enemies,
-            test_items, test_npcs, test_powers, test_recipes,
+            BackgroundId, EnemyArchetype, GearEntry, NpcId, build_starting_state, test_backgrounds,
+            test_enemies, test_items, test_npcs, test_powers, test_recipes,
         },
         equipment::EquipmentSlot,
         inventory::{ItemKind, Pickup},
@@ -337,7 +337,10 @@ mod tests {
 
         let backgrounds = test_backgrounds();
         for &id in BackgroundId::VARIANTS {
-            let state = backgrounds.starting_state(id, items, powers, recipes);
+            let inputs = backgrounds
+                .starting_inputs(id, items, powers, recipes)
+                .expect("background inputs validate");
+            let state = build_starting_state(&backgrounds, id, items, powers, recipes);
             let authored_gear: Vec<GearEntry> = backgrounds
                 .gear(id)
                 .map(|(slot, item)| GearEntry { slot, item })
@@ -345,7 +348,7 @@ mod tests {
             assert_materialized_matches_authored(
                 id.key(),
                 &authored_gear,
-                backgrounds.extra_inventory(id),
+                inputs.loadout.stacks(),
                 &state.inventory,
                 &state.equipment,
                 items,

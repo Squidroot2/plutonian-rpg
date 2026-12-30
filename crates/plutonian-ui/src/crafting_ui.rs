@@ -20,7 +20,7 @@ use plutonian_game::{
     controls::{Control, Keybinds, binding_labels},
     crafting::{
         CraftAmount, CraftRequest, Crafted, KnownRecipes, StationAccess, craftable_count,
-        effective_ingredient_quantity,
+        effective_ingredient_quantity, recipe_skill_requirement_met,
     },
     inventory::Inventory,
     player::Player,
@@ -136,7 +136,7 @@ fn open(
                                 .iter()
                                 .filter_map(|&id| recipes.get(id))
                                 .filter(|recipe| recipe.station == station)
-                                .filter(|recipe| recipe.skill_requirement_met(ranks))
+                                .filter(|recipe| recipe_skill_requirement_met(recipe, ranks))
                             {
                                 spawn_row(pane, recipe, &items, bag, modifiers);
                                 menu.controls.extend([
