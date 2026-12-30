@@ -10,11 +10,6 @@ use crate::{
     world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
-mod transfer;
-pub use transfer::{
-    ChestMove, RackMove, StorageError, TransferAmount, transfer_chest, transfer_rack,
-};
-
 pub struct StoragePlugin;
 
 impl Plugin for StoragePlugin {
