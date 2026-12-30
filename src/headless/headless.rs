@@ -1325,17 +1325,23 @@ fn assert_pickup_on_area_ground(
             position.y
         );
     } else if area == AreaId::ClaraAbbey {
+        let pass_floor = crate::content::world_point(areas, AreaId::ClaraAbbey, Vec3::ZERO).y;
+        let abbey_floor =
+            crate::content::world_point(areas, AreaId::ClaraAbbey, crate::clara_abbey::HALL_LOCAL)
+                .y;
         assert!(
-            (crate::clara_abbey::ORIGIN.y - FLOOR_TOLERANCE_M
-                ..=crate::clara_abbey::ORIGIN.y
-                    + crate::clara_abbey::HALL_LOCAL.y
-                    + FLOOR_TOLERANCE_M)
+            (pass_floor - FLOOR_TOLERANCE_M..=abbey_floor + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::TrapperRidge {
-        let camp_floor = crate::trapper_ridge::ORIGIN.y + crate::trapper_ridge::CAMP_LOCAL.y;
+        let camp_floor = crate::content::world_point(
+            areas,
+            AreaId::TrapperRidge,
+            crate::trapper_ridge::CAMP_LOCAL,
+        )
+        .y;
         assert!(
             (camp_floor - FLOOR_TOLERANCE_M..=camp_floor + FLOOR_TOLERANCE_M).contains(&position.y),
             "{id} must rest on the Trapper's camp floor: grounded height {}",
@@ -1375,10 +1381,12 @@ pub(super) fn placed_count(app: &mut App, id: crate::content::ContentId) -> usiz
 fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
     super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
-    let arrival =
-        crate::save::checkpoint_origin(&crate::content::test_areas(), crate::save::CLARA_ABBEY_BED)
-            .expect("the guest bed is a checkpoint")
-            .arrival;
+    let arrival = crate::save::checkpoint_origin(
+        app.world().resource::<crate::content::Areas>(),
+        crate::save::CLARA_ABBEY_BED,
+    )
+    .expect("the guest bed is a checkpoint")
+    .arrival;
     while app.world().resource::<crate::save::RespawnClock>().day() < deadline {
         sleep_through_menu(
             app,
