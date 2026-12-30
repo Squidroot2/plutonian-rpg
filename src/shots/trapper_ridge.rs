@@ -1,14 +1,9 @@
 use super::outdoor_area::{Shot, Tour};
-use crate::{
-    dungeon::ShippedMouth,
-    trapper_ridge::{ORIGIN, SnareRig},
-    world::AreaId,
-};
+use crate::{dungeon::ShippedMouth, trapper_ridge::SnareRig, world::AreaId};
 use bevy::prelude::*;
 
 pub(super) const TOUR: Tour = Tour {
     area: AreaId::TrapperRidge,
-    origin: ORIGIN,
     entrance: ShippedMouth::TRAPPER_PASS_ENTRANCE,
     surface: &SURFACE_SHOTS,
     shots: &RIDGE_SHOTS,

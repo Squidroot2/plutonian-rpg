@@ -15,25 +15,30 @@ use crate::{
     navigation::AgentSize,
     player::PLAYER_GROUND_OFFSET,
     player_menu::{MenuTab, PlayerMenu},
-    save::{RespawnClock, STARTING_TENT_BED, SaveSlot, checkpoint_origin},
+    save::{CheckpointBed, RespawnClock, STARTING_TENT_BED, SaveSlot, checkpoint_origin},
     ui::{
         compass::CompassPin,
         map_ui::{MapSheet, SheetLink, SheetList},
     },
     world::{AreaInstance, AreaMember},
 };
-use bevy::input::ButtonState;
+use bevy::{
+    gltf::{Gltf, GltfNode},
+    input::ButtonState,
+};
 
-/// One pass out of Nivalis Basin and the Area it leads to, in world coordinates.
+/// One pass out of Nivalis Basin and the Area it leads to.
 pub(super) struct Pass {
     pub(super) area: AreaId,
     pub(super) entrance: ShippedMouth,
     /// Where to stand to take the entrance.
     pub(super) entrance_stand: Vec3,
-    pub(super) arrival: Vec3,
+    /// Player landing in the destination Area's local frame.
+    pub(super) arrival_local: Vec3,
     pub(super) arrival_yaw: f32,
     pub(super) exit: ShippedMouth,
-    pub(super) exit_stand: Vec3,
+    /// Where to stand at the destination Area's return mouth, in its local frame.
+    pub(super) exit_stand_local: Vec3,
     pub(super) home: Vec3,
     pub(super) home_yaw: f32,
     pub(super) obstructed: NoticeId,
@@ -48,7 +53,8 @@ impl Pass {
 
     /// Take the way back without waiting for Nivalis Basin.
     pub(super) fn start_leaving(&self, app: &mut App) {
-        take_pass(app, self.exit_stand, self.exit);
+        let stand = self.exit_stand(app.world());
+        take_pass(app, stand, self.exit);
     }
 
     pub(super) fn leave(&self, app: &mut App) {
@@ -57,12 +63,28 @@ impl Pass {
     }
 
     pub(super) fn sleep(&self, app: &mut App, choice: SleepMenuChoice) {
-        let arrival = self.bed_arrival();
+        let arrival = self.bed_arrival(app.world().resource::<crate::content::Areas>());
         sleep_through_menu(app, arrival, self.bed.as_str(), choice);
     }
 
-    fn bed_arrival(&self) -> Vec3 {
-        checkpoint_origin(&crate::content::test_areas(), self.bed)
+    pub(super) fn arrival(&self, world: &World) -> Vec3 {
+        crate::content::world_point(
+            world.resource::<crate::content::Areas>(),
+            self.area,
+            self.arrival_local,
+        )
+    }
+
+    fn exit_stand(&self, world: &World) -> Vec3 {
+        crate::content::world_point(
+            world.resource::<crate::content::Areas>(),
+            self.area,
+            self.exit_stand_local,
+        )
+    }
+
+    fn bed_arrival(&self, areas: &crate::content::Areas) -> Vec3 {
+        checkpoint_origin(areas, self.bed)
             .expect("the Area's bed is a checkpoint")
             .arrival
     }
@@ -71,7 +93,8 @@ impl Pass {
         let world = app.world();
         assert_eq!(world.actor_data::<Player>().area, self.area);
         let position = world.actor_data::<Transform>().translation;
-        assert!(position.xz().distance(self.bed_arrival().xz()) < 0.1);
+        let arrival = self.bed_arrival(world.resource::<crate::content::Areas>());
+        assert!(position.xz().distance(arrival.xz()) < 0.1);
     }
 
     /// Fall outside the map, then wait to be set down at `entry` in this Area.
@@ -90,14 +113,16 @@ impl Pass {
         let mut app = playing_game();
         for _ in 0..2 {
             self.enter(&mut app);
-            assert_landed(&app, self.area, self.arrival, self.arrival_yaw);
+            let arrival = self.arrival(app.world());
+            assert_landed(&app, self.area, arrival, self.arrival_yaw);
             self.leave(&mut app);
             assert_landed(&app, AreaId::NivalisBasin, self.home, self.home_yaw);
         }
 
         // Outward: the destination is torn down and Nivalis Basin comes back.
         take_pass(&mut app, self.entrance_stand, self.entrance);
-        self.assert_rolls_back(&mut app, self.area, self.arrival, AreaId::NivalisBasin);
+        let arrival = self.arrival(app.world());
+        self.assert_rolls_back(&mut app, self.area, arrival, AreaId::NivalisBasin);
 
         // Homeward: the same, from the far side.
         self.enter(&mut app);
@@ -106,7 +131,8 @@ impl Pass {
 
         // A fall returns to where the player entered this Area, not across
         // the map at Nivalis.
-        self.assert_fall_returns_to(&mut app, self.arrival);
+        let arrival = self.arrival(app.world());
+        self.assert_fall_returns_to(&mut app, arrival);
     }
 
     /// Obstruct the transfer already under way and check it ends back at `source`
@@ -179,11 +205,12 @@ impl Pass {
             .expect("test save directory")
             .to_owned();
         let mut slot = SaveSlot::open(Some(directory.clone()));
+        let areas = app.world().resource::<crate::content::Areas>().clone();
         assert!(slot.load_into(
             0,
             &mut app.world_mut().resource_mut::<RunSave>(),
             crate::content::SaveCatalogs {
-                areas: &crate::content::test_areas(),
+                areas: &areas,
                 items: crate::content::test_items(),
                 shops: crate::content::test_shops(),
                 npcs: &crate::content::test_npcs(),
@@ -209,7 +236,8 @@ impl Pass {
 
         // The bed is this Area's entry point for a loaded run, so a fall
         // outside the map returns there without a transfer.
-        self.assert_fall_returns_to(&mut app, self.bed_arrival());
+        let bed_arrival = self.bed_arrival(app.world().resource::<crate::content::Areas>());
+        self.assert_fall_returns_to(&mut app, bed_arrival);
         self.assert_beside_bed(&app);
 
         let player = app.world().player_entity();
@@ -408,4 +436,234 @@ pub(super) fn strike_down(app: &mut App, target: Entity) {
     });
     app.update();
     assert!(app.world().get::<Dead>(target).is_some());
+}
+
+#[test]
+fn each_outdoor_pass_resolves_shifted_geometry_from_its_injected_catalog() {
+    use crate::{clara_abbey, trapper_ridge};
+
+    let fixtures = [
+        ShiftFixture {
+            pass: &super::clara_abbey::CLARA,
+            exit_local: clara_abbey::PASS_EXIT_LOCAL,
+            sky_center_local: clara_abbey::SKY_CENTER_LOCAL,
+            return_name: "Clara pass return",
+            landmarks: &CLARA_LANDMARKS,
+        },
+        ShiftFixture {
+            pass: &super::trapper_ridge::RIDGE,
+            exit_local: trapper_ridge::PASS_EXIT_LOCAL,
+            sky_center_local: trapper_ridge::SKY_CENTER_LOCAL,
+            return_name: "Trapper pass return",
+            landmarks: &TRAPPER_LANDMARKS,
+        },
+    ];
+    let shift = Vec3::new(13.0, 2.5, -17.0);
+
+    for fixture in fixtures {
+        assert_shifted_pass(fixture, shift);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LocalLandmark {
+    name: &'static str,
+    local: Vec3,
+    offset: Vec3,
+}
+
+#[derive(Clone, Copy)]
+struct ShiftFixture {
+    pass: &'static Pass,
+    exit_local: Vec3,
+    sky_center_local: Vec3,
+    return_name: &'static str,
+    landmarks: &'static [LocalLandmark],
+}
+
+const CLARA_LANDMARKS: [LocalLandmark; 1] = [LocalLandmark {
+    name: "Clan hunting note",
+    local: crate::clara_abbey::CAMP_NOTE_LOCAL,
+    offset: Vec3::ZERO,
+}];
+
+const TRAPPER_LANDMARKS: [LocalLandmark; 2] = [
+    LocalLandmark {
+        name: "Snare rig",
+        local: crate::trapper_ridge::SNARE_RIG_LOCAL,
+        offset: Vec3::ZERO,
+    },
+    LocalLandmark {
+        name: "Crafting station",
+        local: crate::trapper_ridge::CAMP_BENCH_LOCAL,
+        offset: Vec3::new(0.0, 0.45, 0.0),
+    },
+];
+
+fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
+    let pass = fixture.pass;
+    let mut app = playing_game();
+    let entrance_position = portal_position(app.world_mut(), pass.entrance);
+    let other_area = if pass.area == AreaId::ClaraAbbey {
+        AreaId::TrapperRidge
+    } else {
+        AreaId::ClaraAbbey
+    };
+    let mut areas = crate::content::test_areas();
+    let original_area_origin = crate::content::world_point(&areas, pass.area, Vec3::ZERO);
+    let other_area_origin = crate::content::world_point(&areas, other_area, Vec3::ZERO);
+    let target_borders = areas.sheet_borders(pass.area).collect::<Vec<_>>();
+    let surface_borders = areas
+        .sheet_borders(AreaId::NivalisBasin)
+        .collect::<Vec<_>>();
+    let other_borders = areas.sheet_borders(other_area).collect::<Vec<_>>();
+    crate::content::shift_area_origin(&mut areas, pass.area, shift);
+    app.world_mut().insert_resource(areas);
+
+    assert_eq!(
+        area_point(app.world(), other_area, Vec3::ZERO),
+        other_area_origin
+    );
+    assert_eq!(
+        area_point(app.world(), pass.area, Vec3::ZERO),
+        original_area_origin + shift,
+        "the injected catalog moves {:?} once",
+        pass.area
+    );
+    assert_eq!(
+        portal_position(app.world_mut(), pass.entrance),
+        entrance_position,
+        "the Nivalis Basin mouth stays in its own frame"
+    );
+    let active_areas = app.world().resource::<crate::content::Areas>();
+    assert_eq!(
+        active_areas
+            .sheet_borders(AreaId::NivalisBasin)
+            .collect::<Vec<_>>(),
+        surface_borders,
+        "Nivalis Basin map borders stay in its own frame"
+    );
+    assert_eq!(
+        active_areas.sheet_borders(other_area).collect::<Vec<_>>(),
+        other_borders,
+        "the other outdoor Area keeps its shipped map border"
+    );
+    assert_borders_shifted(
+        &target_borders,
+        &active_areas.sheet_borders(pass.area).collect::<Vec<_>>(),
+        shift,
+    );
+
+    pass.enter(&mut app);
+    assert_landed(&app, pass.area, pass.arrival(app.world()), pass.arrival_yaw);
+    assert_shifted_spawns(&mut app, fixture);
+
+    pass.sleep(&mut app, SleepMenuChoice::Sleep);
+    pass.assert_beside_bed(&app);
+    pass.leave(&mut app);
+    assert_landed(&app, AreaId::NivalisBasin, pass.home, pass.home_yaw);
+    assert_eq!(
+        portal_position(app.world_mut(), pass.entrance),
+        entrance_position,
+        "the Nivalis Basin mouth is restored at its authored anchor"
+    );
+}
+
+fn assert_shifted_spawns(app: &mut App, fixture: ShiftFixture) {
+    let pass = fixture.pass;
+    let expected_exit = area_point(app.world(), pass.area, fixture.exit_local);
+    assert_named_position(app.world_mut(), fixture.return_name, expected_exit);
+    let actual_exit = portal_position(app.world_mut(), pass.exit);
+    assert!(
+        actual_exit.distance(expected_exit) < 0.0001,
+        "the return mouth is at {actual_exit}, expected {expected_exit}"
+    );
+
+    let areas = app.world().resource::<crate::content::Areas>();
+    let bed_anchor = Vec3::from_array(
+        areas
+            .bed(pass.bed)
+            .expect("the pass bed is in the injected catalog")
+            .anchor,
+    );
+    let beds: Vec<Vec3> = {
+        let world = app.world_mut();
+        let mut query = world.query::<(&CheckpointBed, &Transform)>();
+        query
+            .iter(world)
+            .filter_map(|(bed, transform)| (bed.0 == pass.bed).then_some(transform.translation))
+            .collect()
+    };
+    assert_eq!(beds, [bed_anchor], "the checkpoint bed spawns once");
+
+    let polar_node_offset = polar_night_node_offset(app.world(), pass.area);
+    let polar_night =
+        area_point(app.world(), pass.area, fixture.sky_center_local) + polar_node_offset;
+    assert_named_position(app.world_mut(), "Polar night", polar_night);
+    for landmark in fixture.landmarks {
+        let expected = area_point(app.world(), pass.area, landmark.local) + landmark.offset;
+        assert_named_position(app.world_mut(), landmark.name, expected);
+    }
+}
+
+fn polar_night_node_offset(world: &World, area: AreaId) -> Vec3 {
+    let outpost = world
+        .resource::<crate::loading::GameAssets>()
+        .backdrop(area)
+        .expect("the outdoor Area has an outpost backdrop");
+    let node = world
+        .resource::<Assets<Gltf>>()
+        .get(outpost)
+        .and_then(|model| model.named_nodes.get("Polar night"))
+        .expect("the outpost has its polar-night node");
+    world
+        .resource::<Assets<GltfNode>>()
+        .get(node)
+        .expect("the polar-night node is loaded")
+        .transform
+        .translation
+}
+
+fn assert_borders_shifted(
+    before: &[crate::content::SheetBorder],
+    after: &[crate::content::SheetBorder],
+    shift: Vec3,
+) {
+    assert!(
+        !before.is_empty(),
+        "the outdoor Area has its shipped map border"
+    );
+    assert_eq!(before.len(), after.len());
+    for (before, after) in before.iter().zip(after) {
+        assert_eq!(before.neighbor, after.neighbor);
+        let before = Vec3::from_array(before.position);
+        let after = Vec3::from_array(after.position);
+        assert!((after - before).distance(shift) < 0.0001);
+    }
+}
+
+fn portal_position(world: &mut World, expected: ShippedMouth) -> Vec3 {
+    let mut query = world.query::<(&PortalMouth, &Transform)>();
+    let positions: Vec<Vec3> = query
+        .iter(world)
+        .filter_map(|(mouth, transform)| {
+            (mouth.key.as_str() == expected.key).then_some(transform.translation)
+        })
+        .collect();
+    assert_eq!(positions.len(), 1, "{} spawns once", expected.key);
+    positions[0]
+}
+
+fn assert_named_position(world: &mut World, name: &str, expected: Vec3) {
+    let mut query = world.query::<(&Name, &Transform)>();
+    let positions: Vec<Vec3> = query
+        .iter(world)
+        .filter_map(|(found, transform)| (found.as_str() == name).then_some(transform.translation))
+        .collect();
+    assert_eq!(positions.len(), 1, "{name} spawns once");
+    assert!(
+        positions[0].distance(expected) < 0.0001,
+        "{name} is at {}, expected {expected}",
+        positions[0]
+    );
 }

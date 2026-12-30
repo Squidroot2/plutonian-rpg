@@ -1319,17 +1319,23 @@ fn assert_pickup_on_area_ground(
             position.y
         );
     } else if area == AreaId::ClaraAbbey {
+        let pass_floor = crate::content::world_point(areas, AreaId::ClaraAbbey, Vec3::ZERO).y;
+        let abbey_floor =
+            crate::content::world_point(areas, AreaId::ClaraAbbey, crate::clara_abbey::HALL_LOCAL)
+                .y;
         assert!(
-            (crate::clara_abbey::ORIGIN.y - FLOOR_TOLERANCE_M
-                ..=crate::clara_abbey::ORIGIN.y
-                    + crate::clara_abbey::HALL_LOCAL.y
-                    + FLOOR_TOLERANCE_M)
+            (pass_floor - FLOOR_TOLERANCE_M..=abbey_floor + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::TrapperRidge {
-        let camp_floor = crate::trapper_ridge::ORIGIN.y + crate::trapper_ridge::CAMP_LOCAL.y;
+        let camp_floor = crate::content::world_point(
+            areas,
+            AreaId::TrapperRidge,
+            crate::trapper_ridge::CAMP_LOCAL,
+        )
+        .y;
         assert!(
             (camp_floor - FLOOR_TOLERANCE_M..=camp_floor + FLOOR_TOLERANCE_M).contains(&position.y),
             "{id} must rest on the Trapper's camp floor: grounded height {}",

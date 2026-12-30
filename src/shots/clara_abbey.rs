@@ -1,6 +1,6 @@
 use super::outdoor_area::{Shot, Tour};
 use crate::{
-    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, ORIGIN, PASS_LANDING_LOCAL, PASS_MOUTH},
+    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH},
     dungeon::ShippedMouth,
     world::AreaId,
 };
@@ -8,7 +8,6 @@ use bevy::prelude::*;
 
 pub(super) const TOUR: Tour = Tour {
     area: AreaId::ClaraAbbey,
-    origin: ORIGIN,
     entrance: ShippedMouth::CLARA_PASS_ENTRANCE,
     surface: &[SURFACE_SHOT],
     shots: &HIGH_ICE_SHOTS,

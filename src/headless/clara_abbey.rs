@@ -13,8 +13,8 @@ use crate::{
     camera::Orbit,
     clan::HUNTING_CAMP_GROUP,
     clara_abbey::{
-        CAMP_LOCAL, CAMP_NOTE_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
-        PASS_MOUTH, PASS_RETURN,
+        CAMP_LOCAL, CAMP_NOTE_LOCAL, HALL_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH,
+        PASS_RETURN,
     },
     combat::Uumma,
     content::{BackgroundId, ContentId, ItemKind, NpcId, Powers, ROBE_WEAVE_MATERIAL},
@@ -38,21 +38,17 @@ use crate::{
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName};
 
-const CLARA: Pass = Pass {
+pub(super) const CLARA: Pass = Pass {
     area: AreaId::ClaraAbbey,
     entrance: ShippedMouth::CLARA_PASS_ENTRANCE,
     entrance_stand: Vec3::new(PASS_MOUTH.x, PASS_MOUTH.y, PASS_MOUTH.z - 1.2),
-    arrival: Vec3::new(
-        ORIGIN.x + PASS_LANDING_LOCAL.x,
-        ORIGIN.y + PASS_LANDING_LOCAL.y,
-        ORIGIN.z + PASS_LANDING_LOCAL.z,
-    ),
+    arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: std::f32::consts::PI,
     exit: ShippedMouth::CLARA_PASS_EXIT,
-    exit_stand: Vec3::new(
-        ORIGIN.x + PASS_EXIT_LOCAL.x,
-        ORIGIN.y + PASS_EXIT_LOCAL.y,
-        ORIGIN.z + PASS_EXIT_LOCAL.z + 1.2,
+    exit_stand_local: Vec3::new(
+        PASS_EXIT_LOCAL.x,
+        PASS_EXIT_LOCAL.y,
+        PASS_EXIT_LOCAL.z + 1.2,
     ),
     home: PASS_RETURN,
     home_yaw: 0.0,
@@ -97,7 +93,8 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     let world = app.world_mut();
     let instance = instance_of(world, AreaId::ClaraAbbey);
     let spot = |world: &mut World, x: f32, y: f32, z: f32| {
-        ground(world, instance, ORIGIN + Vec3::new(x, y + 2.0, z))
+        let probe = area_point(world, AreaId::ClaraAbbey, Vec3::new(x, y + 2.0, z));
+        ground(world, instance, probe)
     };
     let landing = spot(world, 0.0, 0.0, 0.0);
     for (name, x, y, z) in [
@@ -111,44 +108,52 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
         ("camp", CAMP_LOCAL.x, CAMP_LOCAL.y, CAMP_LOCAL.z - 8.0),
     ] {
         let goal = spot(world, x, y, z);
-        let floor = ORIGIN.y + y;
+        let floor = area_point(world, AreaId::ClaraAbbey, Vec3::new(x, y, z)).y;
         assert!((goal.y - floor).abs() < 1.0, "{name} floor is at {goal}");
         for (from, to) in [(landing, goal), (goal, landing)] {
             route(world, AreaId::ClaraAbbey, AgentSize::Humanoid, from, to);
         }
     }
 
-    sprint_route(&mut app, ORIGIN + HALL_LOCAL + Vec3::Y * 2.0);
+    let hall_probe = area_point(app.world(), AreaId::ClaraAbbey, HALL_LOCAL + Vec3::Y * 2.0);
+    sprint_route(&mut app, hall_probe);
     assert!(discovered(app.world(), abbey.id));
     assert!(!discovered(app.world(), camp.id));
     assert_eq!(
         super::inn_cellar::earned_xp(app.world()),
         start_xp + u64::from(abbey.xp)
     );
-    sprint_route(
-        &mut app,
-        Vec3::from_array(
-            crate::content::test_areas()
-                .bed(CLARA_ABBEY_BED)
-                .expect("the guest bed is authored")
-                .anchor,
-        ) + Vec3::new(-2.4, 1.4, -4.0),
+    let bed_anchor = app
+        .world()
+        .resource::<crate::content::Areas>()
+        .bed(CLARA_ABBEY_BED)
+        .expect("the guest bed is authored")
+        .anchor;
+    let bed_anchor = Vec3::from_array(bed_anchor);
+    sprint_route(&mut app, bed_anchor + Vec3::new(-2.4, 1.4, -4.0));
+    let camp_probe = area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        CAMP_LOCAL + Vec3::new(0.0, 2.0, -8.0),
     );
-    sprint_route(&mut app, ORIGIN + CAMP_LOCAL + Vec3::new(0.0, 2.0, -8.0));
+    sprint_route(&mut app, camp_probe);
     assert!(discovered(app.world(), camp.id));
 
     // Walk back into the abbey to check the revisit. The route probes above
     // cover the remaining ridge to the pass, where the transfer test takes over.
-    sprint_route(&mut app, ORIGIN + HALL_LOCAL + Vec3::Y * 2.0);
+    let hall_probe = area_point(app.world(), AreaId::ClaraAbbey, HALL_LOCAL + Vec3::Y * 2.0);
+    sprint_route(&mut app, hall_probe);
     assert_eq!(
         super::inn_cellar::earned_xp(app.world()),
         start_xp + u64::from(abbey.xp) + u64::from(camp.xp)
     );
     // The compass is checked from the pass, with both sites ahead of the player.
-    place_player(
-        &mut app,
-        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
+    let pass_landing = area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
     );
+    place_player(&mut app, pass_landing);
     app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
     app.update();
     let pinned = pins(app.world_mut());
@@ -236,7 +241,12 @@ fn every_member_of_the_order_keeps_a_clear_walkable_post_and_speaks() {
     CLARA.enter(&mut app);
     let world = app.world_mut();
     let instance = instance_of(world, AreaId::ClaraAbbey);
-    let landing = ground(world, instance, ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0);
+    let landing_probe = area_point(
+        world,
+        AreaId::ClaraAbbey,
+        PASS_LANDING_LOCAL + Vec3::Y * 2.0,
+    );
+    let landing = ground(world, instance, landing_probe);
     let mut robe_colors = Vec::new();
     for id in order_members() {
         let world = app.world_mut();
@@ -317,10 +327,12 @@ fn a_struck_mystic_flees_over_the_abbey_mesh_and_returns_to_their_post() {
         pose.xz().distance(post.xz())
     };
     step_until(&mut app, 500, |world| at_post(world) > 2.0);
-    place_player(
-        &mut app,
-        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
+    let pass_landing = area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
     );
+    place_player(&mut app, pass_landing);
     step_until(&mut app, 3_000, |world| {
         at_post(world) < 0.5
             && world
@@ -394,11 +406,12 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
 
     // Every member of the camp squad stands on clear, reachable ground.
     let instance = instance_of(app.world_mut(), AreaId::ClaraAbbey);
-    let landing = ground(
-        app.world_mut(),
-        instance,
-        ORIGIN + PASS_LANDING_LOCAL + Vec3::Y * 2.0,
+    let landing_probe = area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        PASS_LANDING_LOCAL + Vec3::Y * 2.0,
     );
+    let landing = ground(app.world_mut(), instance, landing_probe);
     for id in squad {
         let entity = camp_member(app.world_mut(), id);
         let pose = *app.world().get::<Transform>(entity).expect("posed");
@@ -425,7 +438,7 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
     }
 
     // The readable hunting note is present and opens its catalog text.
-    let note_pos = ORIGIN + CAMP_NOTE_LOCAL;
+    let note_pos = area_point(app.world(), AreaId::ClaraAbbey, CAMP_NOTE_LOCAL);
     let note = app
         .world_mut()
         .query::<(Entity, &ReadableNotice)>()
